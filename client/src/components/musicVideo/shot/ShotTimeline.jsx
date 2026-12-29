@@ -594,8 +594,9 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
         }
         return libraryEl && effectOptions ? createPortal(
           <TimelineEffectLibrary
+            effectCount={effects.playheadGlitches.length}
             onAdd={onEditShot && playheadShot ? (style) => addEffect(style) : null}
-            onOpenCuts={playheadShot ? () => selectEffects(playheadShot.sceneId, false) : null}
+            onManage={playheadShot ? () => selectEffects(playheadShot.sceneId, false) : null}
             shotName={playheadShot ? nameOf(playheadShot) : null}
             picture={picture(playheadShot)}
           />,

@@ -185,7 +185,9 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
       return true;
     }
     let cur = scratchCanvas('a', width, height);
-    const base = cur.getContext('2d');
+    // Either scratch canvas may be the one paintAnalogColor reads after the slips.
+    // The browser decides the backing store on the very first getContext call.
+    const base = cur.getContext('2d', { willReadFrequently: true });
     base.globalCompositeOperation = 'source-over';
     base.globalAlpha = 1;
     if (params.raster) {
@@ -213,7 +215,7 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
     ];
     slips.forEach((s, i) => {
       const next = scratchCanvas(i % 2 ? 'a' : 'b', width, height);
-      const ctx = next.getContext('2d');
+      const ctx = next.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(cur, 0, 0);
       if (s.roll) roll(ctx, cur, s.roll, width, height, params.wrap);
       else if (s.swap) swapBlocks(ctx, cur, s.swap, width, height);

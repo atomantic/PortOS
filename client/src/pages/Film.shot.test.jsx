@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import {
-  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, openShotEditor, panel, savedWork, settleFilm, shotEditor, slotsSaved, stepShot, visualPrompt,
+  cabinLine, closeButton, closeShotEditor, expectShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, openShotEditor, panel, savedWork, settleFilm, shotEditor, slotsSaved, stepShot, visualPrompt,
 } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -75,6 +75,27 @@ describe('Film look and start/mid/end shot effects', () => {
     }), { silent: true }));
     await slotsSaved();
   };
+
+  it('keeps effects open across shot steps and lets the editor retry a failed settings save', async () => {
+    saveWritersRoomFinishing.mockRejectedValueOnce(new Error('Save interrupted'))
+      .mockImplementation(async (_id, _draft, data) => ({ ...data, revision: 'f1' }));
+    await openFilm(savedWork());
+    openPanel('shots');
+    fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 1' }));
+    fireEvent.click(shotEditor().getByRole('button', { name: /Shot effects/ }));
+    fireEvent.keyDown(closeButton(), { key: 'ArrowRight' });
+    await expectShotEditor('cabin');
+    const drawer = shotEditor();
+    expect(drawer.getByRole('button', { name: /Shot effects/ })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(drawer.getByRole('button', { name: 'Add effect' }));
+    const error = await drawer.findByText(/Shot settings not saved/);
+    expect(error).toHaveTextContent('Save interrupted');
+    fireEvent.click(drawer.getByRole('button', { name: 'Retry' }));
+    await slotsSaved();
+    expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2);
+    expect(saveWritersRoomFinishing.mock.calls[1][2].shots.cabin.glitches).toEqual([{ atSec: 3, style: 'color-block' }]);
+    expect(error).not.toBeInTheDocument();
+  });
 
   it('repaints a paused signal as the dock and shot editor sliders move, saving only on release', async () => {
     let rev = 0;

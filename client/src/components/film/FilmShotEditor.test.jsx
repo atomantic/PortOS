@@ -165,6 +165,29 @@ function loadClip(name, duration) {
   return video;
 }
 
+it('previews a timed effect on the reversed cut and clears only the preview without changing the shot', () => {
+  const onPatchFinishing = vi.fn();
+  const glitches = [{ atSec: 0, style: 'signal-tune', wholeShot: true }, { atSec: 1, style: 'camera-flash' }];
+  const finishingShots = { door: { clipStartSec: 1, speedFps: 12, reverse: true, mirror: true } };
+  renderEditor([clip], { shot: { ...middle, glitches }, finishingShots, onPatchFinishing });
+  const video = loadClip('Motion', 8);
+  const toggle = screen.getByRole('checkbox', { name: 'Preview effects' });
+  expect(screen.getByRole('button', { name: /Shot effects/ })).toHaveTextContent('Signal tuning · Camera flash');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Jump to effect' }), { target: { value: '1' } });
+  const time = video.currentTime;
+  expect(time).toBeCloseTo(7 - 1.5 * (1 + 0.5 / 24));
+  fireEvent.click(toggle);
+  expect(screen.queryByTestId('animatic-glitch')).toBeNull();
+  expect(video.currentTime).toBe(time);
+  expect(video.style.transform).toBe('scaleX(-1)');
+  fireEvent.click(toggle);
+  expect(screen.getByTestId('animatic-glitch')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Full source' }));
+  expect(screen.queryByLabelText('Preview effects')).toBeNull();
+  expect(screen.queryByTestId('animatic-glitch')).toBeNull();
+  expect(onPatchFinishing).not.toHaveBeenCalled();
+});
+
 it.each([
   ['first', prior, [{ ...middle, takes: [] }], 'Previous cut: sequence boundary', 'Next cut: door · no default clip'],
   ['last', following, [{ ...middle, takes: [] }], 'Previous cut: door · no default clip', 'Next cut: sequence boundary'],

@@ -21,7 +21,8 @@ export function paintFigureGlitch(canvas, figure, params, frame, composite = nul
   const height = Math.max(1, Math.round(box.height * scale));
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
-  const out = canvas.getContext('2d');
+  // Signal tuning reads and rewrites this preview's pixels on every affected frame.
+  const out = canvas.getContext('2d', { willReadFrequently: true });
   if (!out) return false;
 
   out.fillStyle = '#000';

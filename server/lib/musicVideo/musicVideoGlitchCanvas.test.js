@@ -14,13 +14,20 @@ it.each([
   data.set([180, 100, 100, 255], 320 * 4);
   let painted;
   const canvas = () => {
+    let options;
     const ctx = {
       drawImage() { expect(this.globalCompositeOperation).not.toBe('lighter'); },
       fillRect() {},
-      getImageData: () => ({ data }),
+      getImageData: () => {
+        expect(options.willReadFrequently).toBe(true);
+        return { data };
+      },
       putImageData(image) { painted = image.data; },
     };
-    return { width, height: 1, getContext: () => ctx };
+    return { width, height: 1, getContext: (_type, init) => {
+      options ??= init ?? {};
+      return ctx;
+    } };
   };
   const sandbox = { document: { createElement: canvas } };
   runInNewContext(musicVideoGlitchRuntime(), sandbox);

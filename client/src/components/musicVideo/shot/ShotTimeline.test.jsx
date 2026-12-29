@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import ShotTimeline from './ShotTimeline.jsx';
 import { ArrowLeftToLine, Trash2 } from '../../icons';
@@ -457,6 +458,27 @@ describe('ShotTimeline', () => {
       effectOptions={{}} onEditShot={() => {}} onPreview={onPreview} songClock={() => ({ t: 4.2, playing: false })} />);
     fireEvent.click(screen.getByRole('button', { name: 'Signal tuning in Shot s2, whole shot' }));
     expect(onPreview).toHaveBeenLastCalledWith(4.209, false);
+  });
+
+  it('disables a full shot’s library and offers to manage its effects, including those at zero strength', async () => {
+    const panel = document.createElement('div');
+    document.body.append(panel);
+    const onEditShot = vi.fn();
+    const glitches = Array.from({ length: MUSIC_VIDEO_SHOT_GLITCH_LIMIT }, (_, atSec) => ({ style: 'camera-flash', atSec, strength: 0 }));
+    const scenes = [{ ...project.scenes[0], glitches }, project.scenes[1]];
+    try {
+      render(<ShotTimeline project={{ ...project, scenes }} shotName={shotName} effectOptions={{}} onEditShot={onEditShot}
+        onPreview={() => {}} songClock={() => ({ t: 6, playing: false })} libraryEl={panel} />);
+      const library = within(panel);
+      expect(await library.findByText(/Remove one to add another/)).toHaveTextContent('Shot s2');
+      expect(library.getByRole('button', { name: 'Add Camera flash at the playhead' })).toBeDisabled();
+      fireEvent.click(library.getByRole('button', { name: 'Manage effects' }));
+      expect(library.getByText(/Zero strength/)).toBeVisible();
+      fireEvent.click(library.getByRole('button', { name: 'Remove effect 1' }));
+      expect(onEditShot).toHaveBeenCalledExactlyOnceWith('s2', { glitches: glitches.slice(1) });
+    } finally {
+      panel.remove();
+    }
   });
 
   // Uniquely catches the library adding to the wrong shot or time, and the selected effect's settings failing to take the library's place (and give it back).

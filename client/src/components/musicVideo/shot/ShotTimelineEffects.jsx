@@ -5,7 +5,7 @@ import SceneCutEffect from '../scene/SceneCutEffect.jsx';
 import SceneGlitches from '../scene/SceneGlitches.jsx';
 import SceneTransitions from '../scene/SceneTransitions.jsx';
 import {
-  MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
+  MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITION_GROUPS, MUSIC_VIDEO_TRANSITION_GROUP_LABELS, MUSIC_VIDEO_TRANSITION_LABELS,
 } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { effectTimeAt, effectTrimAt, glitchesWithEdit, timelineShotEffects } from '../../../lib/musicVideoTimelineEffects.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
@@ -242,25 +242,28 @@ function EffectStyleGrid({ onPick, picture, selected = null, labelFor, dense = f
  * the playhead to the shot on screen (`onAdd(style)`, null when nothing can
  * take one), its picture that shot's (`picture`).
  */
-export function TimelineEffectLibrary({ onAdd, shotName, picture = null, onOpenCuts = null }) {
+export function TimelineEffectLibrary({ onAdd, shotName, effectCount, picture = null, onManage = null }) {
+  const full = effectCount >= MUSIC_VIDEO_SHOT_GLITCH_LIMIT;
   return (
     <div className="space-y-2 p-2">
       <div className="flex flex-wrap items-start justify-between gap-2 px-1">
         <div className="min-w-0">
           <h3 className="text-sm font-medium text-port-text">Effects</h3>
-          <p className="text-xs text-port-text-muted">{onAdd ? `Tap one to add it to ${shotName} at the playhead.` : 'Move the playhead onto a shot to add one.'}</p>
+          <p className="text-xs text-port-text-muted">{full
+            ? `${shotName} uses all ${MUSIC_VIDEO_SHOT_GLITCH_LIMIT} in-shot effect slots. Remove one to add another.`
+            : onAdd ? `Tap one to add it to ${shotName} at the playhead.` : 'Move the playhead onto a shot to add one.'}</p>
         </div>
-        {onOpenCuts && shotName && (
+        {onManage && shotName && (
           <button
             type="button"
-            onClick={onOpenCuts}
+            onClick={onManage}
             className="min-h-[44px] shrink-0 rounded border border-port-border bg-port-bg px-2 py-1 text-[11px] text-port-accent hover:border-port-accent pointer-fine:sm:min-h-0"
           >
-            Start / End cuts
+            Manage effects
           </button>
         )}
       </div>
-      <EffectStyleGrid onPick={onAdd} picture={picture} labelFor={(label) => `Add ${label} at the playhead`} />
+      <EffectStyleGrid onPick={full ? null : onAdd} picture={picture} labelFor={(label) => `Add ${label} at the playhead`} />
     </div>
   );
 }
@@ -279,15 +282,21 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
   );
 }
 
-export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null, onPreviewGlitches = null }) {
+export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null, onPreviewGlitches = null, cutHint = null }) {
   // The Film drawer and timeline can edit the same shot at the same time.
   const id = useId();
   const fieldId = (field) => `${id}-${field}`;
   const camera = options.cameras?.find((entry) => entry?.id && entry.id === scene.shotSheet?.cameraId);
   return (
     <>
-      <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
-      <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
+      <div className="space-y-1.5 border-b border-port-border pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+          <span className="font-semibold">Transitions</span>
+          {cutHint && <span className="text-port-text-muted">{cutHint}</span>}
+        </div>
+        <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
+        <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
+      </div>
       <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} onPreview={onPreviewGlitches} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
     </>
   );

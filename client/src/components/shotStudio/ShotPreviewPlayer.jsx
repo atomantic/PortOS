@@ -1,6 +1,8 @@
 // Unified shot preview player with Cut-window vs Full-source playback, live offset preview, mirror/speed/reverse, and audition banner.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { shotEffectLabel } from '../../lib/musicVideoShotEffects.js';
+import { isWholeShotSignal } from '../../../../server/lib/musicVideo/signalTuning.js';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { formatTimecode } from '../../lib/formatters.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
@@ -11,6 +13,7 @@ import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
 import { glitchPreviewTime } from '../videoEditor/GlitchPreview.jsx';
 import { ChevronLeft, ChevronRight, Film, Pause, Play, Repeat, SkipBack, Video } from '../icons';
 
+const timedEffect = effect => Number.isFinite(effect?.atSec) && !isWholeShotSignal(effect) && effect.strength !== 0;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 /**
@@ -26,7 +29,7 @@ export default function ShotPreviewPlayer({
   shotSec = 0,
   glitches = null,
   glitchDraft = null,
-  pinPreview = false,
+  compactPreview = false,
   startSec = 0,
   speedFps = 0,
   reverse = false,
@@ -49,6 +52,8 @@ export default function ShotPreviewPlayer({
   const [source, setSource] = useState(null);
   const sourceAspect = source?.src === src ? source?.aspect : null;
   const [mode, setMode] = useState('cut'); // 'cut' | 'source'
+  const previewId = useId();
+  const [previewEffects, setPreviewEffects] = useState(true);
   const [loop, setLoop] = useState(true);
   const [playing, setPlaying] = useState(false);
   const playingRef = useRef(false);
@@ -96,9 +101,8 @@ export default function ShotPreviewPlayer({
   const effects = glitchDraft?.glitches ?? glitches;
   const scenes = useMemo(() => effects?.length && shotSec > 0
     ? [{ sceneId: 'cut', startSec: 0, endSec: shotSec, glitches: effects, crop, mirror }] : null, [effects, shotSec, crop, mirror]);
-  useEffect(() => {
-    if (!showCut || playing || !glitchDraft) return;
-    const cue = glitchPreviewTime(glitchDraft.glitches[glitchDraft.index], cutTime, 0, shotSec, fps);
+  const cueEffect = useCallback((effect, time) => {
+    const cue = glitchPreviewTime(effect, time, 0, shotSec, fps);
     if (cue == null) return;
     if (!take?.video) { setCurrentTime(cue); return; }
     const video = videoRef.current;
@@ -107,7 +111,17 @@ export default function ShotPreviewPlayer({
     if (Math.abs(video.currentTime - t) < 0.002) return;
     video.currentTime = t;
     reportPlayhead(t);
-  }, [showCut, playing, glitchDraft, cutTime, shotSec, fps, take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead]);
+  }, [shotSec, fps, take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead]);
+  useEffect(() => {
+    if (showCut && previewEffects && !playing && glitchDraft) cueEffect(glitchDraft.glitches[glitchDraft.index], cutTime);
+  }, [showCut, previewEffects, playing, glitchDraft, cutTime, cueEffect]);
+
+  const jumpToEffect = (event) => {
+    setPlaying(false);
+    setPreviewEffects(true);
+    // Ask for the first affected frame, even when paused inside a repeat.
+    cueEffect(effects[Number(event.target.value)], -1);
+  };
 
   // Apply playbackRate and volume whenever they change.
   useEffect(() => {
@@ -223,7 +237,7 @@ export default function ShotPreviewPlayer({
   };
 
   return (
-    <div className={`min-w-0 space-y-2 ${pinPreview ? '@3xl:sticky @3xl:top-0' : ''}`}>
+    <div className="min-w-0 space-y-2">
       {take?.video && (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div role="group" aria-label="Preview mode" className="flex flex-wrap items-center gap-1">
@@ -279,8 +293,8 @@ export default function ShotPreviewPlayer({
       <div
         ref={figureRef}
         style={{ aspectRatio: ratio, maxWidth: `calc(var(--preview-height) * ${ratio})`, maxHeight: 'var(--preview-height)' }}
-        className={`relative mx-auto grid min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted ${pinPreview
-          ? '[--preview-height:28dvh] @3xl:[--preview-height:58dvh]' : '[--preview-height:58vh]'}`}
+        className={`relative mx-auto grid min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted ${compactPreview
+          ? '[--preview-height:28dvh] @3xl:[--preview-height:50dvh]' : '[--preview-height:50dvh]'}`}
       >
         {!take || !src ? (
           <p className="port-media-overlay-strong rounded p-2 text-sm">{emptyMessage}</p>
@@ -332,7 +346,7 @@ export default function ShotPreviewPlayer({
             onError={() => setFailedSrc(src)}
           />
         )}
-        {showCut && scenes && src && failedSrc !== src && (
+        {showCut && previewEffects && scenes && src && failedSrc !== src && (
           <TransitionGlitch key={`effects:${src}`} scenes={scenes} time={cutTime} endSec={shotSec} fps={fps} figureRef={figureRef} />
         )}
         {showCut && take?.video && reverse && (
@@ -342,7 +356,30 @@ export default function ShotPreviewPlayer({
         )}
       </div>
 
-      {showCut && src && failedSrc !== src && cutControls?.(sourceAspect)}
+      {showCut && src && failedSrc !== src && (cutControls || scenes) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {cutControls?.(sourceAspect)}
+          {scenes && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+              <label htmlFor={previewId} className="inline-flex min-h-7 items-center gap-1.5 pointer-coarse:min-h-11">
+                <input id={previewId} type="checkbox" checked={previewEffects} onChange={event => setPreviewEffects(event.target.checked)} />
+                Preview effects
+              </label>
+              {effects.some(timedEffect) && (
+                <select aria-label="Jump to effect" value="" onChange={jumpToEffect} disabled={take?.video && duration == null}
+                  className="min-h-7 min-w-0 max-w-full rounded border border-port-border bg-port-bg px-1.5 pointer-coarse:min-h-11">
+                  <option value="" disabled>Jump to effect</option>
+                  {effects.map((effect, index) => timedEffect(effect) && (
+                    <option key={index} value={index}>{index + 1} · {shotEffectLabel(effect.style)} · {effect.atSec.toFixed(2)} s</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!showCut && scenes && <p className="text-xs text-port-text-muted">Switch to Cut window to preview in-shot effects.</p>}
 
       {audition && (
         <div

@@ -151,6 +151,20 @@ describe('FilmShotsPanel checklist (#25001)', () => {
   });
 });
 
+it('filters the shot list by active effects and opens the matching shot including its saved settings', () => {
+  const onOpenEffects = vi.fn();
+  const first = { ...scene('door', 0), number: 1, transitionIn: 'vhs-tear' };
+  const muted = { ...scene('table', 4), number: 2, glitches: [{ style: 'camera-flash', atSec: 1, strength: 0 }] };
+  const last = { ...scene('lamp', 8), number: 3, glitches: [{ style: 'gate-jump', atSec: 1 }] };
+  renderRail(new Map(), { scenes: [first, muted, last], onOpenEffects });
+  expect(screen.getByRole('option', { name: 'With active effects (2)' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Filter shots'), { target: { value: 'effects' } });
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Edit effects for shot 2' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit effects for shot 3' }));
+  expect(onOpenEffects).toHaveBeenCalledExactlyOnceWith(last);
+});
+
 describe('FilmShotsPanel notes (#24996)', () => {
   it('counts notes on the row and filters to shots with notes', () => {
     const noted = { ...scene('door', 0), notes: [{ text: 'redo the hands', start: 0, end: 10 }, { text: 'softer', start: 12, end: 20 }] };

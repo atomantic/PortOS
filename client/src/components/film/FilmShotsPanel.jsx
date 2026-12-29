@@ -90,10 +90,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
       if (target) select(target);
     } else if (action.anchor) checklist?.onOpenPanel?.(action.anchor);
   };
+  const effectCounts = useMemo(() => new Map(scenes.map(item => [item.sceneId, shotEffectCount(item)])), [scenes]);
+  const withEffects = scenes.filter(item => effectCounts.get(item.sceneId) > 0).length;
   const notedCount = scenes.filter(item => item.notes.length).length;
   const matches = scenes.filter(item => {
     const status = statuses.get(item.sceneId);
     if (filter === 'picture') return status !== 'none';
+    if (filter === 'effects') return effectCounts.get(item.sceneId) > 0;
     if (filter === 'notes') return item.notes.length > 0;
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
     return filter === 'all' || filter === status;
@@ -133,6 +136,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
             <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
             {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
             <option value="voice">Voice</option>
+            <option value="effects">With active effects ({withEffects})</option>
             <option value="notes">With notes ({notedCount})</option>
           </select>
         </div>
@@ -172,7 +176,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;
           const status = statuses.get(item.sceneId);
-          const fxCount = shotEffectCount(item);
+          const fxCount = effectCounts.get(item.sceneId);
           const hasOwnLook = item.filmLook != null;
           return (
             <li key={item.sceneId} className="flex min-w-0 items-center">
