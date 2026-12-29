@@ -33,6 +33,8 @@ const effects = vi.hoisted(() => {
     checkOverlayTextInBackground: vi.fn(),
     startDependencyRepair: resolves({ project }),
     getDependencyImpact: resolves({ shots: [], evidence: [] }),
+    getPublishKitCropPreview: resolves({ renderHistoryId: 'render-1', filename: 'final.mp4', width: 1920, height: 1080, startSec: 0, endSec: 15 }),
+    describePublishFrameSource: resolves({ kind: 'final', src: '/api/music-video/example-project/publish-kit/video?render=render-1', durationSec: 30, fps: 24, mirrored: false }),
     reviewArtifact: resolves({ project }),
     prepareProductionReview: resolves({ project }),
     renderProductionProof: resolves({ jobId: 'example-job' }),
@@ -139,6 +141,11 @@ vi.mock('../services/musicVideo/youtubeThumbnail.js', async (importOriginal) => 
   ...await importOriginal(),
   paintYoutubeThumbnail: effects.paintYoutubeThumbnail,
 }));
+vi.mock('../services/musicVideo/publishKit.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getPublishKitCropPreview: effects.getPublishKitCropPreview,
+  describePublishFrameSource: effects.describePublishFrameSource,
+}));
 vi.mock('../services/musicVideo/continueShot.js', async (importOriginal) => ({
   ...await importOriginal(),
   continueFromPreviousShot: effects.continueFromPreviousShot,
@@ -210,6 +217,9 @@ const operations = [
   ['post', `${PROJECT}/dependency-repairs`, { basis: 'example-basis' }, effects.startDependencyRepair, 201],
   // The preview decodes the song master with ffmpeg (#13097).
   ['get', `${PROJECT}/dependency-impact`, undefined, effects.getDependencyImpact, 200],
+  // Both publish-kit previews probe the final render or shot clip with ffprobe.
+  ['get', `${PROJECT}/publish-kit/crop-preview`, undefined, effects.getPublishKitCropPreview, 200],
+  ['get', `${PROJECT}/publish-kit/frame-source`, undefined, effects.describePublishFrameSource, 200],
   ['post', `${PROJECT}/production-review/prepare`, { providerId: 'example-provider', model: 'example-model' }, effects.prepareProductionReview, 200],
   ['post', `${PROJECT}/production-review/proof`, { startSec: 0, endSec: 12 }, effects.renderProductionProof, 202],
   ['post', `${PROJECT}/production-review/text-check`, {}, effects.startOverlayTextCheck, 202],
@@ -254,6 +264,13 @@ describe('Music Video pre-guard writes behind the default-deny gate (#13055, #16
 
   it('refuses the dependency-impact read, which decodes the song master with ffmpeg (#13097), from a remote caller', async () => {
     await expectRemoteRefusal(mounts, ['get', `${PROJECT}/dependency-impact`, undefined, effects.getDependencyImpact]);
+  });
+
+  it('refuses publish-kit crop-preview and frame-source reads, which probe media with ffprobe, from a remote caller', async () => {
+    for (const [path, effect] of [
+      [`${PROJECT}/publish-kit/crop-preview`, effects.getPublishKitCropPreview],
+      [`${PROJECT}/publish-kit/frame-source`, effects.describePublishFrameSource],
+    ]) await expectRemoteRefusal(mounts, ['get', path, undefined, effect]);
   });
 
   it('refuses a remote composition import or vocal-stem upload and starts the overlay check for a local import', async () => {
