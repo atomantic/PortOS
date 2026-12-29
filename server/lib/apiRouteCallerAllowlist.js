@@ -210,5 +210,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/catalog/ingredients/:id/media',
     // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
     'GET /api/media/usages',
+    // Older media galleries still fetch the full holders map.
+    'GET /api/media/holders',
   ]),
 });

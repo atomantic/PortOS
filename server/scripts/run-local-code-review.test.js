@@ -181,6 +181,12 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
 
   const binDir = join(root, 'bin');
   await mkdir(binDir);
+  const scratchDir = join(root, 'scratch');
+  await mkdir(scratchDir);
+  const invocationsFile = join(root, 'codex-invocations.txt');
+  // The app-server inherits an allowlisted environment. Configure the fake
+  // executable through a private fixture file shared with the clock preload.
+  const launchFixture = join(root, 'codex-launch.json');
   // Freeze budget accounting and hold only the review's 250ms deadlines.
   // The synthetic server advances
   // them after it has reached the phase this case is intended to exercise.
@@ -189,14 +195,15 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
   await writeFile(clockPreload, `
     const cp = require('node:child_process');
     const { syncBuiltinESMExports } = require('node:module');
-    const { writeFileSync } = require('node:fs');
+    const { readFileSync, writeFileSync } = require('node:fs');
+    const { clockFile } = JSON.parse(readFileSync(${JSON.stringify(launchFixture)}, 'utf8'));
     const realSetTimeout = globalThis.setTimeout;
     const realClearTimeout = globalThis.clearTimeout;
     const pending = new Map();
     let now = Date.now();
-    if (process.env.FAKE_CODEX_CLOCK_FILE) Date.now = () => now;
+    if (clockFile) Date.now = () => now;
     globalThis.setTimeout = (callback, ms, ...args) => {
-      if (!process.env.FAKE_CODEX_CLOCK_FILE || ms !== 250) return realSetTimeout(callback, ms, ...args);
+      if (!clockFile || ms !== 250) return realSetTimeout(callback, ms, ...args);
       const handle = realSetTimeout(() => {}, 2147483647);
       pending.set(handle, () => callback(...args));
       return handle;
@@ -218,7 +225,7 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
           setImmediate(() => {
             now += 250;
             const timers = [...pending];
-            writeFileSync(process.env.FAKE_CODEX_CLOCK_FILE, JSON.stringify({ timersFired: timers.length }));
+            writeFileSync(clockFile, JSON.stringify({ timersFired: timers.length }));
             for (const [handle, fire] of timers) {
               globalThis.clearTimeout(handle);
               fire();
@@ -232,17 +239,12 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
   `);
   const fakeCodex = join(binDir, 'fake-codex.cjs');
   await writeFile(fakeCodex, `
-    const { writeFileSync, appendFileSync, readdirSync } = require('node:fs');
+    const { readFileSync, writeFileSync, appendFileSync, readdirSync } = require('node:fs');
     const readline = require('node:readline');
 
-    if (process.env.FAKE_CODEX_INVOCATION_FILE) {
-      appendFileSync(process.env.FAKE_CODEX_INVOCATION_FILE, String(process.pid) + '\\n');
-    }
-    if (process.env.FAKE_CODEX_PID_FILE) {
-      writeFileSync(process.env.FAKE_CODEX_PID_FILE, String(process.pid));
-    }
-
-    const mode = process.env.FAKE_CODEX_MODE || 'success';
+    appendFileSync(${JSON.stringify(invocationsFile)}, String(process.pid) + '\\n');
+    const { mode = 'success', pidFile, cwdFile, scratchFile } = JSON.parse(readFileSync(${JSON.stringify(launchFixture)}, 'utf8'));
+    if (pidFile) writeFileSync(pidFile, String(process.pid));
     const rl = readline.createInterface({ input: process.stdin, terminal: false });
 
     rl.on('line', (line) => {
@@ -251,8 +253,8 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
         const msg = JSON.parse(line);
         if (msg.method === 'initialize') {
           if (mode === 'pre-turn-timeout') {
-            const scratch = readdirSync(process.env.TMPDIR).filter(name => name.startsWith('portos-codex-text-'));
-            writeFileSync(process.env.FAKE_CODEX_SCRATCH_FILE, JSON.stringify(scratch));
+            const scratch = readdirSync(${JSON.stringify(scratchDir)}).filter(name => name.startsWith('portos-codex-text-'));
+            writeFileSync(scratchFile, JSON.stringify(scratch));
             process.stdout.write(JSON.stringify({ method: 'test/advance-review-clock' }) + '\\n');
             return;
           }
@@ -262,8 +264,8 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
             result: { user: { email: 'user@example.com' } }
           }) + '\\n');
         } else if (msg.method === 'thread/start') {
-          if (msg.params?.cwd && process.env.FAKE_CODEX_CWD_FILE) {
-            writeFileSync(process.env.FAKE_CODEX_CWD_FILE, msg.params.cwd);
+          if (msg.params?.cwd && cwdFile) {
+            writeFileSync(cwdFile, msg.params.cwd);
           }
           process.stdout.write(JSON.stringify({
             jsonrpc: '2.0',
@@ -356,12 +358,10 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
     },
   }));
 
-  const scratchDir = join(root, 'scratch');
-  await mkdir(scratchDir);
-  const invocationsFile = join(root, 'codex-invocations.txt');
   const unrelatedChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
 
-  const runReview = (request, envOverrides = {}) => {
+  const runReview = async (request, launch = {}) => {
+    await writeFile(launchFixture, JSON.stringify(launch));
     const env = {
       ...process.env,
       PATH: `${binDir}${delimiter}${process.env.PATH || ''}`,
@@ -369,11 +369,9 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
       NODE_ENV: 'test',
       MEMORY_BACKEND: 'file',
       PORTOS_DATA_ROOT: root,
-      FAKE_CODEX_INVOCATION_FILE: invocationsFile,
       TMPDIR: scratchDir,
       TMP: scratchDir,
       TEMP: scratchDir,
-      ...envOverrides,
     };
     delete env.VITEST;
     const child = spawn(process.execPath, ['--require', clockPreload, '--preserve-symlinks', '--preserve-symlinks-main', join(root, 'server/scripts/run-local-code-review.mjs')], {
@@ -399,7 +397,7 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
     const cwdFile1 = join(root, 'codex-success-cwd.txt');
     const successRes = await runReview(
       { backend: 'provider:codex', diff: 'diff --git a/a.js b/a.js' },
-      { FAKE_CODEX_MODE: 'success', FAKE_CODEX_PID_FILE: pidFile1, FAKE_CODEX_CWD_FILE: cwdFile1 },
+      { mode: 'success', pidFile: pidFile1, cwdFile: cwdFile1 },
     );
 
     expect(successRes.code, successRes.stderr).toBe(0);
@@ -425,7 +423,7 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
     const cwdFile2 = join(root, 'codex-timeout-cwd.txt');
     const timeoutRes = await runReview(
       { backend: 'provider:codex', diff: 'diff --git a/b.js b/b.js', timeoutMs: 250 },
-      { FAKE_CODEX_MODE: 'timeout', FAKE_CODEX_PID_FILE: pidFile2, FAKE_CODEX_CWD_FILE: cwdFile2, FAKE_CODEX_CLOCK_FILE: join(root, 'turn-clock.json') },
+      { mode: 'timeout', pidFile: pidFile2, cwdFile: cwdFile2, clockFile: join(root, 'turn-clock.json') },
     );
 
     expect(timeoutRes.code).toBe(1);
@@ -452,9 +450,9 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
     const preTurnScratchFile = join(root, 'pre-turn-scratch.json');
     const preTurnRes = await runReview(
       { backend: 'provider:codex', diff: 'diff --git a/b.js b/b.js', timeoutMs: 250 },
-      { FAKE_CODEX_MODE: 'pre-turn-timeout', FAKE_CODEX_PID_FILE: preTurnPidFile,
-        FAKE_CODEX_CWD_FILE: preTurnCwdFile, FAKE_CODEX_SCRATCH_FILE: preTurnScratchFile,
-        FAKE_CODEX_CLOCK_FILE: join(root, 'pre-turn-clock.json') },
+      { mode: 'pre-turn-timeout', pidFile: preTurnPidFile,
+        cwdFile: preTurnCwdFile, scratchFile: preTurnScratchFile,
+        clockFile: join(root, 'pre-turn-clock.json') },
     );
     expect(preTurnRes.code, preTurnRes.stderr).toBe(1);
     expect(JSON.parse(preTurnRes.stdout)).toMatchObject({ ok: false, error: expect.stringMatching(/250ms/) });
@@ -476,7 +474,6 @@ it('shuts down the Codex app-server child and cleans up scratch resources after 
 
     const nonCodexRes = await runReview(
       { backend: 'provider:unsupported', diff: 'diff --git a/c.js b/c.js' },
-      { FAKE_CODEX_MODE: 'success' },
     );
     expect(nonCodexRes.code).toBe(1);
     const nonCodexStdout = JSON.parse(nonCodexRes.stdout.trim());

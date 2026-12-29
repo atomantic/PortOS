@@ -11,6 +11,10 @@ import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-media-holders-' });
 const registry = vi.hoisted(() => ({ peers: [] }));
 const fetchPeer = vi.hoisted(() => vi.fn());
+vi.mock('./imageGen/imageRecords.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, readImagePrimary: vi.fn(actual.readImagePrimary) };
+});
 
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 vi.mock('./instances.js', async () => ({ ...(await vi.importActual('./instances.js')), getPeers: async () => registry.peers }));
@@ -24,6 +28,7 @@ vi.mock('../lib/trashFiles.js', () => ({ trashFiles: vi.fn(async () => {}) }));
 
 const { PATHS, atomicWrite, readJSONFile } = await import('../lib/fileUtils.js');
 const { listMediaHolders, makeMediaPrimary, recordPeerInventory, recordPeerReport, readPeerReports } = await import('./mediaHolders.js');
+const { readImagePrimary } = await import('./imageGen/imageRecords.js');
 const { hostFileOn, listHostedEntries } = await import('./peer/peerHostedMedia.js');
 
 const STORE = join(PATHS.data, 'media-holders.json');
@@ -37,6 +42,7 @@ beforeEach(async () => {
   await atomicWrite(STORE, { version: 1, holdings: { 'inst-a': { video: { 'v1.mp4': '2026-05-02T00:00:00.000Z' } } }, releases: [] });
   registry.peers = [HOLDER];
   fetchPeer.mockReset();
+  readImagePrimary.mockClear();
 });
 
 afterAll(cleanup);
@@ -71,6 +77,48 @@ describe('listMediaHolders', () => {
         ],
       },
     });
+  });
+});
+
+describe('scoped media holders lookup', () => {
+  it('matches GET entries for the selected files and reads only the requested image primary', async () => {
+    mkdirSync(PATHS.images, { recursive: true });
+    writeFileSync(join(PATHS.images, 'only-local.png'), 'bytes');
+    writeFileSync(join(PATHS.images, 'LOOKUP.png'), 'bytes');
+    await atomicWrite(join(PATHS.images, 'lookup.metadata.json'), { primaryInstanceId: 'inst-a' });
+    await atomicWrite(join(PATHS.data, 'video-history.json'), [
+      { id: 'v1', filename: 'v1.mp4' },
+      { id: 'alias', filename: 'v1.mp4', primaryInstanceId: 'local-inst' },
+      { id: 'v2', filename: 'another.mp4' },
+    ]);
+    await hostFileOn('video', 'v1.mp4', 'inst-a');
+    await atomicWrite(STORE, {
+      version: 1,
+      holdings: { 'inst-a': { image: { 'lookup.png': true, 'unrequested.png': true }, video: { 'another.mp4': true } } },
+      releases: [{
+        kind: 'video', filename: 'v1.mp4', peerId: 'rec-a', primaryInstanceId: 'local-inst',
+        primaryAt: '2026-05-01T00:00:00.000Z', queuedAt: '2026-05-01T00:00:00.000Z',
+      }],
+    });
+
+    const full = await listMediaHolders();
+    readImagePrimary.mockClear();
+    const scoped = await listMediaHolders({
+      cardKeys: ['video:alias', 'video:another.mp4', 'image:lookup.png', 'image:only-local.png', 'image:../outside.png'],
+    });
+    expect(scoped).toEqual({
+      self: full.self,
+      items: { 'video:v1.mp4': full.items['video:v1.mp4'], 'image:lookup.png': full.items['image:lookup.png'] },
+    });
+    expect(scoped.items['image:lookup.png'].holders).toHaveLength(1);
+    expect(scoped.items['video:v1.mp4'].cardKeys).toEqual(['video:v1', 'video:alias']);
+    expect(scoped.items['video:v1.mp4'].holders).toContainEqual(expect.objectContaining({ instanceId: 'inst-a', releasePending: true }));
+    expect(readImagePrimary).toHaveBeenCalledExactlyOnceWith('lookup.png', expect.any(Set));
+  });
+
+  it('returns an empty map and avoids reading image primaries when no cards are requested', async () => {
+    expect(await listMediaHolders({ cardKeys: [] })).toEqual({ self: 'local-inst', items: {} });
+    expect(readImagePrimary).not.toHaveBeenCalled();
   });
 });
 

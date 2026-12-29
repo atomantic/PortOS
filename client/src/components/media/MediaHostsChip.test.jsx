@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
-const api = vi.hoisted(() => ({ makeMediaPrimary: vi.fn(), getMediaHolders: vi.fn() }));
+const api = vi.hoisted(() => ({ makeMediaPrimary: vi.fn(), lookupMediaHolders: vi.fn() }));
 vi.mock('../../services/apiMedia.js', () => ({
   makeMediaPrimary: api.makeMediaPrimary,
-  getMediaHolders: api.getMediaHolders,
+  lookupMediaHolders: api.lookupMediaHolders,
 }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('../ui/Toast');
@@ -17,7 +17,7 @@ const entry = (holders) => ({ kind: 'video', filename: 'v1.mp4', cardKeys: ['vid
 
 beforeEach(() => {
   api.makeMediaPrimary.mockReset();
-  api.getMediaHolders.mockResolvedValue({ self: 'inst-self', items: {} });
+  api.lookupMediaHolders.mockResolvedValue({ self: 'inst-self', items: {} });
   toast.success.mockClear();
   toast.error.mockClear();
 });

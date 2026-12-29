@@ -7,7 +7,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { mediaUsageLookupSchema } from '../lib/mediaGenerationValidation.js';
+import { mediaKeyLookupSchema } from '../lib/mediaGenerationValidation.js';
 import { getMediaUsageIndex } from '../services/mediaUsage.js';
 
 const router = Router();
@@ -17,7 +17,7 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 router.post('/lookup', asyncHandler(async (req, res) => {
-  const { keys } = validateRequest(mediaUsageLookupSchema, req.body ?? {});
+  const { keys } = validateRequest(mediaKeyLookupSchema, req.body ?? {});
   const index = await getMediaUsageIndex();
   const items = {};
   for (const key of keys) {

@@ -91,6 +91,20 @@ it('keeps one-shot media picker actions as plain buttons', () => {
 });
 
 describe('MediaCard', () => {
+  it('registers lookup keys when cards mount and releases them as cards leave', () => {
+    const release = vi.fn();
+    const retainLookups = vi.fn(() => release);
+    const view = (item) => <MediaCard item={item} retainLookups={retainLookups} />;
+    const { rerender, unmount } = render(view(imageItem));
+    expect(retainLookups).toHaveBeenCalledExactlyOnceWith(imageItem.key);
+
+    rerender(view({ ...imageItem, key: 'image:other.png' }));
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(retainLookups).toHaveBeenLastCalledWith('image:other.png');
+    unmount();
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
   it('skips repeated renders when its item and action props are unchanged', () => {
     let promptReads = 0;
     const stableItem = {

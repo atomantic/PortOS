@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 
 // Mock the socket module so the test can drive the 'media:annotation:updated'
 // handler that the hook subscribes to.
@@ -7,8 +8,15 @@ const handlers = new Map();
 vi.mock('../services/socket', () => ({
   default: {
     emit: vi.fn(),
-    on: (event, fn) => { handlers.set(event, fn); },
-    off: (event, fn) => { if (handlers.get(event) === fn) handlers.delete(event); },
+    on: (event, fn) => {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event).add(fn);
+    },
+    off: (event, fn) => {
+      const listeners = handlers.get(event);
+      listeners?.delete(fn);
+      if (listeners?.size === 0) handlers.delete(event);
+    },
   },
 }));
 
@@ -21,17 +29,22 @@ vi.mock('../services/apiImageVideo.js', () => ({
   setMediaAnnotation: (...args) => setMediaAnnotation(...args),
   setMediaAnnotationsBulk: (...args) => setMediaAnnotationsBulk(...args),
 }));
-vi.mock('../services/apiMedia.js', () => ({
-  getMediaHolders: vi.fn(async () => ({ items: {} })),
-  lookupMediaUsages: vi.fn(async () => ({ items: {} })),
+const { lookupMediaHolders, lookupMediaUsages } = vi.hoisted(() => ({
+  lookupMediaHolders: vi.fn(),
+  lookupMediaUsages: vi.fn(),
 }));
+vi.mock('../services/apiMedia.js', () => ({ lookupMediaHolders, lookupMediaUsages }));
 
 vi.mock('../components/ui/Toast');
 
 import { useMediaAnnotations } from './useMediaAnnotations.js';
+import { refreshMediaHolders } from './useMediaHolders.js';
 
-const emit = (payload) => act(() => { handlers.get('media:annotation:updated')(payload); });
-const emitBulk = (payload) => act(() => { handlers.get('media:annotations:bulk-updated')(payload); });
+const dispatch = (event, payload) => act(() => {
+  for (const handler of handlers.get(event) ?? []) handler(payload);
+});
+const emit = (payload) => dispatch('media:annotation:updated', payload);
+const emitBulk = (payload) => dispatch('media:annotations:bulk-updated', payload);
 
 // Mount the hook, wait until it has subscribed to the socket, then flush the
 // mount fetch's setAnnotations commit so the initial enrichAll({}) can't land
@@ -42,6 +55,90 @@ async function mountHook() {
   await act(async () => {});
   return result;
 }
+
+function holderItems(keys) {
+  return {
+    self: 'inst-self',
+    items: Object.fromEntries(keys.map((key) => {
+      const filename = `${key.slice('video:'.length)}.mp4`;
+      return [`video:${filename}`, { kind: 'video', filename, cardKeys: [key], primaryInstanceId: 'inst-peer', holders: [
+        { instanceId: 'inst-peer', name: 'Peer', self: false, primary: true, releasePending: false },
+      ] }];
+    })),
+  };
+}
+
+describe('useMediaAnnotations — visible card lookups', () => {
+  beforeEach(() => {
+    listMediaAnnotations.mockResolvedValue({ annotations: {} });
+    lookupMediaHolders.mockReset().mockImplementation(async (keys) => holderItems(keys));
+    lookupMediaUsages.mockReset().mockResolvedValue({ items: {} });
+  });
+  afterEach(cleanup);
+
+  function useRegisteredCards(keys) {
+    const { getCardProps } = useMediaAnnotations();
+    const { retainLookups } = getCardProps(keys[0]);
+    useEffect(() => {
+      const releases = keys.map(retainLookups);
+      return () => releases.forEach((release) => release());
+    }, [keys, retainLookups]);
+    return getCardProps;
+  }
+
+  it('batches only registered cards through both lookups and never fetches on mount alone', async () => {
+    await mountHook();
+    expect(lookupMediaHolders).not.toHaveBeenCalled();
+    expect(lookupMediaUsages).not.toHaveBeenCalled();
+
+    const keys = Array.from({ length: 1001 }, (_, i) => `video:bulk-${i}`);
+    renderHook(() => useRegisteredCards(keys));
+    await waitFor(() => expect(lookupMediaHolders.mock.calls.flatMap(([batch]) => batch)).toEqual(keys));
+    expect(lookupMediaHolders.mock.calls.map(([batch]) => batch.length)).toEqual([500, 500, 1]);
+    expect(lookupMediaUsages.mock.calls.map(([batch]) => batch.length)).toEqual([500, 500, 1]);
+  });
+
+  it('refreshes only current cards and preserves equivalent entries until a holder changes', async () => {
+    const gone = 'video:filtered-away';
+    const kept = 'video:still-rendered';
+    const { result, rerender } = renderHook(({ keys }) => useRegisteredCards(keys), { initialProps: { keys: [gone, kept] } });
+    await waitFor(() => expect(result.current(kept).hosts?.primaryInstanceId).toBe('inst-peer'));
+    const entry = result.current(kept).hosts;
+
+    rerender({ keys: [kept] });
+    dispatch('media:holders:changed');
+    await waitFor(() => expect(lookupMediaHolders).toHaveBeenLastCalledWith([kept], { silent: true }));
+    expect(result.current(kept).hosts).toBe(entry);
+    expect(result.current(gone).hosts).toBeNull();
+
+    lookupMediaHolders.mockResolvedValueOnce({ self: 'inst-self', items: {} });
+    act(() => refreshMediaHolders());
+    await waitFor(() => expect(result.current(kept).hosts).toBeNull());
+    expect(lookupMediaHolders).toHaveBeenLastCalledWith([kept], { silent: true });
+    expect(lookupMediaHolders).toHaveBeenCalledTimes(3);
+  });
+
+  it('reconciles after a reconnect during a lookup while still displaying the first response', async () => {
+    const key = 'video:pending';
+    let resolveFirst;
+    let resolveNext;
+    lookupMediaHolders
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveNext = resolve; }));
+    const keys = [key];
+    const { result } = renderHook(() => useRegisteredCards(keys));
+    await waitFor(() => expect(resolveFirst).toEqual(expect.any(Function)));
+
+    dispatch('connect');
+    await act(async () => resolveFirst(holderItems(keys)));
+    expect(result.current(key).hosts?.primaryInstanceId).toBe('inst-peer');
+    await waitFor(() => expect(resolveNext).toEqual(expect.any(Function)));
+    expect(lookupMediaHolders.mock.calls.map(([batch]) => batch)).toEqual([keys, keys]);
+
+    await act(async () => resolveNext({ self: 'inst-self', items: {} }));
+    expect(result.current(key).hosts).toBeNull();
+  });
+});
 
 describe('useMediaAnnotations — socket bail-out guard', () => {
   beforeEach(() => {

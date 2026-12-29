@@ -1,4 +1,4 @@
-import { memo, Suspense, useId, useRef, useState } from 'react';
+import { memo, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown, Copy, FolderPlus, LayoutGrid, Layers, Library, ScanEye } from '../icons';
 import MediaImage from '../MediaImage';
 import AddToCollectionMenu from './AddToCollectionMenu';
@@ -364,6 +364,7 @@ function MediaCard({
   onAnnotate,
   onAnalyzePrompt,
   canAnalyzePrompt = true,
+  retainLookups,
   // Holders entry from useMediaAnnotations' getCardProps (useMediaHolders):
   // where the render lives when another machine holds it too.
   hosts = null,
@@ -372,6 +373,7 @@ function MediaCard({
   // `onDelete(item, { force: true })`.
   usages = null,
 }) {
+  useEffect(() => retainLookups?.(item.key), [retainLookups, item.key]);
   const { kind, downloadUrl } = item;
   // A title names a video that has no prompt (upload/download); it is display-only.
   const prompt = mediaDisplayText(item);
