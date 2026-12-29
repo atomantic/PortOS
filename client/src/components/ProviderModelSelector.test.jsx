@@ -252,18 +252,26 @@ describe('ProviderModelSelector', () => {
     expect(onProviderChange).toHaveBeenCalledWith('example-tui');
   });
 
-  it('renders every current Codex fallback choice, including GPT-6.1 Sol', () => {
-    const codexModels = SHIPPED_PROVIDERS.providers.codex.models;
-    expect(codexModels).toContain('gpt-6.1-sol');
+  it('renders every current Codex fallback choice, including GPT-6.3 Astra, GPT-6.2 Sol, and GPT-6.1 Terra', () => {
+    const codexProvider = SHIPPED_PROVIDERS.providers.codex;
+    const codexModels = codexProvider.models;
+    expect(codexModels).toEqual(expect.arrayContaining(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-luna']));
+    expect(codexProvider).toMatchObject({
+      defaultModel: 'gpt-6.1-terra',
+      lightModel: 'gpt-6-luna',
+      mediumModel: 'gpt-6.1-terra',
+      heavyModel: 'gpt-6.2-sol',
+      ultraModel: 'gpt-6.3-astra',
+    });
     renderSelector({
       providers: [{ id: 'codex', name: 'Codex CLI', type: 'cli', models: codexModels }],
       selectedProviderId: 'codex',
-      selectedModel: 'gpt-6.1-sol',
+      selectedModel: codexProvider.defaultModel,
       availableModels: codexModels,
     });
     const modelSelect = screen.getAllByRole('combobox')[1];
     expect([...modelSelect.querySelectorAll('option')].map((option) => option.value)).toEqual([...codexModels].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
-    expect(modelSelect.value).toBe('gpt-6.1-sol');
+    expect(modelSelect.value).toBe('gpt-6.1-terra');
   });
 
   it('renders every current Antigravity fallback choice, including Gemini 4 Neon, Carbon, and Helium', () => {

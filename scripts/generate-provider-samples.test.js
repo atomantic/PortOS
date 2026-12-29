@@ -39,6 +39,24 @@ describe('provider sample generator', () => {
     expect(providers.grok.contextWindow).toBe(500000);
   });
 
+  it('offers current GPT-6 tier defaults on Codex presets while retaining API-compatible fallback models', () => {
+    for (const variant of ['sample', 'reference']) {
+      const providers = buildProviders(variant);
+      for (const id of ['codex', 'codex-tui']) {
+        expect(providers[id].models).toEqual(expect.arrayContaining([
+          'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-luna',
+        ]));
+        expect(providers[id]).toMatchObject({
+          defaultModel: 'gpt-6.1-terra',
+          lightModel: 'gpt-6-luna',
+          mediumModel: 'gpt-6.1-terra',
+          heavyModel: 'gpt-6.2-sol',
+          ultraModel: 'gpt-6.3-astra',
+        });
+      }
+    }
+  });
+
   it('offers Gemini 4 Neon, Carbon, Helium, and concrete tier defaults on Antigravity presets while retaining configured-default', () => {
     for (const variant of ['sample', 'reference']) {
       const providers = buildProviders(variant);

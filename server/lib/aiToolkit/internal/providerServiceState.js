@@ -14,13 +14,23 @@ import { LOCAL_RUNTIME_MARKER_KEYS } from './localRuntimeMarkers.js';
 
 const CODEX_MODEL_KEYS = ['defaultModel', 'lightModel', 'mediumModel', 'heavyModel'];
 export const CODEX_MODEL_DEFAULTS = {
+  defaultModel: 'gpt-6.1-terra',
+  lightModel: 'gpt-6-luna',
+  mediumModel: 'gpt-6.1-terra',
+  heavyModel: 'gpt-6.2-sol',
+  ultraModel: 'gpt-6.3-astra',
+};
+// Tier pins earlier seeds shipped that OpenAI has since retired from ChatGPT-authenticated Codex.
+// PortOS re-points them only when the catalog no longer lists the retired id and lists its replacement.
+const RETIRED_CODEX_TIER_PINS = {
   defaultModel: 'gpt-5.6-terra',
-  lightModel: 'gpt-5.6-luna',
   mediumModel: 'gpt-5.6-terra',
   heavyModel: 'gpt-5.6-sol',
-  ultraModel: 'gpt-6-astra',
 };
 const PRIOR_CODEX_MODEL_CATALOGS = [
+  ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
+  ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
+  ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
   ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex-spark'],
   ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex-spark'],
   ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'],
@@ -132,6 +142,18 @@ function canonicalProviderContextWindow(provider) {
   return null;
 }
 
+function repointRetiredTierPins(provider, retiredPins, defaults) {
+  if (!Array.isArray(provider.models)) return false;
+  let changed = false;
+  for (const [key, retired] of Object.entries(retiredPins)) {
+    const target = defaults[key];
+    if (provider[key] !== retired || provider.models.includes(retired) || !provider.models.includes(target)) continue;
+    provider[key] = target;
+    changed = true;
+  }
+  return changed;
+}
+
 function migrateCodexProvider(data) {
   if (!data?.providers) return false;
   let changed = false;
@@ -158,6 +180,7 @@ function migrateCodexProvider(data) {
       provider.ultraModel = ultraModel;
       changed = true;
     }
+    if (repointRetiredTierPins(provider, RETIRED_CODEX_TIER_PINS, CODEX_MODEL_DEFAULTS)) changed = true;
   }
   return changed;
 }
@@ -228,18 +251,6 @@ function upgradeAntigravityTierPins(provider, { populateMissing }) {
   }
 }
 
-function repointRetiredAntigravityTierPins(provider) {
-  if (!Array.isArray(provider.models)) return false;
-  let changed = false;
-  for (const [key, retired] of Object.entries(RETIRED_ANTIGRAVITY_TIER_PINS)) {
-    const target = ANTIGRAVITY_MODEL_DEFAULTS[key];
-    if (provider[key] !== retired || provider.models.includes(retired) || !provider.models.includes(target)) continue;
-    provider[key] = target;
-    changed = true;
-  }
-  return changed;
-}
-
 function migrateAntigravityModelCatalog(data) {
   if (!data?.providers) return false;
   let changed = false;
@@ -257,7 +268,7 @@ function migrateAntigravityModelCatalog(data) {
       changed = true;
     }
     // Also reached by a live-refreshed catalog, which matches no shipped list.
-    if (repointRetiredAntigravityTierPins(provider)) changed = true;
+    if (repointRetiredTierPins(provider, RETIRED_ANTIGRAVITY_TIER_PINS, ANTIGRAVITY_MODEL_DEFAULTS)) changed = true;
   }
   return changed;
 }

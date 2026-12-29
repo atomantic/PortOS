@@ -109,11 +109,11 @@ describe('Codex provider auto-migration', () => {
         'gpt-5.4',
         'gpt-5.4-mini',
       ]);
-      expect(codex.defaultModel).toBe('gpt-5.6-terra');
-      expect(codex.lightModel).toBe('gpt-5.6-luna');
-      expect(codex.mediumModel).toBe('gpt-5.6-terra');
-      expect(codex.heavyModel).toBe('gpt-5.6-sol');
-      expect(codex.ultraModel).toBe('gpt-6-astra');
+      expect(codex.defaultModel).toBe('gpt-6.1-terra');
+      expect(codex.lightModel).toBe('gpt-6-luna');
+      expect(codex.mediumModel).toBe('gpt-6.1-terra');
+      expect(codex.heavyModel).toBe('gpt-6.2-sol');
+      expect(codex.ultraModel).toBe('gpt-6.3-astra');
     });
 
     it('migrates a sentinel-only Codex TUI config to selectable tiers', async () => {
@@ -152,10 +152,10 @@ describe('Codex provider auto-migration', () => {
         'gpt-5.4',
         'gpt-5.4-mini',
       ]);
-      expect(codexTui.defaultModel).toBe('gpt-5.6-terra');
-      expect(codexTui.lightModel).toBe('gpt-5.6-luna');
-      expect(codexTui.mediumModel).toBe('gpt-5.6-terra');
-      expect(codexTui.heavyModel).toBe('gpt-5.6-sol');
+      expect(codexTui.defaultModel).toBe('gpt-6.1-terra');
+      expect(codexTui.lightModel).toBe('gpt-6-luna');
+      expect(codexTui.mediumModel).toBe('gpt-6.1-terra');
+      expect(codexTui.heavyModel).toBe('gpt-6.2-sol');
       expect(codexTui.ultraModel).toBe('gpt-6.2-astra');
     });
 
@@ -175,14 +175,17 @@ describe('Codex provider auto-migration', () => {
       });
 
       const codex = await providerService.getProviderById('codex');
-      expect(codex.ultraModel).toBe('gpt-6-astra');
+      expect(codex.ultraModel).toBe('gpt-6.3-astra');
       const onDisk = await readProvidersFile();
-      expect(onDisk.providers.codex).toMatchObject({ models: CODEX_SHIPPED_MODELS, ultraModel: 'gpt-6-astra' });
+      expect(onDisk.providers.codex).toMatchObject({ models: CODEX_SHIPPED_MODELS, ultraModel: 'gpt-6.3-astra' });
     });
 
     it.each([
       ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'],
       ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex-spark'],
+      ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
+      ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
+      ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini'],
     ].map(models => [models]))('widens a prior-seeded Codex catalog without changing selected pins (%j)', async (priorModels) => {
       await writeProvidersFile({
         activeProvider: 'codex',
@@ -222,7 +225,66 @@ describe('Codex provider auto-migration', () => {
       expect(codex.lightModel).toBe('gpt-5.6-sol');
       expect(codex.mediumModel).toBe('gpt-5.6-luna');
       expect(codex.heavyModel).toBe('gpt-5.6-terra');
+      expect(codex.ultraModel).toBe('gpt-6.3-astra');
+    });
+
+    it('re-points retired shipped Codex tier pins on a live-refreshed catalog without touching that catalog or user pins', async () => {
+      const models = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
+      await writeProvidersFile({
+        activeProvider: 'codex',
+        providers: {
+          codex: {
+            id: 'codex',
+            name: 'Codex CLI',
+            type: 'cli',
+            command: 'codex',
+            contextWindow: 1000000,
+            models: [...models],
+            defaultModel: 'gpt-5.6-terra',
+            lightModel: 'gpt-5.6-sol',
+            mediumModel: 'gpt-5.6-terra',
+            heavyModel: 'gpt-5.6-sol',
+            ultraModel: 'gpt-6-astra',
+          },
+        },
+      });
+
+      const codex = await providerService.getProviderById('codex');
+      expect(codex.models).toEqual(models);
+      expect(codex.defaultModel).toBe('gpt-6.1-terra');
+      expect(codex.mediumModel).toBe('gpt-6.1-terra');
+      expect(codex.heavyModel).toBe('gpt-6.2-sol');
+      // A retired pin on a tier PortOS never shipped it for is the user's own choice.
+      expect(codex.lightModel).toBe('gpt-5.6-sol');
       expect(codex.ultraModel).toBe('gpt-6-astra');
+    });
+
+    it.each([
+      ['the catalog still lists the retired pins', ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-5.6-terra', 'gpt-5.6-sol']],
+      ['the replacements are not listed', ['gpt-6.3-astra']],
+    ])('keeps prior shipped Codex pins when %s', async (_case, models) => {
+      await writeProvidersFile({
+        activeProvider: 'codex',
+        providers: {
+          codex: {
+            id: 'codex',
+            name: 'Codex CLI',
+            type: 'cli',
+            command: 'codex',
+            contextWindow: 1000000,
+            models: [...models],
+            defaultModel: 'gpt-5.6-terra',
+            mediumModel: 'gpt-5.6-terra',
+            heavyModel: 'gpt-5.6-sol',
+          },
+        },
+      });
+
+      const codex = await providerService.getProviderById('codex');
+      expect(codex.models).toEqual(models);
+      expect(codex.defaultModel).toBe('gpt-5.6-terra');
+      expect(codex.mediumModel).toBe('gpt-5.6-terra');
+      expect(codex.heavyModel).toBe('gpt-5.6-sol');
     });
 
     it('widens the 2026-08 seeded Codex catalog to include GPT-6 and GPT-5.4/5.5 models', async () => {
