@@ -27,7 +27,7 @@ import { describeFrameStats, isDegenerateFrame } from '../../lib/image/imageFram
 import { ensureReactorRuntime } from './reactorRuntime.js';
 import { prepareReactorStartingFrame } from '../../lib/reactorStartingFrame.js';
 
-export const REACTOR_API_BASE = 'https://api.reactor.inc';
+const REACTOR_API_BASE = 'https://api.reactor.inc';
 export const REACTOR_MODEL_ID = 'fast-h3';
 
 const REACTOR_TOKEN_TIMEOUT_MS = 15_000;
@@ -64,7 +64,7 @@ export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
  * `REACTOR_API_KEY` env var (same settings-wins-over-env precedence as
  * `videoGen/fal.js`'s `resolveFalApiKey`).
  */
-export function resolveReactorApiKey(settings) {
+function resolveReactorApiKey(settings) {
   const fromSettings = (settings?.videoGen?.reactor?.apiKey || '').trim();
   if (fromSettings) return fromSettings;
   const fromEnv = (process.env.REACTOR_API_KEY || '').trim();
@@ -75,7 +75,7 @@ export function resolveReactorApiKey(settings) {
  * Mint a short-lived session JWT scoped to `reactor/fast-h3`, bounded to one
  * concurrent session. Called internally before every submit — the raw API key never leaves this module.
  */
-export async function mintReactorToken(apiKey) {
+async function mintReactorToken(apiKey) {
   if (!apiKey) {
     throw new ServerError('No reactor.inc API key configured — set it in Settings → Credentials or the REACTOR_API_KEY env var', { status: 400, code: 'REACTOR_NOT_CONFIGURED' });
   }
