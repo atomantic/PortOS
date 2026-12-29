@@ -13,7 +13,9 @@ import {
 } from './decisionEngineSettings.js';
 import { JEV_MAX_PREMISE_CHARS } from './jev.js';
 import { LAYA_MAX_INSTRUCTIONS_CHARS, LAYA_MAX_OPTION_CHARS, LAYA_MAX_OPTIONS } from './layaMlx.js';
+import { DECISION_CLASSIFIERS_PAGE_BREADCRUMB } from './navManifest.js';
 import { z } from './schema/index.js';
+import { LOCAL_MODEL_ENGINES } from './ui/copyGlossary.js';
 
 /** The template decision in `lib/jevDecisions.js` whose reviewed sentence Jev scores for every ad-hoc question. */
 export const AD_HOC_DECISION_ID = 'ad-hoc-choice';
@@ -121,7 +123,7 @@ const FAILURE_MESSAGES = {
   [AD_HOC_DECISION_BLOCKED]: 'The abuse guard flagged the text, so it was not scored.',
   [AD_HOC_DECISION_SCREEN_UNAVAILABLE]: 'The abuse guard could not screen the text, so it was not scored.',
   [AD_HOC_DECISION_WORDING_TOO_LONG]: 'The question and its longest option are too long for the engine that would answer. Shorten them.',
-  [AD_HOC_DECISION_MODE_CLOSED]: 'The operator has not let a classifier act on this decision: its mode is Shadow or Disabled. The mode is set per decision under Models → Decision Classifiers → Local Classifier → Integrations.',
+  [AD_HOC_DECISION_MODE_CLOSED]: `The operator has not let a classifier act on this decision: its mode is Shadow or Disabled. The mode is set per decision under ${DECISION_CLASSIFIERS_PAGE_BREADCRUMB} → ${LOCAL_MODEL_ENGINES.jev.name} → Integrations.`,
   'jev-premise-too-large': 'The text is too long for the engine that would answer.',
   'laya-context-too-long': 'The text, question and options together are too long for the engine that would answer.',
 };
