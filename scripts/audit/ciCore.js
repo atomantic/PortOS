@@ -12,7 +12,7 @@ const REBALANCE_COMMANDS = Object.freeze({
   client: 'node scripts/rebalance-server-shards.js --scope client',
 });
 
-export const DEFAULT_RUNS = 30;
+const DEFAULT_RUNS = 30;
 export const MAX_RUNS = 200;
 const MIN_WINDOW_HOURS = 24;
 export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer between 1 and ${MAX_RUNS}>] [--since <ISO date or commit SHA>] [--json] [--help]`;
@@ -46,7 +46,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const COMMIT_SHA = /^[0-9a-f]{7,40}$/i;
 
 /** `--since` value: `{ ms }` for an ISO date or `{ sha }` for a commit SHA prefix; null when absent. Throws on anything else. */
-export function parseSince(value) {
+function parseSince(value) {
   if (value === undefined) return null;
   if (ISO_DATE.test(value) && Number.isFinite(Date.parse(value))) return { ms: Date.parse(value) };
   if (COMMIT_SHA.test(value)) return { sha: value.toLowerCase() };

@@ -789,7 +789,11 @@ export const postFunnelStepSchema = z.union([
 // parse/clamp (garbage falls back to the default), so only a repeated key (array) is refused.
 export const postDaysQuerySchema = z.object({ days: z.string().optional() });
 export const postLimitQuerySchema = z.object({ limit: z.string().optional(), offset: z.string().optional() });
-export const postSessionRangeQuerySchema = z.object({ from: z.string().optional(), to: z.string().optional() });
+export const postSessionRangeQuerySchema = z.object({
+  from: z.string().optional(),
+  to: z.string().optional(),
+  summary: z.string().optional(),
+});
 
 // GET /post/progress query params. `days` clamps like /post/stats: a NaN /
 // missing value falls back to the 90-day default, a value >365 is clamped, and

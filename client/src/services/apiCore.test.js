@@ -34,13 +34,14 @@ const makeResponse = ({ status = 400, ok = false, json = null } = {}) => ({
 });
 
 beforeEach(() => {
-  global.fetch = vi.fn();
+  vi.stubGlobal('fetch', vi.fn());
   toast.mockReset();
   toast.error.mockReset();
   resetDatabaseStatus();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -132,7 +133,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
 
   it('rejects with the same shape throwApiError produces, context included', async () => {
     const context = { retryable: false };
-    global.fetch.mockResolvedValue(
+    globalThis.fetch.mockResolvedValue(
       makeResponse({ status: 422, json: { error: 'bad input', code: 'VALIDATION', context } }),
     );
     await expect(request('/x')).rejects.toMatchObject({ code: 'VALIDATION', status: 422, context });
@@ -140,7 +141,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
   });
 
   it('warns instead of toasting an error for PLATFORM_UNAVAILABLE', async () => {
-    global.fetch.mockResolvedValue(
+    globalThis.fetch.mockResolvedValue(
       makeResponse({ status: 503, json: { error: 'offline', code: 'PLATFORM_UNAVAILABLE' } }),
     );
     await expect(request('/x')).rejects.toMatchObject({ code: 'PLATFORM_UNAVAILABLE' });
@@ -149,20 +150,20 @@ describe('request() error path (now delegating to throwApiError)', () => {
   });
 
   it('stays silent when { silent: true } is passed and attaches the silent-intent header', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 500, json: { error: 'boom' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 500, json: { error: 'boom' } }));
     await expect(request('/x', { silent: true })).rejects.toMatchObject({ status: 500 });
     expect(toast.error).not.toHaveBeenCalled();
-    expect(global.fetch.mock.calls[0][1].headers[SILENT_REQUEST_HEADER]).toBe('1');
+    expect(globalThis.fetch.mock.calls[0][1].headers[SILENT_REQUEST_HEADER]).toBe('1');
   });
 
   it('omits the silent-intent header on non-silent requests', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 200, ok: true, json: { ok: true } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 200, ok: true, json: { ok: true } }));
     await expect(request('/x')).resolves.toEqual({ ok: true });
-    expect(global.fetch.mock.calls[0][1].headers).not.toHaveProperty(SILENT_REQUEST_HEADER);
+    expect(globalThis.fetch.mock.calls[0][1].headers).not.toHaveProperty(SILENT_REQUEST_HEADER);
   });
 
   it('suppresses the PLATFORM_UNAVAILABLE warning toast too when { silent: true } is passed', async () => {
-    global.fetch.mockResolvedValue(
+    globalThis.fetch.mockResolvedValue(
       makeResponse({ status: 503, json: { error: 'offline', code: 'PLATFORM_UNAVAILABLE' } }),
     );
     await expect(request('/x', { silent: true })).rejects.toMatchObject({ code: 'PLATFORM_UNAVAILABLE' });
@@ -172,7 +173,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
 
   it('toasts a host-control refusal even for a silent caller, unless the read is marked optional', async () => {
     const refusal = { error: 'Host control requires an operator session.', code: 'HOST_CONTROL_FORBIDDEN' };
-    global.fetch.mockResolvedValue(makeResponse({ status: 403, json: refusal }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 403, json: refusal }));
     await expect(request('/x', { silent: true })).rejects.toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN', status: 403 });
     expect(toast.error).toHaveBeenCalledWith(refusal.error);
     toast.error.mockClear();
@@ -181,7 +182,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
   });
 
   it('rethrows a caller-owned abort without toasting it as an outage', async () => {
-    global.fetch.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
+    globalThis.fetch.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
     }));
     const controller = new AbortController();
@@ -194,7 +195,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
   });
 
   it('explains a bodyless proxy 502 instead of toasting a bare status code', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 502 }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 502 }));
     await expect(request('/x')).rejects.toMatchObject({ status: 502, code: 'SERVER_UNREACHABLE' });
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('No response from the PortOS server (HTTP 502)'));
   });
@@ -206,7 +207,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
         error: 'PostgreSQL is not reachable, so features that use the database are unavailable.',
         code,
       };
-      global.fetch.mockResolvedValue(makeResponse({ status: 503, json: dbError }));
+      globalThis.fetch.mockResolvedValue(makeResponse({ status: 503, json: dbError }));
 
       const err = await request('/brain/notes').catch((e) => e);
       expect(err).toMatchObject({ status: 503, code, toasted: true });
@@ -217,7 +218,7 @@ describe('request() error path (now delegating to throwApiError)', () => {
   );
 
   it('rejects with SERVER_UNREACHABLE code when fetch fails to connect', async () => {
-    global.fetch.mockRejectedValue(new Error('Connection refused'));
+    globalThis.fetch.mockRejectedValue(new Error('Connection refused'));
     await expect(request('/x', { silent: true })).rejects.toMatchObject({
       message: expect.stringContaining('Server unreachable'),
       code: 'SERVER_UNREACHABLE',
@@ -250,9 +251,9 @@ describe('isServerUnreachable', () => {
 
 it('streams Blob uploads with a browser boundary and retains legacy JSON callers', async () => {
   const file = new Blob(['video bytes'], { type: 'video/mp4' });
-  global.fetch.mockResolvedValue({ ok: true, json: async () => ({ filename: 'saved.mp4' }) });
+  globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ filename: 'saved.mp4' }) });
   await request('/video-gen/upload', { method: 'POST', body: uploadBody(file, 'clip.mp4') });
-  const [, options] = global.fetch.mock.calls[0];
+  const [, options] = globalThis.fetch.mock.calls[0];
   expect(options.headers).not.toHaveProperty('Content-Type');
   expect(options.body.get('file').name).toBe('clip.mp4');
   expect(await options.body.get('file').text()).toBe('video bytes');
@@ -261,26 +262,26 @@ it('streams Blob uploads with a browser boundary and retains legacy JSON callers
 
 describe('shell bootstrap reads are single-flight', () => {
   it('shares one request across concurrent consumers, then refetches after settle', async () => {
-    global.fetch.mockImplementation(async () => makeResponse({ status: 200, ok: true, json: { n: 1 } }));
+    globalThis.fetch.mockImplementation(async () => makeResponse({ status: 200, ok: true, json: { n: 1 } }));
     const [a, b] = await Promise.all([getSettings({ silent: true }), getSettings({ silent: true })]);
     await Promise.all([getVoiceConfig(), getVoiceConfig(), getCapabilities(), getCapabilities()]);
-    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/settings', '/api/voice/config', '/api/capabilities']);
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual(['/api/settings', '/api/voice/config', '/api/capabilities']);
     expect(a).toEqual({ n: 1 });
     expect(a).not.toBe(b);
     await getSettings();
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
   });
 
   it('keeps silent and non-silent callers on separate flights so error handling is not inherited', async () => {
-    global.fetch.mockImplementation(async () => makeResponse({ status: 500, json: { error: 'boom' } }));
+    globalThis.fetch.mockImplementation(async () => makeResponse({ status: 500, json: { error: 'boom' } }));
     const results = await Promise.allSettled([getSettings(), getSettings({ silent: true }), getSettings({ silent: true })]);
     expect(results.every((r) => r.status === 'rejected')).toBe(true);
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
   it('isolates a caller-owned abort from concurrent shared bootstrap readers', async () => {
-    global.fetch.mockImplementation((_url, { signal }) => {
+    globalThis.fetch.mockImplementation((_url, { signal }) => {
       if (!signal) return Promise.resolve(makeResponse({ status: 200, ok: true, json: { theme: 'classic-midnight' } }));
       return new Promise((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
@@ -296,13 +297,13 @@ describe('shell bootstrap reads are single-flight', () => {
       { status: 'fulfilled', value: { theme: 'classic-midnight' } },
     ]);
     await expect(abandoned).resolves.toMatchObject({ name: 'AbortError' });
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
 
   it('does not cache a failure', async () => {
-    global.fetch.mockResolvedValueOnce(makeResponse({ status: 500, json: { error: 'boom' } }));
+    globalThis.fetch.mockResolvedValueOnce(makeResponse({ status: 500, json: { error: 'boom' } }));
     await expect(getSettings({ silent: true })).rejects.toMatchObject({ status: 500 });
-    global.fetch.mockResolvedValueOnce(makeResponse({ status: 200, ok: true, json: { ok: 1 } }));
+    globalThis.fetch.mockResolvedValueOnce(makeResponse({ status: 200, ok: true, json: { ok: 1 } }));
     await expect(getSettings({ silent: true })).resolves.toEqual({ ok: 1 });
   });
 });
@@ -320,7 +321,7 @@ describe('rawFetch() and request() opt-in per-operation timeout', () => {
     vi.useFakeTimers();
     let resolved = false;
     let finishFetch;
-    global.fetch.mockImplementationOnce((_url, { signal }) => {
+    globalThis.fetch.mockImplementationOnce((_url, { signal }) => {
       expect(signal).toBeUndefined();
       return new Promise((resolve) => { finishFetch = resolve; });
     });
@@ -337,7 +338,7 @@ describe('rawFetch() and request() opt-in per-operation timeout', () => {
 
   it('aborts a hung request when explicit timeoutMs elapses and toasts unless silent', async () => {
     vi.useFakeTimers();
-    global.fetch.mockImplementation(hungFetch());
+    globalThis.fetch.mockImplementation(hungFetch());
 
     const pending = request('/slow-read', { timeoutMs: 250 }).catch((err) => err);
     await vi.advanceTimersByTimeAsync(250);
@@ -360,7 +361,7 @@ describe('rawFetch() and request() opt-in per-operation timeout', () => {
 
   it('keeps caller-initiated aborts silent while an explicit timeoutMs is active', async () => {
     vi.useFakeTimers();
-    global.fetch.mockImplementation(hungFetch());
+    globalThis.fetch.mockImplementation(hungFetch());
     const controller = new AbortController();
     const pending = request('/cancellable', { signal: controller.signal, timeoutMs: 1_000 }).catch((err) => err);
     controller.abort();
@@ -376,7 +377,7 @@ describe('rawFetch() and request() opt-in per-operation timeout', () => {
     // 1. Delayed body completion past timeoutMs after headers arrive succeeds.
     let fetchSignal;
     let finishBody;
-    global.fetch.mockImplementationOnce((_url, { signal }) => {
+    globalThis.fetch.mockImplementationOnce((_url, { signal }) => {
       fetchSignal = signal;
       return Promise.resolve({
         ok: true,
@@ -398,7 +399,7 @@ describe('rawFetch() and request() opt-in per-operation timeout', () => {
 
     // 2. Caller aborting after headers arrive aborts body consumption.
     let cancelSignal;
-    global.fetch.mockImplementationOnce((_url, { signal }) => {
+    globalThis.fetch.mockImplementationOnce((_url, { signal }) => {
       cancelSignal = signal;
       return Promise.resolve({
         ok: true,
@@ -420,7 +421,7 @@ describe('rawFetch() and request() opt-in per-operation timeout', () => {
 
   it('clears actionFeedback pending state when a button-triggered request times out', async () => {
     vi.useFakeTimers();
-    global.fetch.mockImplementation(hungFetch());
+    globalThis.fetch.mockImplementation(hungFetch());
 
     const listeners = {};
     const attrs = new Map();

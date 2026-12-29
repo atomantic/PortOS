@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
 // Drive the component off a mocked training hook so we don't need a real mic /
@@ -30,6 +30,10 @@ describe('SongTraining', () => {
     hookState = { running: false, countingIn: false, noteColors: {}, activeIndex: null, lastSummary: null };
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('prompts to add a melody when the song has no notated music', () => {
     render(<SongTraining score="" />);
     expect(screen.getByText(/add a notated melody/i)).toBeTruthy();
@@ -47,9 +51,7 @@ describe('SongTraining', () => {
   it('shows a Start button that triggers a run after the mic opens', async () => {
     // getUserMedia isn't in jsdom — provide a stub the component awaits.
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [] });
-    Object.defineProperty(global.navigator, 'mediaDevices', {
-      value: { getUserMedia }, configurable: true,
-    });
+    vi.stubGlobal('navigator', { ...globalThis.navigator, mediaDevices: { getUserMedia } });
     render(<SongTraining score={SCORE} />);
     fireEvent.click(screen.getByRole('button', { name: /start/i }));
     expect(getUserMedia).toHaveBeenCalled();
@@ -81,9 +83,7 @@ describe('SongTraining', () => {
     // and re-render — that edge is the natural-completion signal.
     const trackStop = vi.fn();
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop: trackStop }] });
-    Object.defineProperty(global.navigator, 'mediaDevices', {
-      value: { getUserMedia }, configurable: true,
-    });
+    vi.stubGlobal('navigator', { ...globalThis.navigator, mediaDevices: { getUserMedia } });
 
     const { rerender } = render(<SongTraining score={SCORE} />);
     fireEvent.click(screen.getByRole('button', { name: /start/i }));
@@ -104,9 +104,7 @@ describe('SongTraining', () => {
     const getUserMedia = vi.fn().mockResolvedValue({
       getTracks: () => [{ stop: vi.fn(), getSettings: () => ({ noiseSuppression: true }) }],
     });
-    Object.defineProperty(global.navigator, "mediaDevices", {
-      value: { getUserMedia }, configurable: true,
-    });
+    vi.stubGlobal('navigator', { ...globalThis.navigator, mediaDevices: { getUserMedia } });
     render(<SongTraining score={SCORE} />);
     fireEvent.click(screen.getByRole("button", { name: /start/i }));
     await act(async () => {});

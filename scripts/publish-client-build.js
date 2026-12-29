@@ -203,7 +203,7 @@ function prunePublishedAssetsUnderLock(distDir, buildAssets, now, manifestPath) 
   console.log(`🧹 Pruned ${prunedCount} stale client assets (${(prunedBytes / 1024 / 1024).toFixed(1)} MB)`);
 }
 
-export function publishStagedBuild(stageDir, distDir, { beforeIndexPublish, pruneAssets = prunePublishedAssets } = {}) {
+function publishStagedBuild(stageDir, distDir, { beforeIndexPublish, pruneAssets = prunePublishedAssets } = {}) {
   validateStagedBuild(stageDir);
   mkdirSync(distDir, { recursive: true });
   for (const entry of readdirSync(stageDir, { withFileTypes: true })) {

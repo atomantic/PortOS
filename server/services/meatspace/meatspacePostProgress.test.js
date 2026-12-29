@@ -611,6 +611,90 @@ describe('getPostProgress bucketing', () => {
     expect(progress['applied-numeracy'].levels[0].samples).toBe(1);
   });
 
+  it('getPostProgress expands multiplication, powers, appliedNumeracy, and mathLadders with full ladder metadata and sampleUnit', async () => {
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 0, factors: [1, 1] },
+          score: 90,
+          questions: [q(true, 1800), q(true, 1900)],
+        },
+        {
+          module: 'mental-math',
+          type: 'powers',
+          config: { level: 0, technique: 'recall-2' },
+          score: 83,
+          questions: [{ prompt: '2^3', answered: 8, correct: true, responseMs: 1500 }],
+        },
+        {
+          module: 'mental-math',
+          type: 'applied-numeracy',
+          config: { difficulty: 1 },
+          score: 50,
+          accuracy: 0.5,
+          completion: 1,
+          totalCount: 4,
+        },
+      ],
+    }];
+
+    const p = await getPostProgress({ days: 90 });
+
+    expect(p.mastery.multiplication).toMatchObject({
+      type: 'multiplication',
+      level: 0,
+      description: p.mastery.multiplication.label,
+      label: expect.any(String),
+      floorLevel: 0,
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      thresholds: { minSamples: expect.any(Number), targetAccuracy: expect.any(Number) },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: expect.any(Number), reprobe: false },
+    });
+    expect(Array.isArray(p.mastery.multiplication.levels)).toBe(true);
+    expect(p.mastery.multiplication.levels[0].samples).toBe(2);
+
+    expect(p.mastery.powers).toMatchObject({
+      type: 'powers',
+      level: 0,
+      description: p.mastery.powers.label,
+      label: expect.any(String),
+      floorLevel: 0,
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      thresholds: { minSamples: expect.any(Number), targetAccuracy: expect.any(Number) },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: expect.any(Number), reprobe: false },
+    });
+    expect(Array.isArray(p.mastery.powers.levels)).toBe(true);
+    expect(p.mastery.powers.levels[0].samples).toBe(1);
+
+    expect(p.mastery.appliedNumeracy).toMatchObject({
+      type: 'applied-numeracy',
+      level: 0,
+      floorLevel: 0,
+      difficulty: 1,
+      label: 'Level 1',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      thresholds: { minSamples: expect.any(Number), targetAccuracy: expect.any(Number), minCompletion: expect.any(Number) },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: expect.any(Number), reprobe: false },
+    });
+    expect(p.mastery.appliedNumeracy.levels.map(r => r.level)).toEqual([0, 1, 2]);
+    expect(p.mastery.appliedNumeracy.levels[0].samples).toBe(1);
+
+    expect(p.mastery.mathLadders['doubling-chain'].sampleUnit).toBe('runs');
+    expect(p.mastery.mathLadders['serial-subtraction'].sampleUnit).toBe('runs');
+    expect(p.mastery.mathLadders.estimation.sampleUnit).toBe('runs');
+  });
+
   it('attributes unstamped legacy math ladder runs to nearest rungs without raising floorLevel, while stamped runs raise floorLevel', async () => {
     const legacyTask = (type, config, accuracy = 0.95) => ({
       module: 'mental-math',
@@ -1720,5 +1804,213 @@ describe('getPostProgress memory filtering and atDate due calculation', () => {
     expect(fromSentinel.mastery.memoryItems).toBeNull();
     expect(fromSentinel.mastery.delayedRecall).toBeNull();
     expect(fromSentinel.mastery.delayedRecall90).toBeNull();
+  });
+});
+
+describe('causal date bounds on backdated POST progress and ladder stats', () => {
+  const currentBenchmark = () => ({
+    protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+    protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+    scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+    formId: 'a',
+  });
+
+  it('excludes future sessions, training, benchmarks, and exposure even when days is 0', async () => {
+    const atDate = new Date('2026-08-20T12:00:00.000Z');
+    state.sessions = [
+      {
+        date: '2026-08-01',
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 68, accuracy: 0.68, avgResponseMs: 1200 },
+          { module: 'cognitive', type: 'task-switching', score: 72, accuracy: 0.72, avgResponseMs: 900 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: '2026-08-10',
+        durationMs: 60000,
+        score: 80,
+        tasks: [mathTask(80, [q(true)])],
+      },
+      {
+        date: '2026-08-18',
+        durationMs: 60000,
+        score: 84,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 82, accuracy: 0.82, avgResponseMs: 1100 },
+          { module: 'cognitive', type: 'task-switching', score: 86, accuracy: 0.86, avgResponseMs: 850 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Future sessions strictly after 2026-08-20 must never leak into any series or totals.
+      {
+        date: '2026-08-25',
+        durationMs: 120000,
+        score: 95,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 95 }],
+      },
+      {
+        date: '2026-08-26',
+        durationMs: 60000,
+        score: 96,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 96, accuracy: 0.96, avgResponseMs: 800 },
+          { module: 'cognitive', type: 'task-switching', score: 96, accuracy: 0.96, avgResponseMs: 700 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: '2026-08-27',
+        durationMs: 60000,
+        score: 50,
+        tasks: [{ module: 'mental-math', type: 'doubling-chain', score: 50 }],
+        benchmark: { ...currentBenchmark(), protocolVersion: 0 },
+      },
+    ];
+    state.training = [
+      {
+        id: 'past-training',
+        date: '2026-08-12',
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 60000,
+        score: 85,
+      },
+      {
+        id: 'future-training',
+        date: '2026-08-25',
+        module: 'memory',
+        drillType: 'memory-spaced',
+        totalMs: 180000,
+        score: 99,
+      },
+    ];
+
+    const unbounded = await getPostProgress({ days: 0, now: atDate });
+    expect(unbounded.days).toBe(0);
+    expect(unbounded.series.byDay.map((row) => row.date)).toEqual([
+      '2026-08-01',
+      '2026-08-10',
+      '2026-08-12',
+      '2026-08-18',
+    ]);
+    expect(unbounded.totals).toEqual({ minutesTrained: 4, sessions: 3, practiceEntries: 1 });
+    expect(unbounded.series.benchmark.byDay).toEqual([
+      { date: '2026-08-01', score: 70, sessions: 1 },
+      { date: '2026-08-18', score: 84, sessions: 1 },
+    ]);
+    expect(unbounded.series.benchmark.byDomain['mental-math'].map((row) => row.date)).toEqual([
+      '2026-08-01',
+      '2026-08-18',
+    ]);
+    expect(unbounded.series.benchmark.excludedCount).toBe(0);
+    expect(unbounded.series.benchmark.trainingExposure).toEqual({
+      fromDate: '2026-08-01',
+      toDate: '2026-08-18',
+      byDomain: { 'mental-math': 1, morse: 1 },
+    });
+    expect(unbounded.streak).toEqual({
+      current: 0,
+      longest: 1,
+      lastActiveDate: '2026-08-18',
+      completedToday: false,
+    });
+  });
+
+  it('never raises floorLevel or adds byLevel stats from future tasks across all four ladder calculators, including windowDays: 0', async () => {
+    const atDate = new Date('2026-08-20T12:00:00.000Z');
+    const history = {
+      sessions: [
+        {
+          date: '2026-08-15',
+          tasks: [
+            {
+              module: 'mental-math',
+              type: 'multiplication',
+              config: { level: 1 },
+              questions: [q(true, 1000)],
+            },
+            {
+              module: 'mental-math',
+              type: 'powers',
+              config: { level: 1 },
+              questions: [{ prompt: '11^2', answered: 121, correct: true, responseMs: 1000 }],
+            },
+            {
+              module: 'mental-math',
+              type: 'doubling-chain',
+              config: { level: 1, steps: 6, startMax: 50 },
+              accuracy: 0.9,
+              completion: 1,
+              totalCount: 6,
+            },
+            {
+              module: 'cognitive',
+              type: 'n-back',
+              config: { level: 1 },
+              accuracy: 0.9,
+              completion: 1,
+              totalCount: 10,
+              avgResponseMs: 800,
+            },
+          ],
+        },
+        {
+          date: '2026-08-25',
+          tasks: [
+            {
+              module: 'mental-math',
+              type: 'multiplication',
+              config: { level: 4 },
+              questions: [q(true, 900), q(true, 900)],
+            },
+            {
+              module: 'mental-math',
+              type: 'powers',
+              config: { level: 4 },
+              questions: [{ prompt: '2^10', answered: 1024, correct: true, responseMs: 900 }],
+            },
+            {
+              module: 'mental-math',
+              type: 'doubling-chain',
+              config: { level: 3, steps: 8, startMax: 100 },
+              accuracy: 1,
+              completion: 1,
+              totalCount: 8,
+            },
+            {
+              module: 'cognitive',
+              type: 'n-back',
+              config: { level: 4 },
+              accuracy: 1,
+              completion: 1,
+              totalCount: 12,
+              avgResponseMs: 700,
+            },
+          ],
+        },
+      ],
+      training: [],
+    };
+
+    for (const windowDays of [30, 0]) {
+      const mul = await getMultiplicationLevelStats(windowDays, history, { now: atDate, timezone: 'UTC' });
+      expect(mul.floorLevel).toBe(1);
+      expect(Object.keys(mul.stats)).toEqual(['1']);
+
+      const powers = await getPowersLevelStats(windowDays, history, { now: atDate, timezone: 'UTC' });
+      expect(powers.floorLevel).toBe(1);
+      expect(powers.stats[4]).toBeUndefined();
+
+      const mathLadder = await getMathLadderLevelStats('doubling-chain', windowDays, history, { now: atDate, timezone: 'UTC' });
+      expect(mathLadder.floorLevel).toBe(1);
+      expect(Object.keys(mathLadder.stats)).toEqual(['1']);
+
+      const cognitive = await getCognitiveLevelStats('n-back', windowDays, history, { now: atDate, timezone: 'UTC' });
+      expect(cognitive.floorLevel).toBe(1);
+      expect(Object.keys(cognitive.stats)).toEqual(['1']);
+    }
   });
 });

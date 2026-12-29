@@ -1,6 +1,24 @@
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 const socket = vi.hoisted(() => {
   const handlers = new Map();
@@ -67,9 +85,20 @@ const mount = () => render(<MemoryRouter initialEntries={['/sprites/example-spri
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+  listMediaJobs.mockResolvedValue([]);
   getSpriteRecord.mockResolvedValue(detail());
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('persisted sprite events in the rendered page', () => {
   it('updates walk and track review cards within one matching event and never polls', async () => {
@@ -174,4 +203,117 @@ it('submits paired local inputs and verbatim corrections from the rendered autho
   expect(generateSpriteTrack).toHaveBeenCalledWith('example-sprite', 'ambient', expect.objectContaining({
     provider: 'local', returnToIdleAnchor: true,
   }), { silent: true });
+});
+
+describe('Sprites — RenderPracticeOffer', () => {
+  const idleDetail = (overrides = {}) => ({
+    ...detail('candidate'),
+    walk: { runs: [{ id: 'walk-east', direction: 'east', status: 'candidate' }], selection: { directions: {} } },
+    tracks: {
+      ambient: {
+        definition: { id: 'ambient', label: 'Ambient loop', directional: false, defaultFrameCount: 3, defaultFps: 4 },
+        runs: [{ id: 'ambient-south', direction: 'south', status: 'candidate' }],
+      },
+    },
+    ...overrides,
+  });
+
+  it.each([
+    ['walk run rendering', () => getSpriteRecord.mockResolvedValue(idleDetail({
+      walk: { runs: [{ id: 'walk-east', direction: 'east', status: 'rendering' }], selection: { directions: {} } },
+    }))],
+    ['walk run postprocessing', () => getSpriteRecord.mockResolvedValue(idleDetail({
+      walk: { runs: [{ id: 'walk-east', direction: 'east', status: 'postprocessing' }], selection: { directions: {} } },
+    }))],
+    ['track run rendering', () => getSpriteRecord.mockResolvedValue(idleDetail({
+      tracks: {
+        ambient: {
+          definition: { id: 'ambient', label: 'Ambient loop', directional: false, defaultFrameCount: 3, defaultFps: 4 },
+          runs: [{ id: 'ambient-south', direction: 'south', status: 'rendering' }],
+        },
+      },
+    }))],
+    ['track run postprocessing', () => getSpriteRecord.mockResolvedValue(idleDetail({
+      tracks: {
+        ambient: {
+          definition: { id: 'ambient', label: 'Ambient loop', directional: false, defaultFrameCount: 3, defaultFps: 4 },
+          runs: [{ id: 'ambient-south', direction: 'south', status: 'postprocessing' }],
+        },
+      },
+    }))],
+    ['referenceRenders.pendingJobs active', () => {
+      getSpriteRecord.mockResolvedValue(idleDetail());
+      listMediaJobs.mockImplementation(async ({ kind }) => (kind === 'image'
+        ? [{ id: 'job-ref-1', status: 'running', params: { spriteRef: { recordId: 'example-sprite', target: 'east' } } }]
+        : []));
+    }],
+    ['walkRenders.pendingJobs active', () => {
+      getSpriteRecord.mockResolvedValue(idleDetail());
+      listMediaJobs.mockImplementation(async ({ kind }) => (kind === 'video'
+        ? [{ id: 'job-walk-1', status: 'queued', params: { spriteWalk: { recordId: 'example-sprite', direction: 'east' } } }]
+        : []));
+    }],
+  ])('mounts a single offer in the header when %s and unmounts when idle', async (_label, arrange) => {
+    arrange();
+    mount();
+    await act(async () => {});
+
+    const offers = screen.getAllByRole('link', { name: 'One-minute drill' });
+    expect(offers).toHaveLength(1);
+    const url = new URL(offers[0].getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
+    expect(offers[0]).toHaveAttribute('target', '_blank');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    // Clear all active jobs and runs -> offer unmounts.
+    listMediaJobs.mockResolvedValue([]);
+    getSpriteRecord.mockResolvedValue(idleDetail());
+    await act(async () => {
+      socket.receive('sprites:changed', { recordId: 'example-sprite' });
+      socket.receive('sprites:jobs-changed', { recordId: 'example-sprite', kind: 'image', tagKey: 'spriteRef' });
+      socket.receive('sprites:jobs-changed', { recordId: 'example-sprite', kind: 'video', tagKey: 'spriteWalk' });
+    });
+    // Wait for job reconciliation when pending jobs transition to gone/completed
+    listMediaJobs.mockImplementation(async ({ kind }) => (kind === 'image'
+      ? [{ id: 'job-ref-1', status: 'completed', params: { spriteRef: { recordId: 'example-sprite', target: 'east' } } }]
+      : [{ id: 'job-walk-1', status: 'completed', params: { spriteWalk: { recordId: 'example-sprite', direction: 'east' } } }]));
+    await act(async () => {
+      socket.receive('sprites:jobs-changed', { recordId: 'example-sprite', kind: 'image', tagKey: 'spriteRef' });
+      socket.receive('sprites:jobs-changed', { recordId: 'example-sprite', kind: 'video', tagKey: 'spriteWalk' });
+    });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
+
+  it('stays hidden when the sprite is idle', async () => {
+    getSpriteRecord.mockResolvedValue(idleDetail());
+    mount();
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['POST is completed today', () => postMock.getPostStats.mockResolvedValue({ completedToday: true })],
+    ['POST is disabled', () => postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] })],
+  ])('omits the offer during active sprite renders when %s', async (_label, arrange) => {
+    arrange();
+    getSpriteRecord.mockResolvedValue(detail('rendering'));
+    mount();
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('hides the offer for the rest of the day when dismissed', async () => {
+    vi.setSystemTime(new Date(2026, 11, 29, 10));
+    getSpriteRecord.mockResolvedValue(detail('rendering'));
+    mount();
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 29, 10).toDateString());
+  });
 });

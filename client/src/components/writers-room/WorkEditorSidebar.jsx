@@ -21,7 +21,7 @@ export default function WorkEditorSidebar({
   return (
     <aside
       style={{ '--sidebar-w': `${sidebarWidth}px` }}
-      className={`border-t lg:border-t-0 border-port-border bg-port-card/60 flex flex-col text-xs min-h-0 w-full flex-1 lg:flex-initial lg:w-[var(--sidebar-w)] lg:shrink-0 ${
+      className={`border-t lg:border-t-0 border-port-border bg-port-card/60 flex flex-col text-xs min-h-0 w-full flex-1 lg:flex-initial lg:w-(--sidebar-w) lg:shrink-0 ${
         hidden ? 'hidden lg:flex' : 'flex'
       }`}
     >

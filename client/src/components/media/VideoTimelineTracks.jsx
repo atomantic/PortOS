@@ -144,12 +144,13 @@ const RulerLabels = memo(function RulerLabels({ total, pxPerSec }) {
 });
 
 /** The time scale over the lanes: a press or drag moves the playhead, as do the arrow keys (a frame; a second with Shift), Home and End. */
-function TimeRuler({ total, pxPerSec, playheadSec, fps, seek, scrubRef }) {
+function TimeRuler({ total, pxPerSec, playheadSec, playheadRef, rulerRef, fps, seek, scrubRef }) {
   const seekTo = (seconds) => seek(clamp(seconds, 0, total));
   // The ruler starts where the lanes draw time 0, and its rectangle moves with their scrolling.
   const seekToPointer = (event) => seekTo((event.clientX - event.currentTarget.getBoundingClientRect().left) / pxPerSec);
   return (
     <div
+      ref={rulerRef}
       role="slider" tabIndex={0} aria-label="Timeline ruler" aria-valuemin={0} aria-valuemax={total}
       aria-valuenow={playheadSec} aria-valuetext={formatTimecode(playheadSec)}
       className="relative h-7 pointer-coarse:h-11 overflow-hidden cursor-pointer select-none touch-none border-b border-port-border bg-port-bg focus-visible:-outline-offset-2!"
@@ -165,7 +166,8 @@ function TimeRuler({ total, pxPerSec, playheadSec, fps, seek, scrubRef }) {
       onKeyDown={(event) => {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
         const step = event.shiftKey ? 1 : 1 / fps;
-        const target = { Home: 0, End: total, ArrowLeft: playheadSec - step, ArrowRight: playheadSec + step }[event.key];
+        const current = Math.min(playheadRef ? playheadRef.current : playheadSec, total);
+        const target = { Home: 0, End: total, ArrowLeft: current - step, ArrowRight: current + step }[event.key];
         if (target === undefined) return;
         event.preventDefault();
         seekTo(target);
@@ -180,41 +182,56 @@ function TimeRuler({ total, pxPerSec, playheadSec, fps, seek, scrubRef }) {
  * Keeps the playhead line in view while it moves, and what the user looks at in place while the zoom changes.
  * Scrolling by hand while paused moves neither, so the lanes stay where the user put them.
  * While the playhead is dragged (`scrubRef` holds the pointer) the lanes stay still under the pointer.
+ * During active playback, auto-scroll runs inside the rAF tick via `scrollFollowRef` instead of `useLayoutEffect`.
  */
-function useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec }) {
+function useLaneScroll({ laneRef, scrubRef, scrollFollowRef, playheadRef, total, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec }) {
   // Zooming out shrinks the lanes, and the browser cuts the position down before an effect can read it.
   const viewRef = useRef({ left: 0, pxPerSec });
-  const scrollTo = (left) => {
+  const scrollTo = useCallback((left) => {
     laneRef.current.scrollLeft = left;
     viewRef.current.left = laneRef.current.scrollLeft;
-  };
+  }, [laneRef]);
+
+  useLayoutEffect(() => {
+    if (!scrollFollowRef) return undefined;
+    scrollFollowRef.current = (sec) => {
+      if (scrubRef.current !== null || !laneRef.current) return;
+      const { clientWidth, scrollLeft } = laneRef.current;
+      const line = sec * viewRef.current.pxPerSec + LANES_PAD_PX;
+      if (line >= scrollLeft && line <= scrollLeft + clientWidth) return;
+      scrollTo(line - clientWidth * 0.1);
+    };
+    return () => { scrollFollowRef.current = null; };
+  }, [scrollFollowRef, laneRef, scrubRef, scrollTo]);
 
   useLayoutEffect(() => {
     const { left, pxPerSec: before } = viewRef.current;
     if (before === pxPerSec) return;
     viewRef.current.pxPerSec = pxPerSec;
     const width = laneRef.current.clientWidth;
-    const line = playheadSec * before + LANES_PAD_PX - left;
+    const currentSec = playheadRef ? Math.min(playheadRef.current, total) : playheadSec;
+    const line = currentSec * before + LANES_PAD_PX - left;
     const anchor = line >= 0 && line <= width ? line : width / 2;
     scrollTo(((left + anchor - LANES_PAD_PX) / before) * pxPerSec + LANES_PAD_PX - anchor);
   }, [pxPerSec]);
 
   useLayoutEffect(() => {
-    if (scrubRef.current !== null) return;
+    if (playing || scrubRef.current !== null) return;
     const { clientWidth, scrollLeft } = laneRef.current;
     const line = playheadSec * pxPerSec + LANES_PAD_PX;
     // A clip picked or added at the right edge has to show more than its first pixels.
-    const room = !playing && playheadSec === activeStartSec ? Math.min(activeDurationSec * pxPerSec, clientWidth / 2) : 0;
+    const room = playheadSec === activeStartSec ? Math.min(activeDurationSec * pxPerSec, clientWidth / 2) : 0;
     if (line >= scrollLeft && line + room <= scrollLeft + clientWidth) return;
-    scrollTo(line - clientWidth * (playing ? 0.1 : 0.5));
-  }, [playheadSec]);
+    scrollTo(line - clientWidth * 0.5);
+  }, [playheadSec, playing]);
 
   const onScroll = (event) => { viewRef.current.left = event.currentTarget.scrollLeft; };
   return { ref: laneRef, onScroll };
 }
 
-export default function VideoTimelineTracks({
-  playSegments, overlays, playTracks, selection, setSelection, patchLane, removeFromLane, moveSegment, playheadRef,
+const VideoTimelineTracks = memo(function VideoTimelineTracks({
+  playSegments, overlays, playTracks, selection, setSelection, patchLane, removeFromLane, moveSegment,
+  playheadRef, playheadLineRef, rulerRef, scrollFollowRef, scrubRef: externalScrubRef,
   metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
 }) {
   // Stable, so the overlay blocks do not re-render while the playhead moves.
@@ -239,8 +256,11 @@ export default function VideoTimelineTracks({
     [playSegments, playheadRef, fps],
   );
 
-  const scrubRef = useRef(null);
-  const laneScroll = useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec });
+  const fallbackScrubRef = useRef(null);
+  const scrubRef = externalScrubRef ?? fallbackScrubRef;
+  const laneScroll = useLaneScroll({
+    laneRef, scrubRef, scrollFollowRef, playheadRef, total, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec,
+  });
 
   return (
     <div {...laneScroll} id="timeline-lanes" role="group" aria-label="Timeline lanes" className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
@@ -255,7 +275,7 @@ export default function VideoTimelineTracks({
            a video segment happened to be added. */
         <div className="relative min-w-60 space-y-1" style={{ width: `${total * pxPerSec}px` }}>
           {playSegments.length > 0 && (
-            <TimeRuler total={total} pxPerSec={pxPerSec} playheadSec={playheadSec} fps={fps} seek={seek} scrubRef={scrubRef} />
+            <TimeRuler total={total} pxPerSec={pxPerSec} playheadSec={playheadSec} playheadRef={playheadRef} rulerRef={rulerRef} fps={fps} seek={seek} scrubRef={scrubRef} />
           )}
           <LaneTitle>Video</LaneTitle>
           <div className="relative h-20">
@@ -314,6 +334,7 @@ export default function VideoTimelineTracks({
             onRemove={removeBed}
           />
           <div
+            ref={playheadLineRef}
             data-testid="playhead"
             aria-hidden="true"
             style={{ transform: `translateX(${playheadSec * pxPerSec}px)` }}
@@ -323,4 +344,6 @@ export default function VideoTimelineTracks({
       )}
     </div>
   );
-}
+});
+
+export default VideoTimelineTracks;

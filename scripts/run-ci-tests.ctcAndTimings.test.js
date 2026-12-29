@@ -44,6 +44,7 @@ describe('ci.yml shard wiring', () => {
       const results = await Promise.allSettled([
         requiresNumpy('files', [ctc]),
         requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js']),
+        requiresNumpy('files', ['scripts/ml/lora_effect_probe.test.js']),
         requiresNumpy('files', ['scripts/run-ci-tests.test.js']),
         // The media suites are a full-run request: selecting one in a scoped run does not build the venv.
         requiresNumpy('files', ['scripts/ml/generate_wan22_cuda.test.js']),
@@ -57,11 +58,11 @@ describe('ci.yml shard wiring', () => {
         if (result.status === 'rejected') throw result.reason;
         return result.value;
       });
-      expect(values.slice(0, 4)).toEqual(['required=true', 'required=true', 'required=false', 'required=false']);
+      expect(values.slice(0, 5)).toEqual(['required=true', 'required=true', 'required=true', 'required=false', 'required=false']);
       // A full-plan shard requires the venv exactly when it owns a venv suite.
-      expect(values.slice(4, 6)).toEqual(['required=true', 'required=false']);
+      expect(values.slice(5, 7)).toEqual(['required=true', 'required=false']);
       // Only a selection with an ffmpeg-backed suite installs the tools.
-      expect(values.slice(6)).toEqual(['media=true', 'media=false']);
+      expect(values.slice(7)).toEqual(['media=true', 'media=false']);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

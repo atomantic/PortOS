@@ -2,8 +2,9 @@ language js
 
 // Standardize Tailwind CSS v4 utilities: use `shrink-0` instead of deprecated
 // `flex-shrink-0`, `bg-linear-to-*` instead of deprecated `bg-gradient-to-*`,
-// and `outline-hidden` instead of `outline-none` (which removes forced-colors
-// focus indicators in Tailwind CSS v4).
+// `outline-hidden` instead of `outline-none` (which removes forced-colors
+// focus indicators in Tailwind CSS v4), `(--...)` shorthand instead of
+// `[var(--...)]`, and trailing `!` instead of leading `!` important modifiers.
 or {
   or {
     JsStringLiteralExpression(),
@@ -38,6 +39,30 @@ or {
     register_diagnostic(
       span = $node,
       message = "Use Tailwind CSS v4 'outline-hidden' instead of 'outline-none' so forced-colors focus indicators remain visible.",
+      severity = "error"
+    )
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $node where {
+    $node <: r"(?s).*(?:^|[\s\"'!:])-?[a-z][a-z0-9-]*-\[var\(--[a-zA-Z0-9_-]+\)\](?:/[a-zA-Z0-9.\[\]%-]+)?(?:$|[\s\"'!]).*",
+    register_diagnostic(
+      span = $node,
+      message = "Use Tailwind CSS v4 '(--...)' shorthand instead of legacy '[var(--...)]' arbitrary variable syntax.",
+      severity = "error"
+    )
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $node where {
+    $node <: r"(?s).*(?:^|[\s\"':])!(?:-?(?:p[xytrblse]?|m[xytrblse]?|w|h|size|min|max|gap|space|inset|top|bottom|left|right|start|end|basis|grow|shrink|order|z|bg|text|border|divide|ring|outline|shadow|opacity|accent|caret|fill|stroke|from|via|to|decoration|placeholder|flex|inline|grid|col|row|auto|items|justify|content|place|self|overflow|overscroll|object|aspect|float|clear|box|font|leading|tracking|align|whitespace|break|hyphens|line|list|indent|rounded|scale|rotate|translate|skew|origin|transition|duration|ease|delay|animate|cursor|pointer|select|resize|scroll|snap|touch|will|sr|not-sr)-[a-z0-9\[\(][^\s\"']*|(?:block|inline|flex|grid|hidden|static|fixed|absolute|relative|sticky|visible|invisible|truncate|underline|italic|uppercase|lowercase|capitalize))(?:$|[\s\"']).*",
+    register_diagnostic(
+      span = $node,
+      message = "Use Tailwind CSS v4 trailing '!' important modifier (e.g. 'py-1!') instead of legacy leading '!' syntax.",
       severity = "error"
     )
   }

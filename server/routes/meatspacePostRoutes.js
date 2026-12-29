@@ -114,8 +114,12 @@ router.get('/post/benchmark/protocol', asyncHandler(async (req, res) => {
  * Session history with optional date range
  */
 router.get('/post/sessions', asyncHandler(async (req, res) => {
-  const { from, to } = validateRequest(postSessionRangeQuerySchema, req.query);
-  const sessions = await postService.getPostSessions(from, to);
+  const { from, to, summary } = validateRequest(postSessionRangeQuerySchema, req.query);
+  const sessions = await postService.getPostSessions(
+    from,
+    to,
+    summary === 'true' || summary === '1' ? { summary: true } : undefined,
+  );
   res.json(sessions);
 }));
 

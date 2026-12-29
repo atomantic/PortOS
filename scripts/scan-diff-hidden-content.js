@@ -90,7 +90,7 @@ const readStdin = async (stream) => {
  * `gitRevParse`, so the gate and the planner cannot end up scanning and
  * testing different diffs.
  */
-export function resolveBase(explicit) {
+function resolveBase(explicit) {
   const candidates = explicit
     ? [explicit]
     : [process.env.CI_BASE_SHA, 'origin/main', 'main'].filter(Boolean);

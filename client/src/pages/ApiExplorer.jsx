@@ -25,7 +25,7 @@ import { formatCount } from '../lib/formatters';
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD', 'TRACE'];
 const HTTP_METHOD_SET = new Set(HTTP_METHODS);
 
-export function operationsFromOpenApi(spec) {
+function operationsFromOpenApi(spec) {
   if (!spec?.paths || typeof spec.paths !== 'object') return [];
   return Object.entries(spec.paths).flatMap(([path, item]) => {
     if (!item || typeof item !== 'object') return [];
@@ -42,7 +42,7 @@ export function operationsFromOpenApi(spec) {
   });
 }
 
-export function operationsFromCatalog(catalog) {
+function operationsFromCatalog(catalog) {
   if (!Array.isArray(catalog?.operations)) return [];
   return catalog.operations.map((operation) => ({
     method: String(operation.method || '').toUpperCase(),

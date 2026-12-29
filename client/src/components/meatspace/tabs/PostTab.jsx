@@ -201,7 +201,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     let configFailure = null;
     const [cfg, sessions, st, stWeek] = await Promise.all([
       getPostConfig({ silent: true }).catch(err => { configFailure = err; return null; }),
-      getPostSessions(undefined, undefined, { silent: true }).catch(err => { sessionsFailure = err; return null; }),
+      getPostSessions(undefined, undefined, { silent: true, summary: true }).catch(err => { sessionsFailure = err; return null; }),
       getPostStats(30, { silent: true }).catch(() => null),
       getPostStats(7, { silent: true }).catch(() => null)
     ]);

@@ -230,7 +230,7 @@ describe('ePub OCF zip round-trip', () => {
     expect(buf.readUInt32LE(0)).toBe(0x04034b50);
     expect(buf.readUInt16LE(8)).toBe(0); // compression method 0 = stored
     const firstNameLen = buf.readUInt16LE(26);
-    expect(buf.slice(30, 30 + firstNameLen).toString('utf8')).toBe('mimetype');
+    expect(buf.subarray(30, 30 + firstNameLen).toString('utf8')).toBe('mimetype');
 
     const entries = await collectEntries(buf);
     expect(entries[0].path).toBe('mimetype');

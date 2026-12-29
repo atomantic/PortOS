@@ -31,26 +31,48 @@ import { formatDateNumeric } from '../../lib/formatters';
 //   canImport    — optional (preview) => boolean gating the Import button, for a
 //                  source whose preview needs a user decision first. renderPreview
 //                  also receives the full preview response as its 2nd argument.
+//   hideFilePicker — optional boolean for path-based sources that don't upload a
+//                  browser File (e.g. Gmail .mbox); hides FilePickerButton, renders
+//                  the Preview/Import row whenever `!result`, and passes `null` as
+//                  the first argument to `importFn`.
+//   canPreview   — optional boolean (default true) gating Preview in path mode (or
+//                  alongside a selected file).
 const DEFAULT_ACCEPT = '.zip,.json,application/zip,application/json';
-export default function ActivityImportPanel({ icon: Icon, title, noun, help, importFn, renderPreview, onImported, accept = DEFAULT_ACCEPT, controls, importOptions, canImport }) {
+export default function ActivityImportPanel({
+  icon: Icon,
+  title,
+  noun,
+  help,
+  importFn,
+  renderPreview,
+  onImported,
+  accept = DEFAULT_ACCEPT,
+  controls,
+  importOptions,
+  canImport,
+  hideFilePicker = false,
+  canPreview = true,
+}) {
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [result, setResult] = useState(null);
   // Monotonic request id — a response only applies if it's still the latest
-  // request, so swapping the file mid-flight can't let a stale response land on
-  // the new selection.
+  // request, so swapping the file or editing options mid-flight can't let a
+  // stale response land on the new selection.
   const reqIdRef = useRef(0);
 
-  const reset = () => { reqIdRef.current += 1; setFile(null); setPreview(null); setResult(null); };
+  const reset = () => { reqIdRef.current += 1; setBusy(false); setFile(null); setPreview(null); setResult(null); };
 
-  // A control (e.g. WhatsApp's "your name") changing after a preview would make
-  // the shown counts stale — invalidate any in-flight response and clear the
-  // preview so the user re-previews with the new option before importing.
+  // A control (e.g. WhatsApp's "your name" or Gmail's local path) changing
+  // after a preview would make the shown counts stale — invalidate any
+  // in-flight response and clear the preview so the user re-previews with the
+  // new option before importing.
   const optionsKey = JSON.stringify(importOptions ?? null);
   useEffect(() => {
     reqIdRef.current += 1;
+    setBusy(false);
     setPreview(null);
     setResult(null);
   }, [optionsKey]);
@@ -58,38 +80,34 @@ export default function ActivityImportPanel({ icon: Icon, title, noun, help, imp
   const pickFile = (e) => {
     const next = e.target.files?.[0] || null;
     reqIdRef.current += 1; // invalidate any in-flight response for the old file
+    setBusy(false);
     setFile(next);
     setPreview(null);
     setResult(null);
   };
 
-  const runPreview = () => {
-    if (!file || busy) return;
-    const rid = ++reqIdRef.current;
-    setBusy(true);
-    setResult(null);
-    importFn(file, { preview: true, silent: true, ...importOptions })
-      .then((res) => {
-        if (rid !== reqIdRef.current) return;
-        setPreview(res);
-        if (!res.mapped) toast.error(`No ${noun} records found in that file.`);
-      })
-      .catch((err) => { if (rid === reqIdRef.current) toast.error(`Preview failed: ${err.message}`); })
-      .finally(() => { if (rid === reqIdRef.current) setBusy(false); });
-  };
+  const canRun = (hideFilePicker || Boolean(file)) && Boolean(canPreview) && !busy;
 
-  const runImport = () => {
-    if (!file || busy) return;
+  const run = (dryRun) => {
+    if (!canRun) return;
     const rid = ++reqIdRef.current;
     setBusy(true);
-    importFn(file, { preview: false, silent: true, ...importOptions })
+    if (dryRun) setResult(null);
+    importFn(hideFilePicker ? null : file, { preview: dryRun, silent: true, ...importOptions })
       .then((res) => {
         if (rid !== reqIdRef.current) return;
-        setResult(res);
-        toast.success(`Imported ${res.recorded} ${noun}(s) (${res.skipped} already present).`);
-        if (res.recorded > 0) onImported?.();
+        if (dryRun) {
+          setPreview(res);
+          if (!res.mapped) {
+            toast.error(`No ${noun} records found ${hideFilePicker ? 'at that path' : 'in that file'}.`);
+          }
+        } else {
+          setResult(res);
+          toast.success(`Imported ${res.recorded} ${noun}(s) (${res.skipped} already present).`);
+          if (res.recorded > 0) onImported?.();
+        }
       })
-      .catch((err) => { if (rid === reqIdRef.current) toast.error(`Import failed: ${err.message}`); })
+      .catch((err) => { if (rid === reqIdRef.current) toast.error(`${dryRun ? 'Preview' : 'Import'} failed: ${err.message}`); })
       .finally(() => { if (rid === reqIdRef.current) setBusy(false); });
   };
 
@@ -112,25 +130,27 @@ export default function ActivityImportPanel({ icon: Icon, title, noun, help, imp
 
           {typeof controls === 'function' ? controls({ disabled: busy }) : controls}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <FilePickerButton
-              accept={accept}
-              onChange={pickFile}
-              disabled={busy}
-              className="inline-flex items-center gap-2 rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm text-gray-200 hover:border-port-accent"
-            >
-              <Upload size={14} />
-              <span>{file ? 'Change file' : 'Choose file'}</span>
-            </FilePickerButton>
-            {file && <span className="truncate text-xs text-gray-400">{file.name}</span>}
-          </div>
+          {!hideFilePicker && (
+            <div className="flex flex-wrap items-center gap-2">
+              <FilePickerButton
+                accept={accept}
+                onChange={pickFile}
+                disabled={busy}
+                className="inline-flex items-center gap-2 rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm text-gray-200 hover:border-port-accent"
+              >
+                <Upload size={14} />
+                <span>{file ? 'Change file' : 'Choose file'}</span>
+              </FilePickerButton>
+              {file && <span className="truncate text-xs text-gray-400">{file.name}</span>}
+            </div>
+          )}
 
-          {file && !result && (
+          {(hideFilePicker || file) && !result && (
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={runPreview}
-                disabled={busy}
+                onClick={() => run(true)}
+                disabled={!canRun}
                 className="inline-flex items-center gap-2 rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm hover:border-port-accent disabled:opacity-40"
               >
                 {busy && !preview ? <Loader2 size={14} className="animate-spin" /> : null}
@@ -139,7 +159,7 @@ export default function ActivityImportPanel({ icon: Icon, title, noun, help, imp
               {preview && preview.mapped > 0 && (canImport ? canImport(preview) : true) && (
                 <button
                   type="button"
-                  onClick={runImport}
+                  onClick={() => run(false)}
                   disabled={busy}
                   className="port-btn port-btn-primary gap-2"
                 >

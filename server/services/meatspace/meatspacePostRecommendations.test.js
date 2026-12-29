@@ -1978,6 +1978,64 @@ describe('daily challenge mix', () => {
       expect(dailyRecommendations.some(r => r.id === 'daily:executive-control-setup')).toBe(false);
     }
   });
+
+  it('reserves the trailing slot for executive-control setup when progression signals and due items are present, unless urgent due items fill all 5 slots', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'memory', 'learn'],
+      memory: { items: { 'elements-song': { enabled: false } } },
+      topics: { morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.sessions = [{
+      id: 'active-1',
+      date: '2026-03-10',
+      durationMs: 60000,
+      score: 70,
+      tasks: [
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 4 }, score: 90, accuracy: 0.9, completion: 1, totalCount: 4 },
+        { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 55, accuracy: 0.55, completion: 1, questions: [{ answered: 'match', correct: false }] },
+      ],
+    }];
+    state.memoryItems = [{
+      id: 'raven',
+      title: 'The Raven',
+      type: 'poem',
+      content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-03-10T00:00:00Z' },
+      mastery: { overallPct: 20, chunks: {} },
+    }];
+    // Even with learnDecks empty (showLearnSetup === true), active learner with due items + progression signals still sees executive-control opt-in in slot 5.
+    state.learnDecks = [];
+
+    const activeFeed = (await getPostRecommendations()).dailyRecommendations;
+    expect(activeFeed).toHaveLength(5);
+    expect(activeFeed[0].id).toBe('memory-due:raven');
+    expect(activeFeed[4]).toMatchObject({
+      id: 'daily:executive-control-setup',
+      kind: 'executive-control-setup',
+      priority: 4,
+    });
+
+    // limit=1 never surfaces the setup card.
+    const topOne = (await getPostRecommendations({ limit: 1 })).dailyRecommendations;
+    expect(topOne).toHaveLength(1);
+    expect(topOne[0].id).toBe('memory-due:raven');
+
+    // When 5 urgent due recall items fill all 5 slots, setup cards do not displace them.
+    state.memoryItems = ['item-1', 'item-2', 'item-3', 'item-4', 'item-5'].map(id => ({
+      id,
+      title: id,
+      type: 'poem',
+      content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-03-10T00:00:00Z' },
+      mastery: { overallPct: 20, chunks: {} },
+    }));
+    const fullUrgent = (await getPostRecommendations()).dailyRecommendations;
+    expect(fullUrgent).toHaveLength(5);
+    expect(fullUrgent.every(r => r.kind === 'memory-due')).toBe(true);
+    expect(fullUrgent.some(r => r.id === 'daily:executive-control-setup')).toBe(false);
+  });
 });
 
 describe('benchmark cadence recommendations', () => {

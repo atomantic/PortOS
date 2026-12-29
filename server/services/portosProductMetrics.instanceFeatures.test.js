@@ -146,4 +146,32 @@ describe('getProductEngagement — instance feature participation', () => {
     expect(result.postHistory.sessions).toHaveLength(3);
     expect(result.postHistory.training).toHaveLength(1);
   });
+
+  it('excludes future-dated records from engagement and funnel activeDates on backdated snapshots', async () => {
+    mock.getInstanceFeatureStatus.mockResolvedValue('enabled');
+    mock.todayInTimezone.mockImplementation((_tz, date) => (date instanceof Date ? date.toISOString().slice(0, 10) : '2026-08-24'));
+    mock.getPostSessions.mockResolvedValue([
+      { id: 'past-session', date: '2026-08-22', startedAt: '2026-08-22T12:00:00.000Z', score: 80 },
+      { id: 'future-session', date: '2026-08-26', startedAt: '2026-08-26T12:00:00.000Z', score: 95 },
+    ]);
+    mock.getAllTrainingEntries.mockResolvedValue([
+      { id: 'future-training', date: '2026-08-27', timestamp: '2026-08-27T10:00:00.000Z' },
+    ]);
+
+    const result = await getProductEngagement({
+      now: new Date('2026-08-24T12:00:00.000Z'),
+      includePostHistory: true,
+    });
+
+    expect(mock.readPostFunnel).toHaveBeenCalledWith('2026-08-24', { activeDates: ['2026-08-22'] });
+    expect(result.post).toMatchObject({
+      status: 'ok',
+      firstActiveDate: '2026-08-22',
+      lastActiveDate: '2026-08-22',
+      daysSinceActivity: 2,
+      longestStreak: 1,
+    });
+    expect(result.postHistory.sessions).toHaveLength(2);
+    expect(result.postHistory.training).toHaveLength(1);
+  });
 });

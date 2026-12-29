@@ -13,7 +13,7 @@ const repoRoot = join(import.meta.dirname, '..');
 // low-level transport, PM2-specific config/troubleshooting, or schedule-syntax terms.
 // Retired workspace/engine codenames (`CoS`, `Agent Ops`, `POST`, `MeatSpace`, `Jev`, `Laya-MLX`)
 // have NO allowlist — all user-facing views must use canonical labels from `copyGlossary.js`.
-export const UI_COPY_ALLOWLIST = {
+const UI_COPY_ALLOWLIST = {
   CoS: [],
   'Agent Ops': [],
   POST: [],

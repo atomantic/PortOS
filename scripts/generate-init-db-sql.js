@@ -46,7 +46,7 @@ const HEADER = [
 // stored function bodies and could alter a multi-line string literal, and the
 // fresh-install catalog must match what ensureSchema() leaves on a running install.
 /** One psql-runnable statement, terminated by exactly one `;`. */
-export const formatStatement = (statement) => {
+const formatStatement = (statement) => {
   if (typeof statement !== 'string' || !statement.trim()) {
     throw new Error('schema module statement must be a non-empty SQL string');
   }

@@ -10,11 +10,11 @@ vi.mock('../../services/apiStoryBuilder.js', () => ({
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
 });
 
 afterEach(() => {
-  delete global.EventSource;
+  vi.unstubAllGlobals();
 });
 
 // Stands in for StepPanel: it is keyed by the active step in the real page, so

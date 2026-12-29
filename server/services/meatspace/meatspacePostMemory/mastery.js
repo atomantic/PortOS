@@ -292,6 +292,7 @@ function hasDelayedRecallInterval(item, stat, now) {
 
 /**
  * Resolve per-element mastery outcomes for a single question/practice result.
+ * Immediate in-session retries (`result.retry === true`) are always excluded.
  * Hinted answers never promote element mastery unless `includeHinted` is set
  * (e.g. delayed-recall tracking, where hinted attempts stay in the denominator
  * and fail recall). For multi-element lines, each target element is credited
@@ -299,7 +300,7 @@ function hasDelayedRecallInterval(item, stat, now) {
  * text.
  */
 export function resolveElementOutcomes(item, result, { includeHinted = false } = {}) {
-  if (!result || (!includeHinted && result.hintUsed === true)) return [];
+  if (!result || result.retry === true || (!includeHinted && result.hintUsed === true)) return [];
 
   const outcomes = new Map();
   if (result.element) {

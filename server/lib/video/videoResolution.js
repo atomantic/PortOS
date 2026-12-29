@@ -13,7 +13,7 @@
  */
 
 /** Short side (px) a clip needs to count as 720p or better. */
-export const LOW_RES_VIDEO_SHORT_SIDE = 720;
+const LOW_RES_VIDEO_SHORT_SIDE = 720;
 
 /**
  * True when a measured clip falls below 720p. An unmeasured axis is unknown, not

@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { MockEventSource } from '../../../test/mockEventSource';
 import useJobTerminalFrame from './useJobTerminalFrame';
 
-beforeEach(() => { MockEventSource.reset(); global.EventSource = MockEventSource; });
-afterEach(() => { delete global.EventSource; });
+beforeEach(() => { MockEventSource.reset(); vi.stubGlobal('EventSource', MockEventSource); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 it('resolves each awaited job with its terminal frame, and a closed stream as an error', async () => {
   const { result } = renderHook(() => useJobTerminalFrame());

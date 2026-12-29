@@ -72,6 +72,26 @@ export function ymdShift(s, deltaDays) {
   return new Date(ymdToUTC(s) + deltaDays * 86400000).toISOString().split('T')[0];
 }
 
+const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDayKey(value) {
+  if (typeof value !== 'string' || !DAY_KEY_RE.test(value)) return false;
+  const day = new Date(value);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Return true when `date` and `todayStr` are valid `YYYY-MM-DD` day keys and
+ * `date` is on or before `todayStr` (causal upper bound for backdated reads).
+ *
+ * @param {unknown} date
+ * @param {unknown} todayStr
+ * @returns {boolean}
+ */
+export function isCausalPostDate(date, todayStr) {
+  return isValidDayKey(date) && isValidDayKey(todayStr) && date <= todayStr;
+}
+
 export const isLapsedPostRecord = (record) => record?.status === 'lapsed';
 
 export function filterPostEvidenceRecords(records) {
@@ -95,15 +115,20 @@ export function filterPostEvidenceHistory(history) {
  * @param {string} [timezone] - user timezone for legacy ISO dates
  */
 export function computePostStreaks(records, todayStr, timezone) {
-  const activeRecords = filterPostEvidenceRecords(records);
-  const dateSet = new Set(activeRecords.map(s => recordDayKey(s, timezone)).filter(Boolean));
+  if (!isValidDayKey(todayStr)) {
+    return { completedToday: false, currentStreak: 0, longestStreak: 0, lastDate: null, todayScore: null };
+  }
+  const causalRecords = filterPostEvidenceRecords(records)
+    .map(record => ({ record, dayKey: recordDayKey(record, timezone) }))
+    .filter(({ dayKey }) => isCausalPostDate(dayKey, todayStr));
+  const dateSet = new Set(causalRecords.map(({ dayKey }) => dayKey));
   const dates = Array.from(dateSet).sort();
   const completedToday = dateSet.has(todayStr);
   const lastDate = dates.length ? dates[dates.length - 1] : null;
 
-  const todayScores = activeRecords
-    .filter(s => recordDayKey(s, timezone) === todayStr && typeof s?.score === 'number')
-    .map(s => s.score);
+  const todayScores = causalRecords
+    .filter(({ record, dayKey }) => dayKey === todayStr && typeof record?.score === 'number')
+    .map(({ record }) => record.score);
   const todayScore = todayScores.length ? Math.max(...todayScores) : null;
 
   let longestStreak = 0;

@@ -32,15 +32,27 @@ import {
 // or move the spaced-repetition schedule from a self-reported exposure.
 const RETRIEVAL_PRACTICE_MODES = new Set(['spaced', 'sequence', 'fill-blank', 'element-flash']);
 
+function roundCredit(value) {
+  return Math.round(value * 10000) / 10000;
+}
+
+function filterFirstAttempts(results) {
+  return (Array.isArray(results) ? results : []).filter(result => result && result.retry !== true);
+}
+
 function recordChunkResults(item, chunkId, results, nowIso) {
+  if (!results.length) return;
   if (!item.mastery.chunks[chunkId]) {
     item.mastery.chunks[chunkId] = { correct: 0, attempts: 0, lastPracticed: null };
   }
   const chunk = item.mastery.chunks[chunkId];
-  chunk.attempts += results.length;
-  chunk.correct += results.filter(r => r.correct && r.hintUsed !== true).length;
+  for (const result of results) {
+    const credit = unhintedRecallCredit(result);
+    chunk.attempts += 1;
+    chunk.correct = roundCredit(chunk.correct + credit);
+    pushRecent(chunk, credit);
+  }
   chunk.lastPracticed = nowIso;
-  for (const result of results) pushRecent(chunk, Boolean(result.correct && result.hintUsed !== true));
   preserveStatMastery(chunk, nowIso);
 }
 
@@ -59,7 +71,10 @@ function recordElementOutcome(item, symbol, correct, nowIso) {
 async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, totalMs, date, timestamp, exposure = false }) {
   const practiceId = randomUUID();
   const runId = `memory-practice:${practiceId}`;
-  const correctCount = results.filter(result => result.correct).length;
+  const firstAttempts = filterFirstAttempts(results);
+  const creditSum = roundCredit(firstAttempts.reduce((sum, result) => sum + unhintedRecallCredit(result), 0));
+  const ratio = meanUnhintedRecallCredit(firstAttempts);
+  const hasScoredAttempts = !exposure && firstAttempts.length > 0;
   const record = {
     id: practiceId,
     runId,
@@ -70,8 +85,8 @@ async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, tot
     date,
     timestamp,
     ...(exposure ? {} : {
-      correct: correctCount,
-      total: results.length,
+      correct: creditSum,
+      total: firstAttempts.length,
     }),
     inputMode: 'unknown',
     scorerProvenance: 'memory-practice',
@@ -89,11 +104,11 @@ async function saveMemoryPracticeRun({ memoryItemId, mode, chunkId, results, tot
       id: practiceId,
       module: 'memory',
       drillType: mode || 'unknown',
-      correct: exposure || results.length === 0 ? null : correctCount === results.length,
-      score: exposure || results.length === 0 ? null : (correctCount / results.length) * 100,
+      correct: hasScoredAttempts ? meetsAccuracyThreshold(ratio, 1) : null,
+      score: hasScoredAttempts ? normalizeAccuracy(ratio * 100) : null,
       latencyMs: totalMs || 0,
-      completion: exposure || results.length === 0 ? null : 1,
-      hintUsed: !exposure && results.some(result => result?.hintUsed === true),
+      completion: hasScoredAttempts ? 1 : null,
+      hintUsed: !exposure && firstAttempts.some(result => result?.hintUsed === true),
       inputMode: 'unknown',
       scorerProvenance: 'memory-practice',
       data: record,
@@ -143,7 +158,7 @@ export async function submitPractice(id, practiceData) {
   // append does not depend on the item pre-image, so it stays outside the lock.
   const applied = await queueMemoryWrite(() => applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now, timezone }));
   if (!applied) return null;
-  const { item, correctCount } = applied;
+  const { item, correctCount, totalCount } = applied;
 
   const practiceId = await saveMemoryPracticeRun({
     memoryItemId: id,
@@ -155,7 +170,7 @@ export async function submitPractice(id, practiceData) {
     timestamp: now,
   });
 
-  console.log(`🧠 Practice logged: ${item.id} mode=${mode} ${correctCount}/${results.length} → next review in ${item.schedule.intervalDays}d`);
+  console.log(`🧠 Practice logged: ${item.id} mode=${mode} ${correctCount}/${totalCount} → next review in ${item.schedule.intervalDays}d`);
   return { mastery: item.mastery, schedule: item.schedule, practiceId };
 }
 
@@ -173,25 +188,30 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   const item = items.find(i => i.id === id);
   if (!item) return null;
 
-  const correctCount = results.filter(r => r.correct).length;
-  const ratio = results.length ? correctCount / results.length : 0;
+  const firstAttempts = filterFirstAttempts(results);
+  if (!firstAttempts.length) {
+    return { item, correctCount: 0, totalCount: 0 };
+  }
+
+  const correctCount = roundCredit(firstAttempts.reduce((sum, r) => sum + unhintedRecallCredit(r), 0));
+  const ratio = meanUnhintedRecallCredit(firstAttempts);
   const spotCheckDue = isMemorySpotCheckDue(item, nowDate);
   if (spotCheckDue) {
-    recordRecallCheck(item, results, nowDate);
+    recordRecallCheck(item, firstAttempts, nowDate);
   } else if (isMemoryItemDue(item, nowDate)) {
-    const delayedResults = collectDelayedRecallResults(item, results, nowDate, chunkId);
+    const delayedResults = collectDelayedRecallResults(item, firstAttempts, nowDate, chunkId);
     if (delayedResults.length) recordRecallCheck(item, delayedResults, nowDate);
   }
-  if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
+  if (spotCheckDue && !meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
     resumeTrainingAfterFailedSpotCheck(item, nowDate);
   }
 
   // Update chunk mastery
   if (chunkId) {
-    recordChunkResults(item, chunkId, results, now);
+    recordChunkResults(item, chunkId, firstAttempts, now);
   } else {
     const resultsByChunk = new Map();
-    for (const result of results) {
+    for (const result of firstAttempts) {
       if (!result.chunkId) continue;
       const bucket = resultsByChunk.get(result.chunkId) || [];
       bucket.push(result);
@@ -203,11 +223,9 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   }
 
   // Update element-level mastery (for elements song)
-  if (results) {
-    for (const r of results) {
-      for (const [symbol, recalled] of resolveElementOutcomes(item, r)) {
-        recordElementOutcome(item, symbol, recalled, now);
-      }
+  for (const r of firstAttempts) {
+    for (const [symbol, recalled] of resolveElementOutcomes(item, r)) {
+      recordElementOutcome(item, symbol, recalled, now);
     }
   }
 
@@ -220,7 +238,7 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   // staying due today. `mergeScheduleAdvance` gates interval growth to once per
   // day so the per-chunk submits of a spaced session don't compound the interval,
   // while a miss anywhere still resets the item to due-now.
-  if (spotCheckDue && ratio >= MASTERY_TARGET_ACCURACY) {
+  if (spotCheckDue && meetsAccuracyThreshold(ratio, MASTERY_TARGET_ACCURACY)) {
     completeSpotCheck(item, nowDate);
   } else if (!spotCheckDue && promoteCompletedMastery(item, nowDate)) {
     item.mastery.overallPct = computeOverallMastery(item);
@@ -231,7 +249,7 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
 
   item.updatedAt = now;
   await saveMemoryItems(items);
-  return { item, correctCount };
+  return { item, correctCount, totalCount: firstAttempts.length };
 }
 
 /**

@@ -41,7 +41,7 @@ function summarizeTurns(events) {
 // not fall behind and hit mind-events.jsonl rotation.
 export const DEFAULT_MAX_WAKES = 60;
 // 20 × 500 = 10,000 events, matching the active mind-events retention file.
-export const DEFAULT_MAX_PAGES = 20;
+const DEFAULT_MAX_PAGES = 20;
 
 function auditBoundary(events, maxWakes) {
   const starts = [];

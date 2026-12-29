@@ -16,7 +16,7 @@ import { getRiggedAvatars } from '../services/apiRigging.js';
 // (`GET /avatar/rigged`, `server/services/rigging/clipCapabilities.js`) and these resolvers turn it into a playable clip WITHOUT pretending an uncovered state is covered (falling back to a clip the character has).
 
 /** `?variant=` namespace prefix for record-backed avatar styles. */
-export const RIGGED_AVATAR_PREFIX = 'rigged-';
+const RIGGED_AVATAR_PREFIX = 'rigged-';
 
 /** Whether an avatar-style value selects a rigged record vs a built-in style. */
 export const isRiggedAvatarStyle = (style) => typeof style === 'string' && style.startsWith(RIGGED_AVATAR_PREFIX);
