@@ -207,6 +207,77 @@ describe('POST readers re-derive day keys after a timezone change (issue #4168)'
     }]);
   });
 
+  it('file backend retains extreme 2-day timezone shifts (Kiritimati +14 <-> Pago Pago -11) and midnight-start 24h completions', async () => {
+    const sessions = [
+      {
+        // Written in Pacific/Kiritimati (+14): 2026-07-11 00:30 -> stored date 2026-07-11.
+        // Read in Pacific/Pago_Pago (-11): 2026-07-09 23:30 -> derived date 2026-07-09.
+        id: 'kiritimati-to-pago',
+        date: '2026-07-11',
+        startedAt: '2026-07-10T10:30:00.000Z',
+        completedAt: '2026-07-10T10:35:00.000Z',
+        durationMs: 300000,
+        modules: ['mental-math'],
+        score: 88,
+        tasks: [{ module: 'mental-math', type: 'multiplication', totalMs: 300000, questions: [{ prompt: '6x7' }] }],
+      },
+      {
+        // Reverse: written in Pacific/Pago_Pago (-11) -> stored date 2026-07-09;
+        // read in Pacific/Kiritimati (+14) -> derived date 2026-07-11.
+        id: 'pago-to-kiritimati',
+        date: '2026-07-09',
+        startedAt: '2026-07-10T10:30:00.000Z',
+        completedAt: '2026-07-10T10:35:00.000Z',
+        durationMs: 300000,
+        modules: ['mental-math'],
+        score: 85,
+        tasks: [{ module: 'mental-math', type: 'multiplication', totalMs: 300000 }],
+      },
+      {
+        // Started 2026-07-10T01:00Z, completed 23.5h later in Asia/Tokyo (+9) -> stored date 2026-07-11;
+        // read in America/Los_Angeles (-7) -> derived date 2026-07-09.
+        id: 'midnight-start-24h',
+        date: '2026-07-11',
+        startedAt: '2026-07-10T01:00:00.000Z',
+        completedAt: '2026-07-11T00:30:00.000Z',
+        durationMs: 180000,
+        modules: ['llm-drills'],
+        score: 92,
+        tasks: [{ module: 'llm-drills', type: 'word-association', totalMs: 180000 }],
+      },
+    ];
+
+    freezeAt('2026-07-12T12:00:00Z', 'Pacific/Pago_Pago');
+    mockHistory(sessions);
+    const pagoFull = await getPostSessions('2026-07-09', '2026-07-09');
+    expect(pagoFull.map((s) => s.id)).toContain('kiritimati-to-pago');
+    const pagoSummary = await getPostSessions('2026-07-09', '2026-07-09', { summary: true });
+    expect(pagoSummary.find((s) => s.id === 'kiritimati-to-pago')).toEqual({
+      id: 'kiritimati-to-pago',
+      date: '2026-07-09',
+      startedAt: '2026-07-10T10:30:00.000Z',
+      completedAt: '2026-07-10T10:35:00.000Z',
+      durationMs: 300000,
+      modules: ['mental-math'],
+      score: 88,
+      tasks: [{ type: 'multiplication', totalMs: 300000 }],
+    });
+
+    freezeAt('2026-07-12T12:00:00Z', 'Pacific/Kiritimati');
+    mockHistory(sessions);
+    const kiritimatiFull = await getPostSessions('2026-07-11', '2026-07-11');
+    expect(kiritimatiFull.map((s) => s.id)).toContain('pago-to-kiritimati');
+
+    freezeAt('2026-07-12T12:00:00Z', 'America/Los_Angeles');
+    mockHistory(sessions);
+    const laFull = await getPostSessions('2026-07-09', '2026-07-09');
+    expect(laFull.map((s) => s.id)).toEqual(['midnight-start-24h']);
+    const laSummary = await getPostSessions('2026-07-09', '2026-07-09', { summary: true });
+    expect(laSummary.map((s) => ({ id: s.id, date: s.date }))).toEqual([
+      { id: 'midnight-start-24h', date: '2026-07-09' },
+    ]);
+  });
+
   it('getPostSession re-keys the single record the same way the list does', async () => {
     freezeAt('2026-07-18T12:00:00Z', 'UTC');
     mockHistory(laHistory.map((s, i) => ({ ...s, id: `s${i}` })));
