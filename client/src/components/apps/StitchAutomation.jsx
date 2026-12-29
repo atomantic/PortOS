@@ -54,7 +54,7 @@ function Health({ state, onRefresh, stale, busy }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-port-text flex items-center gap-2"><Workflow size={18} className="text-port-accent shrink-0" /> Stitch automation</h2>
-          <p className="text-sm text-port-text-muted mt-1">Manage Google Stitch loops for this PortOS instance. Each loop is individually opt-in; dry runs never start work.</p>
+          <p className="text-sm text-port-text-muted mt-1">Manage Google Stitch loops for this PortOS instance. Each loop is individually opt-in; dry runs never start work. Enable each loop on only one PortOS installation: authorization and pending attempts are local, not coordinated between machines.</p>
         </div>
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={onRefresh}>
           <RefreshCw size={14} aria-hidden="true" /> Refresh status
@@ -73,8 +73,8 @@ function Health({ state, onRefresh, stale, busy }) {
         </div>
         <div className="rounded-lg border border-port-border p-3 space-y-1">
           <h3 className="text-sm font-medium text-port-text">Stitch CLI</h3>
-          <Pill tone={signedIn === true ? 'success' : 'warning'}>{signedIn === true ? 'Login detected' : signedIn === false ? 'No login detected' : 'Unknown'}</Pill>
-          <p className="text-xs text-port-text-muted">{runtimeReady === true ? 'Runtime ready. ' : runtimeReady === false ? 'Runtime unavailable. ' : ''}<Link to="/settings/features" className="text-port-accent hover:underline">Stitch reporting setup</Link> contains Google sign-in. The CLI session is checked during a run.</p>
+          <Pill tone={signedIn === true ? 'success' : 'warning'}>{signedIn === true ? 'Credential configured' : signedIn === false ? 'No credential configured' : 'Unknown'}</Pill>
+          <p className="text-xs text-port-text-muted">{runtimeReady === true ? 'Runtime ready. ' : runtimeReady === false ? 'Runtime unavailable. ' : ''}<Link to="/settings/features" className="text-port-accent hover:underline">Stitch reporting setup</Link> contains Google sign-in and credential setup. A configured credential is not proof of reachability; discovery and runs verify access.</p>
         </div>
       </div>
       <p className="text-xs text-port-text-muted">Stitch browser actions are scoped to the configured repository and exact loop. An active or unverified native loop is held rather than started again.{' '}
@@ -125,13 +125,13 @@ function LoopCard({ entry, state, disabled, busy, onSave, onRun }) {
   };
   const save = async (event) => {
     event.preventDefault();
-    if (!dirty || changedElsewhere || disabled || busyRun || !validInterval(values.intervalMinutes) || !validIdentity(values)) return;
+    if (!dirty || changedElsewhere || disabled || busy || !validInterval(values.intervalMinutes) || !validIdentity(values)) return;
     if (await onSave(entry.loopId, toPayload(values))) setDraft(null);
   };
   const blockedReason = dirty || changedElsewhere ? 'Save or reset edits before running.'
     : !state.featureEnabled ? 'Enable Stitch in Settings → Features to run.'
       : !state.browser.connected ? 'Connect the managed browser and sign in to Stitch.'
-        : state.cli?.signedIn !== true || state.cli?.runtimeReady !== true ? 'Set up the Stitch CLI runtime and sign-in first.'
+        : state.cli?.signedIn !== true || state.cli?.runtimeReady !== true ? 'Set up the Stitch CLI runtime and credential first.'
           : busyRun ? 'A Stitch operation is already running.' : null;
   return (
     <article className={CARD} aria-label={`Loop ${entry.loopName}`}>
@@ -151,29 +151,30 @@ function LoopCard({ entry, state, disabled, busy, onSave, onRun }) {
         <div className="min-w-0"><dt>Loop ID</dt><dd className="text-port-text break-all">{entry.loopId}</dd></div>
         <div className="min-w-0"><dt>Native mode</dt><dd className="text-port-text break-words">{MODES[entry.nativeMode] ?? 'Not verified yet'}</dd></div>
       </dl>
+      {running && <p className="text-xs text-port-text-muted">You can disable scheduled checks and save to stop further Starts; an already dispatched Start cannot be undone here.</p>}
       <form onSubmit={save} className="space-y-3">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
           <div className="min-w-0">
             <label htmlFor={`${id}-name`} className="block mb-1 text-sm text-port-text-muted">Loop name</label>
-            <input id={`${id}-name`} className={FIELD} value={values.loopName} onChange={(event) => change('loopName', event.target.value)} disabled={disabled || busyRun} required />
+            <input id={`${id}-name`} className={FIELD} value={values.loopName} onChange={(event) => change('loopName', event.target.value)} disabled={disabled || busy} required />
           </div>
           <div className="min-w-0">
             <label htmlFor={`${id}-interval`} className="block mb-1 text-sm text-port-text-muted">Interval (minutes)</label>
-            <input id={`${id}-interval`} className={FIELD} type="number" min={60} max={1440} step={1} value={values.intervalMinutes} onChange={(event) => change('intervalMinutes', event.target.value)} disabled={disabled || busyRun} required />
+            <input id={`${id}-interval`} className={FIELD} type="number" min={60} max={1440} step={1} value={values.intervalMinutes} onChange={(event) => change('intervalMinutes', event.target.value)} disabled={disabled || busy} required />
           </div>
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
           <label className="flex items-center gap-2 text-sm text-port-text">
-            <input type="checkbox" checked={values.enabled} onChange={(event) => change('enabled', event.target.checked)} disabled={disabled || busyRun} /> Enable scheduled checks
+            <input type="checkbox" checked={values.enabled} onChange={(event) => change('enabled', event.target.checked)} disabled={disabled || busy} /> Enable scheduled checks
           </label>
           <label className="flex items-center gap-2 text-sm text-port-text">
-            <input type="checkbox" checked={values.dryRun} onChange={(event) => change('dryRun', event.target.checked)} disabled={disabled || busyRun} /> Dry run only
+            <input type="checkbox" checked={values.dryRun} onChange={(event) => change('dryRun', event.target.checked)} disabled={disabled || busy} /> Dry run only
           </label>
         </div>
-        {!values.dryRun && <p className="text-xs text-port-warning">Live mode can start a real Stitch item when the saved schedule is enabled. Only turn this on for a loop you intend to automate.</p>}
+        {!values.dryRun && <p className="text-xs text-port-warning">Live mode can start every verified pending recommended item when the saved schedule is enabled. Only turn this on for a loop you intend to automate.</p>}
         {changedElsewhere && <p role="alert" className="text-sm text-port-warning">Settings changed elsewhere. Reset edits to use the latest saved settings.</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" className="port-btn port-btn-primary" disabled={disabled || busyRun || !dirty || changedElsewhere || !validInterval(values.intervalMinutes) || !validIdentity(values)}>Save settings</button>
+          <button type="submit" className="port-btn port-btn-primary" disabled={disabled || busy || !dirty || changedElsewhere || !validInterval(values.intervalMinutes) || !validIdentity(values)}>Save settings</button>
           {dirty && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => { setDraft(null); setConfirmLive(false); }}>Reset edits</button>}
         </div>
       </form>
@@ -187,8 +188,8 @@ function LoopCard({ entry, state, disabled, busy, onSave, onRun }) {
           <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => onRun(entry.loopId, true)}>Run dry check</button>
           {allowLive && !confirmLive && <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => setConfirmLive(true)}>Run live</button>}
           {allowLive && confirmLive && <>
-            <span className="text-sm text-port-warning">Start a real Stitch item for this loop?</span>
-            <button type="button" className="port-btn port-btn-primary" disabled={runBlocked} onClick={() => { setConfirmLive(false); onRun(entry.loopId, false); }}>Start live item</button>
+            <span className="text-sm text-port-warning">Start all currently verified pending recommended items for this loop? Stops on an uncertain outcome.</span>
+            <button type="button" className="port-btn port-btn-primary" disabled={runBlocked} onClick={() => { setConfirmLive(false); onRun(entry.loopId, false); }}>Start pending recommendations</button>
             <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmLive(false)}>Cancel</button>
           </>}
         </div>
@@ -270,7 +271,7 @@ function AddLoop({ appId, state, existingIds, disabled, busy, onSave }) {
       </div>
       {open && <form onSubmit={add} className="space-y-3">
         <button type="button" className="port-btn port-btn-secondary" disabled={locked || !canDiscover} onClick={discover}><RefreshCw size={14} aria-hidden="true" />{discovering ? 'Finding loops…' : workspaces ? 'Refresh matching loops' : 'Find matching loops'}</button>
-        {!state.featureEnabled ? <p className="text-xs text-port-text-muted">Enable Stitch in <Link to="/settings/features" className="text-port-accent hover:underline">Settings → Features</Link> to discover loops.</p> : !canDiscover && <p className="text-xs text-port-text-muted">Set up the Stitch CLI runtime and sign-in to discover loops.</p>}
+        {!state.featureEnabled ? <p className="text-xs text-port-text-muted">Enable Stitch in <Link to="/settings/features" className="text-port-accent hover:underline">Settings → Features</Link> to discover loops.</p> : !canDiscover && <p className="text-xs text-port-text-muted">Set up the Stitch CLI runtime and credential to discover loops.</p>}
         {discoveryError && <p role="alert" className="text-sm text-port-error">{discoveryError.message || 'Unable to discover Stitch loops.'}</p>}
         {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No matching workspaces found for this repository.</p>}
         {workspaces?.length > 0 && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">

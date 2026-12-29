@@ -22,6 +22,6 @@ router.put('/apps/:appId/loops/:loopId', asyncHandler(async (req, res) => {
 }));
 router.post('/apps/:appId/loops/:loopId/run', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  res.json(await runStitchBrowserLoop(validateRequest(stitchBrowserTargetSchema, req.params), validateRequest(stitchBrowserRunSchema, req.body ?? {})));
+  res.status(202).json(await runStitchBrowserLoop(validateRequest(stitchBrowserTargetSchema, req.params), validateRequest(stitchBrowserRunSchema, req.body ?? {})));
 }));
 export default router;

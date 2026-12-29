@@ -201,6 +201,18 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
     return status();
   }
+  async function queueRun(target, options = {}) {
+    const entry = await getEntry(target);
+    if (!entry) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
+    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    if (options.dryRun === false && (!entry.enabled || entry.dryRun)) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
+    if (running) throw problem('Another Stitch loop check is running.');
+    // The HTTP request admits the run, not the entire cohort. The owner can
+    // disable or change the saved loop while checks are in progress; every
+    // subsequent Start revalidates the revision and current feature grant.
+    run(target, options).catch(() => console.log('⚠️ Stitch browser operation ended; inspect recent activity.'));
+    return status();
+  }
   async function tick() {
     if (checking || running || !await feature()) return;
     checking = true;
@@ -222,12 +234,12 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, run, discoverApp, tick, reconcile, stop };
+  return { status, save, run, queueRun, discoverApp, tick, reconcile, stop };
 }
 const automation = createStitchBrowserAutomation();
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
-export const runStitchBrowserLoop = automation.run;
+export const runStitchBrowserLoop = automation.queueRun;
 export const discoverStitchBrowserApp = automation.discoverApp;
 let subscribed = false;
 export function startStitchBrowserSchedule() {

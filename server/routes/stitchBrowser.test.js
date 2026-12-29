@@ -23,7 +23,7 @@ it('requires operator access for all endpoints and validates query and bodies', 
   expect((await request(app).put(url).send({ workspaceId: 'w', workspaceSlug: 'slug', loopName: 'Q' })).status).toBe(200);
   expect(automation.saveStitchBrowserLoop).toHaveBeenCalledWith({ appId: 'app-1', loopId: 'loop-1' }, { workspaceId: 'w', workspaceSlug: 'slug', loopName: 'Q', enabled: false, dryRun: true, intervalMinutes: 120 });
   expect((await request(app).post(`${url}/run`).send({ dryRun: 'false' })).status).toBe(400);
-  expect((await request(app).post(`${url}/run`).send({})).status).toBe(200);
+  expect((await request(app).post(`${url}/run`).send({})).status).toBe(202);
   expect(automation.runStitchBrowserLoop).toHaveBeenCalledWith({ appId: 'app-1', loopId: 'loop-1' }, { dryRun: true });
   expect((await request(app).post('/api/stitch-browser/apps/app-1/discover').send({})).status).toBe(200);
   expect(automation.discoverStitchBrowserApp).toHaveBeenCalledWith({ appId: 'app-1' });

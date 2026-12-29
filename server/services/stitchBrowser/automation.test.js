@@ -124,6 +124,20 @@ describe('Stitch browser automation', () => {
     await expect(service.save(target, { ...base, enabled: true, dryRun: false })).rejects.toThrow(/different PortOS installation/);
     expect(click).toHaveBeenCalledTimes(1);
   });
+  it('admits an HTTP run promptly and permits a saved disable while it is still checking', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: authorize => authorize() }); });
+    const queued = await service.queueRun(target, { dryRun: false });
+    expect(queued.running).toEqual([target]);
+    await entered.promise;
+    await expect(service.queueRun(target)).rejects.toThrow(/Another/);
+    await configure({ enabled: false, dryRun: true });
+    release.resolve();
+    await vi.waitFor(async () => expect((await service.status()).running).toEqual([]));
+    expect((await service.status()).entries[0].lastResult.outcome).toBe('held');
+    expect(click).not.toHaveBeenCalled();
+  });
   it('honors interval and stops when disabled, even on a configured schedule', async () => {
     await configure({ enabled: true });
     await service.tick();

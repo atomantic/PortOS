@@ -30,7 +30,7 @@ describe('Stitch automation', () => {
     show({ apps: [app, other], appsLoaded: true });
     expect(await screen.findByText('Off')).toBeInTheDocument();
     expect(screen.getByText('Disconnected')).toBeInTheDocument();
-    expect(screen.getByText('No login detected')).toBeInTheDocument();
+    expect(screen.getByText('No credential configured')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: app.name })[0]).toHaveAttribute('href', '/apps/portos-default/stitch');
     expect(screen.getByRole('link', { name: other.name })).toHaveAttribute('href', '/apps/other/stitch');
     expect(screen.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
@@ -93,11 +93,23 @@ describe('Stitch automation', () => {
     const local = within(await card());
     fireEvent.click(local.getByRole('button', { name: 'Run live' }));
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
-    fireEvent.click(local.getByRole('button', { name: 'Start live item' }));
+    fireEvent.click(local.getByRole('button', { name: 'Start pending recommendations' }));
     await waitFor(() => expect(runStitchBrowserLoop).toHaveBeenCalledWith(app.id, entry.loopId, false, { silent: true }));
     await waitFor(() => expect(local.getByRole('button', { name: 'Run dry check' })).toBeDisabled());
   });
 
+  it('allows disabling a running loop without admitting another run', async () => {
+    const live = { ...entry, enabled: true, dryRun: false };
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [live], running: [{ appId: app.id, loopId: entry.loopId }] });
+    saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...live, enabled: false }], running: [{ appId: app.id, loopId: entry.loopId }] });
+    show({ app });
+    const local = within(await card());
+    expect(local.getByRole('button', { name: 'Run dry check' })).toBeDisabled();
+    fireEvent.click(local.getByLabelText('Enable scheduled checks'));
+    fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledWith(app.id, entry.loopId, expect.objectContaining({ enabled: false }), { silent: true }));
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
   it('holds live Start for active native automation while allowing a dry check', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [{ ...entry, enabled: true, dryRun: false, nativeMode: 'CREATE_ASSETS' }] });
     show({ app });
