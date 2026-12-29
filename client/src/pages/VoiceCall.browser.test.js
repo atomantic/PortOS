@@ -655,10 +655,19 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       await consoleView.getByRole('group', { name: 'Agent for channel 1' }).waitFor();
       expect(await fitsFrame()).toBe(true);
       await page.getByRole('button', { name: 'Model & voice settings' }).click();
+      const actions = page.getByRole('region', { name: 'Voice actions' });
+      await actions.waitFor();
+      const actionBarFits = () => actions.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+      });
+      expect(await actionBarFits()).toBe(true);
+      await page.getByText('Models and behavior', { exact: true }).press('Enter');
       await page.getByLabel('LLM model', { exact: true }).waitFor();
       const model = page.getByLabel('LLM model', { exact: true });
       expect(await model.inputValue()).toBe('fixture-model');
       await model.selectOption('fixture-alternate');
+      expect(await actionBarFits()).toBe(true);
       const save = page.waitForRequest(request => new URL(request.url()).pathname === '/api/voice/config' && request.method() === 'PUT');
       await page.getByRole('button', { name: 'Save & Reconcile' }).click();
       expect((await save).postDataJSON().llm.model).toBe('fixture-alternate');
