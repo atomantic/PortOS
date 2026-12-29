@@ -917,6 +917,49 @@ describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST re
     expect(pick.known).toBe(false);
   });
 
+  it('preserves manual Quick cap (10) in buildOneDrill for saved manual executive-control configs while flooring progressive configs', () => {
+    const manualCatalog = collectLauncherDrills({
+      mentalMath: { enabled: false, drillTypes: {} },
+      llmDrills: { enabled: false, drillTypes: {} },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'task-switching': { enabled: true, progressive: false, count: 30, ruleCount: 3 },
+        },
+      },
+      sessionModules: ['cognitive'],
+    }, [], { status: 'ready', items: [] });
+
+    const manualPick = buildOneDrill(manualCatalog, {
+      recentSessions: [],
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(manualPick.drill.type).toBe('task-switching');
+    expect(manualPick.drill.config.count).toBe(10);
+    expect(manualPick.drill.config.ruleCount).toBe(3);
+
+    const progressiveCatalog = collectLauncherDrills({
+      mentalMath: { enabled: false, drillTypes: {} },
+      llmDrills: { enabled: false, drillTypes: {} },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'go-no-go': { enabled: true, progressive: true, count: 10 },
+        },
+      },
+      sessionModules: ['cognitive'],
+    }, [], { status: 'ready', items: [] });
+
+    const progressivePick = buildOneDrill(progressiveCatalog, {
+      recentSessions: [],
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(progressivePick.drill.type).toBe('go-no-go');
+    expect(progressivePick.drill.config.count).toBe(20);
+  });
+
   it('exempts due learn-cards from the 3-day recency window on Day 2 in buildOneDrill', () => {
     const learnConfig = {
       ...multiDomainConfig,
