@@ -611,6 +611,90 @@ describe('getPostProgress bucketing', () => {
     expect(progress['applied-numeracy'].levels[0].samples).toBe(1);
   });
 
+  it('getPostProgress expands multiplication, powers, appliedNumeracy, and mathLadders with full ladder metadata and sampleUnit', async () => {
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        {
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 0, factors: [1, 1] },
+          score: 90,
+          questions: [q(true, 1800), q(true, 1900)],
+        },
+        {
+          module: 'mental-math',
+          type: 'powers',
+          config: { level: 0, technique: 'recall-2' },
+          score: 83,
+          questions: [{ prompt: '2^3', answered: 8, correct: true, responseMs: 1500 }],
+        },
+        {
+          module: 'mental-math',
+          type: 'applied-numeracy',
+          config: { difficulty: 1 },
+          score: 50,
+          accuracy: 0.5,
+          completion: 1,
+          totalCount: 4,
+        },
+      ],
+    }];
+
+    const p = await getPostProgress({ days: 90 });
+
+    expect(p.mastery.multiplication).toMatchObject({
+      type: 'multiplication',
+      level: 0,
+      description: p.mastery.multiplication.label,
+      label: expect.any(String),
+      floorLevel: 0,
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      thresholds: { minSamples: expect.any(Number), targetAccuracy: expect.any(Number) },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: expect.any(Number), reprobe: false },
+    });
+    expect(Array.isArray(p.mastery.multiplication.levels)).toBe(true);
+    expect(p.mastery.multiplication.levels[0].samples).toBe(2);
+
+    expect(p.mastery.powers).toMatchObject({
+      type: 'powers',
+      level: 0,
+      description: p.mastery.powers.label,
+      label: expect.any(String),
+      floorLevel: 0,
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      thresholds: { minSamples: expect.any(Number), targetAccuracy: expect.any(Number) },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: expect.any(Number), reprobe: false },
+    });
+    expect(Array.isArray(p.mastery.powers.levels)).toBe(true);
+    expect(p.mastery.powers.levels[0].samples).toBe(1);
+
+    expect(p.mastery.appliedNumeracy).toMatchObject({
+      type: 'applied-numeracy',
+      level: 0,
+      floorLevel: 0,
+      difficulty: 1,
+      label: 'Level 1',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      thresholds: { minSamples: expect.any(Number), targetAccuracy: expect.any(Number), minCompletion: expect.any(Number) },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: expect.any(Number), reprobe: false },
+    });
+    expect(p.mastery.appliedNumeracy.levels.map(r => r.level)).toEqual([0, 1, 2]);
+    expect(p.mastery.appliedNumeracy.levels[0].samples).toBe(1);
+
+    expect(p.mastery.mathLadders['doubling-chain'].sampleUnit).toBe('runs');
+    expect(p.mastery.mathLadders['serial-subtraction'].sampleUnit).toBe('runs');
+    expect(p.mastery.mathLadders.estimation.sampleUnit).toBe('runs');
+  });
+
   it('attributes unstamped legacy math ladder runs to nearest rungs without raising floorLevel, while stamped runs raise floorLevel', async () => {
     const legacyTask = (type, config, accuracy = 0.95) => ({
       module: 'mental-math',
