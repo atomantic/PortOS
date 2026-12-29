@@ -121,7 +121,7 @@ const FAILURE_MESSAGES = {
   [AD_HOC_DECISION_BLOCKED]: 'The abuse guard flagged the text, so it was not scored.',
   [AD_HOC_DECISION_SCREEN_UNAVAILABLE]: 'The abuse guard could not screen the text, so it was not scored.',
   [AD_HOC_DECISION_WORDING_TOO_LONG]: 'The question and its longest option are too long for the engine that would answer. Shorten them.',
-  [AD_HOC_DECISION_MODE_CLOSED]: 'The operator has not let a classifier act on this decision: its mode is Shadow or Disabled. The mode is set per decision on the Jev Integrations tab.',
+  [AD_HOC_DECISION_MODE_CLOSED]: 'The operator has not let a classifier act on this decision: its mode is Shadow or Disabled. The mode is set per decision under Models → Decision Classifiers → Local Classifier → Integrations.',
   'jev-premise-too-large': 'The text is too long for the engine that would answer.',
   'laya-context-too-long': 'The text, question and options together are too long for the engine that would answer.',
 };
