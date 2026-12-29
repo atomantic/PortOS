@@ -65,7 +65,8 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   const saveFrame = useCallback((nextFrame) => {
     const frame = normalizeFrame(nextFrame);
-    commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame }));
+    // The first request can still land after the user switches back to the stored frame.
+    commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
   }, [commit]);
 
   const patchShot = useCallback((sceneId, patch) => {
@@ -148,8 +149,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     shots,
     cameras: pending ? pending.cameras : serverCameras,
     frame,
-    framePending: frame.aspect !== serverFrame.aspect || frame.height !== serverFrame.height
-      || frame.sourceAspect !== serverFrame.sourceAspect || frame.fit !== serverFrame.fit,
+    framePending: !!pending?.frameEdited,
     available: Boolean(draftId),
     // The saved slot's revision: Develop look refuses a plan previewed against an older one.
     revision: stored?.revision ?? null,

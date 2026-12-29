@@ -506,7 +506,11 @@ const fadeChain = (prefix, { fadeInSec = 0, fadeOutSec = 0 }, duration, lead = [
 // so an anamorphic wide take frames like the browser. Anchor coordinates refer to the flipped picture.
 function fitToCanvas({ mirror, crop }, w, h) {
   const flip = mirror ? 'hflip,' : '';
-  if (!isTimelineCrop(crop)) return `${flip}scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+  if (!isTimelineCrop(crop)) {
+    // Fit by display aspect before making the pixels square. Older FFmpeg lacks scale's reset_sar.
+    const fit = `scale='max(2,round(min(${w},${h}*dar)/2)*2)':'max(2,round(min(${h},${w}/dar)/2)*2)'`;
+    return `${flip}${fit},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+  }
   return `${flip}crop='min(iw,ih*${w}/${h}/sar)':'min(ih,iw*${h}/${w}*sar)':(iw-ow)*${crop.x}/100:(ih-oh)*${crop.y}/100:exact=1,scale=${w}:${h},setsar=1`;
 }
 

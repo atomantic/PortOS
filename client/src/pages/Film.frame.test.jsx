@@ -85,6 +85,21 @@ it('retains a wide source while switching from a 4:3 cut to a cropped portrait c
   expect(await screen.findByText(/^\/media\/video\?width=1920&height=1080&.*sourceImageFile=pier.png/)).toBeInTheDocument();
 });
 
+it('keeps generation blocked when the director switches back before the first source preference saves', async () => {
+  const saving = Promise.withResolvers();
+  const frame = { aspect: '4:3', height: 1080 };
+  saveWritersRoomFinishing.mockReturnValueOnce(saving.promise).mockImplementationOnce(async (_work, _draft, body) => ({ ...body, revision: 'back' }));
+  await openFilm(savedWork({ contentHash: 'script', finishing: { revision: 'initial', frame } }));
+  fireEvent.click(projectFrame('4:3 · 1440×1080'));
+  const select = screen.getByLabelText('New footage');
+  fireEvent.change(select, { target: { value: '16:9' } });
+  fireEvent.change(select, { target: { value: '' } });
+  expect(stillsButton(1)).toBeDisabled();
+  await act(async () => saving.resolve({ revision: 'wide', frame: { ...frame, sourceAspect: '16:9' } }));
+  await waitFor(() => expect(stillsButton(1)).toBeEnabled());
+  expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one', expect.objectContaining({ baseRevision: 'wide', frame }), { silent: true });
+});
+
 it('retries the complete frame shown after a height edit arrives during a failed aspect save', async () => {
   const saving = Promise.withResolvers();
   saveWritersRoomFinishing.mockReturnValueOnce(saving.promise).mockImplementationOnce(async (_work, _draft, body) => ({ ...body, revision: 'saved' }));
