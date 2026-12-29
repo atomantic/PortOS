@@ -34,9 +34,12 @@ export const scorecardRulesSchema = z.record(z.string(), scorecardRuleOverrideSc
 // Optional Stitch Loop reporting of the PortOS Metrics report. The id shape
 // mirrors STITCH_WORKSPACE_ID_PATTERN in server/services/portosMetrics/stitchReporting.js;
 // null clears the workspace.
-export const stitchWorkspaceSchema = z.object({
-  workspaceId: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/, 'Workspace id has letters, numbers, - or _ only').nullable(),
-}).strict();
+const stitchWorkspaceIdSchema = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/, 'Workspace id has letters, numbers, - or _ only');
+export const stitchWorkspaceSchema = z.union([
+  z.object({ workspaceId: stitchWorkspaceIdSchema.nullable() }).strict(),
+  z.object({ reportingEnabled: z.literal(true), expectedWorkspaceId: stitchWorkspaceIdSchema }).strict(),
+  z.object({ reportingEnabled: z.literal(false) }).strict(),
+]);
 
 export const stitchSendSchema = z.object({
   dryRun: z.boolean().optional(),

@@ -36,7 +36,7 @@ import { join as joinPath } from 'node:path';
 import { tmpdir } from 'node:os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
-import { getSettings, updateSettings, updateSettingsWith, refreshSettingsIfChangedOnDisk, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
+import { getSettings, dispatchWithSettingsSnapshot, updateSettings, updateSettingsWith, refreshSettingsIfChangedOnDisk, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';
 
 describe('settings.js', () => {
   beforeEach(() => {
@@ -52,6 +52,38 @@ describe('settings.js', () => {
     // an implementation a prior test installed via `mockResolvedValue`, so the
     // unreadable-file stubs below would otherwise leak into every later test.
     tryReadFileStrict.mockImplementation(async (...args) => ({ ok: true, value: await tryReadFile(...args) }));
+  });
+
+  describe('dispatchWithSettingsSnapshot', () => {
+    it('sees a consent write queued before dispatch, not a cached earlier snapshot', async () => {
+      let disk = JSON.stringify({ report: true });
+      tryReadFile.mockImplementation(async () => disk);
+      atomicWrite.mockImplementation(async (_path, text) => { disk = text; });
+      expect(await getSettings()).toEqual({ report: true });
+      const write = updateSettings({ report: false });
+      const dispatch = vi.fn(({ settings, corrupt }) => ({ permitted: !corrupt && settings.report === true }));
+      const admitted = dispatchWithSettingsSnapshot(dispatch);
+      await write;
+      expect(await admitted).toEqual({ result: { permitted: false } });
+    });
+
+    it('releases the settings write lane after synchronous dispatch even if the child is pending', async () => {
+      const child = Promise.withResolvers();
+      const operation = await dispatchWithSettingsSnapshot(() => child.promise);
+      expect(operation.result).toBe(child.promise);
+      await updateSettings({ report: false });
+      expect(atomicWrite).toHaveBeenCalled();
+      child.resolve('done');
+      await expect(operation.result).resolves.toBe('done');
+    });
+
+    it('passes a strict corrupt sentinel rather than using cached prior consent', async () => {
+      tryReadFile.mockResolvedValue('{"report":true}');
+      await getSettings();
+      tryReadFile.mockResolvedValue('{ broken');
+      const dispatched = await dispatchWithSettingsSnapshot(snapshot => snapshot);
+      expect(dispatched.result).toMatchObject({ corrupt: true, settings: {} });
+    });
   });
 
   describe('getSettings', () => {
