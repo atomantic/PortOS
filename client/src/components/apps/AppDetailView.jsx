@@ -32,7 +32,9 @@ import { useProcessSnapshot } from '../../hooks/useProcessSnapshot.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
-import TabPills, { TabPanel, tabButtonId } from '../ui/TabPills';
+import GroupedRouteTabsHeader from '../ui/GroupedRouteTabsHeader';
+import TabbedSectionOutlet from '../TabbedSectionOutlet';
+import { buildPageNavGroups } from '../../lib/pageNavTabs.js';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import useRecordTitle from '../../hooks/useRecordTitle.js';
 
@@ -254,6 +256,10 @@ function AppDetail() {
     return isAppFeatureEnabled(app, entry.feature, globalEnabled);
   }), [app, availableTabs, instanceFeatures, instanceFeaturesError]);
 
+  const navGroups = buildPageNavGroups(visibleTabs.map(entry => ({
+    ...entry, icon: APP_DETAIL_TAB_ICONS[entry.id], to: `/apps/${appId}/${entry.id}`,
+  })));
+
   // Normalize a bogus/structurally unavailable /apps/:id/:tab segment; feature-gated tabs stay in availableTabs so bookmarks survive.
   useEffect(() => {
     if (app && tab && !availableTabs.some(entry => entry.id === tab)) {
@@ -287,8 +293,8 @@ function AppDetail() {
           <div className="flex items-start gap-3">
             <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-port-error" />
             <div className="min-w-0">
-              <h1 className="text-xl font-semibold text-white">App unavailable</h1>
-              <p className="mt-2 text-sm text-gray-400">
+              <h1 className="text-xl font-semibold text-port-text">App unavailable</h1>
+              <p className="mt-2 text-sm text-port-text-muted">
                 This app could not be loaded. {loadError.message || 'Check the connection and try again.'}
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -311,7 +317,7 @@ function AppDetail() {
   if (notFound) {
     return (
       <div role="status" className="p-6 text-center">
-        <h1 className="text-lg font-semibold text-gray-400 mb-4">App not found</h1>
+        <h1 className="text-lg font-semibold text-port-text-muted mb-4">App not found</h1>
         <Link to="/apps" className="text-port-accent hover:underline">Back to Apps</Link>
       </div>
     );
@@ -362,7 +368,7 @@ function AppDetail() {
   };
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex min-w-0 flex-col h-full">
       {/* Header */}
       <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-port-border bg-port-card">
         <div className="flex flex-col lg:flex-row lg:items-center gap-2 lg:gap-3">
@@ -371,13 +377,13 @@ function AppDetail() {
               <Link
                 to="/apps"
                 aria-label="Back to Apps"
-                className="flex items-center justify-center shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-white transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
+                className="flex items-center justify-center shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-port-text-muted hover:text-port-text transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
               >
                 <ArrowLeft size={20} />
               </Link>
               <div className="flex flex-1 lg:flex-initial min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <h1
-                  className="min-w-0 line-clamp-2 break-words text-xl font-bold text-white"
+                  className="min-w-0 line-clamp-2 break-words text-xl font-bold text-port-text"
                   title={app.name}
                 >
                   {app.name}
@@ -435,7 +441,7 @@ function AppDetail() {
                     onClick={() => openExternalUrl(http)}
                     className={`px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border transition-colors flex items-center gap-1 ${
                       httpIsSecondary
-                        ? 'bg-port-border/30 text-gray-300 enabled:hover:bg-port-border/50'
+                        ? 'bg-port-border/30 text-port-text enabled:hover:bg-port-border/50'
                         : 'bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30'
                     }`}
                   >
@@ -508,7 +514,7 @@ function AppDetail() {
                 <p role="alert" className="text-sm text-port-warning font-medium">
                   Dev UI will be blocked on <span className="font-mono">{window.location.hostname}</span>
                 </p>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-port-text-muted mt-1">
                   {viteHostStatus.hasViteConfig
                     ? <>This app's Vite dev server ({viteHostStatus.filename}) doesn't allow this host, so opening the Dev UI shows a "Blocked request… not allowed" error.</>
                     : <>This app exposes a Vite dev server but no <span className="font-mono">vite.config</span> was found to allow this host, so the Dev UI will be blocked.</>}
@@ -529,7 +535,7 @@ function AppDetail() {
                     type="button"
                     onClick={() => handleFixViteHosts('ai')}
                     disabled={Boolean(viteFixing)}
-                    className="px-2 py-1 pointer-coarse:min-h-11 bg-port-border/40 text-gray-200 enabled:hover:bg-port-border/60 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
+                    className="px-2 py-1 pointer-coarse:min-h-11 bg-port-border/40 text-port-text enabled:hover:bg-port-border/60 transition-colors rounded flex items-center gap-1 disabled:opacity-50 text-xs"
                   >
                     <Sparkles size={12} />
                     {viteFixing === 'ai' ? 'Queuing…' : 'Fix with AI'}
@@ -539,7 +545,7 @@ function AppDetail() {
                   {viteFixing === 'allow-all' ? 'Updating the Vite host configuration…' : viteFixing === 'ai' ? 'Queuing an AI fix for the Vite host configuration…' : ''}
                 </div>
                 {!viteHostStatus.canAutoFix && viteHostStatus.hasViteConfig && (
-                  <p className="text-[11px] text-gray-500 mt-1.5">
+                  <p className="text-[11px] text-port-text-muted mt-1.5">
                     Auto-fix can't safely edit this config shape — use AI remediation.
                   </p>
                 )}
@@ -548,56 +554,58 @@ function AppDetail() {
           </div>
         )}
 
-        <TabPills
-          tabs={visibleTabs.map((t) => ({ ...t, icon: APP_DETAIL_TAB_ICONS[t.id] }))}
+        <GroupedRouteTabsHeader
+          groups={navGroups}
           activeTab={effectiveTab}
-          onChange={(id) => navigate(`/apps/${appId}/${id}`)}
+          activeLabel={availableTabs.find(entry => entry.id === effectiveTab)?.label}
           ariaLabel="App sections"
-          controlsIdPrefix="app-detail-tabpanel"
           className="mt-4 -mb-3 sm:-mb-4"
         />
       </div>
 
       {/* Tab Content */}
-      <TabPanel
-        prefix="app-detail-tabpanel"
-        tabId={effectiveTab}
-        errorLabel={availableTabs.find((t) => t.id === effectiveTab)?.label}
-        aria-labelledby={visibleTabs.some((t) => t.id === effectiveTab) ? tabButtonId('app-detail-tabpanel', effectiveTab) : null}
-        aria-label={visibleTabs.some((t) => t.id === effectiveTab) ? undefined : availableTabs.find((t) => t.id === effectiveTab)?.label}
-        className="flex-1 overflow-auto p-4 sm:p-6 space-y-4"
+      <section
+        aria-label={availableTabs.find(entry => entry.id === effectiveTab)?.label}
+        className="flex-1 min-w-0 overflow-auto p-4 sm:p-6"
       >
-        {loadError && (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
-            <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />
-            <span className="min-w-0 flex-1 basis-48 text-gray-300">Could not refresh this app — showing the last loaded details.</span>
-            <button
-              type="button"
-              onClick={refetch}
-              className="inline-flex min-h-[40px] pointer-coarse:min-h-11 items-center gap-2 rounded-lg bg-port-border px-3 py-1.5 text-xs text-white hover:bg-port-border/80"
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              Retry
-            </button>
+        <TabbedSectionOutlet
+          label={availableTabs.find(entry => entry.id === effectiveTab)?.label}
+          resetKey={effectiveTab}
+        >
+          <div className="space-y-4">
+            {loadError && (
+              <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
+                <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />
+                <span className="min-w-0 flex-1 basis-48 text-port-text">Could not refresh this app — showing the last loaded details.</span>
+                <button
+                  type="button"
+                  onClick={refetch}
+                  className="inline-flex min-h-[40px] pointer-coarse:min-h-11 items-center gap-2 rounded-lg bg-port-border px-3 py-1.5 text-xs text-port-text hover:bg-port-border/80"
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  Retry
+                </button>
+              </div>
+            )}
+            {launchProcess && (
+              <DesktopLaunchProgress
+                appId={appId}
+                processName={launchProcess}
+                online={launchProcess === app.nativeLaunch?.processName
+                  ? nativeLaunchOnline
+                  : app.overallStatus === 'online'}
+                relaunchLabel={launchProcess === app.nativeLaunch?.processName
+                  ? app.nativeLaunch.label
+                  : 'Start'}
+                onDismiss={() => setLaunchProcess(null)}
+              />
+            )}
+            <Suspense fallback={<StackedCardsSkeleton label="Loading app tab" cards={3} />}>
+              {renderTab()}
+            </Suspense>
           </div>
-        )}
-        {launchProcess && (
-          <DesktopLaunchProgress
-            appId={appId}
-            processName={launchProcess}
-            online={launchProcess === app.nativeLaunch?.processName
-              ? nativeLaunchOnline
-              : app.overallStatus === 'online'}
-            relaunchLabel={launchProcess === app.nativeLaunch?.processName
-              ? app.nativeLaunch.label
-              : 'Start'}
-            onDismiss={() => setLaunchProcess(null)}
-          />
-        )}
-        <Suspense fallback={<StackedCardsSkeleton label="Loading app tab" cards={3} />}>
-          {renderTab()}
-        </Suspense>
-      </TabPanel>
+        </TabbedSectionOutlet>
+      </section>
 
       {editing && app && (
         <Suspense

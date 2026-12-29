@@ -158,6 +158,71 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it('uses a direct link instead of a dropdown for a one-item group', () => {
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature' && feature !== 'ops-logs');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Ops' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Metrics' })).toHaveAttribute('href', '/hub/metrics');
+  });
+
+  it('keeps a hidden active destination selected as a disabled placeholder but never offers it in a group', () => {
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="secret" activeLabel="Secret page" /></MemoryRouter>);
+    const select = screen.getByRole('combobox', { name: 'Hub sections' });
+    expect(select).toHaveValue('secret');
+    expect(select.querySelector('option[value="secret"]')).toBeDisabled();
+    expect(select.querySelector('optgroup option[value="secret"]')).toBeNull();
+    expect(screen.queryByRole('link', { current: 'page' })).toBeNull();
+  });
+
+  it('falls back to a grouped select when the actual pane overflows at a desktop viewport', async () => {
+    const observers = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback) { this.callback = callback; this.targets = new Set(); observers.push(this); }
+      observe(target) { this.targets.add(target); }
+      disconnect() { this.targets.clear(); }
+    });
+    onTestFinished(() => vi.unstubAllGlobals());
+    const user = userEvent.setup();
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" /><button type="button">Content action</button></MemoryRouter>);
+    const nav = screen.getByRole('navigation', { name: 'Hub sections' });
+    const row = nav.querySelector('[role="group"]').parentElement;
+    let width = 900;
+    Object.defineProperties(row, {
+      clientWidth: { configurable: true, get: () => width },
+      scrollWidth: { configurable: true, get: () => 700 },
+    });
+    await user.click(within(nav).getByRole('button', { name: 'Ops' }));
+    expect(screen.getByRole('menu', { name: 'Ops' })).toBeInTheDocument();
+    const resize = () => observers.filter(observer => observer.targets.has(row)).forEach(observer => observer.callback());
+    width = 500;
+    act(resize);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(row).toHaveAttribute('inert');
+    expect(row).toHaveAttribute('aria-hidden', 'true');
+    const select = within(nav).getByRole('combobox');
+    expect(select).toHaveFocus();
+    expect(select).toHaveValue('overview');
+    width = 900;
+    act(resize);
+    expect(row).not.toHaveAttribute('inert');
+    expect(within(nav).getByRole('link', { name: 'Overview', current: 'page' })).toHaveFocus();
+
+    // An open menu is not permission to steal focus from an unrelated control.
+    await user.click(within(nav).getByRole('button', { name: 'Ops' }));
+    expect(screen.getByRole('menu', { name: 'Ops' })).toBeInTheDocument();
+    const content = screen.getByRole('button', { name: 'Content action' });
+    content.focus();
+    width = 500;
+    act(resize);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(content).toHaveFocus();
+    width = 900;
+    act(resize);
+    expect(content).toHaveFocus();
+  });
+
   it('closes an open desktop group menu when resizing below the sm breakpoint', async () => {
     const media = new EventTarget();
     media.matches = true;
@@ -174,7 +239,7 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
     const opsTrigger = screen.getByRole('button', { name: 'Ops' });
     await user.click(opsTrigger);
     const menu = screen.getByRole('menu', { name: 'Ops' });
-    expect(menu).toHaveClass('hidden', 'sm:block');
+    expect(menu).toHaveAttribute('id', opsTrigger.getAttribute('aria-controls'));
     expect(opsTrigger).toHaveAttribute('aria-expanded', 'true');
 
     // Crossing below `sm` closes the portal and resets the trigger state
@@ -187,6 +252,39 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
 
     expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
     expect(opsTrigger).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByRole('combobox', { name: 'Hub sections' })).toBeInTheDocument();
+    const select = screen.getByRole('combobox', { name: 'Hub sections' });
+    expect(select).toHaveFocus();
+    act(() => {
+      media.matches = true;
+      const changeEvent = new Event('change');
+      Object.defineProperty(changeEvent, 'matches', { value: true });
+      media.dispatchEvent(changeEvent);
+    });
+    expect(screen.getByRole('link', { name: 'Overview', current: 'page' })).toHaveFocus();
+  });
+
+  it('restores a visible fallback on widening an unmatched route and never steals content focus', () => {
+    const media = new EventTarget();
+    media.matches = false;
+    vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="secret" /><button type="button">Content action</button></MemoryRouter>);
+    const change = matches => act(() => {
+      media.matches = matches;
+      media.dispatchEvent(new Event('change'));
+    });
+    const select = screen.getByRole('combobox', { name: 'Hub sections' });
+    select.focus();
+    change(true);
+    const fallback = screen.getByRole('link', { name: 'Overview' });
+    expect(fallback).toHaveFocus();
+    change(false);
+    expect(select).toHaveFocus();
+    const content = screen.getByRole('button', { name: 'Content action' });
+    content.focus();
+    change(true);
+    expect(content).toHaveFocus();
+    change(false);
+    expect(content).toHaveFocus();
   });
 });

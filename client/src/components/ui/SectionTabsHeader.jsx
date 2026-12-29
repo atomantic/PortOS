@@ -3,7 +3,8 @@
 import { useLocation } from '../../lib/router/index.js';
 import { getNavSectionForPath, getSectionNavTabs } from '../../../../server/lib/navManifest.js';
 import RouteTabsHeader from './RouteTabsHeader';
-import { buildSectionNavTabs } from '../../lib/pageNavTabs.js';
+import GroupedRouteTabsHeader from './GroupedRouteTabsHeader';
+import { buildSectionNavTabs, buildPageNavGroups } from '../../lib/pageNavTabs.js';
 import { NAV_PRESENTATION } from '../../lib/navPresentation.js';
 
 /**
@@ -22,9 +23,14 @@ export default function SectionTabsHeader({ activeTab, fallbackSection, tabs }) 
 
   if (!section || sectionTabs.length === 0) return null;
 
+  const presentedTabs = buildSectionNavTabs(sectionTabs, NAV_PRESENTATION, section);
+  const groups = buildPageNavGroups(presentedTabs);
+  if (groups.length > 1 && presentedTabs.every(tab => tab.navGroup)) {
+    return <GroupedRouteTabsHeader groups={groups} activeTab={activeTab} ariaLabel={`${section} sections`} />;
+  }
   return (
     <RouteTabsHeader
-      tabs={buildSectionNavTabs(sectionTabs, NAV_PRESENTATION, section)}
+      tabs={presentedTabs}
       activeTab={activeTab}
       ariaLabel={`${section} sections`}
     />

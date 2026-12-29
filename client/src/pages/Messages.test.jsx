@@ -83,9 +83,11 @@ describe('Messages — Comms group gating (iMessage, Signal)', () => {
     renderAt('/messages/inbox');
 
     // A non-comms pill stays put as the control.
-    expect(await screen.findByRole('tab', { name: 'Inbox' })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: /iMessage/i })).toBeNull();
-    expect(screen.queryByRole('tab', { name: /^Signal$/i })).toBeNull();
+    expect(await screen.findByRole('link', { name: 'Inbox' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /iMessage/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Signal$/i })).toBeNull();
+    const select = screen.getByRole('combobox', { name: 'Messages sections' });
+    expect([...select.options].map(option => option.value)).toEqual(['inbox', 'drafts', 'contacts', 'sync', 'config']);
   });
 
   it('shows only the Signal pill when iMessage is overridden off and Signal is on', async () => {
@@ -96,8 +98,8 @@ describe('Messages — Comms group gating (iMessage, Signal)', () => {
 
     renderAt('/messages/inbox');
 
-    expect(await screen.findByRole('tab', { name: /^Signal$/i })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: /iMessage/i })).toBeNull();
+    expect(await screen.findByRole('link', { name: /^Signal$/i })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /iMessage/i })).toBeNull();
   });
 
   // #30/#40: the feature gates the tab strip and the sidebar, never the
@@ -109,6 +111,9 @@ describe('Messages — Comms group gating (iMessage, Signal)', () => {
     renderAt('/messages/imessage');
 
     expect(await screen.findByText('imessage panel')).toBeTruthy();
+    const select = screen.getByRole('combobox', { name: 'Messages sections' });
+    expect(select).toHaveValue('imessage');
+    expect(select.querySelector('option[value="imessage"]')).toBeDisabled();
   });
 });
 

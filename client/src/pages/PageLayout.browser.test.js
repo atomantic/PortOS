@@ -113,6 +113,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
               import HtmlPages from '/src/pages/HtmlPages.jsx';
               import Brain from '/src/pages/Brain.jsx';
               import Models from '/src/pages/Models.jsx';
+              import AppDetail from '/src/pages/AppDetail.jsx';
               import TabPills from '/src/components/ui/TabPills.jsx';
               import { Users, MapPin, Package } from '/src/components/icons/index.js';
               import '/src/index.css';
@@ -148,6 +149,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
                       h(Route, { path: '/html-pages/runs', element: h(HtmlPages) }),
                       h(Route, { path: '/brain/:tab', element: h(Brain) }),
                       h(Route, { path: '/models/llms-runtimes', element: h(Models, {fixedTab: 'llms-runtimes'}) }),
+                      h(Route, { path: '/apps/:appId/:tab', element: h(AppDetail) }),
                       h(Route, { path: '/overflowing-tabs', element: h(OverflowingTabs) }),
                       h(Route, { path: '/compact-three-icon-tabs', element: h(CompactThreeIconTabs) })))));
 
@@ -389,14 +391,13 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       await page.getByRole('menu').waitFor();
       expect(await page.getByRole('menu').count()).toBe(1);
 
-      // Resize below `sm` (640px): wait for the portaled menu DOM node to actually unmount
-      // (not just be CSS-hidden by `hidden sm:block`) before resizing back to desktop.
+      // Resize below `sm` (640px): the portal unmounts and focus moves to the select.
       await page.setViewportSize({ width: 375, height: 812 });
       await expect.poll(() => page.locator('[role="menu"]').count()).toBe(0);
 
       const mobileState = await nav.evaluate((navEl) => {
         const select = navEl.querySelector('select');
-        const desktopControls = [...navEl.querySelectorAll('a, button')].filter((el) => el.getBoundingClientRect().width > 0);
+        const desktopControls = [...navEl.querySelectorAll('a, button')].filter((el) => el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden');
         return {
           selectVisible: Boolean(select) && select.getBoundingClientRect().width > 0 && select.getBoundingClientRect().height >= 44,
           visibleDesktopControls: desktopControls.length,
@@ -404,11 +405,15 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       });
       expect(mobileState.selectVisible).toBe(true);
       expect(mobileState.visibleDesktopControls).toBe(0);
+      const select = nav.getByRole('combobox');
+      expect(await select.evaluate(el => document.activeElement === el)).toBe(true);
 
       // Resizing back to desktop keeps the previously closed menu closed
       await page.setViewportSize({ width: 1280, height: 800 });
       expect(await page.getByRole('menu').count()).toBe(0);
       expect(await trigger.getAttribute('aria-expanded')).toBe('false');
+      const active = nav.getByRole('link', { name: 'Dashboard', exact: true });
+      expect(await active.evaluate(el => document.activeElement === el)).toBe(true);
     } finally { await page.close(); }
   });
 
@@ -417,8 +422,77 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     try {
       await page.route('**/api/**', route => route.fulfill({ json: {} }));
       await page.goto(`${fixture.origin}layout-test?route=/models/llms-runtimes`);
-      const strip = page.getByRole('tablist', { name: 'Models sections', exact: true });
-      expect(await tabIsInsideStrip(strip.getByRole('tab', { name: 'Runtimes', selected: true, exact: true }))).toBe(true);
+      const nav = page.getByRole('navigation', { name: 'Models sections', exact: true });
+      const selected = nav.getByRole('link', { name: 'Runtimes', exact: true });
+      await selected.waitFor();
+      expect(await selected.getAttribute('aria-current')).toBe('page');
+      const geometry = await nav.evaluate(el => {
+        const link = el.querySelector('a[aria-current="page"]');
+        const bounds = el.getBoundingClientRect();
+        const selectedBounds = link.getBoundingClientRect();
+        return { inside: selectedBounds.left >= bounds.left - 1 && selectedBounds.right <= bounds.right + 1,
+          scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+      });
+      expect(geometry.inside).toBe(true);
+      expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+    } finally { await page.close(); }
+  });
+
+  it('groups the actual managed-app routes and falls back to a selected grouped control in a narrow desktop pane and phone', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      const app = { id: 'portos-default', name: 'Example Managed App', type: 'static', repoPath: '/example/repo', pm2ProcessNames: [], processes: [], hasSubmodules: true, overallStatus: 'online' };
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        const json = key === '/apps/portos-default' ? app
+          : key === '/apps/portos-default/documents' ? { documents: [] }
+          : key === '/cos/automation-optimizer' ? { settings: { excludedAppIds: [] }, maintainer: { effective: false }, apps: [], runs: [] }
+          : Object.hasOwn(responses, key) ? responses[key] : {};
+        return route.fulfill({ json });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=/apps/portos-default/overview`);
+      const nav = page.getByRole('navigation', { name: 'App sections', exact: true });
+      const overview = nav.getByRole('link', { name: 'Overview', exact: true });
+      await overview.waitFor();
+      await page.getByRole('heading', { name: 'Repository Path', level: 2 }).waitFor();
+      expect(await overview.getAttribute('aria-current')).toBe('page');
+      expect(await nav.getByRole('link', { name: 'Update', exact: true }).count()).toBe(1);
+      const resources = nav.getByRole('button', { name: 'Resources', exact: true });
+      await resources.focus();
+      await page.keyboard.press('ArrowDown');
+      const menu = page.getByRole('menu', { name: 'Resources' });
+      const docs = menu.getByRole('menuitem', { name: 'Documents' });
+      await docs.waitFor();
+      expect(await docs.evaluate(el => document.activeElement === el)).toBe(true);
+      expect(await docs.getAttribute('href')).toBe('/apps/portos-default/documents');
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+      expect(await resources.evaluate(el => document.activeElement === el)).toBe(true);
+      const select = nav.getByRole('combobox', { name: 'App sections' });
+      await resources.click();
+      await menu.waitFor();
+      // Keep the 1440px viewport, shrink only the pane. A hidden portaled menu
+      // must close and the current destination stays selected without overflow.
+      await page.locator('#fixture-main').evaluate(el => { el.style.width = '340px'; });
+      await select.waitFor();
+      await menu.waitFor({ state: 'detached' });
+      expect(await select.inputValue()).toBe('overview');
+      expect(await select.evaluate(el => document.activeElement === el)).toBe(true);
+      expect(await nav.getByRole('link').count()).toBe(0);
+      expect(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await select.evaluate(el => el.getBoundingClientRect().height >= 44)).toBe(true);
+      await page.locator('#fixture-main').evaluate(el => { el.style.width = '100%'; el.style.marginLeft = '0'; });
+      await overview.waitFor();
+      expect(await overview.evaluate(el => document.activeElement === el)).toBe(true);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await select.waitFor();
+      expect(await select.inputValue()).toBe('overview');
+      expect(await select.evaluate(el => document.activeElement === el)).toBe(true);
+      await select.selectOption('documents');
+      await page.getByRole('region', { name: 'Documents', exact: true }).waitFor();
+      expect(await nav.getByRole('combobox').inputValue()).toBe('documents');
+      await page.getByText('No documents found', { exact: true }).waitFor();
+      expect(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     } finally { await page.close(); }
   });
 

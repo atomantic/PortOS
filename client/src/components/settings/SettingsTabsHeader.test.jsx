@@ -28,14 +28,14 @@ describe('SettingsTabsHeader', () => {
     expect(links[0]).toHaveAttribute('aria-current', 'page');
 
     // System group sits before the collapsed sibling group triggers.
-    const desktopStrip = nav.querySelector('div.hidden.sm\\:flex');
+    const desktopStrip = nav.querySelector('[role="group"]').parentElement;
     const groupButtons = Array.from(desktopStrip.querySelectorAll('button[aria-haspopup="menu"]'));
     expect(groupButtons.map((btn) => btn.textContent)).toEqual([
       'Access',
       'Agents',
       'Integrations',
-      'Media',
     ]);
     expect(desktopStrip.firstElementChild.getAttribute('role')).toBe('group');
+    expect(screen.getByRole('link', { name: 'House Rules' })).toHaveAttribute('href', '/settings/house-rules');
   });
 });

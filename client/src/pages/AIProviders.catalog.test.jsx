@@ -1273,9 +1273,9 @@ describe('page views', () => {
     expect(screen.queryByRole('button', { name: 'Run Prompt' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveAccessibleName('AI Services');
     expect(screen.queryByRole('tablist', { name: 'AI provider views' })).not.toBeInTheDocument();
-    const tabs = screen.getByRole('tablist', { name: 'Models sections' });
-    expect(within(tabs).getAllByRole('tab', { selected: true }).map((tab) => tab.textContent)).toEqual(['AI Services']);
-    fireEvent.click(within(tabs).getByRole('tab', { name: 'Providers' }));
+    const tabs = screen.getByRole('navigation', { name: 'Models sections' });
+    expect(within(tabs).getAllByRole('link', { current: 'page' }).map((tab) => tab.textContent)).toEqual(['AI Services']);
+    fireEvent.click(within(tabs).getByRole('link', { name: 'Providers' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Providers' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Run Prompt' })).toBeInTheDocument();
     // The header action plus the empty state's own — both create a preset.

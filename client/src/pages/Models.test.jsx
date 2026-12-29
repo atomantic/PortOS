@@ -166,21 +166,17 @@ describe('Models', () => {
     expect(await screen.findByText('loras panel')).toBeInTheDocument();
   });
 
-  it('offers every Models destination in the sub-nav', () => {
+  it('offers every Models destination in grouped navigation and selected group links with icons', () => {
     renderAt('/models/performance');
-    for (const { label } of TABS) {
-      expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
-    }
-  });
-
-  // The tab bar stays a scrollable labeled strip under `sm`, so every
-  // destination keeps its icon and visible text label without hiding labels.
-  it('keeps every destination in the scrollable tab strip with icon and visible label', () => {
-    renderAt('/models/performance');
-    const bar = screen.getByRole('tablist', { name: 'Models sections' });
-    const tabs = within(bar).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(TABS.map((t) => t.label));
-    expect(tabs.every((t) => Boolean(t.querySelector('svg')) && !t.querySelector('.max-sm\\:sr-only'))).toBe(true);
+    const nav = screen.getByRole('navigation', { name: 'Models sections' });
+    const select = within(nav).getByRole('combobox');
+    expect([...select.querySelectorAll('optgroup')].map(group => group.label)).toEqual(['Connect', 'Evaluate', 'Library', 'Operate', 'Policies']);
+    expect([...select.options].map(option => option.value)).toEqual(TABS.map(tab => tab.id));
+    const links = within(nav).getAllByRole('link');
+    expect(links.map(link => link.textContent)).toEqual(['Comparison', 'Performance', 'Playground']);
+    expect(links.every(link => Boolean(link.querySelector('svg')))).toBe(true);
+    expect(within(nav).getByRole('link', { name: 'Performance', current: 'page' })).toHaveAttribute('href', '/models/performance');
+    expect(within(nav).getByRole('button', { name: 'Connect' })).toHaveAttribute('aria-haspopup', 'menu');
   });
 
   // A tab listed in the header but missing from TAB_CONTENT falls through to the
@@ -190,7 +186,7 @@ describe('Models', () => {
   it('serves every /models tab the header advertises, without bouncing to LLMs', () => {
     for (const tab of ownTabs) {
       const { unmount } = renderAt(tab.to);
-      expect(screen.getByRole('tab', { name: tab.label })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('link', { name: tab.label })).toHaveAttribute('aria-current', 'page');
       unmount();
     }
   });
@@ -204,26 +200,26 @@ describe('Models — tab drill-downs', () => {
   it('serves Runtimes as its own tab rather than an LLMs sub-view', async () => {
     renderAt('/models/llms-runtimes');
     expect(await screen.findByText('runtimes panel')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Runtimes' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Runtimes' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByTestId('llms-view')).not.toBeInTheDocument();
   });
 
   it('preserves the Runtimes navigation identity when selecting a runtime', async () => {
     renderAt('/models/llms-runtimes/slotstream');
     expect(await screen.findByTestId('runtime-panel')).toHaveAttribute('data-runtime', 'slotstream');
-    expect(screen.getByRole('tab', { name: 'Runtimes' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Runtimes' })).toHaveAttribute('aria-current', 'page');
   });
 
   it.each(['library', 'abuse'])('passes the LLM %s sub-route through to the focused LLM view', async (view) => {
     renderAt(`/models/llms/${view}`);
     expect(await screen.findByTestId('llms-view')).toHaveAttribute('data-view', view);
-    expect(screen.getByRole('tab', { name: view === 'library' ? 'Model Library' : 'Abuse Guard' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: view === 'library' ? 'Model Library' : 'Abuse Guard' })).toHaveAttribute('aria-current', 'page');
   });
 
   it.each(['/models/training', '/models/training/dataset-abc'])('redirects retired deep link %s to the LoRAs page', async path => {
     renderAt(path);
     expect(await screen.findByText('loras panel')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Training' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Training' })).toBeNull();
   });
 
   it('falls back to the tab index when the tab has no detail view', async () => {
@@ -237,11 +233,11 @@ describe('Models — tab drill-downs', () => {
 it('redirects the old Jev URL into Decision Classifiers', async () => {
     renderAt('/models/llms/jev');
     expect(await screen.findByText('classifiers panel jev')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Decision Classifiers' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Decision Classifiers' })).toHaveAttribute('aria-current', 'page');
 });
 
 it('keeps the Jev task legacy alias within the Decision Classifiers host', async () => {
   renderAt('/models/llms/jev/results');
   expect(await screen.findByText('classifiers panel jev')).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Decision Classifiers' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('link', { name: 'Decision Classifiers' })).toHaveAttribute('aria-current', 'page');
 });
