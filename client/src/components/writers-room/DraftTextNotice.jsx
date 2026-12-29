@@ -67,7 +67,7 @@ function Notice({ work, draft, sync, busy }) {
         closeLabel="Close comparison"
         size="xl"
         title="Compare the two texts"
-        bodyClassName="!p-0"
+        bodyClassName="p-0!"
         footer={saved && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={discardMine}>Use the saved text</button>
