@@ -90,7 +90,7 @@ export default function FilmStartCheck({ workId, revision, scenes, stableIds, fi
               ) : (
                 <>
                   <p className={row.kept ? 'text-port-text-muted' : 'text-port-warning'}>
-                    {row.kept ? 'You kept this start on purpose.' : row.reason ?? WHY[row.status]}
+                    {row.kept ? 'You kept this start on purpose.' : row.reason ?? WHY[row.status] ?? WHY.different}
                   </p>
                   {row.status !== 'unreadable' && (
                     <div className="grid grid-cols-2 gap-1.5">

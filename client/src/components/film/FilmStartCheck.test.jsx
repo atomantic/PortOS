@@ -62,6 +62,12 @@ describe('FilmStartCheck', () => {
     }
   });
 
+  it('still explains a kept difference once it is put back up for review', async () => {
+    checkFilmStarts.mockResolvedValue({ shots: [{ ...row, status: 'kept' }] });
+    const { item } = await open();
+    expect(item.getByText('The clip opens on a different picture than the still.')).toBeInTheDocument();
+  });
+
   it('reports a conflicting save and leaves the script alone', async () => {
     saveFilmStartFrame.mockRejectedValue(new Error('The script changed since this check.'));
     const { item } = await open();
