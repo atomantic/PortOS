@@ -246,4 +246,12 @@ describe('peer socket relay realtime state', () => {
     expect(instanceIds).toEqual(['self-example-instance', 'restored-example-instance']);
     expect(peerRealtimeSyncSince(PEER.id)).toEqual(expect.any(Number));
   });
+
+  it('refuses to connect when peer.enabled is false', async () => {
+    const port = await startSyncPeer();
+    connectToPeer({ ...PEER, port, enabled: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(instanceIds).toEqual([]);
+    expect(peerRealtimeSyncSince(PEER.id)).toBeNull();
+  });
 });

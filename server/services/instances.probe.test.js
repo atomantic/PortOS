@@ -735,6 +735,224 @@ describe('probeAllPeers', () => {
       expect(peers[0].instanceId).toBe('discovered-id');
       expect(atomicWriteMock).toHaveBeenCalledTimes(1);
     });
+
+    it('skips a peer disabled while another peer stalls before batch commit and never reconnects it', async () => {
+      const peerA = { id: 'pA', address: '10.0.0.1', port: 5555, name: 'A', enabled: true, status: 'offline', instanceId: 'inst-A' };
+      const peerB = { id: 'pB', address: '10.0.0.2', port: 5555, name: 'B', enabled: true, status: 'online', instanceId: 'inst-B' };
+      const peers = [peerA, peerB];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'self-id' }, peers });
+
+      let releaseB;
+      const bGate = new Promise((resolve) => { releaseB = resolve; });
+      let aProbed = false;
+      let bStarted = false;
+      fetch.mockImplementation(async (url) => {
+        if (String(url).includes('10.0.0.1') && String(url).endsWith('/api/system/health/details')) {
+          aProbed = true;
+          return { ok: true, json: async () => ({ version: '2.0.0' }) };
+        }
+        if (String(url).includes('10.0.0.2') && String(url).endsWith('/api/system/health/details')) {
+          bStarted = true;
+          await bGate;
+          return { ok: true, json: async () => ({ version: '2.1.0' }) };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      const sweep = probeAllPeers();
+      await vi.waitFor(() => expect(aProbed && bStarted).toBe(true));
+
+      // Operator disables A while B is still stalling
+      await updatePeer('pA', { enabled: false });
+      expect(disconnectFromPeer).toHaveBeenCalledWith('pA');
+      connectToPeer.mockClear();
+      instanceEvents.emit.mockClear();
+
+      // Now B completes and the batch commits
+      releaseB();
+      await sweep;
+
+      // Peer A must remain disabled/offline and untouched by the stale online outcome
+      expect(peerA.enabled).toBe(false);
+      expect(peerA.status).toBe('offline');
+      expect(peerA.version).toBeUndefined();
+      expect(peerA.lastProbe).toBeUndefined();
+      // Peer B commits and connects normally; Peer A never reconnects or emits peer:online
+      expect(peerB.version).toBe('2.1.0');
+      expect(connectToPeer).toHaveBeenCalledTimes(1);
+      expect(connectToPeer).toHaveBeenCalledWith(peerB);
+      const onlineEmits = instanceEvents.emit.mock.calls.filter(([name]) => name === 'peer:online').map(([, p]) => p.id);
+      expect(onlineEmits).toEqual(['pB']);
+    });
+
+    it('skips stale batch outcome when operator updates credentials and triggers a newer direct probe while another peer stalls', async () => {
+      const peerA = {
+        id: 'pA',
+        address: '10.0.0.1',
+        port: 5555,
+        name: 'A',
+        enabled: true,
+        status: 'offline',
+        instanceId: 'inst-A',
+        auth: { username: 'u', password: 'old-password' },
+        authRequired: true,
+        consecutiveFailures: 2,
+      };
+      const peerB = { id: 'pB', address: '10.0.0.2', port: 5555, name: 'B', enabled: true, status: 'online', instanceId: 'inst-B' };
+      const peers = [peerA, peerB];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'self-id' }, peers });
+
+      let releaseB;
+      const bGate = new Promise((resolve) => { releaseB = resolve; });
+      let aHealthCalls = 0;
+      let bStarted = false;
+      fetch.mockImplementation(async (url, opts) => {
+        if (String(url).includes('10.0.0.1') && String(url).endsWith('/api/system/health/details')) {
+          aHealthCalls++;
+          const authHeader = opts?.headers?.Authorization || '';
+          const expectedNew = `Basic ${Buffer.from('u:new-password').toString('base64')}`;
+          if (authHeader === expectedNew) {
+            return { ok: true, json: async () => ({ version: '3.0.0', instanceId: 'inst-A' }) };
+          }
+          return { ok: false, status: 401 };
+        }
+        if (String(url).includes('10.0.0.2') && String(url).endsWith('/api/system/health/details')) {
+          bStarted = true;
+          await bGate;
+          return { ok: true, json: async () => ({ version: '2.0.0', instanceId: 'inst-B' }) };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      const sweep = probeAllPeers();
+      await vi.waitFor(() => expect(aHealthCalls).toBe(1));
+      await vi.waitFor(() => expect(bStarted).toBe(true));
+
+      // Operator updates A's credentials while B stalls; updatePeer disconnects and fires a direct probePeer(A)
+      await updatePeer('pA', { auth: { username: 'u', password: 'new-password' } });
+      await vi.waitFor(() => expect(peerA.status).toBe('online'));
+      expect(peerA.authRequired).toBe(false);
+      expect(peerA.version).toBe('3.0.0');
+      expect(peerA.consecutiveFailures).toBe(0);
+      expect(peerA.nextProbeAt).toBeNull();
+      expect(connectToPeer).toHaveBeenCalledWith(expect.objectContaining({ id: 'pA', auth: { username: 'u', password: 'new-password' } }));
+
+      connectToPeer.mockClear();
+      disconnectFromPeer.mockClear();
+
+      // Release B — stale 401 outcome for A must NOT overwrite newer direct probe or disconnect A
+      releaseB();
+      await sweep;
+
+      expect(peerA.status).toBe('online');
+      expect(peerA.authRequired).toBe(false);
+      expect(peerA.version).toBe('3.0.0');
+      expect(peerA.consecutiveFailures).toBe(0);
+      expect(peerA.nextProbeAt).toBeNull();
+      expect(peerA.auth).toEqual({ username: 'u', password: 'new-password' });
+      expect(disconnectFromPeer).not.toHaveBeenCalledWith('pA');
+      expect(connectToPeer).toHaveBeenCalledTimes(1);
+      expect(connectToPeer).toHaveBeenCalledWith(peerB);
+    });
+
+    it('skips stale batch outcome when a newer direct probePeer commits for A while B stalls', async () => {
+      const peerA = { id: 'pA', address: '10.0.0.1', port: 5555, name: 'A', enabled: true, status: 'offline', instanceId: 'inst-A' };
+      const peerB = { id: 'pB', address: '10.0.0.2', port: 5555, name: 'B', enabled: true, status: 'online', instanceId: 'inst-B' };
+      const peers = [peerA, peerB];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'self-id' }, peers });
+
+      let releaseB;
+      const bGate = new Promise((resolve) => { releaseB = resolve; });
+      let aHealthCalls = 0;
+      let bStarted = false;
+      fetch.mockImplementation(async (url) => {
+        if (String(url).includes('10.0.0.1') && String(url).endsWith('/api/system/health/details')) {
+          aHealthCalls++;
+          if (aHealthCalls === 1) {
+            // Batch probe for A fails
+            throw new Error('transient network error');
+          }
+          // Newer direct probe for A succeeds
+          return { ok: true, json: async () => ({ version: '4.0.0', instanceId: 'inst-A' }) };
+        }
+        if (String(url).includes('10.0.0.2') && String(url).endsWith('/api/system/health/details')) {
+          bStarted = true;
+          await bGate;
+          return { ok: true, json: async () => ({ version: '2.0.0', instanceId: 'inst-B' }) };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      const sweep = probeAllPeers();
+      await vi.waitFor(() => expect(aHealthCalls).toBe(1));
+      await vi.waitFor(() => expect(bStarted).toBe(true));
+
+      // Newer direct probe commits while B is still stalling (even within the same fake-timer millisecond)
+      const directResult = await probePeer(peerA);
+      expect(directResult.status).toBe('online');
+      expect(directResult.version).toBe('4.0.0');
+      expect(directResult.consecutiveFailures).toBe(0);
+      expect(directResult.nextProbeAt).toBeNull();
+
+      connectToPeer.mockClear();
+      disconnectFromPeer.mockClear();
+
+      // Release B — batch must skip A's stale offline outcome
+      releaseB();
+      await sweep;
+
+      expect(peerA.status).toBe('online');
+      expect(peerA.version).toBe('4.0.0');
+      expect(peerA.consecutiveFailures).toBe(0);
+      expect(peerA.nextProbeAt).toBeNull();
+      expect(disconnectFromPeer).not.toHaveBeenCalledWith('pA');
+      expect(connectToPeer).toHaveBeenCalledTimes(1);
+      expect(connectToPeer).toHaveBeenCalledWith(peerB);
+    });
+
+    it('skips stale batch outcome when endpoint or instanceId changes mid-sweep before commit', async () => {
+      const peerA = { id: 'pA', address: '10.0.0.1', host: null, port: 5555, name: 'A', enabled: true, status: 'offline', instanceId: 'inst-A' };
+      const peerB = { id: 'pB', address: '10.0.0.2', host: null, port: 5555, name: 'B', enabled: true, status: 'offline', instanceId: 'inst-B' };
+      const peers = [peerA, peerB];
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'self-id' }, peers });
+
+      let releaseB;
+      const bGate = new Promise((resolve) => { releaseB = resolve; });
+      let aProbed = false;
+      let bStarted = false;
+      fetch.mockImplementation(async (url) => {
+        if (String(url).includes('10.0.0.1') && String(url).endsWith('/api/system/health/details')) {
+          aProbed = true;
+          return { ok: true, json: async () => ({ version: 'old-endpoint-v1' }) };
+        }
+        if (String(url).includes('10.0.0.2') && String(url).endsWith('/api/system/health/details')) {
+          bStarted = true;
+          await bGate;
+          return { ok: true, json: async () => ({ version: 'old-instance-v1' }) };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      const sweep = probeAllPeers();
+      await vi.waitFor(() => expect(aProbed && bStarted).toBe(true));
+
+      // Change peerA's endpoint via updatePeer (without probing) and mutate peerB's instanceId
+      await updatePeer('pA', { host: 'peer-a.tailnet.ts.net' }, { probe: false });
+      peerB.instanceId = 'inst-B-replaced';
+      connectToPeer.mockClear();
+      instanceEvents.emit.mockClear();
+
+      releaseB();
+      await sweep;
+
+      // Both stale outcomes are skipped — neither connects with old endpoint/identity or emits peers:updated
+      expect(peerA.status).toBe('offline');
+      expect(peerA.version).toBeUndefined();
+      expect(peerB.status).toBe('offline');
+      expect(peerB.version).toBeUndefined();
+      expect(connectToPeer).not.toHaveBeenCalled();
+      expect(instanceEvents.emit.mock.calls.filter(([name]) => name === 'peers:updated')).toHaveLength(0);
+    });
   });
 
 // --- Announce (Bidirectional Registration) ---

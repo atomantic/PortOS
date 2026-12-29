@@ -142,7 +142,75 @@ function isFirstOnlineSighting(peerId) {
   return true;
 }
 
+let nextProbeSeq = 0;
+const lastCommittedProbeSeqByPeerId = new Map();
+
+function normalizePeerAuthSnapshot(auth) {
+  if (!auth || typeof auth !== 'object' || Array.isArray(auth)) return null;
+  const username = typeof auth.username === 'string' ? auth.username : '';
+  const password = typeof auth.password === 'string' ? auth.password : '';
+  if (!username && !password) return null;
+  return { username, password };
+}
+
+function samePeerAuth(a, b) {
+  const normA = normalizePeerAuthSnapshot(a);
+  const normB = normalizePeerAuthSnapshot(b);
+  if (!normA && !normB) return true;
+  if (!normA || !normB) return false;
+  return normA.username === normB.username && normA.password === normB.password;
+}
+
+function capturePeerProbeSnapshot(peer) {
+  return {
+    id: peer.id,
+    enabled: peer.enabled !== false,
+    transport: peer.transport ?? null,
+    protocol: peer.protocol ?? null,
+    address: peer.address ?? null,
+    host: peer.host ?? null,
+    port: peer.port ?? null,
+    auth: normalizePeerAuthSnapshot(peer.auth),
+    syncSecret: peer.syncSecret ?? null,
+    instanceId: peer.instanceId ?? null,
+    lastProbeAt: peer.lastProbe?.at ?? null,
+  };
+}
+
+function hasSamePeerEndpoint(entry, snapshot) {
+  return (entry.transport ?? null) === snapshot.transport
+    && (entry.protocol ?? null) === snapshot.protocol
+    && (entry.address ?? null) === snapshot.address
+    && (entry.host ?? null) === snapshot.host
+    && (entry.port ?? null) === snapshot.port;
+}
+
+function isProbeOutcomeCurrent(entry, outcome, { requireEnabled = false } = {}) {
+  const { snapshot, probeSeq, probeStartedAt } = outcome;
+  const entryEnabled = entry.enabled !== false;
+  if (requireEnabled && !entryEnabled) return false;
+  if (entryEnabled !== snapshot.enabled) return false;
+  if (!hasSamePeerEndpoint(entry, snapshot)) return false;
+  if (!samePeerAuth(entry.auth, snapshot.auth)) return false;
+  if ((entry.syncSecret ?? null) !== snapshot.syncSecret) return false;
+  if ((entry.instanceId ?? null) !== snapshot.instanceId) return false;
+
+  const lastCommittedSeq = lastCommittedProbeSeqByPeerId.get(entry.id) ?? 0;
+  if (probeSeq <= lastCommittedSeq) return false;
+
+  const entryLastProbeAt = entry.lastProbe?.at ?? null;
+  if (entryLastProbeAt && entryLastProbeAt !== snapshot.lastProbeAt) {
+    const entryProbeMs = Date.parse(entryLastProbeAt);
+    if (!Number.isNaN(entryProbeMs) && entryProbeMs >= probeStartedAt) return false;
+  }
+
+  return true;
+}
+
 async function executePeerProbe(peer, { ourInstanceId } = {}) {
+  const probeSeq = ++nextProbeSeq;
+  const probeStartedAt = Date.now();
+  const snapshot = capturePeerProbeSnapshot(peer);
   const baseUrl = peerBaseUrl(peer);
 
   const previousStatus = peer.status;
@@ -153,7 +221,6 @@ async function executePeerProbe(peer, { ourInstanceId } = {}) {
   // credential instead of showing a generic offline state.
   let authRequired = false;
   let probeFailure = null;
-  const probeStartedAt = Date.now();
   // For tailcat peers, read the live forward's tunnelError up front so a probe
   // that times out / resets can be classified as tunnel dial vs local refuse vs
   // PortOS health/details failure — the three operator-visible cases.
@@ -250,7 +317,9 @@ async function executePeerProbe(peer, { ourInstanceId } = {}) {
   }
 
   return {
-    peer,
+    snapshot,
+    probeSeq,
+    probeStartedAt,
     previousStatus,
     status,
     lastHealth,
@@ -280,8 +349,13 @@ function applyProbeOutcome(entry, outcome) {
   } = outcome;
 
   entry.status = status;
-  entry.lastSeen = lastSeen;
-  entry.lastHealth = lastHealth;
+  if (status === 'online') {
+    entry.lastSeen = lastSeen;
+    entry.lastHealth = lastHealth;
+  } else {
+    entry.lastSeen = entry.lastSeen ?? lastSeen;
+    entry.lastHealth = entry.lastHealth ?? lastHealth;
+  }
   entry.lastProbe = lastProbe;
   // Surface "reachable but needs a credential" distinctly from plain offline.
   // Cleared on any successful probe (including after the user adds the password).
@@ -326,18 +400,19 @@ function applyProbeOutcome(entry, outcome) {
   return entry;
 }
 
-function runProbeSideEffects(outcome, stored) {
-  const { peer, previousStatus, status } = outcome;
-  // Manage peer socket relay based on status
+function runProbeSideEffects(outcome, stored, previousStatus = outcome.previousStatus) {
+  if (!stored) return;
+  const { status } = outcome;
+  // Manage peer socket relay based on status using the current committed record
   if (status === 'online') {
-    if (stored) connectToPeer(peer);
+    if (stored.enabled !== false) connectToPeer(stored);
   } else {
-    disconnectFromPeer(peer.id);
+    disconnectFromPeer(stored.id);
   }
 
   // Announce ourselves only when peer transitions to online (not every poll cycle)
-  if (status === 'online' && stored) {
-    const firstSighting = isFirstOnlineSighting(peer.id);
+  if (status === 'online' && stored.enabled !== false) {
+    const firstSighting = isFirstOnlineSighting(stored.id);
     const transitioned = previousStatus !== 'online';
     if (transitioned) void announceSelf(stored);
     if (transitioned || firstSighting) instanceEvents.emit('peer:online', stored);
@@ -346,13 +421,21 @@ function runProbeSideEffects(outcome, stored) {
 
 export async function probePeer(peer) {
   const outcome = await executePeerProbe(peer);
-  const stored = await withData(async (data) => {
+  const commit = await withData(async (data) => {
     const entry = data.peers.find(p => p.id === peer.id);
-    if (!entry) return null;
-    return applyProbeOutcome(entry, outcome);
+    if (!entry) return { entry: null, committed: false, previousStatus: outcome.previousStatus };
+    if (!isProbeOutcomeCurrent(entry, outcome)) {
+      return { entry, committed: false, previousStatus: entry.status };
+    }
+    const previousStatus = entry.status;
+    const stored = applyProbeOutcome(entry, outcome);
+    lastCommittedProbeSeqByPeerId.set(entry.id, outcome.probeSeq);
+    return { entry: stored, committed: true, previousStatus };
   });
-  runProbeSideEffects(outcome, stored);
-  return stored;
+  if (commit.committed) {
+    runProbeSideEffects(outcome, commit.entry, commit.previousStatus);
+  }
+  return commit.entry;
 }
 
 let probeAllInFlight = null;
@@ -378,17 +461,22 @@ async function runProbeAllPeers() {
   const committed = await withData(async (current, afterCommit) => {
     const updated = [];
     for (const outcome of outcomes) {
-      const entry = current.peers.find(p => p.id === outcome.peer.id);
+      const entry = current.peers.find(p => p.id === outcome.snapshot.id);
       if (!entry) continue;
+      if (!isProbeOutcomeCurrent(entry, outcome, { requireEnabled: true })) continue;
+      const previousStatus = entry.status;
       const stored = applyProbeOutcome(entry, outcome);
-      updated.push({ outcome, stored });
+      lastCommittedProbeSeqByPeerId.set(entry.id, outcome.probeSeq);
+      updated.push({ outcome, stored, previousStatus });
     }
-    afterCommit(() => instanceEvents.emit('peers:updated', current.peers));
+    if (updated.length > 0) {
+      afterCommit(() => instanceEvents.emit('peers:updated', current.peers));
+    }
     return updated;
   });
 
-  for (const { outcome, stored } of committed) {
-    runProbeSideEffects(outcome, stored);
+  for (const { outcome, stored, previousStatus } of committed) {
+    runProbeSideEffects(outcome, stored, previousStatus);
   }
 }
 
