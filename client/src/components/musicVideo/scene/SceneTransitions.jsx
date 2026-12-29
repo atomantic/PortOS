@@ -42,7 +42,7 @@ export default function SceneTransitions({ fieldId, scene, onChange, onVaryWipes
           // Absent inherits the camera. Null is Off and stays off.
           const inherited = scene[glitchKey] === undefined && !wipe && MUSIC_VIDEO_TRANSITIONS.includes(defaults?.[glitchKey]) ? defaults[glitchKey] : null;
           const value = wipe ? wipe.style : explicit || inherited || '';
-          const hint = SIGNAL_EFFECT_HINTS[value];
+          const hint = value === 'signal-tune' ? 'A short vertical weave on the cut. Choose Signal tuning under In-shot effects to customize it.' : SIGNAL_EFFECT_HINTS[value];
           const pick = (style) => {
             // A cut has a glitch or a wipe: choosing one clears the other when it is set.
             if (MUSIC_VIDEO_WIPES.includes(style)) {

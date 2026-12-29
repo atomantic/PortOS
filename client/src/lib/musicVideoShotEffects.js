@@ -19,6 +19,7 @@ export const SHOT_EFFECT_SLOTS = Object.freeze(['start', 'mid', 'end']);
 export const SHOT_EFFECT_SLOT_LABELS = Object.freeze({ start: 'Start', mid: 'Mid-shot', end: 'End' });
 
 export const SIGNAL_EFFECT_HINTS = Object.freeze({
+  'signal-tune': 'Move a band of distortion across the picture, color the shadows and tune interference.',
   'sync-fold': 'Rows bend sideways in a traveling S curve.',
   'field-stack': 'The same shot wraps vertically across a moving black bar.',
   'chroma-unlock': 'Colors split and shadows invert above a band of static.',

@@ -158,6 +158,13 @@ export function TimelineInShotEffects({ lanes, pxPerSec, shotName, selectedId = 
         const left = (shot.startSec + atSec) * pxPerSec;
         const width = Math.max(MARKER_MIN_PX, playSec * pxPerSec);
         const span = Math.round((shot.endSec - shot.startSec) * 100) / 100;
+        if (marker.wholeShot) return [
+          <button key={marker.id} type="button" data-effect-id={marker.id} aria-pressed={selected}
+            aria-label={`${marker.label} in ${name}, whole shot`} title={`${marker.label} · whole shot`}
+            onClick={() => onSelectEffect?.(shot.sceneId, marker.index)}
+            className={`absolute inset-y-1 overflow-hidden rounded-sm px-1 text-left text-[10px] text-port-on-accent pointer-coarse:min-h-11 ${tone} ${selected ? 'ring-2 ring-port-text' : ''}`}
+            style={{ left, width }}>{marker.label}</button>,
+        ];
         const edges = onEditShot && width >= TRIM_MIN_PX;
         return [
           ...marker.repeats.map((t) => (
@@ -260,7 +267,7 @@ export function TimelineEffectLibrary({ onAdd, shotName, picture = null, onOpenC
 
 /**
  * The selected in-shot effect's style as the same tiles: each tap saves the
- * new style and cues the moment (`onPreview()`), so styles can be tried one
+ * new style and cues the moment (`onPreview(glitch)`), so styles can be tried one
  * after another while the preview loops over it.
  */
 function EffectStyleSwap({ glitch, index, onSwap, picture }) {
@@ -272,7 +279,7 @@ function EffectStyleSwap({ glitch, index, onSwap, picture }) {
   );
 }
 
-export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null }) {
+export function ShotEffectFields({ scene, isLast, onChange, options = {}, selectedIndex = null, onPreviewGlitches = null }) {
   // The Film drawer and timeline can edit the same shot at the same time.
   const id = useId();
   const fieldId = (field) => `${id}-${field}`;
@@ -281,7 +288,7 @@ export function ShotEffectFields({ scene, isLast, onChange, options = {}, select
     <>
       <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
       <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
-      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
+      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} onPreview={onPreviewGlitches} disabled={!onChange} renderMode={options.renderMode} selectedIndex={selectedIndex} />
     </>
   );
 }
@@ -294,7 +301,7 @@ export function ShotEffectFields({ scene, isLast, onChange, options = {}, select
  * cueing it (`onPreview`), pictured on `picture`. `inPanel` (in the page's side
  * panel, in place of the library) makes Close a way back to the library.
  */
-export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, onClose, selectedIndex = null, onPreview = null, picture = null, inPanel = false }) {
+export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, onClose, selectedIndex = null, onPreview = null, onPreviewGlitches = null, picture = null, inPanel = false }) {
   const glitches = Array.isArray(scene.glitches) ? scene.glitches : [];
   const selected = selectedIndex != null ? glitches[selectedIndex] : null;
   return (
@@ -308,10 +315,14 @@ export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, o
           {inPanel ? <ChevronLeft size={14} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
         </button>
       </div>
-      <ShotEffectFields scene={scene} isLast={isLast} onChange={onChange} options={options} selectedIndex={selectedIndex} />
+      <ShotEffectFields scene={scene} isLast={isLast} onChange={onChange} options={options} selectedIndex={selectedIndex} onPreviewGlitches={onPreviewGlitches} />
       {selected && (
         <EffectStyleSwap glitch={selected} index={selectedIndex} picture={picture}
-          onSwap={onChange ? (style) => { onChange({ glitches: glitchesWithEdit(glitches, selectedIndex, { style }) }); onPreview?.(); } : null} />
+          onSwap={onChange ? (style) => {
+            const next = glitchesWithEdit(glitches, selectedIndex, { style });
+            onChange({ glitches: next });
+            onPreview?.(next[selectedIndex]);
+          } : null} />
       )}
     </section>
   );

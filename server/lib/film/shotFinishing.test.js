@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cleanShotFinishing, pruneShotFinishing, staleShotFinishingIds } from './shotFinishing.js';
 import { FILM_SHOT_PROMPT_MAX, shotFinishingSchema } from './shotEffectsValidation.js';
+import { splitShotEffects } from './shotText.js';
+import { TUNING_RANGES } from '../musicVideo/signalTuning.js';
 import { writersRoomFinishingSchema } from '../writersRoomValidation.js';
 
 describe('Film shot prompt in finishing', () => {
@@ -20,6 +22,31 @@ describe('Film shot prompt in finishing', () => {
     const result = shotFinishingSchema.safeParse({ prompt: 'x'.repeat(FILM_SHOT_PROMPT_MAX + 1) });
     expect(result.success).toBe(false);
     expect(JSON.stringify(result.error.issues)).toContain(`${FILM_SHOT_PROMPT_MAX + 1} characters`);
+  });
+});
+
+describe('Film signal treatments', () => {
+  const signal = { style: 'signal-tune', atSec: 3, wholeShot: true, tuning: { axis: 'vertical', zone: 'band', amount: 0, travel: -26, color: '#00Aa88' } };
+
+  it('keeps a sparse whole-shot treatment on both pieces and retimes a timed effect', () => {
+    const timed = { style: 'signal-tune', atSec: 2 };
+    const parsed = writersRoomFinishingSchema.parse({ baseRevision: null, shots: { A1: { glitches: [signal, timed] } } });
+    const [first, second] = splitShotEffects(cleanShotFinishing(parsed.shots.A1), 1);
+    expect(first.glitches).toEqual([signal]);
+    expect(second.glitches).toEqual([signal, { ...timed, atSec: 1 }]);
+  });
+
+  it('accepts each dial at both limits and refuses invalid or unknown settings', () => {
+    const valid = patch => shotFinishingSchema.safeParse({ glitches: [{ ...signal, ...patch }] }).success;
+    for (const [key, [min, max]] of Object.entries(TUNING_RANGES)) {
+      for (const value of [min, max]) expect(valid({ tuning: { [key]: value } }), key).toBe(true);
+      for (const value of [min - 1, max + 1]) expect(valid({ tuning: { [key]: value } }), key).toBe(false);
+    }
+    for (const tuning of [{ color: 'blue' }, { axis: 'diagonal' }, { zone: 'corner' }, { unknown: 1 }, { speed: '0' }]) {
+      expect(valid({ tuning })).toBe(false);
+    }
+    expect(valid({ wholeShot: 1 })).toBe(false);
+    expect(valid({ atSec: undefined })).toBe(false);
   });
 });
 

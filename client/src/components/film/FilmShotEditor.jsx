@@ -1,6 +1,6 @@
 // Slide-over Film Shot Studio drawer unifying visual take picking, live cut-window offset scrubbing, timing/speed/reverse, and comparison.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatCount, formatDurationSec, formatTimecode } from '../../lib/formatters.js';
 import { focusGroup, passPointerFocusProps } from '../../lib/a11yKeyboard.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
@@ -229,8 +229,7 @@ function continuityBlock({ stable }, dirty) {
   return dirty ? 'Save the draft to bind continuity: bindings follow the saved script.' : '';
 }
 
-function ShotEffects({ shot, isLast, onChange, initialOpen }) {
-  const [open, setOpen] = useState(initialOpen);
+function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, setOpen }) {
   const count = shotEffectCount(shot);
   return (
     <section className="space-y-2 rounded border border-port-border p-2">
@@ -241,10 +240,10 @@ function ShotEffects({ shot, isLast, onChange, initialOpen }) {
         <ChevronDown size={14} aria-hidden="true" className={`ml-auto ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <>
-          <p className="text-xs text-port-text-muted">Applies to all takes of this shot. Preview on Stage. Beat toggles are preview only.</p>
-          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} />
-        </>
+        <div className="max-h-[36dvh] space-y-2 overflow-y-auto overscroll-contain @3xl:max-h-none @3xl:overflow-visible">
+          <p className="text-xs text-port-text-muted">Applies to all takes. Preview in-shot effects here in the cut window and transitions on Stage. Beat toggles are preview only.</p>
+          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} onPreviewGlitches={onPreviewGlitches} />
+        </div>
       )}
     </section>
   );
@@ -267,6 +266,9 @@ export default function FilmShotEditor({
   const [clipDurations, setClipDurations] = useState({});
   const [playheadSec, setPlayheadSec] = useState(null);
   const [scrubStartSec, setScrubStartSec] = useState(null);
+  const [effectsOpen, setEffectsOpen] = useState(initialEffectsOpen);
+  const [glitchDraft, setGlitchDraft] = useState(null);
+  const previewGlitches = useCallback((glitches, index) => setGlitchDraft(glitches ? { glitches, index } : null), []);
   const playerVideoRef = useRef(null);
   // The play/pause toggle of whichever surface is mounted: the preview player, or the comparison's film clock.
   const playRef = useRef(null);
@@ -377,7 +379,7 @@ export default function FilmShotEditor({
       showHeader={false}
       beforeBody={header}
       footer={footer}
-      bodyClassName="@container p-3"
+      bodyClassName={`@container p-3 ${effectsOpen && !comparing ? 'max-lg:scroll-pt-[32dvh]' : ''}`}
     >
       <div ref={groupRef} role="group" aria-label="Shot preview and takes" {...passPointerFocusProps}>
         {comparing ? (
@@ -386,8 +388,9 @@ export default function FilmShotEditor({
             frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} playRef={playRef} />
         ) : (
           <div className="grid min-w-0 gap-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl:items-start">
-            <section className="min-w-0 space-y-3">
+            <div className={effectsOpen ? 'min-w-0 space-y-3 @3xl:contents @3xl:space-y-0' : 'min-w-0 space-y-3'}>
               <ShotPreviewPlayer
+                pinPreview={effectsOpen}
                 take={preview}
                 aspect={frameRatio(frameAspect)}
                 crop={shot.crop}
@@ -396,6 +399,8 @@ export default function FilmShotEditor({
                     onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} disabled={busy} />
                 ))}
                 shotSec={shotSec}
+                glitches={shot.glitches}
+                glitchDraft={glitchDraft}
                 startSec={activeStartSec}
                 speedFps={savedFinishing?.speedFps ?? 0}
                 reverse={savedFinishing?.reverse === true}
@@ -414,87 +419,90 @@ export default function FilmShotEditor({
               />
 
               {onPatchFinishing && (
-                <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} initialOpen={initialEffectsOpen}
+                <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} open={effectsOpen} setOpen={setEffectsOpen}
+                  onPreviewGlitches={previewGlitches}
                   onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
               )}
 
-              {preview?.video && onPatchFinishing && (
-                <ShotClipTimingBar
-                  idPrefix="film-studio-clip"
-                  clipSec={previewDuration}
-                  shotSec={shotSec}
-                  startSec={activeStartSec}
-                  speedFps={savedFinishing?.speedFps ?? 0}
-                  reverse={savedFinishing?.reverse === true}
-                  mirror={savedFinishing?.mirror === true}
-                  holdLastFrame={savedFinishing?.holdLastFrame === true}
-                  clipVolume={savedFinishing?.clipVolume ?? 0}
-                  screenTravel={savedFinishing?.screenTravel ?? null}
-                  playheadSec={playheadSec}
-                  disabled={busy}
-                  onPreviewStartSec={setScrubStartSec}
-                  onChangeStartSec={(clipStartSec) => {
-                    setScrubStartSec(null);
-                    onPatchFinishing(shot.sceneId, { clipStartSec });
-                  }}
-                  onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
-                  onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
-                  onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
-                  onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
-                  onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
-                  onSettleVolume={onSettleFinishing}
-                  onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
-                  shotLength={shotLength}
-                  offerFit={!isPreviewingAlternate}
-                />
-              )}
-
-              {shotLength && !(preview?.video && onPatchFinishing) && (
-                <ShotLengthControl key={shot.sceneId} idPrefix="film-studio" shotSec={shotSec} shotLength={shotLength} disabled={busy} />
-              )}
-
-              {!preview?.video && onPatchFinishing && (
-                <ScreenTravelSelect
-                  id="film-studio-screen-travel"
-                  value={savedFinishing?.screenTravel ?? null}
-                  disabled={busy}
-                  onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
-                />
-              )}
-
-              {preview?.video && !preview.file && preview.filename && onTrimTake && (
-                <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
-                  <summary className="cursor-pointer text-xs font-medium text-port-text">Trim clip into a new take</summary>
-                  <div className="mt-2">
-                    <VideoTrimControl
-                      videoRef={playerVideoRef}
-                      sourceKey={preview.src}
-                      disabled={busy}
-                      onTrim={(range) => onTrimTake(preview, range)}
-                    />
-                  </div>
-                </details>
-              )}
-
-              <div className="space-y-1">
-                {preview && <p className="break-words text-sm font-medium">{preview.name}</p>}
-                {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} />}
-                {preview?.filename && (
-                  onPatchFinishing
-                    ? (
-                      <TakeTravel
-                        advice={travel?.get(preview.filename)}
-                        onMirror={() => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true })}
-                        onStartAt={(startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec })}
-                        onTrim={onTrimTake && !preview.file ? (range) => onTrimTake(preview, range) : null}
-                      />
-                    )
-                    : <ClipTravelBadge advice={travel?.get(preview.filename)} />
+              <section className="min-w-0 space-y-3">
+                {preview?.video && onPatchFinishing && (
+                  <ShotClipTimingBar
+                    idPrefix="film-studio-clip"
+                    clipSec={previewDuration}
+                    shotSec={shotSec}
+                    startSec={activeStartSec}
+                    speedFps={savedFinishing?.speedFps ?? 0}
+                    reverse={savedFinishing?.reverse === true}
+                    mirror={savedFinishing?.mirror === true}
+                    holdLastFrame={savedFinishing?.holdLastFrame === true}
+                    clipVolume={savedFinishing?.clipVolume ?? 0}
+                    screenTravel={savedFinishing?.screenTravel ?? null}
+                    playheadSec={playheadSec}
+                    disabled={busy}
+                    onPreviewStartSec={setScrubStartSec}
+                    onChangeStartSec={(clipStartSec) => {
+                      setScrubStartSec(null);
+                      onPatchFinishing(shot.sceneId, { clipStartSec });
+                    }}
+                    onChangeSpeedFps={(speedFps) => onPatchFinishing(shot.sceneId, { speedFps: speedFps || null })}
+                    onChangeReverse={(reverse) => onPatchFinishing(shot.sceneId, { reverse })}
+                    onChangeMirror={(mirror) => onPatchFinishing(shot.sceneId, { mirror })}
+                    onChangeHoldLastFrame={(holdLastFrame) => onPatchFinishing(shot.sceneId, { holdLastFrame })}
+                    onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
+                    onSettleVolume={onSettleFinishing}
+                    onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+                    shotLength={shotLength}
+                    offerFit={!isPreviewingAlternate}
+                  />
                 )}
-                <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
-                <p className="whitespace-pre-line text-sm">{shot.action}</p>
-              </div>
-            </section>
+
+                {shotLength && !(preview?.video && onPatchFinishing) && (
+                  <ShotLengthControl key={shot.sceneId} idPrefix="film-studio" shotSec={shotSec} shotLength={shotLength} disabled={busy} />
+                )}
+
+                {!preview?.video && onPatchFinishing && (
+                  <ScreenTravelSelect
+                    id="film-studio-screen-travel"
+                    value={savedFinishing?.screenTravel ?? null}
+                    disabled={busy}
+                    onChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+                  />
+                )}
+
+                {preview?.video && !preview.file && preview.filename && onTrimTake && (
+                  <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
+                    <summary className="cursor-pointer text-xs font-medium text-port-text">Trim clip into a new take</summary>
+                    <div className="mt-2">
+                      <VideoTrimControl
+                        videoRef={playerVideoRef}
+                        sourceKey={preview.src}
+                        disabled={busy}
+                        onTrim={(range) => onTrimTake(preview, range)}
+                      />
+                    </div>
+                  </details>
+                )}
+
+                <div className="space-y-1">
+                  {preview && <p className="break-words text-sm font-medium">{preview.name}</p>}
+                  {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} />}
+                  {preview?.filename && (
+                    onPatchFinishing
+                      ? (
+                        <TakeTravel
+                          advice={travel?.get(preview.filename)}
+                          onMirror={() => onPatchFinishing(shot.sceneId, { mirror: savedFinishing?.mirror !== true })}
+                          onStartAt={(startSec) => onPatchFinishing(shot.sceneId, { clipStartSec: startSec })}
+                          onTrim={onTrimTake && !preview.file ? (range) => onTrimTake(preview, range) : null}
+                        />
+                      )
+                      : <ClipTravelBadge advice={travel?.get(preview.filename)} />
+                  )}
+                  <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
+                  <p className="whitespace-pre-line text-sm">{shot.action}</p>
+                </div>
+              </section>
+            </div>
 
             <section className="min-w-0 space-y-3">
               <ShotTakeBin

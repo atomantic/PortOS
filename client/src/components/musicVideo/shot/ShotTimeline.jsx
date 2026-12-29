@@ -586,7 +586,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
             <TimelineEffectsPanel scene={effectsShot.scene} name={nameOf(effectsShot)} options={effectOptions}
               isLast={project.scenes[project.scenes.length - 1]?.sceneId === effectsShot.sceneId}
               onChange={onEditShot ? (patch) => onEditShot(effectsShot.sceneId, patch) : null}
-              selectedIndex={selectedFx?.sceneId === effectsShot.sceneId && fxGlitch ? selectedFx.index : null} onPreview={preview}
+              selectedIndex={selectedFx?.sceneId === effectsShot.sceneId && fxGlitch ? selectedFx.index : null} onPreview={preview} onPreviewGlitches={effects.previewGlitches}
               picture={picture(effectsShot)} inPanel={!!libraryEl}
               onClose={() => { setEffectsOfId(null); setSelectedFx(null); }} />
           );

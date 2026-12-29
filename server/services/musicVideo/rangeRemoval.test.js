@@ -33,6 +33,13 @@ describe('removeRangeFromProject', () => {
     expect(result.fields.scenes[0].offsetFrames).toBeUndefined();
   });
 
+  it('keeps whole-shot tuning when trimming away the start of the shot', () => {
+    const signal = { style: 'signal-tune', atSec: 0, wholeShot: true, tuning: { speed: -1 } };
+    const glitches = [signal, { ...signal, wholeShot: false }];
+    const { fields } = remove({ scenes: [shot('a', 0, 8, { glitches })] }, { startSec: 0, endSec: 2 });
+    expect(fields.scenes[0].glitches).toEqual([signal]);
+  });
+
   it('advances the clip by its own speed, after a held first frame', () => {
     const { fields } = remove({ scenes: [shot('fast', 0, 8, { speedFps: 12 }), shot('held', 8, 16, { offsetFrames: -12 })] }, { startSec: 0, endSec: 1 });
     expect(fields.scenes[0].offsetFrames).toBe(36);

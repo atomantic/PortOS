@@ -7,6 +7,7 @@ import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import { EditorAudioContext, useEditorAudio } from '../../hooks/useEditorMonitor.js';
 import { passPointerFocusProps } from '../../lib/a11yKeyboard';
 import useVoiceover from './useVoiceover.js';
+import GlitchPreview from './GlitchPreview.jsx';
 
 const small = 'port-studio-btn min-h-7 pointer-coarse:min-h-11';
 const strip = 'flex min-w-0 shrink-0 flex-wrap items-center gap-2 rounded border border-port-border bg-port-card px-2 py-1.5 text-xs text-port-text';
@@ -143,8 +144,10 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
       {voice.error && <div className={strip} role="alert">{voice.error}<button type="button" className={small} onClick={voice.dismiss}>Dismiss</button></div>}
       {/* A mouse press leaves no control holding Space or the arrows; Tab still continues from the clicked control. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" {...passPointerFocusProps}>
-        <DockWorkspace {...dock} interactivePanelId={voice.capturing ? 'timeline' : null}
-          mobileOverride={voice.capturing ? 'timeline' : null} />
+        <GlitchPreview>
+          <DockWorkspace {...dock} interactivePanelId={voice.capturing ? 'timeline' : null}
+            mobileOverride={voice.capturing ? 'timeline' : null} />
+        </GlitchPreview>
       </div>
     </EditorAudioContext>
   );

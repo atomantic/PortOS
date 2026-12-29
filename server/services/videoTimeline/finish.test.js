@@ -40,6 +40,12 @@ describe('planTimelineFinish', () => {
     expect(segmentFrames(clip('a', 0.042, 0.333, { speedFps: -17, holdSec: 2 / FPS }), FPS)).toBe(25);
   });
 
+  it('applies whole-shot tuning even if the segment was trimmed before its saved timed start', () => {
+    const filters = wholeShot => plan([clip('a', 0, 2, { glitches: [{ atSec: 4, style: 'signal-tune', wholeShot, tuning: { amount: 17 } }] })]).filters;
+    expect(filters(true).length).toBeGreaterThan(0);
+    expect(filters(false)).toEqual([]);
+  });
+
   it('moves a segment glitch with its segment and ignores a glitch set past the segment', () => {
     const glitch = { atSec: 1, style: 'shutter' };
     const first = clip('a', 0, 2);

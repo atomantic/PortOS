@@ -13,8 +13,8 @@ export const MUSIC_SCHEMA_VERSIONS = Object.freeze({
   albums: 1,
   // Tracks and render history; v15 = `ratedAt` on takes (v14 = `rating`, `note` and `title`).
   tracks: 15,
-  // Music video project body (LWW whole); v70 = CRT looks, signal glitches and sync roll wipes.
-  musicVideoProjects: 70,
+  // Music video project body (LWW whole); v71 = shot and camera signal tuning, including whole-shot treatments.
+  musicVideoProjects: 71,
 });
 
 // Machine-local formats are deliberately absent from peer schema metadata.

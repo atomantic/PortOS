@@ -76,6 +76,40 @@ describe('Film look and start/mid/end shot effects', () => {
     await slotsSaved();
   };
 
+  it('repaints a paused signal as the dock and shot editor sliders move, saving only on release', async () => {
+    let rev = 0;
+    saveWritersRoomFinishing.mockImplementation(async (_id, _draft, data) => ({ ...data, revision: `f${++rev}` }));
+    await openFilm(savedWork());
+    openPanel('effects');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Signal tuning at the playhead' }));
+    const signal = { atSec: 0, style: 'signal-tune', wholeShot: true };
+    await savedPier({ glitches: [signal] });
+    const stage = panel('stage');
+    expect(stage.getByTestId('animatic-glitch')).toBeInTheDocument();
+    const strength = screen.getByRole('slider', { name: /Effect 1 strength/ });
+    fireEvent.change(strength, { target: { value: '0' } });
+    expect(stage.queryByTestId('animatic-glitch')).toBeNull();
+    fireEvent.change(strength, { target: { value: '0.8' } });
+    expect(stage.getByTestId('animatic-glitch')).toBeInTheDocument();
+    expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(strength);
+    await savedPier({ glitches: [{ ...signal, strength: 0.8 }] });
+
+    openPanel('shots');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit effects for shot 1' }));
+    const drawer = shotEditor();
+    expect(drawer.getByTestId('animatic-glitch')).toBeInTheDocument();
+    const slider = drawer.getByRole('slider', { name: /Effect 1 strength/ });
+    fireEvent.change(slider, { target: { value: '0' } });
+    expect(drawer.queryByTestId('animatic-glitch')).toBeNull();
+    expect(stage.getByTestId('animatic-glitch')).toBeInTheDocument();
+    fireEvent.change(slider, { target: { value: '0.6' } });
+    expect(drawer.getByTestId('animatic-glitch')).toBeInTheDocument();
+    expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2);
+    fireEvent.pointerUp(slider);
+    await savedPier({ glitches: [{ ...signal, strength: 0.6 }] });
+  });
+
   it('keeps the outgoing picture in a Sync roll when Field stack starts on the first incoming frame', async () => {
     const shots = {
       pier: { wipeOut: { style: 'sync-roll', lengthSec: 0.5 } },
@@ -210,8 +244,13 @@ describe('Film look and start/mid/end shot effects', () => {
     fireEvent.change(screen.getByLabelText('Into next shot'), { target: { value: 'fade-black' } });
     await savedPier({ cutEffect: expect.objectContaining({ style: 'fade-black', enabled: true }) });
     // Stage renders both the glitch canvas and the cut-fade overlay for the saved shot effects.
-    expect(document.querySelector('[data-testid="animatic-glitch"]')).not.toBeNull();
-    expect(document.querySelector('[data-testid="film-cut-fade"]')).not.toBeNull();
+    const glitch = screen.getByTestId('animatic-glitch');
+    // The glitch paints an opaque picture. Both cut handovers must paint over it.
+    for (const id of ['film-cut-incoming', 'film-cut-fade']) {
+      const overlay = screen.getByTestId(id);
+      expect(overlay.parentElement).toBe(glitch.parentElement);
+      expect(glitch.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
 
     // Per-shot film look override lets one shot use a different film stock (e.g. Super 8 Tri-X B&W).
     openPanel('look');

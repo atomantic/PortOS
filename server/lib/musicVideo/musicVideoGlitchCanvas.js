@@ -3,10 +3,11 @@
  * sandboxed document runtime source.
  */
 
+import { paintSignalTuning } from './signalTuningCanvas.js';
 import { blockBox, crtRasterBox, edgeGlows } from './musicVideoTransitions.js';
 
 /** Create a deterministic painter for a selected transition or in-shot effect. */
-export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows }) {
+export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlows, tune = paintSignalTuning }) {
   const scratchCanvas = (() => {
     const pool = new Map();
     return (key, width, height) => {
@@ -179,6 +180,10 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
     const height = canvas.height;
     const out = canvas.getContext('2d');
     if (!out || !width || !height) return false;
+    if (params.treatment) {
+      tune(out, width, height, params.treatment);
+      return true;
+    }
     let cur = scratchCanvas('a', width, height);
     const base = cur.getContext('2d');
     base.globalCompositeOperation = 'source-over';
@@ -380,5 +385,5 @@ export function createMusicVideoGlitchPainter({ blockBox, crtRasterBox, edgeGlow
 
 /** Inline the same painter into the sandboxed document host, without a network import. */
 export function musicVideoGlitchRuntime() {
-  return `globalThis.__portosMusicVideoGlitch = (${createMusicVideoGlitchPainter.toString()})({ blockBox: (() => { const even = n => Math.round(n / 2) * 2; return ${blockBox.toString()}; })(), crtRasterBox: ${crtRasterBox.toString()}, edgeGlows: ${edgeGlows.toString()} });`;
+  return `globalThis.__portosMusicVideoGlitch = (${createMusicVideoGlitchPainter.toString()})({ tune: ${paintSignalTuning.toString()}, blockBox: (() => { const even = n => Math.round(n / 2) * 2; return ${blockBox.toString()}; })(), crtRasterBox: ${crtRasterBox.toString()}, edgeGlows: ${edgeGlows.toString()} });`;
 }

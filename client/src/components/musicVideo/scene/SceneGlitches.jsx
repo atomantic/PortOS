@@ -2,6 +2,9 @@ import { selectXsClass as selectCls } from '../controlClasses.js';
 import { useEffect } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { SIGNAL_EFFECT_HINTS } from '../../../lib/musicVideoShotEffects.js';
+import { glitchesWithEdit } from '../../../lib/musicVideoTimelineEffects.js';
+import SignalTuningControls from './SignalTuningControls.jsx';
+import { isWholeShotSignal, signalStylePatch } from '../../../../../server/lib/musicVideo/signalTuning.js';
 import { Plus, X } from '../../icons';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_LENGTHS, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TINTED_GLITCHES,
@@ -14,7 +17,8 @@ import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 
 // The time slider moves a frame at a time on the render's 24 fps grid.
 const STEP_SEC = 1 / 24;
-const LENGTH_LABELS = { 0.125: '⅛ s', 0.25: '¼ s', 0.5: '½ s', 1: '1 s', 2: '2 s' };
+const TUNING_LENGTHS = [round3(STEP_SEC), round3(2 * STEP_SEC), ...MUSIC_VIDEO_GLITCH_LENGTHS];
+const LENGTH_LABELS = { 0.042: '1 frame', 0.083: '2 frames', 0.125: '⅛ s', 0.25: '¼ s', 0.5: '½ s', 1: '1 s', 2: '2 s' };
 const REPEAT_COUNTS = [2, 3, 4, 6, 8, 12, 16, 24, 32, 48, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT];
 const REPEAT_EVERY_SEC = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8];
 const EDGE_LABELS = { left: 'Left edge', right: 'Right edge', top: 'Top edge', bottom: 'Bottom edge' };
@@ -35,12 +39,20 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
   const color = useFieldDraft(savedColor, (next) => onCommit({ color: next }));
   const atSec = Number(at.value);
   const strength = Number(strengthDraft.value);
-  const repeats = glitch.count > 1;
+  const tuning = glitch.style === 'signal-tune';
+  const whole = isWholeShotSignal(glitch);
+  const lastAt = tuning ? Math.max(0, Math.round(spanSec / STEP_SEC) - 1) * STEP_SEC : spanSec;
+  const repeats = !whole && glitch.count > 1;
   const tinted = MUSIC_VIDEO_TINTED_GLITCHES.includes(glitch.style);
   const hint = SIGNAL_EFFECT_HINTS[glitch.style];
   const frames = MUSIC_VIDEO_TRANSITION_STYLES[glitch.style]?.frames?.length;
   // Timeline handles trim to a frame, often between the preset lengths.
-  const customLength = Number.isFinite(glitch.lengthSec) && !MUSIC_VIDEO_GLITCH_LENGTHS.includes(glitch.lengthSec);
+  const lengths = tuning ? TUNING_LENGTHS : MUSIC_VIDEO_GLITCH_LENGTHS;
+  const customLength = Number.isFinite(glitch.lengthSec) && !lengths.includes(glitch.lengthSec);
+  const release = field => () => {
+    if (!field.isDirty) onPreview?.(null);
+    field.onBlur();
+  };
   const id = (name) => fieldId(`glitch-${index}-${name}`);
   return (
     <li aria-current={selected || undefined} className="space-y-1 rounded aria-[current=true]:bg-port-accent/10 aria-[current=true]:ring-1 aria-[current=true]:ring-port-accent">
@@ -55,21 +67,30 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
             </optgroup>
           ))}
         </select>
-        <span className="flex min-w-[8rem] flex-1 items-center gap-1">
+        {tuning && (
+          <label htmlFor={id('whole')} className="inline-flex items-center gap-1 pointer-coarse:min-h-11">
+            <input type="checkbox" id={id('whole')} checked={whole} disabled={disabled}
+              onChange={e => onCommit(e.target.checked ? { wholeShot: true } : { wholeShot: undefined, atSec: Math.min(glitch.atSec, round3(lastAt)) })} />
+            <span className="sr-only">Effect {index + 1} </span>Whole shot
+          </label>
+        )}
+        {!whole && <span className="flex min-w-[8rem] flex-1 items-center gap-1">
           <label htmlFor={id('at')} className="shrink-0 tabular-nums text-port-text-muted">at {atSec.toFixed(2)}s</label>
-          <input id={id('at')} type="range" min="0" max={spanSec} step={STEP_SEC} value={Math.min(atSec, spanSec)} disabled={disabled}
+          <input id={id('at')} type="range" min="0" max={lastAt} step={STEP_SEC} value={Math.min(atSec, lastAt)} disabled={disabled}
             onChange={(e) => { at.onChange(e); onPreview?.({ atSec: round3(Number(e.target.value)) }); }}
-            onPointerUp={at.onBlur} onKeyUp={at.onBlur} onBlur={at.onBlur}
+            onPointerUp={release(at)} onKeyUp={release(at)} onBlur={release(at)}
             className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
-        </span>
-        <label htmlFor={id('length')} className="sr-only">Effect {index + 1} length</label>
-        <select id={id('length')} value={glitch.lengthSec ?? ''} disabled={disabled} title="How long the effect lasts"
-          onChange={(e) => onCommit({ lengthSec: e.target.value === '' ? null : Number(e.target.value) })}
-          className={selectCls}>
-          <option value="">{frames ? `Short · ${frames} f` : 'Short'}</option>
-          {customLength && <option value={glitch.lengthSec}>{glitch.lengthSec} s</option>}
-          {MUSIC_VIDEO_GLITCH_LENGTHS.map((sec) => <option key={sec} value={sec}>{LENGTH_LABELS[sec] || `${sec} s`}</option>)}
-        </select>
+        </span>}
+        {!whole && <>
+          <label htmlFor={id('length')} className="sr-only">Effect {index + 1} length</label>
+          <select id={id('length')} value={glitch.lengthSec ?? ''} disabled={disabled} title="How long the effect lasts"
+            onChange={(e) => onCommit({ lengthSec: e.target.value === '' ? null : Number(e.target.value) })}
+            className={selectCls}>
+            <option value="">{frames ? `Short · ${frames} f` : 'Short'}</option>
+            {customLength && <option value={glitch.lengthSec}>{glitch.lengthSec} s</option>}
+            {lengths.map((sec) => <option key={sec} value={sec}>{LENGTH_LABELS[sec] || `${sec} s`}</option>)}
+          </select>
+        </>}
         <button type="button" onClick={onRemove} disabled={disabled} aria-label={`Remove effect ${index + 1}`}
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-text-muted hover:text-port-error pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px] disabled:opacity-50">
           <X size={14} aria-hidden="true" />
@@ -83,18 +104,20 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
           <input id={id('strength')} type="range" min="0" max="1" step="0.05" value={strength} disabled={disabled}
             title="0 switches the effect off and keeps its settings"
             onChange={(e) => { strengthDraft.onChange(e); const next = Number(e.target.value); onPreview?.({ strength: next === 1 ? undefined : next }); }}
-            onPointerUp={strengthDraft.onBlur} onKeyUp={strengthDraft.onBlur} onBlur={strengthDraft.onBlur}
+            onPointerUp={release(strengthDraft)} onKeyUp={release(strengthDraft)} onBlur={release(strengthDraft)}
             className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
         </span>
-        <label htmlFor={id('count')} className="sr-only">Effect {index + 1} repeats</label>
-        <select id={id('count')} value={repeats ? glitch.count : ''} disabled={disabled} title="Play it again on a steady interval, never past the shot"
-          onChange={(e) => onCommit(e.target.value === ''
-            ? { count: undefined, everySec: undefined }
-            : { count: Number(e.target.value), everySec: glitch.everySec ?? 1 })}
-          className={selectCls}>
-          <option value="">Once</option>
-          {REPEAT_COUNTS.map((n) => <option key={n} value={n}>{n} times</option>)}
-        </select>
+        {!whole && <>
+          <label htmlFor={id('count')} className="sr-only">Effect {index + 1} repeats</label>
+          <select id={id('count')} value={repeats ? glitch.count : ''} disabled={disabled} title="Play it again on a steady interval, never past the shot"
+            onChange={(e) => onCommit(e.target.value === ''
+              ? { count: undefined, everySec: undefined }
+              : { count: Number(e.target.value), everySec: glitch.everySec ?? 1 })}
+            className={selectCls}>
+            <option value="">Once</option>
+            {REPEAT_COUNTS.map((n) => <option key={n} value={n}>{n} times</option>)}
+          </select>
+        </>}
         {repeats && (
           <>
             <label htmlFor={id('every')} className="sr-only">Effect {index + 1} repeats every</label>
@@ -109,7 +132,7 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
           <>
             <label htmlFor={id('color')} className="sr-only">Effect {index + 1} leak color</label>
             <input id={id('color')} type="color" value={color.value} disabled={disabled}
-              onChange={(e) => { color.onChange(e); onPreview?.({ color: e.target.value }); }} onBlur={color.onBlur}
+              onChange={(e) => { color.onChange(e); onPreview?.({ color: e.target.value }); }} onBlur={release(color)}
               className="h-8 w-10 shrink-0 rounded border border-port-border bg-port-bg disabled:opacity-50" />
             <label htmlFor={id('edge')} className="sr-only">Effect {index + 1} leak edge</label>
             <select id={id('edge')} value={glitch.edge ?? ''} disabled={disabled} title="Where the stray light washes in from"
@@ -122,6 +145,9 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
         )}
       </div>
       {hint && <p id={id('hint')} className="pl-2 text-port-text-muted">{hint}</p>}
+      {tuning && (
+        <SignalTuningControls glitch={glitch} index={index} disabled={disabled} onCommit={onCommit} onPreview={onPreview} />
+      )}
       {glitch.style === 'vhs-rewind' && (
         <label htmlFor={id('rewind')} className={`flex min-h-[44px] items-center gap-2 pl-2 pointer-fine:sm:min-h-0 ${canRewind ? 'text-port-text' : 'text-port-text-muted'}`}>
           <input id={id('rewind')} type="checkbox" checked={canRewind && glitch.rewindFootage === true} disabled={disabled || !canRewind}
@@ -135,9 +161,6 @@ function GlitchRow({ fieldId, index, glitch, selected, spanSec, onCommit, onPrev
     </li>
   );
 }
-
-// A patch's `undefined` values remove their keys, so a default is stored as an absent field.
-const withPatch = (glitch, patch) => Object.fromEntries(Object.entries({ ...glitch, ...patch }).filter(([, value]) => value !== undefined));
 
 /**
  * A restrained home-movie starting point: a half-strength gate jump every few
@@ -182,7 +205,7 @@ export default function SceneGlitches({ fieldId, scene, onChange, onPreview = nu
     onPreview?.(null);
     onChange({ glitches: next.length ? next : null });
   };
-  const previewRow = (index, patch) => onPreview?.(glitches.map((g, i) => (i === index ? withPatch(g, patch) : g)));
+  const previewRow = (index, patch) => onPreview?.(patch ? glitchesWithEdit(glitches, index, patch) : null, index);
   // A new glitch lands halfway through the shot, where it is easy to find and move.
   const add = () => save([...glitches, { atSec: round3(Math.round(spanSec / 2 / STEP_SEC) * STEP_SEC), style: NEW_GLITCH_STYLE }]);
   const recipe = homeMovieGlitches(spanSec);
@@ -191,10 +214,16 @@ export default function SceneGlitches({ fieldId, scene, onChange, onPreview = nu
   return (
     <div className="space-y-1 text-xs" data-testid="scene-glitches">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={glitches.length ? 'text-port-accent' : 'text-port-text-muted'} title="These effects keep the shot timing. Use Film Look for continuous weave and flicker.">In-shot effects</span>
+        <span className={glitches.length ? 'text-port-accent' : 'text-port-text-muted'} title="These effects keep the shot timing. Use Signal tuning for a moving band or a continuous color shift.">In-shot effects</span>
         {glitches.length < MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
           <button type="button" onClick={add} disabled={disabled} className={btnCls}>
             <Plus size={12} aria-hidden="true" /> Add effect
+          </button>
+        )}
+        {glitches.length < MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
+          <button type="button" onClick={() => save([...glitches, { atSec: 0, ...signalStylePatch('signal-tune') }])}
+            disabled={disabled} className={btnCls} title="Adjust a moving band, color shift and interference on this shot">
+            <Plus size={12} aria-hidden="true" /> Signal tuning
           </button>
         )}
         {glitches.length + recipe.length <= MUSIC_VIDEO_SHOT_GLITCH_LIMIT && (
@@ -216,7 +245,7 @@ export default function SceneGlitches({ fieldId, scene, onChange, onPreview = nu
             <GlitchRow key={index} fieldId={fieldId} index={index} glitch={glitch} spanSec={spanSec} disabled={disabled} selected={index === selectedIndex}
               canRewind={canRewindFootage(scene, renderMode)}
               rewindReason={rewindFootageUnavailableReason(scene, renderMode)}
-              onCommit={(patch) => save(glitches.map((g, i) => (i === index ? withPatch(g, patch) : g)))}
+              onCommit={(patch) => save(glitchesWithEdit(glitches, index, patch))}
               onPreview={onPreview ? (patch) => previewRow(index, patch) : null}
               onRemove={() => save(glitches.filter((_, i) => i !== index))} />
           ))}

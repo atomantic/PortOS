@@ -203,6 +203,28 @@ describe('VHS glitch transitions', () => {
 // Uniquely catches the in-shot glitch control saving the wrong shape, losing a
 // slider move, or leaving an empty list behind when the last glitch goes.
 describe('In-shot glitches', () => {
+  it('adds a full-shot signal, then limits the selected color to a two-frame accent', () => {
+    const onSave = vi.fn();
+    function Harness() {
+      const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 2, takes: [] });
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave }} />;
+    }
+    render(<Harness />);
+    const controls = within(screen.getByTestId('scene-glitches'));
+    fireEvent.click(controls.getByRole('button', { name: 'Signal tuning' }));
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [{ style: 'signal-tune', atSec: 0, wholeShot: true }] });
+    expect(controls.queryByLabelText('Effect 1 length')).toBeNull();
+    fireEvent.change(controls.getByLabelText('Effect 1 Preset'), { target: { value: 'green' } });
+    fireEvent.click(controls.getByRole('checkbox', { name: /Whole shot/ }));
+    expect(Number(controls.getByLabelText(/^at 0.00s$/).max)).toBeCloseTo(47 / 24, 6);
+    fireEvent.change(controls.getByLabelText('Effect 1 length'), { target: { value: '0.083' } });
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [
+      { style: 'signal-tune', atSec: 0, lengthSec: 0.083, tuning: expect.objectContaining({ color: '#429469', mix: 94 }) },
+    ] });
+    fireEvent.change(controls.getByLabelText('Effect 1 style'), { target: { value: 'gate-jump' } });
+    expect(onSave).toHaveBeenLastCalledWith('s1', { glitches: [{ style: 'gate-jump', atSec: 0, lengthSec: 0.083 }] });
+  });
+
   it('fits Signal loss inside a short shot, preserving existing trims and leaving room for individual effects', () => {
     const onSave = vi.fn();
     const existing = { style: 'raster-contour', atSec: 0, lengthSec: 0.208, strength: 0.35 };

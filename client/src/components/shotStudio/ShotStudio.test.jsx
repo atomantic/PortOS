@@ -187,6 +187,36 @@ describe('ShotClipTimingBar', () => {
 describe('ShotPreviewPlayer', () => {
   const clip = { name: 'Chase', src: '/data/videos/chase.mp4', video: true };
 
+  it('starts a still at shot time zero even when the active video has a later trim', () => {
+    const bounds = vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 32, height: 18 });
+    try {
+      const props = { shotSec: 1, startSec: 4, glitches: [{ atSec: 0, style: 'signal-tune', wholeShot: true }] };
+      const { rerender } = render(<ShotPreviewPlayer {...props} take={clip} />);
+      rerender(<ShotPreviewPlayer {...props} take={{ src: '/data/images/still.png', name: 'Still' }} />);
+      const image = screen.getByRole('img', { name: 'Still' });
+      Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 32 }, naturalHeight: { value: 18 } });
+      fireEvent.load(image);
+      expect(screen.getByTestId('animatic-glitch')).toHaveStyle({ visibility: 'visible' });
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
+  it('cues a timed effect on the paused, speed-adjusted reverse cut and keeps Full source clean', () => {
+    const props = { take: clip, shotSec: 3, startSec: 1, speedFps: 12, reverse: true };
+    const { rerender } = render(<ShotPreviewPlayer {...props} />);
+    const video = screen.getByLabelText('Chase');
+    Object.defineProperties(video, { readyState: { value: 2 }, duration: { value: 8 } });
+    fireEvent.loadedMetadata(video);
+    const glitches = [{ style: 'signal-tune', atSec: 1, lengthSec: 0.5 }];
+    rerender(<ShotPreviewPlayer {...props} glitchDraft={{ glitches, index: 0 }} />);
+    expect(video.currentTime).toBeCloseTo(5.5 - 1.5 * (1 + 0.5 / 24));
+    expect(screen.getByTestId('animatic-glitch')).toBeInTheDocument();
+    expect(video).toHaveAttribute('data-ready', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Full source' }));
+    expect(screen.queryByTestId('animatic-glitch')).toBeNull();
+  });
+
   it('switches between Cut window and Full source, applies mirror/reverse visuals, and renders audition banner', () => {
     const onBackToActive = vi.fn();
     render(

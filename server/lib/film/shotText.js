@@ -2,6 +2,7 @@
 import {
   TITLE_CARD_DEFAULTS, TITLE_CARD_FONTS, TITLE_CARD_LIMITS, TITLE_CARD_POSITIONS,
 } from '../musicVideo/musicVideoTitleCard.js';
+import { isWholeShotSignal } from '../musicVideo/signalTuning.js';
 import { activeTitleVersion, normalizeTitleDesign } from './title/titleDesign.js';
 
 // How the text arrives and leaves. `cut` shows or hides it at once.
@@ -124,9 +125,10 @@ export function splitShotText(effect, firstSec) {
 export function splitShotEffects(effects, firstSec) {
   const { transitionIn, transitionOut, wipeIn, wipeOut, cutEffect, textEffect } = effects;
   const glitches = Array.isArray(effects.glitches) ? effects.glitches : [];
-  const earlier = glitches.filter((glitch) => glitch.atSec < firstSec);
-  const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
-    .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
+  // Each piece restarts its whole-shot treatment. Its saved timed start is dormant.
+  const earlier = glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec < firstSec);
+  const later = glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec >= firstSec)
+    .map((glitch) => isWholeShotSignal(glitch) ? glitch : { ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 });
   const [firstText, secondText] = splitShotText(textEffect, firstSec);
   return [
     { transitionIn, transitionOut: undefined, wipeIn, wipeOut: undefined, cutEffect: undefined, glitches: earlier.length ? earlier : undefined, textEffect: firstText },
