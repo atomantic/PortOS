@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, ArrowRight, AlertCircle } from '../../icons';
+import { ArrowLeft, ArrowRight, AlertCircle, Target } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
-import { getPostSession } from '../../../services/apiMeatspace.js';
+import { getPostSession, getPostRecommendations } from '../../../services/apiMeatspace.js';
 import { returnPageLabel } from '../../../lib/returnPath.js';
 import ListLoadError from '../../ui/ListLoadError';
 import { SkeletonCard, SkeletonRegion, SkeletonRows } from '../../ui/Skeleton';
@@ -26,11 +26,13 @@ export default function PostSessionDetail({
   onPracticeDrill,
 }) {
   const [session, setSession] = useState(null);
+  const [loadedForId, setLoadedForId] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | ready | notfound | error
   const [loadError, setLoadError] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
   const [continuing, setContinuing] = useState(false);
   const [practicingWeakDrill, setPracticingWeakDrill] = useState(false);
+  const [benchmarkDue, setBenchmarkDue] = useState(false);
   const mountedRef = useMounted();
 
   const weakDrill = findLowestScoringWeakDrill(session?.tasks);
@@ -61,13 +63,14 @@ export default function PostSessionDetail({
   useEffect(() => {
     let cancelled = false;
     setStatus('loading');
+    setLoadedForId(null);
     setLoadError(null);
     // silent: this view owns its own not-found and retryable error UI, so
     // suppress the helper's default error toast.
     getPostSession(id, { silent: true })
       .then(s => {
         if (cancelled) return;
-        if (s) { setSession(s); setStatus('ready'); }
+        if (s) { setSession(s); setLoadedForId(id); setStatus('ready'); }
         else setStatus('notfound');
       })
       .catch(err => {
@@ -81,6 +84,22 @@ export default function PostSessionDetail({
       });
     return () => { cancelled = true; };
   }, [id, retryKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBenchmarkDue(false);
+    if (!justCompleted || status !== 'ready' || loadedForId !== id || !session || session.benchmark) {
+      return () => { cancelled = true; };
+    }
+    getPostRecommendations(1, { silent: true })
+      .then(recs => {
+        if (!cancelled) setBenchmarkDue(recs?.benchmark?.due === true);
+      })
+      .catch(() => {
+        if (!cancelled) setBenchmarkDue(false);
+      });
+    return () => { cancelled = true; };
+  }, [id, justCompleted, status, loadedForId, session]);
 
   if (status === 'loading') {
     return (
@@ -151,6 +170,26 @@ export default function PostSessionDetail({
         onPractice={onPracticeDrill ? handlePracticeWeakDrill : null}
         starting={practicingWeakDrill}
       />
+
+      {justCompleted && !session.benchmark && benchmarkDue && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-port-text">
+              Foundation Benchmark due
+            </p>
+            <p className="text-xs text-port-text-muted">
+              Optional two-drill fixed battery to track progress over time.
+            </p>
+          </div>
+          <Link
+            to="/post/launcher?start=benchmark"
+            className="port-btn port-btn-secondary shrink-0 flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 text-sm"
+          >
+            <Target size={15} aria-hidden="true" />
+            Start Foundation Benchmark
+          </Link>
+        </div>
+      )}
 
       {justCompleted ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

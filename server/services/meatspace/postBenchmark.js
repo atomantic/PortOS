@@ -3,6 +3,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { getPostSessions } from './postSessionHistory.js';
 
+export const BENCHMARK_CADENCE_DAYS = 14;
+
 // The first fixed benchmark battery is intentionally small and deterministic:
 // one seeded arithmetic drill plus one seeded executive-control drill. It is a
 // protocol, not a projection of the user's adaptive configuration, so later

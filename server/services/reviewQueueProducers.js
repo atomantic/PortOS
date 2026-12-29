@@ -683,6 +683,7 @@ const PRODUCERS = [
         ? action.metadata
         : {};
       const dailyPost = action.id === 'daily-post';
+      const benchmarkDue = dailyPost && Boolean(action.benchmarkDue ?? metadata.benchmarkDue);
       return {
         id: `product:${action.id}`,
         sourceRef: action.id,
@@ -693,7 +694,7 @@ const PRODUCERS = [
         severity: ['critical', 'high', 'medium', 'normal'].includes(action.severity) ? action.severity : 'normal',
         // Starts one drill at once; `from` lets the POST prompt funnel tell this surface apart.
         drillTo: dailyPost ? `${action.link}?start=one&from=review` : action.link || '/review',
-        ...(dailyPost ? { drillLabel: 'One drill, about a minute' } : {}),
+        ...(dailyPost ? { drillLabel: 'One drill, about a minute', benchmarkDue } : {}),
         nextAction: 'Open',
         required: false,
         isRecommendation: true,

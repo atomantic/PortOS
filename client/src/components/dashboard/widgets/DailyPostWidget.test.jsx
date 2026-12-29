@@ -128,6 +128,37 @@ describe('DailyPostWidget', () => {
     expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
     expect(screen.queryByText('Suggested practice')).toBeNull();
     expect(screen.queryByText('Up next')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
+  });
+
+  it('shows secondary optional Benchmark due link when recs.benchmark.due is true while keeping primary one-drill link unchanged', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Mental Math: Multiplication' }],
+      benchmark: { due: true },
+    });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    expect(screen.getByRole('link', { name: 'Benchmark due' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+  });
+
+  it.each([false, 'true', 1, null, undefined])('hides Benchmark due link when recs.benchmark.due is not strictly true (%s)', async (dueValue) => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      benchmark: { due: dueValue },
+    });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
   });
 
   it('shows no zero streak after a break', async () => {
@@ -411,5 +442,69 @@ describe('DailyPostWidget', () => {
 
     await act(async () => { mock.socket.receive('connect'); });
     await waitFor(() => expect(reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard'));
+  });
+
+  it('hides Benchmark due CTA while refreshing and after a failed offline refresh, then restores or clears on reconnect', async () => {
+    let rejectRefreshStats;
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 4 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Pattern Recall' }],
+      benchmark: { due: true },
+    });
+
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Benchmark due' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+
+    // Start a background refresh that stays pending, then fails offline.
+    const pendingRefreshStats = new Promise((_, reject) => { rejectRefreshStats = reject; });
+    mock.getPostStats.mockReturnValue(pendingRefreshStats);
+    mock.getPostConfig.mockRejectedValue(new Error('Offline blip'));
+    mock.getPostRecommendations.mockRejectedValue(new Error('Offline blip'));
+
+    act(() => { mock.socket.receive('post:completed'); });
+
+    // While refreshing is in flight, the CTA must be hidden while the card stays mounted.
+    expect(screen.getByText('4 days')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
+
+    // Once the background refresh fails offline (stale=true), the stale CTA must stay hidden.
+    await act(async () => { rejectRefreshStats(new Error('Offline blip')); });
+    expect(screen.getByText('4 days')).toBeInTheDocument();
+    expect(screen.queryByText('Unavailable')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
+
+    // Reconnect succeeds with benchmark still due -> CTA returns.
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 4 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Pattern Recall' }],
+      benchmark: { due: true },
+    });
+
+    await act(async () => { mock.socket.receive('connect'); });
+    expect(await screen.findByRole('link', { name: 'Benchmark due' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+
+    // Another offline refresh fails (hides stale CTA), then reconnect resolves with benchmark no longer due -> stays hidden.
+    mock.getPostStats.mockRejectedValue(new Error('Offline blip'));
+    mock.getPostConfig.mockRejectedValue(new Error('Offline blip'));
+    mock.getPostRecommendations.mockRejectedValue(new Error('Offline blip'));
+
+    await act(async () => { mock.socket.receive('post:completed'); });
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
+
+    mock.getPostStats.mockResolvedValue({ completedToday: true, currentStreak: 5, todayScore: 92 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Pattern Recall' }],
+      benchmark: { due: false },
+    });
+
+    await act(async () => { mock.socket.receive('connect'); });
+    expect(await screen.findByText('Done today · 92%')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
   });
 });
