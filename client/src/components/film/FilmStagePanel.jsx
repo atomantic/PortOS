@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
+import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
@@ -73,6 +74,7 @@ export function FilmStagePanel({
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
   const hasAnyLook = Boolean(activeLook);
+  const ratio = frameRatio(frameAspect);
   const transport = <StageTransport shot={shot} scenes={scenes} duration={duration} position={position} read={read} preview={preview} onSelectShot={onSelectShot} />;
 
   return (
@@ -127,27 +129,30 @@ export function FilmStagePanel({
         </>
       ) : src ? (
         <>
-          <div ref={stageMediaRef} className="relative flex min-h-0 flex-1 flex-col">
-            <FilmLookFrame
-              look={lookEnabled ? activeLook : null}
-              frame={Math.round(position.t * FILM_FPS)}
-              frameAt={frameAt}
-              playing={position.playing}
-              className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
-            >
-              <figure ref={figureRef} data-preview-picture className="relative flex h-full w-full items-center justify-center">
-                <FilmStagePicture
-                  shot={shot} take={take} src={src} playing={position.playing}
-                  nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
-                  videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
-                  onClipLength={onClipLength} sync={sync} setError={setError}
-                />
-              </figure>
-              <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
-              <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
-            </FilmLookFrame>
-            {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
-              clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}
+          <div ref={stageMediaRef} className="grid min-h-0 flex-1 place-items-center [container-type:size]">
+            <div className="relative flex min-h-0 flex-col overflow-hidden bg-black ring-1 ring-port-border"
+              style={{ aspectRatio: ratio, width: `min(100cqw, 100cqh * ${ratio})` }}>
+              <FilmLookFrame
+                look={lookEnabled ? activeLook : null}
+                frame={Math.round(position.t * FILM_FPS)}
+                frameAt={frameAt}
+                playing={position.playing}
+                className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
+              >
+                <figure ref={figureRef} data-preview-picture className="relative flex h-full w-full items-center justify-center">
+                  <FilmStagePicture
+                    shot={shot} take={take} src={src} playing={position.playing}
+                    nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
+                    videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
+                    onClipLength={onClipLength} sync={sync} setError={setError}
+                  />
+                </figure>
+                <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+                <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
+              </FilmLookFrame>
+              {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
+                clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}
+            </div>
           </div>
           {transport}
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">

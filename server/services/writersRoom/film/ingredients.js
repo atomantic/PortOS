@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { resolveContainedRegularFile } from '../../../lib/pathSafety.js';
+import { readImageSize } from '../../../lib/reactorStartingFrame.js';
+import { readMp4TrackSize } from '../../../lib/video/mp4TrackSize.js';
 import { filmIngredientKind, isFilmPosterFile } from '../../../lib/writersRoomValidation.js';
 import { isValidVideoHistoryId } from '../../../lib/video/videoHistoryReadValidation.js';
 import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
@@ -112,8 +114,26 @@ export async function listFilmIngredients(workId) {
       if (item?.kind !== 'video' || item.assetId || !isValidVideoHistoryId(row.id)) continue;
       item.assetId = row.id;
       if (isFilmPosterFile(row.thumbnail)) item.thumbnail = row.thumbnail;
+      if (Number.isSafeInteger(row.width) && row.width > 0 && Number.isSafeInteger(row.height) && row.height > 0) {
+        item.width = row.width;
+        item.height = row.height;
+      }
     }
   }
+  // Old imports lack dimensions. Read only headers, never launch a probe per clip
+  // or infer its canvas from a resized poster or the requested generator aspect.
+  const unmeasured = items.filter(item => !item.width && !/\.webm$/i.test(item.filename));
+  await mapWithConcurrency(unmeasured, 8, async item => {
+    const video = item.kind === 'video';
+    const root = video ? PATHS.videos : PATHS.images;
+    const path = await resolveContainedRegularFile(root, join(root, item.filename));
+    if (!path) return;
+    const size = video ? await readMp4TrackSize(path).catch(() => null) : await readImageSize(path);
+    if (size) {
+      item.width = size.width;
+      item.height = size.height;
+    }
+  });
   return { items, ingredientIds, pendingDrafts, missingVideos, mediaCollectionId: work.mediaCollectionId ?? null };
 }
 

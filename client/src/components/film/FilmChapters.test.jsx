@@ -44,6 +44,20 @@ describe('Cuts of this film', () => {
     expect(listed()).toHaveLength(3);
   });
 
+  it('distinguishes a missing cut size from a known mismatch and keeps an old widescreen MP4 out of Publish', () => {
+    const wide = { width: 1920, height: 1080 };
+    const source = { contentHash: 'same', createdAt: '2026-01-02T10:00:00.000Z' };
+    show(chapter('arrival', 12), { contentHash: 'same', finishing: { frame: { aspect: '4:3', height: 1080 } } }, [
+      { ...source, projectId: 'cut-a', name: 'Legacy', lastRender: { historyId: 'wide', filename: 'wide.mp4', canvas: wide } },
+      { ...source, projectId: 'cut-b', name: 'Wide', canvas: wide },
+    ]);
+    expect(screen.getByText(/Cut · Unknown size/)).toBeInTheDocument();
+    expect(screen.getByText('MP4 · 16:9 · 1920×1080')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update Legacy' })).toBeEnabled();
+    expect(screen.queryByRole('link', { name: 'Publish Legacy' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Render Wide at previous size' })).toHaveTextContent('Render previous size');
+  });
+
   it('has no button for three cuts', () => {
     withCuts(3);
     expect(listed()).toHaveLength(3);

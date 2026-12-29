@@ -38,7 +38,7 @@ I used to count the carriages.
 ## Order of work
 
 1. **Write and rehearse.** Play the script against the clock and fix the timing.
-2. **Plan the look.** Set the frame format, camera setups and film look. Record
+2. **Plan the look.** Set the [frame](#set-the-project-frame), camera setups and film look. Record
    facts that must stay true across shots, such as who holds a prop. 3D blocking
    is optional.
 3. **Test the riskiest shot** before you pay for many.
@@ -71,6 +71,23 @@ same amount. Undo reverses it, and **Save draft** keeps it.
 
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
+
+### Set the project frame
+
+Save the script, then select the aspect ratio in the Film header or open
+**Project → Project frame**. Choose an **Aspect ratio** and **Frame height**.
+For instance, 4:3 at 1080p makes a 1440×1080 picture. Films without a saved
+frame use 16:9 at 1080p. **Film Look** edits the same setting. A new version
+inherits the frame and can change it independently.
+
+The Stage fits each take inside the selected frame. A different aspect ratio
+can add black bars. Any borders already in the file remain, so choose an
+original take without those borders when possible.
+
+**Render & export** shows the next cut’s size, each prepared cut’s size and
+the last MP4’s size when known. After a change, choose **Update cut** or
+prepare a new cut, then **Render MP4**. Check the MP4 dimensions before
+publishing. You can still download older renders.
 
 ### Shot effects
 
@@ -192,7 +209,13 @@ Open **Ingredients** next to **Stage** or choose it from the layout menu.
 Use **Maximize Ingredients** in its header to fill the dock. **Restore Ingredients**
 or Escape brings back the previous layout. Escape closes an open preview first.
 
-Each clip or frame appears once, even when several shots share it. Filter by
+Each clip or frame appears once, even when several shots share it. In
+**All formats**, choose **Project** to see files close to the current aspect
+ratio, or select a specific ratio. The filter allows 2% for rounded dimensions.
+**Other** includes sizes outside the presets. **Unknown** includes files
+without a measured size. Changing the filter leaves every take intact.
+
+Filter by
 **Used** or **Unused**, tag or rating. Search for a name, a filename or a shot
 number such as `#12`. Select a thumbnail to play the clip or inspect the frame.
 The arrow keys step through matching files. Select a shot in the viewer to

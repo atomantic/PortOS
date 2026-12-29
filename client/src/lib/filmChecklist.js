@@ -3,10 +3,18 @@
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
+import { frameSize } from '../../../server/lib/film/filmFrame.js';
+import { timelineCanvasDiffers, validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 
 /** Where a shot's own length is short of the shot by less than this (seconds) is rounding, not a short clip. */
 const SHORT_CLIP_SLACK_SEC = 0.05;
+
+// Some cuts predate the finishing revision and even the canvas. A current MP4 can still reveal a mismatch.
+export function filmCutFrameDiffers(cut, frame) {
+  const currentRender = cut.lastRender?.olderCut ? null : cut.lastRender?.canvas;
+  return timelineCanvasDiffers(validTimelineCanvas(cut.canvas) ? cut.canvas : currentRender, frameSize(frame));
+}
 
 /**
  * True when a saved cut was prepared from different script text, soundtrack or finishing than are saved now.
@@ -14,7 +22,8 @@ const SHORT_CLIP_SLACK_SEC = 0.05;
  */
 export const filmCutIsStale = (cut, revision) => cut.contentHash !== revision?.contentHash
   || (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
-  || (cut.finishingRevision !== undefined && cut.finishingRevision !== (revision?.finishing?.revision ?? null));
+  || (cut.finishingRevision !== undefined && cut.finishingRevision !== (revision?.finishing?.revision ?? null))
+  || filmCutFrameDiffers(cut, revision?.finishing?.frame);
 
 const shotRef = (shot, text) => ({ sceneId: shot.sceneId, label: `Shot ${shot.number ?? shot.sceneId}`, text });
 const seconds = (n) => `${Math.round(n * 100) / 100} s`;

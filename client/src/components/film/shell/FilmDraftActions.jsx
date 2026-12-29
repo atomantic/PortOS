@@ -7,6 +7,8 @@ import FilmChapters from '../FilmChapters.jsx';
 import { hasUnsavedDefaultTake } from '../filmTakes.js';
 import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
+import FilmFrameControls from './FilmFrameControls.jsx';
+import { frameSize } from '../../../../../server/lib/film/filmFrame.js';
 import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import {
   Aperture, BookOpen, Box, Camera, Clapperboard, Download, FileText, Film as FilmIcon, FolderOpen, Frame, Library, List, Music, SlidersHorizontal, Sparkles, Type, Users, Zap,
@@ -40,6 +42,15 @@ export default function FilmDraftActions({
   const { title } = work;
   const projectRef = useRef(null);
   const chaptersRef = useRef(null);
+  const aspectRef = useRef(null);
+  const size = frameSize(finishing.frame);
+  const frameLabel = `Project frame ${finishing.frame.aspect} · ${size.width}×${size.height}`;
+  const showFrame = () => {
+    projectRef.current.parentElement.open = true;
+    const target = busy || !finishing.available ? projectRef.current : aspectRef.current;
+    target.focus({ preventScroll: true });
+    aspectRef.current.scrollIntoView?.({ block: 'center' });
+  };
   // Keep one cut list, including its in-flight exports and short-shot recovery.
   const showExports = () => {
     projectRef.current.parentElement.open = true;
@@ -65,13 +76,15 @@ export default function FilmDraftActions({
     <>
       <span
         role="status"
-        className={`text-[11px] max-2xl:sr-only ${draft.dirty ? 'text-port-warning' : 'text-port-text-muted'}`}
+        className={`text-[11px] max-2xl:sr-only ${draft.dirty || finishing.error ? 'text-port-warning' : 'text-port-text-muted'}`}
       >
         {draft.switchingDraft
           ? 'Creating version…'
           : draft.dirty
             ? 'Unsaved changes · Save before creating a version or preparing media.'
-            : 'Saved in Writers Room'}
+            : finishing.error
+              ? 'Finishing not saved. Retry in Project.'
+              : finishing.inFlight ? 'Saving finishing…' : 'Saved in Writers Room'}
       </span>
       {(draft.dirty || draft.saving) && (
         // aria-disabled rather than disabled: a disabled button drops keyboard focus while the save runs.
@@ -105,6 +118,10 @@ export default function FilmDraftActions({
           Read &amp; edit script
         </button>
       )}
+      <button type="button" className="port-studio-btn tabular-nums max-sm:min-h-11 max-sm:min-w-11"
+        title={frameLabel} aria-label={frameLabel} onClick={showFrame}>
+        {finishing.frame.aspect}<span className="max-lg:hidden"> · {size.width}×{size.height}</span>
+      </button>
       <button type="button" className="port-studio-btn max-sm:min-h-11 max-sm:min-w-11" title="Render &amp; export" onClick={showExports}>
         <Download size={16} className="sm:hidden" aria-hidden="true" />
         <span className="max-sm:sr-only">Render &amp; export</span>
@@ -112,12 +129,13 @@ export default function FilmDraftActions({
       <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
         revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount}
         summaryRef={projectRef} onSwitchVersion={onSwitchVersion}
+        frameControls={<FilmFrameControls finishing={finishing} projectAspectRef={aspectRef} disabled={busy} />}
         changes={revision && <FilmVersionChanges key={`changes:${revision.id}`} workId={workId} draftId={revision.id} drafts={work.drafts}
           onPlay={(shotIds) => requestChange({ type: 'play', shotIds })}
           onCompare={(change) => requestChange({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
         chapters={(
           <FilmChapters key={revision?.id} summaryRef={chaptersRef} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
-            revision={revision} cuts={cuts} updateCuts={updateCuts} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
+            frame={finishing.frame} onEditFrame={showFrame} revision={revision} cuts={cuts} updateCuts={updateCuts} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
             onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
         )} />
       <DockLayoutMenu

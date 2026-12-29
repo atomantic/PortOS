@@ -1,8 +1,9 @@
 // Browse, preview and rate all of a film's clips and frames without changing its take choices.
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { FRAME_ASPECTS, normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { filmIngredientKey, filmIngredients, filterFilmIngredients, ingredientGroups } from '../../../lib/filmIngredients.js';
+import { filmIngredientKey, filmIngredients, filterFilmIngredients, formatFilmSize, ingredientGroups } from '../../../lib/filmIngredients.js';
 import { formatCount, plural } from '../../../lib/formatters.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
@@ -19,6 +20,7 @@ import TabPills from '../../ui/TabPills.jsx';
 const EVENTS = ['writers-room:work-changed', 'catalog:refs-changed', 'catalog:primitive-changed', 'catalog:assets-changed', 'catalog:identity-changed', 'media-collection:changed'];
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-coarse:min-h-11';
 const TITLES = { good: 'Keep for consideration', bad: 'Move to the cutting room floor without changing any shots' };
+const FORMATS = ['project', ...FRAME_ASPECTS, 'other', 'unknown'];
 const numberOf = ({ number }) => formatCount(number);
 
 function previewItem(item) {
@@ -37,11 +39,13 @@ function IngredientCard({ item, rating, onPreview, failure }) {
   const video = kind === 'video';
   const Icon = video ? Play : ImageIcon;
   const shots = item.used ? item.shots.filter(row => row.used) : item.shots;
+  const size = formatFilmSize(item);
   return (
     <div role="listitem" className="min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card">
-      <button type="button" onClick={onPreview} aria-label={`Preview ${label}`} title={label}
+      <button type="button" onClick={onPreview} aria-label={`Preview ${label}`} aria-description={size} title={`${label} · ${size}`}
         className="block w-full text-left focus-visible:-outline-offset-2!">
-        <span className="relative block aspect-video bg-port-bg">
+        <span className="relative block aspect-video bg-port-bg"
+          style={FRAME_ASPECTS.includes(item.format) ? { aspectRatio: `${item.width} / ${item.height}` } : undefined}>
           <MediaImage thumbnail src={previewUrl} assetSrc={downloadUrl} fallbackVideoSrc={video ? downloadUrl : null}
             loading="lazy" className="h-full w-full object-contain" alt="" />
           <span className="port-media-overlay absolute bottom-1 left-1 flex items-center gap-1 rounded px-1.5 py-1 text-[10px]">
@@ -49,6 +53,7 @@ function IngredientCard({ item, rating, onPreview, failure }) {
           </span>
         </span>
         <span className="block truncate px-2 pt-1.5 font-medium">{label}</span>
+        <span className="block truncate px-2 text-[11px] text-port-text-muted">{size}</span>
       </button>
       <div className="flex flex-wrap items-center gap-1 px-2 py-1">
         <span className={`min-w-0 flex-1 truncate text-[11px] ${!item.used ? 'text-port-text-muted' : item.rating === 'bad' ? 'text-port-warning' : 'text-port-accent'}`}>
@@ -71,6 +76,7 @@ function IngredientDetails({ item, onShot, failure }) {
   return (
     <div className="space-y-2 text-xs [overflow-wrap:anywhere]">
       <p className="font-medium text-port-text">{item.name}</p>
+      <p>{formatFilmSize(item)}</p>
       {item.tags?.length > 0 && <p>{item.tags.join(' · ')}</p>}
       {item.rating === 'bad' && <p className="text-port-warning">
         On the cutting room floor. {item.used && 'Still used in the cut. '}Tap the thumbs down again to restore.
@@ -87,7 +93,7 @@ function IngredientDetails({ item, onShot, failure }) {
   );
 }
 
-export default function FilmIngredientsPanel({ workId, scenes, onShot }) {
+export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspect }) {
   const visible = useSurfaceVisible();
   const { data, error, loading, refetch, updateData } = useSocketResource(
     async ({ signal }) => {
@@ -132,6 +138,8 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot }) {
   const kind = params.get('kind') || '';
   const usage = scenes ? params.get('usage') || '' : '';
   const tag = params.get('tag') || '';
+  const projectAspect = normalizeFrame({ aspect: frameAspect }).aspect;
+  const format = FORMATS.includes(params.get('format')) ? params.get('format') : '';
   const group = ingredientGroups.find(g => g.id === params.get('group')) ?? ingredientGroups[0];
   const setView = changes => setParams(prev => {
     const next = new URLSearchParams(prev);
@@ -146,7 +154,7 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot }) {
   const filter = changes => setView({ ...changes, ingredient: null });
   const preview = item => setView({ ingredient: item?.key });
   const tags = [...new Set(items.flatMap(item => item.tags ?? []))].sort();
-  const matches = filterFilmIngredients(items, { kind, usage, query, tag });
+  const matches = filterFilmIngredients(items, { kind, usage, query, tag, format: format === 'project' ? projectAspect : format });
   const groups = ingredientGroups.map(g => ({ ...g, count: matches.filter(g.matches).length }));
   const displayed = matches.filter(group.matches);
   const flagged = matches.filter(item => item.used && item.rating === 'bad').length;
@@ -200,6 +208,14 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot }) {
           <option value="">{scenes ? 'All usage' : 'Usage pending'}</option>
           <option value="used">Used</option>
           <option value="unused">Unused</option>
+        </select>
+        <label className="sr-only" htmlFor={`${id}-format`}>Format</label>
+        <select className={FIELD} id={`${id}-format`} value={format} onChange={event => filter({ format: event.target.value })}>
+          <option value="">All formats</option>
+          <option value="project">Project · {projectAspect}</option>
+          {FRAME_ASPECTS.map(value => <option key={value} value={value}>{value}</option>)}
+          <option value="other">Other</option>
+          <option value="unknown">Unknown</option>
         </select>
         {(tags.length > 0 || tag) && <>
           <label className="sr-only" htmlFor={`${id}-tag`}>Tag</label>

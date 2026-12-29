@@ -67,7 +67,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
-import { validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
+import { timelineCanvasDiffers, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
@@ -784,7 +784,7 @@ async function renderAdmittedProject(job, { posterSec, refuseUnchanged = false }
   const cutHash = timelineCutHash(project);
   if (refuseUnchanged) {
     const last = latestTimelineRenders(await loadHistory()).get(projectId);
-    if (last?.timelineCutHash === cutHash) {
+    if (last?.timelineCutHash === cutHash && !timelineCanvasDiffers(last, project.canvas)) {
       throw new ServerError('This cut has not changed since its last render. Send { again: true } to render it again.', {
         status: 409, code: 'RENDER_UNCHANGED', context: lastRenderOf(last),
       });

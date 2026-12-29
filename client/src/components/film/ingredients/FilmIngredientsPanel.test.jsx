@@ -10,9 +10,9 @@ const film = savedWork({}, { activeDraftBody: draft.activeDraftBody.replace('A d
 [[TAKE night.webm | Night]]
 [[TAKE pier.png | Second frame]]
 A door opens.`) });
-const frame = { kind: 'image', filename: 'pier.png', caption: 'Wave', rating: null };
-const clip = { kind: 'video', filename: 'test.mp4', caption: 'Boat', rating: null };
-const night = { kind: 'video', filename: 'night.webm', rating: 'good', thumbnail: 'still.webp', assetId: 'render' };
+const frame = { kind: 'image', filename: 'pier.png', caption: 'Wave', rating: null, width: 900, height: 600 };
+const clip = { kind: 'video', filename: 'test.mp4', caption: 'Boat', rating: null, width: 1920, height: 1080 };
+const night = { kind: 'video', filename: 'night.webm', rating: 'good', thumbnail: 'still.webp', assetId: 'render', width: 1104, height: 816 };
 const spare = { kind: 'video', filename: 'tide.mp4', caption: 'Tide', tags: ['raw'], rating: null };
 const pool = { ingredientIds: ['collection'], items: [frame, clip, night, spare] };
 const start = async (query = '') => {
@@ -37,6 +37,28 @@ beforeEach(() => {
 });
 
 describe('Film ingredients', () => {
+  it('filters by the draft format or source dimensions and keeps nonstandard and unknown files reachable', async () => {
+    const finishing = { shots: {}, revision: 'f1', frame: { aspect: '4:3', height: 1080 } };
+    open('/film/example/shot/pier?panel=ingredients&format=project', savedWork({ finishing }, film));
+    await settleFilm();
+    expect(await screen.findByLabelText('Format')).toHaveDisplayValue('Project · 4:3');
+    expect(cards()).toEqual(['Preview Night']);
+    expect(grid().getByText('4:3 · 1104×816')).toBeVisible();
+    filter('Format', '16:9');
+    expect(cards()).toEqual(['Preview Boat']);
+    expect(grid().getByText('16:9 · 1920×1080')).toBeVisible();
+    filter('Format', 'other');
+    expect(cards()).toEqual(['Preview Wave']);
+    expect(grid().getByText('900×600')).toBeVisible();
+    filter('Format', 'unknown');
+    expect(cards()).toEqual(['Preview Tide']);
+    expect(grid().getByText('Unknown size')).toBeVisible();
+    filter('Format', '');
+    expect(cards()).toHaveLength(4);
+    expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+    expect(rateFilmIngredient).not.toHaveBeenCalled();
+  });
+
   it('joins the open cut and saved pool once per file, filters on independent axes and follows project changes', async () => {
     await start();
     expect(screen.getByRole('tab', { name: /Ingredients/ })).toHaveAttribute('aria-selected', 'true');
@@ -117,7 +139,7 @@ describe('Film ingredients', () => {
   });
 
   it('fills the dock and restores its exact split, filters and preview order on Escape', async () => {
-    await start('&kind=clips');
+    await start('&kind=clips&format=4%3A3');
     filter('Search ingredients', 'night');
     const pane = screen.getByRole('tabpanel', { name: 'Ingredients' });
     const before = pane.style.cssText;
@@ -140,6 +162,7 @@ describe('Film ingredients', () => {
     expect(pane.style.cssText).toBe(before);
     expect(cards()).toEqual(['Preview Night']);
     expect(screen.getByLabelText('Media type')).toHaveValue('clips');
+    expect(screen.getByLabelText('Format')).toHaveValue('4:3');
     expect(screen.getByLabelText('Search ingredients')).toHaveValue('night');
     expect(getFilmIngredients).toHaveBeenCalledTimes(1);
   });

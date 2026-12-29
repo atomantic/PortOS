@@ -1,6 +1,7 @@
 // Which finished render of each Video Timeline project is the newest, and whether it shows the cut as it is now.
 
 import { sha256Text } from '../fileCore.js';
+import { timelineCanvasDiffers, validTimelineCanvas } from './videoTimelineConstraints.js';
 
 /** The newest Media History entry of each timeline project, by project id. */
 export function latestTimelineRenders(history) {
@@ -18,14 +19,16 @@ export const timelineCutHash = ({ segments, overlays, audio, finishing = null, c
   segments, overlays, audio.clipVolume, audio.tracks.map(({ label: _label, ...track }) => track), finishing, canvas,
 ]));
 
-/** Whether the cut changed since `entry` was rendered; a render from before the hash was recorded cannot say. */
-const renderShowsOlderCut = (entry, project) => !!entry.timelineCutHash && entry.timelineCutHash !== timelineCutHash(project);
+/** The picture size is evidence of a change even for a render that predates cut hashes. */
+const renderShowsOlderCut = (entry, project) => timelineCanvasDiffers(entry, project.canvas)
+  || (!!entry.timelineCutHash && entry.timelineCutHash !== timelineCutHash(project));
 
 /** Film and Video Timeline both download the file selected by the history row. */
 export function lastRenderOf(entry, project) {
   if (!entry) return {};
   return { lastRender: {
     historyId: entry.id, at: entry.createdAt, filename: entry.filename,
+    ...(validTimelineCanvas(entry) ? { canvas: { width: entry.width, height: entry.height } } : {}),
     ...(project && renderShowsOlderCut(entry, project) ? { olderCut: true } : {}),
   } };
 }

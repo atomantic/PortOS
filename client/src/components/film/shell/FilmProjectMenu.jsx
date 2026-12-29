@@ -39,7 +39,7 @@ function closeOnEscape(event) {
   menu.querySelector('summary').focus();
 }
 
-export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, developmentCount, changes, chapters, summaryRef, onSwitchVersion }) {
+export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, developmentCount, frameControls, changes, chapters, summaryRef, onSwitchVersion }) {
   const navigate = useNavigate();
   const mounted = useMounted();
   const [pendingSwitch, setPendingSwitch] = useState(null);
@@ -74,6 +74,7 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
             {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
+        {frameControls}
         <FilmReleaseLink key={work.id} work={work} busy={busy} draft={draft} />
         <FilmLinks work={work} busy={busy} draft={draft} />
         <FilmSpend workId={work.id} />

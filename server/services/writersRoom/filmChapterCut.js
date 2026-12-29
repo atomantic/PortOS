@@ -11,6 +11,7 @@ import { shotTextForCut } from '../../lib/film/shotText.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { FILM_DIALOGUE_FILE_PREFIX, isFollowShotsFile } from '../../lib/musicFilename.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
+import { validTimelineCanvas } from '../../lib/video/videoTimelineConstraints.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
@@ -295,6 +296,7 @@ export async function listFilmCuts(workId) {
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
+    ...(validTimelineCanvas(project.canvas) ? { canvas: project.canvas } : {}),
     ...lastRenderOf(renders.get(project.id), project),
     ...(reviews.has(renders.get(project.id)?.id) ? { review: reviews.get(renders.get(project.id).id) } : {}),
   }));

@@ -152,6 +152,32 @@ it('refuses a cut or OTIO export from a finishing revision that has since been s
   expect(listed.find(item => item.projectId === legacy.body.id)).toHaveProperty('soundtrackRevision', null);
 });
 
+it('keeps a prepared cut and its MP4 sizes distinct across changes of project frame', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Portraits', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: 'INT. ROOM\n[[SHOT a 2s]]\n[[TAKE frame.png]]\nWait.' })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'frame.png'), 'fixture');
+  const input = { draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: null };
+  const wide = { width: 1920, height: 1080 };
+  const classic = { width: 1440, height: 1080 };
+  const original = (await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film', finishingRevision: null })).body;
+  expect(original.canvas).toEqual(wide);
+  // A legacy history row has dimensions but predates cut hashes.
+  await saveHistory([{ id: 'wide', timelineProjectId: original.id, filename: 'wide.mp4', createdAt: '2026-01-02T00:00:00.000Z', ...wide }]);
+  const settings = await request(app).put(`${base}/versions/${draft.id}/finishing`)
+    .send({ baseRevision: null, frame: { aspect: '4:3', height: 1080 } });
+  expect(settings.status).toBe(200);
+  const listed = async () => (await request(app).get(`${base}/film-cuts`)).body[0];
+  expect(await listed()).toMatchObject({ canvas: wide, lastRender: { canvas: wide } });
+  const updated = await request(app).post(`${base}/film-cuts/${original.id}/update`)
+    .send({ ...input, expectedUpdatedAt: original.updatedAt, finishingRevision: settings.body.revision });
+  expect(updated.status).toBe(200);
+  expect(updated.body.project.canvas).toEqual(classic);
+  expect(await listed()).toMatchObject({ canvas: classic, lastRender: { canvas: wide, olderCut: true } });
+});
+
 it('lists the cuts prepared from one film, with their source, and never another film\'s', async () => {
   const make = async (title) => {
     const work = (await request(app).post('/api/writers-room/works').send({ title, kind: 'screenplay' })).body;

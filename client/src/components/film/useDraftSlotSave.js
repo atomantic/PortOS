@@ -60,6 +60,8 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
         failure = err;
       }
       if (failure) {
+        // Retry must keep the latest visible edit, e.g. a height set while the aspect save was in flight.
+        const latestEdit = queued.current?.draftId === next.draftId ? queued.current : next;
         queued.current = null;
         if (failure.status === 409) {
           outcome = 'conflict';
@@ -69,7 +71,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
           toast.error(`${failure.message || `${latest.current.label} changed elsewhere.`} The latest version is loaded; make your change again.`, { label: `${latest.current.label} changed elsewhere` });
         } else {
           outcome = 'failed';
-          kept.current = next;
+          kept.current = latestEdit;
           const message = failure.message || 'Save failed';
           if (mounted.current) setError(message);
           toastId.current = toast.error((t) => createElement(
@@ -77,7 +79,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
             `${latest.current.label} save failed: ${message}`,
             createElement('button', {
               type: 'button',
-              className: 'min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent',
+              className: 'min-h-[44px] px-3 rounded border border-port-border text-port-text hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent',
               onClick: () => { toast.dismiss(t.id); retryRef.current(); },
             }, 'Retry'),
           ), { duration: Infinity, label: `${latest.current.label} save failed` });

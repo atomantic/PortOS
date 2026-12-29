@@ -1,6 +1,7 @@
 import { afterAll, it, expect, vi } from 'vitest';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
@@ -42,6 +43,23 @@ const list = async work => {
 };
 const vote = (work, filename, rating, kind = 'video') => request(app).patch(url(work)).send({ kind, filename, rating });
 
+function box(type, ...parts) {
+  const bytes = Buffer.concat([Buffer.alloc(4), Buffer.from(type), ...parts]);
+  bytes.writeUInt32BE(bytes.length);
+  return bytes;
+}
+
+function track(handler, rotated = false) {
+  const offset = rotated ? 12 : 0;
+  const header = Buffer.alloc(84 + offset);
+  header[0] = rotated ? 1 : 0;
+  header.writeInt32BE(65536, offset + (rotated ? 44 : 40));
+  header.writeInt32BE(rotated ? -65536 : 65536, offset + (rotated ? 52 : 56));
+  header.writeUInt32BE(1920 * 65536, offset + 76);
+  header.writeUInt32BE(1080 * 65536, offset + 80);
+  return box('trak', box('tkhd', header), box('mdia', box('hdlr', Buffer.alloc(8), Buffer.from(handler))));
+}
+
 it('deduplicates versions, linked clips, frame sources, a work collection and completed renders, without leaking private history', async () => {
   const work = await film('INT. HALL\n[[SHOT a 3s]]\n[[TAKE old.mov]]\n[[TAKE frame.png]]');
   await snapshotDraft(work.id, { label: 'Revision' });
@@ -62,8 +80,8 @@ it('deduplicates versions, linked clips, frame sources, a work collection and co
   await addItem(collection.id, { kind: 'video', ref: 'collection-id' });
   await addItem(collection.id, { kind: 'image', ref: 'extra.jpeg' });
   await writeFile(join(PATHS.data, 'video-history.json'), JSON.stringify([
-    { id: 'clip-id', filename: 'hall.mp4', thumbnail: 'alternate.jpg', prompt: 'private' },
-    { id: 'collection-id', filename: 'from-collection.mp4', thumbnail: '../invalid.jpg' },
+    { id: 'clip-id', filename: 'hall.mp4', thumbnail: 'alternate.jpg', prompt: 'private', width: 1104, height: 816 },
+    { id: 'collection-id', filename: 'from-collection.mp4', thumbnail: '../invalid.jpg', width: 1920, height: -1 },
     { id: 'unrelated', filename: 'outsider.mp4' },
     { id: 'render-id', filename: 'job.mp4' },
   ]));
@@ -76,14 +94,41 @@ it('deduplicates versions, linked clips, frame sources, a work collection and co
   const data = await list(work);
   expect(data).toMatchObject({ ingredientIds: ['reel', 'other'], mediaCollectionId: collection.id, pendingDrafts: false, missingVideos: 1 });
   expect(data.items.map(x => x.filename).sort()).toEqual(['alternate.webm', 'extra.jpeg', 'frame.png', 'from-collection.mp4', 'hall.mp4', 'job.mp4', 'old.mov', 'recent.png']);
-  expect(data.items.find(item => item.filename === 'hall.mp4')).toEqual({ kind: 'video', filename: 'hall.mp4', rating: null, assetId: 'clip-id', thumbnail: 'alternate.jpg', tags: ['Imported'] });
+  expect(data.items.find(item => item.filename === 'hall.mp4')).toEqual({ kind: 'video', filename: 'hall.mp4', rating: null, assetId: 'clip-id', thumbnail: 'alternate.jpg', tags: ['Imported'], width: 1104, height: 816 });
   expect(data.items.find(item => item.filename === 'from-collection.mp4')).not.toHaveProperty('thumbnail');
+  expect(data.items.find(item => item.filename === 'from-collection.mp4')).not.toHaveProperty('width');
   expect(data.items.find(item => item.filename === 'frame.png')).toMatchObject({ tags: ['Still', 'Day', 'Light'], kind: 'image' });
   expect(data.items.find(item => item.filename === 'alternate.webm')).toMatchObject({ caption: 'Earlier angle', tags: ['Raw'] });
   expect((await vote(work, 'alternate.webm', 'bad')).status).toBe(200);
   expect((await vote(work, 'old.mov', 'good')).status).toBe(200);
   expect((await vote(work, 'outsider.mp4', 'good')).status).toBe(404);
   expect((await vote(work, 'unrelated.png', 'good', 'image')).status).toBe(404);
+});
+
+it('measures the displayed size of local frames and keeps missing media reviewable with unknown size', async () => {
+  const work = await film('INT. HALL\n[[SHOT a 3s]]\n[[TAKE photo.jpg]]\n[[TAKE absent.png]]');
+  await mkdir(PATHS.images, { recursive: true });
+  await sharp({ create: { width: 60, height: 80, channels: 3, background: 'black' } })
+    .withMetadata({ orientation: 6 }).jpeg().toFile(join(PATHS.images, 'photo.jpg'));
+  expect((await list(work)).items).toEqual([
+    { kind: 'image', filename: 'photo.jpg', rating: null, width: 80, height: 60 },
+    { kind: 'image', filename: 'absent.png', rating: null },
+  ]);
+});
+
+it('recovers legacy upload sizes from video tracks after media data without guessing on malformed files', async () => {
+  const work = await film('INT. HALL\n[[SHOT a 3s]]\n[[TAKE old.mp4]]\n[[TAKE phone.mov]]\n[[TAKE truncated.m4v]]');
+  await mkdir(PATHS.videos, { recursive: true });
+  const media = box('mdat', Buffer.alloc(4096));
+  const movie = box('moov', track('vide'));
+  await writeFile(join(PATHS.videos, 'old.mp4'), Buffer.concat([media, movie]));
+  await writeFile(join(PATHS.videos, 'phone.mov'), box('moov', track('text'), track('vide', true)));
+  await writeFile(join(PATHS.videos, 'truncated.m4v'), movie.subarray(0, 64));
+  expect((await list(work)).items).toEqual([
+    { kind: 'video', filename: 'old.mp4', rating: null, width: 1920, height: 1080 },
+    { kind: 'video', filename: 'phone.mov', rating: null, width: 1080, height: 1920 },
+    { kind: 'video', filename: 'truncated.m4v', rating: null },
+  ]);
 });
 
 it('serializes ratings per film, survives reload and restores without changing the cut or voting on shared source media', async () => {

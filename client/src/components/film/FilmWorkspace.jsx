@@ -1118,7 +1118,7 @@ export default function FilmWorkspace({
       padless: true,
       content: (
         <Suspense fallback={<p role="status" className="p-3 text-xs text-port-text-muted">Opening ingredients…</p>}>
-          <FilmIngredientsPanel key={workId} workId={workId} scenes={activeDraftTextPending ? null : plan.scenes}
+          <FilmIngredientsPanel key={workId} workId={workId} frameAspect={finishing.frame?.aspect} scenes={activeDraftTextPending ? null : plan.scenes}
             onShot={ready ? next => { select(next); showPanel('stage'); } : null} />
         </Suspense>
       ),
