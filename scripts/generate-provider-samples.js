@@ -62,6 +62,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { materializeRoute } from '../server/lib/provider/providerRouteRecipes.js';
 import { DEFAULT_MANAGED_OLLAMA_BASE_URL, DEFAULT_MANAGED_OLLAMA_OPENAI_BASE_URL } from '../server/lib/aiToolkit/internal/ollamaBacked.js';
 import { CODEX_SHIPPED_MODELS } from '../server/lib/aiToolkit/internal/codexShippedModels.js';
+import { CODEX_MODEL_DEFAULTS } from '../server/lib/aiToolkit/internal/providerServiceState.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../server/lib/localAgentBenchmarkTargets.js';
@@ -652,7 +653,7 @@ const TUPLES = [
     overrides: {
       name: 'Codex CLI',
       models: [...CODEX_SHIPPED_MODELS],
-      defaultModel: 'gpt-5.6-terra', lightModel: 'gpt-5.6-luna', mediumModel: 'gpt-5.6-terra', heavyModel: 'gpt-5.6-sol', ultraModel: 'gpt-6-astra',
+      ...CODEX_MODEL_DEFAULTS,
       contextWindow: 1000000, timeout: 300000, enabled: true,
       textTransport: 'codex-app-server', ignoreUserConfig: false,
       // Every pure-subscription CLI record (this one, antigravity-cli, grok-cli,
@@ -668,7 +669,7 @@ const TUPLES = [
     overrides: {
       name: 'Codex TUI',
       models: [...CODEX_SHIPPED_MODELS],
-      defaultModel: 'gpt-5.6-terra', lightModel: 'gpt-5.6-luna', mediumModel: 'gpt-5.6-terra', heavyModel: 'gpt-5.6-sol', ultraModel: 'gpt-6-astra',
+      ...CODEX_MODEL_DEFAULTS,
       contextWindow: 1000000, enabled: false,
       textTransport: 'codex-app-server', ignoreUserConfig: false,
       // Codex TUI's real invocation carries a sandbox-bypass flag the harness

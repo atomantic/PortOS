@@ -92,8 +92,15 @@ describe('provider seed parity — data.reference ↔ aiToolkit sample', () => {
         expect(seedPins, `${seedName}.${id} diverged from migration tier defaults`).toEqual(tierDefaults);
         if (isCodex) {
           expect(provider.models, `${seedName}.${id} diverged from the catalog used during Codex refresh`).toEqual(CODEX_SHIPPED_MODELS);
-          expect(provider.models, `${seedName}.${id} lost the current Codex Sol model`).toContain('gpt-6.1-sol');
-          expect(provider.models, `${seedName}.${id} lost GPT-6.1 Terra`).toContain('gpt-6.1-terra');
+          expect(provider.models, `${seedName}.${id} missing current GPT-6 Codex models`).toEqual(expect.arrayContaining([
+            'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna',
+          ]));
+          expect(Object.values(seedPins), `${seedName}.${id} defaults to a model OpenAI retired from Codex`).not.toEqual(
+            expect.arrayContaining(['gpt-5.6-terra']),
+          );
+          expect(Object.values(seedPins), `${seedName}.${id} defaults to a model OpenAI retired from Codex`).not.toEqual(
+            expect.arrayContaining(['gpt-5.6-sol']),
+          );
           expect(provider.models).not.toContain('gpt-5.3-codex-spark');
         }
         if (id === 'antigravity-cli' || id === 'antigravity-tui') {
