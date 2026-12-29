@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, ListChecks, Loader2, Play, Plus, Square, Undo2 } from '../components/icons';
 import toast from '../components/ui/Toast';
+import EditorialCheckCatalog from '../components/pipeline/editorial/EditorialCheckCatalog';
 import EditorialCheckCard from '../components/pipeline/editorial/EditorialCheckCard';
 import EditorialCustomCheckForm from '../components/pipeline/editorial/EditorialCustomCheckForm';
 import EditorialFindingsTriage from '../components/pipeline/editorial/EditorialFindingsTriage';
@@ -24,7 +25,7 @@ import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
-import { groupChecksByScope, groupFindingsByCheck, normCategory, canonEntitiesFromUniverse } from '../lib/editorialChecks';
+import { groupFindingsByCheck, normCategory, canonEntitiesFromUniverse } from '../lib/editorialChecks';
 import useListResource from '../hooks/useListResource';
 import { usePipelineProgress } from '../hooks/usePipelineProgress';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
@@ -63,10 +64,8 @@ export default function PipelineEditorialChecks() {
   // state and the filterable-set derivation must share one source of truth).
   const [hiddenCheckIds, setHiddenCheckIds] = useState(() => new Set());
   // Below `lg` the catalog + findings columns stack into one; this segmented
-  // switch picks which one is visible. Default to triage since that's the
-  // page's primary mobile task (#1611). No URL param — it's a breakpoint-only
-  // presentation toggle that doesn't exist on desktop.
-  const [mobileTab, setMobileTab] = useState('findings');
+  // switch opens on the form for custom-check links, and otherwise on findings.
+  const [mobileTab, setMobileTab] = useState(() => searchParams.get('custom') ? 'catalog' : 'findings');
 
   const fetchSeries = useCallback(() => listPipelineSeries({ silent: true }), []);
   const seriesResource = useListResource(fetchSeries);
@@ -117,7 +116,6 @@ export default function PipelineEditorialChecks() {
     [checks],
   );
   const enabledCount = useMemo(() => checks.filter((c) => c.enabled).length, [checks]);
-  const scopeGroups = useMemo(() => groupChecksByScope(checks), [checks]);
   // Per-check maturity / quality stats (#1629): group the loaded findings by
   // check so each catalog card can show its findings count, dismissal rate, and
   // false-positive rate. Keyed by checkId; a check with no findings is simply
@@ -167,7 +165,8 @@ export default function PipelineEditorialChecks() {
     getEditorialChecks({ silent: true })
       .then((catalog) => {
         if (canceled) return;
-        setChecks(Array.isArray(catalog?.checks) ? catalog.checks : []);
+        if (!Array.isArray(catalog?.checks)) throw new Error('Invalid editorial check catalog');
+        setChecks(catalog.checks);
       })
       .catch((err) => {
         if (!canceled) setCatalogError(err instanceof Error ? err : new Error('Request failed'));
@@ -316,11 +315,11 @@ export default function PipelineEditorialChecks() {
     setHiddenCheckIds((s) => new Set(s).add(checkId));
     const toastId = toast((t) => (
       <span className="flex items-center gap-3 text-xs">
-        <span className="text-gray-200">Disabled <span className="font-medium text-white">{label}</span> — findings hidden</span>
+        <span className="text-port-text">Disabled <span className="font-medium">{label}</span> — findings hidden</span>
         <button
           type="button"
           onClick={() => { unhideCheck(checkId); handleToggle(checkId, true); toast.dismiss(t.id); }}
-          className="inline-flex shrink-0 items-center gap-1 rounded border border-port-border px-2 py-0.5 text-[11px] text-port-accent hover:border-port-accent/40 hover:text-white"
+          className="inline-flex shrink-0 items-center gap-1 rounded border border-port-border px-2 py-0.5 text-[11px] text-port-accent hover:border-port-accent/40 hover:text-port-text"
         >
           <Undo2 size={12} /> Undo
         </button>
@@ -622,7 +621,7 @@ export default function PipelineEditorialChecks() {
         title="Editorial Checks"
         actions={(
           <>
-            <Link to="/pipeline" className="inline-flex items-center gap-1 text-xs text-gray-400 hover:text-gray-200">
+            <Link to="/pipeline" className="inline-flex items-center gap-1 text-xs text-port-text-muted hover:text-port-text">
               <ArrowLeft size={13} /> Series Pipeline
             </Link>
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -631,7 +630,7 @@ export default function PipelineEditorialChecks() {
                 id="ec-series"
                 value={seriesId}
                 onChange={(e) => onSeriesChange(e.target.value)}
-                className="w-full rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-gray-100 focus:border-port-accent focus:outline-hidden sm:w-auto"
+                className="w-full rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-port-text focus:border-port-accent focus:outline-hidden sm:w-auto"
               >
                 <option value="">Select a series…</option>
                 {series.map((s) => (
@@ -642,7 +641,7 @@ export default function PipelineEditorialChecks() {
                 <button
                   type="button"
                   onClick={cancelRun}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-port-error/20 px-3 py-1.5 text-sm text-rose-300 hover:bg-port-error/30 sm:flex-none"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-port-error/20 px-3 py-1.5 text-sm text-port-error hover:bg-port-error/30 sm:flex-none"
                 >
                   <Square size={14} /> Cancel
                 </button>
@@ -682,7 +681,7 @@ export default function PipelineEditorialChecks() {
           <InlineStatus as="p" iconSize={13} className="flex items-center gap-2 text-xs text-port-accent">{runStageLabel || 'Running editorial checks…'}</InlineStatus>
         ) : null}
         {!seriesId ? (
-          <p className="text-xs text-gray-500">Pick a series to run checks and triage findings. The catalog below applies to every series.</p>
+          <p className="text-xs text-port-text-muted">Pick a series to run checks and triage findings. The catalog below applies to every series.</p>
         ) : null}
 
       {selectedSeries ? (
@@ -694,7 +693,7 @@ export default function PipelineEditorialChecks() {
       ) : null}
 
       {loadingCatalog ? (
-        <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-gray-400">Loading checks…</InlineStatus>
+        <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-port-text-muted">Loading checks…</InlineStatus>
       ) : catalogError ? (
         <ListLoadError what="the editorial check catalog" error={catalogError} onRetry={() => setCatalogAttempt((n) => n + 1)} />
       ) : (
@@ -716,12 +715,12 @@ export default function PipelineEditorialChecks() {
           {/* Catalog */}
           <TabPanel prefix="editorial-panel" tabId="catalog" className={`space-y-3 ${mobileTab !== 'catalog' ? 'hidden' : ''} lg:block`}>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Catalog</h2>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-port-text-muted">Catalog</h2>
               {!formOpen ? (
                 <button
                   type="button"
                   onClick={() => openCustomForm('new')}
-                  className="inline-flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-300 hover:bg-port-border/40"
+                  className="inline-flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-port-text hover:bg-port-border/40"
                 >
                   <Plus size={13} /> New custom check
                 </button>
@@ -742,62 +741,39 @@ export default function PipelineEditorialChecks() {
                 previewTarget={seriesId}
               />
             ) : null}
-            {checks.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-port-border p-4 text-center text-xs text-gray-500">No editorial checks are registered.</p>
-            ) : scopeGroups.map((group) => (
-              <div key={group.scope} className="space-y-2">
-                <h3 className="text-[11px] font-medium uppercase tracking-wider text-gray-500">{group.label}</h3>
-                {group.checks.map((check) => (
-                  // A dual-scope check (#1628) is fanned into multiple sections, so
-                  // scope the per-row DOM ids (selection checkbox + the card's ids,
-                  // via `idScope`) by the section to keep them unique. The React key
-                  // and all state/selection keys stay `check.id` (the check identity).
-                  <div key={`${group.scope}-${check.id}`} className="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      id={`sel-${group.scope}-${check.id}`}
-                      checked={selectedIds.has(check.id)}
-                      disabled={!check.enabled}
-                      onChange={() => toggleSelected(check.id)}
-                      title={check.enabled ? 'Select for a targeted run' : 'Enable this check to include it in a run'}
-                      aria-label={`Select ${check.label} for a targeted run`}
-                      className="mt-3.5 shrink-0 accent-port-accent disabled:opacity-40"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <EditorialCheckCard
-                        check={check}
-                        idScope={group.scope}
-                        stats={statsByCheck[check.id] || null}
-                        statsPending={loadingFindings}
-                        saving={savingIds.has(check.id)}
-                        onToggle={handleToggle}
-                        onConfigSave={handleConfigSave}
-                        onSeveritySave={handleSeveritySave}
-                        seriesId={seriesId}
-                        seriesConfig={seriesOverrides?.[check.id] || null}
-                        seriesSaving={savingSeriesIds.has(check.id)}
-                        seriesResetNonce={seriesResetNonces[check.id] || 0}
-                        onSeriesConfigSave={handleSeriesConfigSave}
-                        onEdit={check.isCustom ? openCustomForm : undefined}
-                        onDelete={check.isCustom ? handleDeleteCustom : undefined}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
+            <EditorialCheckCatalog checks={checks} selectedIds={selectedIds} onSelect={toggleSelected} onToggle={handleToggle}>
+              {(check, scope, toggleEnabled) => (
+                <EditorialCheckCard
+                  check={check}
+                  idScope={scope}
+                  stats={statsByCheck[check.id] || null}
+                  statsPending={loadingFindings}
+                  saving={savingIds.has(check.id)}
+                  onToggle={toggleEnabled}
+                  onConfigSave={handleConfigSave}
+                  onSeveritySave={handleSeveritySave}
+                  seriesId={seriesId}
+                  seriesConfig={seriesOverrides?.[check.id] || null}
+                  seriesSaving={savingSeriesIds.has(check.id)}
+                  seriesResetNonce={seriesResetNonces[check.id] || 0}
+                  onSeriesConfigSave={handleSeriesConfigSave}
+                  onEdit={check.isCustom ? openCustomForm : undefined}
+                  onDelete={check.isCustom ? handleDeleteCustom : undefined}
+                />
+              )}
+            </EditorialCheckCatalog>
           </TabPanel>
 
           {/* Findings */}
           <TabPanel prefix="editorial-panel" tabId="findings" className={`space-y-3 ${mobileTab !== 'findings' ? 'hidden' : ''} lg:block`}>
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Findings</h2>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-port-text-muted">Findings</h2>
             {!seriesId ? (
-              <p className="rounded-lg border border-dashed border-port-border p-4 text-center text-xs text-gray-500">Select a series to view its findings.</p>
+              <p className="rounded-lg border border-dashed border-port-border p-4 text-center text-xs text-port-text-muted">Select a series to view its findings.</p>
             ) : (
               <>
                 <EditorialHealthPanel seriesId={seriesId} refreshKey={healthRefresh} checksById={checksById} filterableCheckIds={triageFilterableCheckIds} filterableCategories={triageFilterableCategories} />
                 {loadingFindings ? (
-                  <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-gray-400">Loading findings…</InlineStatus>
+                  <InlineStatus as="p" iconSize={16} className="flex items-center gap-2 text-sm text-port-text-muted">Loading findings…</InlineStatus>
                 ) : findingsState === 'error' ? (
                   <ListLoadError what="the findings for this series" error={findingsError} onRetry={loadFindings} />
                 ) : (
