@@ -1,5 +1,6 @@
 /** Probe an individual PID without signaling it or confusing it with a process group. */
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 // Node's process.kill accepts only signed 32-bit PIDs.
 export const isProbeablePid = pid => Number.isSafeInteger(pid) && pid > 0 && pid <= 0x7fffffff;
@@ -7,15 +8,27 @@ export const isProbeablePid = pid => Number.isSafeInteger(pid) && pid > 0 && pid
 // A zombie under a PID 1 that never waits for children still holds a PID slot.
 export const isLinuxZombieState = state => state === 'Z' || state === 'X';
 
+function parseLinuxProcessStat(stat) {
+  // The command in parentheses can contain spaces and closing parentheses.
+  const commandEnd = stat.lastIndexOf(')');
+  if (commandEnd === -1) return null;
+  const [state, , group] = stat.slice(commandEnd + 1).trim().split(/\s+/);
+  return { state, group: Number(group) };
+}
+
 export function readLinuxProcessStat(pid) {
   if (!isProbeablePid(pid)) return null;
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    // The command in parentheses can contain spaces and closing parentheses.
-    const commandEnd = stat.lastIndexOf(')');
-    if (commandEnd === -1) return null;
-    const [state, , group] = stat.slice(commandEnd + 1).trim().split(/\s+/);
-    return { state, group: Number(group) };
+    return parseLinuxProcessStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export async function readLinuxProcessStatAsync(pid, { readFile: readFileImpl = readFile } = {}) {
+  if (!isProbeablePid(pid)) return null;
+  try {
+    return parseLinuxProcessStat(await readFileImpl(`/proc/${pid}/stat`, 'utf8'));
   } catch {
     return null;
   }
