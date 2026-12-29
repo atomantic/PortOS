@@ -42,6 +42,7 @@ export default function PostLlmDrillRunner({
   drillCount,
   onComplete,
   onFinishEarly = null,
+  hasCompletedDrills = false,
   benchmark = null,
   isTraining,
   providerId,
@@ -101,14 +102,20 @@ export default function PostLlmDrillRunner({
   }, [drill, drillType, isTraining, onComplete, onFinishEarly]);
 
   const handleFinishEarly = useCallback(() => {
-    if (!onFinishEarly || benchmark) return;
+    if (completionInFlightRef.current || !onFinishEarly || benchmark) return;
     const currentResponses = responsesRef.current;
-    if (currentResponses.length === 0) return;
+    if (currentResponses.length === 0) {
+      if (!hasCompletedDrills) return;
+      clearInterval(timerRef.current);
+      setTrainingFeedback(null);
+      onFinishEarly();
+      return;
+    }
     const remaining = buildUnansweredLlmResponses(drillType, prompts, currentResponses.length);
     const finalResponses = [...currentResponses, ...remaining];
     setTrainingFeedback(null);
     finishDrill(finalResponses, undefined, { early: true });
-  }, [benchmark, drillType, finishDrill, onFinishEarly, prompts]);
+  }, [benchmark, drillType, finishDrill, hasCompletedDrills, onFinishEarly, prompts]);
 
   const handleTimeExpired = useCallback(() => {
     // Submit whatever we have so far (use refs to avoid stale closures in interval callback)
@@ -270,7 +277,7 @@ export default function PostLlmDrillRunner({
     inputRef.current?.focus();
   }
 
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && responses.length > 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (responses.length > 0 || hasCompletedDrills);
   const timePct = timeLimitMs > 0 ? (timeLeft / timeLimitMs) * 100 : 0;
   let timerTone = 'accent';
   if (timePct <= 10) timerTone = 'error';

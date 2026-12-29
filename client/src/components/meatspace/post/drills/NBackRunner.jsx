@@ -50,7 +50,7 @@ export function buildNBackInkSequence(length, random = Math.random) {
   return out;
 }
 
-export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const seq = drill.sequence || [];
   const n = drill.config?.n ?? 2;
   const stimulusMs = drill.config?.stimulusMs || 2500;
@@ -87,13 +87,22 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
     onComplete(buildCognitiveResult({ type: 'n-back', drill, questions, totalMs: Date.now() - startedAtRef.current }));
   }, [drill, seq, n, onComplete]);
 
+  const decisionTotal = Math.max(0, seq.length - n);
+  const decisionDone = pos >= n ? pos - n : 0;
+
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasTrials = decisionDone > 0 || pressed || answersRef.current.some(a => a.answered === 'match');
+    if (!hasTrials && !hasCompletedDrills) return;
     finishedRef.current = true;
     clearTimeout(timeoutRef.current);
+    if (!hasTrials) {
+      onFinishEarly();
+      return;
+    }
     const questions = buildNBackQuestions(seq, n, answersRef.current);
     onFinishEarly(buildCognitiveResult({ type: 'n-back', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, n, onFinishEarly, seq]);
+  }, [benchmark, decisionDone, drill, hasCompletedDrills, n, onFinishEarly, pressed, seq]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -150,11 +159,9 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
     },
   });
 
-  const decisionTotal = Math.max(0, seq.length - n);
-  const decisionDone = pos >= n ? pos - n : 0;
   const progressPct = decisionTotal > 0 ? Math.min(100, (decisionDone / decisionTotal) * 100) : 0;
   const active = pos >= 0 && pos < seq.length;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (decisionDone > 0 || pressed);
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (decisionDone > 0 || pressed || hasCompletedDrills);
 
   return (
     <div className="max-w-lg mx-auto space-y-6">

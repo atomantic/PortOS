@@ -7,7 +7,7 @@ import { isPressKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const mode = drill.config?.mode === 'choice' ? 'choice' : 'simple';
   const choices = drill.config?.choices || 3;
@@ -46,10 +46,16 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
 
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasTrials = answersRef.current.some(Boolean);
+    if (!hasTrials && !hasCompletedDrills) return;
     finishedRef.current = true;
     advancingRef.current = true;
     clearTimeout(armTimeoutRef.current);
     clearTimeout(advanceTimeoutRef.current);
+    if (!hasTrials) {
+      onFinishEarly();
+      return;
+    }
     const questions = trials.map((t, i) => (
       answersRef.current[i]
       || {
@@ -62,7 +68,7 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
       }
     ));
     onFinishEarly(buildCognitiveResult({ type: 'reaction-time', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, mode, onFinishEarly, trials]);
+  }, [benchmark, drill, hasCompletedDrills, mode, onFinishEarly, trials]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -140,7 +146,7 @@ export default function ReactionTimeRunner({ drill, drillIndex, drillCount, onCo
 
   const target = trials[trialIdx]?.target;
   const progressPct = trials.length > 0 ? (trialIdx / trials.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (phase === 'result' ? 1 : 0)) > 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && ((trialIdx + (phase === 'result' ? 1 : 0)) > 0 || hasCompletedDrills);
 
   return (
     <div className="max-w-lg mx-auto space-y-6">

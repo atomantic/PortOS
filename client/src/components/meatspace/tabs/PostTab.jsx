@@ -499,6 +499,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           </div>
         );
       }
+      const hasCompletedDrills = session.drillResults.length > 0;
       if (session.currentDrill && isLlmDrill) {
         return (
           <PostLlmDrillRunner
@@ -508,6 +509,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             drillCount={session.drillCount}
             onComplete={session.completeLlmDrill}
             onFinishEarly={session.finishEarly}
+            hasCompletedDrills={hasCompletedDrills}
             benchmark={session.benchmark}
             isTraining={session.isTraining}
             providerId={currentDrillConfig?.providerId}
@@ -523,6 +525,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             drillCount={session.drillCount}
             onComplete={session.completeCognitiveDrill}
             onFinishEarly={session.finishEarly}
+            hasCompletedDrills={hasCompletedDrills}
             benchmark={session.benchmark}
             isTraining={session.isTraining}
           />

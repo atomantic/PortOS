@@ -28,7 +28,7 @@ function ShapeGrid({ cells, size = 4, cellPx = 14 }) {
   );
 }
 
-export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const isStroop = type === 'stroop';
   const trials = drill.trials || EMPTY;
   const stroopOptions = drill.options || EMPTY;
@@ -52,8 +52,14 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
 
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasTrials = answersRef.current.some(Boolean);
+    if (!hasTrials && !hasCompletedDrills) return;
     finishedRef.current = true;
     advancingRef.current = true;
+    if (!hasTrials) {
+      onFinishEarly();
+      return;
+    }
     const questions = trials.map((t, i) => (
       answersRef.current[i]
       || (isStroop
@@ -61,7 +67,7 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
         : scoreMentalRotationTrial({ trial: t, index: i, optionIndex: null, responseMs: 0 }))
     ));
     onFinishEarly(buildCognitiveResult({ type, drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, isStroop, onFinishEarly, trials, type]);
+  }, [benchmark, drill, hasCompletedDrills, isStroop, onFinishEarly, trials, type]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -119,7 +125,7 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
 
   const trial = trials[trialIdx];
   const progressPct = trials.length > 0 ? (trialIdx / trials.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (feedback ? 1 : 0)) > 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && ((trialIdx + (feedback ? 1 : 0)) > 0 || hasCompletedDrills);
 
   return (
     <div className="max-w-lg mx-auto space-y-6">

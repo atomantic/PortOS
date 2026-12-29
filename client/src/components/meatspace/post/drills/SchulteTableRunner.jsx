@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { buildCognitiveResult, scoreSchulteClick } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const cells = drill.cells || [];
   const size = drill.config?.size || 5;
   const total = cells.length;
@@ -37,15 +37,21 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
 
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasTrials = targetRef.current > 1;
+    if (!hasTrials && !hasCompletedDrills) return;
     finishedRef.current = true;
     clearTimeout(flashTimeoutRef.current);
+    if (!hasTrials) {
+      onFinishEarly();
+      return;
+    }
     onFinishEarly(buildCognitiveResult({
       type: 'schulte-table',
       drill,
       questions: questionsRef.current,
       totalMs: Date.now() - startedAtRef.current,
     }));
-  }, [benchmark, drill, onFinishEarly]);
+  }, [benchmark, drill, hasCompletedDrills, onFinishEarly]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -74,7 +80,7 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
 
   const found = Math.min(target - 1, total);
   const progressPct = total > 0 ? (found / total) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && found > 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (found > 0 || hasCompletedDrills);
 
   return (
     <div className="max-w-lg mx-auto space-y-6">

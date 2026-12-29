@@ -6,7 +6,7 @@ import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreDigitSpanRecall } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const sequences = drill.sequences || [];
   const direction = drill.config?.direction === 'backward' ? 'backward' : 'forward';
   const showMs = drill.config?.showMs || 1000;
@@ -34,14 +34,20 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
 
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasTrials = answersRef.current.some(Boolean);
+    if (!hasTrials && !hasCompletedDrills) return;
     finishedRef.current = true;
     timersRef.current.forEach(clearTimeout);
+    if (!hasTrials) {
+      onFinishEarly();
+      return;
+    }
     const questions = sequences.map((seq, i) => (
       answersRef.current[i]
       || scoreDigitSpanRecall({ digits: seq.digits || [], direction, index: i, answeredStr: '', responseMs: 0 }).question
     ));
     onFinishEarly(buildCognitiveResult({ type: 'digit-span', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, direction, drill, onFinishEarly, sequences]);
+  }, [benchmark, direction, drill, hasCompletedDrills, onFinishEarly, sequences]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -116,7 +122,7 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
 
   const digits = sequences[seqIdx]?.digits || [];
   const progressPct = sequences.length > 0 ? (seqIdx / sequences.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (seqIdx + (feedback ? 1 : 0)) > 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && ((seqIdx + (feedback ? 1 : 0)) > 0 || hasCompletedDrills);
 
   return (
     <div className="max-w-lg mx-auto space-y-6">

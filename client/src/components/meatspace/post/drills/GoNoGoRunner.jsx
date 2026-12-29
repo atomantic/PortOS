@@ -6,7 +6,7 @@ import { isPressKey } from '../../../../lib/a11yKeyboard.js';
 import { buildCognitiveResult, scoreGoNoGoTrial } from '../cognitiveScoring';
 import DrillHeader from './DrillHeader';
 
-export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
   const stimulusMs = drill.config?.stimulusMs || 600;
   const deadlineMs = drill.config?.responseDeadlineMs || 1400;
@@ -34,13 +34,19 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
 
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasTrials = questionsRef.current.length > 0;
+    if (!hasTrials && !hasCompletedDrills) return;
     finishedRef.current = true;
     acceptingRef.current = false;
     clearTimeout(hideTimerRef.current);
     clearTimeout(deadlineTimerRef.current);
     clearTimeout(advanceTimerRef.current);
+    if (!hasTrials) {
+      onFinishEarly();
+      return;
+    }
     onFinishEarly(buildCognitiveResult({ type: 'go-no-go', drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, onFinishEarly]);
+  }, [benchmark, drill, hasCompletedDrills, onFinishEarly]);
 
   const record = useCallback((pressed) => {
     if (!acceptingRef.current) return;
@@ -99,7 +105,7 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   const symbolLabel = { '●': 'filled circle', '◉': 'ringed circle', '■': 'filled square' }[trial?.symbol] || 'signal';
   const toneClass = trial?.tone === 'red' ? 'text-port-error' : trial?.tone === 'amber' ? 'text-port-warning' : 'text-port-success';
   const progressPct = trials.length ? (trialIdx / trials.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (feedback ? 1 : 0)) > 0;
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && ((trialIdx + (feedback ? 1 : 0)) > 0 || hasCompletedDrills);
   return (
     <div className="max-w-lg mx-auto space-y-6">
       <DrillHeader
