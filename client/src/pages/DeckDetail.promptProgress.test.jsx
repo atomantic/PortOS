@@ -74,7 +74,7 @@ const emit = async (source, frame) => act(async () => { source.emit(frame); });
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
   api.getDeck.mockReset().mockResolvedValue(deck);
   api.generateDeckPrompts.mockReset();
   api.getDeckPromptStatus.mockReset().mockResolvedValue({ run: null });
@@ -83,7 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  delete global.EventSource;
+  vi.unstubAllGlobals();
 });
 
 describe('DeckDetail prompt progress', () => {
@@ -132,7 +132,7 @@ describe('DeckDetail prompt progress', () => {
     api.generateDeckPrompts.mockReturnValue(run.promise);
     await renderPage();
 
-    delete global.EventSource;
+    vi.stubGlobal('EventSource', undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Generate prompts' }));
     expect(api.generateDeckPrompts).toHaveBeenCalledTimes(1);
     await act(async () => { run.resolve({ deck, written: 1, cast: 0 }); });

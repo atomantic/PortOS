@@ -41,7 +41,6 @@ async function waitFor(predicate, timeoutMs = 2000) {
 describe('createTelegramBot — async handler rejections', () => {
   let unhandled;
   let onUnhandled;
-  let originalFetch;
   let errorSpy;
   let bots;
 
@@ -52,7 +51,6 @@ describe('createTelegramBot — async handler rejections', () => {
     unhandled = null;
     onUnhandled = (reason) => { unhandled = reason; };
     process.on('unhandledRejection', onUnhandled);
-    originalFetch = global.fetch;
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     bots = [];
   });
@@ -60,12 +58,12 @@ describe('createTelegramBot — async handler rejections', () => {
   afterEach(async () => {
     for (const bot of bots) await bot.stopPolling().catch(() => {});
     process.off('unhandledRejection', onUnhandled);
-    global.fetch = originalFetch;
+    vi.unstubAllGlobals();
     errorSpy.mockRestore();
   });
 
   it('does not leak an unhandled rejection when an onText handler rejects', async () => {
-    global.fetch = makeFetchMock();
+    vi.stubGlobal('fetch', makeFetchMock());
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     let called = false;
@@ -86,7 +84,7 @@ describe('createTelegramBot — async handler rejections', () => {
   });
 
   it("does not leak an unhandled rejection when an 'message' listener rejects", async () => {
-    global.fetch = makeFetchMock();
+    vi.stubGlobal('fetch', makeFetchMock());
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     let called = false;
@@ -106,7 +104,6 @@ describe('createTelegramBot — async handler rejections', () => {
 });
 
 describe('createTelegramBot — poll loop dispatch', () => {
-  let originalFetch;
   let bots;
 
   // Track every polling bot so afterEach can stop it even if an assertion throws
@@ -115,18 +112,17 @@ describe('createTelegramBot — poll loop dispatch', () => {
   const track = (bot) => { bots.push(bot); return bot; };
 
   beforeEach(() => {
-    originalFetch = global.fetch;
     bots = [];
   });
 
   afterEach(async () => {
     for (const bot of bots) await bot.stopPolling().catch(() => {});
     if (vi.isFakeTimers()) vi.useRealTimers();
-    global.fetch = originalFetch;
+    vi.unstubAllGlobals();
   });
 
   it('dispatches a getUpdates message to matching onText and message listeners', async () => {
-    global.fetch = makeFetchMock();
+    vi.stubGlobal('fetch', makeFetchMock());
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     let textMsg = null;
@@ -145,7 +141,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
   });
 
   it('does not dispatch onText when the regex does not match', async () => {
-    global.fetch = makeFetchMock();
+    vi.stubGlobal('fetch', makeFetchMock());
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     let matched = false;
@@ -163,7 +159,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
   it('advances the offset past a consumed update on the next getUpdates', async () => {
     const bodies = [];
     let calls = 0;
-    global.fetch = vi.fn((_url, opts = {}) => {
+    vi.stubGlobal('fetch', vi.fn((_url, opts = {}) => {
       calls++;
       if (opts.body) bodies.push(JSON.parse(opts.body));
       if (calls === 1) return Promise.resolve(jsonRes(messageUpdate));
@@ -172,7 +168,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    });
+    }));
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     await waitFor(() => calls >= 2);
@@ -186,14 +182,14 @@ describe('createTelegramBot — poll loop dispatch', () => {
 
   it('stopPolling aborts the in-flight long-poll request', async () => {
     let capturedSignal = null;
-    global.fetch = vi.fn((_url, opts = {}) => {
+    vi.stubGlobal('fetch', vi.fn((_url, opts = {}) => {
       capturedSignal = opts.signal;
       return new Promise((_resolve, reject) => {
         opts.signal?.addEventListener('abort', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    });
+    }));
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     await waitFor(() => capturedSignal !== null);
@@ -209,7 +205,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
     // independently of test timers, but we verify the handler path works.
     vi.useFakeTimers();
     let calls = 0;
-    global.fetch = vi.fn((_url, opts = {}) => {
+    vi.stubGlobal('fetch', vi.fn((_url, opts = {}) => {
       calls++;
       // First call: simulate a network error (what a timeout would look like).
       if (calls === 1) {
@@ -226,7 +222,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    });
+    }));
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     // First fetch is initiated and immediately rejects with AbortError (timeout).
@@ -245,14 +241,14 @@ describe('createTelegramBot — poll loop dispatch', () => {
 
   it('uses a composed AbortSignal that combines controller and timeout', async () => {
     let capturedSignal = null;
-    global.fetch = vi.fn((_url, opts = {}) => {
+    vi.stubGlobal('fetch', vi.fn((_url, opts = {}) => {
       capturedSignal = opts.signal;
       return new Promise((_resolve, reject) => {
         opts.signal?.addEventListener('abort', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    });
+    }));
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     await waitFor(() => capturedSignal !== null);
@@ -269,7 +265,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
     // fake timers so the retry is instant rather than a real 5s wait.
     vi.useFakeTimers();
     let calls = 0;
-    global.fetch = vi.fn((_url, opts = {}) => {
+    vi.stubGlobal('fetch', vi.fn((_url, opts = {}) => {
       calls++;
       if (calls === 1) return Promise.resolve(jsonRes({ ok: false, description: 'flood wait' }));
       if (calls === 2) return Promise.resolve(jsonRes(messageUpdate));
@@ -278,7 +274,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    });
+    }));
     const bot = track(createTelegramBot('test-token', { polling: true }));
 
     let matched = null;
@@ -305,14 +301,8 @@ describe('createTelegramBot — poll loop dispatch', () => {
 });
 
 describe('createTelegramBot — apiCall methods', () => {
-  let originalFetch;
-
-  beforeEach(() => {
-    originalFetch = global.fetch;
-  });
-
   afterEach(() => {
-    global.fetch = originalFetch;
+    vi.unstubAllGlobals();
   });
 
   it('getMe posts to /getMe and returns the result on an ok response', async () => {
@@ -321,7 +311,7 @@ describe('createTelegramBot — apiCall methods', () => {
       expect(opts.method).toBe('POST');
       return jsonRes({ ok: true, result: { username: 'example_bot' } });
     });
-    global.fetch = fetchMock;
+    vi.stubGlobal('fetch', fetchMock);
     const bot = createTelegramBot('tok');
 
     const me = await bot.getMe();
@@ -338,7 +328,7 @@ describe('createTelegramBot — apiCall methods', () => {
       expect(body.text).toBe('hi there');
       return jsonRes({ ok: true, result: { message_id: 7 } });
     });
-    global.fetch = fetchMock;
+    vi.stubGlobal('fetch', fetchMock);
     const bot = createTelegramBot('tok');
 
     const res = await bot.sendMessage(42, 'hi there');
@@ -347,10 +337,10 @@ describe('createTelegramBot — apiCall methods', () => {
 
   it('parses a string reply_markup into an object before sending', async () => {
     let sentBody = null;
-    global.fetch = vi.fn(async (_url, opts) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url, opts) => {
       sentBody = JSON.parse(opts.body);
       return jsonRes({ ok: true, result: {} });
-    });
+    }));
     const bot = createTelegramBot('tok');
 
     await bot.sendMessage(42, 'hi', { reply_markup: JSON.stringify({ inline_keyboard: [] }) });
@@ -358,14 +348,14 @@ describe('createTelegramBot — apiCall methods', () => {
   });
 
   it('throws with the Telegram description when the response is not ok', async () => {
-    global.fetch = vi.fn(async () => jsonRes({ ok: false, description: 'Unauthorized: invalid token' }));
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: false, description: 'Unauthorized: invalid token' })));
     const bot = createTelegramBot('tok');
 
     await expect(bot.getMe()).rejects.toThrow('Unauthorized: invalid token');
   });
 
   it('carries Telegram error_code on the thrown error', async () => {
-    global.fetch = vi.fn(async () => jsonRes({ ok: false, error_code: 401, description: 'Unauthorized' }));
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: false, error_code: 401, description: 'Unauthorized' })));
     const bot = createTelegramBot('tok');
 
     let caught;

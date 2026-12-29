@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   render, screen, fireEvent, waitFor, act,
 } from '@testing-library/react';
@@ -85,7 +85,6 @@ class FakeImage {
 
   get src() { return this._src; }
 }
-global.Image = FakeImage;
 
 const grokRun = {
   id: 'walk-east-1', direction: 'east', status: 'candidate',
@@ -111,7 +110,14 @@ const enabledToggles = () => screen.queryAllByRole('button', { pressed: true });
 const settle = () => act(async () => {});
 
 describe('LoopTrimmer', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('Image', FakeImage);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it('seeds every frame enabled and gates Save at ≥2 frames', async () => {
     renderTrimmer();
