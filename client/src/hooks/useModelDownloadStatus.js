@@ -25,7 +25,7 @@ import {
 // rewrites to the dedicated /text-encoder/download endpoint. Exported so
 // callers and the hook agree on the magic string.
 export const TEXT_ENCODER_DOWNLOAD_ID = '__text_encoder__';
-export const SPEED_PROFILE_DOWNLOAD_PREFIX = '__speed_profile__:';
+const SPEED_PROFILE_DOWNLOAD_PREFIX = '__speed_profile__:';
 export const speedProfileDownloadId = (modelId, profileId) => `${SPEED_PROFILE_DOWNLOAD_PREFIX}${modelId}:${profileId}`;
 const speedProfileOf = (id) => String(id).startsWith(SPEED_PROFILE_DOWNLOAD_PREFIX)
   ? String(id).slice(SPEED_PROFILE_DOWNLOAD_PREFIX.length).split(':') : null;
@@ -33,7 +33,7 @@ const speedProfileOf = (id) => String(id).startsWith(SPEED_PROFILE_DOWNLOAD_PREF
 // Namespace for a substitutable prompt-conditioner download id (#4081). The
 // video form passes `textEncoderDownloadId(option.id)` to start()/repair(); the
 // prefix keeps those ids from ever colliding with a registry model id.
-export const TEXT_ENCODER_OPTION_PREFIX = '__text_encoder_option__:';
+const TEXT_ENCODER_OPTION_PREFIX = '__text_encoder_option__:';
 export const textEncoderDownloadId = (id) => `${TEXT_ENCODER_OPTION_PREFIX}${id}`;
 // The registry id inside a namespaced download id, or `null` when this isn't
 // one. One place decides both questions, so the URL builder, the repair
