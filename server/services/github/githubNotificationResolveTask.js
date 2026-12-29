@@ -24,6 +24,7 @@ import { isQueuedContinuation, isTaskDeliveryComplete } from '../../lib/agent/ag
 import { GENERIC_AGENT_LANE, notificationAgentAccountBinding } from '../../lib/githubNotificationTriage.js';
 import { notificationDiscussionPaths, notificationHtmlUrl, repoApiPath } from '../../lib/githubNotificationParse.js';
 import { toPgJson } from '../../lib/pgJson.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { addTask } from '../cos/cosTaskStore.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
@@ -213,7 +214,7 @@ export async function prepareNotificationResolvePrompt(task, { account, env }) {
     return blockDiscussion('The GitHub notification is unavailable or changed since it was queued.');
   }
   const { checkThreadDiscussion } = await import('./githubNotificationTriage.js');
-  const discussion = await checkThreadDiscussion(account, { ...process.env, ...env }, row);
+  const discussion = await checkThreadDiscussion(account, { ...withoutServerSecretsEnv(), ...env }, row);
   if (!discussion.vouched) return blockDiscussion(discussion.reason);
   // A CI task is pinned to the activity time recorded at queueing.
   if (target.kind === 'ci') return { promptTask: task };

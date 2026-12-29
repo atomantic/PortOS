@@ -1,6 +1,7 @@
 /** Resolve inbox-agent credentials at launch, never from the PortOS checkout. */
 import { ServerError } from '../../lib/errorHandler.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { getAccount, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { execGh } from './ghCli.js';
 
@@ -48,7 +49,7 @@ export async function resolveNotificationAgentAuthorization(task) {
 
   // Ambient/provider tokens may belong to the checkout's account. Resolve
   // this account from gh's credential store, then pin the exact returned token.
-  const baseEnv = { ...process.env };
+  const baseEnv = withoutServerSecretsEnv();
   for (const key of TOKEN_KEYS) delete baseEnv[key];
   // An unnamed account intentionally uses ambient auth before gh's active
   // keyring login. Preserve that documented path, but only for this host's family.

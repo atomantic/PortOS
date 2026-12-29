@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { execFile } from '../../lib/childProcess.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { readPortosEnvValue } from '../../lib/portosEnv.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { REACTOR_SETUP_ERRORS } from '../../../scripts/lib/reactorSetupErrors.js';
 
 const execute = promisify(execFile);
@@ -39,7 +40,7 @@ export async function ensureReactorRuntime() {
 async function prepareRuntime(python, expected) {
   if (await probe(python, expected)) return python;
   await execute(process.execPath, [join(PATHS.root, 'scripts', 'setup-reactor.js')], {
-    env: { ...process.env, PORTOS_REACTOR_DATA: PATHS.data }, timeout: 1_200_000, maxBuffer: 8192,
+    env: { ...withoutServerSecretsEnv(), PORTOS_REACTOR_DATA: PATHS.data }, timeout: 1_200_000, maxBuffer: 8192,
   }).catch((error) => {
     const message = Number.isInteger(error.code) && Object.hasOwn(REACTOR_SETUP_ERRORS, error.code)
       ? REACTOR_SETUP_ERRORS[error.code]

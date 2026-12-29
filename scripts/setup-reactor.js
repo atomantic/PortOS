@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { REACTOR_SETUP_ERRORS } from './lib/reactorSetupErrors.js';
 import { UV_RELEASE_ARCHIVES, UV_VERSION } from '../server/lib/uv/release.js';
+import { withoutServerSecretsEnv } from '../server/lib/serverSecretEnv.js';
 
 const root = join(import.meta.dirname, '..');
 const data = process.env.PORTOS_REACTOR_DATA || join(root, 'data');
@@ -14,7 +15,7 @@ const windows = process.platform === 'win32';
 const python = join(venv, windows ? 'Scripts/python.exe' : 'bin/python');
 const version = UV_VERSION;
 const targets = UV_RELEASE_ARCHIVES;
-const env = { ...process.env, UV_PYTHON_INSTALL_DIR: join(data, 'venvs', 'reactor-python'), UV_NO_PROGRESS: '1' };
+const env = { ...withoutServerSecretsEnv(), UV_PYTHON_INSTALL_DIR: join(data, 'venvs', 'reactor-python'), UV_NO_PROGRESS: '1' };
 function setupError(code) {
   return Object.assign(new Error(REACTOR_SETUP_ERRORS[code]), { code });
 }

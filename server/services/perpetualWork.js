@@ -35,6 +35,7 @@ import { githubApiHost, githubRepoSpec, hostFromOriginUrl } from '../lib/workTra
 import { GITHUB_ACTIONS_ISSUE_LOGIN, isMainRedIssue, isPortosActionsClaimRepo, matchesGithubActionsIssueLogin } from '../lib/cos/githubActionsIssueAuthor.js';
 import { listedTrustedIssueLogins } from '../lib/prReviewerAuthors.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
 // The workflow markers live with the forge label vocabulary (name + color + the
 // `label create` idiom the prompt bodies interpolate), so the detector and the
@@ -467,14 +468,14 @@ async function resolveGithubDetectorEnv(repoPath, env) {
   const origin = await getOriginInfo(repoPath).catch(() => null);
   const spec = githubRepoSpec(origin);
   if (!spec) return base;
-  return { ...(base || process.env), GH_REPO: spec };
+  return { ...withoutServerSecretsEnv(base), GH_REPO: spec };
 }
 
 async function resolveGithubTokenBase(repoPath) {
   const { resolveForgeTokenEnv } = await import('./forgeAuth.js');
   const overlay = await resolveForgeTokenEnv(repoPath);
   if (!overlay?.GH_TOKEN && !overlay?.GH_ENTERPRISE_TOKEN) return undefined;
-  const merged = { ...process.env };
+  const merged = withoutServerSecretsEnv();
   for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete merged[key];
   return { ...merged, ...overlay };
 }

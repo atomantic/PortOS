@@ -32,6 +32,7 @@ import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { matchesNotificationIssueRepository } from '../lib/githubNotificationIssue.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { CONTRIBUTOR_LABELS, EPIC_LABEL, IN_PROGRESS_LABEL, dispatchLabelSpec, titleMarksEpic } from '../lib/dispatchLabels.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { ServerError, boundedErrorMessage } from '../lib/errorHandler.js';
@@ -395,7 +396,7 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   if (expectedGithubIssue && !matchesNotificationIssueRepository(target, expectedGithubIssue)) {
     throw new ServerError('The managed app no longer points to this GitHub repository', { status: 409, code: 'CLAIM_TRACKER_MISMATCH' });
   }
-  const { cwd, env } = inboxEnv ? { cwd: app.repoPath, env: { ...process.env, ...inboxEnv } }
+  const { cwd, env } = inboxEnv ? { cwd: app.repoPath, env: { ...withoutServerSecretsEnv(), ...inboxEnv } }
     : await resolveForgeExecOptions(tracker === 'github' ? app?.repoPath : null, { forgeAccount: app?.forgeAccount });
 
   let accountLookup;
@@ -539,7 +540,7 @@ export async function releaseAppIssueClaim(app, issueNumber, { inboxIssue, inbox
     || !matchesNotificationIssueRepository(target, inboxIssue))) {
     return { released: false, reason: 'inbox-target-unavailable' };
   }
-  const { cwd, env } = inboxIssue ? { cwd: app.repoPath, env: { ...process.env, ...inboxEnv } }
+  const { cwd, env } = inboxIssue ? { cwd: app.repoPath, env: { ...withoutServerSecretsEnv(), ...inboxEnv } }
     : await resolveForgeExecOptions(tracker === 'github' ? app?.repoPath : null, { forgeAccount: app?.forgeAccount });
   const run = tracker === 'github'
     ? args => execGh(args, undefined, { cwd, env })
@@ -608,7 +609,7 @@ export async function markAppIssueClaimed(app, issueNumber, { inboxIssue, inboxE
   let assignArgs;
   let labelArgs;
   if (tracker === 'github') {
-    const { cwd, env } = inboxIssue ? { cwd: app.repoPath, env: { ...process.env, ...inboxEnv } }
+    const { cwd, env } = inboxIssue ? { cwd: app.repoPath, env: { ...withoutServerSecretsEnv(), ...inboxEnv } }
       : await resolveForgeExecOptions(app?.repoPath, { forgeAccount: app?.forgeAccount });
     run = args => execGh(args, undefined, { cwd, env });
     assignArgs = ['issue', 'edit', issueNumber, '--repo', target.repoSpec, '--add-assignee', '@me'];

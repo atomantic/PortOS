@@ -19,6 +19,7 @@ import {
 import { getProviderById } from '../provider/providers.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { whichFirst } from '../../lib/processEnv.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { PORTS } from '../../lib/ports.js';
 import { inspectVoiceAssetAsync, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 import { createMutex } from '../../lib/asyncMutex.js';
@@ -204,7 +205,7 @@ export const runSetupScript = async (cfg) => {
   const voiceName = cfg.tts.engine === 'piper' ? parseVoiceName(expandHome(cfg.tts.piper.voicePath)) : '';
   const sttEngine = cfg.stt?.engine || 'whisper';
   const env = {
-    ...process.env,
+    ...withoutServerSecretsEnv(),
     MODEL_NAME: modelName,
     VOICE_NAME: voiceName,
     STT_ENGINE: sttEngine,

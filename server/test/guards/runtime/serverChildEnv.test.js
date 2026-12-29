@@ -7,6 +7,7 @@ const CHILD_CALLS = new Set([
   'execFile', 'execFileSync', 'execFileAsync', 'safeChildProcessOptions',
   'bufferedSpawn', 'bufferedSpawnOrThrow', 'runStreamingCommand', 'runCliBounded',
   'spawnDetached', 'spawnDetachedWithReservation', 'startGit', 'execGit', 'execGitSafe',
+  'commandOutput', 'execGh', 'execGlab', 'runGitHubCli',
 ]);
 
 const name = (node) => node?.name ?? node?.value ?? node?.property?.name;
@@ -35,7 +36,7 @@ function rawChildEnvs(source) {
       values.push({ scope, value: node.init });
       bindings.set(node.id.name, values);
     }
-    if (node.type === 'CallExpression' && CHILD_CALLS.has(name(node.callee))) calls.push(node);
+    if (node.type === 'CallExpression') calls.push(node);
   });
 
   // Follow simple local aliases. Leave parameters and returned environments to
@@ -45,6 +46,13 @@ function rawChildEnvs(source) {
       value.end < node.start && within(node, scope)
     ));
     return binding?.value;
+  };
+
+  const isChildCall = ({ callee }) => {
+    if (CHILD_CALLS.has(name(callee))) return true;
+    const wrapper = callee.type === 'Identifier' ? resolve(callee) : callee;
+    return wrapper?.type === 'CallExpression' && name(wrapper.callee) === 'promisify'
+      && CHILD_CALLS.has(name(wrapper.arguments[0]));
   };
 
   const isRawEnvironment = (node) => {
@@ -68,7 +76,7 @@ function rawChildEnvs(source) {
     });
   };
 
-  return [...new Set(calls.flatMap(call => call.arguments.flatMap(exposedEnvs)))].map((node) => ({
+  return [...new Set(calls.filter(isChildCall).flatMap(call => call.arguments.flatMap(exposedEnvs)))].map((node) => ({
     line: source.slice(0, node.start).split('\n').length,
     expression: source.slice(node.start, node.end).replace(/\s+/g, ' '),
   }));
@@ -87,6 +95,17 @@ it('rejects raw process.env when passed to a child', () => {
     "lookup({ env: process.env });",
   ].join('\n');
   expect(rawChildEnvs(source).map(({ line }) => line)).toEqual([1, 2, 4, 6]);
+});
+
+it.each([
+  ["const execute = promisify(execFile); execute('tool', [], { env: { ...process.env } });", '{ ...process.env }'],
+  ["const execute = util.promisify(exec); execute('tool', { env: process.env });", 'process.env'],
+  ["commandOutput('tool', [], { env: { ...process.env } });", '{ ...process.env }'],
+  ["execGh(['api'], 1000, { env: { ...process.env, GH_HOST: 'github.com' } });", "{ ...process.env, GH_HOST: 'github.com' }"],
+  ["execGlab(['api'], cwd, 1000, { env: process.env });", 'process.env'],
+  ["runGitHubCli(['api'], 1000, { env: { ...process.env } });", '{ ...process.env }'],
+])('rejects raw child environments in %s', (source, expression) => {
+  expect(rawChildEnvs(source)).toEqual([{ line: 1, expression }]);
 });
 
 it('requires subprocesses to use the scrubbed default or a purpose-built environment', () => {

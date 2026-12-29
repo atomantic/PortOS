@@ -9,6 +9,7 @@ import { PORTS } from '../lib/ports.js';
 import { PORTOS_ENV_PATH, parseEnvContents, upsertEnvLine, upsertPortosEnvLine } from '../lib/portosEnv.js';
 import { atomicWrite, tryReadFile } from '../lib/fileUtils.js';
 import { commandOutput } from '../lib/commandExists.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { inspectVllmQwenProject, resolveVllmProjectDir } from '../lib/vllmQwenProject.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
@@ -353,7 +354,7 @@ async function configure({ emit, isCancelled }) {
   }
   const envPath = join(project.dir, '.env');
   const projectFiles = await projectComposeFiles(project);
-  const composeText = await commandOutput('docker', ['compose', ...projectFiles, '--profile', 'single', 'config', '--format', 'json'], { cwd: project.dir, env: { ...process.env, PORT: String(PORTS.VLLM_QWEN) }, timeoutMs: 10000 });
+  const composeText = await commandOutput('docker', ['compose', ...projectFiles, '--profile', 'single', 'config', '--format', 'json'], { cwd: project.dir, env: { ...withoutServerSecretsEnv(), PORT: String(PORTS.VLLM_QWEN) }, timeoutMs: 10000 });
   const compose = JSON.parse(composeText || '{}');
   const image = compose.services?.single?.image;
   if (!image) throw new Error('The prepared compose project has no single-user image.');
