@@ -192,6 +192,14 @@ describe('RenderHistory render state', () => {
   });
 });
 
+it('links directly to the native editor for a commissioned film', () => {
+  render(<MemoryRouter>
+    <RenderHistory feedback={[]} projectsLoading={false} runs={[{ id: 'run-1', ranAt: new Date().toISOString(), status: 'started', projectId: 'cd-1' }]}
+      projectsById={new Map([['cd-1', { id: 'cd-1', status: 'complete', commissionOutput: { kind: 'film', id: 'wr-work-1', ready: true } }]])} />
+  </MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'Open Film project' })).toHaveAttribute('href', '/film/wr-work-1');
+});
+
 describe('RenderHistory series run', () => {
   const mount = (status) => render(
     <MemoryRouter>

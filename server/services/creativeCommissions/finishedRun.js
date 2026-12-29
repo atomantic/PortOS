@@ -5,6 +5,7 @@
  *
  * BEST-EFFORT and MUST NOT throw: the caller is a project write that has already succeeded.
  */
+import { productionReferenceIds } from '../../lib/creative/commissionProduction.js';
 import { trimToClause } from '../../lib/textUtils.js';
 import { surfaceCommissionSeriesFinished } from './surface.js';
 
@@ -18,8 +19,11 @@ const doneSteps = ({ plan }, toolName) => (plan?.steps ?? []).filter((step) => s
 // Only a project with scenes has a treatment; a planned clip is described by its prompt.
 const finalVideo = (project) => [{ kind: 'clip', mediaKey: `video:${project.finalVideoId}`,
   about: project.treatment?.logline ?? doneSteps(project, VIDEO_RENDER_TOOL).at(-1)?.args?.params?.prompt }];
-const images = (project) => doneSteps(project, IMAGE_RENDER_TOOL).filter((step) => step.result?.jobId)
-  .map((step) => ({ kind: 'image', mediaKey: `image:${step.result.jobId}.png`, about: step.args?.params?.prompt }));
+function images(project) {
+  const references = productionReferenceIds(project.commissionProduction);
+  return doneSteps(project, IMAGE_RENDER_TOOL).filter(step => step.result?.jobId && !references.includes(step.stepId))
+    .map(step => ({ kind: 'image', mediaKey: `image:${step.result.filename || `${step.result.jobId}.png`}`, about: step.args?.params?.prompt }));
+}
 
 // The feed plays a track, and the project knows only the audio file. So the tune is the track that holds
 // that file, also after the user added takes to it. One whose track the user deleted does not come back.

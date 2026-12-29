@@ -14,6 +14,7 @@
  * Machine-local commission writes and the global timezone both affect registration.
  */
 
+import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 import { createSettingsGatedScheduler } from '../createSettingsGatedScheduler.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { getSettings } from '../settings.js';
@@ -424,9 +425,9 @@ async function fireCommission(commission, trigger) {
     const effectiveVideoMode = (commission.targetAbility === 'video' || commission.targetAbility === 'music-video')
       ? resolveVideoMode(requestedVideoMode, settings, { target: RENDER_TARGET.CREATIVE_AGENT })
       : VIDEO_GEN_MODE.LOCAL;
-    // The planner starts every clip from text.
+    // A generated opening frame selects the image-to-video route.
     const formatIssue = videoFormatIssue(effectiveVideoMode, commission.generation?.aspectRatio || '16:9', {
-      textOnly: true, modelId: effectiveVideoMode === requestedVideoMode ? commission.generation.videoModelId : null,
+      textOnly: !commission.brief?.production?.openingFrame, modelId: effectiveVideoMode === requestedVideoMode ? commission.generation.videoModelId : null,
     });
     if (formatIssue) return skipBecause(formatIssue);
     const effectiveVideoModelId = effectiveVideoMode === VIDEO_GEN_MODE.LOCAL
@@ -437,6 +438,8 @@ async function fireCommission(commission, trigger) {
     // project styleSpec). Resolved per fire so edits to the universe or board
     // reach the next run.
     const styleSource = await resolveCommissionStyleSource(commission);
+    const commissionProduction = commission.brief?.production
+      ? await (await loadLateBoundService('commissionProduction')).resolveCommissionProduction(commission, styleSource) : null;
     const { seeds, note: missingSeeds } = await resolveCommissionSeeds(commission);
     // `renderPrompt` belongs to the run, not to the project's directive.
     const { renderPrompt, ...directive } = buildCommissionDirective(await nameRatedResults(commission), {
@@ -468,6 +471,7 @@ async function fireCommission(commission, trigger) {
       name: `${baseName}${dateSuffix}`,
       collectionId: collection.id,
       ...projectParams,
+      ...(commissionProduction ? { commissionProduction } : {}),
       styleSpec: composeCommissionStyleSpec(commission.brief?.styleSpec, styleSource),
       // The style source's reference images as data, not just served paths in
       // the styleSpec text: scene evaluation attaches them to its vision call

@@ -20,6 +20,7 @@ const directorProject = (id, aspectRatio, jobId) => ({
   createdAt: at, updatedAt: at, renderPreview: { kind: 'image', jobId, label: 'Scene 1' },
 });
 const RESPONSES = {
+  '/providers': { providers: [] },
   '/mood-boards': [{ id: 'board', name: 'Example board', description: '', updatedAt: at, itemCounts: { total: 1 }, visualCount: 1,
     previewItems: [{ id: 'pin', type: 'image', imageUrl: '/data/images/tall.png' }] }],
   '/storyboards': [{ id: 'story', name: 'Example storyboard', updatedAt: at, beatCount: 1, panelCount: 1, runtimeSec: 4 }],
@@ -65,8 +66,18 @@ describe.skipIf(!chrome)('creative project libraries in Chromium', () => {
               import MusicVideo from '/src/pages/MusicVideo.jsx';
               import '/src/components/film/film.css';
               import '/src/index.css';
+              import CommissionConfigForm from '/src/components/creative-commission/CommissionConfigForm.jsx';
+              import { patchFormState, toForm } from '/src/components/creative-commission/commissionForm.js';
               const h = React.createElement;
-              const pages = { '/mood-boards': MoodBoards, '/storyboards': Storyboards, '/creative-director': CreativeDirector, '/film': FilmLibraryPage, '/music-video': MusicVideo };
+              function Commission() {
+                const [form, setForm] = React.useState(() => toForm({ name: 'Example', targetAbility: 'video', generation: { videoMode: 'local' },
+                  brief: { intent: 'Test scene', production: { openingFrame: true,
+                    subjects: [{ type: 'character', source: 'new', count: 2, sheet: true, direction: 'Two pilots' }],
+                    castSheets: { mode: 'local' }, references: { mode: 'local' } } } }));
+                return h('div', { id: 'commission-panel', style: { width: 'min(100%, 340px)', padding: '12px' } },
+                  h(CommissionConfigForm, { form, onSave() {}, patchForm(path,value) { setForm(prev => patchFormState(prev,path,value)); } }));
+              }
+              const pages = { '/commission': Commission, '/mood-boards': MoodBoards, '/storyboards': Storyboards, '/creative-director': CreativeDirector, '/film': FilmLibraryPage, '/music-video': MusicVideo };
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [new URLSearchParams(location.search).get('at')] },
                   h('div', { style: { display: 'flex', flexDirection: 'column', height: '100vh' } },
@@ -106,6 +117,43 @@ describe.skipIf(!chrome)('creative project libraries in Chromium', () => {
     await page.goto(`${fixture.origin}libraries-test?at=${encodeURIComponent(path)}`);
     return page;
   }
+
+  it.each([[390, 340], [1280, 340], [1280, 640]])('fits the commission editor at %ipx in a %ipx panel', async (width, panelWidth) => {
+    const page = await open('/commission', { viewport: { width, height: 844 }, hasTouch: width < 500 });
+    try {
+      const panel = page.locator('#commission-panel');
+      await panel.evaluate((el, w) => { el.style.width = `${w}px`; }, panelWidth);
+      await page.getByLabel('Creative output').selectOption('film');
+      await page.getByLabel('Video length').selectOption('8');
+      const height = await panel.evaluate(el => el.scrollHeight);
+      expect(height).toBeLessThanOrEqual(panelWidth === 640 ? 730 : 1040);
+      await panel.evaluate(el => Object.assign(el.style, { height: '640px', overflowY: 'auto' }));
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      const panelBox = await panel.boundingBox();
+      const saveBox = await save.boundingBox();
+      expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
+      expect(await page.getByLabel('Cast sheet model', { exact: true }).isVisible()).toBe(false);
+      await page.getByRole('button', { name: /Two pilots/ }).click();
+      expect(await page.locator('#commission-subject-0-direction').evaluate(el => document.activeElement === el)).toBe(true);
+      expect(await page.locator('#commission-gen-targetDurationSeconds').inputValue()).toBe('8');
+      const done = page.getByRole('button', { name: 'Done', exact: true });
+      const doneBox = await done.boundingBox();
+      expect(doneBox.y + doneBox.height).toBeLessThanOrEqual((await save.boundingBox()).y);
+      await done.click();
+      await page.getByRole('button', { name: /^Cast sheets / }).click();
+      await page.getByLabel('Cast sheet model', { exact: true }).waitFor();
+      await page.getByRole('button', { name: /^References / }).click();
+      expect(await page.getByLabel('Cast sheet model', { exact: true }).isVisible()).toBe(false);
+      expect(await page.getByLabel('Reference image model', { exact: true }).isVisible()).toBe(true);
+      const overflow = await page.locator('#commission-panel').evaluate(panel => {
+        const edge = panel.getBoundingClientRect().right;
+        return [...panel.querySelectorAll('input, select, button, textarea')].filter(el => el.getBoundingClientRect().right > edge + 1)
+          .map(el => el.id || el.getAttribute('aria-label') || el.textContent);
+      });
+      expect(overflow).toEqual([]);
+      expect(await page.locator('#commission-panel').evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
+    } finally { await page.close(); }
+  });
 
   it.each(PAGES)('%s shows its first picture within 300px on a phone, with search beside Sort', async (path) => {
     const page = await open(path, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

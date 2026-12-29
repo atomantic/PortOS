@@ -5,6 +5,7 @@
  * from `creativeCommissionSpec.js`.
  */
 
+import { COMMISSION_DESTINATIONS, COMMISSION_IMAGE_MODEL_MODES, PRODUCTION_TYPES, PRODUCTION_SUBJECT_MAX, PRODUCTION_DIRECTION_MAX, productionIssue } from './commissionProduction.js';
 import { z } from '../schema/index.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { boundedPaginationQuerySchema, listViewSchema } from '../queryValidation.js';
@@ -136,6 +137,41 @@ export const commissionMusicMoodQuerySchema = z.object({
   moodBoardId: z.string().max(120).optional(),
 });
 
+const subjectFields = {
+  type: z.enum(PRODUCTION_TYPES),
+  direction: z.string().trim().max(PRODUCTION_DIRECTION_MAX).default(''),
+  sheet: z.boolean().default(false),
+  sampleBoardId: z.string().trim().min(1).max(64).optional(),
+};
+const productionSubject = z.union([
+  z.object({ ...subjectFields, source: z.literal('existing'), ingredientId: z.string().trim().min(1).max(64) }).strict(),
+  z.object({ ...subjectFields, source: z.enum(['new', 'temporary']), count: z.number().int().min(1).max(PRODUCTION_SUBJECT_MAX).default(1) }).strict(),
+]);
+
+const referenceRenderer = z.object({
+  mode: z.enum(CREATIVE_COMMISSION_IMAGE_MODES),
+  modelId: z.string().trim().min(1).max(COMMISSION_RENDER_MODEL_MAX).nullable().optional(),
+}).strict().refine(pin => !pin.modelId || COMMISSION_IMAGE_MODEL_MODES.includes(pin.mode), { message: 'This image renderer has no selectable model.' });
+
+// A whole replacement, like a sketch set. Null clears a production without editing the other brief fields.
+export const commissionProductionSchema = z.object({
+  destination: z.enum(Object.keys(COMMISSION_DESTINATIONS)).optional(),
+  trackId: z.string().trim().min(1).max(64).optional(),
+  model3dTarget: z.string().trim().min(1).max(64).optional(),
+  subjects: z.array(productionSubject).max(PRODUCTION_SUBJECT_MAX).default([]),
+  fileInUniverse: z.boolean().default(false),
+  openingFrame: z.boolean().default(false),
+  references: referenceRenderer.optional(),
+  castSheets: referenceRenderer.optional(),
+}).strict();
+
+function refineProduction(data, ctx) {
+  const production = data.brief?.production;
+  if (!production) return;
+  const message = productionIssue(production, { ...data, universeId: data.brief.constraints?.universeId });
+  if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['brief', 'production'], message });
+}
+
 // The brief the commission steers by. `intent` is the free-text core ("something
 // surreal, dreamlike, unsettlingly beautiful"); `genre`/`category` are optional
 // lightweight tags (a real taxonomy arrives in Phase 5); `styleSpec` maps to the
@@ -149,6 +185,7 @@ const creativeCommissionBriefSchema = z.object({
   // Catalog ingredient ids each run builds from: the planner gets their names and
   // summaries (the first COMMISSION_SEED_REFS_USED; scheduler.js).
   seedRefs: z.array(z.string().trim().max(64)).max(50).default([]),
+  production: commissionProductionSchema.nullable().optional(),
   musicTaste: creativeCommissionMusicTasteSchema.nullable().optional(),
 });
 
@@ -273,10 +310,14 @@ function refineGenerationForAbilityIfTargetPresent(data, ctx) {
 // behavior). The picker only shows agent-harness (CLI/TUI) providers because an
 // API-type provider injected into an agent task trips the harness-boundary guard
 // (see agentBridge.js). Bounded to 120 chars like the CD project pin.
-const creativeCommissionAssignmentSchema = z.object({
+const writerPin = z.object({
   effort: z.preprocess(v => v === '' ? undefined : v, z.enum(EFFORT_LEVELS).nullable().optional()),
   providerId: z.string().trim().max(200).nullable().optional(),
   model: z.string().trim().max(120).nullable().optional(),
+});
+
+const creativeCommissionAssignmentSchema = writerPin.extend({
+  design: writerPin.strict().refine(pin => !!pin.providerId, { message: 'Choose a provider for subject design.' }).optional(),
 });
 
 // Sent whole on every save, so one schema serves create and update.
@@ -310,7 +351,7 @@ export const creativeCommissionCreateSchema = z.object({
   // run's prompt (Phase 2 populates `feedback`; kept here so the field is stable
   // and editable from creation). 0 disables conditioning.
   feedbackWindow: z.number().int().min(0).max(50).default(5),
-}).superRefine(refineGenerationForAbility).superRefine(refineIntent);
+}).superRefine(refineGenerationForAbility).superRefine(refineIntent).superRefine(refineProduction);
 
 // Brief schema for the UPDATE path: every field optional and — critically — NO
 // defaults. The create-path `creativeCommissionBriefSchema` defaults
@@ -326,6 +367,7 @@ const creativeCommissionBriefUpdateSchema = z.object({
   styleSpec: z.string().max(COMMISSION_STYLE_SPEC_MAX).optional(),
   constraints: commissionConstraintsSchema.optional(),
   seedRefs: z.array(z.string().trim().max(64)).max(50).optional(),
+  production: commissionProductionSchema.nullable().optional(),
   musicTaste: creativeCommissionMusicTasteUpdateSchema.optional(),
 });
 

@@ -159,7 +159,7 @@ async function setWaitingFor(id, operationId, waitingFor) {
  * UI can open the install flow. Returns the resolved adapter. Pure w.r.t. the DB;
  * `caps` is injected so the check is deterministic.
  */
-function assertTargetReady(targetId, caps) {
+export function assertTargetReady(targetId, caps) {
   const { target, available, reason } = resolveTarget(targetId, caps);
   if (!target) {
     throw new ServerError(`Unknown image-to-3D target: ${targetId}`, { status: 400, code: 'UNKNOWN_TARGET' });

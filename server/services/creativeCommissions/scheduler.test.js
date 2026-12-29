@@ -1,3 +1,5 @@
+import { registerLateBoundService } from '../../lib/lateBoundServices.js';
+registerLateBoundService('commissionProduction', () => import('../creativeCommissions/production.js'));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
 
@@ -395,6 +397,25 @@ describe('runScheduledCommission gates', () => {
     expect(params.directive.goal).toContain('Visual style to embrace: ink wash');
     expect(params.styleSpec).toContain('Visual style to embrace: ink wash');
     expect(params.styleSpec.endsWith('flat')).toBe(true);
+  });
+
+  it('grounds new subjects in the destination canon and reserves space for the requested board', async () => {
+    resolveUniverseStyleMock.mockResolvedValueOnce({
+      name: 'Islands', premise: 'Boats fly.', embrace: ['ink wash'], avoid: [], styleNotes: 'a'.repeat(2000),
+      styleReferences: [], images: Array.from({ length: 4 }, (_, i) => ({ kind: 'image', filename: 'water' + i + '.png', origin: 'universe' })),
+    });
+    resolveMoodBoardStyleMock.mockResolvedValueOnce({
+      board: { name: 'Indigo', stylePrompt: 'Deep indigo ink', items: [] },
+      images: [{ kind: 'image', filename: 'ink.png', origin: 'mood-board' }],
+    });
+    getCommissionMock.mockResolvedValue(videoCommission({ brief: { intent: 'Sail home', constraints: { universeId: 'u1', moodBoardId: 'board-1' },
+      production: { fileInUniverse: true, openingFrame: true, subjects: [{ type: 'character', source: 'new', count: 2 }] } } }));
+    await runScheduledCommission('commission-1');
+    const [params] = createProjectMock.mock.calls[0];
+    expect(params.commissionProduction).toMatchObject({ universeId: 'u1', canon: expect.stringContaining('Boats fly.'), openingFrame: true });
+    expect(params.commissionProduction.subjects).toHaveLength(2);
+    expect(params.styleReferenceImages.map(image => image.filename)).toEqual(['water0.png', 'water1.png', 'water2.png', 'ink.png']);
+    expect(params.styleSpec).toContain('Indigo');
   });
 
   it('runs on without a universe that was deleted, and records that on the run', async () => {

@@ -1,3 +1,5 @@
+import { registerLateBoundService } from '../../../lib/lateBoundServices.js';
+registerLateBoundService('commissionProduction', () => import('../../creativeCommissions/production.js'));
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1129,6 +1131,61 @@ describe('cloud video pins reach the queue without local model reconciliation', 
     getProject.mockResolvedValue(cloudProject({ mode: 'reactor' }));
     await expect(run('media_enqueueVideoJob', { prompt: 'An example scene', ...params }, { projectId: 'cd-1' }))
       .rejects.toMatchObject({ code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+});
+
+describe('commission reference stages', () => {
+  const image = 'media_enqueueImageJob';
+  const video = 'media_enqueueVideoJob';
+  const ctx = { projectId: 'cd-1', targetAbility: 'image' };
+  const project = stepId => ({
+    id: 'cd-1', commissionId: 'commission-1', status: 'rendering', aspectRatio: '9:16', quality: 'standard', targetDurationSeconds: 6,
+    directive: { constraints: { targetAbility: 'video' } },
+    renderBackend: { video: { mode: 'local', modelId: 'example-open' } },
+    commissionProduction: {
+      openingFrame: true, castFiled: true, subjects: [{ type: 'character', sheet: true, ingredientId: 'cat-chr-1' }],
+      references: { mode: 'local', modelId: 'one-reference-model' }, castSheets: { mode: 'local', modelId: 'target-model' },
+    },
+    plan: { steps: ['sheet-1', 'opening-frame', 'render-1'].map(id => ({
+      stepId: id, status: id === stepId ? 'running' : 'done', result: { jobId: id, filename: 'example-frame.png' },
+    })) },
+  });
+
+  it('renders a cast sheet with its own pin, then passes the pixels into the opening frame and the opening frame into the video', async () => {
+    getProject.mockResolvedValue(project('sheet-1'));
+    await run(image, { prompt: 'Character sheet' }, { ...ctx, commissionStepId: 'sheet-1' });
+    expect(enqueued().params).toMatchObject({ modelId: 'target-model', catalogAttach: { ingredientId: 'cat-chr-1', role: 'sheet:single' } });
+    getProject.mockResolvedValue(project('opening-frame'));
+    await run(image, { prompt: 'First instant' }, { ...ctx, commissionStepId: 'opening-frame' });
+    expect(enqueued().params).toMatchObject({ modelId: 'one-reference-model', referenceImagePaths: [libraryFrame] });
+    expect(enqueued().params.height).toBeGreaterThan(enqueued().params.width);
+    expect(enqueued().params.catalogAttach).toBeUndefined();
+    getProject.mockResolvedValue(project('render-1'));
+    await run(video, { prompt: 'They depart' }, { ...ctx, targetAbility: 'video', commissionStepId: 'render-1' });
+    expect(enqueued().params).toMatchObject({ mode: 'image', modelId: 'example-open', sourceImagePath: libraryFrame });
+  });
+
+  it('uses the selected hosted image and clip models and refuses to reroute a disabled reference backend', async () => {
+    const p = project('sheet-1');
+    p.commissionProduction.castSheets = { mode: 'runway', modelId: 'gen4_image_turbo' };
+    getProject.mockResolvedValue(p);
+    await expect(run(image, { prompt: 'Portrait' }, { ...ctx, commissionStepId: 'sheet-1' })).rejects.toThrow(/unavailable/);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    getSettings.mockResolvedValue({ imageGen: { runway: { enabled: true, model: 'gen4_image' } },
+      videoGen: { runway: { apiKey: 'example-test-key' } } });
+    await run(image, { prompt: 'Portrait' }, { ...ctx, commissionStepId: 'sheet-1' });
+    expect(enqueued().params).toMatchObject({ mode: 'runway', model: 'gen4_image_turbo' });
+    getProject.mockResolvedValue({ ...project('render-1'), renderBackend: { video: { mode: 'runway', modelId: 'gen4.5' } } });
+    await run(video, { prompt: 'They depart' }, { ...ctx, targetAbility: 'video', commissionStepId: 'render-1' });
+    expect(enqueued().params).toMatchObject({ mode: 'runway', modelId: 'gen4.5', videoMode: 'image', sourceImagePath: libraryFrame });
+  });
+
+  it('never spends on a text-only replacement for a missing opening frame', async () => {
+    const p = project('render-1');
+    p.plan.steps[1].result.filename = 'missing.png';
+    getProject.mockResolvedValue(p);
+    await expect(run(video, { prompt: 'P' }, { ...ctx, commissionStepId: 'render-1' })).rejects.toThrow(/opening-frame/);
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 });

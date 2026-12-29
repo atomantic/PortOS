@@ -169,6 +169,19 @@ describe('registry shape', () => {
       s.function.name.startsWith('pipeline_') || s.function.name.startsWith('universe_'))).toBe(true);
   });
 
+  it('counts the exact reference steps only on a server-planned production', () => {
+    const production = { subjects: [{ sheet: true }], openingFrame: true };
+    const directive = { constraints: { targetAbility: 'video' } };
+    const sheet = { stepId: 'sheet-1', toolName: 'media_enqueueImageJob' };
+    const opening = { stepId: 'opening-frame', toolName: 'media_enqueueImageJob', dependsOn: ['sheet-1'] };
+    const clip = { toolName: 'media_enqueueVideoJob', dependsOn: ['sheet-1', 'opening-frame'] };
+    const plan = { steps: [sheet, opening, clip] };
+    expect(getCommissionPlanError(plan, directive, production)).toBeNull();
+    expect(getCommissionPlanError(plan, directive)).toMatch(/not allowed/);
+    expect(getCommissionPlanError({ steps: [opening, sheet, clip] }, directive, production)).toMatch(/required commission reference/);
+    expect(getCommissionPlanError({ steps: [sheet, opening, { ...clip, dependsOn: [] }] }, directive, production)).toMatch(/must wait/);
+  });
+
   it('validates a commission plan against its selected lane and artifact count', () => {
     const directive = { constraints: { targetAbility: 'image', generation: { imageCount: 2 } } };
     expect(getCommissionPlanError({ steps: [

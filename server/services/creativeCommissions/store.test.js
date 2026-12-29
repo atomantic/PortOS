@@ -1289,6 +1289,7 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
       brief: {
         intent: 'a'.repeat(20_000),
         styleSpec: 'b'.repeat(5_000),
+        production: { destination: 'film', subjects: [{ type: 'character', source: 'new', direction: 'a'.repeat(500) }] },
         constraints: { universeId: 'u-1' },
         seedRefs: [],
       },
@@ -1317,6 +1318,8 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
     projectsMock.getProjectStatusesByIds.mockResolvedValue([{ id: 'cd-big', status: 'complete', failureReason: null }]);
     feedbackReadCounts.loadAll = 0;
     const summaryList = await listCommissionSummaries();
+    expect(summaryList[0].destination).toBe('film');
+    expect(summaryList[0]).not.toHaveProperty('brief');
     expect(feedbackReadCounts.loadAll).toBe(0);
 
     const fullList = await listCommissions();
@@ -1327,5 +1330,30 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
     expect(summaryBytes).toBeLessThan(1024);
     expect(fullBytes).toBeGreaterThan(400_000);
     expect(summaryBytes * 100).toBeLessThan(fullBytes);
+  });
+});
+
+describe('visual commission production', () => {
+  it('replaces the whole selection, keeps unrelated edits and preserves local design assignments across sync', async () => {
+    const input = validInput();
+    const production = { fileInUniverse: true, openingFrame: true, subjects: [
+      { type: 'character', source: 'existing', ingredientId: 'cat-chr-1' },
+      { type: 'place', source: 'new', count: 2, sheet: true },
+      { type: 'object', source: 'temporary' },
+    ], references: { mode: 'local', modelId: 'still' }, castSheets: { mode: 'local', modelId: 'portrait' } };
+    const assignment = { design: { providerId: 'designer', model: 'writer' } };
+    const created = await createCommission({ ...input, assignment, brief: { ...input.brief, production } });
+    const edited = await updateCommission(created.id, { brief: { intent: 'In the rain' } });
+    expect(edited.brief.production).toMatchObject(production);
+    expect(edited.assignment).toMatchObject(assignment);
+    const remote = { ...edited, briefUpdatedAt: '2099-01-01T00:00:00.000Z', brief: input.brief, assignment: {} };
+    const merged = (version) => mergeCommissionRecord(edited, remote, { senderSchemaVersions: { creativeCommissions: version } }).next;
+    expect(merged(12).brief.production).toEqual(edited.brief.production);
+    expect(merged(13).brief.production).toBeUndefined();
+    expect(merged(13).assignment).toMatchObject(assignment);
+    await expect(updateCommission(created.id, { targetAbility: 'music' })).rejects.toMatchObject({ code: ERR_VALIDATION });
+    await expect(updateCommission(created.id, { brief: { constraints: { universeId: null } } })).rejects.toMatchObject({ code: ERR_VALIDATION });
+    const cleared = await updateCommission(created.id, { brief: { production: null } });
+    expect(cleared.brief.production).toBeUndefined();
   });
 });

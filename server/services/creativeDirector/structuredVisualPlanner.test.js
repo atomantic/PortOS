@@ -191,3 +191,68 @@ describe('structured planner dispatch', () => {
     expect(mocks.current.status).toBe('paused');
   });
 });
+
+vi.mock('../creativeCommissions/projectControl.js', () => ({ commissionDesignPin: async () => ({ providerId: 'designer' }) }));
+
+describe('commission subject design', () => {
+  const production = {
+    openingFrame: true,
+    subjects: [
+      { source: 'existing', type: 'character', name: 'Finch', ingredientId: 'cat-chr-fixed', sheet: true },
+      { source: 'new', type: 'character', direction: 'A rival', sheet: true },
+      { source: 'temporary', type: 'place' },
+    ],
+  };
+  const designs = [{ slot: 2, name: 'Hawthorn', description: 'Red coat' }, { slot: 3, name: 'Spire', description: 'Glass lighthouse' }];
+  const render = JSON.stringify({ openingPrompt: 'They wait on the pier.', renders: [video()] });
+  beforeEach(() => {
+    mocks.current = { ...project('video'), commissionProduction: structuredClone(production) };
+  });
+
+  it('uses the design pin once, then locks slots and reference dependencies without letting the writer choose what is saved', async () => {
+    mocks.writer.mockImplementation(async pin => ({ provider: api, model: pin.providerId }));
+    mocks.run.mockResolvedValueOnce({ text: JSON.stringify({ designs }) }).mockResolvedValueOnce({ text: render });
+    expect(await runStructuredVisualPlanner(mocks.current, { providerId: 'planner' })).toBe(true);
+    expect(mocks.run.mock.calls.map(([call]) => call.model)).toEqual(['designer', 'planner']);
+    expect(mocks.charge).toHaveBeenCalledTimes(2);
+    expect(mocks.run.mock.calls[0][0].prompt).toContain('A rival');
+    const [, plan, { designedSubjects }] = mocks.setPlan.mock.calls[0];
+    expect(designedSubjects[0]).toEqual(production.subjects[0]);
+    expect(designedSubjects[1]).toMatchObject({ name: 'Hawthorn', ingredientId: expect.stringMatching(/^cat-chr-/) });
+    expect(designedSubjects[2].ingredientId).toBeUndefined();
+    expect(plan.steps.map(s => [s.stepId, s.dependsOn])).toEqual([
+      ['sheet-1', []], ['sheet-2', []], ['opening-frame', ['sheet-1', 'sheet-2']], ['render-1', ['sheet-1', 'sheet-2', 'opening-frame']],
+    ]);
+    expect(plan.steps[1].args.params.prompt).toContain('Red coat');
+    expect(plan.steps[2].args.params.prompt).toBe('They wait on the pier.');
+    expect(plan.steps[3].toolName).toBe('media_enqueueVideoJob');
+  });
+
+  it.each([[{ ...designs[0], ingredientId: 'forged' }, designs[1]], [designs[1], designs[0]], [designs[1]]])('refuses invented keys, reordered or missing slots', async (...invalid) => {
+    mocks.run.mockResolvedValueOnce({ text: JSON.stringify({ designs: invalid }) });
+    expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(false);
+    expect(mocks.setPlan).not.toHaveBeenCalled();
+    expect(mocks.run).toHaveBeenCalledOnce();
+  });
+
+  it('requires the project draft and accepts only prose, leaving film markers to the server', async () => {
+    mocks.current.commissionProduction = { destination: 'film', subjects: [] };
+    const projectText = 'A ship sails.';
+    const plan = draft => JSON.stringify({ projectText: draft, renders: [video()] });
+    for (const value of [undefined, '[[TAKE forged.mp4]]']) expect(() => parseVisualCommissionPlan(plan(value), mocks.current)).toThrow();
+    mocks.run.mockResolvedValueOnce({ text: plan(projectText) });
+    expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(true);
+    expect(mocks.setPlan.mock.calls[0][2].projectText).toBe(projectText);
+    expect(mocks.buildPrompt.mock.calls[0][0].commissionProduction.destination).toBe('film');
+  });
+
+  it('keeps finished sheets separate from the requested final image count on replan', () => {
+    const p = { ...project('image', { imageCount: 1 }), commissionProduction: { subjects: [production.subjects[0]] } };
+    const plan = parseVisualCommissionPlan(reply(image()), p);
+    const done = { ...plan.steps[0], status: 'done', result: { jobId: 'portrait' } };
+    p.plan = { steps: [done, { ...plan.steps[1], status: 'failed' }] };
+    const retry = parseVisualCommissionPlan(reply(image('Retry')), p);
+    expect(retry.steps[0]).toEqual(done);
+    expect(retry.steps[1]).toMatchObject({ stepId: 'render-1', dependsOn: ['sheet-1'], args: { params: { prompt: 'Retry' } } });
+  });
+});

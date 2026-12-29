@@ -7,6 +7,7 @@
  * Kept side-effect-free so both surfaces map record ↔ form identically.
  */
 
+import { COMMISSION_IMAGE_MODEL_MODES, COMMISSION_VIDEO_MODEL_MODES, destinationFor, productionIssue } from '../../../../server/lib/creative/commissionProduction.js';
 import { describeRecurrence } from '../../lib/cronHelpers.js';
 import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE, boardChoiceFromRecord, boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 
@@ -21,7 +22,7 @@ export {
 // instead of hand-copying (the drift that left durationMode's default and the
 // video/image backend enums disagreeing with the server for months).
 import {
-  GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC, SKETCH_NOTE_MAX_LENGTH, SKETCH_NOTES_MAX, SKETCH_SET_KINDS, SKETCH_SET_MAX, normalizeSketchSet,
+  GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC, isVisualCommissionAbility, SKETCH_NOTE_MAX_LENGTH, SKETCH_NOTES_MAX, SKETCH_SET_KINDS, SKETCH_SET_MAX, normalizeSketchSet,
 } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 // The NODE-SAFE half of imageGenBackends.js (no icon or React import) — this
 // module is imported from a server-workspace parity test
@@ -53,8 +54,8 @@ export const commissionStopCopy = ({ sketchSet }) => {
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export const inputCls = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-gray-100 focus:outline-hidden focus:border-port-accent';
-export const labelCls = 'block text-xs font-medium text-gray-400 mb-1';
+export const inputCls = 'min-w-0 max-w-full w-full bg-port-bg border border-port-border rounded-md px-2 py-1.5 text-sm leading-5 pointer-coarse:min-h-11 text-port-text focus:outline-hidden focus:border-port-accent';
+export const labelCls = 'block text-xs font-medium text-port-text-muted mb-1';
 
 // Creative-output types the commission can produce (#2769). Mirrors the server
 // enum CREATIVE_COMMISSION_ABILITIES; `video` stays first (the default).
@@ -81,8 +82,7 @@ export const MEDIA_SETTINGS_PATH = '/media/image?settings=1';
 // the pipeline's VisualGenSettings UX; the generic field renderer in
 // GenerationSection skips them. `modelKind` names which media-model catalog
 // the conditional picker reads, and `modelModes` lists the modes that HAVE a
-// model knob — the cloud CLIs pick their own model, so the picker only
-// appears for local.
+// selectable model in the local or hosted catalog.
 const FIELD_LABELS = {
   quality: 'Quality',
   aspectRatio: 'Aspect ratio',
@@ -99,8 +99,8 @@ const OPTION_LABELS = {
   durationMode: { auto: 'Creative Director chooses', manual: 'Set a specific length' },
 };
 const BACKEND_FIELD_META = {
-  imageMode: { modelKey: 'imageModelId', modelKind: 'image', modelModes: ['local'], modelLabel: 'Local image model' },
-  videoMode: { modelKey: 'videoModelId', modelKind: 'video', modelModes: ['local'], modelLabel: 'Local video model' },
+  imageMode: { modelKey: 'imageModelId', modelKind: 'image', modelModes: COMMISSION_IMAGE_MODEL_MODES, modelLabel: 'Local image model' },
+  videoMode: { modelKey: 'videoModelId', modelKind: 'video', modelModes: COMMISSION_VIDEO_MODEL_MODES, modelLabel: 'Local video model' },
 };
 
 // A render-backend mode's display label. Every real backend reads from the
@@ -132,7 +132,7 @@ function buildGenerationField(key) {
 // member or a bound change needs no edit here. The per-ability KEY LIST and
 // its display ORDER stay hand-declared — `durationMode` before
 // `targetDurationSeconds` so "how the length is chosen" reads before "the
-// length itself" (GenerationSection hides the latter in auto mode) — and the
+// length itself" (CommissionBuilder hides the latter in auto mode) — and the
 // required parity test (creativeCommissionSpec.parity.test.js) fails if this
 // ever drops a key the server ability actually carries.
 export const GENERATION_FIELDS_BY_ABILITY = {
@@ -282,12 +282,61 @@ export function describeAssignment(assignment) {
 }
 
 /** The badge that says what a commission makes. */
-export const describeOutput = (commission) => (commission.sketchSet ? 'sketches' : commission.targetAbility);
+export function describeOutput(commission) {
+  if (commission.sketchSet) return 'sketches';
+  const destination = commission.brief?.production?.destination || commission.destination;
+  return destinationFor(destination)?.label || commission.targetAbility;
+}
 
 /** Which model works for a commission, and the tooltip that says what it does. */
 export function describeWriter({ sketchSet, assignment }) {
   if (sketchSet) return { label: assignment?.providerId ? describeAssignment(assignment) : 'Local model', title: 'AI model that writes the ideas' };
   return { label: describeAssignment(assignment), title: 'AI provider that writes the treatment & plan' };
+}
+
+export function productionCounts({ subjects }) {
+  const counts = { total: 0, saves: 0, sheets: 0 };
+  for (const subject of subjects) {
+    const count = subject.source === 'existing' ? 1 : Number(subject.count);
+    counts.total += count;
+    if (subject.source === 'new') counts.saves += count;
+    if (subject.sheet) counts.sheets += count;
+  }
+  return counts;
+}
+
+export const usesProduction = form => !form.sketchSet && isVisualCommissionAbility(form.targetAbility);
+
+export function renderFields(form) {
+  if (form.sketchSet) return [];
+  const fields = backendFieldsForAbility(form.targetAbility);
+  if (!usesProduction(form)) return fields;
+  const { subjects, openingFrame } = form.production;
+  const cast = subjects.some(s => s.sheet && s.type === 'character');
+  if (!cast && !subjects.some(s => s.sheet) && !(form.targetAbility === 'video' && openingFrame)) return fields;
+  const [image] = backendFieldsForAbility('image');
+  return [
+    { ...image, stage: 'references', label: 'Reference images', modelLabel: 'Reference image model' },
+    ...(cast ? [{ ...image, stage: 'castSheets', label: 'Cast sheets', modelLabel: 'Cast sheet model',
+      options: [['inherit', 'Same as reference images'], ...image.options] }] : []),
+    ...fields,
+  ];
+}
+
+function productionPayload(form) {
+  if (!usesProduction(form) || !form.production) return null;
+  const { subjects, fileInUniverse, references, castSheets, destination, model3dTarget, trackId } = form.production;
+  const openingFrame = form.targetAbility === 'video' && form.production.openingFrame;
+  if (!destination && !fileInUniverse && !subjects.length && !openingFrame) return null;
+  return {
+    fileInUniverse, openingFrame,
+    ...(destination ? { destination } : {}),
+    ...(destination === 'music-video-project' && trackId ? { trackId } : {}),
+    ...(destination === 'image-to-3d' ? { model3dTarget } : {}),
+    subjects: subjects.map(subject => subject.source === 'existing' ? subject : { ...subject, count: Number(subject.count) }),
+    ...(openingFrame || subjects.some(s => s.sheet) ? { references } : {}),
+    ...(castSheets.mode !== 'inherit' && subjects.some(s => s.type === 'character' && s.sheet) ? { castSheets } : {}),
+  };
 }
 
 // Map a stored record → editable form state (fills gaps so inputs stay controlled).
@@ -307,6 +356,12 @@ export function toForm(record) {
       // Catalog entry ids each run builds from.
       seedRefs: c.brief?.seedRefs || [],
     },
+    production: {
+      subjects: [], fileInUniverse: false, openingFrame: false, destination: '', model3dTarget: '',
+      references: { mode: RENDER_BACKEND_AUTO, modelId: null }, castSheets: { mode: 'inherit', modelId: null },
+      ...c.brief?.production,
+    },
+    design: { providerId: '', model: '', effort: '', ...c.assignment?.design },
     // The universe / mood board whose style tags and reference images are the
     // art-direction base each run hands the Creative Director.
     styleSource: {
@@ -407,6 +462,7 @@ export function toPayload(form) {
       genre: form.brief.genre.trim() || null,
       styleSpec: form.brief.styleSpec,
       seedRefs: form.brief.seedRefs,
+      production: productionPayload(form),
       // Merged one level deep server-side, so a stored seriesId survives.
       constraints: {
         universeId: form.styleSource.universeId || null,
@@ -428,6 +484,8 @@ export function toPayload(form) {
     // (the server drops a dangling model, but keeping the payload clean avoids a
     // pointless round-trip through the sanitizer's normalization).
     assignment: {
+      ...(usesProduction(form) && form.design.providerId && form.production.subjects.some(s => s.source !== 'existing')
+        ? { design: { providerId: form.design.providerId, model: form.design.model || null, ...(form.design.effort ? { effort: form.design.effort } : {}) } } : {}),
       providerId: form.assignment.providerId || null,
       model: form.assignment.providerId ? (form.assignment.model || null) : null,
       ...(form.assignment.providerId && form.assignment.effort ? { effort: form.assignment.effort } : {}),
@@ -474,6 +532,8 @@ export function validateForm(form) {
   }
   if (!form.name.trim()) return 'Name is required';
   if (!form.sketchSet && !form.brief.intent.trim()) return 'Brief intent is required';
+  const issue = productionIssue(productionPayload(form), { targetAbility: form.targetAbility, universeId: form.styleSource?.universeId, generation: form.generation });
+  if (issue) return issue;
   const fw = Number(form.feedbackWindow);
   if (form.feedbackWindow === '' || !Number.isInteger(fw) || fw < 0 || fw > 50) {
     return 'Feedback window must be a whole number from 0 to 50';

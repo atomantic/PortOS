@@ -1,4 +1,6 @@
 /** Image/video commission planning is a data-only completion, not a CoS agent. */
+import { productionReferenceIds } from '../../lib/creative/commissionProduction.js';
+import { designPrompt, needsOpeningPrompt, parseDesigns, projectDraftInstruction, referenceSteps } from '../creativeCommissions/productionPlan.js';
 import { randomUUID } from 'node:crypto';
 import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -28,26 +30,33 @@ function requestShape(project) {
     throw new ServerError('Invalid visual commission render count.', { status: 400, code: 'COMMISSION_PLAN_COUNT' });
   }
   const prior = project.plan?.steps || [];
-  const completed = prior.filter(step => step.toolName === toolName && step.status === 'done');
+  const references = productionReferenceIds(project.commissionProduction);
+  const finals = prior.filter(step => !references.includes(step.stepId));
+  const completed = finals.filter(step => step.toolName === toolName && step.status === 'done');
   const remaining = count - completed.length;
   if (remaining < 1) throw new ServerError('No missing visual renders to plan.', { status: 409, code: 'COMMISSION_PLAN_COUNT' });
-  return { toolName, remaining, completed, prior };
+  return { toolName, remaining, completed, prior, finals };
 }
 
 /** Refuse every unexpected argument. The model cannot author status, result,
  * dependencies, file paths, paid routes, model IDs, or execution parameters. */
-export function parseVisualCommissionPlan(text, project, { supportsNegativePrompt = true } = {}) {
-  const { toolName, remaining, completed, prior } = requestShape(project);
+function parseVisualCommissionReply(text, project, { supportsNegativePrompt = true } = {}) {
+  const { toolName, remaining, completed, prior, finals } = requestShape(project);
   const autoDuration = toolName === 'media_enqueueVideoJob' && project.directive.constraints.generation?.durationMode === 'auto';
   const params = z.object({
     prompt: z.string().trim().min(1).max(16000),
     ...(supportsNegativePrompt ? { negativePrompt: z.string().max(4000).optional() } : {}),
     ...(autoDuration ? { durationSeconds: z.number().positive().max(600) } : {}),
   }).strict();
-  const schema = z.object({ renders: z.array(z.object({ toolName: z.literal(toolName), params }).strict()).length(remaining) }).strict();
+  const schema = z.object({
+    renders: z.array(z.object({ toolName: z.literal(toolName), params }).strict()).length(remaining),
+    ...(projectDraftInstruction(project) ? { projectText: z.string().trim().min(1).max(8000)
+      .refine(text => !text.includes('[['), { message: 'Project text must be plain prose without production markers.' }) } : {}),
+    ...(needsOpeningPrompt(project) ? { openingPrompt: z.string().trim().min(1).max(16000) } : {}),
+  }).strict();
   const reply = schema.parse(parseLLMJSON(text));
   const used = new Set(prior.map(step => step.stepId));
-  const missing = prior.filter(step => step.toolName === toolName && ['pending', 'failed', 'blocked'].includes(step.status));
+  const missing = finals.filter(step => step.toolName === toolName && ['pending', 'failed', 'blocked'].includes(step.status));
   let counter = 1;
   const nextId = () => {
     while (used.has(`render-${counter}`)) counter++;
@@ -55,11 +64,21 @@ export function parseVisualCommissionPlan(text, project, { supportsNegativePromp
     used.add(id);
     return id;
   };
-  return creativeDirectorPlanSchema.parse({
-    steps: [...completed, ...reply.renders.map(({ params }, index) => ({
-      stepId: missing[index]?.stepId ?? nextId(), toolName, args: { params }, dependsOn: [],
+  const references = referenceSteps(project, reply.openingPrompt);
+  const dependsOn = references.map(step => step.stepId);
+  // Keep completed renders but exclude execution timestamps from the validated plan.
+  const kept = [...references, ...completed].map(({ stepId, toolName, args, dependsOn, status, retryCount, result }) =>
+    ({ stepId, toolName, args, dependsOn, status, retryCount, result }));
+  const plan = creativeDirectorPlanSchema.parse({
+    steps: [...kept, ...reply.renders.map(({ params }, index) => ({
+      stepId: missing[index]?.stepId ?? nextId(), toolName, args: { params }, dependsOn,
     }))],
   });
+  return { plan, projectText: reply.projectText };
+}
+
+export function parseVisualCommissionPlan(text, project, options) {
+  return parseVisualCommissionReply(text, project, options).plan;
 }
 
 // Match the durable run to the exact project revision the model saw. The store
@@ -82,48 +101,63 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
   const tracked = trackVisualPlanner(id, runId);
   try {
     await recordRun(id, { kind: 'plan', runId, status: 'running' });
-    const fresh = await getProject(id);
+    let fresh = await getProject(id);
     if (tracked.canceled || !isCurrentPlanningRun(fresh, runId)) return retireStaleRun(fresh, runId);
     const [{ runPromptThroughProvider }, { assertTextFitsKnownWindow }, { getActiveTwinBriefing }, { getDomainBudgetStatus, recordDomainUsage }] = await Promise.all([
       import('../promptRunner.js'), import('../promptRunner/windowCheck.js'), import('../digitalTwin/digital-twin-context.js'), import('../domainUsage.js'),
     ]);
     const writer = await resolveVisualCommissionWriter(assignment);
+    const briefing = await getActiveTwinBriefing({ creative: true });
+    const current = async () => {
+      const state = await getProject(id);
+      if (tracked.canceled || !isCurrentPlanningRun(state, runId) || state.updatedAt !== fresh.updatedAt) {
+        throw new ServerError('Visual commission planning was stopped or replaced.', { status: 409, code: 'COMMISSION_PLAN_STOPPED' });
+      }
+    };
+    const complete = async (choice, prompt, source) => {
+      const sentPrompt = [prompt, briefing].filter(Boolean).join('\n\n');
+      await assertTextFitsKnownWindow(choice.provider, choice.model, sentPrompt, 'The visual commission prompt');
+      if (!(await getDomainBudgetStatus('cos')).withinBudget) {
+        throw new ServerError('The daily creative action budget is exhausted. Resume when the budget resets.', { status: 409, code: 'COMMISSION_PLAN_BUDGET' });
+      }
+      await current();
+      await recordDomainUsage('cos', { actions: 1 });
+      const { text } = await runPromptThroughProvider({
+        provider: choice.provider, model: choice.model, effort: choice.effort, prompt: sentPrompt,
+        source, toolFree: true, allowFallback: false,
+        onRunCreated: tracked.onRunCreated,
+        beforeExecute: async () => { await current(); tracked.admit(); },
+        ...(isLocalOnlyModel(choice.provider, choice.model) ? LOCAL_ONLY_RUN : {}),
+      });
+      await current();
+      return text;
+    };
+    const design = designPrompt(fresh);
+    if (design) {
+      const { commissionDesignPin } = await import('../creativeCommissions/projectControl.js');
+      const pin = await commissionDesignPin(fresh.commissionId);
+      const designer = pin ? await resolveVisualCommissionWriter(pin) : writer;
+      const reply = await complete(designer, design, 'creative-visual-commission-design');
+      const subjects = parseDesigns(reply, fresh.commissionProduction);
+      fresh = { ...fresh, commissionProduction: { ...fresh.commissionProduction, subjects } };
+    }
     const { toolName, remaining, prior } = requestShape(fresh);
     const { prompt, supportsNegativePrompt } = await buildVisualCommissionPlanPrompt(fresh, {
       toolName, remaining, videoBackend, videoModelId,
       prior: prior.map(({ toolName, args, status, result }) => ({ toolName, prompt: args?.params?.prompt, status, error: result?.error || result?.reason })),
     });
-    const briefing = await getActiveTwinBriefing({ creative: true });
-    const sentPrompt = [prompt, briefing].filter(Boolean).join('\n\n');
-    await assertTextFitsKnownWindow(writer.provider, writer.model, sentPrompt, 'The visual commission prompt');
-    if (!(await getDomainBudgetStatus('cos')).withinBudget) {
-      throw new ServerError('The daily creative action budget is exhausted. Resume when the budget resets.', { status: 409, code: 'COMMISSION_PLAN_BUDGET' });
-    }
-    const beforeCall = await getProject(id);
-    if (tracked.canceled || !isCurrentPlanningRun(beforeCall, runId)) return retireStaleRun(beforeCall, runId);
-    await recordDomainUsage('cos', { actions: 1 });
-    const { text } = await runPromptThroughProvider({
-      provider: writer.provider, model: writer.model, effort: writer.effort, prompt: sentPrompt,
-      source: 'creative-visual-commission-plan', toolFree: true, allowFallback: false,
-      onRunCreated: tracked.onRunCreated,
-      beforeExecute: async () => {
-        const current = await getProject(id);
-        if (tracked.canceled || !isCurrentPlanningRun(current, runId)) {
-          throw new ServerError('Visual commission planning was stopped or replaced.', { status: 409, code: 'COMMISSION_PLAN_STOPPED' });
-        }
-        tracked.admit();
-      },
-      ...(isLocalOnlyModel(writer.provider, writer.model) ? LOCAL_ONLY_RUN : {}),
-    });
-    const afterCall = await getProject(id);
-    if (tracked.canceled || !isCurrentPlanningRun(afterCall, runId)) return retireStaleRun(afterCall, runId);
-    const plan = parseVisualCommissionPlan(text, fresh, { supportsNegativePrompt });
+    const text = await complete(writer, prompt, 'creative-visual-commission-plan');
+    const { plan, projectText } = parseVisualCommissionReply(text, fresh, { supportsNegativePrompt });
     // Revalidate the commission shape and keep the registry's output/count gate
     // identical to HTTP-authored plans.
     const { getCommissionPlanError } = await loadLateBoundService('creativeToolRegistry');
-    const error = getCommissionPlanError(plan, fresh.directive);
+    const error = getCommissionPlanError(plan, fresh.directive, fresh.commissionProduction);
     if (error) throw new ServerError(error, { status: 400, code: 'INVALID_COMMISSION_PLAN' });
-    await setPlan(id, plan, { expectedPlanningRunId: runId, expectedUpdatedAt: fresh.updatedAt });
+    await setPlan(id, plan, {
+      expectedPlanningRunId: runId, expectedUpdatedAt: fresh.updatedAt,
+      ...(projectText ? { projectText } : {}),
+      ...(design ? { designedSubjects: fresh.commissionProduction.subjects } : {}),
+    });
     await updateRun(id, runId, { status: 'completed', completedAt: new Date().toISOString() })
       .catch(error => console.log(`⚠️ CD visual planner run settlement failed: ${error.message}`));
     return true;

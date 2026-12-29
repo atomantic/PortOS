@@ -4,6 +4,8 @@
  * orchestration's renders are attributable via `listJobs({ owner })`.
  */
 
+import { loadLateBoundService } from '../../../lib/lateBoundServices.js';
+import { COMMISSION_IMAGE_MODEL_MODES } from '../../../lib/creative/commissionProduction.js';
 import { z } from '../../../lib/schema/index.js';
 import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../../federatedMedia/defaultRouting.js';
 import { ASPECT_PRESETS, QUALITY_PRESETS, presetToRenderParams } from '../../../lib/creative/creativeDirectorPresets.js';
@@ -12,7 +14,7 @@ import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../../imageGen/modes.js';
 import { renderTargetDefaults } from '../../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
 import { resolveImageCleaners } from '../../../lib/image/imageCleanDefaults.js';
-import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
+import { requestTakesInputImages, maxInputImages, IMAGE_REFERENCE_REQUEST_LIMIT } from '../../../lib/image/imageGenCapabilities.js';
 import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getImageModels, getVideoModels, isEditOnly } from '../../../lib/mediaModels.js';
@@ -98,7 +100,7 @@ function enforceVideoRenderPreset(params, project) {
 }
 
 function enforceImageRenderPreset(params, project) {
-  if (project?.directive?.constraints?.targetAbility !== 'image'
+  if ((!project?.commissionProduction && project?.directive?.constraints?.targetAbility !== 'image')
       || !ASPECT_PRESETS[project.aspectRatio] || !QUALITY_PRESETS[project.quality]) {
     return params;
   }
@@ -236,7 +238,8 @@ function resolveCommissionImageRoute(settings, params, project) {
  * catalog cannot run them on this request.
  */
 async function commissionLocalModelPicker(settings, params, project) {
-  const pinned = project?.renderBackend?.image?.modelId;
+  const pin = project?.renderBackend?.image;
+  const pinned = (!pin?.mode || pin.mode === IMAGE_GEN_MODE.LOCAL) && pin?.modelId;
   if (pinned) return () => ({ id: pinned });
   const { preferredLocalImageModel } = await import('../../imageGen/prepareParams.js');
   const hasSource = Boolean(params.initImagePath || params.initImageFile);
@@ -284,6 +287,7 @@ function oneClipSeconds(videoPin, params, project) {
  */
 async function enforceRenderBackendPin(kind, params, project) {
   const settings = await getSettings().catch(() => null);
+  if (!settings && project?.commissionProduction) throw new Error('Cannot read the render settings for this commission.');
   if (!settings) return params;
 
   // Each lane has a ladder (#3231): the project's own renderBackend pin
@@ -293,6 +297,10 @@ async function enforceRenderBackendPin(kind, params, project) {
     // The video ladder is shared verbatim with the scene-render path via
     // videoGen/backendPin.js, so the two enqueue surfaces resolve identically.
     const videoPin = resolveVideoBackendPin(project, settings);
+    const requested = project?.renderBackend?.video;
+    if (project?.commissionProduction && requested && (requested.mode !== videoPin.mode || (requested.modelId && requested.modelId !== videoPin.modelId))) {
+      throw new Error('The selected video renderer is unavailable. Check Media Gen Settings before resuming.');
+    }
     if (!videoPin.pinned) return params;
     if (directorChoosesLength(project) && videoPin.mode !== VIDEO_GEN_MODE.LOCAL) {
       params = { ...params, durationSeconds: oneClipSeconds(videoPin, params, project) };
@@ -310,10 +318,16 @@ async function enforceRenderBackendPin(kind, params, project) {
     const model = (await commissionLocalModelPicker(settings, params, project))();
     return model ? { ...cleaned, modelId: model.id } : cleaned;
   }
+  const pin = project?.renderBackend?.image;
+  if (project?.commissionProduction && pin && route.mode !== pin.mode) {
+    throw new Error('The selected image renderer is unavailable. Check Media Gen Settings before resuming.');
+  }
   const { imageJob, resolveQueueableImage } = await import('../../imageGen/queueableParams.js');
   const target = await resolveQueueableImage(settings, {
     ...route,
     target: RENDER_TARGET.CREATIVE_AGENT,
+    ...(pin?.modelId && COMMISSION_IMAGE_MODEL_MODES.includes(pin.mode) && pin.mode !== IMAGE_GEN_MODE.LOCAL
+      ? { pin } : {}),
     // Only a local render asks, so a local model never reaches a cloud backend.
     pickLocalModel: await commissionLocalModelPicker(settings, params, project),
     // A configured peer may render this job, so this machine's runtime cannot refuse it.
@@ -325,26 +339,27 @@ async function enforceRenderBackendPin(kind, params, project) {
 }
 
 /**
- * Condition a LOCAL image render on the owning project's style reference
+ * Condition an image render on the owning project's style reference
  * images (#8724) — the universe / mood-board images a Creative Commission's
  * style source resolved at fire time.
  *
  * Runs after the backend ladder, so `params.mode` and `params.modelId` are final:
  * an absent mode means the queue's local default. A model the catalog knows gets
  * only as many references as it takes.
- * Cloud modes are left alone — their "input image" wiring edits that image
- * rather than borrowing its style. A planner that already chose its own
+ * Only a configured production supplies cloud image inputs. A planner that already chose its own
  * `referenceImagePaths` wins. A project without style references (every bare
  * CD project) returns `params` untouched.
  */
 async function applyStyleReferenceImages(params, project) {
   if (!project?.styleReferenceImages?.length) return params;
-  if (params?.mode && params.mode !== IMAGE_GEN_MODE.LOCAL) return params;
+  const cloud = params?.mode && params.mode !== IMAGE_GEN_MODE.LOCAL;
+  if (cloud && !project.commissionProduction) return params;
   if (Array.isArray(params?.referenceImagePaths) && params.referenceImagePaths.length) return params;
   const { styleReferenceImagePaths } = await import('../../creativeStyleSources.js');
   const model = getImageModels().find((entry) => entry.id === params.modelId);
-  const referenceImagePaths = styleReferenceImagePaths(project.styleReferenceImages)
-    .slice(0, model ? localImageInputLimits(model).maxReferences : undefined);
+  const limit = cloud ? maxInputImages(params.mode, params.modelId || params.model) ?? IMAGE_REFERENCE_REQUEST_LIMIT
+    : model ? localImageInputLimits(model).maxReferences : undefined;
+  const referenceImagePaths = styleReferenceImagePaths(project.styleReferenceImages).slice(0, limit);
   return referenceImagePaths.length ? { ...params, referenceImagePaths } : params;
 }
 
@@ -387,8 +402,12 @@ const mediaTool = (kind, label) => ({
     } else {
       // Image + video both consult the owning project: video for its locked
       // geometry preset, both for a pinned render backend (#3135).
-      const project = owningVideo || owningProject;
+      let project = owningVideo || owningProject;
       if (ctx.targetAbility && !project) throw new Error('commission-project-unavailable');
+      if (project?.commissionProduction) {
+        const { productionRender } = await import('../../creativeCommissions/productionRender.js');
+        ({ project, params } = productionRender(project, ctx.commissionStepId, kind, params));
+      }
       if (kind === 'video') {
         if (ctx.projectId) params = foldStyleIntoPrompt(params);
         params = enforceVideoRenderPreset(params, project);
@@ -436,6 +455,11 @@ const mediaTool = (kind, label) => ({
       const queued = await enqueueVideoProductionJob(owningVideo, { kind, params, stepId: ctx.videoStepId });
       if (!queued) throw new Error('Video production is paused or its execution limit is exhausted.');
       return queued;
+    }
+    if (owningProject?.commissionProduction) {
+      const { fileCommissionCast } = await loadLateBoundService('commissionProduction');
+      await fileCommissionCast(owningProject, ctx.checkCommissionActive);
+      ctx.checkCommissionActive?.();
     }
     return enqueueUnattendedMediaJob({ kind, params, owner: resolveOwner(args, ctx) });
   },

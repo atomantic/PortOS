@@ -27,6 +27,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { getProject, updateProject, updatePlanStep, recordRun, updateRun } from './local.js';
 import { enqueuePlanTask, getStageAssignment, plannedVideoPin } from './agentBridge.js';
+import { productionReferenceIds } from '../../lib/creative/commissionProduction.js';
 import { isStructuredVisualCommission } from '../../lib/creative/creativeCommissionSpec.js';
 import { cancelJob, listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 // Import the modules that DECLARE these, not the `seriesAutopilot.js` barrel that
@@ -456,6 +457,19 @@ export async function advanceAfterPlanStepSettled(projectId) {
       // (e.g. a comic) — which also keeps a re-entry from re-writing state.
       const videoId = project.finalVideoId ? null : lastRenderedVideoJobId(project.plan);
       if (project.status !== 'complete' || videoId) {
+        if (project.commissionProduction) {
+          try {
+            const { fileCommissionRenders } = await loadLateBoundService('commissionProduction');
+            const added = await fileCommissionRenders(project);
+            if (added.length && project.commissionProduction.destination) {
+              const { finishCommissionDestination } = await loadLateBoundService('commissionDestination');
+              await finishCommissionDestination(projectId);
+            }
+          } catch (error) {
+            return pausePlanWithResidual(projectId, `The renders finished but could not be filed. ${error.message} Resume to retry filing.`);
+          }
+          if ((await getProject(projectId))?.status !== project.status) return;
+        }
         const isMusicVideo = project.directive.constraints?.targetAbility === 'music-video';
         const failureReason = videoId && isMusicVideo ? await addMusicToFinalVideo(project, videoId) : null;
         const patch = { status: 'complete', ...(videoId ? { finalVideoId: videoId } : {}), ...(failureReason ? { failureReason } : {}) };
@@ -541,7 +555,8 @@ async function runPlanStep(project, step) {
 function dispatchPlanStep(project, step, dispatching) {
   const projectId = project.id;
   console.log(`▶️  CD plan ${projectId}: dispatching step "${step.stepId}" (${step.toolName})`);
-  const targetAbility = project.directive?.constraints?.targetAbility;
+  const reference = productionReferenceIds(project.commissionProduction).includes(step.stepId);
+  const targetAbility = reference ? 'image' : project.directive?.constraints?.targetAbility;
   const budgetCap = project.directive?.constraints?.budgetCap;
   // The commission form's Episodes number, enforced by the server so the planner can't widen it.
   const episodeCount = targetAbility === 'series' ? project.directive.constraints.generation?.episodeCount : null;
@@ -550,6 +565,12 @@ function dispatchPlanStep(project, step, dispatching) {
   return loadLateBoundService('creativeToolRegistry')
     .then(({ dispatchCreativeTool }) => (dispatching.stopped ? undefined : dispatchCreativeTool(step.toolName, step.args, {
       projectId,
+      ...(project.commissionProduction ? {
+        commissionStepId: step.stepId,
+        checkCommissionActive() {
+          if (dispatching.stopped) throw new Error('Commission stopped during dispatch.');
+        },
+      } : {}),
       ...(project.workspace === 'video' ? { videoStepId: step.stepId } : {}),
       ...(targetAbility ? { targetAbility } : {}),
       ...(budgetCap != null ? { budgetCap } : {}),

@@ -9,7 +9,7 @@ import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } f
 const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(), getVideoGenModelContext: vi.fn(),
-  listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(), getCommissionMusicMood: vi.fn(),
+  getMoodBoard: vi.fn(), listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(), getCommissionMusicMood: vi.fn(),
   getProviderCatalog: vi.fn(),
   getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
 }));
@@ -34,7 +34,7 @@ vi.mock('../../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: api.listUniverseNames,
   listUniverseStyles: api.listUniverseStyles,
 }));
-vi.mock('../../services/apiMoodBoard.js', () => ({ listMoodBoardNames: api.listMoodBoardNames }));
+vi.mock('../../services/apiMoodBoard.js', () => ({ listMoodBoardNames: api.listMoodBoardNames, getMoodBoard: api.getMoodBoard }));
 vi.mock('../../services/apiLocalLlm', () => ({ getToolUseModels: vi.fn(async () => ({ providers: [] })) }));
 
 
@@ -331,6 +331,7 @@ describe('CommissionConfigForm video duration controls', () => {
 
     it('shows a chosen model that is gone from this machine, and not the default', async () => {
       render(<StoredHarness generation={{ videoModelId: 'example-removed' }} />);
+      fireEvent.click(screen.getByRole('button', { name: /^Video example-removed/ }));
       expect(await screen.findByRole('option', { name: 'example-removed (not on this machine)' })).toBeInTheDocument();
       expect(screen.getByLabelText('Local video model')).toHaveDisplayValue('example-removed (not on this machine)');
     });
@@ -370,6 +371,7 @@ describe('CommissionConfigForm video duration controls', () => {
 it('keeps a newly selected model when that selection clears unsupported effort', async () => {
   api.getProviders.mockResolvedValue({ providers: [{ id: 'agent', type: 'cli', enabled: true, name: 'Example agent', models: ['thinking', 'plain'], effortLevels: ['low', 'high'], effortLevelsByModel: { thinking: ['low', 'high'], plain: [] } }] });
   render(<Harness assignment={{ providerId: 'agent', model: 'thinking', effort: 'high' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Writer thinking' }));
   await waitFor(() => expect(screen.getByLabelText('Thinking effort')).toHaveValue('high'));
   const modelSelect = screen.getAllByRole('combobox').find(select => [...select.options].some(option => option.value === 'plain'));
   fireEvent.change(modelSelect, { target: { value: 'plain' } });
@@ -587,6 +589,7 @@ describe('CommissionConfigForm catalog entries', () => {
       return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
     }
     render(<SeedHarness />);
+    fireEvent.click(screen.getByText('7 catalog entries'));
     expect(await screen.findByText('Entry ing-1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Missing entry (gone)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add entries' }));
@@ -600,5 +603,106 @@ describe('CommissionConfigForm catalog entries', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Keeper' }));
     expect(saved).not.toContain('new-2');
     expect(screen.getByRole('button', { name: 'Add entries' })).toBeEnabled();
+  });
+});
+
+describe('visual production setup', () => {
+  it('combines a picked cast member, saved and temporary designs, a mood board and independent renderers', async () => {
+    const keeper = { id: 'cat-chr-1', type: 'character', name: 'Keeper', payload: {} };
+    api.getCatalogIngredientCards.mockResolvedValue([keeper]);
+    api.listCatalogIngredients.mockResolvedValue({ items: [keeper] });
+    api.listUniverseNames.mockResolvedValue([{ id: 'u1', name: 'Island' }]);
+    api.listMoodBoardNames.mockResolvedValue([{ id: 'b1', name: 'Storm' }]);
+    api.listImageModels.mockResolvedValue([{ id: 'wide', name: 'Landscape' }, { id: 'portrait', name: 'Portrait' }]);
+    api.listVideoModels.mockResolvedValue([{ id: 'motion', name: 'Motion' }]);
+    api.getProviders.mockResolvedValue({ providers: [{ id: 'design', name: 'Design API', type: 'api', models: ['writer'] }] });
+    let latest;
+    function Editor() {
+      const [form, setForm] = useState(toForm({ name: 'Island series', brief: { intent: 'A keeper lights the lamp' } }));
+      latest = form;
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm(prev => patchFormState(prev, path, value))} onSave={() => {}} />;
+    }
+    const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const click = name => fireEvent.click(screen.getByRole('button', { name }));
+    render(<Editor />);
+    await waitFor(() => expect(screen.getByLabelText('Universe')).toContainHTML('Island'));
+    change('Creative output', 'film');
+    change('Video length', '8');
+    change('Aspect ratio', '9:16');
+    change('Quality', 'high');
+    change('Universe', 'u1');
+    change('Mood board', 'b1');
+    expect(screen.getByLabelText('Universe')).toHaveValue('u1');
+    expect(screen.getByLabelText('Mood board')).toHaveValue('b1');
+    click('Add cast member');
+    click('Choose cast member');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Keeper' }));
+    expect(api.listCatalogIngredients).toHaveBeenCalledWith(expect.objectContaining({ type: 'character' }));
+    click('Add Selected');
+    expect(await screen.findByRole('link', { name: 'Keeper' })).toHaveAttribute('href', '/casting/cat-chr-1');
+    click('Add cast member');
+    click('Invent cast member');
+    change('Save cast member 2', 'new');
+    change('Number of new cast member 2', '2');
+    change('Direction for cast member 2', 'Twin navigators');
+    api.getMoodBoard.mockResolvedValue({ items: [
+      { id: 'pin-1', type: 'text', text: 'Copper buttons' },
+      { id: 'pin-2', type: 'image', imageUrl: 'https://example.invalid/pin.png' },
+    ] });
+    fireEvent.change(screen.getByLabelText('Sample one pin per subject'), { target: { value: 'b1' } });
+    click('Preview sample pins');
+    expect(await screen.findByText('Copper buttons')).toBeInTheDocument();
+    expect(screen.queryByAltText('Board pin')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Render a sheet for each'));
+    expect(screen.getByLabelText(/Render an opening frame/)).toBeChecked();
+    click('Add environment');
+    click('Invent environment');
+    click('Add object');
+    click('Invent object');
+    await waitFor(() => expect(screen.getByLabelText('Design provider')).toContainHTML('Design API'));
+    click(/^Design /);
+    expect(screen.getByLabelText('Design provider')).toBeVisible();
+    change('Design provider', 'design');
+    change('Design model', 'writer');
+    click(/^References /);
+    expect(screen.getByLabelText('Reference images')).toBeVisible();
+    change('Reference images', 'local');
+    change('Reference image model', 'wide');
+    click(/^Cast sheets /);
+    expect(screen.getByLabelText('Cast sheets')).toBeVisible();
+    change('Cast sheets', 'local');
+    change('Cast sheet model', 'portrait');
+    click(/^Video /);
+    expect(screen.getByLabelText('Video backend')).toBeVisible();
+    change('Video backend', 'local');
+    change('Local video model', 'motion');
+    expect(screen.queryByRole('region', { name: 'Brief preview' })).toBeNull();
+    click('Read brief');
+    const review = screen.getByRole('region', { name: 'Brief preview' });
+    expect(review).toHaveTextContent('Film project · 8 sec');
+    expect(review).toHaveTextContent('Take cinematography cues from Storm');
+    expect(review).toHaveTextContent('Design 2 new cast members using one random pin each from Storm and save to Casting');
+    expect(review).toHaveTextContent('Twin navigators');
+    expect(review).toHaveTextContent('References · Landscape / Cast sheets · Portrait / Video · Motion');
+    click('Hide brief');
+    const payload = toPayload(latest);
+    expect(validateForm(latest)).toBeNull();
+    expect(payload.brief.constraints).toEqual({ universeId: 'u1', moodBoardId: 'b1' });
+    expect(payload.brief.production).toMatchObject({
+      destination: 'film', fileInUniverse: true, openingFrame: true,
+      subjects: [
+        { type: 'character', ingredientId: keeper.id, source: 'existing' },
+        { type: 'character', source: 'new', count: 2, sheet: true, direction: 'Twin navigators', sampleBoardId: 'b1' },
+        { type: 'place', source: 'temporary' }, { type: 'object', source: 'temporary' },
+      ],
+      references: { mode: 'local', modelId: 'wide' }, castSheets: { mode: 'local', modelId: 'portrait' },
+    });
+    expect(payload.generation).toMatchObject({ videoModelId: 'motion', quality: 'high', aspectRatio: '9:16', targetDurationSeconds: 8 });
+    expect(payload.assignment.design).toEqual({ providerId: 'design', model: 'writer' });
+    expect(toPayload(toForm(payload))).toEqual(payload);
+    change('Creative output', 'music');
+    await act(async () => {});
+    expect(toPayload(latest).brief.production).toBeNull();
+    expect(toPayload(latest).assignment.design).toBeUndefined();
   });
 });
