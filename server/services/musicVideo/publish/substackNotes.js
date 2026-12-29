@@ -1,6 +1,8 @@
 /**
  * Notes are social posts, not newsletter drafts. Open the documented
- * Create → Note composer; never click Post. A verified expected account is
+ * Create → Note composer; never click Post.
+ *
+ * A verified expected account is
  * not exposed by the documented composer, so hand the operator the prepared
  * text and local media instead of attaching to an unverified profile.
  */

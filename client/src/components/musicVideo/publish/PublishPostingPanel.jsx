@@ -301,7 +301,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   }
   if (target === 'substackNotes') {
     return <div className="space-y-2">
-      {field('substackNotesFormat', 'Note format', <select id={idFor('substackNotesFormat')} value={options.substackNotesFormat || 'video'} className={inputCls} onChange={(e) => setOption('substackNotesFormat', e.target.value)}>
+      {field('substackNotesFormat', 'Note format', <select id={idFor('substackNotesFormat')} aria-label="Note format" value={options.substackNotesFormat || 'video'} className={inputCls} onChange={(e) => setOption('substackNotesFormat', e.target.value)}>
         <option value="video">Vertical video (default)</option>
         <option value="link">Link to full release</option>
       </select>)}
