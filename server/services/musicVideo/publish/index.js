@@ -14,7 +14,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
-import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
+import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { mutateProjectRecord, requireProject } from '../../mediaPublish/owners.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles, withoutFilmingLocations } from './files.js';
@@ -33,6 +33,7 @@ import { facebookAdapter } from './facebook.js';
 import { redditAdapter } from './reddit.js';
 import { stackerNewsAdapter } from './stackerNews.js';
 import { SUBSTACK_DRAFT_WARNING, substackAdapter } from './substack.js';
+import { substackNotesAdapter } from './substackNotes.js';
 import { sunoAdapter } from './suno.js';
 import { sunoHookAdapter } from './sunoHook.js';
 import { distrokidAdapter } from './distrokid.js';
@@ -42,7 +43,7 @@ import { carriedLinks, crossLinkBackfill, crossLinkVideoLabel, dropCarriedLink, 
 
 const PUBLISH_ADAPTERS = Object.freeze({
   youtube: youtubeAdapter, shorts: shortsAdapter, tiktok: tiktokAdapter, instagram: instagramAdapter,
-  x: xAdapter, linkedin: linkedinAdapter, facebook: facebookAdapter, reddit: redditAdapter, stackerNews: stackerNewsAdapter, substack: substackAdapter, suno: sunoAdapter, sunoHook: sunoHookAdapter, distrokid: distrokidAdapter,
+  x: xAdapter, linkedin: linkedinAdapter, facebook: facebookAdapter, reddit: redditAdapter, stackerNews: stackerNewsAdapter, substack: substackAdapter, substackNotes: substackNotesAdapter, suno: sunoAdapter, sunoHook: sunoHookAdapter, distrokid: distrokidAdapter,
 });
 const tabs = createDraftTabs({
   idPrefix: 'mvpub',
@@ -112,8 +113,21 @@ async function checkedPublishPayload(target, project, options, { resolveMedia = 
   // A Hook needs song time: tell it how long the final's cold open is (never taken from the request).
   const entry = target === 'sunoHook' && project.renderHistoryId ? await getHistoryItem(project.renderHistoryId) : null;
   const draft = buildPublishPayload(target, project, { ...options, leadSec: entry?.songStartSec });
+  const notesVideo = target === 'substackNotes' && draft.video;
   const nativeSubstack = target === 'substack' && draft.substackFormat === 'video';
-  const payload = resolveMedia || target === 'sunoHook' || nativeSubstack ? resolvePublishFiles(draft) : draft;
+  const payload = resolveMedia || target === 'sunoHook' || notesVideo || nativeSubstack ? resolvePublishFiles(draft) : draft;
+  if (notesVideo) {
+    const info = await stat(payload.video.path).catch(err => {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    });
+    if (!info?.isFile() || info.size === 0) throw missingReleaseFile(payload.video.name);
+    const duration = await probeVideoDuration(payload.video.path);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 300) {
+      throw new ServerError('Substack Notes needs a readable video no longer than 5 minutes. Choose another cut.', { status: 422, code: 'PUBLISH_ASSET_TOO_LARGE' });
+    }
+    return resolveMedia ? payload : draft;
+  }
   if (target !== 'sunoHook' && !nativeSubstack) return payload;
 
   const { video } = payload;
@@ -162,6 +176,7 @@ async function withCovers(target, payload, deps) {
 
 /** Options named once under Where you post: DistroKid's artist, Substack's publication. */
 function withPlatformDefaults(target, options, platforms) {
+  if (target === 'substackNotes') return { ...options, expectedAccount: platforms?.substackNotes?.account || null };
   const key = ACCOUNT_OPTION[target];
   if (!key) return options;
   const platform = platforms?.[target];

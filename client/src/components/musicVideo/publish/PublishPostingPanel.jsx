@@ -4,6 +4,7 @@ import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoC
 import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
+import { copyToClipboard } from '../../../lib/clipboard.js';
 import { inputXsFullClass as inputCls } from '../controlClasses.js';
 import { useEffect, useRef, useState } from 'react';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
@@ -43,6 +44,7 @@ export const PUBLISH_TARGETS = [
     target: 'substack', label: 'Substack', accountPlaceholder: 'name.substack.com',
     note: 'A native video draft with your title, subtitle and body, or an article with a YouTube embed. You review and publish in Substack',
   },
+  { target: 'substackNotes', label: 'Substack Notes', note: 'A short video or link to the full release in Notes. Opens Notes with the prepared caption and video file for manual attachment; verify your active profile and post there.' },
   {
     // `accountPlaceholder` marks an account that is a name, not an @handle.
     target: 'distrokid', label: 'DistroKid', accountPlaceholder: 'Artist name',
@@ -203,7 +205,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   const cut = postedCut(cuts, options.cutId);
   const fitted = cut?.layout === 'fit' ? <FittedCutNotice key="fitted" project={project} cut={cut} excerpts={excerpts} /> : null;
   const cutPicker = () => {
-    if (target !== 'x' && cuts.length < 2 && !options.cutId) return null;
+    if (target !== 'x' && target !== 'substackNotes' && cuts.length < 2 && !options.cutId) return null;
     return field('cutId', 'Vertical cut to post', (
       <select id={idFor('cutId')} aria-label="Vertical cut to post" value={options.cutId || ''} onChange={(e) => setOption('cutId', e.target.value)} className={inputCls}>
         <option value="">Newest fresh cut (default)</option>
@@ -296,6 +298,15 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   }
   if (target === 'stackerNews') {
     return <div className="grid @sm:grid-cols-2 gap-2">{text('territory', 'Territory', 'art')}<div className="@sm:col-span-2">{area('firstComment', 'First comment (optional)')}</div></div>;
+  }
+  if (target === 'substackNotes') {
+    return <div className="space-y-2">
+      {field('substackNotesFormat', 'Note format', <select id={idFor('substackNotesFormat')} aria-label="Note format" value={options.substackNotesFormat || 'video'} className={inputCls} onChange={(e) => setOption('substackNotesFormat', e.target.value)}>
+        <option value="video">Vertical video (default)</option>
+        <option value="link">Link to full release</option>
+      </select>)}
+      {options.substackNotesFormat !== 'link' && <>{cutPicker()}{fitted}<p className="text-xs text-port-text-muted">{cuts.some(c => !c.stale && c.endSec - c.startSec <= 300) ? "Choose an existing 9:16 clip no longer than 5 minutes." : "No fresh short vertical clip is available. Render a teaser or choose Link to full release."}</p></>}
+    </div>;
   }
   if (target === 'substack') {
     return <div className="space-y-2">
@@ -752,7 +763,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
           <button type="button" onClick={() => fill(posted ? { again: true } : {})} disabled={fillBlocked}
             title={copySaving ? 'Saving your release copy first' : undefined}
             className="port-btn port-btn-tint flex items-center gap-1 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-            {busy === 'prepare' ? 'Filling…' : (draft ? 'Fill again' : 'Fill draft')}
+            {target === 'substackNotes' ? (busy === 'prepare' ? 'Opening…' : 'Open Note composer') : (busy === 'prepare' ? 'Filling…' : (draft ? 'Fill again' : 'Fill draft'))}
           </button>
         )}
         {!children && publishing.setTargetSkipped && (
@@ -816,6 +827,10 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
               <div key={k} className="contents"><dt className="text-port-text-muted">{k}</dt><dd className="min-w-0 break-words whitespace-pre-wrap">{v}</dd></div>
             ))}
           </dl>}
+          {target === 'substackNotes' && draft.state !== 'closed' && <div className="flex flex-wrap gap-2">
+            {draft.summary?.note && <button type="button" onClick={() => copyToClipboard(draft.summary.note)} className="border border-port-border rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">Copy note</button>}
+            {draft.summary?.['File to attach'] && <button type="button" onClick={() => copyToClipboard(draft.summary['File to attach'])} className="border border-port-border rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">Copy video file path</button>}
+          </div>}
           {confirmDiscard ? (
             <ConfirmButtonPair
               prompt="Discard this draft?"

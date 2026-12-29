@@ -201,6 +201,21 @@ describe('buildPublishPayload (#9282)', () => {
     expect(p).toMatchObject({ url: 'https://www.youtube.com/watch?v=posted', territory: 'art', title: 'Song' });
   });
 
+  it('builds a separate Notes teaser for music and film, with a link to Substack first', () => {
+    const copy = { substackNotes: { caption: 'A teaser' } };
+    const mv = project({ copy, posts: { substack: { url: 'https://example.substack.com/p/release' } } });
+    for (const release of [mv, { ...mv, source: { kind: 'film', timelineId: 't1' } }]) {
+      expect(buildPublishPayload('substackNotes', release)).toMatchObject({
+        format: 'video', caption: 'A teaser\n\nFull release: https://example.substack.com/p/release',
+        video: { dir: 'videos', name: 'cut-a.mp4' }, crossLinks: ['substack'],
+      });
+    }
+    expect(buildPublishPayload('substackNotes', mv, { substackNotesFormat: 'link' })).toMatchObject({ format: 'link', video: null });
+    expect(buildPublishPayload('substackNotes', project({ copy, crossLinks: false })).caption).toBe('A teaser');
+    expect(() => buildPublishPayload('substackNotes', project({ copy, links: {} }), { substackNotesFormat: 'link' })).toThrow(/record its link/);
+    expect(() => buildPublishPayload('substackNotes', project({ copy }, [{ status: 'complete', aspect: '9:16', filename: 'long.mp4', startSec: 0, endSec: 301, dependencies: evidence() }]))).toThrow(/5 minutes/);
+  });
+
   it('reads the Substack publication from a name, a pasted URL or a custom domain', () => {
     const copy = { substack: { title: 'Song', subtitle: '', body: 'Body' } };
     const host = (publication) => buildPublishPayload('substack', project({ copy }), { publication, substackFormat: 'article' }).publication;

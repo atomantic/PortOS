@@ -15,8 +15,10 @@ vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await 
 }));
 // The release files are stubs with no readable tags. `located` names the ones that carry a filming location.
 const located = vi.hoisted(() => new Set());
+const notesDuration = vi.hoisted(() => ({ value: 20 }));
 vi.mock('../../../lib/ffmpeg.js', async (importOriginal) => ({
   ...await importOriginal(),
+  probeVideoDuration: async (path) => basename(path) === 'synthetic-notes.mp4' ? notesDuration.value : (await importOriginal()).probeVideoDuration(path),
   withoutLocationTag: async (path, outPath) => {
     if (!located.has(basename(path))) return path;
     await mkdir(dirname(outPath), { recursive: true });
@@ -223,6 +225,31 @@ describe('publish drafts (#9282)', () => {
 
     await preparePublishDraft(id, 'sunoHook', {}, { ...deps, readSongTitle: async () => '' });
     expect(hook.prepare.mock.calls[1][1].title).toBe('Example Song');
+  });
+
+  it('checks actual Notes video duration and files before opening handoff, and supports link-only notes', async () => {
+    const { id } = await projects.createProject({ name: 'Synthetic Note' });
+    const filename = 'synthetic-notes.mp4';
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, publishKit: {
+      master: { renderHistoryId: current.renderHistoryId },
+      exports: [{ kind: 'vertical-9x16', filename, startSec: 0, endSec: 20 }],
+      copy: { substackNotes: { caption: 'A teaser' } },
+      posts: { substack: { url: 'https://example.substack.com/p/release' } },
+    } } }));
+    const { connect } = fakeBrowser();
+    const notes = adapter({ label: 'Substack Notes' });
+    const deps = { connect, adapters: { substackNotes: notes }, platforms: { substackNotes: { enabled: true } } };
+    await expect(previewPublishPost(id, 'substackNotes', {}, deps)).resolves.toMatchObject({ ready: false });
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, filename), 'synthetic fixture');
+    notesDuration.value = 301;
+    await expect(preparePublishDraft(id, 'substackNotes', {}, deps)).rejects.toMatchObject({ code: 'PUBLISH_ASSET_TOO_LARGE' });
+    expect(connect).not.toHaveBeenCalled();
+    notesDuration.value = 20;
+    const handoff = await preparePublishDraft(id, 'substackNotes', {}, deps);
+    expect(notes.prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ format: 'video', video: { dir: 'videos', name: filename, path: join(PATHS.videos, filename) } }));
+    await discardPublishDraft(id, handoff.draftId);
+    await expect(previewPublishPost(id, 'substackNotes', { substackNotesFormat: 'link' }, deps)).resolves.toMatchObject({ ready: true });
   });
 
   it('previews and fills native Substack with a non-empty full render and refuses missing files before connecting', async () => {

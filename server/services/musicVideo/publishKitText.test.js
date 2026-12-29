@@ -131,6 +131,13 @@ describe('publish copy prompt + parser (#9281)', () => {
     expect(parsePublishCopy(between, ['tiktok'], { hashtags: false }).tiktok.caption).toBe('Para one\n\nPara two');
   });
 
+  it('generates and parses Notes copy independently of the Substack article', () => {
+    const prompt = buildPublishCopyPrompt(project, { platforms: ['substackNotes'] });
+    expect(prompt).toContain('"substackNotes":{"caption"');
+    const copy = parsePublishCopy(JSON.stringify({ substackNotes: { caption: 'A teaser' }, substack: { title: 'Article' } }), ['substackNotes']);
+    expect(copy).toEqual({ substackNotes: { caption: 'A teaser' } });
+  });
+
   it('clips each field to its platform limit and rejects an empty or non-JSON reply', () => {
     const reply = `\`\`\`json\n${JSON.stringify({ youtube: { title: 'T'.repeat(150), tags: ['a', 'b'] }, x: { hook: 'H'.repeat(400), story: 'long' }, stackerNews: { title: 'S'.repeat(120) } })}\n\`\`\``;
     const copy = parsePublishCopy(reply);

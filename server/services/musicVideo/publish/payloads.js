@@ -352,6 +352,24 @@ const BUILDERS = {
       subtitle: text(kit.copy?.substack?.subtitle), body: withLines(body.text, body.lines), crossLinks: body.carried,
     };
   },
+  substackNotes: (project, kit, options = {}) => {
+    const format = options.substackNotesFormat ?? 'video';
+    if (!['video', 'link'].includes(format)) throw missing('Choose a valid Substack Notes format');
+    const caption = text(kit.copy?.substackNotes?.caption);
+    if (!caption) throw missing('Write the Substack Notes caption in the release copy first');
+    const linkTarget = releaseLinkUrl(kit, 'substack') ? 'substack' : releaseLinkUrl(kit, 'youtube') ? 'youtube' : null;
+    const url = linkTarget && releaseLinkUrl(kit, linkTarget);
+    if (format === 'link' && !url) throw missing('Publish the full release on Substack or YouTube and record its link first');
+    const includeLink = url && (format === 'link' || crossLinksEnabled(kit));
+    const links = includeLink ? crossLinkLines([{ target: linkTarget, label: 'Full release', url }], caption) : { lines: [], carried: [], targets: [] };
+    let video = null;
+    if (format === 'video') {
+      const cut = pickVerticalCut(project, options);
+      if (cut.endSec - cut.startSec > 300) throw missing('Substack Notes videos must be 5 minutes or shorter; choose a shorter cut');
+      video = { dir: 'videos', name: cut.filename };
+    }
+    return { format, caption: withLines(caption, links.lines), video, expectedAccount: text(options.expectedAccount) || null, crossLinks: [...links.carried, ...links.targets] };
+  },
   suno: (project, kit, options = {}) => {
     const song = songUrl(kit, options);
     // The adapter finds the song's own menu by its id, so the URL must carry it.
@@ -510,6 +528,10 @@ export function publishPreviewParts(platform, project, payload) {
     case 'substack':
       add('Publication', p.publication); add('Post format', p.substackFormat === 'video' ? 'Native video' : 'Article with YouTube embed'); add('Video at the top', p.video?.name || p.videoUrl); add('Title', p.title); add('Subtitle', p.subtitle); add('Body', p.body);
       add('Saved as', 'A draft in Substack (you choose who gets it)');
+      break;
+    case 'substackNotes':
+      add('Profile to verify', p.expectedAccount ? `@${p.expectedAccount}` : 'Your active Substack profile'); add('Note', p.caption); add('Video', p.video ? cutLabel(project, p.video) : 'Link-only note');
+      add('Posting', 'Review the active profile and post manually in Notes');
       break;
     case 'suno':
       add('Song', p.songUrl); add('Caption', p.caption || '(empty)');

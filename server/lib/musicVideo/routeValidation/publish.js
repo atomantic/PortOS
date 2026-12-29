@@ -26,6 +26,7 @@ export const musicVideoPublishCopyPatchSchema = z.object({
   instagram: z.object({ caption: kitText(2200) }).partial().strict().optional(),
   reddit: z.object({ title: kitText(300), body: kitText(40000) }).partial().strict().optional(),
   stackerNews: z.object({ title: kitText(80), body: kitText(40000) }).partial().strict().optional(),
+  substackNotes: z.object({ caption: kitText(10000) }).partial().strict().optional(),
   substack: z.object({ title: kitText(100), subtitle: kitText(250), body: kitText(40000) }).partial().strict().optional(),
   notes: kitText(8000).optional(),
   // The draft inputs save as they are edited, not only when Draft runs; '' clears a link.
@@ -223,6 +224,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   territory: z.string().max(40),
   // Substack: the publication (name.substack.com or a custom domain); defaults to the account under Where you post.
   publication: z.string().trim().min(1).max(200),
+  substackNotesFormat: z.enum(['video', 'link']),
   substackFormat: z.enum(['video', 'article']),
   songUrl: publishUrl,
   pin: z.boolean(),
@@ -270,7 +272,7 @@ const postOptionValue = z.union([z.string().max(25000), z.boolean(), z.number().
 
 const postOptionsEntry = z.object(Object.fromEntries(Object.keys(musicVideoPublishPrepareSchema.shape)
   .filter((k) => k !== 'again').map((k) => [k, postOptionValue])))
-  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat }).partial().strict();
+  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
 
 const musicVideoPublishPostOptionsSchema = z.object(Object.fromEntries(MUSIC_VIDEO_PUBLISH_TARGETS
   .map((t) => [t, postOptionsEntry]))).partial().strict();
