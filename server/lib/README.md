@@ -50,6 +50,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `github/` | Pull-request actions shared by the GitHub inbox and notification automation. |
 | `grok/` | Isolated Grok media invocation and scoped output handling. |
 | `humanActivity/` | Pure normalizers and candidate builders for the human activity timeline. |
+| `humanoidAvatars/` | Humanoid avatar specifications and validation, procedural and imported GLB construction, and MetaHuman asset parsing. |
 | `huggingFace/` | Hugging Face catalog scoring, file variant selection, and measured-fit reconciliation. |
 | `loops/` | Legacy iteration output cleanup shared by Loops and its data migration. |
 | `harmony/` | Key estimation from pitch-class profiles and chord naming shared by audio and MIDI analysis. |
