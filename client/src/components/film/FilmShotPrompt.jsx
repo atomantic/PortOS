@@ -163,11 +163,11 @@ export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, save
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {view === 'frame' && (
-          <button type="button" disabled={generateBlocked || !still.prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
+          <button type="button" disabled={Boolean(generateBlocked) || !still.prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
             Open Image Gen
           </button>
         )}
-        <button type="button" disabled={generateBlocked || !clip.prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
+        <button type="button" disabled={Boolean(generateBlocked) || !clip.prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
           Open Video Gen
         </button>
         {view === 'frame' ? (
@@ -179,7 +179,9 @@ export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, save
             Reset motion
           </button>
         )}
-        {generateBlocked && <span className="text-[11px] text-port-text-subtle">Save the script first to open a generator.</span>}
+        {generateBlocked && <span className="text-[11px] text-port-text-subtle">
+          {typeof generateBlocked === 'string' ? generateBlocked : 'Save the script first to open a generator.'}
+        </span>}
       </div>
     </details>
   );

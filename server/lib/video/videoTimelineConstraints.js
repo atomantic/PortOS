@@ -9,6 +9,10 @@ export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
   && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
 
+// A missing canvas carries no evidence of a mismatch on a legacy cut or render.
+export const timelineCanvasDiffers = (a, b) => validTimelineCanvas(a) && validTimelineCanvas(b)
+  && (a.width !== b.width || a.height !== b.height);
+
 // A stills-only project has no clip to take geometry from; the server and the editor preview fall back to it.
 export const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
 

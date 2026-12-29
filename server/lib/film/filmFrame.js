@@ -10,6 +10,22 @@ const RATIOS = { '16:9': 16 / 9, '2.39:1': 2.39, '1.85:1': 1.85, '4:3': 4 / 3, '
 /** Width/height ratio of a frame aspect; 16:9 for anything unknown. */
 export const frameRatio = (aspect) => RATIOS[aspect] ?? RATIOS['16:9'];
 
+/** Match measured pixels to a frame preset. Some generators round to blocks (e.g. 1104×816 for 4:3). */
+export function filmSourceAspect(width, height) {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return null;
+  const ratio = width / height;
+  let best = 'other';
+  let tolerance = 0.02;
+  for (const aspect of FRAME_ASPECTS) {
+    const difference = Math.abs(ratio / frameRatio(aspect) - 1);
+    if (difference <= tolerance) {
+      best = aspect;
+      tolerance = difference;
+    }
+  }
+  return best;
+}
+
 /** A draft's frame, with an absent or invalid field read as the default (16:9 at 1080). */
 export function normalizeFrame(frame) {
   const aspect = FRAME_ASPECTS.includes(frame?.aspect) ? frame.aspect : DEFAULT_FRAME.aspect;

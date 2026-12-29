@@ -183,7 +183,7 @@ describe('renderProject admission and cancellation', () => {
     const [clip] = await loadHistory();
     const older = { id: 'older', timelineProjectId: pid, createdAt: '2026-01-01T00:00:00.000Z' };
     loadHistory.mockResolvedValue([older, entry, clip]);
-    const lastRender = { historyId: jobId, at: entry.createdAt, filename: entry.filename };
+    const lastRender = { historyId: jobId, at: entry.createdAt, filename: entry.filename, canvas: { width: 768, height: 512 } };
     expect(await projectRenderState(pid)).toEqual({ lastRender });
     expect(entry.filename).toMatch(/^timeline-.*\.mp4$/);
     expect(await projectRenderState(pid, { segments: [], overlays: [], audio: { tracks: [], clipVolume: 1 } }))
@@ -204,6 +204,26 @@ describe('renderProject admission and cancellation', () => {
     readJSONFile.mockResolvedValue([{ ...stored, clips: [{ clipId: 'c1', inSec: 0, outSec: 1.5 }] }]);
     await finish(renderProject(pid, { refuseUnchanged: true }));
     expect(h.procs).toHaveLength(3);
+  });
+
+  it('allows a fresh render when the saved MP4 size differs even with a matching cut hash', async () => {
+    const pid = 'timeline-frame';
+    prime(pid);
+    const [stored] = await readJSONFile();
+    const project = { ...stored, canvas: { width: 1440, height: 1080 } };
+    readJSONFile.mockResolvedValue([project]);
+    const render = async () => {
+      const { jobId } = await renderProject(pid, { refuseUnchanged: true });
+      lastProc().emit('close', 0, null);
+      await vi.waitFor(() => expect(getRenderJobStatus(jobId).status).toBe('complete'));
+    };
+    await render();
+    const [entry] = await mutateVideoHistory.mock.lastCall[0]([]);
+    expect(entry).toMatchObject(project.canvas);
+    const [clip] = await loadHistory();
+    loadHistory.mockResolvedValue([{ ...entry, width: 1920 }, clip]);
+    await render();
+    expect(h.procs).toHaveLength(2);
   });
 
   it('releases the reservation when setup fails before spawn', async () => {

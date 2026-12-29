@@ -26,7 +26,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { PATHS, ensureDir, atomicWrite, unlinkGuarded, copyFileGuarded } from '../lib/fileUtils.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
-import { generateThumbnail, probeVideoDuration, probeMediaTags } from '../lib/ffmpeg.js';
+import { readMp4TrackSize } from '../lib/video/mp4TrackSize.js';
+import { generateThumbnail, probeVideoDuration, probeVideoGeometry, probeMediaTags } from '../lib/ffmpeg.js';
 import { extractGenerationMetadataEntries } from '../lib/pngMetadata.js';
 import { mutateVideoHistory } from './videoGen/history.js';
 import { videoGenEvents } from './videoGen/events.js';
@@ -116,13 +117,17 @@ async function persistGalleryVideo(header, originalName, size, write, generation
   const entry = await withBackupAssetPublication(async () => {
     try {
       await write(outPath);
-      // Both best-effort: a missing ffmpeg/ffprobe degrades to a thumbnail-less
-      // entry (normalizeVideo renders a no-preview tile), never a failed upload.
-      const [thumbnail, durationSec, tags] = await Promise.all([
+      // Geometry includes duration. Keep the duration-only fallback for streams
+      // without a usable frame rate. Missing ffmpeg/ffprobe never prevents upload.
+      const [thumbnail, geometry, tags, display] = await Promise.all([
         generateThumbnail(outPath, id).catch(() => null),
-        probeVideoDuration(outPath).catch(() => null),
+        probeVideoGeometry(outPath).catch(() => null),
         probeMediaTags(outPath).catch(() => null),
+        ext === 'webm' ? null : readMp4TrackSize(outPath).catch(() => null),
       ]);
+      // Track dimensions account for phone rotation, unlike the raw video stream.
+      const dimensions = display ?? geometry;
+      const durationSec = geometry?.durationSec ?? await probeVideoDuration(outPath).catch(() => null);
       if (!thumbnail) await unlinkGuarded(join(PATHS.videoThumbnails, `${id}.jpg`)).catch(() => {});
       const title = typeof originalName === 'string' && originalName.trim()
         ? originalName.trim().slice(0, 200)
@@ -136,6 +141,8 @@ async function persistGalleryVideo(header, originalName, size, write, generation
         ...(metadata.model ? { modelId: metadata.model } : {}),
         ...(metadata.cfgScale != null ? { guidanceScale: metadata.cfgScale } : {}),
         ...generation,
+        // The imported file can be a different size from its embedded generation settings.
+        ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}),
         ...(tags === null ? { importWarnings: ['Embedded prompt metadata could not be inspected (ffprobe unavailable or invalid media).'] } : {}),
       };
       await mutateVideoHistory((history) => { history.unshift(entry); return history; });

@@ -72,9 +72,11 @@ vi.mock('../lib/backupSnapshotBoundary.js', async (original) => {
 });
 vi.mock('../lib/ffmpeg.js', () => ({
   generateThumbnail: vi.fn(() => traceStage('thumbnail', async () => null)),
+  probeVideoGeometry: vi.fn(() => traceStage('geometry', async () => ({ width: 1440, height: 1080, durationSec: 2 }))),
   probeVideoDuration: vi.fn(() => traceStage('duration', async () => 2)),
   probeMediaTags: vi.fn(() => traceStage('tags', async () => ({}))),
 }));
+vi.mock('../lib/video/mp4TrackSize.js', () => ({ readMp4TrackSize: vi.fn(async () => null) }));
 vi.mock('./videoGen/history.js', () => ({ mutateVideoHistory: vi.fn((mutate) => traceStage('history', async () => {
   if (uploadState.fail) throw new Error('history write failed');
   uploadState.history = mutate(uploadState.history);
@@ -176,12 +178,19 @@ describe('saveUploadedGalleryVideo validation', () => {
 });
 
 
+it('uses the displayed dimensions of a rotated upload before its raw stream dimensions', () => fixture.run(async () => {
+  const { readMp4TrackSize } = await import('../lib/video/mp4TrackSize.js');
+  readMp4TrackSize.mockResolvedValueOnce({ width: 1080, height: 1440 });
+  const entry = await saveUploadedGalleryVideoBuffer(ftyp('qt  '));
+  expect(entry).toMatchObject({ width: 1080, height: 1440, durationSec: 2 });
+}));
+
 it('preserves staged video bytes and removes failed imports', () => fixture.run(async () => {
   const tempPath = join(uploadState.root, 'source.mp4');
   const bytes = Buffer.concat([ftyp('isom'), Buffer.from('synthetic staged video payload')]);
   writeFileSync(tempPath, bytes);
   const entry = await saveUploadedGalleryVideoFile(tempPath, 'staged.mp4');
-  expect(entry).toMatchObject({ title: 'staged.mp4', source: 'upload', durationSec: 2 });
+  expect(entry).toMatchObject({ title: 'staged.mp4', source: 'upload', durationSec: 2, width: 1440, height: 1080 });
   expect(uploadState.history[0]).toEqual(entry);
   expect(readFileSync(join(uploadState.root, entry.filename)).equals(bytes)).toBe(true);
   uploadState.fail = true;
@@ -193,12 +202,14 @@ it('preserves staged video bytes and removes failed imports', () => fixture.run(
 
 it('projects embedded video tags with the PNG import parser and preserves original bytes', () => fixture.run(async () => {
   uploadState.fail = false;
-  const { probeMediaTags } = await import('../lib/ffmpeg.js');
+  const { probeMediaTags, probeVideoGeometry, probeVideoDuration } = await import('../lib/ffmpeg.js');
   const parameters = 'Paper boat\nNegative prompt: text\nSteps: 20, Seed: 42, Size: 512x512, CFG scale: 7, Model: example-model';
   probeMediaTags.mockResolvedValueOnce({ comment: parameters, title: 'must not become a prompt' });
   const bytes = ftyp('isom');
   const entry = await saveUploadedGalleryVideoBuffer(bytes, '../../universe-character.mp4');
   expect(entry).toMatchObject({ prompt: 'Paper boat', negativePrompt: 'text', seed: 42, source: 'upload', modelId: 'example-model', guidanceScale: 7 });
+  expect(entry).toMatchObject({ width: 1440, height: 1080 });
+  expect(probeVideoDuration).not.toHaveBeenCalled();
   expect(entry.universeId).toBeUndefined();
   expect(uploadState.history[0]).toEqual(entry);
   expect(readFileSync(join(uploadState.root, entry.filename))).toEqual(bytes);
@@ -209,7 +220,10 @@ it('projects embedded video tags with the PNG import parser and preserves origin
   probeMediaTags.mockResolvedValueOnce({ metadata: '{invalid JSON', title: 'Do not infer this' });
   expect(await saveUploadedGalleryVideoBuffer(bytes)).not.toHaveProperty('prompt');
   probeMediaTags.mockResolvedValueOnce(null);
-  expect(await saveUploadedGalleryVideoBuffer(bytes)).toMatchObject({ importWarnings: [expect.stringContaining('could not be inspected')] });
+  probeVideoGeometry.mockResolvedValueOnce(null);
+  const unmeasured = await saveUploadedGalleryVideoBuffer(bytes);
+  expect(unmeasured).toMatchObject({ durationSec: 2, importWarnings: [expect.stringContaining('could not be inspected')] });
+  expect(unmeasured).not.toHaveProperty('width');
 }));
 
 // A caller has already failed, but history is still pending: teardown must keep

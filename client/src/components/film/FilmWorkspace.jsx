@@ -161,6 +161,11 @@ export default function FilmWorkspace({
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
   const stillsRevision = drafts.find((item) => item.id === activeDraftId) || null;
+  // Batches and credit cards use the saved frame. A failed edit stays visible until Retry.
+  const frameBlock = finishing.framePending
+    ? (finishing.error ? 'Retry the frame save in Project.' : 'Saving the project frame…')
+    : null;
+  const renderBlock = action => dirty || saving || disabled || !stillsRevision?.contentHash ? `Save the script before ${action}.` : frameBlock;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
@@ -791,7 +796,7 @@ export default function FilmWorkspace({
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           onGenerate={onGenerate}
-          generateBlocked={generateBlocked}
+          generateBlocked={frameBlock ?? generateBlocked}
           onAddNote={disabled ? null : addNote}
           onDoneNote={disabled ? null : doneNote}
           promptContext={{
@@ -967,11 +972,11 @@ export default function FilmWorkspace({
           checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }}
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
-            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
+            blocked: renderBlock('rendering stills'),
           }}
           clips={{
             workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, waiting: clipJobs.waiting, failed: clipJobs.failed, loadError: clipJobs.loadError,
-            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before queueing clips.' : null,
+            blocked: renderBlock('queueing clips'),
           }}
         />
       ) : (
@@ -1118,7 +1123,7 @@ export default function FilmWorkspace({
       padless: true,
       content: (
         <Suspense fallback={<p role="status" className="p-3 text-xs text-port-text-muted">Opening ingredients…</p>}>
-          <FilmIngredientsPanel key={workId} workId={workId} scenes={activeDraftTextPending ? null : plan.scenes}
+          <FilmIngredientsPanel key={workId} workId={workId} frameAspect={finishing.frame?.aspect} scenes={activeDraftTextPending ? null : plan.scenes}
             onShot={ready ? next => { select(next); showPanel('stage'); } : null} />
         </Suspense>
       ),
@@ -1186,7 +1191,7 @@ export default function FilmWorkspace({
           title={title}
           frame={finishing.frame}
           project={filmProject}
-          blocked={dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before saving credits.' : null}
+          blocked={renderBlock('saving credits')}
           onClose={() => setCreditEditor(null)}
           onSave={async (input) => {
             const savedId = await onSaveCredits({ ...input, shotId: creditEditor.shotId });
@@ -1223,7 +1228,7 @@ export default function FilmWorkspace({
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
           posterFile={posterFile}
           onGenerate={onGenerate}
-          generateBlocked={generateBlocked}
+          generateBlocked={frameBlock ?? generateBlocked}
           promptContext={{
             title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
             savedPrompt: finishing.shots[shot.sceneId]?.prompt,
@@ -1240,7 +1245,7 @@ export default function FilmWorkspace({
           inlineRender={{
             revision: stillsRevision,
             stable: stableIds.has(shot.sceneId),
-            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering takes.' : null,
+            blocked: renderBlock('rendering takes'),
             stillJobs,
             clipJobs,
           }} />
