@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { clamp } from '../lib/formatters';
 import { findSegmentAt, audioTrackStateAt, segmentVolumeAt, playedDuration, clipSourceTimeAt } from '../lib/videoTimelineModel';
 import { clipSpeedRate } from '../lib/musicVideoLayers.js';
 
-export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible }) {
-  const [t, setT] = useState(0); // project-time in seconds
+export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible, onFrameRef }) {
+  const [t, setT] = useState(0); // project-time in seconds (committed on boundaries, pause, seek, end, clamp)
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
 
@@ -26,38 +26,27 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   // One <audio> element per bed track, keyed by its client-side _key.
   const bedRefs = useRef(new Map());
 
+  // Live playback inputs read by the rAF loop without restarting it on unrelated prop changes.
+  const liveRef = useRef({ playSegments, playTracks, clipVolume, total, metaFor, visible, muted });
+  useLayoutEffect(() => {
+    liveRef.current = { playSegments, playTracks, clipVolume, total, metaFor, visible, muted };
+  }, [playSegments, playTracks, clipVolume, total, metaFor, visible, muted]);
+
   // Clamp the playhead into [0, total] when the timeline duration shrinks
   // (segment removal, tighter trim, etc.). Without this, t can exceed total
   // and findSegmentAt returns a `within` past the last segment's end — the
   // preview seeks to black frames.
   useEffect(() => {
-    if (t > total) { setT(total); setPlaying(false); }
-  }, [total, t]);
+    if (playheadRef.current > total || t > total) {
+      playheadRef.current = total;
+      setT(total);
+      setPlaying(false);
+    }
+  }, [total, t, playheadRef]);
 
-  useEffect(() => { playheadRef.current = t; }, [t, playheadRef]);
-
-  // Playback: keep a single <video> element that follows project-time. On every
-  // rAF tick, advance `t` by elapsed wall-time; the sync effects below drive
-  // the media elements from it.
   useEffect(() => {
-    if (!playing) return;
-    let lastTick = performance.now();
-    const tick = (now) => {
-      const dt = (now - lastTick) / 1000;
-      lastTick = now;
-      setT((prev) => {
-        const next = prev + dt;
-        if (next >= total) {
-          setPlaying(false);
-          return total;
-        }
-        return next;
-      });
-      frame = requestAnimationFrame(tick);
-    };
-    let frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, total]);
+    if (!playing) playheadRef.current = t;
+  }, [t, playing, playheadRef]);
 
   const { index: activeIndex, within: activeWithin, startAtProj: activeStart } = useMemo(
     () => findSegmentAt(playSegments, t),
@@ -72,6 +61,94 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
 
   // A clip whose record is not there has nothing to play.
   const playable = activeSegment?.type === 'clip' && !!metaFor(activeSegment.clipId);
+
+  // Track which segment index and hold-tail state React has committed, so the rAF loop
+  // only triggers a React state update when crossing a boundary or hold transition.
+  const committedRef = useRef({ index: activeIndex, holding });
+  useLayoutEffect(() => {
+    committedRef.current = { index: activeIndex, holding };
+  }, [activeIndex, holding]);
+
+  // Playback: keep live project-time in `playheadRef.current` on every rAF tick,
+  // driving media sync and DOM refs directly without 60Hz React re-renders.
+  // React state `t` commits only on segment boundaries, hold-tail transitions, or timeline end.
+  useEffect(() => {
+    if (!playing) return;
+    let lastTick = performance.now();
+    const tick = (now) => {
+      const dt = (now - lastTick) / 1000;
+      lastTick = now;
+      const {
+        playSegments: segs,
+        playTracks: tracks,
+        clipVolume: clipVol,
+        total: endSec,
+        metaFor: getMeta,
+        visible: isVisible,
+        muted: isMuted,
+      } = liveRef.current;
+
+      const next = playheadRef.current + dt;
+      if (next >= endSec) {
+        playheadRef.current = endSec;
+        const endInfo = findSegmentAt(segs, endSec);
+        const endSeg = endInfo.index >= 0 ? segs[endInfo.index] : null;
+        onFrameRef?.current?.(endSec, endInfo, endSeg);
+        setT(endSec);
+        setPlaying(false);
+        return;
+      }
+
+      playheadRef.current = next;
+      const segInfo = findSegmentAt(segs, next);
+      const seg = segInfo.index >= 0 ? segs[segInfo.index] : null;
+      const nextHolding = seg?.type === 'clip' && seg.holdSec > 0 && segInfo.within >= playedDuration(seg);
+
+      if (segInfo.index !== committedRef.current.index || nextHolding !== committedRef.current.holding) {
+        committedRef.current = { index: segInfo.index, holding: nextHolding };
+        setT(next);
+      }
+
+      // Per-frame media sync: reversed-clip stepping, late-metadata target, and clip volume fade.
+      const video = videoRef.current;
+      if (isVisible && video && seg) {
+        const segPlayable = seg.type === 'clip' && !!getMeta(seg.clipId);
+        if (segPlayable) {
+          const wantTime = clipSourceTimeAt(seg, segInfo.within);
+          const segReversed = seg.reverse === true;
+          wantRef.current.time = wantTime;
+          wantRef.current.paused = nextHolding || segReversed;
+          if (segReversed && Math.abs(video.currentTime - wantTime) > 0.001) {
+            video.currentTime = wantTime;
+          }
+        }
+        if (video.muted !== isMuted) video.muted = isMuted;
+        const vol = segmentVolumeAt(seg, clipVol, segInfo.within);
+        if (Math.abs(video.volume - vol) > 0.01) video.volume = vol;
+      }
+
+      // Per-frame audio bed drift and volume sync.
+      for (const track of tracks) {
+        const el = bedRefs.current.get(track._key);
+        if (!el) continue;
+        const state = audioTrackStateAt(track, next);
+        if (el.muted !== isMuted) el.muted = isMuted;
+        const want = clamp(state.volume, 0, 1);
+        if (Math.abs(el.volume - want) > 0.01) el.volume = want;
+        if (!state.active) {
+          if (!el.paused) el.pause();
+          continue;
+        }
+        if (Math.abs(el.currentTime - state.sourceTime) > 0.25) el.currentTime = state.sourceTime;
+        if (el.paused) el.play().catch(() => {});
+      }
+
+      onFrameRef?.current?.(next, segInfo, seg);
+      frame = requestAnimationFrame(tick);
+    };
+    let frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, total, playheadRef, onFrameRef]);
 
   // Sync the <video> element to project-time whenever the active segment or the
   // scrub position changes. A still or a missing clip has no video source — the
@@ -169,13 +246,27 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     return () => { for (const el of els.values()) el?.pause(); };
   }, []);
 
-  const seek = (seconds) => { setPlaying(false); setT(seconds); };
+  const seek = useCallback((seconds) => {
+    playheadRef.current = seconds;
+    setPlaying(false);
+    setT(seconds);
+  }, [playheadRef]);
   // At the end of the cut there is nothing left to play, so Play starts it over, as in Film.
-  const togglePlaying = () => {
-    if (!playing && t >= total) setT(0);
-    setPlaying((current) => !current);
-  };
-  const toggleMuted = () => setMuted((current) => !current);
+  const togglePlaying = useCallback(() => {
+    if (playing) {
+      const live = clamp(playheadRef.current, 0, total);
+      playheadRef.current = live;
+      setT(live);
+      setPlaying(false);
+      return;
+    }
+    if (playheadRef.current >= total) {
+      playheadRef.current = 0;
+      setT(0);
+    }
+    setPlaying(true);
+  }, [playing, total, playheadRef]);
+  const toggleMuted = useCallback(() => setMuted((current) => !current), []);
 
   return {
     t, playing, muted, seek, togglePlaying, toggleMuted,

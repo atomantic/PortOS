@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -365,4 +366,201 @@ it('stops the clip before a missing one instead of playing it on', () => {
   seekTo(5);
   expect(video).not.toHaveClass('invisible');
   expect(screen.queryByText('Source missing')).toBeNull();
+});
+
+it('drives playhead, slider, timecode, fade scrim, overlay opacity, video volume, and audio bed via refs without React re-renders within a clip', () => {
+  const props = fixture();
+  const onRender = vi.fn();
+  const { container } = render(
+    <Profiler id="workspace" onRender={onRender}>
+      <VideoTimelineWorkspace {...props} />
+    </Profiler>,
+  );
+  const video = container.querySelector('video');
+  const audio = container.querySelector('audio');
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+  const caption = screen.getByTestId('overlay-preview');
+
+  seekTo(2);
+  fireEvent.loadedMetadata(video);
+
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  onRender.mockClear();
+
+  const step = (ms) => {
+    now += ms;
+    const tick = requestFrame.mock.lastCall[0];
+    act(() => tick(now));
+  };
+
+  step(250); // t = 2.25
+  step(250); // t = 2.50
+  expect(onRender).not.toHaveBeenCalled();
+  expect(props.playheadRef.current).toBeCloseTo(2.5);
+  expect(screen.getByTestId('playhead')).toHaveStyle({ transform: 'translateX(150px)' });
+  expect(slider).toHaveValue('2.5');
+  expect(screen.getByText('0:02.50')).toBeInTheDocument();
+  expect(Number(screen.getByTestId('fade-scrim').style.opacity)).toBeCloseTo(0.5);
+  expect(Number(caption.style.opacity)).toBeCloseTo(0.4);
+  expect(video.volume).toBeCloseTo(0.2);
+  expect(audio.volume).toBeCloseTo(0.6);
+
+  step(600); // t = 3.10 (past fade-in and past bed end at 3.0)
+  expect(onRender).not.toHaveBeenCalled();
+  expect(screen.getByTestId('playhead')).toHaveStyle({ transform: 'translateX(186px)' });
+  expect(slider).toHaveValue('3.1');
+  expect(screen.getByText('0:03.10')).toBeInTheDocument();
+  expect(Number(screen.getByTestId('fade-scrim').style.opacity)).toBeCloseTo(0);
+  expect(Number(caption.style.opacity)).toBeCloseTo(0.8);
+  expect(video.volume).toBeCloseTo(0.4);
+  expect(audio.volume).toBe(0);
+});
+
+it('commits React state on segment boundary, hold-tail transition, pause, and seek-to-same-t', () => {
+  const held = { _key: 'held', type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 2, holdSec: 2 };
+  const props = { ...fixture(), lanes: { segments: [still, held], overlays: [], audio: { clipVolume: 1, tracks: [] } }, playSegments: [still, held], playTracks: [], total: 6 };
+  const onRender = vi.fn();
+  const { container } = render(
+    <Profiler id="workspace" onRender={onRender}>
+      <VideoTimelineWorkspace {...props} />
+    </Profiler>,
+  );
+  const video = container.querySelector('video');
+  const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  onRender.mockClear();
+
+  const step = (ms) => {
+    now += ms;
+    const tick = requestFrame.mock.lastCall[0];
+    act(() => tick(now));
+  };
+
+  // Within segment 0 (still 0..2s): zero React renders.
+  step(500);
+  step(500);
+  expect(onRender).not.toHaveBeenCalled();
+
+  // Seek back to 0 (same React `t` as before playback started) must reset DOM refs.
+  fireEvent.keyDown(ruler, { key: 'Home' });
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('0');
+  expect(screen.getByTestId('playhead')).toHaveStyle({ transform: 'translateX(0px)' });
+  expect(screen.getByText('0:00.00')).toBeInTheDocument();
+
+  // Play across segment boundary (still -> held clip at 2s).
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  onRender.mockClear();
+  step(1000);
+  expect(onRender).not.toHaveBeenCalled();
+  step(1200); // t = 2.2s -> enters segment 1
+  expect(onRender).toHaveBeenCalled();
+  expect(screen.getByTestId('playing-clip')).toHaveStyle({ left: '120px', width: '240px' });
+  expect(ruler).toHaveAttribute('aria-valuenow', '2.2');
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:02.20');
+  expect(screen.getByRole('button', { name: 'Split' })).not.toHaveAttribute('aria-disabled');
+
+  fireEvent.loadedMetadata(video);
+  onRender.mockClear();
+  step(800); // t = 3.0s -> still in played portion of segment 1
+  expect(onRender).not.toHaveBeenCalled();
+
+  // Cross into held tail (playedDuration = 2s, so within >= 2s at t = 4.2s).
+  HTMLMediaElement.prototype.pause.mockClear();
+  step(1200); // t = 4.2s
+  expect(onRender).toHaveBeenCalled();
+  expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
+  expect(video.currentTime).toBe(2);
+
+  // Within held tail: zero React renders until Pause.
+  onRender.mockClear();
+  step(500); // t = 4.7s
+  expect(onRender).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  expect(onRender).toHaveBeenCalled();
+  expect(ruler).toHaveAttribute('aria-valuenow', '4.7');
+  expect(props.playheadRef.current).toBeCloseTo(4.7);
+});
+
+it('evaluates cutClip against live playheadRef.current when clicking Split during active playback', () => {
+  const fullClip = { _key: 'clip', type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4, volume: 1 };
+  const props = {
+    ...fixture(),
+    lanes: { segments: [fullClip], overlays: [], audio: { clipVolume: 1, tracks: [] } },
+    playSegments: [fullClip],
+    playTracks: [],
+    total: 4,
+  };
+  render(<VideoTimelineWorkspace {...props} />);
+  expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-disabled', 'true');
+
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  now += 1500;
+  act(() => requestFrame.mock.lastCall[0](now));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+  expect(props.cutSegment).toHaveBeenCalledOnce();
+  const [key, parts, what] = props.cutSegment.mock.lastCall;
+  expect([key, what, parts.map((part) => [part.inSec, part.outSec])]).toEqual(['clip', 'split', [[0, 1.5], [1.5, 4]]]);
+  expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+  expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('1.5');
+});
+
+it('auto-scrolls lanes during rAF playback without React re-renders and cuts 600-frame renders by >= 95%', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const segments = Array.from({ length: 20 }, (_, i) => ({
+    _key: `seg-${i}`,
+    type: 'still',
+    assetKind: 'images',
+    assetFile: 'opening.png',
+    durationSec: 2.5,
+  }));
+  const props = {
+    ...fixture(),
+    lanes: { segments, overlays: [overlay], audio: { clipVolume: 0.8, tracks: [bed] } },
+    playSegments: segments,
+    total: 50,
+  };
+  const onRender = vi.fn();
+  render(
+    <Profiler id="workspace" onRender={onRender}>
+      <VideoTimelineWorkspace {...props} />
+    </Profiler>,
+  );
+
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  onRender.mockClear();
+
+  // Simulate 10 seconds at 60fps (600 frames across 4 segments of 2.5s each).
+  const frameMs = 1000 / 60;
+  for (let i = 0; i < 600; i += 1) {
+    now += frameMs;
+    const tick = requestFrame.mock.lastCall[0];
+    act(() => tick(now));
+  }
+
+  // Only segment boundary crossings trigger React renders (>= 95% reduction from 600).
+  expect(onRender.mock.calls.length).toBeLessThanOrEqual(5);
+  // At t = 10s, playhead is at 10 * 60 + 8 = 608px > clientWidth (600px), so auto-scroll moved lanes.
+  expect(lanesOf().scrollLeft).toBeGreaterThan(0);
 });
