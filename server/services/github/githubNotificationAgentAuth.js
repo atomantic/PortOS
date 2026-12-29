@@ -18,19 +18,19 @@ const allowed = (account, origin) => account.enabled
   && (account.trust !== 'private' || account.allowAgents === true);
 
 /**
- * Returns an execution-only overlay, or null for tasks outside the inbox.
+ * Returns the verified account and an execution-only environment overlay.
  * Older generic tasks already retained the account id and host; use that
  * trusted binding. Older security tasks did not identify an account and must
  * be queued again rather than guessing one from the repository owner. A PR
  * review's concrete viewer selector also works independently: an operator's
  * explicit account selection does not inherit inbox automation policy.
  */
-export async function resolveNotificationAgentEnv(task) {
+export async function resolveNotificationAgentAuthorization(task) {
   const metadata = task.metadata || {};
   const inboxBinding = metadata.githubNotificationAccount || metadata.githubNotificationResolve;
   const selector = metadata.githubAccount;
   const binding = inboxBinding || (selector ? { accountId: selector.id, host: selector.host } : null);
-  if (!binding && !metadata.githubSecurityFix) return null;
+  if (!binding && !metadata.githubSecurityFix) return { env: null, account: null };
   if (typeof binding?.accountId !== 'string' || !binding.accountId || typeof binding.host !== 'string'
     || (Object.hasOwn(binding, 'login') && binding.login !== null && typeof binding.login !== 'string')) throw unavailable();
   const origin = binding.origin || metadata.githubNotificationResolve?.origin || metadata.githubSecurityFix?.origin;
@@ -79,12 +79,19 @@ export async function resolveNotificationAgentEnv(task) {
   const email = host === 'github.com'
     ? `${identity.id}+${identity.login}@users.noreply.github.com` : identity.email;
   return {
-    ...overlay,
-    ...(email ? {
-      GIT_AUTHOR_NAME: identity.name || identity.login,
-      GIT_AUTHOR_EMAIL: email,
-      GIT_COMMITTER_NAME: identity.name || identity.login,
-      GIT_COMMITTER_EMAIL: email,
-    } : {}),
+    account: { ...latest, host },
+    env: {
+      ...overlay,
+      ...(email ? {
+        GIT_AUTHOR_NAME: identity.name || identity.login,
+        GIT_AUTHOR_EMAIL: email,
+        GIT_COMMITTER_NAME: identity.name || identity.login,
+        GIT_COMMITTER_EMAIL: email,
+      } : {}),
+    },
   };
+}
+
+export async function resolveNotificationAgentEnv(task) {
+  return (await resolveNotificationAgentAuthorization(task)).env;
 }
