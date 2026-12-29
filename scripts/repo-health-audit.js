@@ -10,6 +10,7 @@ import { BOUNDED_DYNAMIC_IMPORTS, createModuleGraph, MODULE_SOURCE_RE, moduleSpe
 import { auditBundle } from './lib/repoHealthBundle.js';
 
 const WORKSPACES = ['server', 'client', 'scripts', 'autofixer', 'browser'];
+export const HYGIENE_WORKSPACES = Object.freeze([...WORKSPACES, 'lib']);
 const SPRAWL_ROOTS = ['server/lib', 'server/services', 'server/routes', 'client/src/lib',
   'client/src/hooks', 'client/src/pages', 'client/src/services'];
 const COMPONENTS = 'client/src/components';
@@ -65,7 +66,7 @@ function inventory(root) {
       }
     }
   }
-  for (const workspace of [...WORKSPACES, 'lib']) visit(workspace);
+  for (const workspace of HYGIENE_WORKSPACES) visit(workspace);
   return { sources: sources.sort(), flat };
 }
 

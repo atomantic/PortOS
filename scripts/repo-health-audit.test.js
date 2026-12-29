@@ -138,6 +138,30 @@ describe('repository health audit', () => {
     });
   });
 
+  it('flags a module as unreferenced when its sole import is removed from an existing test or client root loader', async () => {
+    write('server/lib/testOnlyHelper.js', 'export const helper = 1;');
+    write('server/lib/testOnlyHelper.test.js', "import { helper } from './testOnlyHelper.js';\nexport { helper };");
+    write('client/src/lib/viteHelper.js', 'export const plugin = 1;');
+    write('client/vite.config.js', "import { plugin } from './src/lib/viteHelper.js';\nexport default { plugin };");
+
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      status: 'complete',
+      testOnly: ['server/lib/testOnlyHelper.js'],
+      unreferenced: [],
+    });
+
+    // Editing the existing test to drop the sole import orphans testOnlyHelper.js.
+    write('server/lib/testOnlyHelper.test.js', 'export const kept = true;');
+    // Editing client/vite.config.js to drop its reference orphans viteHelper.js.
+    write('client/vite.config.js', 'export default {};');
+
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      status: 'complete',
+      testOnly: [],
+      unreferenced: ['client/src/lib/viteHelper.js', 'server/lib/testOnlyHelper.js'],
+    });
+  });
+
   it('sums unique entry bytes and walks a plain build, including Vite preloads and CSS assets', async () => {
     expect((await audit(root, 'bundle')).bundle).toEqual({ status: 'missing' });
     const main = `import './vendor.js'; import('./lazy.js'); const deps = ['assets/lazy.css'];`;

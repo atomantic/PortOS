@@ -78,7 +78,7 @@ function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedF
 function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = null }) {
   const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
   const database = databaseJob(changed, trackedSet);
-  const hygiene = hygieneAffected(changed, trackedSet);
+  const hygiene = hygieneAffected(changed);
   const trigger = fullTriggerFor(changed);
   if (trigger) {
     const reason = `${trigger.reason}: ${trigger.path}`;

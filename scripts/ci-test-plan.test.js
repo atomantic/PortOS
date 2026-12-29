@@ -16,6 +16,7 @@ import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
+import { HYGIENE_WORKSPACES } from './repo-health-audit.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 const PLANNER = join(import.meta.dirname, 'ci-test-plan.js');
@@ -155,6 +156,25 @@ describe('planner CLI', () => {
     write('scripts/my-tool', '#!/bin/sh\necho "$1"\n');
     commit();
     expect(pullRequest(notes)).toMatchObject({ lint_mode: 'files', lint_files: ['scripts/my-tool'], shell_lint: true });
+  });
+
+  it('runs repository hygiene on PRs that edit an existing test or a client root loader', () => {
+    const { write, commit, pullRequest } = createRepo();
+    write('server/lib/testOnlyHelper.js', 'export const value = 1;\n');
+    write('server/lib/testOnlyHelper.test.js', "import { value } from './testOnlyHelper.js';\nexport { value };\n");
+    write('client/src/lib/viteHelper.js', 'export const plugin = 1;\n');
+    write('client/vite.config.js', "import { plugin } from './src/lib/viteHelper.js';\nexport default { plugin };\n");
+    const base = commit();
+
+    // Removing the sole import from an existing test must still trigger PR hygiene.
+    write('server/lib/testOnlyHelper.test.js', 'export const kept = true;\n');
+    const afterTestEdit = commit();
+    expect(pullRequest(base).hygiene).toBe(true);
+
+    // Editing a client root loader (client/vite.config.js) must also trigger PR hygiene.
+    write('client/vite.config.js', 'export default {};\n');
+    commit();
+    expect(pullRequest(afterTestEdit).hygiene).toBe(true);
   });
 
   it('plans a push from what changed since the last green run of main, and runs the database tests when nobody knows', () => {
@@ -357,23 +377,23 @@ describe('the real repository', () => {
     expect(plan.windowsFiles).toEqual([...WINDOWS_CONTRACT_TESTS].sort());
   });
 
-  it('selects repository hygiene on PRs only when scanned workspaces are affected, and always on full and non-snapshot pushes', () => {
+  it('selects repository hygiene on PRs for all scanned workspaces and existing test edits, and skips docs/snapshots', () => {
     const pr = (changed, tracked = changed) => githubPlanOutput(buildCiTestPlan(changed, { ciTier: 'pr', trackedFiles: tracked }));
     expect(pr(['docs/README.md']).hygiene).toBe(false);
     expect(pr(['.quality.json']).hygiene).toBe(false);
     expect(pr(['.github/workflows/ci.yml']).hygiene).toBe(false);
-    expect(pr(['server/lib/bufferedSpawn.test.js']).hygiene).toBe(false);
+    // Editing an existing test can drop the sole import of a testOnly module and orphan it on main.
+    expect(pr(['server/lib/bufferedSpawn.test.js']).hygiene).toBe(true);
+    expect(pr(['client/src/App.test.jsx']).hygiene).toBe(true);
     // Deleted test under a scanned workspace can leave a module unreferenced.
     expect(pr(['server/lib/removed.test.js'], []).hygiene).toBe(true);
-    for (const path of [
-      'server/services/auth.js',
-      'client/src/pages/Weather.jsx',
-      'scripts/repo-health-audit.js',
-      'autofixer/index.js',
-      'browser/index.js',
-      'lib/ports.js',
-    ]) {
+    // Client root loaders sit outside client/src/ but are scanned by repo-health-audit.js.
+    for (const path of ['client/vite.config.js', 'client/postcss.config.js']) {
       expect(pr([path]).hygiene, path).toBe(true);
+    }
+    // Every workspace scanned by repo-health-audit.js must stay aligned with the planner.
+    for (const workspace of HYGIENE_WORKSPACES) {
+      expect(pr([`${workspace}/entry.js`]).hygiene, workspace).toBe(true);
     }
     expect(githubPlanOutput(buildCiTestPlan([], { ciTier: 'push', trackedFiles })).hygiene).toBe(true);
     expect(githubPlanOutput(buildCiTestPlan([], { ciTier: 'full', trackedFiles })).hygiene).toBe(true);
