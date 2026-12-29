@@ -49,7 +49,7 @@ export default function WorkEditorProsePane({
       {viewMode !== 'review' && (
         <div
           className={`absolute bottom-2 right-3 flex items-center gap-3 text-[11px] px-2 py-1 rounded pointer-events-none ${
-            readingTheme === 'light' ? 'text-gray-700 bg-[var(--wr-reading-paper)]/85' : 'text-gray-500 bg-port-bg/80'
+            readingTheme === 'light' ? 'text-gray-700 bg-(--wr-reading-paper)/85' : 'text-gray-500 bg-port-bg/80'
           }`}
         >
           <span>{formatCount(wordCount)} words</span>

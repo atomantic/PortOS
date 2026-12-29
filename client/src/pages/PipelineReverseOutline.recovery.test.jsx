@@ -46,7 +46,7 @@ const renderPage = () => render(
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
   getPipelineSeries.mockReset().mockResolvedValue({ id: 'ser-1', name: 'Example Series' });
   getReverseOutline.mockReset().mockResolvedValue(EMPTY);
   getReverseOutlineStatus.mockReset().mockResolvedValue({ active: false });
@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete global.EventSource;
+  vi.unstubAllGlobals();
 });
 
 describe('PipelineReverseOutline stream recovery', () => {

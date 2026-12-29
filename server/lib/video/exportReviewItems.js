@@ -223,7 +223,7 @@ export function addMotionItems(review, findings, { at }) {
 }
 
 /** An item is resolved once a reviewer saw or heard it, or kept a repeated join on purpose. */
-export const itemResolved = (item) => item.verdict?.value === 'observed';
+const itemResolved = (item) => item.verdict?.value === 'observed';
 
 export function summarizeReview(review) {
   const count = (value) => review.items.filter((item) => (item.verdict?.value ?? 'unverified') === value).length;

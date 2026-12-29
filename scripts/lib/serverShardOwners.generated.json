@@ -12,7 +12,8 @@
           "scripts/ml/_minimax_h3_mlx_history.test.js",
           "scripts/ml/align_lyrics_ctc.test.js",
           "scripts/ml/avatarforcing/avatarforcing.test.js",
-          "scripts/ml/generate_wan22_cuda.test.js"
+          "scripts/ml/generate_wan22_cuda.test.js",
+          "scripts/ml/lora_effect_probe.test.js"
         ]
       }
     ]
@@ -38,6 +39,7 @@
     "scripts/ml/align_lyrics_ctc.test.js": 3,
     "scripts/ml/avatarforcing/avatarforcing.test.js": 3,
     "scripts/ml/generate_wan22_cuda.test.js": 3,
+    "scripts/ml/lora_effect_probe.test.js": 3,
     "scripts/pregate.test.js": 3,
     "scripts/run-ci-tests.ctcAndTimings.test.js": 4,
     "scripts/run-ci-tests.launcherIntegration.test.js": 1,

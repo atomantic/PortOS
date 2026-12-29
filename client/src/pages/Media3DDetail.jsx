@@ -27,6 +27,7 @@ import { imageTo3dStatusMeta } from '../components/media/imageTo3dStatus';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import JobProgress from '../components/ui/JobProgress.jsx';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // Per-record detail view for an image-to-3D model (`/3d/:id`). The record
@@ -287,6 +288,7 @@ function Media3DDetailContent({ id }) {
                 <span className="inline-flex flex-wrap items-center justify-center gap-2 text-port-accent">
                   <JobProgress label={waitingFor || 'Rendering…'} percent={percent} barLabel="Mesh render progress" />
                   <StopRunButton onStop={() => cancelImageTo3dModel(id, { silent: true })} />
+                  <RenderPracticeOffer />
                 </span>
               ) : (
                 'No mesh yet — run a render to generate one.'

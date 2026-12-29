@@ -551,7 +551,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.getByRole('button', { name: 'Read & edit script' }).click();
       await page.getByRole('button', { name: 'Edit full text' }).click();
       await page.getByLabel('Full screenplay').press('End');
-      await page.getByLabel('Full screenplay').type(' x');
+      await page.getByLabel('Full screenplay').pressSequentially(' x');
       await page.getByRole('button', { name: 'Save script' }).waitFor();
       const dirty = await header();
       expect(dirty.overlaps).toEqual([]);

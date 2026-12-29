@@ -18,7 +18,7 @@
  * job history are read from disk or memory, never stored on it. A clone copies
  * `src/`, `manifest.json` and `song.json`, never `renders/`.
  */
-import { lstat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { readJSONFileStrict } from '../../lib/jsonIo.js';
 import { MUSIC_VIDEO_BLENDER_SHOT_ID } from '../../lib/musicVideo/musicVideoBlender.js';
@@ -92,4 +92,36 @@ export async function resolveBlenderMedia(owner, path) {
 export async function readBlenderJson(file, fallback = null) {
   const { ok, value } = await readJSONFileStrict(file, fallback, { logError: false });
   return ok ? value : fallback;
+}
+
+const hasKnownDirentType = (entry) => (
+  entry.isFile()
+  || entry.isDirectory()
+  || entry.isSymbolicLink()
+  || entry.isFIFO()
+  || entry.isSocket()
+  || entry.isBlockDevice()
+  || entry.isCharacterDevice()
+);
+
+/**
+ * Regular file names directly inside `dir`, matching `lstat().isFile()` (never
+ * following symlinks) in a single `readdir(..., { withFileTypes: true })` pass.
+ * Falls back to `lstat` only when a filesystem reports an unknown entry type.
+ */
+export async function readRegularFileNames(dir) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const files = new Set();
+  const unknown = [];
+  for (const entry of entries) {
+    if (entry.isFile()) files.add(entry.name);
+    else if (!hasKnownDirentType(entry)) unknown.push(entry.name);
+  }
+  if (unknown.length) {
+    const infos = await Promise.all(unknown.map((name) => lstat(join(dir, name)).catch(() => null)));
+    for (let i = 0; i < unknown.length; i += 1) {
+      if (infos[i]?.isFile()) files.add(unknown[i]);
+    }
+  }
+  return files;
 }

@@ -158,3 +158,9 @@ describe('FilmClipsBatch paid clips that never arrived (#26730)', () => {
     expect(screen.getByRole('button', { name: 'Fetch 1 paid clip' })).toBeEnabled();
   });
 });
+
+it('shows the provisional-shot notice when unnoted shots exist', () => {
+  renderBatch({ stableIds: new Set(['A', 'B']) });
+  fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
+  expect(screen.getByText('Provisional shots need their own SHOT note before a clip can be filed under them.')).toBeInTheDocument();
+});

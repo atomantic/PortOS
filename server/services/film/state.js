@@ -11,7 +11,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { blenderPlayableRender, blenderShotFrameRange, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { readBlenderTool } from '../blenderWorkspace/toolState.js';
-import { blenderMediaPath, blenderRendersDir, blenderSrcDir, blenderWorkspaceDir, blenderWorkspaceLabel, readBlenderJson } from './workspace.js';
+import { blenderMediaPath, blenderRendersDir, blenderSrcDir, blenderWorkspaceDir, blenderWorkspaceLabel, readBlenderJson, readRegularFileNames } from './workspace.js';
 import { hashBlenderSources } from './hashing.js';
 import { blenderFilmProblems, readBlenderManifest } from './manifest.js';
 import { readBlenderRenders } from './renderIndex.js';
@@ -52,23 +52,32 @@ function manifestState(manifest, { settings, sceneMap }, timeline, sources) {
   };
 }
 
-async function cutsState(owner, renders) {
-  const listed = await readBlenderJson(blenderCutsFile(owner), []);
-  const cuts = [];
+async function readCutEntries(owner) {
+  const dir = join(blenderRendersDir(owner), 'cuts');
+  const [listed, regularFiles] = await Promise.all([
+    readBlenderJson(blenderCutsFile(owner), []),
+    readRegularFileNames(dir),
+  ]);
+  const entries = [];
   for (const cut of Array.isArray(listed) ? listed : []) {
     if (typeof cut?.file !== 'string' || !/^(preview|final)-[0-9A-Za-z-]+\.mp4$/.test(cut.file)) continue;
-    const absolute = join(blenderRendersDir(owner), 'cuts', cut.file);
-    if (!(await lstat(absolute).catch(() => null))?.isFile()) continue;
-    cuts.push({
-      id: cut.id, quality: cut.quality, file: blenderMediaPath(owner, absolute), createdAt: cut.createdAt,
+    if (!regularFiles.has(cut.file)) continue;
+    entries.push({ cut, file: blenderMediaPath(owner, join(dir, cut.file)) });
+  }
+  return entries;
+}
+
+function cutsState(entries, renders) {
+  return entries
+    .map(({ cut, file }) => ({
+      id: cut.id, quality: cut.quality, file, createdAt: cut.createdAt,
       durationSec: cut.durationSec, missing: cut.missing || [], stale: cut.stale || [], filmLook: cut.filmLook === true,
       // `missing` and `stale` are what the cut was made from. A shot rendered since it was
       // started is not in this cut at all: the cut shows its older picture (or black), however current it was then.
       rerendered: Object.entries(renders).filter(([, render]) => String(blenderPlayableRender(render[cut.quality])?.finishedAt || '') > String(cut.createdAt))
         .map(([shotId]) => shotId),
-    });
-  }
-  return cuts.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    }))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
 /** The state of `project`'s Blender film. */
@@ -76,10 +85,22 @@ async function buildBlenderState(owner) {
   const record = normalizeBlenderRecord(await owner.readRecord());
   // A state read of imported source must not rearm the automatic Blender setup check.
   const inertTool = { ready: false, reason: 'Imported film source is inert on this installation.', executionMode: null, engine: null, version: null };
-  const [sources, tool, manifest] = await Promise.all([hashBlenderSources(owner), record.importedCodeInert ? inertTool : blenderToolState(), readBlenderManifest(owner)]);
-  const exists = (await lstat(blenderWorkspaceDir(owner)).catch(() => null))?.isDirectory() === true;
+  const [sources, tool, manifest, workspaceInfo, filmFileInfo, timeline] = await Promise.all([
+    hashBlenderSources(owner),
+    record.importedCodeInert ? inertTool : blenderToolState(),
+    readBlenderManifest(owner),
+    lstat(blenderWorkspaceDir(owner)).catch(() => null),
+    lstat(join(blenderSrcDir(owner), 'film.py')).catch(() => null),
+    owner.timeline(),
+  ]);
+  const exists = workspaceInfo?.isDirectory() === true;
+  const hasFilm = filmFileInfo?.isFile() === true;
   // The stored shots (with their `deps`) decide staleness, not the presented ones.
-  const renders = manifest ? await readBlenderRenders(owner, manifest, { settings: record.settings, sources, skipCodeClosures: record.importedCodeInert === true }) : {};
+  const [renders, motionReferences, cutEntries] = await Promise.all([
+    manifest ? readBlenderRenders(owner, manifest, { settings: record.settings, sources, skipCodeClosures: record.importedCodeInert === true }) : {},
+    readBlenderMotionReferences(owner, record, manifest),
+    readCutEntries(owner),
+  ]);
   return {
     ...(record.importedCodeInert === true ? { importedCodeInert: true } : {}),
     settings: record.settings,
@@ -89,18 +110,18 @@ async function buildBlenderState(owner) {
       dir: blenderWorkspaceLabel(owner),
       // Where this machine keeps it, for the operator and a coding agent to open.
       path: blenderWorkspaceDir(owner),
-      hasFilm: (await lstat(join(blenderSrcDir(owner), 'film.py')).catch(() => null))?.isFile() === true,
+      hasFilm,
       files: sources.files.size,
     },
-    manifest: manifestState(manifest, record, await owner.timeline(), sources),
+    manifest: manifestState(manifest, record, timeline, sources),
     renders,
     // Whether the project's final video is behind these renders (null: no final joined from this film).
     finalStale: null,
-    cuts: await cutsState(owner, renders),
+    cuts: cutsState(cutEntries, renders),
     jobs: listBlenderJobs(owner),
     // A shot that left the film keeps its note in the record; the state lists the film's own shots only.
     notes: Object.fromEntries((manifest?.shots || []).flatMap(({ id }) => (record.notes[id] ? [[id, record.notes[id]]] : []))),
-    motionReferences: await readBlenderMotionReferences(owner, record, manifest),
+    motionReferences,
   };
 }
 

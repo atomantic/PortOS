@@ -76,6 +76,21 @@ export async function readGraph() {
   };
 }
 
+// Detect duplicate primary keys so batched `unnest(...)` statements (which
+// require unique target keys to avoid PostgreSQL error 21000) can fall back
+// to the exact sequential per-row SQL path without altering partial-field
+// COALESCE, alias-override, first-nonnull backfill, or revision semantics.
+const hasDuplicateKeys = (items, keyFn) => {
+  if (items.length <= 1) return false;
+  const seen = new Set();
+  for (const item of items) {
+    const key = keyFn(item);
+    if (seen.has(key)) return true;
+    seen.add(key);
+  }
+  return false;
+};
+
 // The service columns (#7563) are PRESERVED on conflict when the caller did not
 // name them: a reconciliation regroup rebuilds a connection from its routes and
 // knows nothing about the slug a human addresses it by, and `plan` / `enabled`
@@ -105,6 +120,66 @@ const upsertConnection = (client, connection) => client.query(
     typeof connection.enabled === 'boolean' ? connection.enabled : null, connection.credentialVia ?? null, connection.trustedEndpointOrigin ?? null],
 );
 
+const upsertConnections = async (client, connections) => {
+  if (connections.length === 0) return;
+  if (connections.length === 1 || hasDuplicateKeys(connections, (c) => c.id)) {
+    for (const connection of connections) await upsertConnection(client, connection);
+    return;
+  }
+  await client.query(
+    `WITH incoming AS (
+       SELECT * FROM unnest(
+         $1::uuid[], $2::integer[], $3::text[], $4::text[],
+         $5::jsonb[], $6::jsonb[], $7::jsonb[],
+         $8::text[], $9::text[], $10::text[], $11::boolean[], $12::text[], $13::text[]
+       ) AS v(id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, trusted_endpoint_origin)
+     ),
+     updated AS (
+       UPDATE ai_connections AS c
+          SET revision = c.revision + 1,
+              kind = i.kind,
+              label = i.label,
+              transports = i.transports,
+              credentials = i.credentials,
+              catalog = i.catalog,
+              slug = COALESCE(i.slug, c.slug),
+              definition_id = COALESCE(i.definition_id, c.definition_id),
+              plan = COALESCE(i.plan, c.plan),
+              enabled = COALESCE(i.enabled, c.enabled),
+              credential_via = COALESCE(i.credential_via, c.credential_via),
+              trusted_endpoint_origin = i.trusted_endpoint_origin,
+              updated_at = NOW()
+         FROM incoming AS i
+        WHERE c.id = i.id
+       RETURNING c.id
+     )
+     INSERT INTO ai_connections
+       (id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, trusted_endpoint_origin, updated_at)
+     SELECT
+       i.id, i.revision, i.kind, i.label, i.transports, i.credentials, i.catalog,
+       i.slug, i.definition_id,
+       COALESCE(i.plan, 'paid'), COALESCE(i.enabled, true), COALESCE(i.credential_via, 'stored'),
+       i.trusted_endpoint_origin, NOW()
+       FROM incoming AS i
+      WHERE NOT EXISTS (SELECT 1 FROM updated AS u WHERE u.id = i.id)`,
+    [
+      connections.map((c) => c.id),
+      connections.map((c) => c.revision ?? 1),
+      connections.map((c) => c.kind),
+      connections.map((c) => c.label ?? ''),
+      connections.map((c) => toPgJson(c.transports || {})),
+      connections.map((c) => toPgJson(c.credentials || {})),
+      connections.map((c) => toPgJson(c.catalog || { state: 'unknown', models: [] })),
+      connections.map((c) => c.slug ?? null),
+      connections.map((c) => c.definitionId ?? null),
+      connections.map((c) => c.plan ?? null),
+      connections.map((c) => (typeof c.enabled === 'boolean' ? c.enabled : null)),
+      connections.map((c) => c.credentialVia ?? null),
+      connections.map((c) => c.trustedEndpointOrigin ?? null),
+    ],
+  );
+};
+
 const upsertBinding = (client, binding) => client.query(
   `INSERT INTO ai_harness_bindings
      (id, revision, connection_id, harness_id, variant_key, label, enabled, selected_models, updated_at)
@@ -118,6 +193,39 @@ const upsertBinding = (client, binding) => client.query(
     binding.variantKey, binding.label ?? '', binding.enabled === true,
     toPgJson(binding.selectedModels || [])],
 );
+
+const upsertBindings = async (client, bindings) => {
+  if (bindings.length === 0) return;
+  if (bindings.length === 1 || hasDuplicateKeys(bindings, (b) => b.id)) {
+    for (const binding of bindings) await upsertBinding(client, binding);
+    return;
+  }
+  await client.query(
+    `INSERT INTO ai_harness_bindings
+       (id, revision, connection_id, harness_id, variant_key, label, enabled, selected_models, updated_at)
+     SELECT
+       v.id, v.revision, v.connection_id, v.harness_id, v.variant_key, v.label, v.enabled, v.selected_models, NOW()
+       FROM unnest(
+         $1::uuid[], $2::integer[], $3::uuid[], $4::text[],
+         $5::text[], $6::text[], $7::boolean[], $8::jsonb[]
+       ) AS v(id, revision, connection_id, harness_id, variant_key, label, enabled, selected_models)
+     ON CONFLICT (id) DO UPDATE SET
+       revision = ai_harness_bindings.revision + 1,
+       connection_id = EXCLUDED.connection_id, harness_id = EXCLUDED.harness_id,
+       variant_key = EXCLUDED.variant_key, label = EXCLUDED.label,
+       enabled = EXCLUDED.enabled, selected_models = EXCLUDED.selected_models, updated_at = NOW()`,
+    [
+      bindings.map((b) => b.id),
+      bindings.map((b) => b.revision ?? 1),
+      bindings.map((b) => b.connectionId),
+      bindings.map((b) => b.harnessId ?? null),
+      bindings.map((b) => b.variantKey),
+      bindings.map((b) => b.label ?? ''),
+      bindings.map((b) => b.enabled === true),
+      bindings.map((b) => toPgJson(b.selectedModels || [])),
+    ],
+  );
+};
 
 // `model_alias_overrides` is set on INSERT and deliberately absent from the
 // conflict update: an import, a reconciliation re-import and a binding split
@@ -139,6 +247,38 @@ const upsertRoute = (client, route) => client.query(
     route.pendingRevision ?? null],
 );
 
+const upsertRoutes = async (client, routes) => {
+  if (routes.length === 0) return;
+  if (routes.length === 1 || hasDuplicateKeys(routes, (r) => r.providerId)) {
+    for (const route of routes) await upsertRoute(client, route);
+    return;
+  }
+  await client.query(
+    `INSERT INTO ai_route_bindings
+       (provider_id, binding_id, mode, model_map, model_alias_overrides, projected, pending, pending_revision, updated_at)
+     SELECT
+       v.provider_id, v.binding_id, v.mode, v.model_map, v.model_alias_overrides, v.projected, v.pending, v.pending_revision, NOW()
+       FROM unnest(
+         $1::text[], $2::uuid[], $3::text[], $4::jsonb[],
+         $5::jsonb[], $6::jsonb[], $7::jsonb[], $8::integer[]
+       ) AS v(provider_id, binding_id, mode, model_map, model_alias_overrides, projected, pending, pending_revision)
+     ON CONFLICT (provider_id) DO UPDATE SET
+       binding_id = EXCLUDED.binding_id, mode = EXCLUDED.mode, model_map = EXCLUDED.model_map,
+       projected = EXCLUDED.projected, pending = EXCLUDED.pending,
+       pending_revision = EXCLUDED.pending_revision, updated_at = NOW()`,
+    [
+      routes.map((r) => r.providerId),
+      routes.map((r) => r.bindingId),
+      routes.map((r) => r.mode),
+      routes.map((r) => toPgJson(r.modelMap || {})),
+      routes.map((r) => toPgJson(r.modelAliasOverrides || {})),
+      routes.map((r) => toPgJson(r.projected || {})),
+      routes.map((r) => (r.pending == null ? null : toPgJson(r.pending))),
+      routes.map((r) => r.pendingRevision ?? null),
+    ],
+  );
+};
+
 /**
  * Insert a freshly built graph in one transaction.
  *
@@ -148,9 +288,9 @@ const upsertRoute = (client, route) => client.query(
  */
 export async function writeGraph({ connections, bindings, routes }) {
   await withTransaction(async (client) => {
-    for (const connection of connections) await upsertConnection(client, connection);
-    for (const binding of bindings) await upsertBinding(client, binding);
-    for (const route of routes) await upsertRoute(client, route);
+    await upsertConnections(client, connections);
+    await upsertBindings(client, bindings);
+    await upsertRoutes(client, routes);
   });
   return { connections: connections.length, bindings: bindings.length, routes: routes.length };
 }
@@ -173,42 +313,104 @@ export async function applyReconciliation(plan) {
       await client.query('DELETE FROM ai_route_bindings WHERE provider_id = ANY($1::text[])', [plan.removals]);
     }
 
+    const regroupConnections = [];
+    const regroupBindings = [];
+    const routeReassignments = [];
+    const clonedBindingMoves = [];
     for (const regroup of plan.regroups) {
-      if (regroup.connectionAction !== 'unchanged') await upsertConnection(client, regroup.connection);
+      if (regroup.connectionAction !== 'unchanged') regroupConnections.push(regroup.connection);
       const bindingId = regroup.binding?.id ?? regroup.bindingId;
       if (regroup.binding) {
-        await upsertBinding(client, { ...regroup.binding, connectionId: regroup.connection.id });
-        await client.query(
-          'UPDATE ai_route_bindings SET binding_id = $1, updated_at = NOW() WHERE provider_id = ANY($2::text[])',
-          [bindingId, regroup.routeIds],
-        );
+        regroupBindings.push({ ...regroup.binding, connectionId: regroup.connection.id });
+        for (const providerId of regroup.routeIds) routeReassignments.push({ providerId, bindingId });
       } else if (regroup.connectionAction === 'clone') {
+        clonedBindingMoves.push({ bindingId, connectionId: regroup.connection.id });
+      }
+    }
+
+    await upsertConnections(client, regroupConnections);
+    await upsertBindings(client, regroupBindings);
+
+    if (routeReassignments.length > 0) {
+      if (hasDuplicateKeys(routeReassignments, (m) => m.providerId)) {
+        for (const { providerId, bindingId } of routeReassignments) {
+          await client.query(
+            'UPDATE ai_route_bindings SET binding_id = $1, updated_at = NOW() WHERE provider_id = $2',
+            [bindingId, providerId],
+          );
+        }
+      } else {
         await client.query(
-          'UPDATE ai_harness_bindings SET connection_id = $1, revision = revision + 1, updated_at = NOW() WHERE id = $2',
-          [regroup.connection.id, bindingId],
+          `UPDATE ai_route_bindings AS r
+              SET binding_id = v.binding_id, updated_at = NOW()
+             FROM unnest($1::text[], $2::uuid[]) AS v(provider_id, binding_id)
+            WHERE r.provider_id = v.provider_id`,
+          [routeReassignments.map((m) => m.providerId), routeReassignments.map((m) => m.bindingId)],
         );
       }
     }
 
-    for (const { providerId, owned } of plan.snapshots) {
-      await client.query(
-        'UPDATE ai_route_bindings SET projected = $1, updated_at = NOW() WHERE provider_id = $2',
-        [toPgJson(owned), providerId],
-      );
+    if (clonedBindingMoves.length > 0) {
+      if (hasDuplicateKeys(clonedBindingMoves, (m) => m.bindingId)) {
+        for (const { bindingId, connectionId } of clonedBindingMoves) {
+          await client.query(
+            'UPDATE ai_harness_bindings SET connection_id = $1, revision = revision + 1, updated_at = NOW() WHERE id = $2',
+            [connectionId, bindingId],
+          );
+        }
+      } else {
+        await client.query(
+          `UPDATE ai_harness_bindings AS b
+              SET connection_id = v.connection_id, revision = b.revision + 1, updated_at = NOW()
+             FROM unnest($1::uuid[], $2::uuid[]) AS v(id, connection_id)
+            WHERE b.id = v.id`,
+          [clonedBindingMoves.map((m) => m.bindingId), clonedBindingMoves.map((m) => m.connectionId)],
+        );
+      }
     }
 
-    for (const { providerId } of plan.acknowledgements) {
-      await client.query(
-        `UPDATE ai_route_bindings
-            SET projected = pending, pending = NULL, pending_revision = NULL, updated_at = NOW()
-          WHERE provider_id = $1`,
-        [providerId],
-      );
+    if (plan.snapshots.length > 0) {
+      if (hasDuplicateKeys(plan.snapshots, (s) => s.providerId)) {
+        for (const { providerId, owned } of plan.snapshots) {
+          await client.query(
+            'UPDATE ai_route_bindings SET projected = $1, updated_at = NOW() WHERE provider_id = $2',
+            [toPgJson(owned), providerId],
+          );
+        }
+      } else {
+        await client.query(
+          `UPDATE ai_route_bindings AS r
+              SET projected = v.projected, updated_at = NOW()
+             FROM unnest($1::text[], $2::jsonb[]) AS v(provider_id, projected)
+            WHERE r.provider_id = v.provider_id`,
+          [plan.snapshots.map((s) => s.providerId), plan.snapshots.map((s) => toPgJson(s.owned))],
+        );
+      }
     }
 
-    for (const connection of plan.imports.connections) await upsertConnection(client, connection);
-    for (const binding of plan.imports.bindings) await upsertBinding(client, binding);
-    for (const route of plan.imports.routes) await upsertRoute(client, route);
+    if (plan.acknowledgements.length > 0) {
+      if (hasDuplicateKeys(plan.acknowledgements, (ack) => ack.providerId)) {
+        for (const { providerId } of plan.acknowledgements) {
+          await client.query(
+            `UPDATE ai_route_bindings
+                SET projected = pending, pending = NULL, pending_revision = NULL, updated_at = NOW()
+              WHERE provider_id = $1`,
+            [providerId],
+          );
+        }
+      } else {
+        await client.query(
+          `UPDATE ai_route_bindings
+              SET projected = pending, pending = NULL, pending_revision = NULL, updated_at = NOW()
+            WHERE provider_id = ANY($1::text[])`,
+          [plan.acknowledgements.map((ack) => ack.providerId)],
+        );
+      }
+    }
+
+    await upsertConnections(client, plan.imports.connections);
+    await upsertBindings(client, plan.imports.bindings);
+    await upsertRoutes(client, plan.imports.routes);
   });
 }
 
@@ -218,20 +420,61 @@ export async function applyReconciliation(plan) {
  * transaction commits; {@link acknowledgeProjection} closes the loop.
  */
 async function stageProjections(client, projections) {
-  for (const { providerId, owned } of projections) {
-    const { rows } = await client.query(
-      `UPDATE ai_route_bindings SET pending = $1, updated_at = NOW() WHERE provider_id = $2
-         RETURNING binding_id`,
-      [toPgJson(owned), providerId],
-    );
-    if (rows.length === 0) continue;
-    const { rows: bumped } = await client.query(
-      'UPDATE ai_harness_bindings SET revision = revision + 1, updated_at = NOW() WHERE id = $1 RETURNING revision',
-      [rows[0].binding_id],
-    );
-    await client.query('UPDATE ai_route_bindings SET pending_revision = $1 WHERE provider_id = $2',
-      [bumped[0]?.revision ?? null, providerId]);
+  if (projections.length === 0) return;
+  // Serialize every payload before issuing SQL so an unserializable value
+  // (e.g. BigInt) throws inside the transaction and rolls back the whole edit.
+  const serialized = projections.map(({ providerId, owned }) => ({ providerId, ownedJson: toPgJson(owned) }));
+
+  if (hasDuplicateKeys(serialized, (p) => p.providerId)) {
+    for (const { providerId, ownedJson } of serialized) {
+      const { rows } = await client.query(
+        `UPDATE ai_route_bindings SET pending = $1, updated_at = NOW() WHERE provider_id = $2
+           RETURNING binding_id`,
+        [ownedJson, providerId],
+      );
+      if (rows.length === 0) continue;
+      const { rows: bumped } = await client.query(
+        'UPDATE ai_harness_bindings SET revision = revision + 1, updated_at = NOW() WHERE id = $1 RETURNING revision',
+        [rows[0].binding_id],
+      );
+      await client.query(
+        'UPDATE ai_route_bindings SET pending_revision = $1 WHERE provider_id = $2',
+        [bumped[0]?.revision ?? null, providerId],
+      );
+    }
+    return;
   }
+
+  // Two statements rather than one CTE: PostgreSQL applies a single snapshot
+  // per statement, so updating `ai_route_bindings` twice in one CTE would lose
+  // the `pending` write.
+  const { rows: matched } = await client.query(
+    `UPDATE ai_route_bindings AS r
+        SET pending = v.pending, updated_at = NOW()
+       FROM unnest($1::text[], $2::jsonb[]) AS v(provider_id, pending)
+      WHERE r.provider_id = v.provider_id
+     RETURNING r.provider_id, r.binding_id`,
+    [serialized.map((p) => p.providerId), serialized.map((p) => p.ownedJson)],
+  );
+  if (matched.length === 0) return;
+
+  await client.query(
+    `WITH matched AS (
+       SELECT * FROM unnest($1::text[], $2::uuid[]) AS m(provider_id, binding_id)
+     ),
+     bumped AS (
+       UPDATE ai_harness_bindings AS b
+          SET revision = b.revision + 1, updated_at = NOW()
+        WHERE b.id IN (SELECT DISTINCT binding_id FROM matched)
+       RETURNING b.id, b.revision
+     )
+     UPDATE ai_route_bindings AS r
+        SET pending_revision = b.revision
+       FROM matched AS m
+       JOIN bumped AS b ON b.id = m.binding_id
+      WHERE r.provider_id = m.provider_id`,
+    [matched.map((r) => r.provider_id), matched.map((r) => r.binding_id)],
+  );
 }
 
 /** Promote every named route's pending snapshot to `projected`. */
@@ -254,19 +497,33 @@ export async function acknowledgeProjection(providerIds) {
  */
 export async function mergeServiceInstances({ keeper, absorbedIds, bindingMoves }) {
   await withTransaction(async (client) => {
-    await upsertConnection(client, keeper);
-    for (const { bindingId, variantKey } of bindingMoves) {
+    await upsertConnections(client, [keeper]);
+    if (bindingMoves.length > 0) {
+      if (hasDuplicateKeys(bindingMoves, (m) => m.bindingId)) {
+        for (const { bindingId, variantKey } of bindingMoves) {
+          await client.query(
+            `UPDATE ai_harness_bindings SET connection_id = $1, variant_key = $2, revision = revision + 1, updated_at = NOW()
+              WHERE id = $3`,
+            [keeper.id, variantKey, bindingId],
+          );
+        }
+      } else {
+        await client.query(
+          `UPDATE ai_harness_bindings AS b
+              SET connection_id = $1, variant_key = v.variant_key, revision = b.revision + 1, updated_at = NOW()
+             FROM unnest($2::uuid[], $3::text[]) AS v(id, variant_key)
+            WHERE b.id = v.id`,
+          [keeper.id, bindingMoves.map((m) => m.bindingId), bindingMoves.map((m) => m.variantKey)],
+        );
+      }
+    }
+    if (absorbedIds.length > 0) {
       await client.query(
-        `UPDATE ai_harness_bindings SET connection_id = $1, variant_key = $2, revision = revision + 1, updated_at = NOW()
-          WHERE id = $3`,
-        [keeper.id, variantKey, bindingId],
+        `DELETE FROM ai_connections WHERE id = ANY($1::uuid[])
+            AND NOT EXISTS (SELECT 1 FROM ai_harness_bindings WHERE connection_id = ai_connections.id)`,
+        [absorbedIds],
       );
     }
-    await client.query(
-      `DELETE FROM ai_connections WHERE id = ANY($1::uuid[])
-          AND NOT EXISTS (SELECT 1 FROM ai_harness_bindings WHERE connection_id = ai_connections.id)`,
-      [absorbedIds],
-    );
   });
 }
 
@@ -330,12 +587,27 @@ export async function saveConnectionSettings(
 export async function applyServiceColumnBackfill(entries) {
   if (entries.length === 0) return;
   await withTransaction(async (client) => {
-    for (const { id, slug, definitionId, plan } of entries) {
-      await client.query(
-        `UPDATE ai_connections SET slug = $2, definition_id = $3, plan = $4, updated_at = NOW()
-          WHERE id = $1 AND slug IS NULL`,
-        [id, slug, definitionId, plan],
-      );
+    if (entries.length === 1 || hasDuplicateKeys(entries, (e) => e.id)) {
+      for (const { id, slug, definitionId, plan } of entries) {
+        await client.query(
+          `UPDATE ai_connections SET slug = $2, definition_id = $3, plan = $4, updated_at = NOW()
+            WHERE id = $1 AND slug IS NULL`,
+          [id, slug, definitionId, plan],
+        );
+      }
+      return;
     }
+    await client.query(
+      `UPDATE ai_connections AS c
+          SET slug = v.slug, definition_id = v.definition_id, plan = v.plan, updated_at = NOW()
+         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) AS v(id, slug, definition_id, plan)
+        WHERE c.id = v.id AND c.slug IS NULL`,
+      [
+        entries.map((e) => e.id),
+        entries.map((e) => e.slug),
+        entries.map((e) => e.definitionId),
+        entries.map((e) => e.plan),
+      ],
+    );
   });
 }

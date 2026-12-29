@@ -510,9 +510,9 @@ describe('TextStagePanel', () => {
   describe('live generation progress (#3393)', () => {
     beforeEach(() => {
       MockEventSource.reset();
-      global.EventSource = MockEventSource;
+      vi.stubGlobal('EventSource', MockEventSource);
     });
-    afterEach(() => { delete global.EventSource; });
+    afterEach(() => { vi.unstubAllGlobals(); });
 
     // A generate call that stays pending so the stream is still "in flight".
     const pendingGenerate = () => {

@@ -21,9 +21,9 @@ import { videoJobState, beginPreparation } from './jobState.js';
 const GIB = 1024 ** 3;
 // Smaller Apple Silicon hosts are where a prompt-encode retry was observed to
 // re-fail while memory was still tight; larger hosts keep the immediate retry.
-export const PROMPT_RETRY_MEMORY_HOLD_MAX_HOST_BYTES = 24 * GIB;
-export const PROMPT_RETRY_MEMORY_HOLD_MS = 30_000;
-export const PROMPT_RETRY_MEMORY_POLL_MS = 3_000;
+const PROMPT_RETRY_MEMORY_HOLD_MAX_HOST_BYTES = 24 * GIB;
+const PROMPT_RETRY_MEMORY_HOLD_MS = 30_000;
+const PROMPT_RETRY_MEMORY_POLL_MS = 3_000;
 // The runtimes whose Gemma prompt encoder brackets itself with the
 // STAGE:encode-prompt markers on MLX (scripts/ml/generate_ltx2.py).
 const LTX_MLX_RUNTIMES = new Set(['ltx2', 'ltx25']);

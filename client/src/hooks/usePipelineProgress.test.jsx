@@ -1,15 +1,15 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { usePipelineProgress } from './usePipelineProgress';
 import { MockEventSource } from '../test/mockEventSource';
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
 });
 
 afterEach(() => {
-  delete global.EventSource;
+  vi.unstubAllGlobals();
 });
 
 const sseUrl = (a, b) => `/api/thing/${a}/${b}/events`;

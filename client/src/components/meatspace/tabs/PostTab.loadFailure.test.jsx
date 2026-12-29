@@ -52,6 +52,7 @@ describe('PostTab recent sessions load', () => {
     getPostSessions.mockRejectedValueOnce(new Error('boom'));
     render(<MemoryRouter><PostTab tab="launcher" /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load recent sessions');
+    expect(getPostSessions).toHaveBeenCalledWith(undefined, undefined, { silent: true, summary: true });
 
     getPostSessions.mockResolvedValue([{ id: 's1', date: '2026-03-01' }]);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });

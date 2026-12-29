@@ -666,3 +666,165 @@ it('renders benchmark and cross-domain transfer ok, disabled, and unavailable st
   expect(screen.queryByText('Benchmark trend')).toBeNull();
   expect(screen.queryByText('Cross-domain transfer')).toBeNull();
 });
+
+it('renders Learn inventory backlog, Learn state strip, skill refresh, unattributed reviews, and skill retention sample counts', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 35,
+      domains: [],
+      memory: { status: 'ok', items: 4, due: 1, averageMasteryPct: 80, delayedRecallPct: 75 },
+      skillRetention: { status: 'ok', reviewsTaken: 10, reviewsPassed: 8, retentionPct: 80 },
+      skillRetentionPct: 80,
+      recallHorizons: {
+        skills: {
+          status: 'ok',
+          windowDays: 90,
+          trackedCount: 6,
+          dueCount: 2,
+          reviewsTaken: 10,
+          reviewsPassed: 8,
+          retentionPct: 80,
+          states: { fresh: 2, due: 1, 'needs-refresh': 2, permanent: 1 },
+          stages: [
+            { intervalDays: 7, tracked: 2, due: 1, reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 },
+            { intervalDays: 30, tracked: 2, due: 1, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+            { intervalDays: 90, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+          ],
+          refresh: { reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 },
+          unattributed: { reviewsTaken: 3, reviewsPassed: 2 },
+        },
+        learn: {
+          status: 'ok',
+          windowDays: 30,
+          totalCards: 94,
+          dueCount: 94,
+          states: { new: 94, due: 0, scheduled: 0, learned: 0 },
+          intervals: [
+            { intervalDays: 1, cards: 0, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 3, cards: 0, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 7, cards: 0, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 30, cards: 0, reviews: 0, passed: 0, recallPct: null },
+            { intervalDays: 90, cards: 0, reviews: 0, passed: 0, recallPct: null },
+          ],
+        },
+      },
+      newMaterial: {
+        status: 'ok',
+        windowDays: 30,
+        deckCount: 3,
+        totalCards: 94,
+        newCards: 94,
+        dueCards: 94,
+        learnedCards: 0,
+        cardsAdded: 0,
+        reviews: 0,
+        recallPct: null,
+        cardsCheckedAt7Days: 0,
+        cardsRetainedAt7Days: null,
+      },
+    },
+  }));
+
+  renderTab();
+  await screen.findByText('Skill refresh (3d)');
+
+  // Skill retention sample count hint.
+  expect(statCard('Skill retention')).toEqual({ value: '80%', hint: '8/10 passed' });
+
+  // Skill refresh (3d) tile and unattributed count in Skills summary strip.
+  expect(statCard('Skill refresh (3d)')).toEqual({ value: '75%', hint: '3/4 passed' });
+  const skillsStrip = screen.getByText('Skills:').parentElement;
+  expect(skillsStrip?.textContent).toContain('Unattributed 2/3');
+
+  // Learn state strip surfaces unpracticed backlog even when interval buckets are empty.
+  const learnStrip = screen.getByText('Learn:').parentElement;
+  expect(learnStrip?.textContent).toContain('Total 94');
+  expect(learnStrip?.textContent).toContain('Due now 94');
+  expect(learnStrip?.textContent).toContain('New 94');
+  expect(learnStrip?.textContent).toContain('Review due 0');
+  expect(learnStrip?.textContent).toContain('Scheduled 0');
+  expect(learnStrip?.textContent).toContain('Learned 0');
+
+  // NewMaterial inventory strip and Total cards tile.
+  const inventoryStrip = screen.getByText('Inventory:').parentElement;
+  expect(inventoryStrip?.textContent).toContain('Decks 3');
+  expect(inventoryStrip?.textContent).toContain('Total 94');
+  expect(inventoryStrip?.textContent).toContain('New 94');
+  expect(inventoryStrip?.textContent).toContain('Due 94');
+  expect(inventoryStrip?.textContent).toContain('Learned 0');
+  expect(statCard('Total cards')).toEqual({ value: '94', hint: '94 new · 94 due' });
+  expect(statCard('Cards added')).toEqual({ value: '0', hint: null });
+});
+
+it('guards missing optional Learn inventory, state strip, skill refresh, and sample count fields without zeros or NaN', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 10,
+      domains: [],
+      memory: { status: 'ok', items: 1, due: 0, averageMasteryPct: 100, delayedRecallPct: 100 },
+      skillRetention: { status: 'ok', retentionPct: 90 },
+      recallHorizons: {
+        skills: {
+          status: 'ok',
+          windowDays: 90,
+          trackedCount: 1,
+          dueCount: 0,
+          states: { fresh: 1, due: 0, 'needs-refresh': 0, permanent: 0 },
+          stages: [
+            { intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 1, reviewsPassed: 1, retentionPct: 100 },
+          ],
+          unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+        },
+        learn: {
+          status: 'ok',
+          windowDays: 30,
+          intervals: [
+            { intervalDays: 1, cards: 0, reviews: 0, passed: 0, recallPct: null },
+          ],
+        },
+      },
+      newMaterial: {
+        status: 'ok',
+        windowDays: 30,
+        cardsAdded: 5,
+        reviews: 0,
+        recallPct: null,
+        cardsCheckedAt7Days: 0,
+        cardsRetainedAt7Days: null,
+      },
+    },
+  }));
+
+  const { container } = renderTab();
+  await screen.findByText('Total cards');
+
+  expect(statCard('Skill retention')).toEqual({ value: '90%', hint: null });
+  expect(statCard('Total cards')).toEqual({ value: '—', hint: null });
+  expect(screen.queryByText('Skill refresh (3d)')).toBeNull();
+  expect(screen.queryByText(/Unattributed/)).toBeNull();
+  expect(screen.queryByText('Learn:')).toBeNull();
+  expect(screen.queryByText('Inventory:')).toBeNull();
+  expect(container.textContent).not.toContain('NaN');
+});

@@ -41,7 +41,7 @@ export async function listVivixVoices() {
 }
 
 /** Build the create-session body. Pure, so the request shape is testable without the network. */
-export function buildVivixLiveSessionBody({ imageUrl, persona, voiceId, aspectRatio, resolution, maxDurationSeconds }) {
+function buildVivixLiveSessionBody({ imageUrl, persona, voiceId, aspectRatio, resolution, maxDurationSeconds }) {
   return {
     model: VIVIX_LIVE_MODEL,
     output: { aspect_ratio: aspectRatio, resolution },
@@ -58,7 +58,7 @@ export function buildVivixLiveSessionBody({ imageUrl, persona, voiceId, aspectRa
 }
 
 /** The browser's view of a new session: its id, the control socket and TRTC room credentials. */
-export function toClientSession(data) {
+function toClientSession(data) {
   const trtc = data?.delivery?.media?.trtc;
   const control = data?.control;
   if (typeof data?.session_id !== 'string' || typeof control?.url !== 'string' || !control.url.startsWith('wss://')

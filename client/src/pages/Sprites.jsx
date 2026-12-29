@@ -34,6 +34,7 @@ import useDrawerTab from '../hooks/useDrawerTab.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import { useSpritePendingRenders } from '../hooks/useSpritePendingRenders.js';
 import { buildCollectionActions } from '../lib/spriteCollectionActions.js';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // Secondary detail tools stay out of the `/sprites` library catalog chunk until
@@ -53,6 +54,7 @@ const AssetCollection = lazyWithReload(() => import('../components/sprites/Asset
 // into the finalized walk set — #2897). Publish lands in phase 4.
 
 const SPRITE_EVENTS = ['sprites:changed'];
+const isActiveSpriteRun = (run) => run?.status === 'rendering' || run?.status === 'postprocessing';
 
 const loadSpriteRecords = () => listSpriteRecords({ silent: true });
 const loadAnimationProviders = async () => {
@@ -447,6 +449,14 @@ export default function Sprites() {
     });
   }, [detail, walkRenders.pendingJobs, referenceRenders.pendingJobs, generateWalk, generateAnchor, hasImageBackend, imageMode, openTrimmer]);
 
+  const currentDetail = detail?.record?.id === id ? detail : null;
+  const hasActiveRender = Boolean(id) && (
+    Object.keys(referenceRenders.pendingJobs).length > 0
+    || Object.keys(walkRenders.pendingJobs).length > 0
+    || (currentDetail?.walk?.runs || []).some(isActiveSpriteRun)
+    || Object.values(currentDetail?.tracks || {}).some((track) => (track?.runs || []).some(isActiveSpriteRun))
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Library-wide controls sit in the title bar: a "Library" link back to
@@ -458,6 +468,7 @@ export default function Sprites() {
         title="Sprite Manager"
         actions={(
           <>
+            {hasActiveRender && <RenderPracticeOffer />}
             {id && (
               <button
                 type="button"

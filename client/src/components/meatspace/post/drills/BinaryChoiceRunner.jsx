@@ -38,7 +38,11 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
       ? scoreTaskSwitchTrial({ trial, index: trialIdx, answer, responseMs })
       : scoreFlankerTrial({ trial, index: trialIdx, answer, responseMs });
     questionsRef.current.push(question);
-    setFeedback(question.correct ? 'Correct' : answer == null ? 'Too slow' : `Center answer: ${question.expected}`);
+    const expectedAttribute = type === 'task-switching' ? trial?.stimulus?.[trial?.rule] : null;
+    const wrongFeedback = type === 'task-switching' && trial?.rule && expectedAttribute
+      ? `Rule (${trial.rule}): ${expectedAttribute}`
+      : `Center answer: ${question.expected}`;
+    setFeedback(question.correct ? 'Correct' : answer == null ? 'Too slow' : wrongFeedback);
     setPhase('feedback');
     const isLast = trialIdx + 1 >= trials.length;
     scheduleTimer(() => {

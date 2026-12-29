@@ -17,6 +17,7 @@ import {
   getScoredSession as getScoredSessionDb,
   listScoredSessions as listScoredSessionsDb,
   listTrainingEntries as listTrainingEntriesDb,
+  projectPostSessionSummary,
   saveNormalizedRun,
   scrubLearnCardContent as scrubLearnCardContentDb,
   scrubLearnCardRecord,
@@ -82,7 +83,10 @@ async function scrubFileStores(scrubRecord) {
 function makeFileBackend() {
   return {
     name: 'file',
-    listScoredSessions: loadFileSessions,
+    listScoredSessions: async ({ strict = true, summary = false } = {}) => {
+      const sessions = await loadFileSessions({ strict });
+      return summary ? sessions.map(projectPostSessionSummary) : sessions;
+    },
     getScoredSession: async (id) => (await loadFileSessions()).find((session) => session.id === id) || null,
     saveScoredSession: (session) => queueSessionsWrite(async () => {
       const sessions = await loadFileSessions();

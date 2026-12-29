@@ -23,7 +23,7 @@ import { nearestRatio } from '../aspectRatios.js';
 import { durationLengths } from '../hostedVideoClipRules.js';
 import { hostedClipRequest, hostedClipSetFields } from '../hostedVideoClipFields.js';
 
-export const VIVIX_VIDEO_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:3', '3:4']);
+const VIVIX_VIDEO_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:3', '3:4']);
 export const VIVIX_VIDEO_RESOLUTIONS = Object.freeze(['720p', '1080p', '1440p']);
 const DURATION = Object.freeze({ min: 5, max: 15, defaultSec: 5 });
 const SEED = Object.freeze({ min: 0, max: 2_147_483_647 });
@@ -91,7 +91,7 @@ function pickRatio(ratios, aspectRatio, width, height) {
 const refuse = (message) => Object.assign(new Error(message), { status: 400, code: 'VIVIX_VIDEO_INPUT_INVALID' });
 
 /** The prompt text the model receives: the user's words plus a folded "Avoid:" clause. */
-export const vivixVideoPromptText = (prompt = '', negativePrompt = '') => {
+const vivixVideoPromptText = (prompt = '', negativePrompt = '') => {
   const negative = typeof negativePrompt === 'string' ? negativePrompt : '';
   const base = String(prompt ?? '');
   return negative ? `${base}\nAvoid: ${negative}` : base;

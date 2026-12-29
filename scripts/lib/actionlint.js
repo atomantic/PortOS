@@ -14,7 +14,7 @@ import { parseShellcheckVersion } from './shellcheck.js';
 export const ACTIONLINT_VERSION = '1.7.12';
 export const ACTIONLINT_SHA256_LINUX_AMD64 = '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8';
 export const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
-export const ACTIONLINT_TOOLING_FILES = Object.freeze([
+const ACTIONLINT_TOOLING_FILES = Object.freeze([
   'scripts/lib/actionlint.js',
   'scripts/install-actionlint.js',
   'scripts/run-actionlint.js',

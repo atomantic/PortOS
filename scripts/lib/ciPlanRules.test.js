@@ -61,6 +61,41 @@ describe('guards that every plan runs', () => {
     }
   });
 
+  it('runs them and diff-matched server structural tests on one shard for client full-trigger PRs', () => {
+    const structural = [
+      'scripts/ensure-deps.test.js',
+      'server/lib/navManifest.test.js',
+      'server/lib/socketEventInventory.test.js',
+    ];
+    const manifestPlan = planFor(['client/package.json', 'docs/DEPS.md'], guards);
+    expect(manifestPlan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files', files: guards },
+      shards: { server: [1], client: [1, 2, 3] },
+      smoke: false,
+      slashdo: false,
+    });
+
+    const combinedPlan = planFor(
+      ['client/package.json', 'client/package-lock.json', 'client/src/App.jsx'],
+      [...guards, ...structural],
+    );
+    expect(combinedPlan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files', files: [...guards, ...structural].sort() },
+      shards: { server: [1], client: [1, 2, 3] },
+      smoke: false,
+      slashdo: false,
+    });
+
+    // Without tracked guard or structural files, minimal synthetic fixtures still skip the other runner.
+    expect(planFor(['client/package.json']).server).toEqual({ mode: 'skip', files: [] });
+  });
+
   it('leaves out a guard that does not exist, because Vitest fails on a selector it cannot find', () => {
     expect(planFor(['docs/README.md']).server).toEqual({ mode: 'skip', files: [] });
   });

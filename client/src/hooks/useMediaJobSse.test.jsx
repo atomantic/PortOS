@@ -5,11 +5,11 @@ import { MockEventSource, lastEventSource as last } from '../test/mockEventSourc
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
 });
 
 afterEach(() => {
-  delete global.EventSource;
+  vi.unstubAllGlobals();
 });
 
 describe('useMediaJobSse', () => {

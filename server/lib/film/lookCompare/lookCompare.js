@@ -16,11 +16,11 @@ export const LOOK_SAMPLE_COUNT_DEFAULT = 5;
 export const LOOK_SAMPLE_COUNT_MAX = 12;
 
 /** Mean signed cast (|U,V|) below this is a neutral frame: it has no hue. */
-export const NEUTRAL_CAST = 0.01;
+const NEUTRAL_CAST = 0.01;
 const CLIP_LOW = 2 / 255;
 const CLIP_HIGH = 253 / 255;
 
-export const LOOK_STAT_KEYS = Object.freeze([
+const LOOK_STAT_KEYS = Object.freeze([
   'lumaP5', 'lumaP50', 'lumaP95', 'lumaMean', 'lumaRange', 'chromaU', 'chromaV', 'chroma', 'clipLowShare', 'clipHighShare',
 ]);
 // The stats that make up a sample's overall distance from the target.
@@ -131,7 +131,7 @@ export function summarizeSamples(samples) {
 }
 
 /** Palette shift 0 to 1: how far each source color sits from its nearest target color, weighted by share. */
-export function paletteShift(sourcePalette, targetPalette) {
+function paletteShift(sourcePalette, targetPalette) {
   if (!sourcePalette?.length || !targetPalette?.length) return null;
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   const target = targetPalette.map((entry) => rgb(entry.hex));
@@ -146,7 +146,7 @@ export function paletteShift(sourcePalette, targetPalette) {
 }
 
 /** One sample's stats minus the target's, with the hue turn, palette shift and the combined distance. */
-export function differenceFrom(stats, targetStats, { palette = null, targetPalette = null } = {}) {
+function differenceFrom(stats, targetStats, { palette = null, targetPalette = null } = {}) {
   const delta = {};
   for (const key of LOOK_STAT_KEYS) delta[key] = round4(stats[key] - targetStats[key]);
   delta.hueShiftDeg = hueShiftOf(targetStats.hueDeg, stats.hueDeg);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MockEventSource, lastEventSource } from '../../test/mockEventSource';
 
@@ -21,7 +21,8 @@ const variant = (overrides = {}) => ({
 const listing = (variants, blocker = null) => ({ variants, blocker, destinations: DESTINATIONS });
 const project = { id: 'mv-example', renderHistoryId: 'master-1', status: 'complete' };
 
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); MockEventSource.reset(); global.EventSource = MockEventSource; });
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); MockEventSource.reset(); vi.stubGlobal('EventSource', MockEventSource); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Festival variants panel', () => {
   it('adds a festival, renders it and publishes it Unlisted, asking before a second upload', async () => {

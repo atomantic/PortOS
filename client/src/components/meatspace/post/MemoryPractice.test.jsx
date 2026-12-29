@@ -793,3 +793,54 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
   });
 });
+
+describe('ChunkMasteryOverview windowed accuracy', () => {
+  it('renders rolling-window percentages from stats.recent and falls back to cumulative stats only when recent is absent', () => {
+    const item = {
+      id: 'windowed-poem',
+      title: 'Windowed Poem',
+      content: {
+        lines: [{ text: 'Line 1' }, { text: 'Line 2' }, { text: 'Line 3' }, { text: 'Line 4' }],
+        chunks: [
+          { id: 'c-windowed', label: 'Windowed', lineRange: [0, 0] },
+          { id: 'c-fractional', label: 'Fractional', lineRange: [1, 1] },
+          { id: 'c-legacy', label: 'Legacy', lineRange: [2, 2] },
+          { id: 'c-mastered', label: 'Mastered', lineRange: [3, 3] },
+        ],
+      },
+      mastery: {
+        overallPct: 50,
+        chunks: {
+          // Cumulative is 8/10 (80%), but recent window is 1/4 (25%).
+          'c-windowed': { correct: 8, attempts: 10, recent: [0, 0, 0, 1] },
+          // Fractional wordCredit entries in recent window: mean = 0.85 -> 85%.
+          'c-fractional': { correct: 0, attempts: 4, recent: [0.8, 0.9] },
+          // Legacy chunk without recent array falls back to cumulative 3/4 (75%).
+          'c-legacy': { correct: 3, attempts: 4 },
+          // Mastered chunk stays at 100% regardless of recent/cumulative.
+          'c-mastered': { correct: 1, attempts: 2, recent: [0, 1], masteredAt: '2026-12-01T00:00:00.000Z' },
+        },
+        elements: {},
+        retention: { status: 'learning' },
+      },
+    };
+
+    render(
+      <MemoryPractice
+        itemId={item.id}
+        item={item}
+        mode={null}
+        onSelectMode={() => {}}
+        onExitMode={() => {}}
+        onBack={() => {}}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chunk Mastery' }));
+
+    expect(screen.getByRole('meter', { name: 'Windowed mastery' })).toHaveAttribute('aria-valuetext', '25%');
+    expect(screen.getByRole('meter', { name: 'Fractional mastery' })).toHaveAttribute('aria-valuetext', '85%');
+    expect(screen.getByRole('meter', { name: 'Legacy mastery' })).toHaveAttribute('aria-valuetext', '75%');
+    expect(screen.getByRole('meter', { name: 'Mastered mastery' })).toHaveAttribute('aria-valuetext', '100%');
+  });
+});

@@ -25,7 +25,7 @@ const sentence = (text) => {
 };
 
 /** The edit text for a lighting-only change. `videoName` is how the model names the source (`@Video1`, or prose). */
-export function lightingEditPrompt({ change, where = '', when = '' }, videoName) {
+function lightingEditPrompt({ change, where = '', when = '' }, videoName) {
   return [
     `Lighting-only edit of ${videoName}. Change only the light: ${sentence(change)}`,
     where.trim() ? `Where: ${sentence(where)}` : null,
