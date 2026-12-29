@@ -136,11 +136,14 @@ describe.skipIf(!chrome)('Music Video layout', () => {
       await page.goto(new URL(route + '?publish', fixture.origin).href);
       const checklist = page.getByRole('region', { name: 'What this step needs' });
       const destinations = page.getByRole('region', { name: 'Release destinations' });
+      const youtubeCard = destinations.getByRole('listitem').filter({
+        has: page.getByRole('checkbox', { name: 'Include YouTube', exact: true }),
+      });
       const assertChecklist = async (count) => {
         await expect.poll(() => checklist.getByText('Posted to every enabled platform (1 of ' + count + ')').isVisible()).toBe(true);
         expect(await checklist.evaluate(node => getComputedStyle(node).backdropFilter)).toBe('none');
-        // Other glass cards keep the normal theme's blur; this is not a global theme change.
-        expect(await destinations.evaluate(node => getComputedStyle(node).backdropFilter)).toMatch(/blur\(/);
+        // The destination card still uses the glass theme's usual blur.
+        expect(await youtubeCard.evaluate(node => getComputedStyle(node).backdropFilter)).toMatch(/blur\(/);
       };
       await assertChecklist(2);
       await destinations.getByText(/More platforms/).click();
