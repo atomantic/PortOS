@@ -94,6 +94,37 @@ describe('DailyPostWidget', () => {
     expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
     expect(screen.queryByText('Suggested practice')).toBeNull();
     expect(screen.queryByText('Up next')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
+  });
+
+  it('shows secondary optional Benchmark due link when recs.benchmark.due is true while keeping primary one-drill link unchanged', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Mental Math: Multiplication' }],
+      benchmark: { due: true },
+    });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    expect(screen.getByRole('link', { name: 'Benchmark due' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+  });
+
+  it('hides Benchmark due link when recs.benchmark.due is false', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      benchmark: { due: false },
+    });
+    render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Benchmark due' })).toBeNull();
   });
 
   it('shows no zero streak after a break', async () => {

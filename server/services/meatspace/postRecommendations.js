@@ -8,6 +8,7 @@ import { getDueReviews } from './meatspacePostReview.js';
 import { dayRotationIndex } from '../../lib/post/postRotation.js';
 import { filterPostEvidenceHistory, normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getPostConfig } from './postConfig.js';
+import { BENCHMARK_CADENCE_DAYS } from './postBenchmark.js';
 
 function resolveAppliedNumeracyReviewDifficulty(entry) {
   for (const candidate of [entry?.config?.difficulty, entry?.difficulty]) {
@@ -108,7 +109,7 @@ export async function getPostReviewReps(now = new Date(), limit = 2) {
 // an "Up next" panel without becoming a wall of tasks.
 export const RECOMMENDATION_LIMIT = 5;
 // Periodic check-in interval in local calendar days for the fixed benchmark battery.
-export const BENCHMARK_CADENCE_DAYS = 14;
+export { BENCHMARK_CADENCE_DAYS };
 // Coarse module → domain routing for weak-skill recommendations. Only the
 // domains a weak-skill rec can name are needed here; the full map lives on the
 // client (constants.js DRILL_TO_DOMAIN). Prettify falls back to the drill type.

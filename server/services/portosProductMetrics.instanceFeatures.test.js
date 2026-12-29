@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   getPostSessions: vi.fn(),
+  getPostConfig: vi.fn(),
   getAllTrainingEntries: vi.fn(),
   readPostFunnel: vi.fn(),
   listCommissions: vi.fn(),
@@ -12,6 +13,7 @@ const mock = vi.hoisted(() => ({
 }));
 
 vi.mock('./meatspace/postSessionHistory.js', () => ({ getPostSessions: mock.getPostSessions }));
+vi.mock('./meatspace/postConfig.js', () => ({ getPostConfig: mock.getPostConfig }));
 vi.mock('./meatspace/meatspacePostFunnel.js', () => ({ readPostFunnel: mock.readPostFunnel }));
 vi.mock('./postTrainingLogStore.js', () => ({ getAllTrainingEntries: mock.getAllTrainingEntries }));
 vi.mock('./creativeCommissions/store.js', () => ({ listCommissions: mock.listCommissions }));
@@ -35,6 +37,7 @@ describe('getProductEngagement — instance feature participation', () => {
     mock.listCommissions.mockResolvedValue([]);
     mock.getProjectsByIds.mockResolvedValue([]);
     mock.getPostSessions.mockResolvedValue([]);
+    mock.getPostConfig.mockResolvedValue({});
     mock.getAllTrainingEntries.mockResolvedValue([]);
     mock.readPostFunnel.mockResolvedValue({ status: 'ok', last7Days: { shown: 0, started: 0, completed: 0 } });
   });
@@ -173,5 +176,22 @@ describe('getProductEngagement — instance feature participation', () => {
     });
     expect(result.postHistory.sessions).toHaveLength(2);
     expect(result.postHistory.training).toHaveLength(1);
+  });
+
+  it('fails closed on benchmarkDue without breaking POST metrics when getPostConfig rejects', async () => {
+    mock.getInstanceFeatureStatus.mockResolvedValue('enabled');
+    mock.getPostConfig.mockRejectedValue(new Error('config unreadable'));
+
+    const result = await getProductEngagement({ now: new Date('2026-08-24T12:00:00.000Z') });
+
+    expect(result.post).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      benchmarkDue: false,
+    });
+    expect(result.actions[0]).toMatchObject({
+      id: 'daily-post',
+      benchmarkDue: false,
+    });
   });
 });

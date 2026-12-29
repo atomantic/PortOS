@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { Brain, ArrowRight, Compass } from '../../icons';
+import { Brain, ArrowRight, Compass, Target } from '../../icons';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import { getPostStats, getPostConfig, getPostRecommendations } from '../../../services/apiMeatspace.js';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
@@ -26,6 +26,7 @@ export default function DailyPostWidget() {
   const [statsWeek, setStatsWeek] = useState(null);
   const [config, setConfig] = useState(null);
   const [topRec, setTopRec] = useState(null);
+  const [benchmarkDue, setBenchmarkDue] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadedForFeature, setLoadedForFeature] = useState(null);
   const { features } = useInstanceFeatures();
@@ -56,6 +57,7 @@ export default function DailyPostWidget() {
       setStatsWeek(week);
       setConfig(cfg);
       setTopRec(recs?.recommendations?.[0] || null);
+      setBenchmarkDue(Boolean(recs?.benchmark?.due));
       setLoadedForFeature(true);
       setLoaded(true);
     });
@@ -158,6 +160,18 @@ export default function DailyPostWidget() {
               {g.label}: <span className="font-mono">{g.current}/{g.target}</span>
             </span>
           ))}
+        </div>
+      )}
+
+      {benchmarkDue && (
+        <div className="relative z-10 mt-2 flex items-center">
+          <Link
+            to="/post/launcher?start=benchmark"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded text-xs font-medium text-port-text-muted hover:text-port-text hover:underline"
+          >
+            <Target size={13} aria-hidden="true" />
+            Benchmark due
+          </Link>
         </div>
       )}
     </div>

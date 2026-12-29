@@ -12,11 +12,14 @@
 import { asArray } from '../lib/arrayUtils.js';
 import { isPlainObject as isObject } from '../lib/objects.js';
 import { getPostSessions } from './meatspace/postSessionHistory.js';
+import { benchmarkCompatibility, BENCHMARK_CADENCE_DAYS } from './meatspace/postBenchmark.js';
+import { getPostConfig } from './meatspace/postConfig.js';
 import { readPostFunnel } from './meatspace/meatspacePostFunnel.js';
 import { getAllTrainingEntries } from './postTrainingLogStore.js';
 import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
 import { getInstanceFeatureStatus } from './instanceFeatures.js';
+import { isTopicEnabled } from '../lib/post/postTopics.js';
 import {
   computeUnifiedStreak,
   filterPostEvidenceHistory,
@@ -50,6 +53,31 @@ function daysSinceDate(lastDate, today) {
   if (!lastDate) return null;
   const age = Math.floor((ymdToUTC(today) - ymdToUTC(lastDate)) / DAY_MS);
   return Math.max(0, age);
+}
+
+/**
+ * Pure benchmark-due check matching meatspacePostRecommendations.js.
+ * Fails closed (`false`) when config or local day is unavailable, or when
+ * either benchmark topic (`math` or `cognitive`) is disabled.
+ */
+export function isPostBenchmarkDue({ sessions = [], config = null, today, timezone }) {
+  if (typeof today !== 'string' || !today || !isObject(config)) return false;
+  if (!isTopicEnabled(config, 'math') || !isTopicEnabled(config, 'cognitive')) return false;
+
+  let compatibleCount = 0;
+  let latestCompatibleDate = null;
+  for (const session of asArray(sessions)) {
+    if (benchmarkCompatibility(session) !== 'compatible') continue;
+    const dayKey = dateKey(session, timezone);
+    if (dayKey && !isCausalPostDate(dayKey, today)) continue;
+    compatibleCount += 1;
+    if (dayKey && (!latestCompatibleDate || dayKey > latestCompatibleDate)) {
+      latestCompatibleDate = dayKey;
+    }
+  }
+  if (compatibleCount === 0) return true;
+  const daysSinceLatest = daysSinceDate(latestCompatibleDate, today);
+  return daysSinceLatest != null && daysSinceLatest >= BENCHMARK_CADENCE_DAYS;
 }
 
 /**
@@ -203,6 +231,7 @@ export function buildProductActions({ post }) {
 
   if (post?.status === 'ok' && !post.completedToday) {
     const daysSince = post.daysSinceActivity;
+    const benchmarkDue = post.benchmarkDue === true;
     actions.push({
       id: 'daily-post',
       type: 'post_engagement',
@@ -215,12 +244,14 @@ export function buildProductActions({ post }) {
       featureLabel: 'POST',
       required: false,
       isRecommendation: true,
+      benchmarkDue,
       ...(typeof post.today === 'string' && post.today ? { occurrence: post.today } : {}),
       metadata: {
         completedToday: false,
         daysSinceActivity: daysSince,
         activeDaysLast7: post.activeDaysLast7,
         currentStreak: post.currentStreak,
+        benchmarkDue,
       },
     });
   }
@@ -266,8 +297,10 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     ? Promise.all([
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
+      // Config is only needed for optional benchmark eligibility; fail closed if unreadable.
+      getPostConfig().catch(() => null),
     ])
-      .then(async ([sessions, trainingEntries]) => {
+      .then(async ([sessions, trainingEntries, postConfig]) => {
         postHistory = { sessions, training: trainingEntries };
         const evidence = filterPostEvidenceHistory(postHistory);
         const activeDates = [...new Set([
@@ -278,6 +311,12 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
           ...summarizePostEngagement({
             sessions: evidence.sessions,
             trainingEntries: evidence.training,
+            today,
+            timezone,
+          }),
+          benchmarkDue: isPostBenchmarkDue({
+            sessions: evidence.sessions,
+            config: postConfig,
             today,
             timezone,
           }),
