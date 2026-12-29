@@ -55,11 +55,14 @@ export const generateAvatar = (data, options = {}) => request('/image-gen/avatar
 // Save an uploaded image into the gallery (`/data/images/`) and get back its
 // `{ filename, path }`. Use this (not the generic `uploadFile`) when the stored
 // URL must sync to peers — the `image` asset path only ships `/data/images/<f>`.
-export const uploadGalleryImage = (base64Data, options = {}) => request('/image-gen/upload', {
-  method: 'POST',
-  body: uploadBody(base64Data),
-  ...options,
-});
+// The server saves a still PNG. Pass `keepAnimation` with a File when adding to the
+// library, so an animated GIF is stored as it is; an upload used as a reference or
+// shot frame needs the still.
+export const uploadGalleryImage = (base64Data, { keepAnimation = false, ...options } = {}) => {
+  const body = uploadBody(base64Data);
+  if (keepAnimation && body instanceof FormData) body.append('keepAnimation', 'true');
+  return request('/image-gen/upload', { method: 'POST', body, ...options });
+};
 
 // Image gen — local backend extras (gallery, models, LoRAs, cancel, delete).
 export const listImageModels = ({ includeUnavailable = false, ...options } = {}) =>

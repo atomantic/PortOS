@@ -40,3 +40,7 @@ export const mediaUploadFields = { origin: jsonField(originSchema), target: json
 
 /** The text fields of a multipart upload; unrelated fields stay ignored. */
 export const mediaUploadFieldsSchema = z.object(mediaUploadFields);
+
+// Image uploads only: store an animated GIF as it is instead of its first frame as a PNG.
+export const imageUploadFields = { ...mediaUploadFields, keepAnimation: jsonField(z.boolean()) };
+export const imageUploadFieldsSchema = z.object(imageUploadFields);

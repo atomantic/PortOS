@@ -204,6 +204,27 @@ describe('saveUploadedGalleryImage', () => {
     }
   }));
 
+  it('keeps an animated GIF byte for byte only when asked, and a one-frame GIF as PNG', () => fixture.run(async () => {
+    const frames = await Promise.all(['red', 'blue'].map((background) =>
+      sharp({ create: { width: 6, height: 4, channels: 3, background } }).png().toBuffer()));
+    const animated = await sharp(frames, { join: { animated: true } }).gif({ delay: [100, 200], loop: 0 }).toBuffer();
+    const tempPath = join(tmpRoot, 'animated-upload');
+    writeFileSync(tempPath, animated);
+    const keep = (...args) => saveUploadedGalleryImage(...args, undefined, { originalName: 'loop.gif' }, { keepAnimation: true });
+
+    for (const args of [[null, tempPath], [animated.toString('base64'), null]]) {
+      const saved = await keep(...args);
+      expect(saved).toMatchObject({ filename: expect.stringMatching(/^upload-[0-9a-f]{8}\.gif$/), width: 6, height: 4 });
+      expect(readFileSync(join(imagesDir, saved.filename)).equals(animated)).toBe(true);
+      const sidecar = JSON.parse(readFileSync(join(imagesDir, saved.filename.replace('.gif', '.metadata.json')), 'utf8'));
+      expect(sidecar).toMatchObject({ originalName: 'loop.gif', width: 6, height: 4 });
+    }
+    expect((await keep(GIF.toString('base64'), null)).filename).toMatch(/\.png$/);
+    expect((await saveUploadedGalleryImage(null, tempPath)).filename).toMatch(/\.png$/);
+    await expect(keep(Buffer.from('GIF89a truncated').toString('base64'), null)).rejects.toMatchObject({ status: 400, code: 'UNSUPPORTED_IMAGE' });
+    expect(readdirSync(imagesDir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  }));
+
   it('publishes a generation prompt with an untagged import', () => fixture.run(async () => {
     const prompt = 'A sunlit platform';
     const { filename } = await saveUploadedGalleryImage(realJpeg.toString('base64'), null, prompt);

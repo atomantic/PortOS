@@ -1047,7 +1047,7 @@ describe('Library Grid and Cards views', () => {
     const input = container.querySelector('input[type="file"]');
     const file = new File(['png'], 'hero.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
-    await waitFor(() => expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true }));
+    await waitFor(() => expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true, keepAnimation: true }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Uploaded image to gallery'));
   });
 });

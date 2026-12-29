@@ -412,7 +412,7 @@ export default function MediaHistory() {
     for (const file of picked) {
       const invalid = validateImageFile(file);
       if (invalid) { lastError = invalid; continue; }
-      const saved = await uploadGalleryImage(file, { silent: true }).catch((err) => {
+      const saved = await uploadGalleryImage(file, { silent: true, keepAnimation: true }).catch((err) => {
         lastError = err?.message || 'Upload failed';
         return null;
       });

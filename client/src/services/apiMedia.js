@@ -380,7 +380,7 @@ export async function importGalleryFile(file, options = {}) {
   const extension = file.name.split('.').pop().toLowerCase();
   if (!file.size) throw Object.assign(new Error('The file is empty.'), { code: 'INVALID_MEDIA_FILE' });
   if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extension)) {
-    const saved = await uploadGalleryImage(file, options);
+    const saved = await uploadGalleryImage(file, { keepAnimation: true, ...options });
     return { kind: 'image', data: { ...saved, ...saved.metadata }, ref: saved.filename };
   }
   if (['mp4', 'm4v', 'mov', 'webm', 'mkv'].includes(extension)) {
