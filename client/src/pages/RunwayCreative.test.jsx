@@ -657,7 +657,7 @@ describe('Runway Creative preview for images/audio and catalog defaults', () => 
           return { kind: 'image', credits: 12, model: body.model, prompt: body.prompt, settings: { count: 1, ratio: body.ratio }, referenceImages: [] };
         }
         return {
-          kind: 'audio', credits: null, model: body.model, prompt: body.prompt,
+          kind: 'audio', credits: null, creditsReason: 'Example decline reason.', model: body.model, prompt: body.prompt,
           settings: body.uploadedReference
             ? { mode: 'soundtrack', uploadedReference: true, note: 'plus the uploaded reference video' }
             : { mode: 'voice' },
@@ -685,7 +685,7 @@ describe('Runway Creative preview for images/audio and catalog defaults', () => 
     fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
     expect(await screen.findByText('Gentle cello')).toBeInTheDocument();
     expect(screen.getByText(/Soundtrack.*plus the uploaded reference video/)).toBeInTheDocument();
-    expect(screen.getByText(/Runway did not provide an estimate for this request/)).toBeInTheDocument();
+    expect(screen.getByText(/Runway did not provide an estimate for this request\. Example decline reason\./)).toBeInTheDocument();
   });
 });
 

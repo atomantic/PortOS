@@ -76,11 +76,12 @@ export async function previewRunwayCreative(request) {
   return withClient(async (client) => {
     const { args, imageReference, frames, estimateCredits } = await verifyCreativeSubmission(client, request);
     assertStageable(stills, imageReference ?? frames);
-    const credits = await estimateCredits();
+    const { credits, reason } = await estimateCredits();
+    const quote = { credits, ...(reason ? { creditsReason: reason } : {}) };
     if (request.kind === 'image') {
       return {
         kind: 'image',
-        credits,
+        ...quote,
         model: request.model,
         prompt: args.promptText,
         settings: { count: args.count, ...(args.ratio ? { ratio: args.ratio } : {}) },
@@ -90,7 +91,7 @@ export async function previewRunwayCreative(request) {
     if (request.kind === 'audio') {
       return {
         kind: 'audio',
-        credits,
+        ...quote,
         model: request.model,
         prompt: args.text,
         settings: {
@@ -104,7 +105,7 @@ export async function previewRunwayCreative(request) {
     }
     return {
       kind: 'video',
-      credits,
+      ...quote,
       model: request.model,
       prompt: args.promptText,
       settings: {
@@ -163,7 +164,7 @@ export async function submitRunwayCreative(request, { owner } = {}) {
         throw creativeError(`Use a finished video with a verified duration of ${videoReference.min}–${videoReference.max} seconds. Split longer cuts into scenes.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
       }
     }
-    const credits = await estimateCredits();
+    const { credits } = await estimateCredits();
     const { chargeRunwayCreative } = await import('./credits.js');
     const reply = await chargeRunwayCreative(
       { kind: request.kind, model: request.model, credits, owner },
