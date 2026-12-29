@@ -9,7 +9,7 @@
 
 import { safeWorkflowText } from './githubOutput.js';
 
-export const GITHUB_API_VERSION = '2022-11-28';
+const GITHUB_API_VERSION = '2022-11-28';
 const PUBLIC_API_BASE = 'https://api.github.com';
 /** `owner/repo`, rejecting anything with a slash or whitespace in a segment. */
 const REPOSITORY_PATTERN = /^[^/\s]+\/[^/\s]+$/;

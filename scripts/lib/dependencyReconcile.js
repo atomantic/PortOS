@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const DEPENDENCY_LOCKFILES = ['server/package-lock.json', 'client/package-lock.json'];
+const DEPENDENCY_LOCKFILES = ['server/package-lock.json', 'client/package-lock.json'];
 
 export const pendingReconcilePath = dataDir => join(dataDir, 'dependency-reconcile-pending.json');
 

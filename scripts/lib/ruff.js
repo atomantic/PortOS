@@ -16,7 +16,7 @@ export const RUFF_VERSION = '0.17.6';
 export const RUFF_SHA256_LINUX_AMD64 = '94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3';
 export const PYTHON_FILE_RE = /\.py$/;
 export const RUFF_CONFIG_RE = /^ruff\.toml$/;
-export const RUFF_TOOLING_FILES = Object.freeze([
+const RUFF_TOOLING_FILES = Object.freeze([
   'scripts/lib/ruff.js',
   'scripts/install-ruff.js',
   'scripts/run-ruff.js',

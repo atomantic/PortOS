@@ -14,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const LOCKF = '/usr/bin/lockf';
 const LOCKF_BUSY = 75; // EX_TEMPFAIL: a nonblocking probe found a holder.
 const RETRY_MS = 1000;
-export const DEFAULT_WAIT_LIMIT_MS = 45 * 60 * 1000;
+const DEFAULT_WAIT_LIMIT_MS = 45 * 60 * 1000;
 /** Set in a holder's environment so a nested test run it spawns does not queue behind its own slot. */
 export const HELD_ENV = 'PORTOS_TEST_SLOT_HELD';
 
@@ -43,7 +43,7 @@ export function admissionSkipReason({ env = process.env, platform = process.plat
  * than the git common directory because this module loads from Vitest's global setup, whose import closure the test memo requires
  * to read no path built at run time.
  */
-export const SLOT_DIR = `/tmp/portos-test-slots-${process.getuid?.() ?? 'user'}`;
+const SLOT_DIR = `/tmp/portos-test-slots-${process.getuid?.() ?? 'user'}`;
 
 function lockfStatus(lockf, fd) {
   return new Promise((resolveStatus, reject) => {
