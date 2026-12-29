@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   toForm, toPayload, blankForm, patchFormState, validateForm,
-  describeSchedule, describeAssignment,
+  describeOutput, describeSchedule, describeAssignment,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, GENERATION_DEFAULTS_BY_ABILITY,
   generationToForm, mergeGenerationForAbility, generationToPayload,
   backendFieldsForAbility, RENDER_BACKEND_AUTO, BOARD_FOLLOW_UNIVERSE, BOARD_NONE,
@@ -22,6 +22,12 @@ describe('commissionForm helpers', () => {
     form.generation.targetDurationSeconds = '';
     expect(validateForm(form)).toMatch(/^Duration \(sec\) must be/u);
     expect(validateForm(patchFormState(form, ['generation', 'durationMode'], 'auto'))).toBeNull();
+  });
+
+  it('names the native output on both the index and the saved commission', () => {
+    const summary = { targetAbility: 'video', destination: 'film' };
+    expect(describeOutput(summary)).toBe('Film project');
+    expect(describeOutput({ targetAbility: 'video', brief: { production: { destination: 'film' } } })).toBe(describeOutput(summary));
   });
 
   it('loads, saves and clears the catalog entries', () => {

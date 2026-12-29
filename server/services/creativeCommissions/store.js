@@ -536,6 +536,7 @@ function summarizeCommission(rec) {
     name: rec.name,
     enabled: rec.enabled,
     targetAbility: rec.targetAbility,
+    ...(rec.brief?.production?.destination ? { destination: rec.brief.production.destination } : {}),
     sketchSet: Boolean(rec.sketchSet),
     schedule: rec.schedule,
     assignment: {

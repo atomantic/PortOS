@@ -149,7 +149,7 @@ export default function CommissionBuilder({ form, patchForm, chooseUniverse, lis
           const library = libraryForType(s.type);
           const name = s.source === 'existing' ? cards[s.ingredientId]?.name || library.singular : `${s.count} new ${Number(s.count) === 1 ? library.singular : library.singular + 's'}`;
           return <p key={s.ingredientId || i}>{s.source === 'existing' ? 'Use' : 'Design'} <Edit field={`commission-subject-${i}-direction`}>{name}</Edit>
-            {s.sampleBoardId && <> guided by {s.count > 1 ? 'a pin each' : 'a random pin'} from <Edit field={`commission-subject-${i}-board`}>{displayName(lists.boards, s.sampleBoardId)}</Edit></>}
+            {s.sampleBoardId && <> guided by {s.count > 1 ? 'one random pin each' : 'a random pin'} from <Edit field={`commission-subject-${i}-board`}>{displayName(lists.boards, s.sampleBoardId)}</Edit></>}
             {s.source === 'new' && <> and save to {library.label}</>}{s.source === 'temporary' && ' for this run only'}.</p>;
         })}
         {visual && !subjects.length && <p><Edit field="commission-add-subject">Add cast, environments or objects</Edit></p>}

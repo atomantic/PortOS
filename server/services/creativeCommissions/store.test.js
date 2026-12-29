@@ -1289,6 +1289,7 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
       brief: {
         intent: 'a'.repeat(20_000),
         styleSpec: 'b'.repeat(5_000),
+        production: { destination: 'film', subjects: [{ type: 'character', source: 'new', direction: 'a'.repeat(500) }] },
         constraints: { universeId: 'u-1' },
         seedRefs: [],
       },
@@ -1317,6 +1318,8 @@ describe('listCommissionSummaries and narrow project status lookup', () => {
     projectsMock.getProjectStatusesByIds.mockResolvedValue([{ id: 'cd-big', status: 'complete', failureReason: null }]);
     feedbackReadCounts.loadAll = 0;
     const summaryList = await listCommissionSummaries();
+    expect(summaryList[0].destination).toBe('film');
+    expect(summaryList[0]).not.toHaveProperty('brief');
     expect(feedbackReadCounts.loadAll).toBe(0);
 
     const fullList = await listCommissions();

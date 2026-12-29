@@ -282,7 +282,11 @@ export function describeAssignment(assignment) {
 }
 
 /** The badge that says what a commission makes. */
-export const describeOutput = (commission) => (commission.sketchSet ? 'sketches' : destinationFor(commission.brief?.production?.destination)?.label || commission.targetAbility);
+export function describeOutput(commission) {
+  if (commission.sketchSet) return 'sketches';
+  const destination = commission.brief?.production?.destination || commission.destination;
+  return destinationFor(destination)?.label || commission.targetAbility;
+}
 
 /** Which model works for a commission, and the tooltip that says what it does. */
 export function describeWriter({ sketchSet, assignment }) {
