@@ -246,7 +246,7 @@ made from.
 ### Check the start stills
 
 Swapping in another clip can leave the shot's old still in place, and the next
-clip would render from it. In **Shots**, press **Check start stills**. Each
+clip would render from it. In **Shots**, open **Render shots** and press **Check start stills**. Each
 clip's first picture, read with the cut's trim, speed, reverse and framing, is
 compared with the shot's still on this machine. Shots that differ, have no
 still or cannot be read are listed for you to look at.

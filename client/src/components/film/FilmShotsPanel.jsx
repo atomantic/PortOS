@@ -155,13 +155,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={shotActions} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
-      {startCheck && <FilmStartCheck {...startCheck} scenes={renderScenes} onOpenShot={select} />}
-      {(stills || clips) && (
+      {(stills || clips || startCheck) && (
         <RenderShotsFold
           rendering={rendering.size + (clips?.rendering?.size ?? 0)}
           failed={failedStills.size + failedClips.size}
           unreadable={Boolean(stills?.loadError || clips?.loadError)}
         >
+          {startCheck && <FilmStartCheck {...startCheck} scenes={renderScenes} onOpenShot={select} />}
           {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={renderScenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
           {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
           {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={renderScenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
