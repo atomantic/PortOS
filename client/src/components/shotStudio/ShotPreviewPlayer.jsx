@@ -1,12 +1,14 @@
 // Unified shot preview player with Cut-window vs Full-source playback, live offset preview, mirror/speed/reverse, and audition banner.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { formatTimecode } from '../../lib/formatters.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { releaseMediaLevel, setMediaLevel } from '../../lib/mediaLevel.js';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
+import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
+import { glitchPreviewTime } from '../videoEditor/GlitchPreview.jsx';
 import { ChevronLeft, ChevronRight, Film, Pause, Play, Repeat, SkipBack, Video } from '../icons';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -22,6 +24,9 @@ export default function ShotPreviewPlayer({
   crop = null,
   cutControls = null,
   shotSec = 0,
+  glitches = null,
+  glitchDraft = null,
+  pinPreview = false,
   startSec = 0,
   speedFps = 0,
   reverse = false,
@@ -36,6 +41,7 @@ export default function ShotPreviewPlayer({
   playRef = null, // a parent's Space key calls the play/pause toggle through this ref
 }) {
   const internalRef = useRef(null);
+  const figureRef = useRef(null);
   const videoRef = externalVideoRef ?? internalRef;
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.src || localUrl;
@@ -48,7 +54,7 @@ export default function ShotPreviewPlayer({
   const playingRef = useRef(false);
   playingRef.current = playing;
   const [duration, setDuration] = useState(null);
-  const [currentTime, setCurrentTime] = useState(startSec);
+  const [currentTime, setCurrentTime] = useState(take?.video ? startSec : 0);
 
   const showCut = mode === 'cut' || !take?.video;
   const ratio = !showCut && sourceAspect ? sourceAspect : aspect;
@@ -67,8 +73,8 @@ export default function ShotPreviewPlayer({
   useEffect(() => {
     setPlaying(false);
     setDuration(null);
-    setCurrentTime(cutIn);
-  }, [src]);
+    setCurrentTime(take?.video ? cutIn : 0);
+  }, [src, take?.video]);
 
   // Keep video synced to the In frame whenever the offset or reverse changes while paused in Cut mode.
   // Pausing itself moves nothing, so Set In and Set Out use the frame it stopped on.
@@ -84,6 +90,24 @@ export default function ShotPreviewPlayer({
       reportPlayhead(clamped);
     }
   }, [take?.video, mode, cutIn, cutOut, reverse, duration, videoRef, reportPlayhead]);
+
+  // Effects follow the cut clock, independently of the take's trim, speed or direction.
+  const cutTime = take?.video ? Math.max(0, (reverse ? cutOut - currentTime : currentTime - cutIn) / rate) : currentTime;
+  const effects = glitchDraft?.glitches ?? glitches;
+  const scenes = useMemo(() => effects?.length && shotSec > 0
+    ? [{ sceneId: 'cut', startSec: 0, endSec: shotSec, glitches: effects, crop, mirror }] : null, [effects, shotSec, crop, mirror]);
+  useEffect(() => {
+    if (!showCut || playing || !glitchDraft) return;
+    const cue = glitchPreviewTime(glitchDraft.glitches[glitchDraft.index], cutTime, 0, shotSec, fps);
+    if (cue == null) return;
+    if (!take?.video) { setCurrentTime(cue); return; }
+    const video = videoRef.current;
+    if (!video || video.readyState < 1) return;
+    const t = clamp(reverse ? cutOut - cue * rate : cutIn + cue * rate, cutIn, cutOut);
+    if (Math.abs(video.currentTime - t) < 0.002) return;
+    video.currentTime = t;
+    reportPlayhead(t);
+  }, [showCut, playing, glitchDraft, cutTime, shotSec, fps, take?.video, videoRef, reverse, cutIn, cutOut, rate, reportPlayhead]);
 
   // Apply playbackRate and volume whenever they change.
   useEffect(() => {
@@ -199,7 +223,7 @@ export default function ShotPreviewPlayer({
   };
 
   return (
-    <div className="min-w-0 space-y-2">
+    <div className={`min-w-0 space-y-2 ${pinPreview ? '@3xl:sticky @3xl:top-0' : ''}`}>
       {take?.video && (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div role="group" aria-label="Preview mode" className="flex flex-wrap items-center gap-1">
@@ -253,8 +277,10 @@ export default function ShotPreviewPlayer({
       )}
 
       <div
-        style={{ aspectRatio: ratio, maxWidth: `${58 * ratio}vh` }}
-        className="relative mx-auto grid max-h-[58vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted"
+        ref={figureRef}
+        style={{ aspectRatio: ratio, maxWidth: `calc(var(--preview-height) * ${ratio})`, maxHeight: 'var(--preview-height)' }}
+        className={`relative mx-auto grid min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted ${pinPreview
+          ? '[--preview-height:28dvh] @3xl:[--preview-height:58dvh]' : '[--preview-height:58vh]'}`}
       >
         {!take || !src ? (
           <p className="port-media-overlay-strong rounded p-2 text-sm">{emptyMessage}</p>
@@ -274,6 +300,7 @@ export default function ShotPreviewPlayer({
           <CaptionedVideo
             key={src}
             ref={videoRef}
+            data-ready="true"
             src={src}
             captionSrc={take.captionSrc || undefined}
             cues={Array.isArray(take.captionCues) ? take.captionCues : undefined}
@@ -304,6 +331,9 @@ export default function ShotPreviewPlayer({
             }}
             onError={() => setFailedSrc(src)}
           />
+        )}
+        {showCut && scenes && src && failedSrc !== src && (
+          <TransitionGlitch key={`effects:${src}`} scenes={scenes} time={cutTime} endSec={shotSec} fps={fps} figureRef={figureRef} />
         )}
         {showCut && take?.video && reverse && (
           <span className="port-media-overlay-strong pointer-events-none absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px]">

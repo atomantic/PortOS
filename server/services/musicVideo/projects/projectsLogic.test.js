@@ -1637,6 +1637,24 @@ describe('effects on a cut', () => {
   const effects = (project) => project.scenes.map(({ transitionIn, wipeIn, wipeOut, cutEffect, glitches }) => ({ transitionIn, wipeIn: wipeIn?.style, wipeOut: wipeOut?.style, cutEffect: cutEffect === null ? null : cutEffect?.style, glitches: glitches?.map((g) => g.atSec) }));
   const none = { transitionIn: undefined, wipeIn: undefined, wipeOut: undefined, cutEffect: undefined, glitches: undefined };
 
+  it('restarts whole-shot tuning on each piece and keeps it once after rejoining', () => {
+    const signal = { atSec: 5, style: 'signal-tune', wholeShot: true, tuning: { position: 28 } };
+    const { project: board } = applySceneUpdate({ scenes: [shot('a', 10, 18)] }, 'a', { glitches: [signal] });
+    const split = splitScene(board, 'a', { atSec: 14 }).project;
+    expect(split.scenes.map(scene => scene.glitches)).toEqual([[signal], [signal]]);
+    expect(mergeNextScene(split, 'a').project.scenes[0].glitches).toEqual([signal]);
+    expect(mergePreviousScene(split, split.scenes[1].sceneId).project.scenes[0].glitches).toEqual([signal]);
+  });
+
+  it('leaves a camera treatment off after splitting a shot with an override', () => {
+    const shotSheet = { cameraId: 'camera-1' };
+    for (const glitches of [null, [{ atSec: 6, style: 'shutter' }]]) {
+      const board = { scenes: [shot('a', 10, 18, { shotSheet, glitches })] };
+      const { project } = splitScene(board, 'a', { atSec: 14 });
+      expect(project.scenes[0]).toMatchObject({ shotSheet, glitches: null });
+    }
+  });
+
   it('stay on their cut when the shot is split', () => {
     const board = { scenes: [shot('a', 10, 18, { wipeIn: { style: 'iris' }, wipeOut: { style: 'heart' }, glitches: [{ atSec: 1, style: 'vhs-glitch' }, { atSec: 6, style: 'vhs-glitch' }] })] };
     expect(effects(splitScene(board, 'a', { atSec: 14 }).project)).toEqual([{ ...none, wipeIn: 'iris', glitches: [1] }, { ...none, wipeOut: 'heart', glitches: [2] }]);

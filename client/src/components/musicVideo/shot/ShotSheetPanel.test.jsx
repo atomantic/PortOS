@@ -349,7 +349,8 @@ describe('ShotSheetPanel', () => {
     for (const label of ['VHS effect in', 'VHS effect out', 'VHS default glitch']) {
       const select = screen.getByLabelText(label);
       expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(expected);
-      expect(select.querySelectorAll('optgroup option')).toHaveLength(28);
+      expect(select.querySelectorAll('optgroup option')).toHaveLength(29);
+      expect(within(select).getByText('Signal tuning')).toHaveValue('signal-tune');
       expect(within(select).getByText('Field stack')).toHaveValue('field-stack');
       expect(within(select).getByText('Raster contour')).toHaveValue('raster-contour');
     }

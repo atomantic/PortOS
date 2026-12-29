@@ -8,6 +8,7 @@ import { filmLookSchema } from './filmLookValidation.js';
 import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { shotCameraSchema } from './camera/filmCameraValidation.js';
+import { TUNING_AXES, TUNING_RANGES, TUNING_ZONES } from '../musicVideo/signalTuning.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
@@ -16,17 +17,27 @@ import {
 import { MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES } from '../musicVideo/musicVideoWipes.js';
 import { BEAT_TOGGLE_OVERLAP, BEAT_TOGGLE_RATES, MUSIC_VIDEO_CUT_EFFECTS } from '../musicVideo/musicVideoCutEffects.js';
 
+const hexColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb');
+const signalTuningSchema = z.object({
+  axis: z.enum(TUNING_AXES).optional(),
+  zone: z.enum(TUNING_ZONES).optional(),
+  color: hexColorSchema.optional(),
+  ...Object.fromEntries(Object.entries(TUNING_RANGES).map(([key, [min, max]]) => [key, z.number().min(min).max(max).optional()])),
+}).strict();
+
 // One glitch inside a shot, or a camera's default glitch (musicVideoTransitions.js).
 export const shotGlitchSchema = z.object({
   atSec: z.number().min(0).max(3600),
   style: z.enum(MUSIC_VIDEO_TRANSITIONS),
   // Only Music Video footage can shuttle the picture under its in-shot rewind.
   rewindFootage: z.boolean().optional(),
+  tuning: signalTuningSchema.optional(),
+  wholeShot: z.boolean().optional(),
   lengthSec: z.number().positive().max(4).nullable().optional(),
   strength: z.number().min(0).max(1).nullable().optional(),
   count: z.number().int().min(1).max(MUSIC_VIDEO_GLITCH_REPEAT_LIMIT).nullable().optional(),
   everySec: z.number().min(MUSIC_VIDEO_GLITCH_REPEAT_SEC.min).max(MUSIC_VIDEO_GLITCH_REPEAT_SEC.max).nullable().optional(),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
+  color: hexColorSchema.nullable().optional(),
   edge: z.enum(MUSIC_VIDEO_GLITCH_EDGES).nullable().optional(),
 });
 
@@ -34,7 +45,7 @@ export const shotGlitchSchema = z.object({
 export const shotWipeSchema = z.object({
   style: z.enum(MUSIC_VIDEO_WIPES),
   lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
+  color: hexColorSchema.nullable().optional(),
 });
 
 // An effect across the cut out of a shot (musicVideoCutEffects.js), kept with its settings while switched off.
@@ -96,7 +107,7 @@ export const shotTextSchema = z.object({
   font: z.enum(TITLE_CARD_FONTS).optional(),
   position: z.enum(SHOT_TEXT_POSITIONS).optional(),
   style: z.enum(SHOT_TEXT_STYLES).optional(),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').optional(),
+  color: hexColorSchema.optional(),
   size: z.number().int().min(SHOT_TEXT_LIMITS.sizeMin).max(SHOT_TEXT_LIMITS.sizeMax).optional(),
   startSec: z.number().min(0).max(SHOT_TEXT_LIMITS.startMax).optional(),
   endSec: z.number().positive().max(SHOT_TEXT_LIMITS.startMax + SHOT_TEXT_LIMITS.windowMin).nullable().optional(),

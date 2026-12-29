@@ -22,6 +22,19 @@ describe('timelineShotEffects', () => {
     expect(markers[0].repeats).toEqual([12.5, 13.5]);
   });
 
+  it('pins a whole-shot signal to both cuts while retaining the timed settings for later', () => {
+    const timed = { atSec: 1, style: 'signal-tune', lengthSec: 0.125, count: 3, everySec: 1, tuning: { mix: 80 } };
+    const whole = glitchesWithEdit([timed], 0, { wholeShot: true });
+    const markers = glitches => timelineShotEffects(shotOf({ sceneId: 'a', startSec: 10, endSec: 14, glitches })).markers;
+    expect(markers(whole)[0]).toMatchObject({ wholeShot: true, t: 10, lengthSec: 4, repeats: [] });
+    const restored = glitchesWithEdit(whole, 0, { wholeShot: undefined });
+    expect(restored).toEqual([timed]);
+    expect(markers(restored)[0]).toMatchObject({ t: 11, lengthSec: 0.125, repeats: [12, 13] });
+    expect(glitchesWithEdit(whole, 0, { style: 'gate-jump' })).toEqual([
+      { atSec: 1, style: 'gate-jump', lengthSec: 0.125, count: 3, everySec: 1 },
+    ]);
+  });
+
   // Uniquely catches a wipe or a hand-over drawn without its length, or on the wrong side of the cut.
   it('gives a wipe its length and a hand-over its span against the cut', () => {
     const shot = shotOf({ sceneId: 's1', startSec: 10, endSec: 14, wipeOut: { style: 'iris', lengthSec: 0.5 }, cutEffect: { style: 'dissolve', overlapSec: 1 } });

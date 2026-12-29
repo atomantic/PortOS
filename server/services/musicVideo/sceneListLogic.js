@@ -12,6 +12,7 @@ import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplat
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
 import { plannedCutEffect, plannedTransitions } from '../../lib/musicVideo/musicVideoCutEffects.js';
+import { isWholeShotSignal } from '../../lib/musicVideo/signalTuning.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVideo/musicVideoWipes.js';
@@ -603,11 +604,19 @@ function withCutOut(shot, out, planned) {
 }
 
 // The glitches of a shot that fall in `[startSec, endSec)` of the song, counted from `startSec`.
-const glitchesWithin = (scene, startSec, endSec) => (scene.glitches || [])
-  .map((glitch) => ({ ...glitch, atSec: round3((scene.startSec ?? 0) + glitch.atSec - startSec) }))
-  .filter(({ atSec }) => atSec >= 0 && atSec < endSec - startSec);
+// Splits restart the whole-shot treatment on each piece. A join uses the retained
+// shot's treatment once, just as it uses that shot's look.
+const glitchesWithin = (scene, startSec, endSec, kept = scene) => (scene.glitches || []).flatMap(glitch => {
+  if (isWholeShotSignal(glitch)) return scene === kept ? [glitch] : [];
+  const atSec = round3((scene.startSec ?? 0) + glitch.atSec - startSec);
+  return atSec >= 0 && atSec < endSec - startSec ? [{ ...glitch, atSec }] : [];
+});
 
-const withGlitches = ({ glitches: _glitches, ...shot }, glitches) => ({ ...shot, ...(glitches.length ? { glitches: glitches.slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT) } : {}) });
+const withGlitches = ({ glitches: previous, ...shot }, glitches) => {
+  if (glitches.length) return { ...shot, glitches: glitches.slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT) };
+  // A retained camera must not switch its default treatment on when the last timed override moves away.
+  return previous === null || (previous !== undefined && shot.shotSheet?.cameraId) ? { ...shot, glitches: null } : shot;
+};
 
 /** Apply a previously planned split, shared by the single-shot and pacing actions. */
 export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip = false, needsBeat = false } = {}) {
@@ -650,7 +659,7 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
     const seeded = { ...fresh, ...splitSeedPatch(scene, { needsBeat }) };
     return { ...seeded, takes: ensureSceneTakes(seeded, now, 'manual') };
   };
-  // The effect on the cut out of the shot stays on that cut, and each glitch at its moment in the song.
+  // The cut effect stays on the last piece and timed glitches stay at their moments in the song.
   const planned = plannedCutEffects(project)(scene);
   const pieces = plannedPieces.map((piece, i) => withOwnSpan(withGlitches(
     withCutOut(buildPiece(piece, i), i === count - 1 ? cutOutOf(scene, planned) : {}, planned),
@@ -951,7 +960,7 @@ function joinScenes(project, idx, { keep, backend }) {
   // The joined shot is cut in as the first was and out as the second was; the cut between them is gone.
   const cut = { ...withoutSlot(withCutOut(kept, cutOutOf(second, planned(second)), planned(kept)), ['transitionIn', 'wipeIn']), ...pickSlot(first, ['transitionIn', 'wipeIn']) };
   const merged = withoutSlot({
-    ...(timedSec(startSec) && timedSec(endSec) ? withGlitches(cut, [first, second].flatMap((scene) => glitchesWithin(scene, startSec, endSec))) : cut), startSec, endSec, lyricText, takes,
+    ...(timedSec(startSec) && timedSec(endSec) ? withGlitches(cut, [first, second].flatMap((scene) => glitchesWithin(scene, startSec, endSec, kept))) : cut), startSec, endSec, lyricText, takes,
     ...(isPerformanceScene(kept) ? { videoHistoryId: null } : {}),
     ...(removed.code ? { code: joinShotCode(first.code, second.code) } : {}),
   }, ['lyricAnchor']);

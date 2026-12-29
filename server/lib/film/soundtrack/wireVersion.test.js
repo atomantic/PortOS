@@ -98,6 +98,16 @@ describe('finishingWireVersion', () => {
     expect(finishingWireVersion({ shots: { a: { framing: { fit: 'fit' } } } })).toBe(13);
   });
 
+  it('requires v14 for signal tuning, including the default style on either cut', () => {
+    expect(STORY_CANON_SCHEMA_VERSIONS.writersRoomWorks).toBeGreaterThanOrEqual(14);
+    const style = 'signal-tune';
+    const forShot = shot => finishingWireVersion({ shots: { a: shot } });
+    for (const key of ['transitionIn', 'transitionOut']) expect(forShot({ [key]: style })).toBe(14);
+    for (const glitch of [{ style }, { style: 'vhs-tear', tuning: {} }, { style: 'vhs-tear', wholeShot: false }]) {
+      expect(forShot({ framing: { fit: 'fit' }, glitches: [null, glitch] })).toBe(14);
+    }
+  });
+
   it('lists every shot finishing field so a new one cannot sync unclassified', () => {
     const probe = (key) => (key === 'textEffect' ? { text: 'A memory' } : key === 'clipVolume' ? 1.5 : true);
     expect(FINISHING_FIELD_VERSIONS.map(([key]) => key)).toEqual(Object.keys(shotFinishingSchema.shape));

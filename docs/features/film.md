@@ -140,6 +140,30 @@ black surround. It crops the center of the picture. Keep faces within the
 middle 61% of a widescreen frame. The aperture stays put when the signal
 rolls. Set it to zero in a shot's own look to let the picture fill the frame.
 
+Choose **Signal tuning** under **In-shot effects** to adjust the moving
+picture on Stage or in the shot editor's cut window. Drag a dial up or
+down, or use its arrow keys. Sliders preview as you drag and save on release.
+The shot keeps its source clip. Set strength to zero to compare the original.
+
+- Start with **Vertical weave**. **Intensity** bends columns up and down.
+  **Ripple** controls the fine interference separately. **Density** sets
+  how many ripples cross the frame. Choose **Horizontal** for a sideways
+  pull on rows, or start with **Tracking bend**.
+- Set **Position** and **Width** on the band. The solid line shows its
+  starting center. **Travel** moves it toward the dashed line over the
+  effect's duration. Negative travel moves left or up. **Waves** sets
+  the number of bends. **Speed** reverses below zero and **Phase** sets
+  the first shape. Set speed and travel to zero to hold that shape.
+- **Cobalt** and **Green** tint the midtones while keeping blacks dark and
+  highlights bright. Pick any color, set **Tint mix**, and choose **Whole frame**
+  or **Band only**. **Crossed signal** moves a cyan band up the picture.
+  **Fringe** separates the color channels. **Scan lines** cover the frame.
+- **Whole shot** follows trims and starts again on each split. Clear it
+  to place a burst, down to one frame at 24 fps. Repeats restart the same
+  band. For a blue hold with a temporary bend, keep Cobalt on the whole
+  shot and add Tracking bend in a second row with its own start and length.
+  The cut-in and cut-out versions use a fixed nine-frame vertical weave.
+
 Use **Signal loss** under **In-shot effects** to interrupt a moving shot. It
 needs a half second and three free slots. It adds three events you can move,
 shorten or remove separately. At 24 fps on a shot of two seconds or more,

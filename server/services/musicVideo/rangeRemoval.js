@@ -1,5 +1,6 @@
 /** Moves a Music Video's shots, lyrics, sound layers, cues, song map and storyboard rows over a range removed from its song (pure). */
 import { audioLayerSpanSec, AUDIO_LAYER_MIN_SPAN_SEC } from '../../lib/musicVideo/musicVideoAudioLayerTrim.js';
+import { isWholeShotSignal } from '../../lib/musicVideo/signalTuning.js';
 import { isPreMusicShot } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS, clipSpeedRate, withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sungLyricTextWithin } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
@@ -77,8 +78,8 @@ function moveShot(scene, cut, { oldCues, cues, kept }) {
     ...(lyricText !== sungLyricTextWithin(oldCues, scene.startSec, scene.endSec) ? { lyricText } : {}),
     ...(frontSec > EPS && !scene.sourceTake ? { offsetFrames: advanceOffset(scene, frontSec) } : {}),
     // Moments inside the shot count from its start.
-    ...(scene.glitches?.length ? { glitches: scene.glitches.filter(({ atSec }) => !cut.contains(scene.startSec + atSec))
-      .map((glitch) => ({ ...glitch, atSec: round3(cut.map(scene.startSec + glitch.atSec) - moved.startSec) })) } : {}) };
+    ...(scene.glitches?.length ? { glitches: scene.glitches.filter(g => isWholeShotSignal(g) || !cut.contains(scene.startSec + g.atSec))
+      .map(g => isWholeShotSignal(g) ? g : { ...g, atSec: round3(cut.map(scene.startSec + g.atSec) - moved.startSec) }) } : {}) };
   // A shot the render would run for its whole clip has to end at the new cut.
   return trimmed ? withOwnSpan(placed) : placed;
 }

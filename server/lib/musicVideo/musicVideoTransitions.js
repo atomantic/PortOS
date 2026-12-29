@@ -17,13 +17,15 @@
  */
 
 import { ANALOG_TRANSITION_STYLES, analogSignalFilter } from './musicVideoAnalog.js';
+import { isWholeShotSignal, normalizeSignalTuning, signalTreatment } from './signalTuning.js';
+import { signalTuningFilter } from './signalTuningFilter.js';
 import { sumExpr } from '../ffmpegExpr.js';
 import { IMAGE_EFFECT_GLITCH_STYLE, imageEffectChangeFrame, sceneImageEffect } from './musicVideoImageEffects.js';
 import { sceneWipe, wipeCuts } from './musicVideoWipes.js';
 import { sceneCutEffect } from './musicVideoCutEffects.js';
 
 export const MUSIC_VIDEO_TRANSITION_GROUPS = Object.freeze({
-  vhs: Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'vhs-rewind', 'color-block', 'sync-fold', 'field-stack', 'chroma-unlock']),
+  vhs: Object.freeze(['vhs-glitch', 'channel-change', 'vhs-tracking', 'vhs-tear', 'vhs-dropout', 'vhs-color-loss', 'vhs-rewind', 'color-block', 'sync-fold', 'field-stack', 'chroma-unlock', 'signal-tune']),
   film: Object.freeze(['film-burn', 'light-leak', 'light-bleed', 'corner-flare', 'edge-fog', 'light-streak', 'overexpose', 'gate-jump', 'film-scratches']),
   optics: Object.freeze(['focus-smear', 'camera-flash', 'shutter', 'color-split']),
   crt: Object.freeze(['crt-on', 'crt-off', 'raster-contour', 'beam-slit']),
@@ -67,6 +69,7 @@ export const MUSIC_VIDEO_TRANSITION_LABELS = Object.freeze({
   'chroma-unlock': 'Chroma unlock',
   'raster-contour': 'Raster contour',
   'beam-slit': 'Beam slit',
+  'signal-tune': 'Signal tuning',
 });
 
 // A shot also carries glitches at any moment inside it (`scene.glitches`):
@@ -125,6 +128,7 @@ const CRT_COLLAPSE = [
 //           (fraction of the frame), color 'rrggbb', alpha at the edge fading to none
 export const MUSIC_VIDEO_TRANSITION_STYLES = Object.freeze({
   ...ANALOG_TRANSITION_STYLES,
+  'signal-tune': { lead: 4, frames: Array.from({ length: 9 }, () => ({})) },
   'crt-on': { lead: 1, frames: [...CRT_COLLAPSE].reverse().concat({ raster: { x: 1, y: 1, flash: 0.24 } }) },
   'crt-off': { lead: CRT_COLLAPSE.length - 1, frames: CRT_COLLAPSE },
   'vhs-glitch': {
@@ -395,6 +399,7 @@ function shotGlitchesOnSong(scene) {
       return {
         atSec: scene.startSec + Math.min(Math.max(0, g.atSec), Math.max(0, span - 0.001)),
         style: g.style,
+        ...(g.style === 'signal-tune' ? { tuning: normalizeSignalTuning(g.tuning), wholeShot: isWholeShotSignal(g) } : {}),
         ...(g.style === 'vhs-rewind' && g.rewindFootage === true && scene.shotMode !== 'performance' ? { rewindFootage: true } : {}),
         ...(Number.isFinite(g.lengthSec) && g.lengthSec > 0 ? { lengthSec: g.lengthSec } : {}),
         ...(strength < 1 ? { strength } : {}),
@@ -464,6 +469,7 @@ function placeGlowOnEdge(glow, edge) {
 export function glitchFrameParams(g) {
   const base = MUSIC_VIDEO_TRANSITION_STYLES[g?.style]?.frames[g.index];
   if (!base) return null;
+  if (g.style === 'signal-tune') return { treatment: signalTreatment(g, MUSIC_VIDEO_TRANSITION_STYLES[g.style].frames.length) };
   let p = base;
   if ((g.color || g.edge) && p.glows) {
     // The leak's own color at its strongest wash and a paler core beside it, both from its edge.
@@ -793,8 +799,13 @@ export function musicVideoTransitionFilter(glitches, { width, height }) {
   for (const g of glitches) {
     const layer = depths.get(g.frame) || 0;
     depths.set(g.frame, layer + 1);
-    const key = `${layer}:${g.style}:${g.index}:${g.strength ?? 1}:${g.color || ''}:${g.edge || ''}`;
-    if (!groups.has(key)) groups.set(key, { layer, params: glitchFrameParams(g), frames: [] });
+    // A moving treatment uses one expression per run. Slicing a render rebases
+    // frame but keeps tick, so N - origin is the original untrimmed age.
+    const tune = g.style === 'signal-tune';
+    const origin = tune ? g.frame - (g.elapsed ?? g.tick ?? g.index) : null;
+    const key = tune ? JSON.stringify([layer, g.style, origin, g.period, g.span, g.fps, g.strength, g.tuning])
+      : `${layer}:${g.style}:${g.index}:${g.strength ?? 1}:${g.color || ''}:${g.edge || ''}`;
+    if (!groups.has(key)) groups.set(key, { layer, origin, period: g.period, params: glitchFrameParams(g), frames: [] });
     groups.get(key).frames.push(g.frame);
   }
   const ordered = [...groups.values()].sort((a, b) => a.layer - b.layer);
@@ -836,7 +847,7 @@ function transitionGroupFilter(groups, { width, height }, sequentialSmears = fal
   // twenty (a film with a few rewinds) rendered at under 0.03x and stalled a whole excerpt.
   const branches = [];
   const rows = (fraction) => Math.max(0, Math.min(height, even(fraction * height)));
-  for (const { params: p, frames } of groups) {
+  for (const { params: p, frames, origin, period } of groups) {
     const enable = `:enable='${framesExpr(frames)}'`;
     // This group's frame edits so far, which a band's branch replays before cutting the band out.
     const before = [];
@@ -859,6 +870,7 @@ function transitionGroupFilter(groups, { width, height }, sequentialSmears = fal
         if (p.raster.flash) add(`drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=white@${num(p.raster.flash)}:t=fill`);
       }
     }
+    if (p.treatment) add(signalTuningFilter(p.treatment, origin, height, period));
     if (p.signal) add(analogSignalFilter(p.signal, height));
     if (p.wrap && p.roll) {
       // scroll truncates H * (1 - vpos). Bias by a quarter row to land on
@@ -964,7 +976,10 @@ export function sceneImageEffectGlitchFrames(scenes, fps, { layered = false, end
 function glitchRuns(g, fps) {
   const length = g.lengthSec ? Math.max(1, Math.round(g.lengthSec * fps)) : MUSIC_VIDEO_TRANSITION_STYLES[g.style].frames.length;
   return Array.from({ length: g.count || 1 }, (_, r) => ({
-    start: Math.floor((g.atSec + r * (g.everySec || 0)) * fps + 1e-6),
+    // The editor stores millisecond offsets. Snap tuning to the cut grid so a
+    // one-frame accent at 0.083 s lands on frame 2. Preserve legacy timing.
+    start: g.style === 'signal-tune' ? Math.round((g.atSec + r * (g.everySec || 0)) * fps)
+      : Math.floor((g.atSec + r * (g.everySec || 0)) * fps + 1e-6),
     length,
   }));
 }
@@ -1007,7 +1022,7 @@ export function shotGlitchFrames(pieces, fps) {
   // Each shot's own pieces: a glitch paints only while the shot is on screen.
   const shots = new Map();
   for (const piece of Array.isArray(pieces) ? pieces : []) {
-    if (!piece || piece.partner || !Array.isArray(piece.shotGlitches)) continue;
+    if (!piece || piece.partner || !Array.isArray(piece.shotGlitches) || !Number.isFinite(piece.startFrame) || !Number.isFinite(piece.endFrame)) continue;
     if (!shots.has(piece.sceneId)) shots.set(piece.sceneId, { glitches: piece.shotGlitches, ranges: [] });
     shots.get(piece.sceneId).ranges.push([piece.startFrame, piece.endFrame]);
   }
@@ -1019,9 +1034,26 @@ export function shotGlitchFrames(pieces, fps) {
       if (!style) continue;
       const count = style.frames.length;
       const look = glitchLook(g);
-      for (const { start, length } of glitchRuns(g, fps)) {
-        for (let i = 0; i < length; i++) {
-          if (onScreen(start + i)) out.push({ frame: start + i, style: g.style, index: Math.floor((i * count) / length), ...look });
+      const whole = isWholeShotSignal(g);
+      const first = ranges[0][0];
+      const runs = whole ? [{ start: first, length: ranges.at(-1)[1] - first }] : glitchRuns(g, fps);
+      const tune = g.style === 'signal-tune';
+      // An offset just inside the outgoing cut can round up to the next shot.
+      if (tune && !whole) runs[0].start = Math.min(runs[0].start, ranges.at(-1)[1] - 1);
+      const period = tune && runs.length > 1 ? runs[1].start - runs[0].start : 0;
+      const regular = period > 0 && runs.every(({ start }, r) => start === runs[0].start + r * period);
+      for (const [r, { start, length }] of runs.entries()) {
+        // Re-trigger the same band. Only separate rows should stack. Regular
+        // repeats share one filter, with a separate pass for a longer final tail.
+        const next = tune ? runs[r + 1] : null;
+        const visible = next ? Math.min(length, next.start - start) : length;
+        const cycle = regular && visible <= period;
+        for (let i = 0; i < visible; i++) {
+          if (onScreen(start + i)) out.push({
+            frame: start + i, style: g.style, index: Math.floor((i * count) / length), ...look,
+            ...(tune ? { tuning: g.tuning, tick: i, span: length, fps } : {}),
+            ...(cycle ? { elapsed: start + i - runs[0].start, period } : {}),
+          });
         }
       }
     }

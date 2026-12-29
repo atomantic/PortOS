@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { timelineShotAt } from '../../../lib/musicVideoTimeline.js';
 import { effectNaturalSec, effectTimeAt } from '../../../lib/musicVideoTimelineEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
+import { isWholeShotSignal, signalStylePatch } from '../../../../../server/lib/musicVideo/signalTuning.js';
+import { glitchPreviewTime, SetGlitchDraft } from '../../videoEditor/GlitchPreview.jsx';
 import { NEW_GLITCH_STYLE } from '../scene/SceneGlitches.jsx';
 import { timelineEffectLanes } from './ShotTimelineEffects.jsx';
 
@@ -22,6 +24,25 @@ export default function useTimelineEffectSelection({
   const playheadGlitches = Array.isArray(playheadShot?.scene.glitches) ? playheadShot.scene.glitches : [];
   // Move the player to `t` without changing whether it plays.
   const cue = (t) => onPreview?.(roundMs(Math.max(0, t)), playing);
+  const setDraft = useContext(SetGlitchDraft);
+  // SceneGlitches clears the draft when its preview callback changes. Keep that
+  // callback stable even when a seek updates the workspace during a drag.
+  const live = useRef(null);
+  live.current = { effectsShot, playing, onPreview };
+  const previewGlitches = useCallback((glitches, index) => {
+    const { effectsShot: shot, playing: moving, onPreview: seek } = live.current;
+    setDraft?.(glitches && shot ? { sceneId: shot.sceneId, glitches } : null);
+    if (!glitches || !shot || moving) return;
+    const t = glitchPreviewTime(glitches[index], timeRef.current, shot.startSec, shot.endSec);
+    if (t != null) seek?.(roundMs(t), false);
+  }, [setDraft, timeRef]);
+  const cueEffect = (shot, glitch) => {
+    if (!Number.isFinite(glitch?.atSec)) return;
+    if (glitch.style === 'signal-tune') {
+      const t = glitchPreviewTime(glitch, timeRef.current, shot.startSec, shot.endSec);
+      if (t != null) cue(t);
+    } else cue(shot.startSec + glitch.atSec - LOOP_LEAD_SEC);
+  };
   // A new in-shot effect at the playhead, selected and cued.
   const addEffect = (style = NEW_GLITCH_STYLE) => {
     const t = timeRef.current;
@@ -30,11 +51,12 @@ export default function useTimelineEffectSelection({
     const glitches = Array.isArray(shot.scene.glitches) ? shot.scene.glitches : [];
     if (glitches.length >= MUSIC_VIDEO_SHOT_GLITCH_LIMIT) return;
     const { atSec } = effectTimeAt(shot, t);
-    onEditShot(shot.sceneId, { glitches: [...glitches, { atSec, style }] });
+    const glitch = style === 'signal-tune' ? { atSec, ...signalStylePatch(style) } : { atSec, style };
+    onEditShot(shot.sceneId, { glitches: [...glitches, glitch] });
     setEffectsOfId(shot.sceneId);
     setSelectedFx({ sceneId: shot.sceneId, index: glitches.length });
     onOpenEffects?.();
-    cue(shot.startSec + atSec - LOOP_LEAD_SEC);
+    cueEffect(shot, glitch);
   };
   const effectLanes = useMemo(() => (effectOptions ? timelineEffectLanes(shots, effectOptions) : null), [shots, effectOptions]);
   const selectEffects = (sceneId, toggle) => {
@@ -49,25 +71,25 @@ export default function useTimelineEffectSelection({
   const fxShot = selectedFx ? savedShots.find((shot) => shot.sceneId === selectedFx.sceneId) : null;
   const fxGlitch = fxShot?.scene.glitches?.[selectedFx.index] || null;
   const loopRange = fxGlitch && Number.isFinite(fxGlitch.atSec) ? (() => {
+    if (isWholeShotSignal(fxGlitch)) return { start: fxShot.startSec, end: Math.min(durationSec, fxShot.endSec) };
     const start = fxShot.startSec + fxGlitch.atSec;
     const last = start + (fxGlitch.count > 1 && fxGlitch.everySec ? (fxGlitch.count - 1) * fxGlitch.everySec : 0);
     const end = Math.min(fxShot.endSec, last + (fxGlitch.lengthSec || effectNaturalSec(fxGlitch.style)));
     return { start: Math.max(0, start - LOOP_LEAD_SEC), end: Math.min(durationSec, end + LOOP_LEAD_SEC) };
   })() : null;
   loopRef.current = loopOn && loopRange && onPreview ? { ...loopRange, jump: (t) => onPreview(roundMs(t), true) } : null;
-  const preview = () => { if (loopRange) cue(loopRange.start); };
+  const preview = (glitch) => cueEffect(fxShot, glitch);
   const selectEffect = (sceneId, index) => {
     setEffectsOfId(sceneId);
     setSelectedFx({ sceneId, index });
     onOpenEffects?.();
     const shot = savedShots.find((entry) => entry.sceneId === sceneId);
-    const at = shot?.scene.glitches?.[index]?.atSec;
-    if (Number.isFinite(at)) cue(shot.startSec + at - LOOP_LEAD_SEC);
+    cueEffect(shot, shot?.scene.glitches?.[index]);
   };
   // The side panel starts at its top whenever it changes between the library and a shot's settings.
   const panelKey = effectsShot ? `${effectsShot.sceneId}:${selectedFx?.index ?? ''}` : '';
   useEffect(() => { if (libraryEl) libraryEl.scrollTop = 0; }, [libraryEl, panelKey]);
   return { effectsShot, selectedFx, fxGlitch, playheadShot, playheadGlitches, addEffect, loopOn,
-    setLoopOn, loopRange, preview, selectEffects, selectEffect, setEffectsOfId, setSelectedFx,
+    setLoopOn, loopRange, preview, previewGlitches, selectEffects, selectEffect, setEffectsOfId, setSelectedFx,
     effectLanes };
 }

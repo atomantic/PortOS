@@ -16,6 +16,7 @@
  */
 import { fmtSec } from '../../lib/ffmpeg/audioFilters.js';
 import { blenderCutEffects, sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
+import { isWholeShotSignal } from '../../lib/musicVideo/signalTuning.js';
 import { sceneFinishFilters } from '../../lib/musicVideo/musicVideoSceneFinish.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneWipeCuts } from '../../lib/musicVideo/musicVideoTransitions.js';
@@ -62,7 +63,7 @@ export function planTimelineFinish(segments, { fps, width, height }) {
       ...(segment.wipeIn ? { wipeIn: segment.wipeIn } : {}),
       ...(segment.wipeOut ? { wipeOut: segment.wipeOut } : {}),
       // A glitch set past the segment's end has no frame in it; never let it land on the cut.
-      ...(segment.glitches ? { glitches: segment.glitches.filter((glitch) => glitch.atSec < span) } : {}),
+      ...(segment.glitches ? { glitches: segment.glitches.filter((glitch) => isWholeShotSignal(glitch) || glitch.atSec < span) } : {}),
     };
   });
   const filters = sceneFinishFilters(scenes, { width, height, fps, endSec: cursor / fps });

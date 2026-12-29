@@ -147,8 +147,8 @@ export function FilmStagePanel({
                     onClipLength={onClipLength} sync={sync} setError={setError}
                   />
                 </figure>
-                <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
                 <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
+                <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
               </FilmLookFrame>
               {textEffect && <FilmShotTextOverlay effect={textEffect} startSec={shot.startSec} endSec={shot.endSec}
                 clock={clock} time={position.playing ? null : position.t} aspect={frameAspect} />}

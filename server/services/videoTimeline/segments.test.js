@@ -375,6 +375,12 @@ describe('segment cut effects', () => {
     for (const key of ['cutEffect', 'transitionIn', 'glitches']) expect(junk).not.toHaveProperty(key);
   });
 
+  it('keeps a valid signal treatment and drops an invalid one on the saved timeline', () => {
+    const signal = { style: 'signal-tune', atSec: 3, wholeShot: true, tuning: { position: 77, color: '#113366' } };
+    const segments = validateSegments([clip({ glitches: [signal, { ...signal, tuning: { position: 101 } }] })]);
+    expect(normalizeProject({ id: 'p', segments }).segments[0].glitches).toEqual([signal]);
+  });
+
   it('keeps the effects through normalizeProject and the legacy clips mirror', () => {
     const wipeOut = { style: 'iris', color: '#111111' };
     const [kept] = validateSegments([clip({ glitches: [glitch], wipeOut })]);

@@ -63,6 +63,34 @@ describe('TransitionGlitch', () => {
     vi.restoreAllMocks();
   });
 
+  it('bounds the long edge of a portrait treatment and only reuses an unchanged decoded frame', () => {
+    const figure = document.createElement('div');
+    const clip = document.createElement('video');
+    clip.dataset.ready = 'true';
+    Object.defineProperties(clip, { readyState: { value: 4 }, videoWidth: { value: 1080 }, videoHeight: { value: 1920 } });
+    figure.append(clip);
+    const drawImage = vi.fn();
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect() {}, drawImage });
+    const bounds = vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1080, height: 1920 });
+    try {
+      const scenes = [{ sceneId: 'a', startSec: 0, endSec: 4, glitches: [{ atSec: 0, style: 'signal-tune', wholeShot: true }] }];
+      const stage = time => <TransitionGlitch figureRef={{ current: figure }} time={time} endSec={4} fps={24} scenes={scenes} />;
+      const { rerender } = render(stage(0.1));
+      const canvas = screen.getByTestId('animatic-glitch');
+      expect([canvas.width, canvas.height]).toEqual([540, 960]);
+      rerender(stage(0.105));
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      clip.currentTime = 1;
+      rerender(stage(0.105));
+      expect(drawImage).toHaveBeenCalledTimes(2);
+      rerender(stage(0.2));
+      expect(drawImage).toHaveBeenCalledTimes(3);
+    } finally {
+      context.mockRestore();
+      bounds.mockRestore();
+    }
+  });
+
   // Uniquely catches the glitch redrawing a mirrored shot unflipped: drawImage ignores the CSS flip the animatic puts on the shot.
   it.each([[true, 1], [false, 0]])('flips the drawn clip for a mirrored shot only (mirror %s)', (mirror, flips) => {
     const figure = document.createElement('div');

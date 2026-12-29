@@ -101,6 +101,14 @@ describe('camera frame and overscan', () => {
 describe('camera cut defaults', () => {
   const cameras = [{ id: 'cam', cuts: { transitionIn: 'camera-flash', transitionOut: null, glitches: [{ atSec: 0, style: 'vhs-glitch' }] } }];
 
+  it('passes the saved camera treatment to a shot that inherits it', () => {
+    const glitches = [{ atSec: 0, style: 'signal-tune', wholeShot: true, tuning: { carrier: 47, color: '#11aaff', zone: 'band' } }];
+    const patch = musicVideoProjectUpdateSchema.parse({ cameras: [{ ...camera, cuts: { glitches } }] });
+    const saved = applyProjectPatch({ id: 'p', scenes: [] }, patch);
+    expect(applyCameraCutDefaults(onCamera, saved.cameras).glitches).toEqual(glitches);
+    expect(applyCameraCutDefaults({ ...onCamera, glitches: null }, saved.cameras).glitches).toBeNull();
+  });
+
   // Catches Off inheriting a camera cut, or a null camera field being copied on.
   it('fills only an absent cut and leaves an explicit Off alone', () => {
     const inherited = applyCameraCutDefaults({ shotSheet: { cameraId: 'cam' }, startSec: 0, endSec: 2, sceneId: 's1' }, cameras);

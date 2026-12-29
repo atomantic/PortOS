@@ -427,6 +427,38 @@ describe('ShotTimeline', () => {
     expect(onPreview).toHaveBeenLastCalledWith(6.5, false);
   });
 
+  it('keeps a whole-shot signal on screen, locking its marker and looping from the shot boundary', () => {
+    const onEditShot = vi.fn();
+    const onPreview = vi.fn();
+    const t = 1;
+    const scene = { ...project.scenes[0], glitches: [{ atSec: 2, style: 'signal-tune', wholeShot: true }] };
+    render(<ShotTimeline project={{ ...project, scenes: [scene, project.scenes[1]] }} shotName={shotName}
+      effectOptions={{}} onEditShot={onEditShot} onPreview={onPreview} songClock={() => ({ t, playing: false })} />);
+    const marker = screen.getByRole('button', { name: 'Signal tuning in Shot s2, whole shot' });
+    expect([marker.style.left, widthOf(marker)]).toEqual(['80px', 160]);
+    expect(document.querySelectorAll('[role="slider"][aria-label*="Signal tuning"]')).toHaveLength(0);
+    fireEvent.click(marker);
+    expect(onPreview).toHaveBeenLastCalledWith(4, false);
+    expect(screen.getByLabelText('Effect 1 Whole shot')).toBeChecked();
+    fireEvent.keyDown(window, { code: 'Space', key: ' ' });
+    expect(onPreview).toHaveBeenLastCalledWith(4, true);
+    fireEvent.change(screen.getByLabelText('Effect 1 Intensity'), { target: { value: '42' } });
+    expect(onEditShot).not.toHaveBeenCalled();
+    fireEvent.pointerUp(screen.getByLabelText('Effect 1 Intensity'));
+    expect(onEditShot).toHaveBeenCalledExactlyOnceWith('s2', { glitches: [{
+      ...scene.glitches[0], tuning: expect.objectContaining({ amount: 42 }),
+    }] });
+  });
+
+  it('cues a fractional cut on its first rendered signal frame, even at the shot start', () => {
+    const onPreview = vi.fn();
+    const scene = { ...project.scenes[0], startSec: 4.2, glitches: [{ atSec: 1, style: 'signal-tune', wholeShot: true }] };
+    render(<ShotTimeline project={{ ...project, scenes: [scene, project.scenes[1]] }} shotName={shotName}
+      effectOptions={{}} onEditShot={() => {}} onPreview={onPreview} songClock={() => ({ t: 4.2, playing: false })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Signal tuning in Shot s2, whole shot' }));
+    expect(onPreview).toHaveBeenLastCalledWith(4.209, false);
+  });
+
   // Uniquely catches the library adding to the wrong shot or time, and the selected effect's settings failing to take the library's place (and give it back).
   it('fills the page\'s side panel with the effects library, and swaps in the selected effect\'s settings', async () => {
     const onEditShot = vi.fn();
@@ -435,7 +467,7 @@ describe('ShotTimeline', () => {
     render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} effectOptions={{}} onEditShot={onEditShot}
       onPreview={() => {}} songClock={() => ({ t: 6, playing: false })} libraryEl={panel} />);
     const addButtons = within(panel).getAllByRole('button', { name: /^Add .+ at the playhead$/ });
-    expect(addButtons).toHaveLength(28);
+    expect(addButtons).toHaveLength(29);
     expect(within(panel).getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([
       'VHS and tape', 'Light leaks and film', 'Camera and optics', 'CRT display',
     ]);

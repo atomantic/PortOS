@@ -18,7 +18,8 @@ export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({
   storyBuilder: 1,
   // Writers Room works (manifest, draft-version metadata, bible siblings); draft prose rides its own body manifest; v2 = `posterFile`; v3 = `moodBoardId`/`universeId` links, v4 = voiceover cues; v5 = generated cue picture provenance; v6 = soundtrack takes; v7 = cue picture speed and reverse; v8 = Follow shots and clip sound above 100%; v9 = shot textEffect; v10 = timed and designed titles; v11 = CRT looks and signal effects.
   // v12 = project-wide Film ingredient ratings. v13 = independent source and output frames, shot framing and cropped cue references.
-  writersRoomWorks: 13,
+  // v14 = tunable signal effects, including whole-shot treatments.
+  writersRoomWorks: 14,
   // Writers Room folders (body-less, tombstoned).
   writersRoomFolders: 1,
   // Writers Room exercises (body-less).

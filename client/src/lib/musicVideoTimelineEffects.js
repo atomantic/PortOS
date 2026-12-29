@@ -6,6 +6,7 @@
  * timeline and the board never disagree about what a shot plays. Markers come from the shot's saved
  * `glitches` list and keep its indexes, so a moved marker is saved back as that list with one `atSec` changed.
  */
+import { isWholeShotSignal, signalStylePatch } from '../../../server/lib/musicVideo/signalTuning.js';
 import { sceneCutEffect } from '../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { sceneImageEffect } from '../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { shotEffectLabel } from './musicVideoShotEffects.js';
@@ -55,6 +56,13 @@ export function timelineShotEffects(shot, options = {}) {
   const markers = [];
   (Array.isArray(scene.glitches) ? scene.glitches : []).forEach((glitch, index) => {
     if (!glitch || !MUSIC_VIDEO_TRANSITIONS.includes(glitch.style) || !Number.isFinite(glitch.atSec)) return;
+    if (isWholeShotSignal(glitch)) {
+      markers.push({
+        id: `${shot.sceneId}:${index}`, index, atSec: 0, t: shot.startSec, lengthSec: span,
+        playSec: span, wholeShot: true, repeats: [], label: shotEffectLabel(glitch.style), off: glitch.strength === 0,
+      });
+      return;
+    }
     const atSec = Math.min(Math.max(0, glitch.atSec), span);
     const count = Number.isInteger(glitch.count) && Number.isFinite(glitch.everySec) && glitch.everySec > 0 ? Math.min(glitch.count, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT) : 1;
     const repeats = [];
@@ -113,5 +121,11 @@ export function effectTrimAt(shot, marker, edge, t, points = [], toleranceSec = 
   return { atSec: round3(start), lengthSec: round3(endSec - start), snapped: nearest != null && Math.abs(start - at) < 1e-6 };
 }
 
-/** A shot's saved effects with the one at `index` changed by `patch`. */
-export const glitchesWithEdit = (glitches, index, patch) => glitches.map((glitch, i) => (i === index ? { ...glitch, ...patch } : glitch));
+// Switching away from tuning must release the whole-shot lock and custom values.
+function updatedGlitch(glitch, patch) {
+  const swap = glitch.style === 'signal-tune' && patch.style && patch.style !== glitch.style;
+  const next = { ...glitch, ...(swap ? signalStylePatch(patch.style) : {}), ...patch };
+  return Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined));
+}
+
+export const glitchesWithEdit = (glitches, index, patch) => glitches.map((glitch, i) => i === index ? updatedGlitch(glitch, patch) : glitch);
