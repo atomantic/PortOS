@@ -30,6 +30,7 @@ export default function DailyPostWidget() {
   const [loaded, setLoaded] = useState(false);
   const [loadedForFeature, setLoadedForFeature] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [stale, setStale] = useState(false);
   const { features } = useInstanceFeatures();
   // Read the raw list rather than the hook's navigation helper: a failed or
   // still-loading feature read must hide this dashboard widget.
@@ -59,6 +60,7 @@ export default function DailyPostWidget() {
         setStatsWeek(week);
         setConfig(cfg);
         setTopRec(recs?.recommendations?.[0] || null);
+        setStale(false);
         setLoadedForFeature(true);
         setLoaded(true);
       } else if (!background) {
@@ -67,11 +69,15 @@ export default function DailyPostWidget() {
         setStatsWeek(week);
         setConfig(cfg);
         setTopRec(recs?.recommendations?.[0] || null);
+        setStale(false);
         setLoadedForFeature(true);
         setLoaded(true);
       } else if (!hasStatsRef.current) {
+        setStale(false);
         setLoadedForFeature(true);
         setLoaded(true);
+      } else {
+        setStale(true);
       }
       setRefreshing(false);
     });
@@ -90,6 +96,7 @@ export default function DailyPostWidget() {
       setConfig(null);
       setTopRec(null);
       setRefreshing(false);
+      setStale(false);
       setLoadedForFeature(false);
       setLoaded(true);
       return undefined;
@@ -97,6 +104,7 @@ export default function DailyPostWidget() {
 
     setLoaded(false);
     setLoadedForFeature(null);
+    setStale(false);
     loadPostData({ background: false });
     return () => {
       requestIdRef.current += 1;
@@ -151,7 +159,7 @@ export default function DailyPostWidget() {
         <Link to="/post/launcher" aria-label={`Open ${WORKSPACES.brainTraining.widgetTitle}`} className={CARD_LINK} />
       ) : (
         <div className="mb-2">
-          {!refreshing && <PostPromptShown surface="dashboard" />}
+          {!refreshing && !stale && <PostPromptShown surface="dashboard" />}
           <Link to="/post/launcher?start=one&from=dashboard&returnTo=%2F" className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
             One drill, about a minute <ArrowRight size={14} aria-hidden="true" />
           </Link>

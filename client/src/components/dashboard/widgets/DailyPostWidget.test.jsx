@@ -375,7 +375,7 @@ describe('DailyPostWidget', () => {
     expect(reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('preserves a loaded widget when a background refresh fails during a brief offline blip', async () => {
+  it('preserves a loaded widget and suppresses stale PostPromptShown analytics when a background refresh fails', async () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
     mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 4 });
     mock.getPostConfig.mockResolvedValue({});
@@ -386,8 +386,11 @@ describe('DailyPostWidget', () => {
     render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
     expect(await screen.findByText('4 days')).toBeInTheDocument();
     expect(screen.getByText('Pattern Recall')).toBeInTheDocument();
+    await waitFor(() => expect(reportPostFunnelStep).toHaveBeenCalledTimes(1));
+    reportPostFunnelStep.mockClear();
 
-    // Background refresh fails offline — card must stay rendered instead of switching to WidgetUnavailable.
+    // Background refresh fails offline — card must stay rendered instead of switching to WidgetUnavailable,
+    // and PostPromptShown must not remount to emit stale shown analytics.
     mock.getPostStats.mockRejectedValue(new Error('Offline blip'));
     mock.getPostConfig.mockRejectedValue(new Error('Offline blip'));
     mock.getPostRecommendations.mockRejectedValue(new Error('Offline blip'));
@@ -397,5 +400,16 @@ describe('DailyPostWidget', () => {
     expect(screen.getByText('4 days')).toBeInTheDocument();
     expect(screen.getByText('Pattern Recall')).toBeInTheDocument();
     expect(screen.queryByText('Unavailable')).toBeNull();
+    expect(reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Once a subsequent reconnect refresh succeeds with completedToday: false, PostPromptShown resumes cleanly.
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 4 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Pattern Recall' }],
+    });
+
+    await act(async () => { mock.socket.receive('connect'); });
+    await waitFor(() => expect(reportPostFunnelStep).toHaveBeenCalledWith('shown', 'dashboard'));
   });
 });
