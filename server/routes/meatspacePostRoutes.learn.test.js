@@ -382,6 +382,79 @@ describe('Learn scheduling and scoring', () => {
     await recall({});
     expect(await suggested()).toEqual([]);
   });
+
+  it('blocks unopened deck drills with 409 LEARN_DAILY_NEW_CAP after cross-deck quota is spent and preserves schedules on next-day extraPractice saves', async () => {
+    const deckA = await createDeck(Array.from({ length: 6 }, (_, i) => ({ prompt: `Deck A prompt ${i + 1}`, answer: `A${i + 1}` })));
+    const deckB = await createDeck(Array.from({ length: 6 }, (_, i) => ({ prompt: `Deck B secret ${i + 1}`, answer: `B${i + 1}` })));
+
+    // Use all 5 daily new-card slots in Deck A.
+    const introRun = await recall({}, { count: 10, deckId: deckA.id });
+    expect(introRun.questions).toHaveLength(5);
+
+    // Unopened Deck B must return 409 LEARN_DAILY_NEW_CAP and never expose unintroduced prompts/answers.
+    const blockedB = await drill({ count: 10, deckId: deckB.id });
+    expect(blockedB.status).toBe(409);
+    expect(blockedB.body.code).toBe('LEARN_DAILY_NEW_CAP');
+    expect(blockedB.text).not.toContain('Deck B secret');
+
+    // Deck A extra practice serves only its 5 already-introduced cards.
+    const extraA = await drill({ count: 10, deckId: deckA.id });
+    expect(extraA.status).toBe(200);
+    expect(extraA.body.extraPractice).toBe(true);
+    expect(extraA.body.questions).toHaveLength(5);
+
+    // Advance past midnight to the next local day: Deck A's 5 introduced cards are now due
+    // and daily new-card quota resets to 5.
+    at(1);
+    const beforeNextDaySave = (await request(app).get(`${POST}/learn/decks`)).body;
+    expect(beforeNextDaySave.find(d => d.id === deckA.id)).toMatchObject({ dueCount: 5, newCount: 1, newRemainingToday: 5 });
+    expect(beforeNextDaySave.find(d => d.id === deckB.id)).toMatchObject({ dueCount: 0, newCount: 6, newRemainingToday: 5 });
+
+    // Saving Day 1's extraPractice training run on Day 2 must NOT consume Deck A's 5 due reviews.
+    const lateTrain = await train({
+      extraPractice: true,
+      questions: answered(extraA.body.questions, {}),
+    });
+    expect(lateTrain.status).toBe(201);
+
+    // Saving an extraPractice scored session on Day 2 with unintroduced Deck B cards must NOT introduce them.
+    const lateSession = await request(app).post(`${POST}/sessions`).send({
+      id: randomUUID(),
+      cadence: 'daily',
+      modules: ['learn'],
+      tasks: [{
+        module: 'learn',
+        type: 'learn-cards',
+        extraPractice: true,
+        config: { count: 6, deckId: deckB.id },
+        questions: deckB.cards.map(card => ({
+          prompt: card.prompt,
+          expected: card.answer,
+          cardId: card.id,
+          answered: card.answer,
+          correct: true,
+          responseMs: 500,
+        })),
+        score: 100,
+        totalMs: 3000,
+      }],
+    });
+    expect(lateSession.status).toBe(201);
+
+    const afterNextDaySaves = (await request(app).get(`${POST}/learn/decks`)).body;
+    expect(afterNextDaySaves.find(d => d.id === deckA.id)).toMatchObject({
+      dueCount: 5,
+      newCount: 1,
+      newIntroducedToday: 0,
+      newRemainingToday: 5,
+    });
+    expect(afterNextDaySaves.find(d => d.id === deckB.id)).toMatchObject({
+      dueCount: 0,
+      newCount: 6,
+      newIntroducedToday: 0,
+      newRemainingToday: 5,
+    });
+  });
 });
 
 describe('learning outcome in the PortOS Metrics report', () => {

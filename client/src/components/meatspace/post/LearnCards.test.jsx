@@ -218,17 +218,52 @@ describe('one Learn deck', () => {
     expect(await screen.findByText('Deck not found')).toBeInTheDocument();
   });
 
-  it('distinguishes due reviews, available new cards, and daily cap reached in single-deck view', async () => {
+  it('hides Extra practice and explains the daily cap for an unopened deck when daily quota is exhausted', async () => {
     getLearnDeck.mockResolvedValue(deck({
       cardCount: 10,
       dueCount: 0,
       newCount: 10,
       newRemainingToday: 0,
       learnedCount: 0,
+      cards: Array.from({ length: 10 }, (_, idx) => ({
+        id: `new-${idx + 1}`,
+        prompt: `Prompt ${idx + 1}`,
+        answer: `Answer ${idx + 1}`,
+        state: 'new',
+        nextReviewAt: '2026-03-02T12:00:00.000Z',
+      })),
+    }));
+    renderPage({ deckId: 'deck-unopened' });
+    expect(await screen.findByText(/0 due, 10 new, 0 learned/)).toBeInTheDocument();
+    expect(screen.getByText(/Daily new-card limit reached for today\. Come back tomorrow to introduce cards from this deck\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Extra practice/i })).toBeNull();
+  });
+
+  it('offers Extra practice for already-introduced cards only when daily cap is reached on a partially introduced deck', async () => {
+    getLearnDeck.mockResolvedValue(deck({
+      cardCount: 10,
+      dueCount: 0,
+      newCount: 5,
+      newRemainingToday: 0,
+      learnedCount: 0,
     }));
     renderPage({ deckId: 'deck-1' });
     expect(await screen.findByRole('button', { name: 'Extra practice' })).toBeInTheDocument();
-    expect(screen.getByText(/0 due, 10 new, 0 learned/)).toBeInTheDocument();
-    expect(screen.getByText(/Daily new-card limit reached for today/)).toBeInTheDocument();
+    expect(screen.getByText(/0 due, 5 new, 0 learned/)).toBeInTheDocument();
+    expect(screen.getByText(/Daily new-card limit reached for today\./)).toBeInTheDocument();
+    expect(screen.getByText(/Extra practice reviews already-introduced cards only and does not change when a card comes back\./)).toBeInTheDocument();
+  });
+
+  it('hides Add and practice on starter decks when the daily new-card limit is already reached', async () => {
+    getLearnDecks.mockResolvedValue([
+      deck({ id: 'deck-a', title: 'Deck A', cardCount: 6, dueCount: 0, newCount: 1, newRemainingToday: 0 }),
+    ]);
+    getStarterDecks.mockResolvedValue([
+      { id: 'one', title: 'Starter one', description: 'About one.', cardCount: 10 },
+    ]);
+    renderPage();
+    expect(await screen.findByText(/Daily new-card limit reached/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add and practice Starter one' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add Starter one only' })).toBeInTheDocument();
   });
 });

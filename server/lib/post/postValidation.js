@@ -255,6 +255,9 @@ const taskResultSchema = z.object({
   // schedule (mirrors the dedicated MemoryBuilder practice flow). Absent for
   // every other drill type.
   memoryItemId: z.string().optional(),
+  // Learn drills: extra-practice runs must never advance schedules or introduce
+  // new cards on save (even when saved after midnight on a later local day).
+  extraPractice: z.boolean().optional(),
   score: z.number().min(0).max(100).optional(),
   // Separated performance metrics stored alongside the blended `score` (issue
   // #2094). The server always recomputes these from the drill answer key on
@@ -855,6 +858,7 @@ const trainingAttemptSchema = z.object({
   module: z.string().min(1).max(100),
   drillType: z.enum([...DRILL_TYPES, ...MORSE_DRILL_TYPES, ...RHETORIC_DRILL_TYPES]),
   memoryItemId: z.string().min(1).max(200).nullable().optional(),
+  extraPractice: z.boolean().optional(),
   difficulty: z.record(z.string(), z.unknown()).nullable().optional(),
   configVersion: z.string().max(100).nullable().optional(),
   questionCount: z.number().int().min(0),

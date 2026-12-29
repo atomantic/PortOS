@@ -500,4 +500,141 @@ describe('due review vs daily-capped new-card intake', () => {
       newRemainingToday: 0,
     });
   });
+
+  it('enforces cross-deck daily quota and never falls back into an unopened deck unintroduced pool', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-a',
+        title: 'Deck A',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 6 }, (_, idx) => makeNewCard(`a-${idx + 1}`, idx + 1)),
+      },
+      {
+        id: 'deck-b',
+        title: 'Deck B',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 10 }, (_, idx) => makeNewCard(`b-${idx + 1}`, idx + 1)),
+      },
+    ];
+
+    // Consume all 5 daily new-card slots in Deck A.
+    const drillA = await generateLearnDrill({ count: 10, deckId: 'deck-a' }, now);
+    expect(drillA.extraPractice).toBe(false);
+    expect(drillA.questions.map(q => q.cardId)).toEqual(['a-1', 'a-2', 'a-3', 'a-4', 'a-5']);
+    await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: drillA.questions.map(q => ({ cardId: q.cardId, correct: true })),
+    }], now);
+
+    // Unopened Deck B has cardCount > 0, due = 0, newRemainingToday = 0, introduced = 0:
+    // generateLearnDrill must return null rather than exposing unintroduced prompts/answers.
+    expect(await generateLearnDrill({ count: 10, deckId: 'deck-b' }, now)).toBeNull();
+
+    // Deck A extra practice serves ONLY its 5 already-introduced cards (never a-6).
+    const extraA = await generateLearnDrill({ count: 10, deckId: 'deck-a' }, now);
+    expect(extraA.extraPractice).toBe(true);
+    expect(extraA.questions.map(q => q.cardId)).toEqual(['a-1', 'a-2', 'a-3', 'a-4', 'a-5']);
+
+    // All-decks extra practice serves ONLY already-introduced cards from Deck A (zero from Deck B).
+    const extraAll = await generateLearnDrill({ count: 10 }, now);
+    expect(extraAll.extraPractice).toBe(true);
+    expect(extraAll.questions.map(q => q.cardId)).toEqual(['a-1', 'a-2', 'a-3', 'a-4', 'a-5']);
+  });
+
+  it('ignores extraPractice tasks on stale or post-midnight saves so due reviews and new cards are untouched', async () => {
+    const day1 = new Date('2026-03-05T23:50:00.000Z');
+    const day2 = new Date('2026-03-06T00:10:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-a',
+        title: 'Deck A',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 5 }, (_, idx) => makeIntroducedCard(
+          `a-${idx + 1}`,
+          idx + 1,
+          '2026-03-05T20:00:00.000Z',
+          '2026-03-06T20:00:00.000Z',
+        )),
+      },
+      {
+        id: 'deck-b',
+        title: 'Deck B',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 5 }, (_, idx) => makeNewCard(`b-${idx + 1}`, idx + 1)),
+      },
+    ];
+
+    // Generate extra practice late on Day 1 (only Deck A's 5 introduced cards).
+    const extraDay1 = await generateLearnDrill({ count: 10, deckId: 'deck-a' }, day1);
+    expect(extraDay1.extraPractice).toBe(true);
+
+    // After midnight on Day 2, Deck A's 5 cards are due and daily new-card quota reset to 5.
+    expect(await listLearnDecks(day2)).toEqual([
+      expect.objectContaining({ id: 'deck-a', dueCount: 5, newRemainingToday: 5 }),
+      expect.objectContaining({ id: 'deck-b', dueCount: 0, newCount: 5, newRemainingToday: 5 }),
+    ]);
+
+    // Saving the Day 1 extraPractice task on Day 2 (even if it also includes unintroduced cardIds)
+    // must not consume Day 2 due reviews or introduce unintroduced cards.
+    const snapshot = structuredClone(state.decks);
+    const result = await applySessionToLearnCards([{
+      type: 'learn-cards',
+      extraPractice: true,
+      questions: [
+        ...extraDay1.questions.map(q => ({ cardId: q.cardId, correct: true })),
+        { cardId: 'b-1', correct: true },
+      ],
+    }], day2);
+    expect(result).toEqual({ reviewed: 0 });
+    expect(state.decks).toEqual(snapshot);
+    expect(await listLearnDecks(day2)).toEqual([
+      expect.objectContaining({ id: 'deck-a', dueCount: 5, newIntroducedToday: 0, newRemainingToday: 5 }),
+      expect.objectContaining({ id: 'deck-b', dueCount: 0, newCount: 5, newIntroducedToday: 0, newRemainingToday: 5 }),
+    ]);
+  });
+
+  it('serves due cards without backfilling new cards when daily cap is exhausted, then offers introduced-only extra practice', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [
+      {
+        id: 'deck-a',
+        title: 'Deck A',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: [
+          makeIntroducedCard('due-1', 1, '2026-03-01T12:00:00.000Z', '2026-03-04T12:00:00.000Z'),
+          makeIntroducedCard('due-2', 2, '2026-03-01T12:00:00.000Z', '2026-03-05T12:00:00.000Z'),
+          ...Array.from({ length: 5 }, (_, idx) => makeNewCard(`a-new-${idx + 1}`, idx + 1)),
+        ],
+      },
+      {
+        id: 'deck-c',
+        title: 'Deck C (used today quota)',
+        createdAt: '2026-03-01T12:00:00.000Z',
+        cards: Array.from({ length: 5 }, (_, idx) => makeIntroducedCard(
+          `c-${idx + 1}`,
+          idx + 1,
+          '2026-03-05T10:00:00.000Z',
+          '2026-03-06T10:00:00.000Z',
+        )),
+      },
+    ];
+
+    // Deck A has 2 due + 5 new, but daily new cap is already 0 from Deck C -> serves only the 2 due cards.
+    const dueDrill = await generateLearnDrill({ count: 10, deckId: 'deck-a' }, now);
+    expect(dueDrill.extraPractice).toBe(false);
+    expect(dueDrill.questions.map(q => q.cardId)).toEqual(['due-1', 'due-2']);
+
+    const dueResult = await applySessionToLearnCards([{
+      type: 'learn-cards',
+      extraPractice: false,
+      questions: dueDrill.questions.map(q => ({ cardId: q.cardId, correct: true })),
+    }], now);
+    expect(dueResult).toEqual({ reviewed: 2 });
+
+    // Next drill on Deck A has 0 due and 0 new quota -> extraPractice on only the 2 already-introduced cards.
+    const extraDrill = await generateLearnDrill({ count: 10, deckId: 'deck-a' }, now);
+    expect(extraDrill.extraPractice).toBe(true);
+    expect(extraDrill.questions.map(q => q.cardId).sort()).toEqual(['due-1', 'due-2']);
+  });
 });

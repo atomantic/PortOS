@@ -1237,6 +1237,27 @@ describe('usePostSession — Learn cards', () => {
     expect(submitPostSession.mock.calls[0][0].tasks[0].questions).toEqual([expect.objectContaining({ correct: true, color: '#708090' })]);
   });
 
+  it('carries extraPractice through on both training and scored Learn submissions', async () => {
+    const extraDrill = { ...learnDrill, extraPractice: true, questions: [learnDrill.questions[0]] };
+    generatePostDrill.mockResolvedValue(extraDrill);
+
+    submitTrainingRun.mockResolvedValue({ id: 'train-extra', attempts: [] });
+    const trainHook = renderHook(() => usePostSession());
+    await start(trainHook, { training: true });
+    act(() => { trainHook.result.current.submitAnswer('To speak'); });
+    act(() => { trainHook.result.current.acknowledgeAnswer(); });
+    await act(async () => { await trainHook.result.current.saveSession(); });
+    expect(submitTrainingRun.mock.calls[0][0].attempts[0].extraPractice).toBe(true);
+
+    submitPostSession.mockResolvedValue({ id: 'session-extra', score: 100, tasks: [] });
+    const scoredHook = renderHook(() => usePostSession());
+    await start(scoredHook);
+    act(() => { scoredHook.result.current.submitAnswer('To speak'); });
+    act(() => { scoredHook.result.current.acknowledgeAnswer(); });
+    await act(async () => { await scoredHook.result.current.saveSession(); });
+    expect(submitPostSession.mock.calls[0][0].tasks[0].extraPractice).toBe(true);
+  });
+
   it('does not offer a card again when the page reloads on its answer', async () => {
     submitTrainingRun.mockResolvedValue({ id: 'example' });
     const first = renderHook(() => usePostSession());

@@ -244,9 +244,10 @@ export async function deleteLearnDeck(deckId, now = new Date()) {
 /**
  * Build a Learn drill: due introduced cards (most overdue first), then backfill
  * at most `newRemainingToday` unintroduced cards up to `count`. When nothing is
- * due and no daily new-card slots remain, serves already-introduced cards first
+ * due and no daily new-card slots remain, serves already-introduced cards only
  * as extra practice, which is scored on screen but never introduces more cards
- * or moves a schedule. Null when there are no cards.
+ * or moves a schedule. Null when there are no cards eligible to practice (empty
+ * pool or daily new-card cap reached with no introduced cards in the pool).
  * `selfPaced` keeps the runner untimed and shows the answer after each card.
  */
 export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {}, now = new Date()) {
@@ -268,8 +269,8 @@ export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {},
   let picked = scheduledPicked;
   if (extraPractice) {
     const introduced = pool.filter(({ card }) => Boolean(card.firstPracticedAt));
-    const extraPool = introduced.length ? introduced : pool;
-    picked = [...extraPool]
+    if (!introduced.length) return null;
+    picked = [...introduced]
       .sort((a, b) => dueAt(a) - dueAt(b))
       .slice(0, count);
   }
@@ -332,10 +333,10 @@ function reviewCard(card, passed, now) {
   }
 }
 
-/** Advance the schedule of every due or within-cap new card answered in already-scored tasks, in one write. */
+/** Advance the schedule of every due or within-cap new card answered in already-scored non-extra-practice tasks, in one write. */
 export async function applySessionToLearnCards(tasks, now = new Date()) {
   const questions = tasks
-    .filter(isLearnTask)
+    .filter(task => isLearnTask(task) && task.extraPractice !== true)
     .flatMap(task => task.questions || [])
     .filter(question => question?.unseen !== true);
   if (!questions.length) return { reviewed: 0 };
