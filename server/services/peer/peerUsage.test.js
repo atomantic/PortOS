@@ -115,6 +115,9 @@ const readStoreFile = async () => JSON.parse(await readFile(PEER_USAGE_FILE, 'ut
 beforeEach(async () => {
   // Vitest may stop waiting for a timed-out receipt case before its writes end.
   await receiptWork.drain();
+  // Keep the dated peer fixtures inside the digest's daily retention window.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-09-01T12:00:00Z'));
   localUsage = usageFixture();
   // Reset the stores between cases — every test starts with no peer digests
   // and no quota readings of our own.
@@ -126,6 +129,8 @@ beforeEach(async () => {
   await atomicWrite(PROVIDER_BILLING_CLASSES_FILE, { providers: {} });
   configuredPeers = [];
 });
+
+afterEach(() => vi.useRealTimers());
 
 const quotaCard = (over = {}) => ({
   family: 'claude',
@@ -496,7 +501,6 @@ describe('fleet report', () => {
   });
 
   it('ends the local-only fleet trend on the configured calendar day', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-08-31T02:00:00Z'));
     getUserTimezone.mockResolvedValue('America/Los_Angeles');
     try {
@@ -508,7 +512,6 @@ describe('fleet report', () => {
       });
     } finally {
       getUserTimezone.mockResolvedValue('UTC');
-      vi.useRealTimers();
     }
   });
 
