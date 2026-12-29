@@ -63,14 +63,14 @@ const sniffExtension = (buf) => {
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg';
   if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return '.gif';
   if (buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46) return '.pdf';
-  if (buf.slice(0, 4).toString('ascii') === 'RIFF') {
-    const form = buf.slice(8, 12).toString('ascii');
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF') {
+    const form = buf.subarray(8, 12).toString('ascii');
     if (form === 'WEBP') return '.webp';
     if (form === 'WAVE') return '.wav';
     return null;
   }
   // ID3-tagged or raw MPEG audio.
-  if (buf.slice(0, 3).toString('ascii') === 'ID3') return '.mp3';
+  if (buf.subarray(0, 3).toString('ascii') === 'ID3') return '.mp3';
   if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) return '.mp3';
   return null;
 };
