@@ -15,7 +15,10 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: (...args) => mocks.enqueueJob(...args),
   cancelJob: vi.fn(),
 }));
-vi.mock('../../lib/runners.js', () => ({ loraCompatKey: (...args) => mocks.loraCompatKey(...args) }));
+vi.mock('../../lib/runners.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  loraCompatKey: mocks.loraCompatKey,
+}));
 vi.mock('../characterLoraResolver.js', () => ({
   resolveCharacterLoras: (...args) => mocks.resolveCharacterLoras(...args),
 }));
