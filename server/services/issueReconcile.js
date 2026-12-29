@@ -186,6 +186,8 @@ export function bodyReferencesIssue(body, num) {
   return new RegExp(`#${num}(?!\\d)`).test(body);
 }
 
+const ISSUE_BODY_REF_RE = /#(\d+)(?!\d)/g;
+
 /**
  * Does a PR/MR (by head ref OR body) reference issue #num?
  * @param {{headRefName?:string, body?:string}} pr
@@ -196,6 +198,36 @@ export function prReferencesIssue(pr, num) {
   if (!pr) return false;
   if (issueNumberFromRef(pr.headRefName) === num) return true;
   return bodyReferencesIssue(pr.body, num);
+}
+
+/**
+ * Pre-index PRs/MRs by every issue number they reference (via `headRefName` or
+ * `#<num>` body tokens) in a single pass. Preserves input-order precedence: the
+ * first PR referencing an issue wins, matching `prs.find(pr => prReferencesIssue(pr, id))`.
+ * @param {Array<{headRefName?:string, body?:string}|null>} prs
+ * @returns {Map<number, object>}
+ */
+export function indexPrsByIssue(prs) {
+  const byIssue = new Map();
+  if (!Array.isArray(prs)) return byIssue;
+  for (const pr of prs) {
+    if (!pr) continue;
+    const refNum = issueNumberFromRef(pr.headRefName);
+    if (refNum !== null && !byIssue.has(refNum)) {
+      byIssue.set(refNum, pr);
+    }
+    if (typeof pr.body !== 'string' || !pr.body) continue;
+    ISSUE_BODY_REF_RE.lastIndex = 0;
+    for (let match = ISSUE_BODY_REF_RE.exec(pr.body); match !== null; match = ISSUE_BODY_REF_RE.exec(pr.body)) {
+      const raw = match[1];
+      // Reject leading-zero tokens like `#042` so they match `bodyReferencesIssue` (which rejects them for `42`).
+      if (raw.length > 1 && raw[0] === '0') continue;
+      const num = Number(raw);
+      if (!Number.isSafeInteger(num)) continue;
+      if (!byIssue.has(num)) byIssue.set(num, pr);
+    }
+  }
+  return byIssue;
 }
 
 /**
@@ -665,17 +697,15 @@ export async function gatherIssueState(repoPath, { activeAgentIssueNums = new Se
   // Newest request first, whatever order the window arrived in: the first match is "shipped by",
   // and `zombieSignature` must not change because an older request was merely updated.
   const newestMerged = isJira ? [] : [...state.mergedPrs].sort((a, b) => b.number - a.number);
+  const mergedByIssue = isJira || !state.inProgress.length ? null : indexPrsByIssue(newestMerged);
+  const openByIssue = isJira || !state.inProgress.length ? null : indexPrsByIssue(state.openPrs);
 
   const issues = state.inProgress.map((issue) => {
     const id = issue.number;
     const assignees = Array.isArray(issue.assignees) ? issue.assignees : [];
     // "shipped": a merged PR/MR (forges) OR an In-Review status (JIRA).
-    const mergedPr = isJira
-      ? null
-      : (newestMerged.find((pr) => prReferencesIssue(pr, id)) || null);
-    const openPr = isJira
-      ? null
-      : (state.openPrs.find((pr) => prReferencesIssue(pr, id)) || null);
+    const mergedPr = isJira ? null : (mergedByIssue.get(id) || null);
+    const openPr = isJira ? null : (openByIssue.get(id) || null);
     const hasMergedPr = isJira ? Boolean(issue.shipped) : Boolean(mergedPr);
     // JIRA has no label marker, so no reservation either: null keeps today's classification.
     const hasAssignee = !isJira && typeof issue.hasAssignee === 'boolean' ? issue.hasAssignee : null;
