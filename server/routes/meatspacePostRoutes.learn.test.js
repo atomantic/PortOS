@@ -100,7 +100,7 @@ afterAll(async () => {
 describe('Learn decks', () => {
   it('creates, extends, trims and deletes a deck without resetting cards already in it', async () => {
     const deck = await createDeck();
-    expect(deck).toMatchObject({ cardCount: 2, dueCount: 2, learnedCount: 0, recallPct: null });
+    expect(deck).toMatchObject({ cardCount: 2, dueCount: 0, newCount: 2, learnedCount: 0, recallPct: null });
     await recall({ [CARDS[0].prompt]: 'alpha', [CARDS[1].prompt]: 'beta' });
 
     const extended = await request(app).post(`${POST}/learn/decks/${deck.id}/cards`)
@@ -108,7 +108,7 @@ describe('Learn decks', () => {
     expect(extended.body.cards.map(card => card.state)).toEqual(['scheduled', 'scheduled', 'new']);
 
     const list = await request(app).get(`${POST}/learn/decks`);
-    expect(list.body).toEqual([expect.objectContaining({ id: deck.id, cardCount: 3, dueCount: 1 })]);
+    expect(list.body).toEqual([expect.objectContaining({ id: deck.id, cardCount: 3, dueCount: 0, newCount: 1 })]);
     expect(list.text).not.toContain('Gamma');
 
     const trimmed = await request(app).delete(`${POST}/learn/decks/${deck.id}/cards/${deck.cards[0].id}`);
@@ -144,13 +144,52 @@ describe('Learn starter decks', () => {
 
     const added = await request(app).post(`${starters}/color-names`);
     expect(added.status).toBe(201);
-    expect(added.body).toMatchObject({ starterId: 'color-names', cardCount: shipped[0].cardCount, dueCount: shipped[0].cardCount });
+    expect(added.body).toMatchObject({ starterId: 'color-names', cardCount: shipped[0].cardCount, dueCount: 0, newCount: shipped[0].cardCount });
     await recall({ 'Name this color': added.body.cards[0].answer }, { count: 1 });
 
     const again = await request(app).post(`${starters}/color-names`);
-    expect(again.body).toMatchObject({ id: added.body.id, dueCount: shipped[0].cardCount - 1 });
+    expect(again.body).toMatchObject({ id: added.body.id, dueCount: 0, newCount: shipped[0].cardCount - 1 });
     expect((await request(app).get(`${POST}/learn/decks`)).body).toHaveLength(1);
     expect((await request(app).post(`${starters}/unknown`)).status).toBe(404);
+  });
+
+  it('adds all three starter decks (94 cards) with 0 due reviews and daily new-card cap across consecutive drills', async () => {
+    for (const id of ['color-names', 'intervals-and-chords', 'key-signatures']) {
+      expect((await request(app).post(`${starters}/${id}`)).status).toBe(201);
+    }
+    const decks = (await request(app).get(`${POST}/learn/decks`)).body;
+    expect(decks.reduce((sum, d) => sum + d.cardCount, 0)).toBe(94);
+    expect(decks.reduce((sum, d) => sum + d.dueCount, 0)).toBe(0);
+    expect(decks.reduce((sum, d) => sum + d.newCount, 0)).toBe(94);
+    expect(decks[0]).toMatchObject({ newIntroducedToday: 0, newRemainingToday: 5 });
+
+    const report = await metrics();
+    expect(report.post.learning.recallHorizons.learn).toMatchObject({
+      totalCards: 94,
+      dueCount: 0,
+      states: { new: 94, due: 0, scheduled: 0, learned: 0 },
+    });
+    expect(report.post.learning.newMaterial).toMatchObject({
+      deckCount: 3,
+      totalCards: 94,
+      newCards: 94,
+      dueCards: 0,
+      learnedCards: 0,
+    });
+
+    const recs = (await request(app).get(`${POST}/recommendations?limit=10`)).body.recommendations;
+    expect(recs.filter(rec => rec.kind === 'learn-due')).toEqual([]);
+    expect(JSON.stringify(recs)).not.toContain('94 cards due for recall');
+
+    // Two consecutive Learn drills on the same local day introduce at most 5 new cards total.
+    const firstRun = await recall({}, { count: 10 });
+    expect(firstRun.questions).toHaveLength(5);
+    const secondDrill = (await drill({ count: 10 })).body;
+    expect(secondDrill.extraPractice).toBe(true);
+    await train({ questions: answered(secondDrill.questions, {}) });
+    const decksAfter = (await request(app).get(`${POST}/learn/decks`)).body;
+    expect(decksAfter.reduce((sum, d) => sum + d.newCount, 0)).toBe(89);
+    expect(decksAfter[0]).toMatchObject({ newIntroducedToday: 5, newRemainingToday: 0 });
   });
 
   it('serves the swatch, accepts another right spelling and stores the swatch with the result', async () => {
@@ -161,9 +200,12 @@ describe('Learn starter decks', () => {
     expect(questions).toEqual([expect.objectContaining({ correct: true, color: '#008080' })]);
     expect((await request(app).post(`${POST}/learn/decks`).send({ title: 'x', cards: [{ prompt: 'a', answer: 'b', color: 'teal' }] })).status).toBe(400);
 
-    const { cards } = (await request(app).post(`${starters}/key-signatures`)).body;
+    const { id: keySigDeckId, cards } = (await request(app).post(`${starters}/key-signatures`)).body;
+    // Introduce the remaining 4 slots for today, then advance 1 day so B♭ major (card index 8) enters the next day's new-card batch.
+    await recall({}, { count: 4, deckId: keySigDeckId });
+    at(1);
     const flat = cards.find(card => card.answer === 'B♭ major');
-    expect((await recall({ [flat.prompt]: 'Bb' }, { count: 20 })).questions.filter(question => question.correct))
+    expect((await recall({ [flat.prompt]: 'Bb' }, { count: 20, deckId: keySigDeckId })).questions.filter(question => question.correct))
       .toEqual([expect.objectContaining({ cardId: flat.id })]);
   });
 });
@@ -260,9 +302,9 @@ describe('Learn scheduling and scoring', () => {
     }));
     const deck = await createDeck(tenCards);
 
-    // Training run: answer 1 of 10 cards and pad the remaining 9 as unseen.
+    // Training run: answer 1 of 5 daily-capped new cards and pad the remaining 4 as unseen.
     const trainDrill = (await drill()).body;
-    expect(trainDrill.questions).toHaveLength(10);
+    expect(trainDrill.questions).toHaveLength(5);
     const trainQuestions = trainDrill.questions.map((q, idx) => (
       idx === 0
         ? { prompt: q.prompt, expected: q.expected, answered: q.expected, correct: true, responseMs: 500, cardId: q.cardId }
@@ -270,10 +312,12 @@ describe('Learn scheduling and scoring', () => {
     ));
     const trainRes = await train({ questions: trainQuestions });
     expect(trainRes.status).toBe(201);
-    expect(trainRes.body.attempts[0].completion).toBeCloseTo(0.1, 5);
+    expect(trainRes.body.attempts[0].completion).toBeCloseTo(0.2, 5);
 
     const afterTrainDeck = (await request(app).get(`${POST}/learn/decks/${deck.id}`)).body;
-    expect(afterTrainDeck.dueCount).toBe(9);
+    expect(afterTrainDeck.dueCount).toBe(0);
+    expect(afterTrainDeck.newCount).toBe(9);
+    expect(afterTrainDeck.newRemainingToday).toBe(4);
     expect(afterTrainDeck.cards.find(c => c.id === trainQuestions[0].cardId).state).toBe('scheduled');
     for (const card of afterTrainDeck.cards.filter(c => c.id !== trainQuestions[0].cardId)) {
       expect(card.state).toBe('new');
@@ -289,9 +333,9 @@ describe('Learn scheduling and scoring', () => {
       expect(card.review.reviewHistory).toHaveLength(0);
     }
 
-    // Scored session: deliberately skip 1 visible card (no unseen flag) and finish early on the other 8 unseen cards.
+    // Scored session: deliberately skip 1 visible card (no unseen flag) and finish early on the other 3 unseen cards.
     const scoredDrill = (await drill()).body;
-    expect(scoredDrill.questions).toHaveLength(9);
+    expect(scoredDrill.questions).toHaveLength(4);
     const scoredQuestions = scoredDrill.questions.map((q, idx) => (
       idx === 0
         ? { prompt: q.prompt, expected: q.expected, answered: null, correct: false, responseMs: 800, cardId: q.cardId }
@@ -306,7 +350,9 @@ describe('Learn scheduling and scoring', () => {
     expect(sessionRes.status).toBe(201);
 
     const afterScoredDeck = (await request(app).get(`${POST}/learn/decks/${deck.id}`)).body;
-    expect(afterScoredDeck.dueCount).toBe(8);
+    expect(afterScoredDeck.dueCount).toBe(0);
+    expect(afterScoredDeck.newCount).toBe(8);
+    expect(afterScoredDeck.newRemainingToday).toBe(3);
     const storedAfterScored = JSON.parse(await readFile(decksFile(), 'utf8')).decks.find(d => d.id === deck.id);
     const skippedCard = storedAfterScored.cards.find(c => c.id === scoredQuestions[0].cardId);
     expect(skippedCard.firstPracticedAt).toBeTruthy();
@@ -321,11 +367,17 @@ describe('Learn scheduling and scoring', () => {
     }
   });
 
-  it('suggests Learn only while cards are due', async () => {
+  it('suggests learn-due only while introduced cards are due', async () => {
     const suggested = async () => (await request(app).get(`${POST}/recommendations?limit=20`)).body.recommendations
       .filter(rec => rec.kind === 'learn-due');
     expect(await suggested()).toEqual([]);
     await createDeck();
+    // Unintroduced cards do not trigger learn-due in the reserved tier.
+    expect(await suggested()).toEqual([]);
+    await recall({});
+    expect(await suggested()).toEqual([]);
+    // Once introduced cards reach their review day, learn-due appears with exact due count.
+    at(1);
     expect(await suggested()).toEqual([expect.objectContaining({ deepLink: '/post/launcher', detail: '2 cards due for recall' })]);
     await recall({});
     expect(await suggested()).toEqual([]);
@@ -413,7 +465,7 @@ describe('learning outcome in the PortOS Metrics report', () => {
       status: 'ok',
       windowDays: 30,
       totalCards: 94,
-      dueCount: 94,
+      dueCount: 0,
       states: { new: 94, due: 0, scheduled: 0, learned: 0 },
     });
     expect(report.post.learning.newMaterial).toEqual({
@@ -422,7 +474,7 @@ describe('learning outcome in the PortOS Metrics report', () => {
       deckCount: 1,
       totalCards: 94,
       newCards: 94,
-      dueCards: 94,
+      dueCards: 0,
       learnedCards: 0,
       cardsAdded: 0,
       reviews: 0,
@@ -466,12 +518,12 @@ describe('learning outcome in the PortOS Metrics report', () => {
     expect(learn.totalCards).toBe(4);
     expect(learn.states).toEqual({ new: 1, due: 1, scheduled: 1, learned: 1 });
     expect(learn.states.new + learn.states.due + learn.states.scheduled + learn.states.learned).toBe(learn.totalCards);
-    expect(learn.dueCount).toBe(2);
+    expect(learn.dueCount).toBe(1);
     expect(report.post.learning.newMaterial).toMatchObject({
       deckCount: 1,
       totalCards: 4,
       newCards: 1,
-      dueCards: 2,
+      dueCards: 1,
       learnedCards: 1,
     });
   });

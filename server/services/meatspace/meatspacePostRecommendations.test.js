@@ -2597,4 +2597,80 @@ describe('benchmark cadence recommendations', () => {
     expect(subRec.detail).toContain('Hit 90% accuracy to reach 7 steps (-4)');
     expect(subRec.detail).not.toMatch(/clean rep/i);
   });
+
+  it('omits learn-due from reservedPool for unintroduced starter cards and offers non-reserved daily-mix intake', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+    };
+    state.learnDecks = [{
+      id: 'starter-94',
+      title: 'Starter Bundle',
+      createdAt: '2026-12-28T00:00:00Z',
+      cards: Array.from({ length: 94 }, (_, idx) => ({
+        id: `new-${idx}`,
+        prompt: `Prompt ${idx}`,
+        answer: `Answer ${idx}`,
+        addedAt: '2026-12-28T00:00:00Z',
+        firstPracticedAt: null,
+        weekCheck: null,
+        review: { reviewStage: -1, status: 'fresh', nextReviewAt: '2026-12-28T00:00:00Z', verificationPasses: 0, reviewHistory: [] },
+      })),
+    }];
+
+    const { recommendations } = await getPostRecommendations({ limit: 30 });
+    expect(recommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+    expect(JSON.stringify(recommendations)).not.toContain('94 cards due for recall');
+    expect(recommendations).toContainEqual(expect.objectContaining({
+      id: 'daily:learn-new',
+      kind: 'daily-mix',
+      title: 'Introduce new Learn cards',
+      detail: 'Introduce up to 5 new cards today',
+      deepLink: '/post/learn',
+      drillType: 'learn-cards',
+    }));
+
+    // Once 5 cards are introduced today (cap reached) and 0 are due, neither learn-due nor daily:learn-new appears.
+    for (let i = 0; i < 5; i += 1) {
+      state.learnDecks[0].cards[i].firstPracticedAt = '2026-12-28T10:00:00.000Z';
+      state.learnDecks[0].cards[i].review.nextReviewAt = '2026-12-29T10:00:00.000Z';
+    }
+    const capped = await getPostRecommendations({ limit: 30 });
+    expect(capped.recommendations.filter(r => r.kind === 'learn-due')).toEqual([]);
+    expect(capped.recommendations.filter(r => r.id === 'daily:learn-new')).toEqual([]);
+
+    // Next local day: 5 introduced cards reach their review day -> learn-due returns to reservedPool with exact due count.
+    vi.setSystemTime(new Date('2026-12-29T12:00:00.000Z'));
+    const nextDay = await getPostRecommendations({ limit: 30 });
+    expect(nextDay.recommendations.slice(0, 2)).toContainEqual(expect.objectContaining({
+      id: 'learn-due',
+      kind: 'learn-due',
+      detail: '5 cards due for recall',
+    }));
+    expect(nextDay.recommendations.filter(r => r.id === 'daily:learn-new')).toEqual([]);
+  });
+
+  it('keeps daily:learn-new out of due recall slots in composePostRecommendations', () => {
+    const newOnly = composePostRecommendations({
+      dueLearnCards: 0,
+      newLearnRemainingToday: 5,
+      weakestSkill: { key: 'mental-math:multiplication', type: 'multiplication', accuracy: 0.6 },
+    });
+    expect(newOnly.map(r => r.id)).toEqual(['weak-skill:mental-math:multiplication', 'daily:learn-new']);
+    expect(newOnly[1]).toMatchObject({
+      kind: 'daily-mix',
+      detail: 'Introduce up to 5 new cards today',
+      deepLink: '/post/learn',
+    });
+
+    const withDue = composePostRecommendations({
+      dueLearnCards: 2,
+      newLearnRemainingToday: 5,
+      weakestSkill: { key: 'mental-math:multiplication', type: 'multiplication', accuracy: 0.6 },
+    });
+    expect(withDue.map(r => r.id)).toEqual(['learn-due', 'weak-skill:mental-math:multiplication']);
+    expect(withDue[0]).toMatchObject({ kind: 'learn-due', detail: '2 cards due for recall' });
+  });
 });

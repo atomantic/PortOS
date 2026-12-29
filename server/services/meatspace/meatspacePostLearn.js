@@ -24,7 +24,7 @@ import { isPlainObject } from '../../lib/objects.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { LEARN_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { LEARN_LIMITS, isLearnAnswerCorrect, learnCardKey } from '../../lib/post/postLearnCards.js';
-import { todayInTimezone } from '../../lib/timezone.js';
+import { isLocalDay, todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { scrubLearnCardContent } from '../postRunStore.js';
 import { applyReviewResult, isReviewDue } from './meatspacePostReview.js';
@@ -34,6 +34,7 @@ import starterDecks from '../../../data.reference/meatspace/post-starter-decks.j
 const DECKS_FILE = join(PATHS.meatspace, 'post-learn-decks.json');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_COUNT = 10;
+export const DAILY_NEW_CARD_CAP = 5;
 
 // One pass per interval, then a final pass after the longest one retires the card.
 export const INTERVALS_DAYS = [1, 3, 7, 30, 90];
@@ -89,12 +90,28 @@ const newCard = (card, nowIso) => ({
 /**
  * Due by the user's local day, not the exact instant: with one-day intervals an
  * evening review would otherwise not be back for the next morning's session.
+ * Unintroduced cards (`!firstPracticedAt`) are in state `new`, never `due`.
  */
 function isCardDue(card, now, timezone) {
-  if (isReviewDue(card.review, now)) return true;
+  if (!card.firstPracticedAt) return false;
   if (card.review.status === 'permanent') return false;
+  if (isReviewDue(card.review, now)) return true;
   return todayInTimezone(timezone, new Date(card.review.nextReviewAt)) <= todayInTimezone(timezone, now);
 }
+
+/** Count cards introduced on the user's current local day across all decks. */
+function countNewIntroducedToday(decks, now, timezone) {
+  const today = todayInTimezone(timezone, now);
+  let count = 0;
+  for (const deck of decks) {
+    for (const card of deck.cards) {
+      if (isLocalDay(card.firstPracticedAt, timezone, today)) count += 1;
+    }
+  }
+  return count;
+}
+
+const remainingNewToday = (introducedToday) => Math.max(0, DAILY_NEW_CARD_CAP - introducedToday);
 
 const percent = (part, total) => (total ? Math.round((part / total) * 100) : null);
 const windowStart = (now) => now.getTime() - METRICS_WINDOW_DAYS * DAY_MS;
@@ -118,14 +135,17 @@ function cardState(card, now, timezone) {
   return isCardDue(card, now, timezone) ? 'due' : 'scheduled';
 }
 
-function presentDeck(deck, now, timezone, { withCards = false } = {}) {
+function presentDeck(deck, now, timezone, { withCards = false, newIntroducedToday = 0 } = {}) {
   return {
     id: deck.id,
     title: deck.title,
     ...(deck.starterId ? { starterId: deck.starterId } : {}),
     createdAt: deck.createdAt,
     cardCount: deck.cards.length,
-    dueCount: deck.cards.filter(card => isCardDue(card, now, timezone)).length,
+    dueCount: deck.cards.filter(card => cardState(card, now, timezone) === 'due').length,
+    newCount: deck.cards.filter(card => cardState(card, now, timezone) === 'new').length,
+    newIntroducedToday,
+    newRemainingToday: remainingNewToday(newIntroducedToday),
     learnedCount: deck.cards.filter(card => card.review.status === 'permanent').length,
     recallPct: summarizeRecall(deck.cards, now).recallPct,
     ...(withCards ? {
@@ -141,12 +161,14 @@ function presentDeck(deck, now, timezone, { withCards = false } = {}) {
 
 export async function listLearnDecks(now = new Date()) {
   const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
-  return decks.map(deck => presentDeck(deck, now, timezone));
+  const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
+  return decks.map(deck => presentDeck(deck, now, timezone, { newIntroducedToday }));
 }
 
 export async function getLearnDeck(deckId, now = new Date()) {
   const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
-  return presentDeck(findDeck(decks, deckId), now, timezone, { withCards: true });
+  const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
+  return presentDeck(findDeck(decks, deckId), now, timezone, { withCards: true, newIntroducedToday });
 }
 
 // One queued load → edit → save; `edit` returns the deck to show, if any.
@@ -156,7 +178,8 @@ async function editDecks(edit, now) {
     const decks = await loadDecks();
     const deck = edit(decks, now.toISOString());
     await saveDecks(decks);
-    return deck && presentDeck(deck, now, timezone, { withCards: true });
+    const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
+    return deck && presentDeck(deck, now, timezone, { withCards: true, newIntroducedToday });
   });
 }
 
@@ -219,9 +242,11 @@ export async function deleteLearnDeck(deckId, now = new Date()) {
 }
 
 /**
- * Build a Learn drill: due cards, most overdue first, then cards not practiced
- * yet. With nothing due it serves the soonest cards as extra practice, which is
- * scored on screen but never moves a schedule. Null when there are no cards.
+ * Build a Learn drill: due introduced cards (most overdue first), then backfill
+ * at most `newRemainingToday` unintroduced cards up to `count`. When nothing is
+ * due and no daily new-card slots remain, serves already-introduced cards first
+ * as extra practice, which is scored on screen but never introduces more cards
+ * or moves a schedule. Null when there are no cards.
  * `selfPaced` keeps the runner untimed and shows the answer after each card.
  */
 export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {}, now = new Date()) {
@@ -229,18 +254,30 @@ export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {},
   const pool = (deckId ? [findDeck(decks, deckId)] : decks)
     .flatMap(deck => deck.cards.map(card => ({ card, deckTitle: deck.title })));
   if (!pool.length) return null;
-  const due = pool.filter(({ card }) => isCardDue(card, now, timezone));
-  // Cards already in rotation come before new ones; a retired card has no date and sorts last.
-  const rank = ({ card }) => (card.firstPracticedAt ? 0 : 1);
+  const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
+  const newRemainingToday = remainingNewToday(newIntroducedToday);
   const dueAt = ({ card }) => Date.parse(card.review.nextReviewAt ?? '') || Number.MAX_SAFE_INTEGER;
-  const picked = (due.length ? due : pool)
-    .sort((a, b) => rank(a) - rank(b) || dueAt(a) - dueAt(b))
-    .slice(0, count);
+  const due = pool
+    .filter(({ card }) => cardState(card, now, timezone) === 'due')
+    .sort((a, b) => dueAt(a) - dueAt(b));
+  const newCards = pool.filter(({ card }) => cardState(card, now, timezone) === 'new');
+  const duePicked = due.slice(0, count);
+  const newQuota = Math.min(newRemainingToday, Math.max(0, count - duePicked.length));
+  const scheduledPicked = [...duePicked, ...newCards.slice(0, newQuota)];
+  const extraPractice = scheduledPicked.length === 0;
+  let picked = scheduledPicked;
+  if (extraPractice) {
+    const introduced = pool.filter(({ card }) => Boolean(card.firstPracticedAt));
+    const extraPool = introduced.length ? introduced : pool;
+    picked = [...extraPool]
+      .sort((a, b) => dueAt(a) - dueAt(b))
+      .slice(0, count);
+  }
   return {
     type: LEARN_DRILL_TYPES[0],
     config: { count },
     selfPaced: true,
-    extraPractice: due.length === 0,
+    extraPractice,
     questions: picked.map(({ card, deckTitle }) => ({
       prompt: card.prompt,
       promptLabel: deckTitle,
@@ -295,7 +332,7 @@ function reviewCard(card, passed, now) {
   }
 }
 
-/** Advance the schedule of every due card answered in already-scored tasks, in one write. */
+/** Advance the schedule of every due or within-cap new card answered in already-scored tasks, in one write. */
 export async function applySessionToLearnCards(tasks, now = new Date()) {
   const questions = tasks
     .filter(isLearnTask)
@@ -306,12 +343,19 @@ export async function applySessionToLearnCards(tasks, now = new Date()) {
   return queueDeckWrite(async () => {
     const decks = await loadDecks();
     const cards = new Map(decks.flatMap(deck => deck.cards.map(card => [card.id, card])));
+    let introducedToday = countNewIntroducedToday(decks, now, timezone);
     let reviewed = 0;
     for (const question of questions) {
       const card = cards.get(question.cardId);
-      if (!card || !isCardDue(card, now, timezone)) continue;
-      reviewCard(card, question.correct === true, now);
-      reviewed += 1;
+      if (!card) continue;
+      if (isCardDue(card, now, timezone)) {
+        reviewCard(card, question.correct === true, now);
+        reviewed += 1;
+      } else if (cardState(card, now, timezone) === 'new' && introducedToday < DAILY_NEW_CARD_CAP) {
+        reviewCard(card, question.correct === true, now);
+        introducedToday += 1;
+        reviewed += 1;
+      }
     }
     if (reviewed) await saveDecks(decks);
     return { reviewed };
@@ -373,12 +417,15 @@ export async function getLearnMetrics(now = new Date()) {
   for (const card of cards) {
     states[cardState(card, now, timezone)] += 1;
   }
+  const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
   const checked = cards.filter(card => isInWindow(card.weekCheck?.at, cutoff, nowMs));
   return {
     windowDays: METRICS_WINDOW_DAYS,
     deckCount: decks.length,
     totalCards: cards.length,
-    dueCount: states.new + states.due,
+    dueCount: states.due,
+    newIntroducedToday,
+    newRemainingToday: remainingNewToday(newIntroducedToday),
     states,
     cardsAdded: cards.filter(card => isInWindow(card.addedAt, cutoff, nowMs)).length,
     cardsCheckedAt7Days: checked.length,

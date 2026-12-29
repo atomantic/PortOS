@@ -390,6 +390,7 @@ export function composeQuickSession({
     .map(entry => ({
       domain: entry.domain,
       due: entry.due,
+      dueCount: entry.dueCount,
       candidate: candidateForDomain(entry.domain, entry.drills, null, memoryItemIds, ordinaryRotation),
     }))
     .filter(entry => entry.candidate);
@@ -397,7 +398,13 @@ export function composeQuickSession({
   const occupiedReviewDomains = new Set(admittedReviews.map(review => review.domain).filter(Boolean));
   const dueSpacedRepetitionDomains = new Set(
     otherDomainEntries
-      .filter(entry => entry.due ?? SPACED_REPETITION_SOURCES.has(entry.candidate.source))
+      .filter(entry => (
+        typeof entry.due === 'boolean'
+          ? entry.due
+          : typeof entry.dueCount === 'number'
+            ? entry.dueCount > 0
+            : SPACED_REPETITION_SOURCES.has(entry.candidate.source)
+      ))
       .map(entry => entry.domain),
   );
   const otherDomains = otherDomainEntries.map(entry => entry.candidate);

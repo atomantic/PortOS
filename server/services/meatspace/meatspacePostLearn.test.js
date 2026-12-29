@@ -27,7 +27,16 @@ vi.mock('../userTimezone.js', () => ({
   getUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
-import { deleteLearnCard, deleteLearnDeck, getLearnMetrics } from './meatspacePostLearn.js';
+import {
+  DAILY_NEW_CARD_CAP,
+  applySessionToLearnCards,
+  deleteLearnCard,
+  deleteLearnDeck,
+  generateLearnDrill,
+  getLearnMetrics,
+  listLearnDecks,
+} from './meatspacePostLearn.js';
+import { getUserTimezone } from '../userTimezone.js';
 import { getPostStats } from './meatspacePostStats.js';
 
 describe('meatspacePostLearn retention window upper bounds', () => {
@@ -341,5 +350,154 @@ describe('deleteLearnDeck and deleteLearnCard scrubbing (#27601)', () => {
       avgResponseMs: 900,
     });
     expect(JSON.stringify({ sessions: state.sessions, entries: state.entries })).not.toContain('Sensitive value');
+  });
+});
+
+describe('due review vs daily-capped new-card intake', () => {
+  beforeEach(() => {
+    state.decks = [];
+    state.sessions = [];
+    state.entries = [];
+    vi.mocked(getUserTimezone).mockResolvedValue('UTC');
+  });
+
+  const makeNewCard = (id, index) => ({
+    id,
+    prompt: `Prompt ${index}`,
+    answer: `Answer ${index}`,
+    addedAt: '2026-03-01T12:00:00.000Z',
+    firstPracticedAt: null,
+    weekCheck: null,
+    review: { reviewStage: -1, status: 'fresh', nextReviewAt: '2026-03-01T12:00:00.000Z', verificationPasses: 0, reviewHistory: [] },
+  });
+
+  const makeIntroducedCard = (id, index, firstPracticedAt, nextReviewAt) => ({
+    id,
+    prompt: `Introduced ${index}`,
+    answer: `Answer ${index}`,
+    addedAt: '2026-03-01T12:00:00.000Z',
+    firstPracticedAt,
+    weekCheck: null,
+    review: {
+      reviewStage: 0,
+      status: 'fresh',
+      nextReviewAt,
+      verificationPasses: 0,
+      reviewHistory: [{ date: firstPracticedAt, passed: true }],
+    },
+  });
+
+  it('computes newIntroducedToday and newRemainingToday across local-day timezone boundaries', async () => {
+    // 2026-03-03T02:00:00Z is:
+    // - 2026-03-03 02:00 in UTC
+    // - 2026-03-02 18:00 PST in America/Los_Angeles
+    const introTimestamp = '2026-03-03T02:00:00.000Z';
+    state.decks = [{
+      id: 'deck-tz',
+      title: 'Timezone Deck',
+      createdAt: '2026-03-01T12:00:00.000Z',
+      cards: [
+        makeIntroducedCard('c1', 1, introTimestamp, '2026-03-04T02:00:00.000Z'),
+        makeIntroducedCard('c2', 2, introTimestamp, '2026-03-04T02:00:00.000Z'),
+        makeIntroducedCard('c3', 3, introTimestamp, '2026-03-04T02:00:00.000Z'),
+        makeNewCard('c4', 4),
+        makeNewCard('c5', 5),
+      ],
+    }];
+
+    // At 2026-03-03T06:00:00Z:
+    // - UTC is still 2026-03-03 -> 3 introduced today, 2 remaining.
+    // - America/Los_Angeles is still 2026-03-02 22:00 PST -> same local day (2026-03-02) -> 3 introduced today, 2 remaining.
+    const eveningLa = new Date('2026-03-03T06:00:00.000Z');
+    vi.mocked(getUserTimezone).mockResolvedValue('America/Los_Angeles');
+    expect((await listLearnDecks(eveningLa))[0]).toMatchObject({
+      dueCount: 0,
+      newCount: 2,
+      newIntroducedToday: 3,
+      newRemainingToday: DAILY_NEW_CARD_CAP - 3,
+    });
+
+    // At 2026-03-03T08:05:00Z (2026-03-03 00:05 PST in America/Los_Angeles):
+    // - In America/Los_Angeles, midnight just passed (new local day 2026-03-03) -> 0 introduced today, full cap 5 remaining,
+    //   and the 3 cards with nextReviewAt 2026-03-04T02:00:00Z (2026-03-03 18:00 PST) are now due on local day 2026-03-03!
+    // - In UTC, it is still 2026-03-03 -> still 3 introduced today, 2 remaining!
+    const afterLaMidnight = new Date('2026-03-03T08:05:00.000Z');
+    vi.mocked(getUserTimezone).mockResolvedValue('America/Los_Angeles');
+    expect((await listLearnDecks(afterLaMidnight))[0]).toMatchObject({
+      dueCount: 3,
+      newCount: 2,
+      newIntroducedToday: 0,
+      newRemainingToday: DAILY_NEW_CARD_CAP,
+    });
+    expect(await getLearnMetrics(afterLaMidnight)).toMatchObject({
+      dueCount: 3,
+      newIntroducedToday: 0,
+      newRemainingToday: DAILY_NEW_CARD_CAP,
+      states: { new: 2, due: 3, scheduled: 0, learned: 0 },
+    });
+
+    vi.mocked(getUserTimezone).mockResolvedValue('UTC');
+    expect((await listLearnDecks(afterLaMidnight))[0]).toMatchObject({
+      newIntroducedToday: 3,
+      newRemainingToday: DAILY_NEW_CARD_CAP - 3,
+    });
+  });
+
+  it('caps new-card introductions at 5 per local day across consecutive drills and serves due reviews first', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [{
+      id: 'deck-cap',
+      title: 'Cap Deck',
+      createdAt: '2026-03-01T12:00:00.000Z',
+      cards: [
+        makeIntroducedCard('due-1', 1, '2026-03-01T12:00:00.000Z', '2026-03-04T12:00:00.000Z'),
+        makeIntroducedCard('due-2', 2, '2026-03-01T12:00:00.000Z', '2026-03-05T12:00:00.000Z'),
+        ...Array.from({ length: 10 }, (_, idx) => makeNewCard(`new-${idx + 1}`, idx + 1)),
+      ],
+    }];
+
+    // First drill with count=4: picks both due cards first, then backfills 2 new cards.
+    const drill1 = await generateLearnDrill({ count: 4 }, now);
+    expect(drill1.extraPractice).toBe(false);
+    expect(drill1.questions.map(q => q.cardId)).toEqual(['due-1', 'due-2', 'new-1', 'new-2']);
+
+    await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: drill1.questions.map(q => ({ cardId: q.cardId, correct: true })),
+    }], now);
+
+    // Second drill on the same local day with count=10: 0 due left, only 3 remaining new-card slots today.
+    const drill2 = await generateLearnDrill({ count: 10 }, now);
+    expect(drill2.extraPractice).toBe(false);
+    expect(drill2.questions.map(q => q.cardId)).toEqual(['new-3', 'new-4', 'new-5']);
+
+    await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: drill2.questions.map(q => ({ cardId: q.cardId, correct: true })),
+    }], now);
+
+    // Third drill on the same local day: 0 due and 0 new remaining -> extraPractice on already-introduced cards.
+    const drill3 = await generateLearnDrill({ count: 10 }, now);
+    expect(drill3.extraPractice).toBe(true);
+    expect(drill3.questions.every(q => !q.cardId.startsWith('new-6'))).toBe(true);
+    expect(drill3.questions.map(q => q.cardId).sort()).toEqual(['due-1', 'due-2', 'new-1', 'new-2', 'new-3', 'new-4', 'new-5']);
+
+    // Submitting extra practice (or even unintroduced cards) after the daily cap must not introduce more cards or shift schedules.
+    const beforeSnapshot = structuredClone(state.decks);
+    const extraResult = await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: [
+        ...drill3.questions.map(q => ({ cardId: q.cardId, correct: false })),
+        { cardId: 'new-6', correct: true },
+      ],
+    }], now);
+    expect(extraResult).toEqual({ reviewed: 0 });
+    expect(state.decks).toEqual(beforeSnapshot);
+    expect((await listLearnDecks(now))[0]).toMatchObject({
+      dueCount: 0,
+      newCount: 5,
+      newIntroducedToday: 5,
+      newRemainingToday: 0,
+    });
   });
 });

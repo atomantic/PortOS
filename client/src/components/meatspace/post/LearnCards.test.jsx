@@ -137,7 +137,31 @@ describe('Learn deck list', () => {
   it('starts training on the due cards of every deck', async () => {
     getLearnDecks.mockResolvedValue([deck(), deck({ id: 'deck-2', title: 'Other deck', dueCount: 2 })]);
     const { onPractice } = renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Practice 3 cards' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 3 due cards' }));
+    expect(onPractice).toHaveBeenCalledWith({ training: true, drills: [{ type: 'learn-cards', domain: 'learn', config: { count: 10 } }] });
+  });
+
+  it('displays due reviews and available new cards distinctly on the deck list', async () => {
+    getLearnDecks.mockResolvedValue([
+      deck({ id: 'deck-new', title: 'Starter deck', cardCount: 27, dueCount: 0, newCount: 27, newRemainingToday: 5 }),
+      deck({ id: 'deck-mixed', title: 'Mixed deck', cardCount: 12, dueCount: 2, newCount: 10, newRemainingToday: 5 }),
+    ]);
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Review 2 due + 5 new' })).toBeInTheDocument();
+    expect(screen.getByText('27 new')).toBeInTheDocument();
+    expect(screen.getByText('2 due')).toBeInTheDocument();
+    expect(screen.getByText('10 new')).toBeInTheDocument();
+  });
+
+  it('offers Introduce N new cards when only unintroduced cards are available and notes when the daily cap is reached', async () => {
+    getLearnDecks.mockResolvedValueOnce([
+      deck({ id: 'deck-new', title: 'Starter deck', cardCount: 94, dueCount: 0, newCount: 94, newRemainingToday: 5 }),
+    ]);
+    const { onPractice } = renderPage();
+    const introBtn = await screen.findByRole('button', { name: 'Introduce 5 new cards' });
+    expect(screen.queryByText(/94 due/)).toBeNull();
+    expect(screen.getByText('94 new')).toBeInTheDocument();
+    fireEvent.click(introBtn);
     expect(onPractice).toHaveBeenCalledWith({ training: true, drills: [{ type: 'learn-cards', domain: 'learn', config: { count: 10 } }] });
   });
 
@@ -157,7 +181,7 @@ describe('one Learn deck', () => {
     addLearnCards.mockResolvedValue(deck({ cardCount: 3, cards: [...deck().cards, { id: 'card-3', prompt: 'Prompt three', answer: 'Gamma', state: 'new' }] }));
     deleteLearnCard.mockResolvedValue(deck({ cardCount: 1, cards: [deck().cards[1]] }));
     const { onPractice } = renderPage({ deckId: 'deck-1' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Practice 1 card' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 1 due card' }));
     expect(onPractice.mock.calls[0][0].drills[0].config).toEqual({ count: 10, deckId: 'deck-1' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Add cards' }));
@@ -192,5 +216,19 @@ describe('one Learn deck', () => {
     getLearnDeck.mockRejectedValue(Object.assign(new Error('Learn deck not found'), { status: 404 }));
     renderPage({ deckId: 'gone' });
     expect(await screen.findByText('Deck not found')).toBeInTheDocument();
+  });
+
+  it('distinguishes due reviews, available new cards, and daily cap reached in single-deck view', async () => {
+    getLearnDeck.mockResolvedValue(deck({
+      cardCount: 10,
+      dueCount: 0,
+      newCount: 10,
+      newRemainingToday: 0,
+      learnedCount: 0,
+    }));
+    renderPage({ deckId: 'deck-1' });
+    expect(await screen.findByRole('button', { name: 'Extra practice' })).toBeInTheDocument();
+    expect(screen.getByText(/0 due, 10 new, 0 learned/)).toBeInTheDocument();
+    expect(screen.getByText(/Daily new-card limit reached for today/)).toBeInTheDocument();
   });
 });
