@@ -86,8 +86,16 @@ describe('Stitch browser automation', () => {
     expect((await store.read()).entries[0]).not.toHaveProperty('browserRepoSlug');
     await expect(lookup.save(target, { ...aliased, browserRepoSlug: 'bad-alias' })).rejects.toThrow(/identity is retained/);
     const resumed = make(); // no process-local locator proof remains
+    const sibling = { ...target, loopId: 'loop-2' };
+    discover.mockClear();
+    feature.mockResolvedValue(false);
+    await expect(resumed.save(sibling, { ...aliased, loopName: 'Other' })).rejects.toThrow(/Turn on Stitch/);
+    expect(discover).not.toHaveBeenCalled();
+    expect((await resumed.save(target, { ...aliased, intervalMinutes: 180 })).entries).toHaveLength(1);
+    expect(discover).not.toHaveBeenCalled();
+    feature.mockResolvedValue(true);
     await expect(resumed.save({ ...target, loopId: 'wrong' }, aliased)).rejects.toThrow(/Find and verify/);
-    expect((await resumed.save({ ...target, loopId: 'loop-2' }, { ...aliased, loopName: 'Other' })).entries).toHaveLength(2);
+    expect((await resumed.save(sibling, { ...aliased, loopName: 'Other' })).entries).toHaveLength(2);
     expect(resolveWorkspaceUrl).toHaveBeenCalledTimes(1);
     expect(browser).not.toHaveBeenCalled();
   });
