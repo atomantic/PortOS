@@ -212,7 +212,7 @@ export function VoiceLibraryPanel({ library, profileId, context, onPick, docked 
           value={filter}
           maxLength={120}
           onChange={e => setFilter(e.target.value)}
-          className="vs-field !mt-0"
+          className="vs-field mt-0!"
         />
       )}
       {!library.loading && !library.error && !profiles.length && <p className="text-sm text-port-text-muted">No voices yet. Save an output or design a character voice to keep it here.</p>}
