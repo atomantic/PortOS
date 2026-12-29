@@ -1,10 +1,27 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import RenderPracticeOffer, { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import RunwayCreative from './RunwayCreative.jsx';
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock('../services/apiCore.js', () => ({ request: api }));
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 // The picker has its own suite; this stand-in offers fixed gallery records.
 const gallery = [
   { filename: 'previz.png', thumbnailUrl: '/data/image-thumbnails/previz.webp', fileSizeBytes: 1024 },
@@ -28,6 +45,21 @@ beforeEach(() => {
   localStorage.clear();
   window.history.replaceState(null, '', '/media/runway');
   api.mockReset();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockReset().mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  postMock.getPostStats.mockReset().mockResolvedValue({ completedToday: false });
+  postMock.reportPostFunnelStep.mockReset();
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('Media Gen Runway Creative', () => {
@@ -767,5 +799,104 @@ describe('Runway Creative Remix hand-off', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue('Dawn over the platform'));
     expect(screen.getByRole('combobox', { name: 'Duration' })).toHaveValue('6');
     expect(writes()).toEqual([]);
+  });
+});
+
+describe('Runway Creative — RenderPracticeOffer', () => {
+  const renderStandalone = () => render(<MemoryRouter initialEntries={['/media/runway']}><RunwayCreative /></MemoryRouter>);
+  const renderEmbedded = () => render(<MemoryRouter initialEntries={['/media/video?backend=runway']}><RunwayCreative embedded /></MemoryRouter>);
+
+  it.each([
+    ['standalone /media/runway', renderStandalone],
+    ['embedded /media/video', renderEmbedded],
+  ])('mounts while running on %s and unmounts when status becomes ready, imported, or failed', async (_label, mountPage) => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }]));
+    let nextStatus = 'ready';
+    api.mockImplementation(async (path) => {
+      if (path.endsWith('/status')) return { connected: true };
+      if (path.endsWith('/task')) return { status: nextStatus };
+      if (path.endsWith('/import')) return { key: 'video:upload-example' };
+      return {};
+    });
+
+    const view = mountPage();
+    const offer = await screen.findByRole('link', { name: 'One-minute drill' });
+    const url = new URL(offer.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
+    expect(offer).toHaveAttribute('target', '_blank');
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    // Transitions from running -> ready -> imported: offer stays unmounted.
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    await screen.findByRole('button', { name: 'Save to Media History' });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Media History' }));
+    await screen.findByRole('link', { name: 'Open result' });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    view.unmount();
+
+    // Transitions from running -> failed: offer unmounts.
+    nextStatus = 'failed';
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, id: 'failed-task', status: 'running' }]));
+    mountPage();
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    await screen.findByText('Runway reported a failed generation.');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
+
+  it('stays hidden when idle (no running tasks)', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'ready' }]));
+    api.mockResolvedValue({ connected: true });
+    renderStandalone();
+    await screen.findByText('Ready to import.');
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['POST is completed today', () => postMock.getPostStats.mockResolvedValue({ completedToday: true })],
+    ['POST is disabled', () => postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] })],
+  ])('omits the offer while running when %s', async (_label, arrange) => {
+    arrange();
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }]));
+    api.mockResolvedValue({ connected: true });
+    renderStandalone();
+    await screen.findByText('Submitted to Runway.');
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('hides the offer for the rest of the day when dismissed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 29, 10) });
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }]));
+    api.mockResolvedValue({ connected: true });
+    renderStandalone();
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 29, 10).toDateString());
+  });
+
+  it('renders at most one offer pill and logs at most one shown event when embedded alongside another active Video Gen render surface', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ ...task, status: 'running' }]));
+    api.mockResolvedValue({ connected: true });
+    render(
+      <MemoryRouter initialEntries={['/media/video?backend=runway']}>
+        <RunwayCreative embedded />
+        <div data-testid="sibling-video-render">
+          <RenderPracticeOffer />
+        </div>
+      </MemoryRouter>,
+    );
+    await screen.findByText('Submitted to Runway.');
+    await act(async () => {});
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
   });
 });
