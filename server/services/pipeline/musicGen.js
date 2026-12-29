@@ -17,7 +17,7 @@
  *
  * An ENGINES registry holds each backend's models, duration window, sidecar
  * script, venv resolver and install hint, so the route, UI and `generateMusic`
- * stay engine-agnostic — adding a third backend is one ENGINES entry plus its
+ * stay engine-agnostic — adding a backend is one ENGINES entry plus its
  * Python sidecar, with the route contract unchanged.
  *
  * Runtime: each backend has an opt-in venv from
@@ -551,10 +551,8 @@ export function invalidateEngineHealth(engineId = null) {
 
 // Clamp a requested duration into an engine's usable window. Non-finite input
 // falls back to that engine's default rather than throwing — the route
-// validates shape, this guards the math. `engineId` defaults to the module's
-// default engine so the back-compat signature `clampDuration(seconds)` keeps
-// the original MusicGen window.
-export function clampDuration(durationSec, engineId = DEFAULT_ENGINE_ID) {
+// validates shape, this guards the math.
+export function clampDuration(durationSec, engineId) {
   const engine = getEngine(engineId);
   const n = Number(durationSec);
   if (!Number.isFinite(n)) return engine.defaultDurationSec;

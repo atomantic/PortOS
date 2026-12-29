@@ -565,13 +565,18 @@ describe('pipeline audio and music routes', () => {
         getCudaCapability.mockResolvedValueOnce({ status: 'available', maxVramGb });
         const response = await readGenerators();
         expect(response.status).toBe(200);
-        const { engines, defaultEngine, ...legacy } = response.body;
+        const { engines, defaultEngine } = response.body;
+        expect(Object.keys(response.body).sort()).toEqual(['defaultEngine', 'engines']);
         expect(engines.find((engine) => engine.id === 'minimax-music3')).toMatchObject({
           ready: false, unavailableReason, runtimeReady: true, cudaState: 'available', maxVramGb,
         });
         const portable = engines.find((engine) => engine.id === defaultEngine);
         expect(portable).toMatchObject({ id: 'musicgen', ready: true, unavailableReason: null, cudaRequired: false });
-        expect(portable).toMatchObject(legacy);
+        expect(portable).toMatchObject({
+          models: expect.any(Array), defaultModelId: expect.any(String),
+          defaultDurationSec: expect.any(Number), minDurationSec: expect.any(Number),
+          maxDurationSec: expect.any(Number), ready: true,
+        });
       },
     );
 
