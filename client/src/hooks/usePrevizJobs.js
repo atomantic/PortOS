@@ -31,7 +31,7 @@ export default function usePrevizJobs(project) {
 }
 
 /** Pure: pick a project's jobs out of the server snapshot. */
-export function previzJobsFor(jobs, project) {
+function previzJobsFor(jobs, project) {
   const placeIds = new Set((project?.concept?.subjects || []).filter((s) => s.kind === 'place' && s.ingredientId).map((s) => s.ingredientId));
   const mine = jobs.filter((job) => (job.kind === 'greybox-draft' ? placeIds.has(job.ingredientId) : job.projectId === project?.id));
   const running = mine.filter((job) => job.state === 'running');

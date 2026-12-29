@@ -8,7 +8,7 @@
  * unavailable, and clears the outage state once PostgreSQL connectivity recovers.
  */
 
-export const DATABASE_UNAVAILABLE_CODES = new Set([
+const DATABASE_UNAVAILABLE_CODES = new Set([
   'DATABASE_UNAVAILABLE',
   'DATABASE_STATUS_UNAVAILABLE',
 ]);

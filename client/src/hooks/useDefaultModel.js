@@ -36,7 +36,7 @@ const publish = (next) => {
 const text = (value) => (typeof value === 'string' ? value : '');
 
 /** The active provider record as the system default selection. */
-export const systemDefaultFrom = (active) => ({
+const systemDefaultFrom = (active) => ({
   providerId: text(active?.id),
   providerName: text(active?.name) || text(active?.id),
   model: text(active?.defaultModel),
@@ -44,14 +44,14 @@ export const systemDefaultFrom = (active) => ({
 });
 
 /** A stored browser pick, or null when absent or malformed. */
-export const readBrowserPick = () => {
+const readBrowserPick = () => {
   const pick = safeReadJsonStorage(BROWSER_PICK_KEY, null);
   if (!pick || typeof pick !== 'object' || !text(pick.providerId)) return null;
   return { providerId: pick.providerId, providerName: text(pick.providerName) || pick.providerId, model: text(pick.model), effort: text(pick.effort) };
 };
 
 /** The snapshot for a system default and an optional browser pick. */
-export const resolveDefaultModel = (system, pick) => ({
+const resolveDefaultModel = (system, pick) => ({
   source: pick ? 'browser' : 'system',
   ...(pick || system),
   system,
