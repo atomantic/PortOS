@@ -4,7 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { assertFlux2InputsCompatible } from '../../lib/localImageModelInputs.js';
 import { resolveFlux2Python } from '../../lib/pythonSetup.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
-import { flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, usesDiffusersRunner } from '../../lib/runners.js';
+import { diffusersRepoRevision, flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, QWEN_OMNI_FP8, usesDiffusersRunner } from '../../lib/runners.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { imagePage } from './imagePage.js';
 
@@ -34,11 +34,22 @@ const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, ste
       { status: 400, code: 'IMAGE_GEN_FLUX2_NOT_INSTALLED' },
     );
   }
+  // The Omni repo has no pipeline. Load the stock pipeline with a verified
+  // transformer override, never a stock render when the override is missing.
+  const omni = modelId === QWEN_OMNI_FP8.id;
+  const pipeline = omni ? model.requiredWeights?.[0] : model;
+  if (omni && (model.pipelineClass !== 'QwenImage21Pipeline'
+    || model.repo !== QWEN_OMNI_FP8.repo || model.revision !== diffusersRepoRevision(QWEN_OMNI_FP8.repo)
+    || model.repoFiles?.length !== 1 || model.repoFiles[0] !== QWEN_OMNI_FP8.file
+    || pipeline?.repo !== QWEN_OMNI_FP8.baseRepo || pipeline.revision !== diffusersRepoRevision(QWEN_OMNI_FP8.baseRepo)
+    || !pipeline.files?.length)) {
+    throw new ServerError('Qwen Omni requires its pinned FP8 transformer and Qwen 2.1 base.', { status: 500, code: errCode });
+  }
   const scriptPath = join(PATHS.root, 'scripts', 'ml', 'z_image_turbo.py');
   const args = [
     scriptPath,
     '--model', modelId,
-    '--repo', model.repo,
+    '--repo', pipeline.repo,
     '--prompt', prompt,
     '--height', String(height),
     '--width', String(width),
@@ -60,7 +71,11 @@ const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, ste
   if (stepwiseDir) args.push('--stepwise-image-output-dir', stepwiseDir);
   if (loraPaths?.length) args.push('--lora-paths', ...loraPaths);
   if (loraScales?.length) args.push('--lora-scales', ...loraScales.map(String));
-  if (model.revision) args.push('--revision', String(model.revision));
+  if (pipeline.revision) args.push('--revision', String(pipeline.revision));
+  if (omni) {
+    args.push('--qwen-fp8-transformer', model.repo, model.revision, QWEN_OMNI_FP8.file, QWEN_OMNI_FP8.sha256);
+    args.push('--pipeline-files', ...pipeline.files);
+  }
   if (model.pipelineClass) args.push('--pipeline-class', String(model.pipelineClass));
   if (model.usePromptEnhancer) args.push('--use-pe');
   // HiDream needs a 4th text encoder loaded separately (Llama-3.1-8B) —

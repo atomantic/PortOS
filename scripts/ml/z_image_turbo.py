@@ -10,8 +10,7 @@ same.
 
 Z-Image-Turbo (Tongyi/Alibaba) is Apache 2.0 — no HF token / license probe
 needed for its own weights. Runs on MPS (Apple Silicon) or CUDA via diffusers.
-Reuses the FLUX.2 venv at ~/.portos/venv-flux2 (already has diffusers from git
-HEAD + torch).
+Reuses the shared FLUX.2 torch and diffusers runtime.
 
 Other models routed through this runner can require a gated external text
 encoder (e.g. HiDream-I1 loads Llama-3.1-8B-Instruct as `text_encoder_4`), so
@@ -20,6 +19,7 @@ encoder (e.g. HiDream-I1 loads Llama-3.1-8B-Instruct as `text_encoder_4`), so
 
 import argparse
 import gc
+import hashlib
 import inspect
 import os
 import sys
@@ -41,6 +41,7 @@ from _runner_common import (  # noqa: E402
     empty_device_cache,
     heartbeat,
     install_hf_error_handler,
+    log_stage,
     log_stepwise_summary,
     make_generator,
     make_stepwise_callback,
@@ -97,6 +98,43 @@ def load_external_text_encoder(repo: str, encoder_class: str, tokenizer_class: s
     return text_encoder, tokenizer
 
 
+def load_qwen_fp8_transformer(spec, base_path, dtype):
+    """Read only Omni's pinned tensor data. Architecture comes from stock Qwen."""
+    from huggingface_hub import hf_hub_download
+
+    repo, revision, filename, expected_sha256 = spec
+    log_stage("download-pipeline", repo)
+    path = hf_hub_download(repo_id=repo, filename=filename, revision=revision, token=False)
+    log_stage("verify", filename)
+    with open(path, "rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected_sha256:
+            raise ValueError("Qwen Omni failed SHA-256 verification. Remove its cached weights and download again.")
+
+    from accelerate import init_empty_weights
+    from diffusers import QwenImage21Transformer2DModel
+    from safetensors import safe_open
+
+    config = QwenImage21Transformer2DModel.load_config(Path(base_path) / "transformer")
+    with init_empty_weights():
+        transformer = QwenImage21Transformer2DModel.from_config(config)
+    # TorchAO stores each matrix as E4M3 values and one FP32 scale per row.
+    # Expand on CPU before placement so MPS never needs FP8 kernels. Norms
+    # are already BF16. Ignore serialized TorchAO type metadata entirely.
+    state = {}
+    with safe_open(path, framework="pt", device="cpu") as weights:
+        for key in weights.keys():
+            if key.endswith("._weight_scale"):
+                continue
+            value = weights.get_tensor(key)
+            if key.endswith("._weight_qdata"):
+                prefix = key.removesuffix("._weight_qdata")
+                value = value.float().mul_(weights.get_tensor(prefix + "._weight_scale"))
+                key = prefix + ".weight"
+            state[key] = value.to(dtype)
+    transformer.load_state_dict(state, strict=True, assign=True)
+    return transformer.eval()
+
+
 def load_pipeline(
     repo: str,
     device: str,
@@ -107,6 +145,8 @@ def load_pipeline(
     tokenizer_class: str = "",
     revision=None,
     text_encoder_revision=None,
+    qwen_fp8_transformer=None,
+    pipeline_files=None,
 ):
     # When the registry pins a pipeline class (e.g. ErnieImagePipeline,
     # HiDreamImagePipeline, QwenImagePipeline) load it directly. Falls back
@@ -145,9 +185,19 @@ def load_pipeline(
                     file=sys.stderr,
                 )
                 sys.exit(2)
-            pipe = cls.from_pretrained(
-                repo, torch_dtype=dtype, low_cpu_mem_usage=True, revision=revision, **extra_kwargs
-            )
+            if qwen_fp8_transformer:
+                from huggingface_hub import snapshot_download
+
+                if pipeline_class != "QwenImage21Pipeline" or not revision or not pipeline_files:
+                    raise ValueError("The FP8 transformer requires the pinned Qwen Image 2.1 pipeline")
+                repo = snapshot_download(repo_id=repo, revision=revision, allow_patterns=pipeline_files, token=False)
+                extra_kwargs["transformer"] = load_qwen_fp8_transformer(qwen_fp8_transformer, repo, dtype)
+                extra_kwargs.update(use_safetensors=True, local_files_only=True)
+                # Keep the MPS VAE in float32 from the outset, including its first encode.
+                extra_kwargs["dtype"] = {"default": dtype, "vae": torch.float32} if device == "mps" else dtype
+            else:
+                extra_kwargs["torch_dtype"] = dtype
+            pipe = cls.from_pretrained(repo, low_cpu_mem_usage=True, revision=revision, **extra_kwargs)
         else:
             from diffusers import AutoPipelineForText2Image
             pipe = AutoPipelineForText2Image.from_pretrained(
@@ -210,7 +260,8 @@ def decode_qwen21_latents(pipe, latents, height: int, width: int):
     unpacked = pipe._unpack_latents(latents, height, width, pipe.vae_scale_factor)
 
     def decode(dtype):
-        vae.to(dtype=dtype)
+        if vae.dtype != dtype:
+            vae.to(dtype=dtype)
         aligned = unpacked.to(dtype=dtype)
         mean = (
             torch.tensor(vae.config.latents_mean)
@@ -272,6 +323,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--repo", required=True, help="HF repo for the pipeline weights")
     add_common_image_args(p, default_guidance=1.0)
     p.add_argument("--revision", default=None, help="immutable HF commit SHA for --repo (omitted only for user forks)")
+    p.add_argument("--qwen-fp8-transformer", nargs=4, metavar=("REPO", "REVISION", "FILE", "SHA256"))
+    p.add_argument("--pipeline-files", nargs="+", help="exact shared Qwen base files for a transformer override")
     p.add_argument("--reference-images", nargs="+", default=[], help="Qwen 2.1 reference images (10 inputs total)")
     p.add_argument("--pipeline-class", default="", help="optional explicit diffusers pipeline class (e.g. ErnieImagePipeline, HiDreamImagePipeline)")
     p.add_argument("--use-pe", action="store_true", help="enable the prompt enhancer (ERNIE-Image's use_pe kwarg)")
@@ -374,6 +427,10 @@ def build_preview_hooks(pipe, pipeline_class: str):
 
 def run_diffusers_inference(pipe, args, device: str, seed: int, generator, callback, init_image, qwen21_mps: bool):
     pipe_kwargs, accepted = build_common_pipe_kwargs(pipe, args, generator, callback)
+    # Qwen 2.1 disables true CFG for None. An empty string enables the
+    # unconditional branch when Omni's default guidance is requested.
+    if args.qwen_fp8_transformer and args.guidance > 1:
+        pipe_kwargs.setdefault("negative_prompt", "")
     if init_image is not None and "image" in accepted:
         pipe_kwargs["image"] = init_image
         # Disable VAE tiling for i2i — tiled encode of a small image
@@ -434,6 +491,8 @@ def main() -> None:
         tokenizer_class=args.tokenizer_class,
         revision=args.revision,
         text_encoder_revision=args.text_encoder_revision,
+        qwen_fp8_transformer=args.qwen_fp8_transformer,
+        pipeline_files=args.pipeline_files,
     )
     emit_image_execution_marker(
         "diffusers-image",
@@ -450,7 +509,8 @@ def main() -> None:
 
     qwen21_mps = args.pipeline_class == "QwenImage21Pipeline" and device == "mps"
     if qwen21_mps:
-        pipe.vae.to(dtype=torch.float32)
+        if getattr(pipe.vae, "dtype", None) != torch.float32:
+            pipe.vae.to(dtype=torch.float32)
         encode_references_in_vae_dtype(pipe)
         release_text_encoder_before_denoising(pipe)
 

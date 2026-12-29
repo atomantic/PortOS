@@ -129,6 +129,43 @@ describe('media model registry freshly loaded', () => {
     expect(upgraded.image.find((m) => m.id === 'qwen-image')).toEqual(legacy);
   });
 
+  it('adds Omni to existing installs while distinguishing the shared files from the stock Qwen transformer', async () => {
+    const { loadMediaModels, reloadMediaModels, imageModelDownloadTargets } = await import('./mediaModels.js');
+    const registry = loadMediaModels();
+    const id = 'qwen-image-2.1-omni-fp8';
+    registry.image = registry.image.filter(m => m.id !== id);
+    registry._shippedDefaults.image.list = registry._shippedDefaults.image.list.filter(key => key !== id);
+    const legacy = registry.image.find(m => m.id === 'qwen-image-2.1');
+    delete legacy.repoFiles;
+    legacy.steps = 28;
+    writeFileSync(registryFile, JSON.stringify(registry));
+
+    const { image } = reloadMediaModels();
+    const omni = image.find(m => m.id === id);
+    const stock = image.find(m => m.id === legacy.id);
+    expect(stock).toMatchObject(legacy);
+    expect(omni).toMatchObject({
+      runner: 'qwen', pipelineClass: 'QwenImage21Pipeline', license: 'qwen-research',
+      quantization: 'fp8', steps: 35, guidance: 5,
+    });
+    expect(omni.cfgDisabled).not.toBe(true);
+    const targets = imageModelDownloadTargets(omni);
+    expect(targets).toEqual([
+      { repo: 'chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized', revision: 'd0d74a2c0c902631e0865fc589d8ee4a6d52231a',
+        only: ['omni_v0.2/qwen-image-2.1-omni-v0.2-FP8-torchao/diffusion_pytorch_model.safetensors'] },
+      { repo: stock.repo, revision: stock.revision, only: expect.arrayContaining([
+        'model_index.json', 'processor/chat_template.jinja', 'scheduler/scheduler_config.json',
+        'text_encoder/model-00004-of-00004.safetensors', 'transformer/config.json', 'vae/diffusion_pytorch_model.safetensors',
+      ]) },
+    ]);
+    expect(targets[1].only).toHaveLength(20);
+    expect(targets[1].only.filter(file => file.startsWith('transformer/'))).toEqual(['transformer/config.json']);
+    expect(imageModelDownloadTargets(stock)[0].only).toEqual([
+      ...targets[1].only, 'transformer/diffusion_pytorch_model.safetensors.index.json',
+      'transformer/diffusion_pytorch_model-00001-of-00002.safetensors', 'transformer/diffusion_pytorch_model-00002-of-00002.safetensors',
+    ]);
+  });
+
   it('seeds a fresh install with exactly the shipped default registry', async () => {
     const { loadMediaModels } = await import('./mediaModels.js');
     expect(existsSync(registryFile)).toBe(false);
@@ -1488,7 +1525,7 @@ describe('mediaModels registry', () => {
     const diffusers = getImageModels().filter((m) => ['hidream', 'qwen', 'z-image', 'ernie'].includes(m.runner));
     expect(diffusers.map((m) => m.id).sort()).toEqual([
       'ernie-image', 'ernie-image-turbo', 'hidream-i1-fast', 'hidream-i1-full',
-      'qwen-image', 'qwen-image-2.1', 'qwen-image-edit', 'z-image-turbo-bf16',
+      'qwen-image', 'qwen-image-2.1', 'qwen-image-2.1-omni-fp8', 'qwen-image-edit', 'z-image-turbo-bf16',
     ]);
     for (const m of diffusers) {
       expect(m.revision).toMatch(SHA);

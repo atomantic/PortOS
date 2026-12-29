@@ -16,7 +16,7 @@ import {
   getSettings,
   app,
 } from './fixtures/imageGen.testFixtures.js';
-import { basename, join as pathJoin } from 'node:path';
+import { basename, dirname, join as pathJoin } from 'node:path';
 import { tmpdir } from 'node:os';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
@@ -56,6 +56,38 @@ describe('Image Gen Routes', () => {
       await mkdir(snapshot(repo, pin), { recursive: true });
       await writeFile(pathJoin(snapshot(repo, pin), weightName), contents);
     };
+
+    it('downloads just the Omni transformer and shared Qwen files, keeping the stock model unavailable', async () => {
+      const { getShippedMediaRegistry } = await vi.importActual('../lib/mediaModels.js');
+      const { image } = getShippedMediaRegistry();
+      const omni = image.find(m => m.id === 'qwen-image-2.1-omni-fp8');
+      const stock = image.find(m => m.id === 'qwen-image-2.1');
+      const header = Buffer.from(JSON.stringify({ t: { dtype: 'U8', shape: [1], data_offsets: [0, 1] } }));
+      const length = Buffer.alloc(8);
+      length.writeBigUInt64LE(BigInt(header.length));
+      const tensor = Buffer.concat([length, header, Buffer.of(1)]);
+      downloadHfRepo.mockImplementation(({ repo, revision, only }) => ({
+        promise: Promise.all(only.map(async file => {
+          const path = pathJoin(snapshot(repo, revision), file);
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, file.endsWith('.safetensors') ? tensor : '{}');
+        })).then(() => ({ ok: true })),
+        kill: vi.fn(),
+      }));
+      getImageModels.mockReturnValueOnce([omni, stock]);
+      const response = await request(app).post(`${modelsPath}/${omni.id}/download`);
+      expect(response.text).toContain('"type":"complete"');
+      expect(downloadHfRepo.mock.calls.map(([{ repo, revision, only }]) => [repo, revision, only])).toEqual([
+        [omni.repo, omni.revision, omni.repoFiles],
+        [stock.repo, stock.revision, omni.requiredWeights[0].files],
+      ]);
+      getImageModels.mockReturnValueOnce([omni, stock]);
+      const status = await request(app).get(`${modelsPath}/status`);
+      expect(status.body).toMatchObject([
+        { id: omni.id, cached: true, pendingRepos: [] },
+        { id: stock.id, cached: false, pendingRepos: [stock.repo] },
+      ]);
+    });
 
     it.each([
       ['a whole repo', model, [[model.repo, revision]]],

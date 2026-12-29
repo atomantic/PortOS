@@ -3,7 +3,7 @@
  * remedy kinds that name the ONE action that fixes each unavailable state.
  */
 
-import { isFlux2, usesDiffusersRunner } from '../runners.js';
+import { isFlux2, QWEN_OMNI_FP8, usesDiffusersRunner } from '../runners.js';
 
 export const MOSS_IMAGE_MODEL_ID = 'moss-image-sft-bf16';
 export const MINIMAX_H3_IMAGE_MODEL_ID = 'minimax-h3-image-bf16';
@@ -63,6 +63,7 @@ const SELF_MANAGED_LOCAL_IMAGE_MODEL_IDS = new Set([
   'qwen-image',
   'qwen-image-edit',
   'qwen-image-2.1',
+  QWEN_OMNI_FP8.id,
   'z-image-turbo-bf16',
   'z-image-turbo-quant',
   'ernie-image',

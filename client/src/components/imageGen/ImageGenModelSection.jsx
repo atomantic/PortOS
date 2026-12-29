@@ -34,6 +34,8 @@ export default function ImageGenModelSection({
 }) {
   const isLocal = mode === IMAGE_GEN_MODE.LOCAL;
   const showCloudModel = !!onCloudModelChange && cloudModels.length > 0;
+  const licenseLabel = currentModel?.runner === 'flux3' ? 'Read the FLUX Kommunity License'
+    : currentModel?.license === 'qwen-research' ? 'Read the Qwen Research License' : null;
   // Only a verdict for THIS model counts: the page re-probes on every model
   // change, and a stale answer for the previous pick must not relabel this one.
   const runtimeIssue = runtimeStatus && runtimeStatus.modelId === modelId
@@ -53,7 +55,7 @@ export default function ImageGenModelSection({
         </p>
       )}
       {showModel && isLocal && models.length > 0 && (
-        <FormField label="Model" labelClassName="block text-xs font-medium text-gray-400 mb-1">
+        <FormField label="Model" className="min-w-0" labelClassName="block text-xs font-medium text-port-text-muted mb-1">
           <select
             value={modelId || ''}
             onChange={(e) => onModelChange?.(e.target.value)}
@@ -62,9 +64,9 @@ export default function ImageGenModelSection({
           >
             {sortByLabel(models).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
-          {currentModel?.runner === 'flux3' && (
-            <p className="mt-2 text-xs text-gray-400">
-              {currentModel.disclosure} <a href={currentModel.licenseUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent underline">Read the FLUX Kommunity License</a>
+          {licenseLabel && (
+            <p className="mt-2 text-xs text-port-text-muted">
+              {currentModel.disclosure} <a href={currentModel.licenseUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent underline">{licenseLabel}</a>
             </p>
           )}
           {onModelDownload && modelStatus && (
@@ -85,7 +87,7 @@ export default function ImageGenModelSection({
           the Settings default, so clearing the select never pins an empty id —
           the server treats a blank `cloudModel` as "use the saved value". */}
       {showCloudModel && (
-        <FormField label={cloudModelLabel} labelClassName="block text-xs font-medium text-gray-400 mb-1">
+        <FormField label={cloudModelLabel} labelClassName="block text-xs font-medium text-port-text-muted mb-1">
           <select
             value={cloudModel}
             onChange={(e) => onCloudModelChange(e.target.value)}
