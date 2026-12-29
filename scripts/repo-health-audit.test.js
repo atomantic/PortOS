@@ -87,6 +87,34 @@ describe('repository health audit', () => {
     });
   });
 
+  it('resolves ./ and ../ string and template literals relative to the caller without masking orphans', async () => {
+    write('server/index.js', "import './services/bridges/daemon.js';");
+    write('server/services/bridges/daemon.js', `
+      const sibling = join(import.meta.dirname, './siblingProcess.js');
+      const parent = join(import.meta.dirname, '../shared/parentHelper.js');
+      const templatedSibling = \`./templateSibling.js\`;
+      const templatedParent = \`../shared/templateParent.js\`;
+      const wrongDir = './realOrphan.js';
+      const escaped = '../../../../server/lib/escapedOrphan.js';
+      const escapedTemplate = \`../../../../server/lib/escapedTemplateOrphan.js\`;
+    `);
+    write('server/services/bridges/siblingProcess.js');
+    write('server/services/bridges/templateSibling.js');
+    write('server/services/shared/parentHelper.js');
+    write('server/services/shared/templateParent.js');
+    write('server/lib/realOrphan.js');
+    write('server/lib/escapedOrphan.js');
+    write('server/lib/escapedTemplateOrphan.js');
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      status: 'complete',
+      unreferenced: [
+        'server/lib/escapedOrphan.js',
+        'server/lib/escapedTemplateOrphan.js',
+        'server/lib/realOrphan.js',
+      ],
+    });
+  });
+
   it('follows literal worker, require and test process loads', async () => {
     write('server/index.js', `
       import { createRequire } from 'node:module';
@@ -95,9 +123,9 @@ describe('repository health audit', () => {
       require('./lib/legacy.cjs');
       load('./lib/bound.cjs');
       createRequire(import.meta.url)('./lib/inline.cjs');
-      // require('./lib/unreferenced.cjs');
-      unrelated.require('./lib/unreferenced.cjs');
-      require('./lib/unreferenced.cjs' + suffix);
+      // require('./lib/unreferenced');
+      unrelated.require('./lib/unreferenced');
+      require('./lib/unreferenced' + suffix);
     `);
     for (const name of ['worker.js', 'legacy.cjs', 'bound.cjs', 'inline.cjs', 'unreferenced.cjs', 'runner.test.fixture.mjs']) {
       write(`server/lib/${name}`);
@@ -107,6 +135,30 @@ describe('repository health audit', () => {
     `);
     expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
       status: 'complete', testOnly: [], testSupport: ['server/lib/runner.test.fixture.mjs'], unreferenced: ['server/lib/unreferenced.cjs'],
+    });
+  });
+
+  it('flags a module as unreferenced when its sole import is removed from an existing test or client root loader', async () => {
+    write('server/lib/testOnlyHelper.js', 'export const helper = 1;');
+    write('server/lib/testOnlyHelper.test.js', "import { helper } from './testOnlyHelper.js';\nexport { helper };");
+    write('client/src/lib/viteHelper.js', 'export const plugin = 1;');
+    write('client/vite.config.js', "import { plugin } from './src/lib/viteHelper.js';\nexport default { plugin };");
+
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      status: 'complete',
+      testOnly: ['server/lib/testOnlyHelper.js'],
+      unreferenced: [],
+    });
+
+    // Editing the existing test to drop the sole import orphans testOnlyHelper.js.
+    write('server/lib/testOnlyHelper.test.js', 'export const kept = true;');
+    // Editing client/vite.config.js to drop its reference orphans viteHelper.js.
+    write('client/vite.config.js', 'export default {};');
+
+    expect((await audit(root, 'hygiene')).hygiene).toMatchObject({
+      status: 'complete',
+      testOnly: [],
+      unreferenced: ['client/src/lib/viteHelper.js', 'server/lib/testOnlyHelper.js'],
     });
   });
 

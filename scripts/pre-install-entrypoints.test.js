@@ -76,6 +76,8 @@ const BARE_CHECKOUT_SCRIPTS = [
   'scripts/portos-acp.js',
   // The impact planner loads this only when it needs to count cold candidates.
   'scripts/lib/testMemoRunner.js',
+  // Runs in the CI lint job before setup-client so hygiene-only runs skip npm ci.
+  'scripts/repo-health-audit.js',
 ];
 
 const BUILTINS = new Set(builtinModules);
