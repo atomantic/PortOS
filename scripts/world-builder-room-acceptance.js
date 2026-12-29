@@ -46,13 +46,13 @@ const SHARED_MODEL_FILES = ['room_parts.py'];
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 // How far the book's pages may sit from where they belong: an anchor (they rest on it) or the hand's middle.
-export const PLACE_TOLERANCE_M = 0.02;
-export const HAND_TOLERANCE_M = 0.03;
+const PLACE_TOLERANCE_M = 0.02;
+const HAND_TOLERANCE_M = 0.03;
 // Two renders of one frame agree to this, whichever shots the process built before it.
-export const SAME_FRAME_TOLERANCE_M = 1e-4;
-export const SAME_FRAME_TOLERANCE_DEG = 0.01;
+const SAME_FRAME_TOLERANCE_M = 1e-4;
+const SAME_FRAME_TOLERANCE_DEG = 0.01;
 // How far the book may turn in the hand from one frame to the next across a cut (the hand swings a little as it walks).
-export const CUT_TURN_DEG = 10;
+const CUT_TURN_DEG = 10;
 /** How high the ground is at a spot: level in the room, and the slope of fixtures/.../hill.py outdoors. */
 const levelGround = () => 0;
 export const hillGround = ([x]) => 0.9 + 0.1 * x;
@@ -135,7 +135,7 @@ function eulerMatrix([x, y, z]) {
 }
 
 /** The angle (degrees) between two XYZ Euler rotations, whatever angles each is written with. */
-export function turnBetween(a, b) {
+function turnBetween(a, b) {
   const ma = eulerMatrix(a);
   const mb = eulerMatrix(b);
   let trace = 0;
@@ -146,7 +146,7 @@ export function turnBetween(a, b) {
 const headingApart = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 
 /** How far apart two probe samples of one frame are: `{ meters, degrees }` over every position, the book in the hand and each heading. */
-export function samplesApart(a, b) {
+function samplesApart(a, b) {
   const slugs = [...new Set([...Object.keys(a.roots), ...Object.keys(b.roots)])];
   const missing = slugs.some((slug) => !a.roots[slug] || !b.roots[slug]);
   if (missing) return { meters: Infinity, degrees: Infinity };
@@ -268,7 +268,7 @@ export function judgeDirection(direction, directedShots, plain, directed) {
 const serverRequire = createRequire(new URL('../server/package.json', import.meta.url));
 
 /** `{ mean, stdev }` of a still's grey levels, and the mean absolute difference from another (0-255). */
-export async function stillStats(path, otherPath = null) {
+async function stillStats(path, otherPath = null) {
   const sharp = serverRequire('sharp');
   const grey = async (file) => sharp(file).greyscale().raw().toBuffer({ resolveWithObject: true });
   const { data } = await grey(path);

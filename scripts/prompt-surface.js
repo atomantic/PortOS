@@ -23,7 +23,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 export const DEFAULT_OUT_DIR = join(REPO_ROOT, 'server/test/fixtures/prompt-surface');
-export const PINNED_CLOCK = '2026-01-01T00:00:00.000Z';
+const PINNED_CLOCK = '2026-01-01T00:00:00.000Z';
 
 export const estimateTokens = (text) => Math.ceil(text.length / 4);
 const stable = (value) => JSON.stringify(value, null, 2);
@@ -116,7 +116,7 @@ export function layoutSnapshot(surfaces, scrub = (text) => text) {
   return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, `${v}\n`]));
 }
 
-export async function renderSnapshot(outDir) {
+async function renderSnapshot(outDir) {
   const dataRoot = mkdtempSync(join(tmpdir(), 'prompt-surface-'));
   // A CoS worktree honors only a marked root; unmarked, the render reads the checkout's data/.
   writeFileSync(join(dataRoot, DISPOSABLE_ROOT_MARKER), '');

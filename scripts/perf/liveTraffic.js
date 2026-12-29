@@ -14,7 +14,7 @@ const PAGE_PATH = /^(?:\/[a-z0-9][a-z0-9-]*)+$/;
 const API_PATH = /^\/api(?:\/[a-z0-9][a-z0-9-]*)+$/;
 
 /** Large-collection routes and the list endpoint whose completion marks useful content. */
-export const COLLECTION_ROUTES = Object.freeze({
+const COLLECTION_ROUTES = Object.freeze({
   '/media/history': '/api/image-gen/gallery',
   '/messages/inbox': '/api/messages/inbox',
 });
@@ -56,7 +56,7 @@ export function sameOrigin(raw, origin) {
  * a foreign origin could receive the cookie or observe the audit, and a
  * mutation could start a provider, sync, send or host action.
  */
-export function classifyBrowserRequest({ url, method, origin }) {
+function classifyBrowserRequest({ url, method, origin }) {
   if (!sameOrigin(url, origin)) return 'foreign-origin';
   if (SAFE_METHODS.has(String(method).toUpperCase())) return 'allow';
   return new URL(url).pathname.startsWith('/socket.io/') ? 'allow' : 'mutation';

@@ -13,13 +13,13 @@ import { loadYamlWithLocations } from '../../server/lib/yamlLoad.js';
 
 export const YAML_FILE_RE = /\.ya?ml$/i;
 
-export const PERMISSION_LEVELS = new Map([
+const PERMISSION_LEVELS = new Map([
   ['none', 0],
   ['read', 1],
   ['write', 2],
 ]);
 
-export const SHORTHAND_LEVELS = new Map([
+const SHORTHAND_LEVELS = new Map([
   ['read-all', 1],
   ['write-all', 2],
 ]);

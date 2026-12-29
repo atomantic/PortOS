@@ -17,7 +17,7 @@ export const DEFAULT_MAX_CONCURRENT_AGENTS = 3;
  * Root of the primary checkout. A CoS worktree keeps its own near-empty
  * `data/`; the live CoS config belongs to the checkout the worktree hangs off.
  */
-export function primaryCheckoutRoot(cwd = process.cwd()) {
+function primaryCheckoutRoot(cwd = process.cwd()) {
   try {
     const gitDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'],
       { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
