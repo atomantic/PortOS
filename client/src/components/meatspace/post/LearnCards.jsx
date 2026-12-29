@@ -19,7 +19,7 @@ import useListResource from '../../../hooks/useListResource';
 import { formatDateShort, plural } from '../../../lib/formatters.js';
 import LearnCardForm from './LearnCardForm';
 import ColorSwatch from './ColorSwatch';
-import { countDueCards } from './constants';
+import { countDueCards, countNewCards } from './constants';
 import { Link } from '../../../lib/router/index.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
@@ -45,11 +45,20 @@ function Header({ title, onBack }) {
   );
 }
 
-function PracticeButton({ dueCount, onClick }) {
+function practiceButtonLabel(dueCount, newAvailableCount) {
+  const dueToServe = Math.min(dueCount, PRACTICE_COUNT);
+  const newToServe = Math.min(newAvailableCount, Math.max(0, PRACTICE_COUNT - dueToServe));
+  if (dueToServe > 0 && newToServe > 0) return `Review ${dueToServe} due + ${newToServe} new`;
+  if (dueToServe > 0) return `Review ${plural(dueToServe, 'due card')}`;
+  if (newToServe > 0) return `Introduce ${plural(newToServe, 'new card')}`;
+  return 'Extra practice';
+}
+
+function PracticeButton({ dueCount, newAvailableCount = 0, onClick }) {
   return (
     <button type="button" onClick={onClick} className="port-btn port-btn-primary min-h-11 flex gap-1.5">
       <Play size={14} />
-      {dueCount > 0 ? `Practice ${plural(Math.min(dueCount, PRACTICE_COUNT), 'card')}` : 'Extra practice'}
+      {practiceButtonLabel(dueCount, newAvailableCount)}
     </button>
   );
 }
@@ -65,6 +74,11 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
   const { items: decks, setItems: setDecks, state, error, retry } = useListResource(fetchDecks);
   const [adding, setAdding] = useState(false);
   const dueCount = countDueCards(decks);
+  const newCount = countNewCards(decks);
+  const newRemainingToday = decks.length > 0 && typeof decks[0].newRemainingToday === 'number'
+    ? decks[0].newRemainingToday
+    : newCount;
+  const newAvailableToday = Math.min(newCount, newRemainingToday);
   const showForm = adding;
   const addRef = useSwapFocus(showForm);
 
@@ -97,9 +111,15 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
       {decks.length > 0 && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            {dueCount > 0
-              ? <PracticeButton dueCount={dueCount} onClick={() => onPractice(practiceRun())} />
-              : <p className="text-sm text-port-text-muted">No cards are due right now.</p>}
+            {dueCount > 0 || newAvailableToday > 0
+              ? <PracticeButton dueCount={dueCount} newAvailableCount={newAvailableToday} onClick={() => onPractice(practiceRun())} />
+              : (
+                <p className="text-sm text-port-text-muted">
+                  {newCount > 0
+                    ? `No cards due right now. Daily new-card limit reached (${plural(newCount, 'new card')} waiting).`
+                    : 'No cards are due right now.'}
+                </p>
+              )}
             {!showForm && (
               <button ref={addRef} type="button" onClick={() => setAdding(true)} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
                 <Plus size={14} />
@@ -121,7 +141,12 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
                       {plural(deck.cardCount, 'card')}, {deck.learnedCount} learned{deck.recallPct != null && `, ${deck.recallPct}% recalled in 30 days`}
                     </span>
                   </span>
-                  {deck.dueCount > 0 && <span className="shrink-0 text-sm text-port-accent">{deck.dueCount} due</span>}
+                  {(deck.dueCount > 0 || deck.newCount > 0) && (
+                    <span className="flex shrink-0 flex-wrap items-center justify-end gap-2 text-sm">
+                      {deck.dueCount > 0 && <span className="text-port-accent">{deck.dueCount} due</span>}
+                      {deck.newCount > 0 && <span className="text-port-text-muted">{deck.newCount} new</span>}
+                    </span>
+                  )}
                   <ChevronRight size={16} className="shrink-0 text-port-text-muted" />
                 </button>
               </li>
@@ -133,6 +158,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
       {state === 'ready' && (
         <StarterDecks
           decks={decks}
+          canIntroduceToday={!(decks.length > 0 && decks[0].newRemainingToday === 0)}
           onAdded={(deck) => setDecks([...decks, deck])}
           onPractice={onPractice}
           onOpenDeck={onOpenDeck}
@@ -161,7 +187,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
 }
 
 /** Shipped decks not added yet, each ready to add and practice immediately. */
-function StarterDecks({ decks, onAdded, onPractice, onOpenDeck }) {
+function StarterDecks({ decks, canIntroduceToday = true, onAdded, onPractice, onOpenDeck }) {
   const { items: starters, state, error, retry } = useListResource(fetchStarters);
   const [adding, setAdding] = useState(null);
   const available = starters.filter((starter) => !decks.some((deck) => deck.starterId === starter.id));
@@ -174,9 +200,13 @@ function StarterDecks({ decks, onAdded, onPractice, onOpenDeck }) {
     if (!deck) return;
     toast.success(`${plural(deck.cardCount, 'card')} added`);
     onAdded(deck);
-    if (afterAdd === 'practice') {
+    const deckNewCount = deck.newCount ?? deck.cardCount;
+    const deckNewAvailable = typeof deck.newRemainingToday === 'number'
+      ? Math.min(deckNewCount, deck.newRemainingToday)
+      : deckNewCount;
+    if (afterAdd === 'practice' && (deck.dueCount > 0 || deckNewAvailable > 0)) {
       onPractice?.(practiceRun(deck.id));
-    } else if (afterAdd === 'open') {
+    } else if (afterAdd === 'open' || afterAdd === 'practice') {
       onOpenDeck?.(deck.id);
     }
   }
@@ -197,16 +227,18 @@ function StarterDecks({ decks, onAdded, onPractice, onOpenDeck }) {
                 <span className="block text-xs text-port-text-muted">{starter.description} {plural(starter.cardCount, 'card')}.</span>
               </span>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={adding !== null}
-                  onClick={() => add(starter, 'practice')}
-                  aria-label={`Add and practice ${starter.title}`}
-                  className="port-btn port-btn-tint min-h-11 shrink-0 flex gap-1.5"
-                >
-                  <Play size={14} aria-hidden="true" />
-                  {isAddingPractice ? 'Adding...' : 'Add and practice'}
-                </button>
+                {canIntroduceToday && (
+                  <button
+                    type="button"
+                    disabled={adding !== null}
+                    onClick={() => add(starter, 'practice')}
+                    aria-label={`Add and practice ${starter.title}`}
+                    className="port-btn port-btn-tint min-h-11 shrink-0 flex gap-1.5"
+                  >
+                    <Play size={14} aria-hidden="true" />
+                    {isAddingPractice ? 'Adding...' : 'Add and practice'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={adding !== null}
@@ -277,15 +309,32 @@ function LearnDeck({ deckId, onExit, onPractice }) {
     );
   }
 
+  const newCount = deck.newCount || 0;
+  const introducedCount = Math.max(0, deck.cardCount - newCount);
+  const newRemainingToday = typeof deck.newRemainingToday === 'number' ? deck.newRemainingToday : newCount;
+  const newAvailableToday = Math.min(newCount, newRemainingToday);
+  const canExtraPractice = deck.dueCount === 0 && newAvailableToday === 0 && introducedCount > 0;
+  const canPractice = deck.dueCount > 0 || newAvailableToday > 0 || canExtraPractice;
+  const isCapBlockedUnopened = deck.cardCount > 0 && !canPractice && newCount > 0;
+
   return (
     <div className="max-w-2xl space-y-4">
       <Header title={deck.title} onBack={onExit} />
       <p className="text-sm text-port-text-muted">
-        {plural(deck.cardCount, 'card')}, {deck.dueCount} due, {deck.learnedCount} learned.
-        {deck.cardCount > 0 && deck.dueCount === 0 && ' Extra practice does not change when a card comes back.'}
+        {plural(deck.cardCount, 'card')}, {deck.dueCount} due{newCount > 0 ? `, ${newCount} new` : ''}, {deck.learnedCount} learned.
+        {newCount > 0 && newAvailableToday > 0 && ` Up to ${plural(newAvailableToday, 'new card')} available to introduce today.`}
+        {isCapBlockedUnopened && ' Daily new-card limit reached for today. Come back tomorrow to introduce cards from this deck.'}
+        {!isCapBlockedUnopened && newCount > 0 && newAvailableToday === 0 && ' Daily new-card limit reached for today.'}
+        {canExtraPractice && ' Extra practice reviews already-introduced cards only and does not change when a card comes back.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        {deck.cardCount > 0 && <PracticeButton dueCount={deck.dueCount} onClick={() => onPractice(practiceRun(deck.id))} />}
+        {canPractice && (
+          <PracticeButton
+            dueCount={deck.dueCount}
+            newAvailableCount={newAvailableToday}
+            onClick={() => onPractice(practiceRun(deck.id))}
+          />
+        )}
         {!adding && (
           <button ref={addRef} type="button" onClick={() => setAdding(true)} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
             <Plus size={14} />

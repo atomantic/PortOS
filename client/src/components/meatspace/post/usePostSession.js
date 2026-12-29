@@ -564,6 +564,9 @@ export function usePostSession() {
       // the server can map this review back to it and advance its
       // spaced-repetition schedule (mirrors the MemoryBuilder practice flow).
       ...(isMemoryDrill && drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
+      // Learn drills: carry extraPractice through so a delayed or post-midnight
+      // save never consumes due reviews or introduces new cards.
+      ...(isLearnDrill && drill.extraPractice === true ? { extraPractice: true } : {}),
       score,
       totalMs
     };
@@ -822,8 +825,10 @@ export function usePostSession() {
 
   const finishEarly = useCallback((partialDrillResult) => {
     if (benchmark) return false;
-    if (state === STATES.BETWEEN_DRILLS) {
+    if (state === STATES.BETWEEN_DRILLS || state === STATES.LOADING) {
       if (drillResults.length === 0) return false;
+      if (state === STATES.LOADING) runGenerationRef.current += 1;
+      setLastAnswer(null);
       setDrillError(null);
       runCompletedAtRef.current = new Date().toISOString();
       setSessionScore(computeSessionScoreFromResults(drillResults));
@@ -869,6 +874,14 @@ export function usePostSession() {
         setDrillError(null);
         runCompletedAtRef.current = new Date().toISOString();
         setSessionScore(computeSessionScoreFromResults(newResults));
+        setState(STATES.COMPLETE);
+        return true;
+      }
+      if (drillResults.length > 0) {
+        setLastAnswer(null);
+        setDrillError(null);
+        runCompletedAtRef.current = new Date().toISOString();
+        setSessionScore(computeSessionScoreFromResults(drillResults));
         setState(STATES.COMPLETE);
         return true;
       }
@@ -933,6 +946,7 @@ export function usePostSession() {
           module: r.module,
           drillType: r.type,
           ...(r.memoryItemId ? { memoryItemId: r.memoryItemId } : {}),
+          ...(r.extraPractice === true ? { extraPractice: true } : {}),
           difficulty: r.config || null,
           configVersion: r.configVersion || null,
           questionCount,

@@ -311,7 +311,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go to learn' }));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/learn'));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice 2 cards/i });
+    const practiceBtn = await screen.findByRole('button', { name: /Review 2 due cards/i });
     fireEvent.click(practiceBtn);
 
     // Lands on launcher with overwrite confirmation banner pre-populated for the Learn Cards run.
@@ -402,5 +402,86 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
     expect(JSON.parse(localStorage.getItem('post.activeRun')).runId).not.toBe('foreign-tab-run-1');
+  });
+
+  it('offers Finish & save in the loading view after drill 1 and ignores late deferred drill resolution', async () => {
+    let resolveDrill2;
+    api.generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1, timeLimitSec: 60 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockImplementationOnce((type, config) => new Promise((resolve) => {
+        resolveDrill2 = () => resolve({
+          type,
+          config,
+          questions: [{ prompt: '2^5', expected: 32 }],
+        });
+      }));
+
+    await openLauncher();
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    expect(await screen.findByText('6 × 7')).toBeInTheDocument();
+
+    // Complete drill 1 -> between-drills -> advance into deferred drill-2 generation.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Continue/i }));
+
+    // Loading view now shows Finish & save for the completed drill 1.
+    expect(await screen.findByText('Loading next drill...')).toBeInTheDocument();
+    const finishBtn = screen.getByRole('button', { name: 'Finish & save completed drills' });
+    fireEvent.click(finishBtn);
+
+    await waitFor(() => expect(api.submitPostSession).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    expect(api.submitPostSession.mock.calls[0][0].tasks[0].type).toBe('multiplication');
+    expect(await screen.findByText('Saved to history')).toBeInTheDocument();
+
+    // Late resolution of drill 2 must NOT replace COMPLETE/saved results.
+    await act(async () => { resolveDrill2(); });
+    await settle();
+    expect(screen.getByText('Saved to history')).toBeInTheDocument();
+    expect(screen.queryByText('2^5')).not.toBeInTheDocument();
+    expect(api.submitPostSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes early during deferred loading and ignores late drill-2 rejection', async () => {
+    let rejectDrill2;
+    api.generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1, timeLimitSec: 60 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => {
+        rejectDrill2 = reject;
+      }));
+
+    await openLauncher();
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    expect(await screen.findByText('6 × 7')).toBeInTheDocument();
+
+    // Complete drill 1 and enter deferred loading of drill 2.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Continue/i }));
+
+    expect(await screen.findByText('Loading next drill...')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save completed drills' }));
+
+    await waitFor(() => expect(api.submitPostSession).toHaveBeenCalledTimes(1));
+    expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    expect(api.submitPostSession.mock.calls[0][0].tasks[0].type).toBe('multiplication');
+    expect(await screen.findByText('Saved to history')).toBeInTheDocument();
+
+    // Late rejection of drill 2 must NOT revert COMPLETE/saved results or show retry state.
+    await act(async () => { rejectDrill2(new Error('network boom')); });
+    await settle();
+    expect(screen.getByText('Saved to history')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry drill/i })).not.toBeInTheDocument();
+    expect(api.submitPostSession).toHaveBeenCalledTimes(1);
   });
 });

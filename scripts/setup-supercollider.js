@@ -29,7 +29,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { isBuildStepLine } from '../server/lib/superColliderRuntime.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../server/services/superColliderRuntime.js';
 
-export const SETUP_EXIT_CODES = Object.freeze({
+const SETUP_EXIT_CODES = Object.freeze({
   ready: 0,
   failed: 1,
   'docker-unavailable': 2,

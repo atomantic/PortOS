@@ -82,7 +82,7 @@ async function ping(url, fetchImpl = fetch) {
  * @param {number} [opts.timeoutMs]
  * @returns {Promise<Array<{id: string, url: string, title?: string, type?: string}>>}
  */
-export async function getOpenCdpPages({ timeoutMs = CDP_TIMEOUT_MS } = {}) {
+async function getOpenCdpPages({ timeoutMs = CDP_TIMEOUT_MS } = {}) {
   const response = await cdpRequest('/json/list', { timeout: timeoutMs });
   if (!response?.ok) {
     throw new Error(`CDP /json/list failed (${response?.status || 'unknown'})`);

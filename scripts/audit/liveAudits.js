@@ -90,7 +90,7 @@ async function readEndpoint({ origin, token, url, label, runs, request }) {
 }
 
 /** Read every URL `runs` times and build the endpoint report. */
-export async function measureEndpoints({ urls, origin, token, runs = ENDPOINT_RUNS, signal, request = requestApi }) {
+async function measureEndpoints({ urls, origin, token, runs = ENDPOINT_RUNS, signal, request = requestApi }) {
   const redact = createEndpointRedactor({ origin, pages: [] });
   const endpoints = [];
   for (const url of urls) {

@@ -45,7 +45,7 @@ const savedMediaPending = admission => savedMediaJobs(admission).some(remoteMedi
 
 // Older running servers may hold the machine-wide accelerator without an
 // admission row. Check the live claimant at the update's journal boundary.
-export function legacyHeavyClaimPending(admission, processes, absent = processAbsent, observation = {}, report = () => {}) {
+function legacyHeavyClaimPending(admission, processes, absent = processAbsent, observation = {}, report = () => {}) {
   const path = join(admission.directory, '..', 'heavy-local-job.claim.json');
   let stat;
   try { stat = fs.lstatSync(path); } catch (error) { if (error.code === 'ENOENT') return false; throw error; }

@@ -1,7 +1,7 @@
 /** Plan pregate stages, probe selected prerequisites, and run stages in dependency order. */
 import { constants } from 'node:os';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
-import { MACOS_NATIVE_TESTS } from './ciPlanRules.js';
+import { MACOS_NATIVE_TESTS, hygieneAffected } from './ciPlanRules.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, touchesActionlintTooling } from './actionlint.js';
 import { probeShellcheck, selectShellFiles, touchesShellcheckTooling } from './shellcheck.js';
@@ -11,25 +11,12 @@ import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';
 import { runStage } from './pregateProcessGroup.js';
 import { GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
 
+export { hygieneAffected };
+
 // Aggregate guards that scan the whole checkout. On macOS, linked worktrees'
 // pregates queue these runners for one shared slot instead of overlapping
 // their scans (#22766, #22952).
 export const SHARED_SLOT_GUARD_RUNNERS = Object.freeze(GUARD_AGGREGATE_RUNNERS.map(file => `server/${file}`));
-
-// Repository hygiene reads these workspaces' sources and the loaders that name
-// them; a diff elsewhere cannot change its verdict.
-const HYGIENE_ROOT = /^(?:server|client\/src|scripts|autofixer|browser|lib)\//;
-const HYGIENE_TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|test|tests)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
-
-/**
- * Whether a focused diff can change the hygiene verdict: any changed file under
- * a scanned workspace other than a test that still exists. A deleted test can
- * leave its module unreferenced, so it counts.
- */
-export function hygieneAffected(changedFiles, presentFiles) {
-  const present = new Set(presentFiles);
-  return changedFiles.some((path) => HYGIENE_ROOT.test(path) && (!HYGIENE_TEST_PATH.test(path) || !present.has(path)));
-}
 
 // No test names the Python supervisor, and the suites that start it skip on every other platform,
 // so the nearest tests cannot stand in for this list.

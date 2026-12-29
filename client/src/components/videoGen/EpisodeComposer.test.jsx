@@ -44,12 +44,12 @@ describe('EpisodeComposer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     MockEventSource.reset();
-    global.EventSource = MockEventSource;
+    vi.stubGlobal('EventSource', MockEventSource);
     getActiveContinuousVideoEpisodes.mockResolvedValue({ activeEpisodes: [], activeEpisode: null });
     cancelContinuousVideoEpisode.mockResolvedValue({ ok: true, status: 'canceling' });
   });
   afterEach(() => {
-    delete global.EventSource;
+    vi.unstubAllGlobals();
   });
 
   it('renders a beat preview with camera-cut and slot-lock info once scenes have content', async () => {

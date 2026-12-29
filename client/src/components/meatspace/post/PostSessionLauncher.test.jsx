@@ -42,7 +42,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
 import toast from '../../ui/Toast';
-import { buildOneDrill, buildFullSessionDrills, collectLauncherDrills } from './postLauncherBuilders';
+import { buildOneDrill, buildFullSessionDrills, buildLauncherQuickPlan, collectLauncherDrills } from './postLauncherBuilders';
 import {
   getPostRecommendations,
   getMorseProgress,
@@ -915,6 +915,49 @@ describe('buildOneDrill and buildFullSessionDrills — rotation and Full POST re
     });
     expect(pick.drill.type).not.toBe('n-back');
     expect(pick.known).toBe(false);
+  });
+
+  it('preserves manual Quick cap (10) in buildOneDrill for saved manual executive-control configs while flooring progressive configs', () => {
+    const manualCatalog = collectLauncherDrills({
+      mentalMath: { enabled: false, drillTypes: {} },
+      llmDrills: { enabled: false, drillTypes: {} },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'task-switching': { enabled: true, progressive: false, count: 30, ruleCount: 3 },
+        },
+      },
+      sessionModules: ['cognitive'],
+    }, [], { status: 'ready', items: [] });
+
+    const manualPick = buildOneDrill(manualCatalog, {
+      recentSessions: [],
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(manualPick.drill.type).toBe('task-switching');
+    expect(manualPick.drill.config.count).toBe(10);
+    expect(manualPick.drill.config.ruleCount).toBe(3);
+
+    const progressiveCatalog = collectLauncherDrills({
+      mentalMath: { enabled: false, drillTypes: {} },
+      llmDrills: { enabled: false, drillTypes: {} },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'go-no-go': { enabled: true, progressive: true, count: 10 },
+        },
+      },
+      sessionModules: ['cognitive'],
+    }, [], { status: 'ready', items: [] });
+
+    const progressivePick = buildOneDrill(progressiveCatalog, {
+      recentSessions: [],
+      recommendations: [],
+      recentPractice: { dayKey: '2026-12-23', drillTypes: [], memoryItemIds: [] },
+    });
+    expect(progressivePick.drill.type).toBe('go-no-go');
+    expect(progressivePick.drill.config.count).toBe(20);
   });
 
   it('exempts due learn-cards from the 3-day recency window on Day 2 in buildOneDrill', () => {
@@ -2083,5 +2126,52 @@ describe('learn-due direct launcher routing', () => {
     );
 
     await waitFor(() => expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy());
+  });
+
+  it('excludes Learn from composed Quick and Full sessions when only unintroduced new cards exist, and prioritizes it when dueCount > 0', () => {
+    const configWithLearn = {
+      ...learnEnabledConfig,
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true, length: 20 } } },
+    };
+
+    const unintroducedCatalog = collectLauncherDrills(
+      configWithLearn,
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94 },
+    );
+    expect(unintroducedCatalog.enabledLearnDrills).toEqual([]);
+    expect(unintroducedCatalog.sessionEnabledDomains.learn).toBeUndefined();
+    expect(buildFullSessionDrills(unintroducedCatalog).some(d => d.type === 'learn-cards')).toBe(false);
+    const unintroducedQuick = buildLauncherQuickPlan(unintroducedCatalog, {
+      recommendations: [],
+      quickDurationMin: 3,
+      recentSessions: [],
+      recentPractice: null,
+    });
+    expect(unintroducedQuick.selected.some(c => c.type === 'learn-cards')).toBe(false);
+
+    const dueCatalog = collectLauncherDrills(
+      configWithLearn,
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 2, newCount: 92 },
+    );
+    expect(dueCatalog.enabledLearnDrills).toEqual([['learn-cards', expect.objectContaining({ count: 2 })]]);
+    expect(buildFullSessionDrills(dueCatalog)).toContainEqual(expect.objectContaining({
+      type: 'learn-cards',
+      domain: 'learn',
+      config: { count: 2 },
+    }));
+    const dueQuick = buildLauncherQuickPlan(dueCatalog, {
+      recommendations: [{ kind: 'weak-skill', drillType: 'multiplication' }],
+      quickDurationMin: 3,
+      recentSessions: [],
+      recentPractice: null,
+    });
+    expect(dueQuick.selected[0].type).toBe('multiplication');
+    expect(dueQuick.selected[1].type).toBe('learn-cards');
+    expect(dueQuick.selected[1].quickConfig).toEqual({ count: 2 });
   });
 });

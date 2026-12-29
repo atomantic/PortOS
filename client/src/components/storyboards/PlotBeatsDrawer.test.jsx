@@ -18,15 +18,15 @@ const board = { id: 'sb-1', name: 'Board', plot: 'Saved plot', plotLlm: null };
 
 describe('PlotBeatsDrawer plot save', () => {
   beforeEach(() => {
-    global.fetch = vi.fn(async () => ({
+    vi.stubGlobal('fetch', vi.fn(async () => ({
       status: 500,
       ok: false,
       json: async () => ({ error: 'disk full' }),
-    }));
+    })));
     toast.mockReset();
     toast.error.mockReset();
   });
-  afterEach(() => { delete global.fetch; });
+  afterEach(() => { vi.unstubAllGlobals(); });
 
   it('reports a failed blur save once and keeps the typed plot on screen', async () => {
     const onBoard = vi.fn();
@@ -48,7 +48,7 @@ describe('PlotBeatsDrawer plot save', () => {
     fireEvent.blur(textarea);
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('shorten it to send it'));
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
     expect(onBoard).not.toHaveBeenCalled();
   });

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 // Web Audio doesn't exist in jsdom, so mock the two lib seams the tuner uses:
@@ -43,6 +43,10 @@ describe('PitchTuner', () => {
     lastOnUpdate = null;
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('attaches to a provided recording stream (no second getUserMedia)', () => {
     const stream = fakeStream();
     render(<PitchTuner stream={stream} />);
@@ -78,7 +82,10 @@ describe('PitchTuner', () => {
 
   it('releases the standalone mic and switches when a recording stream arrives', async () => {
     const ownTracks = [{ stop: vi.fn() }];
-    global.navigator.mediaDevices = { getUserMedia: vi.fn(() => Promise.resolve({ getTracks: () => ownTracks })) };
+    vi.stubGlobal('navigator', {
+      ...globalThis.navigator,
+      mediaDevices: { getUserMedia: vi.fn(() => Promise.resolve({ getTracks: () => ownTracks })) },
+    });
 
     const { rerender } = render(<PitchTuner />); // standalone
     fireEvent.click(screen.getByText('Tune'));
@@ -95,7 +102,7 @@ describe('PitchTuner', () => {
   it('standalone mode opens its own mic on Tune and closes it on Stop', async () => {
     const ownTracks = [{ stop: vi.fn() }];
     const getUserMedia = vi.fn(() => Promise.resolve({ getTracks: () => ownTracks }));
-    global.navigator.mediaDevices = { getUserMedia };
+    vi.stubGlobal('navigator', { ...globalThis.navigator, mediaDevices: { getUserMedia } });
 
     render(<PitchTuner />); // no stream → standalone
     expect(screen.getByText('Tune')).toBeTruthy();

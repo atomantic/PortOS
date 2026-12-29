@@ -5,12 +5,11 @@ import { MockEventSource, lastEventSource as last } from '../test/mockEventSourc
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  delete global.EventSource;
   vi.useRealTimers();
 });
 

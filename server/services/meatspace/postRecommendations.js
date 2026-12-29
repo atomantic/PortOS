@@ -541,9 +541,32 @@ export function orderDueRecallItems(memoryRecs = [], learnRecs = [], dayKey = nu
   return [...memoryRecs, ...learnRecs];
 }
 
+export function buildLearnDueRec(dueLearnCards) {
+  return {
+    id: 'learn-due',
+    kind: 'learn-due',
+    title: 'Practice your Learn cards',
+    detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
+    deepLink: '/post/launcher',
+    drillType: 'learn-cards',
+  };
+}
+
+export function buildLearnNewRec(newRemainingToday) {
+  return {
+    id: 'daily:learn-new',
+    kind: 'daily-mix',
+    title: 'Introduce new Learn cards',
+    detail: `Introduce up to ${newRemainingToday} new card${newRemainingToday === 1 ? '' : 's'} today`,
+    deepLink: '/post/learn',
+    drillType: 'learn-cards',
+  };
+}
+
 export function composePostRecommendations({
   dueMemoryItems = [],
   dueLearnCards = 0,
+  newLearnRemainingToday = 0,
   dueReviews = [],
   benchmark = null,
   weakestSkill = null,
@@ -570,16 +593,7 @@ export function composePostRecommendations({
     memoryItemId: item.id,
   }));
 
-  const learnDueRecs = dueLearnCards > 0
-    ? [{
-      id: 'learn-due',
-      kind: 'learn-due',
-      title: 'Practice your Learn cards',
-      detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
-      deepLink: '/post/launcher',
-      drillType: 'learn-cards',
-    }]
-    : [];
+  const learnDueRecs = dueLearnCards > 0 ? [buildLearnDueRec(dueLearnCards)] : [];
 
   recs.push(...orderDueRecallItems(memoryDueRecs, learnDueRecs, dayKey));
 
@@ -643,6 +657,10 @@ export function composePostRecommendations({
       deepLink: stall.deepLink,
       drillType: stall.drillType,
     });
+  }
+
+  if (dueLearnCards === 0 && newLearnRemainingToday > 0) {
+    recs.push(buildLearnNewRec(newLearnRemainingToday));
   }
 
   if (recs.length === 0) {

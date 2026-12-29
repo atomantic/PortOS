@@ -42,10 +42,11 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 | `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |
 | `npm run pregate -- --full` | Early checks, then every suite of a scheduled CI run that this machine can run: server, client, smoke, build, browser and database |
 | `node scripts/check-import-case.js` | Standalone relative import case check (pass `--base <ref>` and/or `--worktree` to scope to local changes) |
+| `node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced` | Standalone repository hygiene check (unreferenced modules, unreadable source and stale declared loads); hosted CI enforces the same check in `Lint & build` |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts and composite action `run:` blocks (`.github/actions/*/action.yml`) |
 | `node scripts/run-ruff.js` | Standalone pinned ruff (`E9`, `F`) pass over all tracked Python scripts |
 
-The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
+The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. Hosted CI enforces the same check in `Lint & build` on every `push` to `main`, every scheduled or release run, and every PR whose diff affects scanned workspaces. A focused run skips it when every changed file is outside `server/`, `client/`, `scripts/`, `autofixer/`, `browser/` and `lib/` (or is a generated snapshot); `--full` always runs it. On macOS it takes the shared slot described below.
 
 The focused plan (`--tests`) selects changed suites, sibling tests, suites that state
 wording the change removes, bounded selectors within two static, dynamic or mock import

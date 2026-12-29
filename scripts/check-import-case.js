@@ -90,7 +90,7 @@ function mayHaveCaseMismatch(file, source, tracked, folded) {
 }
 
 /** Lowercased path → the tracked spellings that fold to it. */
-export function foldTracked(tracked) {
+function foldTracked(tracked) {
   const folded = new Map();
   for (const path of tracked) {
     const key = path.toLowerCase();

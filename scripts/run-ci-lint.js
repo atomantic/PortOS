@@ -29,7 +29,7 @@ export const LINT_MODES = ['files', 'full'];
 // CI's lint job used to run this fixture as a separate step. It proves Biome and
 // the GritQL plugins still reject known-bad code, so a rule edit that silently
 // stops biting fails here and in pregate, not only in CI.
-export const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
+const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
 export const UI_COPY_CHECK = 'scripts/check-ui-copy.js';
 export const UI_COPY_GLOSSARY = 'server/lib/ui/copyGlossary.js';
 export const UI_COPY_TRIGGER_FILES = [UI_COPY_CHECK, UI_COPY_GLOSSARY];

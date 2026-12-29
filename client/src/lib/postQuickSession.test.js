@@ -324,7 +324,7 @@ describe('postQuickSession', () => {
     })).toMatchObject({ count: 5, steps: 4, maxDigits: 2 });
   });
 
-  it('forwards all 25 manual cognitive fields in buildQuickDrillConfig while capping count at 10', () => {
+  it('forwards all 25 manual cognitive fields in buildQuickDrillConfig while capping non-executive drills at 10 and honoring the executive-control trial floor', () => {
     const fullCognitiveCfg = {
       n: 3,
       length: 24,
@@ -353,12 +353,101 @@ describe('postQuickSession', () => {
       flankerStrength: 3,
     };
 
-    const quick = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: fullCognitiveCfg });
-    expect(Object.keys(quick)).toHaveLength(25);
-    expect(quick).toEqual({ ...fullCognitiveCfg, count: 10 });
+    const quickStroop = buildQuickDrillConfig({ type: 'stroop', source: 'cognitive', cfg: fullCognitiveCfg });
+    expect(Object.keys(quickStroop)).toHaveLength(25);
+    expect(quickStroop).toEqual({ ...fullCognitiveCfg, count: 10 });
+
+    const quickSwitching = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: fullCognitiveCfg });
+    expect(Object.keys(quickSwitching)).toHaveLength(25);
+    expect(quickSwitching).toEqual({ ...fullCognitiveCfg, count: 16 });
 
     const full = buildCognitiveDrillConfig(fullCognitiveCfg);
     expect(full).toEqual(fullCognitiveCfg);
+  });
+
+  it('keeps executive-control Quick configs and duration estimates aligned with the rung trial floor', () => {
+    expect(buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: { count: 18 } }).count).toBe(16);
+    expect(buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: { count: 10 } }).count).toBe(16);
+    expect(buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: { count: 20 } }).count).toBe(20);
+    expect(buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: { count: 10 } }).count).toBe(20);
+    expect(buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: { count: 20 } }).count).toBe(16);
+    expect(buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: {} }).count).toBe(16);
+
+    expect(estimateQuickDrillDurationSec({
+      type: 'task-switching',
+      source: 'cognitive',
+      quickConfig: buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: { count: 18 } }),
+    })).toBe(40);
+    expect(estimateQuickDrillDurationSec({
+      type: 'go-no-go',
+      source: 'cognitive',
+      quickConfig: buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: { count: 20 } }),
+    })).toBe(50);
+    expect(estimateQuickDrillDurationSec({
+      type: 'flanker',
+      source: 'cognitive',
+      quickConfig: { count: 10 },
+    })).toBe(40);
+  });
+
+  it('preserves the Quick cap of 10 and omits the executive-control floor in manual mode (progressive: false)', () => {
+    const manualSwitchingCfg = { progressive: false, count: 30, ruleCount: 3, switchRatePct: 60 };
+    const manualGoNoGoCfg = { progressive: false, count: 20, noGoPct: 30 };
+    const manualFlankerShortCfg = { progressive: false, count: 8, congruentPct: 50 };
+    const manualFlankerLongCfg = { progressive: false, count: 25, congruentPct: 50 };
+    const manualOmittedCountCfg = { progressive: false };
+
+    const quickSwitching = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: manualSwitchingCfg });
+    const quickGoNoGo = buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: manualGoNoGoCfg });
+    const quickFlankerShort = buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: manualFlankerShortCfg });
+    const quickFlankerLong = buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: manualFlankerLongCfg });
+    const quickOmitted = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: manualOmittedCountCfg });
+
+    expect(quickSwitching.count).toBe(10);
+    expect(quickSwitching.ruleCount).toBe(3);
+    expect(quickSwitching.switchRatePct).toBe(60);
+    expect(quickGoNoGo.count).toBe(10);
+    expect(quickGoNoGo.noGoPct).toBe(30);
+    expect(quickFlankerShort.count).toBe(8);
+    expect(quickFlankerLong.count).toBe(10);
+    expect(quickOmitted.count).toBeUndefined();
+
+    expect(estimateQuickDrillDurationSec({
+      type: 'task-switching',
+      source: 'cognitive',
+      cfg: manualSwitchingCfg,
+      quickConfig: quickSwitching,
+    })).toBe(30);
+    expect(estimateQuickDrillDurationSec({
+      type: 'go-no-go',
+      source: 'cognitive',
+      cfg: manualGoNoGoCfg,
+      quickConfig: quickGoNoGo,
+    })).toBe(30);
+    expect(estimateQuickDrillDurationSec({
+      type: 'task-switching',
+      source: 'cognitive',
+      cfg: manualOmittedCountCfg,
+      quickConfig: quickOmitted,
+    })).toBe(30);
+
+    const plan = composeQuickSession({
+      durationMinutes: 5,
+      domainEntries: [
+        {
+          domain: 'cognitive',
+          drills: [
+            { type: 'task-switching', source: 'cognitive', cfg: manualSwitchingCfg },
+          ],
+        },
+      ],
+    });
+    expect(plan.selected).toHaveLength(1);
+    expect(plan.selected[0]).toMatchObject({
+      type: 'task-switching',
+      estimateSec: 30,
+      quickConfig: expect.objectContaining({ count: 10, ruleCount: 3, switchRatePct: 60 }),
+    });
   });
 
   // Issue #5319: a domain with several enabled drills used to resolve to
@@ -442,6 +531,30 @@ describe('postQuickSession', () => {
         recentPractice: { dayKey: "2026-03-02", drillTypes: ["memory-sequence"], memoryItemIds: ["elements-song"] },
       }).selected.find(candidate => candidate.domain === "memory");
       expect(picked.type).toBe("memory-fill-blank");
+    });
+
+    it("does not treat learn as a due spaced-repetition domain when dueCount is 0", () => {
+      const domainEntries = [
+        { domain: "math", drills: [{ type: "multiplication", source: "math", cfg: { count: 5, steps: 2 } }] },
+        { domain: "verbal", drills: [{ type: "wit-comeback", source: "llm", cfg: { count: 3 } }] },
+        { domain: "cognitive", drills: [{ type: "n-back", source: "cognitive", cfg: { length: 20 } }] },
+        { domain: "learn", dueCount: 0, drills: [{ type: "learn-cards", source: "learn", cfg: { count: 5 } }] },
+      ];
+      const noDue = composeQuickSession({
+        durationMinutes: 3,
+        domainEntries,
+        recommendation: { kind: "weak-skill", drillType: "multiplication" },
+      });
+      expect(noDue.selected[0].type).toBe("multiplication");
+      expect(noDue.selected[1].type).toBe("wit-comeback");
+
+      const withDue = composeQuickSession({
+        durationMinutes: 3,
+        domainEntries: domainEntries.map(entry => (entry.domain === "learn" ? { ...entry, dueCount: 2 } : entry)),
+        recommendation: { kind: "weak-skill", drillType: "multiplication" },
+      });
+      expect(withDue.selected[0].type).toBe("multiplication");
+      expect(withDue.selected[1].type).toBe("learn-cards");
     });
   });
 });

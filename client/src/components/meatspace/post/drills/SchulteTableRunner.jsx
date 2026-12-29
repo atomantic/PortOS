@@ -3,7 +3,7 @@ import { scoreSchulteClick } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const cells = drill.cells || [];
   const size = drill.config?.size || 5;
   const total = cells.length;
@@ -20,17 +20,19 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
   const targetRef = useRef(target);
   const found = Math.min(target - 1, total);
 
-  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
+  const { finishedRef, finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
     type: 'schulte-table',
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: found > 0,
     getQuestions: () => questionsRef.current,
   });
 
   const handleClick = useCallback((value) => {
+    if (finishedRef.current) return;
     const current = targetRef.current;
     const question = scoreSchulteClick({
       target: current,
@@ -50,7 +52,7 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
     stepStartRef.current = Date.now();
     if (current >= total) finishRef.current();
     else setTarget(current + 1);
-  }, [clearTimer, finishRef, scheduleTimer, total]);
+  }, [clearTimer, finishRef, finishedRef, scheduleTimer, total]);
 
   const progressPct = total > 0 ? (found / total) * 100 : 0;
 

@@ -76,7 +76,7 @@ import {
 
 const ROOT = join(import.meta.dirname, '..');
 
-export const ACP_SESSIONS_FILE_ENV = 'PORTOS_ACP_SESSIONS_FILE';
+const ACP_SESSIONS_FILE_ENV = 'PORTOS_ACP_SESSIONS_FILE';
 // The newest trajectory page GET /api/cos/mind serves; a mind session replays
 // the exchanges still inside it.
 const MIND_HISTORY_PAGE = 500;
@@ -110,7 +110,7 @@ export const parseCliArgs = (argv) => {
   return { command, mode };
 };
 
-export const readAdapterVersion = async () => {
+const readAdapterVersion = async () => {
   const pkg = await readFile(join(ROOT, 'package.json'), 'utf8').then(JSON.parse).catch(() => null);
   return typeof pkg?.version === 'string' ? pkg.version : '0.0.0';
 };
@@ -119,7 +119,7 @@ export const readAdapterVersion = async () => {
 // Session record store
 // ---------------------------------------------------------------------------
 
-export const resolveSessionsFile = (env = process.env) => env[ACP_SESSIONS_FILE_ENV] || join(homedir(), '.portos', 'acp-sessions.json');
+const resolveSessionsFile = (env = process.env) => env[ACP_SESSIONS_FILE_ENV] || join(homedir(), '.portos', 'acp-sessions.json');
 
 /**
  * The on-disk session index. Writes are serialized in-process and land by
@@ -127,7 +127,7 @@ export const resolveSessionsFile = (env = process.env) => env[ACP_SESSIONS_FILE_
  * adapters can still interleave a read-modify-write and drop one record; that
  * costs only a `session/list` entry, never a PortOS conversation.
  */
-export const createSessionStore = (file, { log = () => {} } = {}) => {
+const createSessionStore = (file, { log = () => {} } = {}) => {
   let tail = Promise.resolve();
   // `readable: false` means the file exists but does not parse. Listing treats
   // it as empty, but saving refuses: rewriting it would discard every record a
@@ -272,7 +272,7 @@ const requireString = (value, name) => {
  * outgoing message goes through `send`. Requests run concurrently so a
  * `session/cancel` is seen while its prompt is still streaming.
  */
-export const createAcpAgent = ({ client, store, send, log = () => {}, defaultMode = DEFAULT_ACP_MODE, version, credentialSource = null }) => {
+const createAcpAgent = ({ client, store, send, log = () => {}, defaultMode = DEFAULT_ACP_MODE, version, credentialSource = null }) => {
   const sessions = new Map();
   const now = () => new Date().toISOString();
   const notify = (sessionId, update) => send(sessionUpdate(sessionId, update));

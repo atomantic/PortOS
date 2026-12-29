@@ -8,7 +8,7 @@ import { buildCiTestPlan } from './ci-test-plan.js';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
 import { MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES, githubPlanOutput } from './lib/ciPlanOutput.js';
 import {
-  DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS,
+  DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS, getAlwaysRunTests,
 } from './lib/ciPlanRules.js';
 import { collectPathContractTests, collectPlanInputs } from './lib/ciPlanInputs.js';
 import { nearestTests } from './lib/nearestTests.js';
@@ -16,6 +16,7 @@ import { LOCK_PROFILES } from '../server/lib/pythonLockProfiles.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
+import { HYGIENE_WORKSPACES } from './repo-health-audit.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 const PLANNER = join(import.meta.dirname, 'ci-test-plan.js');
@@ -157,10 +158,29 @@ describe('planner CLI', () => {
     expect(pullRequest(notes)).toMatchObject({ lint_mode: 'files', lint_files: ['scripts/my-tool'], shell_lint: true });
   });
 
+  it('runs repository hygiene on PRs that edit an existing test or a client root loader', () => {
+    const { write, commit, pullRequest } = createRepo();
+    write('server/lib/testOnlyHelper.js', 'export const value = 1;\n');
+    write('server/lib/testOnlyHelper.test.js', "import { value } from './testOnlyHelper.js';\nexport { value };\n");
+    write('client/src/lib/viteHelper.js', 'export const plugin = 1;\n');
+    write('client/vite.config.js', "import { plugin } from './src/lib/viteHelper.js';\nexport default { plugin };\n");
+    const base = commit();
+
+    // Removing the sole import from an existing test must still trigger PR hygiene.
+    write('server/lib/testOnlyHelper.test.js', 'export const kept = true;\n');
+    const afterTestEdit = commit();
+    expect(pullRequest(base).hygiene).toBe(true);
+
+    // Editing a client root loader (client/vite.config.js) must also trigger PR hygiene.
+    write('client/vite.config.js', 'export default {};\n');
+    commit();
+    expect(pullRequest(afterTestEdit).hygiene).toBe(true);
+  });
+
   it('plans a push from what changed since the last green run of main, and runs the database tests when nobody knows', () => {
     const { write, commit, plan } = createRepo();
     const push = (green, firstParent = '') => plan({ CI_EVENT_TIER: 'push', CI_GATED_BASE_SHA: green, CI_PREDECESSOR_GREEN_SHA: firstParent });
-    const everySuite = { full: true, native: false, server_mode: 'full', client_mode: 'full', lint_mode: 'full', build: true, smoke: true };
+    const everySuite = { full: true, native: false, server_mode: 'full', client_mode: 'full', lint_mode: 'full', build: true, smoke: true, hygiene: true };
     write('client/src/pages/Example.jsx', 'export const value = 1;\n');
     const green = commit();
     write('client/src/pages/Example.jsx', 'export const value = 2;\n');
@@ -176,7 +196,7 @@ describe('planner CLI', () => {
     // The quality snapshot that a scheduled run commits on top of a green main.
     write('.quality.json', '{}\n');
     commit();
-    expect(push(parent, parent)).toMatchObject({ full: false, native: false, server_mode: 'skip', client_mode: 'skip', lint_mode: 'skip', db: false });
+    expect(push(parent, parent)).toMatchObject({ full: false, native: false, server_mode: 'skip', client_mode: 'skip', lint_mode: 'skip', db: false, hygiene: false });
     expect(push(parent)).toMatchObject(everySuite);
   });
 });
@@ -329,7 +349,7 @@ describe('generated snapshot push', () => {
     const plan = push(['.quality.json']);
     expect(plan.reason).toBe('generated snapshot push: only .quality.json changed since the green first parent aaaaaaaaa');
     expect(plan).toMatchObject({
-      full: false, native: false, server: { mode: 'skip' }, client: { mode: 'skip' }, lint: { mode: 'skip' }, db: false, build: false, smoke: false,
+      full: false, native: false, server: { mode: 'skip' }, client: { mode: 'skip' }, lint: { mode: 'skip' }, db: false, build: false, smoke: false, hygiene: false,
     });
   });
 
@@ -351,9 +371,32 @@ describe('the real repository', () => {
 
   it('gives the nightly run every registered browser and Windows suite', () => {
     const plan = buildCiTestPlan([], { ciTier: 'full', trackedFiles });
-    expect(plan).toMatchObject({ full: true, native: true, db: true, dbLiveRestore: true });
+    expect(plan).toMatchObject({ full: true, native: true, db: true, dbLiveRestore: true, hygiene: true });
+    expect(githubPlanOutput(plan).hygiene).toBe(true);
     expect(plan.browserFiles).toEqual([...BROWSER_SUITES].sort());
     expect(plan.windowsFiles).toEqual([...WINDOWS_CONTRACT_TESTS].sort());
+  });
+
+  it('selects repository hygiene on PRs for all scanned workspaces and existing test edits, and skips docs/snapshots', () => {
+    const pr = (changed, tracked = changed) => githubPlanOutput(buildCiTestPlan(changed, { ciTier: 'pr', trackedFiles: tracked }));
+    expect(pr(['docs/README.md']).hygiene).toBe(false);
+    expect(pr(['.quality.json']).hygiene).toBe(false);
+    expect(pr(['.github/workflows/ci.yml']).hygiene).toBe(false);
+    // Editing an existing test can drop the sole import of a testOnly module and orphan it on main.
+    expect(pr(['server/lib/bufferedSpawn.test.js']).hygiene).toBe(true);
+    expect(pr(['client/src/App.test.jsx']).hygiene).toBe(true);
+    // Deleted test under a scanned workspace can leave a module unreferenced.
+    expect(pr(['server/lib/removed.test.js'], []).hygiene).toBe(true);
+    // Client root loaders sit outside client/src/ but are scanned by repo-health-audit.js.
+    for (const path of ['client/vite.config.js', 'client/postcss.config.js']) {
+      expect(pr([path]).hygiene, path).toBe(true);
+    }
+    // Every workspace scanned by repo-health-audit.js must stay aligned with the planner.
+    for (const workspace of HYGIENE_WORKSPACES) {
+      expect(pr([`${workspace}/entry.js`]).hygiene, workspace).toBe(true);
+    }
+    expect(githubPlanOutput(buildCiTestPlan([], { ciTier: 'push', trackedFiles })).hygiene).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan([], { ciTier: 'full', trackedFiles })).hygiene).toBe(true);
   });
 
   it('has a file for every fixture owner and for the schema test rule', () => {
@@ -441,6 +484,63 @@ describe('the real repository', () => {
   ])('checks %s on every pull request', (_, check, runner) => {
     expect(trackedFiles).toContain(check);
     expect(buildCiTestPlan(['docs/README.md'], { trackedFiles }).server.files).toContain(runner);
+  });
+
+  it.each([
+    ['client/package.json', ['client/package.json']],
+    ['client/package.json + docs/DEPS.md', ['client/package.json', 'docs/DEPS.md']],
+    ['client/biome.jsonc', ['client/biome.jsonc']],
+    ['client/vite.config.js', ['client/vite.config.js']],
+  ])('runs all always-run server guards on one shard for client full-trigger PR (%s)', (_, changed) => {
+    const alwaysRun = getAlwaysRunTests(trackedFiles);
+    expect(alwaysRun).toHaveLength(8);
+    const plan = buildCiTestPlan(changed, { trackedFiles });
+    expect(plan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files', files: alwaysRun },
+      shards: { client: [1, 2, 3], server: [1] },
+      lint: { mode: 'full' },
+      build: true,
+      smoke: false,
+      slashdo: false,
+    });
+  });
+
+  it('includes matching server structural tests alongside always-run guards on client full-trigger PRs', () => {
+    const alwaysRun = getAlwaysRunTests(trackedFiles);
+    const plan = buildCiTestPlan(['client/package.json', 'client/package-lock.json', 'client/src/App.jsx'], { trackedFiles });
+    expect(plan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files' },
+      shards: { client: [1, 2, 3], server: [1] },
+      lint: { mode: 'full' },
+      build: true,
+      smoke: false,
+      slashdo: false,
+    });
+    expect(plan.server.files).toEqual([
+      ...alwaysRun,
+      'scripts/ensure-deps.test.js',
+      'server/lib/navManifest.test.js',
+      'server/lib/socketEventInventory.test.js',
+    ].sort());
+  });
+
+  it('keeps client skipped and build off for a server-only full-trigger PR', () => {
+    const plan = buildCiTestPlan(['server/package.json'], { trackedFiles });
+    expect(plan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      server: { mode: 'full', files: [] },
+      client: { mode: 'skip', files: [] },
+      lint: { mode: 'full' },
+      build: false,
+      smoke: true,
+    });
   });
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
@@ -541,6 +641,15 @@ describe('ci.yml', () => {
     const decision = (path) => githubPlanOutput(buildCiTestPlan([path], { trackedFiles: [path] }))[key];
     expect([linted, other, 'package.json'].map(decision)).toEqual([true, false, true]);
     for (const name of steps) expect(jobs.lint).toContain(`- name: ${name}\n        if: fromJSON(needs.impact.outputs.plan).${key}`);
+  });
+
+  it('gates repository hygiene in the lint job before setup-client and skips setup-client on hygiene-only runs', () => {
+    expect(jobs.lint).toContain(
+      "if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build || fromJSON(needs.impact.outputs.plan).hygiene",
+    );
+    expect(jobs.lint).toMatch(
+      /- name: Check repository hygiene\n {8}if: fromJSON\(needs\.impact\.outputs\.plan\)\.hygiene\n {8}run: node scripts\/repo-health-audit\.js --section hygiene --fail-on unreferenced\n[\s\S]*if: fromJSON\(needs\.impact\.outputs\.plan\)\.lint_mode != 'skip' \|\| fromJSON\(needs\.impact\.outputs\.plan\)\.build\n {8}uses: \.\/\.github\/actions\/setup-client\n/,
+    );
   });
 
   it('hands the tier of the run to the test jobs', () => {

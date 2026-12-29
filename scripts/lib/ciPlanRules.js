@@ -130,7 +130,7 @@ export const getGuardTests = () => (guardTests ??= guardTestFiles(REPO_ROOT));
 const isClientGuard = (path) => path.startsWith('client/src/');
 
 /** Client source, test, and stylesheet paths checked by client structural guard runners. */
-export const CLIENT_GUARD_INPUT_RE = /^client\/src\/.*\.(?:jsx?|css)$/;
+const CLIENT_GUARD_INPUT_RE = /^client\/src\/.*\.(?:jsx?|css)$/;
 export const isClientGuardInput = (path) => CLIENT_GUARD_INPUT_RE.test(path);
 
 let alwaysRun;
@@ -227,6 +227,20 @@ export const isDocumentationOnly = (path) => !isExecutable(path) && DOCUMENTATIO
 export const isGeneratedData = (path) => GENERATED_DATA_RULES.some((rule) => rule.test(path));
 export const isServerRunnerFile = (path) => RUNNER_ROOTS.server.some((root) => path.startsWith(root));
 const isClientRunnerFile = (path) => RUNNER_ROOTS.client.some((root) => path.startsWith(root));
+
+// Repository hygiene scans these workspaces' sources and loaders; a diff
+// elsewhere (or a generated snapshot) cannot change its verdict.
+const HYGIENE_ROOT = /^(?:server|client|scripts|autofixer|browser|lib)\//;
+
+/**
+ * Whether a focused diff can change the hygiene verdict: any changed file under
+ * a scanned workspace other than generated data. Edits to existing tests and
+ * client root loaders count because the scanner tracks test-only imports and
+ * walks all of `client/`.
+ */
+export function hygieneAffected(changedFiles) {
+  return changedFiles.some((path) => HYGIENE_ROOT.test(path) && !isGeneratedData(path));
+}
 
 // Model-capability fixtures ship deliberately broken `*.test.mjs` sandboxes that
 // a model is asked to repair. They are data, not suites: no runner collects them,

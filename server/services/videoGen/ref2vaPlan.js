@@ -1,5 +1,5 @@
 export const MAX_REF2VA_AUDIO_SECONDS = 15;
-export const REF2VA_SEAM_WARMUP_SECONDS = 3;
+const REF2VA_SEAM_WARMUP_SECONDS = 3;
 
 export const planRef2vaAudioSegments = (
   durationSeconds,

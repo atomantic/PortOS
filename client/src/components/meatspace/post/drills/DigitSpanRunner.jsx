@@ -5,7 +5,7 @@ import { scoreDigitSpanRecall } from '../cognitiveScoring';
 import DrillShell from './DrillShell';
 import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
-export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const sequences = drill.sequences || [];
   const direction = drill.config?.direction === 'backward' ? 'backward' : 'forward';
   const showMs = drill.config?.showMs || 1000;
@@ -24,6 +24,7 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: (seqIdx + (feedback ? 1 : 0)) > 0,
     getQuestions: () => answersRef.current.filter(Boolean),

@@ -1237,6 +1237,27 @@ describe('usePostSession — Learn cards', () => {
     expect(submitPostSession.mock.calls[0][0].tasks[0].questions).toEqual([expect.objectContaining({ correct: true, color: '#708090' })]);
   });
 
+  it('carries extraPractice through on both training and scored Learn submissions', async () => {
+    const extraDrill = { ...learnDrill, extraPractice: true, questions: [learnDrill.questions[0]] };
+    generatePostDrill.mockResolvedValue(extraDrill);
+
+    submitTrainingRun.mockResolvedValue({ id: 'train-extra', attempts: [] });
+    const trainHook = renderHook(() => usePostSession());
+    await start(trainHook, { training: true });
+    act(() => { trainHook.result.current.submitAnswer('To speak'); });
+    act(() => { trainHook.result.current.acknowledgeAnswer(); });
+    await act(async () => { await trainHook.result.current.saveSession(); });
+    expect(submitTrainingRun.mock.calls[0][0].attempts[0].extraPractice).toBe(true);
+
+    submitPostSession.mockResolvedValue({ id: 'session-extra', score: 100, tasks: [] });
+    const scoredHook = renderHook(() => usePostSession());
+    await start(scoredHook);
+    act(() => { scoredHook.result.current.submitAnswer('To speak'); });
+    act(() => { scoredHook.result.current.acknowledgeAnswer(); });
+    await act(async () => { await scoredHook.result.current.saveSession(); });
+    expect(submitPostSession.mock.calls[0][0].tasks[0].extraPractice).toBe(true);
+  });
+
   it('does not offer a card again when the page reloads on its answer', async () => {
     submitTrainingRun.mockResolvedValue({ id: 'example' });
     const first = renderHook(() => usePostSession());
@@ -2507,6 +2528,154 @@ describe('usePostSession — mid-drill finishEarly for cognitive and LLM runners
     });
 
     expect(finished).toBe(false);
+    expect(result.current.state).toBe('drilling');
+  });
+
+  it('completes with only prior completed drills when finishEarly() is called in STATES.DRILLING on drill 2+ with zero answers', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: {},
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockResolvedValueOnce({
+        type: 'powers',
+        config: {},
+        questions: [{ prompt: '2^8', expected: 256 }],
+      });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'multiplication', config: {}, timeLimitSec: 60 },
+          { type: 'powers', config: {}, timeLimitSec: 60 },
+        ],
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    expect(result.current.state).toBe('between-drills');
+    expect(result.current.drillResults).toHaveLength(1);
+
+    await act(async () => {
+      await result.current.nextDrill();
+    });
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.currentDrill.type).toBe('powers');
+    expect(result.current.answers).toHaveLength(0);
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.drillResults[0].type).toBe('multiplication');
+    expect(result.current.sessionScore).toBeGreaterThan(0);
+  });
+
+  it('allows finishEarly() during STATES.LOADING when drillResults.length > 0 and ignores late drill generation responses', async () => {
+    let resolveSecondDrill;
+    const secondDrillPromise = new Promise((resolve) => { resolveSecondDrill = resolve; });
+
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: {},
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockReturnValueOnce(secondDrillPromise);
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'multiplication', config: {}, timeLimitSec: 60 },
+          { type: 'powers', config: {}, timeLimitSec: 60 },
+        ],
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    expect(result.current.state).toBe('between-drills');
+
+    let nextDrillPromise;
+    act(() => {
+      nextDrillPromise = result.current.nextDrill();
+    });
+    expect(result.current.state).toBe('loading');
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.drillResults[0].type).toBe('multiplication');
+
+    // Resolve the in-flight second drill late — runGenerationRef must prevent it from overwriting COMPLETE.
+    let nextResult;
+    await act(async () => {
+      resolveSecondDrill({
+        type: 'powers',
+        config: {},
+        questions: [{ prompt: '2^8', expected: 256 }],
+      });
+      nextResult = await nextDrillPromise;
+    });
+
+    expect(nextResult).toBe(false);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+  });
+
+  it('rejects finishEarly() during STATES.LOADING when no drills are completed or during benchmark runs', async () => {
+    let resolveSecondDrill;
+    const secondDrillPromise = new Promise((resolve) => { resolveSecondDrill = resolve; });
+
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: {},
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockReturnValueOnce(secondDrillPromise);
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'multiplication', config: {}, timeLimitSec: 60 },
+          { type: 'powers', config: {}, timeLimitSec: 60 },
+        ],
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          scorerVersion: 'post-deterministic-v2',
+          formId: 'a',
+        },
+      });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+
+    let nextDrillPromise;
+    act(() => {
+      nextDrillPromise = result.current.nextDrill();
+    });
+    expect(result.current.state).toBe('loading');
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(false);
+    expect(result.current.state).toBe('loading');
+
+    await act(async () => {
+      resolveSecondDrill({
+        type: 'powers',
+        config: {},
+        questions: [{ prompt: '2^8', expected: 256 }],
+      });
+      await nextDrillPromise;
+    });
     expect(result.current.state).toBe('drilling');
   });
 });

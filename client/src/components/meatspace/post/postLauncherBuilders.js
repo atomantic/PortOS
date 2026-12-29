@@ -218,7 +218,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
 
   return {
     topicAllowed, allowedReviewReps, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
-    enabledMemoryItems, enabledMemoryDrills, dueMemoryItems, dueMemoryDrills, enabledLearnDrills,
+    enabledMemoryItems, enabledMemoryDrills, dueMemoryItems, dueMemoryDrills, enabledLearnDrills, learnDueCount,
     llmProviderId, llmModel, moduleAllowed,
     allEnabledDrills, enabledDomains, sessionEnabledDomains, hasAnyDrills, domainCount,
     hasSessionDrills, compositionExcludesAll, showLearnSetup, showExecutiveControlOptIn,
@@ -316,7 +316,7 @@ export function buildFullSessionDrills({
 }
 
 export function buildLauncherQuickPlan({
-  sessionEnabledDomains, enabledMemoryDrills, dueMemoryDrills, enabledMemoryItems, dueMemoryItems, allowedReviewReps,
+  sessionEnabledDomains, enabledMemoryDrills, dueMemoryDrills, enabledMemoryItems, dueMemoryItems, allowedReviewReps, learnDueCount,
 }, { recommendations, quickDurationMin, recentSessions, recentPractice }) {
   const sessionMemoryDrills = dueMemoryDrills ?? enabledMemoryDrills;
   const sessionMemoryItems = dueMemoryItems ?? enabledMemoryItems;
@@ -325,7 +325,13 @@ export function buildLauncherQuickPlan({
     quickMemoryItemIds[type] = memoryDrillConfig(sessionMemoryItems, type, 3).memoryItemId;
   }
   return composeQuickSession({
-    domainEntries: Object.entries(sessionEnabledDomains).map(([domain, drills]) => ({ domain, drills })),
+    domainEntries: Object.entries(sessionEnabledDomains).map(([domain, drills]) => ({
+      domain,
+      drills,
+      ...(domain === 'learn' && typeof learnDueCount === 'number'
+        ? { due: learnDueCount > 0, dueCount: learnDueCount }
+        : {}),
+    })),
     recommendation: (recommendations || []).find(rec => rec?.kind !== 'benchmark-due') || null,
     reviewReps: allowedReviewReps.map(rep => ({ ...rep, domain: DRILL_TO_DOMAIN[rep.type] })),
     durationMinutes: quickDurationMin,
