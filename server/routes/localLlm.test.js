@@ -403,7 +403,7 @@ describe('local LLM playground routes', () => {
       const laptop = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama');
       expect(laptop.status).toBe(200);
       expect(laptop.body.models).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'nemotron-cascade-2:30b-a3b-q4_K_M', category: 'reasoning' }),
+        expect.objectContaining({ id: 'hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M', category: 'reasoning' }),
         expect.objectContaining({ id: 'translategemma:4b', category: 'multilingual' }),
       ]));
       expect(laptop.body.models.some((m) => m.key === 'ripple-preview-65b' || m.key === 'ornith-1.5-122b-a10b'))

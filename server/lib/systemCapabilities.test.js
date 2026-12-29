@@ -145,6 +145,7 @@ describe('systemCapabilities', () => {
     expect(hardwareRequirementsForLocalLlm({ key: 'gpt-oss-120b' })).toMatchObject({ minMemoryGb: 96 });
     expect(hardwareRequirementsForLocalLlm({ key: 'nemotron-3-super-120b' })).toMatchObject({ minMemoryGb: 96 });
     expect(hardwareRequirementsForLocalLlm({ key: 'nemotron-3.5-super-120b' })).toMatchObject({ minMemoryGb: 128 });
+    expect(hardwareRequirementsForLocalLlm({ key: 'nemotron-cascade-3-30b-a3b' })).toMatchObject({ minMemoryGb: 32 });
     expect(hardwareRequirementsForLocalLlm({ key: 'granite4.2-30b' })).toMatchObject({ minMemoryGb: 32 });
     expect(hardwareRequirementsForLocalLlm({ key: 'laguna-xs-2.1' })).toMatchObject({ minMemoryGb: 32 });
     expect(hardwareRequirementsForLocalLlm({ key: 'ornith-1.5-35b-a3b' })).toMatchObject({ minMemoryGb: 32 });

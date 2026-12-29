@@ -203,6 +203,8 @@
         "tools"
       ],
       "context": 262144,
+      "repository": "orcarouter/Qwen3.8-27B-Uncensored-GGUF",
+      "gated": true,
       "ollama": "hf.co/orcarouter/Qwen3.8-27B-Uncensored-GGUF:Q4_K_M",
       "lmstudio": "orcarouter/Qwen3.8-27B-Uncensored-GGUF@Q4_K_M",
       "recommendationBackends": [
@@ -600,33 +602,35 @@
       ]
     },
     {
-      "key": "bonsai-2-27b",
-      "name": "Bonsai 2 27B (ternary)",
+      "key": "bonsai-2.5-27b",
+      "name": "Bonsai 2.5 27B (ternary)",
       "category": "lightweight",
       "recommendedFor": [
         "lightweight",
         "general",
+        "coding",
         "vision",
         "reasoning"
       ],
       "params": "27B (ternary)",
       "size": "8.3 GB",
       "family": "bonsai",
-      "description": "Prism ML's Apache-2.0 ternary-weight multimodal model built on Qwen3.8 27B — vision, tools, thinking, and a 256K context compressed into an ~8 GB footprint for 16 GB machines.",
-      "note": "Uses ternary weights (Q2_0); requires an up-to-date Ollama or LM Studio runtime (llama.cpp b11556 or newer).",
-      "repository": "prism-ml/Ternary-Bonsai-2-27B-gguf",
+      "description": "Prism ML's Apache-2.0 agentic ternary upgrade over Bonsai 2 built on Qwen3.8 27B — near-FP16 tool calling, strong agentic coding, vision, thinking, and a 256K context compressed into an ~8.3 GB footprint for 16 GB machines.",
+      "note": "Uses the stock llama.cpp Q2_0 ternary build (requires llama.cpp b11556 or newer); PTQ1_0 and PQ2_0 require Prism ML's llama.cpp fork.",
+      "repository": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
       "capabilities": [
         "chat",
+        "code",
         "reasoning",
         "tools",
         "vision"
       ],
       "context": 262144,
-      "ollama": "bonsai-2:27b",
-      "ollamaAliases": [
-        "bonsai-2:27b-q2_0"
-      ],
-      "lmstudio": "prism-ml/Ternary-Bonsai-2-27B-gguf"
+      "ollama": "hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+      "lmstudio": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF@Q2_0",
+      "lmstudioAliases": [
+        "prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
+      ]
     },
     {
       "key": "lfm2.5-8b-a1b",
@@ -1218,31 +1222,30 @@
       "lmstudio": "lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF"
     },
     {
-      "key": "nemotron-cascade-2-30b-a3b",
-      "name": "Nemotron Cascade 2 30B-A3B",
+      "key": "nemotron-cascade-3-30b-a3b",
+      "name": "Nemotron-Labs Cascade 3 30B-A3B",
       "category": "reasoning",
       "recommendedFor": [
-        "reasoning"
+        "reasoning",
+        "coding"
       ],
       "params": "30B / 3B active",
       "size": "24.7 GB",
       "family": "nemotron",
-      "description": "NVIDIA's mixture-of-experts model for math and code reasoning, with tool calling and optional thinking over a 256K context.",
-      "repository": "nvidia/Nemotron-Cascade-2-30B-A3B",
+      "description": "NVIDIA's Cascade RL and MOPD MoE upgrade over Cascade 2 (3B active) trained across ~1M agentic coding environments — strong software-engineering, terminal, math, and tool-use reasoning over a 1M context.",
+      "repository": "nvidia/Nemotron-Labs-Cascade-3-30B-A3B",
       "capabilities": [
         "chat",
         "code",
         "reasoning",
         "tools"
       ],
-      "context": 262144,
-      "ollama": "nemotron-cascade-2:30b-a3b-q4_K_M",
-      "ollamaAliases": [
-        "nemotron-cascade-2",
-        "nemotron-cascade-2:30b",
-        "nemotron-cascade-2:30b-a3b"
-      ],
-      "lmstudio": "bartowski/nvidia_Nemotron-Cascade-2-30B-A3B-GGUF"
+      "context": 1048576,
+      "ollama": "hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M",
+      "lmstudio": "bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF",
+      "lmstudioAliases": [
+        "mradermacher/Nemotron-Labs-Cascade-3-30B-A3B-GGUF"
+      ]
     },
     {
       "key": "gemma4-31b",
@@ -2123,6 +2126,22 @@
     }
   ],
   "retiredModelMappings": [
+    {
+      "ollama": "bonsai-2:27b",
+      "ollamaAliases": [
+        "bonsai-2:27b-q2_0"
+      ],
+      "lmstudio": "prism-ml/Ternary-Bonsai-2-27B-gguf"
+    },
+    {
+      "ollama": "nemotron-cascade-2:30b-a3b-q4_K_M",
+      "ollamaAliases": [
+        "nemotron-cascade-2",
+        "nemotron-cascade-2:30b",
+        "nemotron-cascade-2:30b-a3b"
+      ],
+      "lmstudio": "bartowski/nvidia_Nemotron-Cascade-2-30B-A3B-GGUF"
+    },
     {
       "ollama": "muse-glimmer:30b",
       "lmstudio": "lmstudio-community/Muse-Glimmer-30B-GGUF"

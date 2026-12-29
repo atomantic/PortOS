@@ -42,6 +42,8 @@ describe('localModelHeuristics', () => {
         'mistral-5-nano:95b-a7b',
         'lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF',
         'bonsai-2:27b',
+        'hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Ternary-Bonsai-2.5-27B-Q2_0.gguf',
+        'bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF',
         'inkling-2-mini:26b-a5b-nvfp4',
         'lmstudio-community/Inkling-2-Mini-GGUF',
         'north-mini-code-1.0',
@@ -203,6 +205,7 @@ describe('localModelHeuristics', () => {
         'qwen4-35b-a3b',
         'muse-glimmer-1.5:30b',
         'bonsai-2:27b',
+        'hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Ternary-Bonsai-2.5-27B-Q2_0.gguf',
       ]) {
         expect(isVisionModel(id), id).toBe(true);
       }

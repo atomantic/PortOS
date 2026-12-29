@@ -82,6 +82,7 @@ const LOCAL_LLM_HARDWARE_REQUIREMENTS = Object.freeze({
   }),
   'qwen3-32b': Object.freeze({ minMemoryGb: 32 }),
   'nemotron-cascade-2-30b-a3b': Object.freeze({ minMemoryGb: 32 }),
+  'nemotron-cascade-3-30b-a3b': Object.freeze({ minMemoryGb: 32 }),
   'llama4-scout-17b': Object.freeze({ minMemoryGb: 96 }),
   'gpt-oss-120b': Object.freeze({ minMemoryGb: 96 }),
   'nemotron-3-super-120b': Object.freeze({ minMemoryGb: 96 }),
@@ -109,6 +110,7 @@ const LOCAL_LLM_HARDWARE_REQUIREMENTS = Object.freeze({
 const LOCAL_MODEL_HARDWARE_REQUIREMENTS = Object.freeze({
   ...LOCAL_LLM_HARDWARE_REQUIREMENTS,
   'nemotron-3-super': Object.freeze({ minMemoryGb: 96 }),
+  'nemotron-labs-cascade-3': Object.freeze({ minMemoryGb: 32 }),
   'nemotron-3.5-super': Object.freeze({ minMemoryGb: 128 }),
   'ornith-1.5-35b': Object.freeze({ minMemoryGb: 32 }),
   'ornith-1.5-122b': Object.freeze({ minMemoryGb: 96 }),
