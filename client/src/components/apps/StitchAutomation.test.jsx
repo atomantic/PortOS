@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import StitchAutomation from './StitchAutomation';
-import { discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
+import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
 
 vi.mock('../../services/apiStitchBrowser.js', () => ({
-  discoverStitchBrowserLoops: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(),
+  discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(),
 }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true } }));
 
@@ -22,7 +22,7 @@ const show = props => render(<MemoryRouter><StitchAutomation {...props} /></Memo
 const card = () => screen.findByRole('article', { name: 'Loop Maintenance' });
 
 describe('Stitch automation', () => {
-  beforeEach(() => { vi.resetAllMocks(); getStitchBrowser.mockResolvedValue(state); });
+  beforeEach(() => { vi.resetAllMocks(); getStitchBrowser.mockResolvedValue(state); discoverStitchBrowserLoops.mockResolvedValue([]); discoverStitchBrowserRoster.mockResolvedValue([]); });
   afterEach(cleanup);
 
   it('shows global health and scoped app links without a loop mutation', async () => {
@@ -44,8 +44,7 @@ describe('Stitch automation', () => {
     }]);
     saveStitchBrowserLoop.mockResolvedValue(state);
     show({ app });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add loop' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Find matching loops' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Configure loop' }));
     fireEvent.change(await screen.findByLabelText('Workspace'), { target: { value: 'w1' } });
     fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'l1' } });
     const url = screen.getByLabelText('Stitch repository URL');
@@ -58,15 +57,82 @@ describe('Stitch automation', () => {
     await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledWith(app.id, 'l1', {
       workspaceId: 'w1', workspaceSlug: 'team', loopName: 'Design', enabled: false, dryRun: true, intervalMinutes: 120,
     }, { silent: true }));
-    expect(discoverStitchBrowserLoops).toHaveBeenCalledWith(app.id, { silent: true });
+    expect(discoverStitchBrowserLoops).toHaveBeenCalledWith(app.id, { silent: true, signal: expect.any(AbortSignal) });
+    expect(discoverStitchBrowserLoops).toHaveBeenCalledTimes(1);
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('automatically lists discovered managed and unmanaged loops, joining only exact saved identities', async () => {
+    const saved = { ...entry, history: [{ at: '2026-01-01T00:00:00Z', outcome: 'held', message: 'Previously held' }] };
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [saved] });
+    discoverStitchBrowserRoster.mockResolvedValue([
+      { workspaceId: entry.workspaceId, label: 'PortOS workspace', repository: entry.repository, repositories: [entry.repository],
+        apps: [{ appId: app.id, appName: app.name, repository: entry.repository }], loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }, { loopId: 'new', loopName: 'Existing design loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
+      { workspaceId: 'elsewhere', label: 'Unmanaged workspace', repository: 'example/other', apps: [], loops: [{ loopId: entry.loopId, loopName: 'Unmanaged existing loop', nativeMode: null }] },
+    ]);
+    show({ apps: [app], appsLoaded: true });
+    expect(await screen.findByText('3 discovered')).toBeInTheDocument();
+    expect(screen.getByText('1 configured')).toBeInTheDocument();
+    expect(screen.getByText('Existing design loop')).toBeInTheDocument();
+    expect(screen.getByText('Unmanaged existing loop')).toBeInTheDocument();
+    expect(screen.getByText('Not managed on this instance')).toBeInTheDocument();
+    expect(screen.getAllByText('Not registered')).toHaveLength(2);
+    expect(screen.getByText('Schedule off')).toBeInTheDocument();
+    expect(screen.getByText('Native: Assets')).toBeInTheDocument();
+    expect(screen.getByText('Previously held')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Configure PortOS' })).toHaveAttribute('href', '/apps/portos-default/stitch');
+    expect(discoverStitchBrowserRoster).toHaveBeenCalledTimes(1);
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('shows verified partial results and per-workspace errors rather than empty loops', async () => {
+    discoverStitchBrowserRoster.mockResolvedValue([
+      { workspaceId: 'available', label: 'Available', apps: [], loops: [{ loopId: 'l1', loopName: 'Existing loop', nativeMode: 'CREATE_ASSETS' }] },
+      { workspaceId: 'unavailable', label: 'Unavailable', apps: [], loops: null, error: 'Stitch rate-limited this check.' },
+    ]);
+    show({ apps: [app], appsLoaded: true });
+    expect(await screen.findByText('1 discovered (partial)')).toBeInTheDocument();
+    expect(screen.getByText('Existing loop')).toBeInTheDocument();
+    expect(screen.getByText('Stitch rate-limited this check.')).toBeInTheDocument();
+    expect(screen.queryByText('No loops in this workspace.')).not.toBeInTheDocument();
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('automatically shows unregistered app loops and uses current remote mode on the single saved card', async () => {
+    const live = { ...entry, enabled: true, dryRun: false };
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [live] });
+    discoverStitchBrowserLoops.mockResolvedValue([{
+      workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug,
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }, { loopId: 'new', loopName: 'Not registered design', nativeMode: 'CREATE_SUGGESTIONS' }],
+    }]);
+    show({ app });
+    expect(await screen.findByText('Not registered design')).toBeInTheDocument();
+    expect(screen.getAllByText('Maintenance')).toHaveLength(1);
+    expect(within(await card()).getByText(/Native automation is active/)).toBeInTheDocument();
+    expect(within(await card()).queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configure loop' })).toBeEnabled();
+    expect(discoverStitchBrowserLoops).toHaveBeenCalledTimes(1);
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('reports discovery errors instead of implying an empty roster, and offers retry', async () => {
+    discoverStitchBrowserRoster.mockRejectedValueOnce(new Error('Stitch network unreachable')).mockResolvedValueOnce([]);
+    show({ apps: [app], appsLoaded: true });
+    expect(await screen.findByText('Stitch network unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('No Stitch workspaces found for this credential.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh discovered loops' }));
+    expect(await screen.findByText('No Stitch workspaces found for this credential.')).toBeInTheDocument();
+    expect(discoverStitchBrowserRoster).toHaveBeenCalledTimes(2);
   });
 
   it('does not allow discovery while the instance feature is off', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, featureEnabled: false, entries: [] });
     show({ app });
     fireEvent.click(await screen.findByRole('button', { name: 'Add loop' }));
-    expect(screen.getByRole('button', { name: 'Find matching loops' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh discovered loops' })).toBeDisabled();
     expect(discoverStitchBrowserLoops).not.toHaveBeenCalled();
   });
 
@@ -123,6 +189,6 @@ describe('Stitch automation', () => {
     getStitchBrowser.mockRejectedValue(new Error('Connection timed out'));
     show({ app });
     expect(await screen.findByText(/Connection timed out/)).toBeInTheDocument();
-    expect(screen.queryByText('No loops registered for this app.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No local automation registered for this app.')).not.toBeInTheDocument();
   });
 });

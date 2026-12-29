@@ -40,6 +40,24 @@ beforeEach(async () => {
 afterEach(async () => { service.stop(); await rm(dir, { recursive: true, force: true }); });
 
 describe('Stitch browser automation', () => {
+  it('discovers one complete roster, maps only exact current managed origins and never writes configuration', async () => {
+    const workspace = { workspaceId: base.workspaceId, repository: identity.repository.toUpperCase(), label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName, nativeMode: 'CREATE_ASSETS' }] };
+    const other = { workspaceId: 'other', repository: 'example/unmanaged', label: 'Other', loops: [] };
+    const multi = { workspaceId: 'multi', repository: null, repositories: [identity.repository, other.repository], label: 'Multiple', loops: [] };
+    const discoverRoster = vi.fn(async () => ({ workspaces: [workspace, other, multi] }));
+    const appRepo = vi.fn(async appId => appId === target.appId ? identity : null);
+    const rosterService = createStitchBrowserAutomation({ store, feature, repo: appRepo, discoverRoster, activeApps: async () => [{ id: target.appId, name: 'Example app' }, { id: 'unavailable', name: 'Unavailable' }], browser });
+    const [first, second] = await Promise.all([rosterService.roster(), rosterService.roster()]);
+    expect(first).toEqual(second);
+    expect(discoverRoster).toHaveBeenCalledTimes(1);
+    expect(first.workspaces.map(w => w.apps)).toEqual([[{ appId: target.appId, appName: 'Example app', ...identity }], [], []]);
+    expect((await store.read()).entries).toEqual([]);
+    expect(browser).not.toHaveBeenCalled();
+    feature.mockResolvedValue(false);
+    await expect(rosterService.roster()).rejects.toThrow(/Turn on Stitch/);
+    expect(discoverRoster).toHaveBeenCalledTimes(1);
+  });
+
   it('defaults disabled/dry-run and does no reads on an off scheduler', async () => {
     feature.mockResolvedValue(false);
     expect((await configure()).entries[0]).toMatchObject({ enabled: false, dryRun: true, lastAttemptAt: null, history: [] });

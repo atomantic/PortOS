@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { discoverStitchLoops, readStitchAttempt, readStitchMetadata, verifyStitchMetadata } from './cli.js';
+import { discoverStitchLoops, discoverStitchRoster, readStitchAttempt, readStitchMetadata, verifyStitchMetadata } from './cli.js';
 
 const entry = { workspaceId: 'workspace-1', loopId: 'loop-1', loopName: 'Improve quality', repository: 'example/example-repo', repoSlug: 'example-repo' };
 const root = 'workspaces/workspace-1';
@@ -63,4 +63,34 @@ describe('official Stitch metadata', () => {
     expect(spawn.mock.calls[0][2].env).not.toHaveProperty('STITCH_WORKSPACE');
     expect(spawn.mock.calls[1][2].env.STITCH_WORKSPACE).toBe(entry.workspaceId);
   });
+  it('reads the complete roster once, including unmatched and multi-repository workspaces without inferred binding', async () => {
+    const secondRoot = 'workspaces/workspace-2';
+    const thirdRoot = 'workspaces/workspace-3';
+    const data = [response([{ name: root }, { name: secondRoot }, { name: thirdRoot }]), workspace, response([loop]),
+      { name: secondRoot, displayName: 'Unmanaged', repositories: [{ url: 'example/other', owner: 'example' }] }, response([{ name: `${secondRoot}/goals/loop-1`, title: 'Other loop', autonomyLevel: 'CREATE_ASSETS' }]),
+      { name: thirdRoot, displayName: 'Multiple', repositories: [...workspace.repositories, { url: 'example/other', owner: 'example' }] }, response([{ name: `${thirdRoot}/goals/loop-1`, title: 'Unknown mode' }])];
+    const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const result = await discoverStitchRoster(deps);
+    expect(result.workspaces.map(w => [w.repository, w.loops[0].nativeMode])).toEqual([
+      [entry.repository, 'CREATE_SUGGESTIONS'], ['example/other', 'CREATE_ASSETS'], [null, null],
+    ]);
+    expect(result.workspaces.every(w => !('workspaceSlug' in w))).toBe(true);
+    expect(spawn.mock.calls.filter(call => call[1][2] === 'workspaces')).toHaveLength(1);
+    expect(spawn.mock.calls.filter(call => call[1][2] === 'loops')).toHaveLength(3);
+    expect(spawn.mock.calls).toHaveLength(7);
+  });
+
+  it('preserves verified loops alongside an unavailable workspace, stops further remote reads on quota failure', async () => {
+    const secondRoot = 'workspaces/workspace-2';
+    const thirdRoot = 'workspaces/workspace-3';
+    const data = [response([{ name: root }, { name: secondRoot, displayName: 'Unavailable' }, { name: thirdRoot, displayName: 'Deferred' }]), workspace, response([loop])];
+    const spawn = vi.fn(async () => data.length ? { success: true, stdout: JSON.stringify({ data: data.shift() }) } : { success: false, stdout: JSON.stringify({ error: { code: 'RATE_LIMITED' } }) });
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const result = await discoverStitchRoster(deps);
+    expect(result.workspaces[0].loops).toHaveLength(1);
+    expect(result.workspaces.slice(1).map(w => [w.label, w.loops, w.error])).toEqual([['Unavailable', null, 'cli-rate-limited'], ['Deferred', null, 'cli-rate-limited']]);
+    expect(spawn.mock.calls).toHaveLength(4);
+  });
+
 });

@@ -1,7 +1,11 @@
 # Stitch loop browser automation
 
 The central **Apps → Stitch** page shows the local browser connection, installed
-Stitch CLI and configured credential source, all selected loops and recent activity.
+Stitch CLI and configured credential source, all existing accessible Stitch loops
+and recent activity. When Stitch is enabled and the CLI is ready, opening this
+page automatically discovers the roster and matches exact connected repositories
+to managed apps. Unmatched workspaces appear separately; no loop is automatically
+registered. Unavailable workspace reads are labeled as incomplete rather than empty. Refresh discovery to read the latest native autonomy modes.
 Each managed app (including PortOS) has its own **Stitch** tab. The global Stitch
 Loop feature in Settings → Features is off by default; each loop is separately
 schedule-off and dry-run by default. Enable a loop on only one installation:
@@ -14,7 +18,7 @@ in PortOS Browser. CLI credentials are passed only to the CLI, not the web page.
 A detected credential or connected browser is not itself proof of authenticated
 workspace access.
 
-On a managed GitHub.com app, discover its matching Stitch workspaces and loops.
+On a managed GitHub.com app, opening Work → Stitch automatically discovers its matching workspaces and loops. Choose Configure loop to register an existing loop for local automation.
 PortOS only accepts a workspace with one connected repository exactly matching
 that app's Git origin. Paste the official workspace's Loops URL to supply the
 browser workspace slug when the CLI does not expose it. Save the desired loop and

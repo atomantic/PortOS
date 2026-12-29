@@ -4,12 +4,17 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { stitchBrowserAppSchema, stitchBrowserConfigSchema, stitchBrowserRunSchema, stitchBrowserTargetSchema } from '../lib/stitchBrowserValidation.js';
-import { discoverStitchBrowserApp, getStitchBrowserStatus, saveStitchBrowserLoop, runStitchBrowserLoop } from '../services/stitchBrowser/automation.js';
+import { discoverStitchBrowserApp, discoverStitchBrowserRoster, getStitchBrowserStatus, saveStitchBrowserLoop, runStitchBrowserLoop } from '../services/stitchBrowser/automation.js';
 
 const router = Router();
 router.get('/', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await getStitchBrowserStatus());
+}));
+router.post('/discover', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(stitchBrowserRunSchema.pick({}).strict(), req.body ?? {});
+  res.json(await discoverStitchBrowserRoster());
 }));
 router.post('/apps/:appId/discover', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

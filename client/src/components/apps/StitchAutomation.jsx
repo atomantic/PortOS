@@ -1,10 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Workflow, RefreshCw, ExternalLink, Plus, Clock } from '../icons';
 import { formatDateTime } from '../../lib/formatters.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import useMounted from '../../hooks/useMounted.js';
-import { getStitchBrowser, discoverStitchBrowserLoops, saveStitchBrowserLoop, runStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
+import { getStitchBrowser, discoverStitchBrowserLoops, discoverStitchBrowserRoster, saveStitchBrowserLoop, runStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import { SkeletonCard } from '../ui/Skeleton';
@@ -106,7 +106,7 @@ function History({ entry }) {
   );
 }
 
-function LoopCard({ entry, state, disabled, busy, onSave, onRun }) {
+function LoopCard({ entry, discoveredMode, state, disabled, busy, onSave, onRun }) {
   const id = useId();
   const saved = savedConfig(entry);
   const fingerprint = JSON.stringify(saved);
@@ -118,7 +118,7 @@ function LoopCard({ entry, state, disabled, busy, onSave, onRun }) {
   const running = isRunning(state, entry);
   const busyRun = state.running.length > 0 || busy;
   const runBlocked = disabled || !state.featureEnabled || !state.browser.connected || state.cli?.signedIn !== true || state.cli?.runtimeReady !== true || busyRun || dirty || changedElsewhere;
-  const allowLive = saved.enabled && !saved.dryRun && (entry.nativeMode == null || entry.nativeMode === 'CREATE_SUGGESTIONS');
+  const allowLive = saved.enabled && !saved.dryRun && (discoveredMode !== null && (entry.nativeMode == null || entry.nativeMode === 'CREATE_SUGGESTIONS'));
   const change = (key, value) => {
     setConfirmLive(false);
     setDraft(current => ({ base: current?.base ?? fingerprint, values: { ...(current?.values ?? saved), [key]: value } }));
@@ -195,44 +195,63 @@ function LoopCard({ entry, state, disabled, busy, onSave, onRun }) {
         </div>
         {allowLive && entry.nativeMode == null && <p className="text-xs text-port-text-muted">Native mode is not yet verified. A dry check is recommended; Start also verifies mode before taking action.</p>}
         {blockedReason && <p className="text-xs text-port-text-muted">{blockedReason}</p>}
-        {entry.nativeMode && entry.nativeMode !== 'CREATE_SUGGESTIONS' ? <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to suggestions.</p> : !allowLive && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off.</p>}
+        {discoveredMode === null ? <p className="text-xs text-port-warning">Native mode is unverified. Browser Start is held until verified.</p> : entry.nativeMode && entry.nativeMode !== 'CREATE_SUGGESTIONS' ? <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to suggestions.</p> : !allowLive && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off.</p>}
       </div>
       <History entry={entry} />
     </article>
   );
 }
 
-function AddLoop({ appId, state, existingIds, disabled, busy, onSave }) {
+const discoveryAvailable = state => state.featureEnabled && state.cli?.signedIn === true && state.cli?.runtimeReady === true;
+
+// Read once on entry/readiness and on explicit refresh, not on local schedule events.
+function useLoopDiscovery(state, appId) {
+  const enabled = discoveryAvailable(state);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState({ data: null, error: null, loading: false });
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    const controller = new AbortController();
+    setResult(previous => ({ ...previous, loading: true, error: null }));
+    const options = { silent: true, signal: controller.signal };
+    const read = appId ? discoverStitchBrowserLoops(appId, options) : discoverStitchBrowserRoster(options);
+    read.then(data => {
+      if (!disposed) setResult({ data, error: null, loading: false });
+    }).catch(error => {
+      if (!disposed) setResult(previous => ({ ...previous, error, loading: false }));
+    });
+    return () => { disposed = true; controller.abort(); };
+  }, [enabled, appId, revision]);
+  return { ...result, loading: enabled && result.loading, refresh: () => setRevision(value => value + 1) };
+}
+
+function DiscoveryStatus({ state, discovery }) {
+  return <>
+    <button type="button" className="port-btn port-btn-secondary" disabled={!discoveryAvailable(state) || discovery.loading} onClick={discovery.refresh}>
+      <RefreshCw size={14} aria-hidden="true" />{discovery.loading ? 'Finding loops…' : 'Refresh discovered loops'}
+    </button>
+    {discovery.loading && <p role="status" className="text-xs text-port-text-muted">Reading existing Stitch workspaces and loops…</p>}
+    {!state.featureEnabled ? <p className="text-xs text-port-text-muted">Enable Stitch in <Link to="/settings/features" className="text-port-accent hover:underline">Settings → Features</Link> to discover loops.</p> : !discoveryAvailable(state) && <p className="text-xs text-port-text-muted">Set up the Stitch CLI runtime and credential to discover loops.</p>}
+    {!discoveryAvailable(state) && discovery.data && <p className="text-xs text-port-text-muted">Showing the last loaded discovery.</p>}
+    {discovery.error && <p role="alert" className="text-sm text-port-error">{discovery.error.message || 'Unable to discover Stitch loops.'}{discovery.data && ' Showing the last loaded discovery.'}</p>}
+  </>;
+}
+
+function AddLoop({ state, discovery, entries, disabled, busy, onSave }) {
   const id = useId();
   const [values, setValues] = useState(EMPTY_LOOP);
   const [open, setOpen] = useState(false);
-  const [workspaces, setWorkspaces] = useState(null);
-  const [discovering, setDiscovering] = useState(false);
-  const [discoveryError, setDiscoveryError] = useState(null);
+  const { data: workspaces, loading: discovering } = discovery;
   const [workspaceUrl, setWorkspaceUrl] = useState('');
-  const discoveringRef = useRef(false);
-  const mounted = useMounted();
   const workspace = workspaces?.find(item => item.workspaceId === values.workspaceId);
   const loop = workspace?.loops.find(item => item.loopId === values.loopId);
+  const existingIds = new Set(entries.map(entry => entry.loopId));
   const duplicate = existingIds.has(values.loopId);
-  const canDiscover = state.featureEnabled && state.cli?.signedIn === true && state.cli?.runtimeReady === true;
-  const locked = disabled || busy || discovering;
-  const reset = () => { setValues(EMPTY_LOOP); setWorkspaces(null); setDiscoveryError(null); setWorkspaceUrl(''); };
-  const discover = async () => {
-    if (locked || !canDiscover || discoveringRef.current) return;
-    discoveringRef.current = true;
-    setDiscovering(true);
-    reset();
-    try {
-      const next = await discoverStitchBrowserLoops(appId, { silent: true });
-      if (mounted.current) setWorkspaces(next);
-    } catch (err) {
-      if (mounted.current) setDiscoveryError(err);
-    } finally {
-      discoveringRef.current = false;
-      if (mounted.current) setDiscovering(false);
-    }
-  };
+  const registered = (workspace, loop) => entries.some(entry => entry.workspaceId === workspace.workspaceId
+    && entry.loopId === loop.loopId && entry.repository?.toLowerCase() === workspace.repository?.toLowerCase());
+  const locked = disabled || busy || discovering || !!discovery.error || !discoveryAvailable(state);
+  const reset = () => { setValues(EMPTY_LOOP); setWorkspaceUrl(''); };
   const chooseWorkspace = event => {
     const selected = workspaces.find(item => item.workspaceId === event.target.value);
     setWorkspaceUrl('');
@@ -257,7 +276,7 @@ function AddLoop({ appId, state, existingIds, disabled, busy, onSave }) {
   };
   const add = async event => {
     event.preventDefault();
-    if (locked || duplicate || !loop || !validIdentity(values)) return;
+    if (locked || duplicate || !loop || values.loopName !== loop.loopName || !validIdentity(values)) return;
     if (await onSave(values.loopId, toPayload(values))) {
       reset();
       setOpen(false);
@@ -266,14 +285,24 @@ function AddLoop({ appId, state, existingIds, disabled, busy, onSave }) {
   return (
     <section className={CARD}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0"><h3 className="text-sm font-semibold text-port-text">Register a Stitch loop</h3><p className="text-xs text-port-text-muted">Discover existing loops for this repository. Registration does not create or start work on Google.</p></div>
+        <div className="min-w-0"><h3 className="text-sm font-semibold text-port-text">Discovered Stitch loops</h3><p className="text-xs text-port-text-muted">Discover existing loops for this repository. Registration does not create or start work on Google.</p></div>
         {!open && <button type="button" className="port-btn port-btn-primary" onClick={() => setOpen(true)} disabled={disabled || busy}><Plus size={15} aria-hidden="true" /> Add loop</button>}
       </div>
+      <DiscoveryStatus state={state} discovery={discovery} />
+      {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No matching workspaces found for this repository.</p>}
+      {!open && workspaces?.map(workspace => <div key={workspace.workspaceId} className="space-y-1">
+        <h4 className="text-xs font-medium text-port-text-muted">{workspace.label}</h4>
+        {workspace.loops.length === 0 && <p className="text-xs text-port-text-muted">No loops in this workspace.</p>}
+        {workspace.loops.length > 0 && workspace.loops.every(loop => registered(workspace, loop)) && <p className="text-xs text-port-text-muted">All discovered loops are registered above.</p>}
+        <ul className="divide-y divide-port-border">{workspace.loops.filter(loop => !registered(workspace, loop)).map(loop => <li key={loop.loopId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <div className="min-w-0"><p className="text-sm text-port-text break-words">{loop.loopName}</p><p className="text-xs text-port-text-muted">Native: {MODES[loop.nativeMode] ?? 'Unverified'}</p></div>
+          {existingIds.has(loop.loopId) ? <Pill tone="warning">Conflicting saved loop ID</Pill> : <div className="flex flex-wrap items-center gap-1.5"><Pill>Not registered</Pill>{loop.nativeMode !== 'CREATE_SUGGESTIONS' && <Pill tone="warning">Browser Start held</Pill>}<button type="button" className="port-btn port-btn-secondary" disabled={locked} onClick={() => {
+            setValues({ ...EMPTY_LOOP, workspaceId: workspace.workspaceId, workspaceSlug: workspace.workspaceSlug ?? '', loopId: loop.loopId, loopName: loop.loopName });
+            setWorkspaceUrl(''); setOpen(true);
+          }}>Configure loop</button></div>}
+        </li>)}</ul>
+      </div>)}
       {open && <form onSubmit={add} className="space-y-3">
-        <button type="button" className="port-btn port-btn-secondary" disabled={locked || !canDiscover} onClick={discover}><RefreshCw size={14} aria-hidden="true" />{discovering ? 'Finding loops…' : workspaces ? 'Refresh matching loops' : 'Find matching loops'}</button>
-        {!state.featureEnabled ? <p className="text-xs text-port-text-muted">Enable Stitch in <Link to="/settings/features" className="text-port-accent hover:underline">Settings → Features</Link> to discover loops.</p> : !canDiscover && <p className="text-xs text-port-text-muted">Set up the Stitch CLI runtime and credential to discover loops.</p>}
-        {discoveryError && <p role="alert" className="text-sm text-port-error">{discoveryError.message || 'Unable to discover Stitch loops.'}</p>}
-        {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No matching workspaces found for this repository.</p>}
         {workspaces?.length > 0 && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
           <div className="min-w-0"><label htmlFor={`${id}-workspace`} className="block mb-1 text-sm text-port-text-muted">Workspace</label><select id={`${id}-workspace`} className={FIELD} value={values.workspaceId} required disabled={locked} onChange={chooseWorkspace}>
             <option value="">Choose a workspace</option>
@@ -289,7 +318,7 @@ function AddLoop({ appId, state, existingIds, disabled, busy, onSave }) {
         {duplicate && <p role="alert" className="text-sm text-port-warning">This loop is already registered. Edit its saved settings above.</p>}
         <p className="text-xs text-port-text-muted">Saved with schedule off, dry-run only, and a 120-minute interval.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className="port-btn port-btn-primary" disabled={locked || duplicate || !loop || !validIdentity(values)}>Register loop</button>
+          <button type="submit" className="port-btn port-btn-primary" disabled={locked || duplicate || !loop || values.loopName !== loop.loopName || !validIdentity(values)}>Register loop</button>
           <button type="button" className="port-btn port-btn-secondary" disabled={busy || discovering} onClick={() => { setOpen(false); reset(); }}>Cancel</button>
         </div>
       </form>}
@@ -298,6 +327,14 @@ function AddLoop({ appId, state, existingIds, disabled, busy, onSave }) {
 }
 
 function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
+  const discovery = useLoopDiscovery(state);
+  const workspaces = discovery.data;
+  const discoveredCount = workspaces?.reduce((total, workspace) => total + (workspace.loops?.length ?? 0), 0);
+  const incomplete = workspaces?.filter(workspace => workspace.loops === null).length ?? 0;
+  const findEntry = (workspace, loop) => state.entries.find(entry => entry.workspaceId === workspace.workspaceId
+    && entry.loopId === loop.loopId && workspace.apps?.some(app => app.appId === entry.appId && app.repository.toLowerCase() === entry.repository?.toLowerCase()));
+  const unmatchedEntries = state.entries.filter(entry => !workspaces?.some(workspace => workspace.loops?.some(loop => findEntry(workspace, loop) === entry)));
+
   const appNames = new Map(apps.map(app => [app.id, app.name]));
   const configured = state.entries.filter(entry => entry.enabled);
   const history = state.entries.flatMap(entry => (entry.history ?? []).map(item => ({ entry, item })))
@@ -305,10 +342,52 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
   return <>
     <section className={CARD} aria-label="Managed apps and configured Stitch loops">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold text-port-text">Managed app loops</h2>
-        <div className="flex flex-wrap gap-1.5"><Pill>{state.entries.length} configured</Pill><Pill tone="success">{configured.length} scheduled</Pill><Pill>{state.running.length} running</Pill></div>
+        <h2 className="font-semibold text-port-text">Existing Stitch loops</h2>
+        <div className="flex flex-wrap gap-1.5">{discoveredCount != null && <Pill>{incomplete > 0 && discoveredCount === 0 ? 'Discovery incomplete' : `${discoveredCount} discovered${incomplete > 0 ? ' (partial)' : ''}`}</Pill>}<Pill>{state.entries.length} configured</Pill><Pill tone="success">{configured.length} scheduled</Pill><Pill>{state.running.length} running</Pill></div>
       </div>
-      {state.entries.length > 0 ? <ul className="divide-y divide-port-border">{state.entries.map(entry => <li key={loopKey(entry)} className="flex flex-wrap items-start justify-between gap-2 py-3">
+      <DiscoveryStatus state={state} discovery={discovery} />
+      <p className="text-xs text-port-text-muted">Discovery is read-only. Register a loop only if you want PortOS to automate it.</p>
+      {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No Stitch workspaces found for this credential.</p>}
+      {incomplete > 0 && <p role="alert" className="text-sm text-port-warning">{incomplete} workspace(s) could not be fully read. Refresh discovery to retry.</p>}
+      {workspaces && [true, false].map(managed => {
+        const group = workspaces.filter(workspace => !!workspace.apps?.length === managed);
+        return group.length > 0 && <div key={String(managed)} className="space-y-2">
+          <h3 className="text-sm font-medium text-port-text">{managed ? 'Managed workspaces' : 'Other Stitch workspaces'}</h3>
+          {group.map(workspace => <div key={workspace.workspaceId} className="rounded-lg border border-port-border p-3 space-y-2">
+        <div className="flex flex-wrap justify-between items-start gap-2">
+          <div className="min-w-0"><h3 className="font-medium text-port-text break-words">{workspace.label}</h3>
+            <p className="text-xs text-port-text-muted break-words">{workspace.repositories?.join(', ') || workspace.repository || 'No verified repository binding'}</p>
+          </div>
+          {workspace.apps?.length === 1 ? <Link to={appPath(workspace.apps[0].appId)} className="text-sm text-port-accent hover:underline">Configure {workspace.apps[0].appName}</Link>
+            : <Pill tone="warning">{workspace.apps?.length > 1 ? 'Multiple matching managed apps' : workspace.error && !workspace.repository ? 'Repository not verified' : 'Not managed on this instance'}</Pill>}
+        </div>
+        {workspace.error && <p role="alert" className="text-sm text-port-error">{workspace.error}</p>}
+        {workspace.loops?.length === 0 && <p className="text-sm text-port-text-muted">No loops in this workspace.</p>}
+        <ul className="divide-y divide-port-border">{workspace.loops?.map(loop => {
+          const entry = findEntry(workspace, loop);
+          return <li key={loop.loopId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="min-w-0 flex-1 basis-48">
+              <p className="text-sm text-port-text break-words">{loop.loopName}</p>
+              {entry?.lastResult?.message && <p className="text-xs text-port-text-muted break-words">{entry.lastResult.message}</p>}
+              {workspace.apps?.map(app => <Link key={app.appId} to={appPath(app.appId)} className="text-xs text-port-accent hover:underline mr-2">{app.appName} settings</Link>)}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Pill tone={loop.nativeMode === 'CREATE_SUGGESTIONS' ? 'muted' : 'warning'}>Native: {MODES[loop.nativeMode] ?? 'Unverified'}</Pill>
+              {entry ? <>
+                <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
+                <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>
+                {isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
+                <Outcome result={entry.lastResult} />
+              </> : <Pill>Not registered</Pill>}
+              {(loop.nativeMode !== 'CREATE_SUGGESTIONS' || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state) || entry?.lastStart?.state === 'pending') && <Pill tone="warning">Browser Start held</Pill>}
+            </div>
+          </li>;
+        })}</ul>
+      </div>)}
+        </div>;
+      })}
+      {unmatchedEntries.length > 0 && <h3 className="text-sm font-medium text-port-text">Saved loops{workspaces ? ' not in current discovery' : ''}</h3>}
+      {unmatchedEntries.length > 0 ? <ul className="divide-y divide-port-border">{unmatchedEntries.map(entry => <li key={loopKey(entry)} className="flex flex-wrap items-start justify-between gap-2 py-3">
         <div className="min-w-0 flex-1 basis-48 space-y-1">
           <Link to={appPath(entry.appId)} className="font-medium text-port-accent hover:underline break-words">{appNames.get(entry.appId) || entry.appId}</Link>
           <p className="text-sm text-port-text break-words">{entry.loopName}</p>
@@ -317,11 +396,11 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
         </div>
         <div className="flex flex-wrap gap-1.5 items-center">
           {isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
-          <Pill>{entry.enabled ? `${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
+          <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
           <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>
           <Outcome result={entry.lastResult} />
         </div>
-      </li>)}</ul> : <p className="text-sm text-port-text-muted">No Stitch loops registered yet. Choose a managed app below to register one.</p>}
+      </li>)}</ul> : null}
       <h3 className="text-sm font-medium text-port-text">Configure an app</h3>
       {appsError && <ListLoadError what="managed apps" error={appsError} onRetry={onRefreshApps} />}
       {!appsLoaded && !appsError && <p className="text-xs text-port-text-muted">Loading managed apps…</p>}
@@ -335,6 +414,24 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
         <p className="text-sm text-port-text break-words">{item.message}</p>
       </li>)}</ol>}
     </section>
+  </>;
+}
+
+function AppOverview({ app, state, entries, disabled, busy, onSave, onRun }) {
+  const discovery = useLoopDiscovery(state, app.id);
+  const freshMode = entry => discovery.data?.find(workspace => workspace.workspaceId === entry.workspaceId
+    && workspace.repository?.toLowerCase() === entry.repository?.toLowerCase())?.loops.find(loop => loop.loopId === entry.loopId)?.nativeMode;
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-semibold text-port-text">Loops for {app.name}</h2>
+      <Link to="/apps/stitch" className="text-sm text-port-accent hover:underline">All Stitch configuration &amp; health</Link>
+    </div>
+    {!entries.length && <p className="text-sm text-port-text-muted">No local automation registered for this app.</p>}
+    {entries.map(entry => {
+      const mode = discovery.error ? undefined : freshMode(entry);
+      return <LoopCard key={loopKey(entry)} discoveredMode={mode} entry={mode === undefined ? entry : { ...entry, nativeMode: mode }} state={state} disabled={disabled} busy={busy} onSave={onSave} onRun={onRun} />;
+    })}
+    <AddLoop state={state} discovery={discovery} entries={entries} disabled={disabled} busy={busy || state.running.length > 0} onSave={onSave} />
   </>;
 }
 
@@ -368,14 +465,6 @@ export default function StitchAutomation({ app, apps = [], appsLoaded = false, a
   return <div className="space-y-4 min-w-0" aria-busy={busy || undefined}>
     <Health state={state} onRefresh={() => { setActionError(null); refetch(); }} stale={Boolean(error)} busy={busy} />
     {actionError && <p role="alert" className="rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm text-port-error">{actionError.message || 'Stitch operation failed.'}</p>}
-    {app ? <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold text-port-text">Loops for {app.name}</h2>
-        <Link to="/apps/stitch" className="text-sm text-port-accent hover:underline">All Stitch configuration &amp; health</Link>
-      </div>
-      {!entries.length && <p className="text-sm text-port-text-muted">No loops registered for this app.</p>}
-      {entries.map(entry => <LoopCard key={loopKey(entry)} entry={entry} state={state} disabled={Boolean(error)} busy={busy} onSave={onSave} onRun={onRun} />)}
-      <AddLoop key={app.id} appId={app.id} state={state} existingIds={new Set(entries.map(entry => entry.loopId))} disabled={Boolean(error)} busy={busy || state.running.length > 0} onSave={onSave} />
-    </> : <GlobalOverview state={state} apps={apps} appsLoaded={appsLoaded} appsError={appsError} onRefreshApps={onRefreshApps} />}
+    {app ? <AppOverview key={app.id} app={app} state={state} entries={entries} disabled={Boolean(error)} busy={busy} onSave={onSave} onRun={onRun} /> : <GlobalOverview state={state} apps={apps} appsLoaded={appsLoaded} appsError={appsError} onRefreshApps={onRefreshApps} />}
   </div>;
 }
