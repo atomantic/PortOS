@@ -11,9 +11,10 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 
 const ITEM_SELECTOR = '[role="menuitem"]';
 const MENU_WIDTH = 224;
+const DESKTOP_QUERY = '(min-width: 40rem)';
 const ROUTE_LINK_CLASS = 'flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded border border-transparent px-2 py-1 text-[13px] text-port-text transition-colors hover:bg-port-bg aria-[current=page]:border-port-accent/40 aria-[current=page]:bg-port-accent/20 aria-[current=page]:text-port-accent-text pointer-fine:sm:min-h-0';
 
-function GroupMenu({ group, activeTab, open, onOpenChange, onPick }) {
+function GroupMenu({ group, activeTab, open, onOpenChange, onPick, menuId }) {
   const wrapperRef = useRef(null);
   const focusLastOnOpen = useRef(false);
   const { triggerRef, popoverRef, style } = usePopoverPosition({
@@ -76,6 +77,7 @@ function GroupMenu({ group, activeTab, open, onOpenChange, onPick }) {
         ref={triggerRef}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         title={group.label}
         onClick={() => onOpenChange(!open)}
         onKeyDown={(event) => {
@@ -104,10 +106,11 @@ function GroupMenu({ group, activeTab, open, onOpenChange, onPick }) {
       {open && createPortal(
         <div
           ref={menuRef}
+          id={menuId}
           role="menu"
           aria-label={group.label}
           onKeyDown={handleMenuKeyDown}
-          className="fixed z-[100] hidden sm:block max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card port-opaque-surface py-1 shadow-lg"
+          className="fixed z-[100] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card port-opaque-surface py-1 shadow-lg"
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,
@@ -148,12 +151,17 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, a
   const instanceId = useId();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState(null);
-  const navRef = useRef(null);
   const rowRef = useRef(null);
   const selectRef = useRef(null);
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_QUERY).matches === false);
+  const compactRef = useRef(compact);
   const pickedTab = useRef(null);
-  const moveToSelect = useRef(false);
+  const pendingFocus = useRef(null);
+  const menuId = `${instanceId}-menu`;
+  const focusDesktopRoute = useCallback(() => {
+    const row = rowRef.current;
+    (row?.querySelector('a[aria-current="page"]') || row?.querySelector('a[href]'))?.focus({ preventScroll: true });
+  }, []);
 
   // Close the menu in the render that changes the tab. An effect would also run after
   // the first render and undo a click that came before it.
@@ -163,59 +171,54 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, a
     setOpenGroup(null);
   }
 
-  // Width of the actual content pane, not the window: sidebars, embedded views
-  // and a wider active group can make even a desktop strip too long. Keep the
-  // compact strip measurable (but out of layout/keyboard navigation).
+  // Keep the desktop row measurable but inert in compact mode. One state owns
+  // both the viewport breakpoint and pane overflow so CSS cannot hide the
+  // focused control before we can transfer its focus.
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
+    const media = window.matchMedia?.(DESKTOP_QUERY);
     const measure = () => {
-      if (!row.clientWidth) return;
-      const next = row.scrollWidth > row.clientWidth + 1;
-      if (next && (row.contains(document.activeElement) || openGroup)) moveToSelect.current = true;
+      const next = media?.matches === false || (row.clientWidth > 0 && row.scrollWidth > row.clientWidth + 1);
+      if (next === compactRef.current) return;
+      const active = document.activeElement;
+      pendingFocus.current = null;
+      if (next && (row.contains(active) || document.getElementById(menuId)?.contains(active))) {
+        pendingFocus.current = 'select';
+      } else if (!next && active === selectRef.current) {
+        pendingFocus.current = 'desktop';
+      }
+      compactRef.current = next;
       setCompact(next);
       if (next) setOpenGroup(null);
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    for (const child of row.children) observer.observe(child);
-    return () => observer.disconnect();
-  }, [groups, activeTab, openGroup]);
+    media?.addEventListener?.('change', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(row);
+    for (const child of row.children) observer?.observe(child);
+    return () => {
+      media?.removeEventListener?.('change', measure);
+      observer?.disconnect();
+    };
+  }, [groups, activeTab, menuId]);
 
   useLayoutEffect(() => {
-    if (compact && moveToSelect.current) {
-      moveToSelect.current = false;
-      selectRef.current?.focus({ preventScroll: true });
-    }
-  }, [compact]);
+    const target = pendingFocus.current;
+    pendingFocus.current = null;
+    if (target === 'select' && compact) selectRef.current?.focus({ preventScroll: true });
+    if (target === 'desktop' && !compact) focusDesktopRoute();
+  }, [compact, focusDesktopRoute]);
 
   // Picking a tab from a menu removes both the menu and its button, because that
   // group moves into the row. Keep the keyboard user's place on the picked tab.
   useEffect(() => {
     if (pickedTab.current === activeTab && document.activeElement === document.body) {
       if (compact) selectRef.current?.focus();
-      else navRef.current?.querySelector('a[aria-current="page"]')?.focus();
+      else focusDesktopRoute();
     }
     pickedTab.current = null;
-  }, [activeTab, compact]);
-
-  // Close any open desktop group menu portal when crossing below the `sm` breakpoint
-  // so it never lingers over the mobile grouped `<select>`.
-  useEffect(() => {
-    if (!openGroup || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const media = window.matchMedia('(min-width: 40rem)');
-    if (!media.matches) {
-      setOpenGroup(null);
-      return undefined;
-    }
-    const onMediaChange = (event) => {
-      if (!event.matches) setOpenGroup(null);
-    };
-    media.addEventListener?.('change', onMediaChange);
-    return () => media.removeEventListener?.('change', onMediaChange);
-  }, [openGroup]);
+  }, [activeTab, compact, focusDesktopRoute]);
 
   if (!groups || groups.length === 0) return null;
 
@@ -229,8 +232,8 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, a
   const selectId = `${instanceId}-select`;
 
   return (
-    <nav ref={navRef} aria-label={ariaLabel} className={`relative w-full min-w-0 shrink-0 ${className}`.trim()}>
-      <div className={`${compact ? '' : 'sm:hidden'} border-b border-port-border px-3 py-2`.trim()}>
+    <nav aria-label={ariaLabel} className={`relative w-full min-w-0 shrink-0 ${className}`.trim()}>
+      <div className={`${compact ? '' : 'hidden'} border-b border-port-border px-3 py-2`.trim()}>
         <label htmlFor={selectId} className="sr-only">{ariaLabel}</label>
         <select
           id={selectId}
@@ -251,7 +254,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, a
         ref={rowRef}
         aria-hidden={compact || undefined}
         inert={compact || undefined}
-        className={`hidden sm:flex flex-nowrap items-center gap-x-2 border-b border-port-border px-3 py-1 ${compact ? 'absolute inset-x-0 top-0 invisible pointer-events-none overflow-hidden' : 'overflow-x-auto scrollbar-hide'}`}
+        className={`flex flex-nowrap items-center gap-x-2 border-b border-port-border px-3 py-1 ${compact ? 'absolute inset-x-0 top-0 invisible pointer-events-none overflow-hidden' : 'overflow-x-auto scrollbar-hide'}`}
       >
         {groups.map((group, index) => {
           const labelId = `${instanceId}-group-${index}`;
@@ -299,6 +302,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, a
             <div key={group.label} className={`flex shrink-0 items-center ${divider}`.trim()}>
               <GroupMenu
                 group={group}
+                menuId={menuId}
                 activeTab={activeTab}
                 open={openGroup === group.label}
                 onOpenChange={(next) => setOpenGroup(next ? group.label : null)}
