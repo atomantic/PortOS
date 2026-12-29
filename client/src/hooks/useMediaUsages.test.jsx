@@ -8,7 +8,7 @@ vi.mock('./useSocketEvent', () => ({
 const lookupMediaUsages = vi.hoisted(() => vi.fn());
 vi.mock('../services/apiMedia.js', () => ({ lookupMediaUsages }));
 
-import { useMediaUsages, noteMediaUsageKey, refreshMediaUsages } from './useMediaUsages.js';
+import { useMediaUsages, retainMediaUsageKey, refreshMediaUsages } from './useMediaUsages.js';
 
 const usage = (id) => [{ source: 'storyboard', label: 'Storyboard', id, title: id, role: '', href: `/${id}` }];
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
@@ -37,15 +37,22 @@ describe('useMediaUsages', () => {
     expect(Object.keys(result.current).sort()).toEqual(['image:used1.png', 'image:used2.png']);
   });
 
-  it('registers card keys through noteMediaUsageKey in one coalesced request', async () => {
+  it('registers and releases card keys through one coalesced lookup', async () => {
     const { result } = renderHook(() => useMediaUsages());
-    noteMediaUsageKey('image:used3.png');
-    noteMediaUsageKey('image:used4.png');
+    const release3 = retainMediaUsageKey('image:used3.png');
+    const release4 = retainMediaUsageKey('image:used4.png');
     await settle();
     expect(lookupMediaUsages).toHaveBeenCalledTimes(1);
     expect(lookupMediaUsages.mock.calls[0][0]).toEqual(['image:used3.png', 'image:used4.png']);
     expect(result.current['image:used3.png']).toBeTruthy();
     expect(result.current['image:used4.png']).toBeTruthy();
+
+    release3();
+    act(() => reconcile.fn());
+    await settle();
+    expect(lookupMediaUsages.mock.calls[1][0]).toEqual(['image:used4.png']);
+    expect(result.current['image:used3.png']).toBeUndefined();
+    release4();
   });
 
   it('re-fetches the active keys on reconnect and refresh, dropping entries that stopped being used', async () => {

@@ -410,8 +410,12 @@ export const overrideVerification = (params, options = {}) =>
     ...options,
   });
 
-// Which machines hold each media file: { self, items: { '<kind>:<filename>': { holders, primaryInstanceId } } }.
-export const getMediaHolders = (options = {}) => request('/media/holders', options);
+// Which machines hold the requested cards' files, keyed by filename.
+export const lookupMediaHolders = (keys, options = {}) => request('/media/holders/lookup', {
+  method: 'POST',
+  body: JSON.stringify({ keys }),
+  ...options,
+});
 
 // Keep `instanceId`'s copy of the file and release every other holder's.
 // Resolves { primaryInstanceId, released, pending, kept }.
