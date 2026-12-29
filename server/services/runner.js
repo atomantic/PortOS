@@ -651,9 +651,16 @@ async function executeAdmittedCliRun({
   // only after a stretch with no output and no process or workspace activity.
   const effectiveTimeout = timeout ?? provider.timeout ?? 300000;
   const stallMs = !(effectiveTimeout > 0) && Number(stallTimeoutMs) > 0 ? Number(stallTimeoutMs) : 0;
+  const stallProbeMs = stallMs > 0 ? Math.min(30_000, stallMs) : 0;
   let lastProgressAt = Date.now();
   let clockStopped = false;
+  let stallSample = null;
+  let stallHandle = null;
   const noteProgress = () => { lastProgressAt = Date.now(); };
+  const noteStreamProgress = () => {
+    noteProgress();
+    stallSample = null;
+  };
   const killForClock = (message) => {
     if (!childProcess || childProcess.killed) return;
     console.log(`⏱️ Run ${runId} ${message}`);
@@ -667,23 +674,40 @@ async function executeAdmittedCliRun({
   const timeoutHandle = effectiveTimeout > 0 ? setTimeout(() => {
     killForClock(`CLI run timed out after ${effectiveTimeout}ms`);
   }, effectiveTimeout) : null;
-  let stallSample = null;
-  const stallHandle = stallMs > 0 ? setInterval(() => {
-    if (clockStopped) return;
-    const pid = childProcess?.pid;
-    void sampleCliActivity(pid, runCwd).then((sample) => {
+  const scheduleStallCheck = (delayMs) => {
+    if (clockStopped || stallProbeMs <= 0) return;
+    stallHandle = setTimeout(() => {
+      stallHandle = null;
       if (clockStopped) return;
-      if (activityAdvanced(stallSample, sample)) noteProgress();
-      stallSample = sample;
-      if (Date.now() - lastProgressAt >= stallMs) {
-        killForClock(`CLI run timed out after ${stallMs}ms with no output or process activity (stalled)`);
+      const silentMs = Math.max(0, Date.now() - lastProgressAt);
+      if (silentMs < stallProbeMs) {
+        stallSample = null;
+        scheduleStallCheck(Math.max(1, stallProbeMs - silentMs));
+        return;
       }
-    }).catch(() => { /* a failed probe is not a stall */ });
-  }, Math.min(30_000, stallMs)) : null;
-  stallHandle?.unref?.();
+      const probeStartedAt = Date.now();
+      const pid = childProcess?.pid;
+      void sampleCliActivity(pid, runCwd).then((sample) => {
+        if (clockStopped || lastProgressAt > probeStartedAt) return;
+        if (activityAdvanced(stallSample, sample)) noteProgress();
+        stallSample = sample;
+        if (Date.now() - lastProgressAt >= stallMs) {
+          killForClock(`CLI run timed out after ${stallMs}ms with no output or process activity (stalled)`);
+        }
+      }).catch(() => { /* a failed probe is not a stall */ }).finally(() => {
+        if (clockStopped) return;
+        const nextDelay = lastProgressAt > probeStartedAt
+          ? Math.max(1, stallProbeMs - Math.max(0, Date.now() - lastProgressAt))
+          : stallProbeMs;
+        scheduleStallCheck(nextDelay);
+      });
+    }, delayMs);
+    stallHandle?.unref?.();
+  };
+  if (stallProbeMs > 0) scheduleStallCheck(stallProbeMs);
 
   childProcess.stdout?.on('data', (data) => {
-    noteProgress();
+    noteStreamProgress();
     if (claudeMessages) {
       claudeMessages.push(stdoutDecoder.write(data));
       return;
@@ -696,7 +720,7 @@ async function executeAdmittedCliRun({
   });
 
   childProcess.stderr?.on('data', (data) => {
-    noteProgress();
+    noteStreamProgress();
     const text = data.toString();
     output += text;
     if (isClaude && !claudeSignInExpiring) {
@@ -757,7 +781,7 @@ async function executeAdmittedCliRun({
     try {
       clockStopped = true;
       if (timeoutHandle) clearTimeout(timeoutHandle);
-      if (stallHandle) clearInterval(stallHandle);
+      if (stallHandle) clearTimeout(stallHandle);
       toolkit.services.runner.unregisterExternalRun(runId);
       cleanupPromptFile();
       await cleanupVisionFiles().catch((error) => console.error(`❌ Failed to clean CLI vision files: ${error.message}`));
