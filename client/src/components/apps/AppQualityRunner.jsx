@@ -26,7 +26,7 @@ export default function AppQualityRunner({ app, children }) {
     return next;
   });
   const [mode, setMode] = useState('file-issues');
-  const [auditDepth, setAuditDepth] = useState('quick');
+  const [auditDepth, setAuditDepth] = useState('deep');
   const [prCompletion, setPrCompletion] = useState('inherit');
   const [effort, setEffort] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,7 @@ export default function AppQualityRunner({ app, children }) {
     setBusy(true);
     setError('');
     const response = await startMaintenanceRun({ appId: app.id, providerId: picker.selectedProviderId, model: picker.selectedModel,
-      effort: effort || null, mode, ...(auditDepth === 'deep' ? { auditDepth } : {}), claimBetweenAudits: false, taskTypes,
+      effort: effort || null, mode, auditDepth, claimBetweenAudits: false, taskTypes,
       ...(mode === 'fix' && prCompletion ? { prCompletion } : {}),
       // A category picked by name is the user's explicit choice and runs even if
       // the repository scan says it cannot apply; batch selections stay gated.
@@ -120,18 +120,18 @@ export default function AppQualityRunner({ app, children }) {
     </div>
     <label htmlFor="quality-depth" className="block text-sm">Audit depth
       <select id="quality-depth" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={auditDepth} disabled={busy} onChange={event => setAuditDepth(event.target.value)}>
-        <option value="quick">Quick — broad scan, focused review</option>
         <option value="deep">{mode === 'fix' ? 'Deep — extended investigation and multiple fixes' : 'Deep — extended investigation and thorough issue filing'}</option>
+        <option value="quick">Quick — broad scan, focused review</option>
       </select>
     </label>
-    {auditDepth === 'deep' && <p className="text-xs text-gray-400">Spend more time investigating high-risk paths and {mode === 'fix' ? 'fixing multiple worthwhile issues' : 'thoroughly filing worthwhile findings as issues'} in one run. The summary reports coverage and remaining limits; Deep does not certify every file.</p>}
+    {auditDepth === 'deep' && <p className="text-xs text-port-text-muted">Spend more time investigating high-risk paths and {mode === 'fix' ? 'fixing multiple worthwhile issues' : 'thoroughly filing worthwhile findings as issues'} in one run. The summary reports coverage and remaining limits; Deep does not certify every file.</p>}
     {mode === 'fix' && <div><label htmlFor="quality-publication" className="block text-sm">Pull requests
       <select id="quality-publication" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={prCompletion} disabled={busy} onChange={event => setPrCompletion(event.target.value)}>
         <option value="draft">Drafts for review — never merge</option>
         <option value="inherit">Follow saved policy — may merge automatically</option>
       </select>
     </label>
-      <p className="text-xs text-gray-400 mt-1">{prCompletion === 'inherit' ? 'Each check uses its saved PR completion policy; fixes and quality snapshots may merge automatically.' : 'Fixes stay in draft pull requests for review. Automatic quality snapshot publication is skipped.'} This setting does not schedule additional checks or rescans.</p>
+      <p className="text-xs text-port-text-muted mt-1">{prCompletion === 'inherit' ? 'Each check uses its saved PR completion policy; fixes and quality snapshots may merge automatically.' : 'Fixes stay in draft pull requests for review. Automatic quality snapshot publication is skipped.'} This setting does not schedule additional checks or rescans.</p>
     </div>}
     <ProviderModelSelector layout="stacked" composeMethods={['cli', 'tui']} providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
       availableModels={picker.availableModels} onProviderChange={value => { picker.setSelectedProviderId(value); setEffort(''); }}
@@ -141,9 +141,9 @@ export default function AppQualityRunner({ app, children }) {
       <span>Providers could not be loaded.</span>
       <button type="button" className={RUNNER_ACTION} onClick={picker.retry}>Retry</button>
     </p>}
-    <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
+    <p className="text-xs text-port-text-muted">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
-    {batchSelection && openCount > 0 && taskTypes.length > 0 && <p className="text-xs text-gray-400">Left out: {formatCount(openCount)} already in another batch.</p>}
+    {batchSelection && openCount > 0 && taskTypes.length > 0 && <p className="text-xs text-port-text-muted">Left out: {formatCount(openCount)} already in another batch.</p>}
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={start} disabled={busy || Boolean(runDisabledReason)}
         className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length > 1 ? `Run ${taskTypes.length} checks now` : 'Run now'}</button>
@@ -152,7 +152,7 @@ export default function AppQualityRunner({ app, children }) {
         if (showArchived) next.delete('qualityHistory'); else next.set('qualityHistory', 'archived');
         return next;
       })}>{showArchived ? 'View current runs' : `View archived runs (${formatCount(runs.filter(run => run.archivedAt).length)})`}</button>
-      {runDisabledReason && <span className="text-xs text-gray-400">{runDisabledReason}</span>}
+      {runDisabledReason && <span className="text-xs text-port-text-muted">{runDisabledReason}</span>}
     </div>
     {(loading || loadError) && (
       <p className="text-xs flex flex-wrap items-center gap-2" role="status">
@@ -168,12 +168,12 @@ export default function AppQualityRunner({ app, children }) {
       <span>{error}</span>
       <button type="button" className={RUNNER_ACTION} onClick={() => setError('')}>Dismiss</button>
     </p>}
-    {showArchived && <p className="text-xs text-gray-400">Archived history retains evidence and findings. Restoring a card does not restart its run.</p>}
-    {showArchived && visibleRuns.length === 0 && !loading && !loadError && <p className="text-xs text-gray-400">No archived runs yet.</p>}
+    {showArchived && <p className="text-xs text-port-text-muted">Archived history retains evidence and findings. Restoring a card does not restart its run.</p>}
+    {showArchived && visibleRuns.length === 0 && !loading && !loadError && <p className="text-xs text-port-text-muted">No archived runs yet.</p>}
     {visibleRuns.filter((run, index) => showArchived || (run.status !== 'completed' && (run.status === 'running' || run.auditDepth === 'deep' || index === 0))).map(run => <div key={run.id} className="space-y-2 border-t border-port-border pt-3">
       <MaintenanceRunStatus run={run} stepLabel={categories.find(category => category.id === maintenanceRunProgress(run).step)?.label} hideReason />
       {run.reason && !maintenanceRoutineReason(run) && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
-      {run.auditDepth === 'deep' && !run.auditWorkflow && <p className="text-xs text-gray-400">Historical exhaustive audit — evidence retained; start a new Deep run above.</p>}
+      {run.auditDepth === 'deep' && !run.auditWorkflow && <p className="text-xs text-port-text-muted">Historical exhaustive audit — evidence retained; start a new Deep run above.</p>}
       {run.status !== 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => archive(run.id, !run.archivedAt)}>{run.archivedAt ? 'Restore run history' : 'Archive run history'}</button>}
       {run.status === 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => stop(run.id)}>Stop remaining checks</button>}
     </div>)}
@@ -216,13 +216,13 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
             <p className="break-words"><span className="font-medium">{label}</span> · {state} · {formatCount(done)}/{formatCount(total)} complete · {formatCount(remaining)} pending
               {run.active?.agentId && <> · <Link className="text-port-accent underline pointer-coarse:inline-block pointer-coarse:py-3 pointer-coarse:-my-3" to={`/cos/agents/${encodeURIComponent(run.active.agentId)}`}>View active agent</Link></>}
             </p>
-            {run.reason && !maintenanceRoutineReason(run) && <p className="text-gray-400 break-words">{run.reason}</p>}
+            {run.reason && !maintenanceRoutineReason(run) && <p className="text-port-text-muted break-words">{run.reason}</p>}
           </div>
           <button type="button" disabled={busy} onClick={() => onStop(run.id)} aria-label="Stop remaining checks"
             className="min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded border border-port-border px-3 text-port-accent hover:border-port-accent disabled:opacity-50">Stop<span className="hidden sm:inline"> remaining checks</span></button>
         </li>)}
       </ul>
-      <p className="text-gray-400">Stopping prevents later checks. Work already queued or running can still finish.</p>
+      <p className="text-port-text-muted">Stopping prevents later checks. Work already queued or running can still finish.</p>
     </>}
   </section>;
 }
