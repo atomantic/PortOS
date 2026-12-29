@@ -221,12 +221,12 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
   const recordingIdRef = useRef(0);
   const pendingRef = useRef(null);
   const queuedActionRef = useRef(null);
-  const mountedRef = useMounted();
   const latestRef = useRef({});
   latestRef.current = { ensure, onPlaceTake, laneName: lane.name };
 
   useEffect(() => {
     if (inert) return undefined;
+    let active = true;
     const onMessage = (event) => {
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
       const msg = event.data;
@@ -272,17 +272,21 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
           const res = await renderTrackCode(id, form, { silent: true });
           const renderId = res?.track ? activeRenderId(res.track) : undefined;
           await placeTake({ trackId: id, ...(renderId ? { renderId } : {}) });
-          if (mountedRef.current) {
+          if (active) {
             setRefreshKey((n) => n + 1);
             toast.success(`Recorded ${lang.label} take onto ${laneName}`);
           }
         })()
-          .catch((err) => { if (mountedRef.current) setFrameError(err?.message || 'Could not save the recorded take'); })
-          .finally(() => { if (mountedRef.current) setSaving(false); });
+          .catch((err) => { if (active) setFrameError(err?.message || 'Could not save the recorded take'); })
+          .finally(() => { if (active) setSaving(false); });
       }
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      // An accepted take keeps saving. Only this frame's UI is retired.
+      active = false;
+      window.removeEventListener('message', onMessage);
+    };
   }, [inert, language]);
 
   const post = (msg) => frameRef.current?.contentWindow?.postMessage(msg, '*');
