@@ -173,7 +173,6 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
     getByRole: () => ({ or: () => ({
       count: async () => 1,
       evaluate: async fn => fn({ getAttribute: () => String(state.lyrics) }),
-      elementHandle: async () => ({ getAttribute: () => String(state.lyrics) }),
       click: async () => { state.lyrics = !state.lyrics; state.clicked.push('Show Lyrics'); },
     }) }),
     waitForFunction: async (fn, arg) => {

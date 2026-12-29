@@ -140,7 +140,7 @@ describe.skipIf(!executablePath)('asset references on touch cards', () => {
       await fallback.waitFor();
       expect(await fallback.inputValue()).toBe(origin + 'data/videos/real.mp4');
       await fallback.tap();
-      await page.waitForFunction(el => el.selectionEnd === el.value.length, await fallback.elementHandle());
+      await expect.poll(() => fallback.evaluate(el => el.selectionEnd === el.value.length), { timeout: 7000 }).toBe(true);
       expect(await fallback.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([0, (await fallback.inputValue()).length]);
       expect(await page.evaluate(() => window.actions)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

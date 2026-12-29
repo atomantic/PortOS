@@ -452,11 +452,10 @@ async function setShowLyrics(page, wanted) {
   const before = await read();
   if (before === null) throw new Error('cannot read Show Lyrics state');
   if (before !== wanted) await control.click({ timeout: T });
-  await page.waitForFunction(({ element, wanted }) => {
-    const aria = element.getAttribute('aria-checked');
-    const state = aria === 'true' ? true : aria === 'false' ? false : typeof element.checked === 'boolean' ? element.checked : null;
-    return state === wanted;
-  }, { element: await control.elementHandle(), wanted }, { timeout: T });
+  await pollUntil(async () => (await read()) === wanted, {
+    timeoutMs: T,
+    timeoutMessage: 'Show Lyrics state did not change',
+  });
   return wanted;
 }
 
