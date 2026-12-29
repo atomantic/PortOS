@@ -1400,3 +1400,175 @@ describe('decision examples of a peer-changed capture', () => {
     expect(removeDecisionExample).toHaveBeenLastCalledWith({ decisionId: 'brain-destination', premise: 'Rewritten capture' });
   });
 });
+
+describe('bounded top-K pagination parity and edge cases', () => {
+  const TOKEN = 'topk-parity-fixture';
+  const BASE_MS = Date.parse('2096-06-01T00:00:00.000Z');
+  const GROUPS = 6;
+  const PER_GROUP = 10; // 60 records total so k = limit + 1 <= N/2 exercises the heap path
+  const seeded = { inbox: [], projects: [], links: [] };
+
+  const refCompare = (a, b) => (b.ms - a.ms) || a.id.localeCompare(b.id);
+  const refCursorOf = (row) => `${String(row.ms).padStart(15, '0')}_${row.id}`;
+  const fullSortPage = (rows, { cursor, limit, offset = 0 }) => {
+    const sorted = [...rows].sort(refCompare);
+    const total = sorted.length;
+    let remaining = sorted;
+    if (cursor) {
+      const m = /^(\d+)_(.*)$/s.exec(cursor);
+      if (m) {
+        const cMs = Number(m[1]);
+        const cId = m[2];
+        remaining = sorted.filter((r) => r.ms < cMs || (r.ms === cMs && r.id.localeCompare(cId) > 0));
+      }
+    } else if (offset > 0) {
+      remaining = sorted.slice(offset);
+    }
+    const pageRows = Number.isFinite(limit) ? remaining.slice(0, Math.max(0, limit)) : remaining;
+    const hasMore = Number.isFinite(limit) && remaining.length > Math.max(0, limit);
+    const nextCursor = hasMore && pageRows.length > 0 ? refCursorOf(pageRows[pageRows.length - 1]) : null;
+    return { pageIds: pageRows.map((r) => r.id), total, nextCursor };
+  };
+
+  afterAll(() => {
+    for (const [type, rows] of Object.entries(seeded)) {
+      for (const { id } of rows) {
+        rmSync(join(getTempRoot(), 'brain', type, id), { recursive: true, force: true });
+      }
+    }
+    brainStorage.invalidateAllCaches();
+  });
+
+  const seedFixture = async () => {
+    if (seeded.inbox.length > 0) return;
+    for (let g = 0; g < GROUPS; g++) {
+      const ms = BASE_MS + g * 60_000;
+      const iso = new Date(ms).toISOString();
+      for (let i = 0; i < PER_GROUP; i++) {
+        // Deliberately non-monotonic ids across groups to stress timestamp + id tiebreaks
+        const suffix = `${String(GROUPS - g).padStart(2, '0')}-${String((i * 7) % PER_GROUP).padStart(2, '0')}-${i}`;
+        const inboxId = `topk-in-${suffix}`;
+        await writeRawRecord('inbox', inboxId, {
+          id: inboxId,
+          capturedText: `${TOKEN} capture ${suffix}`,
+          title: `${TOKEN} ${suffix}`,
+          status: 'filed',
+          capturedAt: iso,
+          createdAt: iso,
+          updatedAt: iso,
+        });
+        seeded.inbox.push({ id: inboxId, ms });
+
+        const projectId = `topk-pr-${suffix}`;
+        await writeRawRecord('projects', projectId, {
+          id: projectId,
+          name: `${TOKEN} project ${suffix}`,
+          title: `${TOKEN} project ${suffix}`,
+          status: 'active',
+          createdAt: iso,
+          updatedAt: iso,
+        });
+        seeded.projects.push({ id: projectId, ms });
+
+        const linkId = `topk-lk-${suffix}`;
+        await writeRawRecord('links', linkId, {
+          id: linkId,
+          url: `https://example.com/${TOKEN}/${suffix}`,
+          linkType: TOKEN,
+          createdAt: iso,
+          updatedAt: iso,
+        });
+        seeded.links.push({ id: linkId, ms });
+      }
+    }
+    brainStorage.invalidateAllCaches();
+  };
+
+  it('matches full-sort output across page 1, cursor tie-group walks, malformed cursors, and offsets', async () => {
+    await seedFixture();
+
+    for (const [label, rows, fetchPage] of [
+      ['getInboxPage', seeded.inbox, (opts) => brainStorage.getInboxPage({ search: TOKEN, ...opts })],
+      ['getEntityPage', seeded.projects, (opts) => brainStorage.getEntityPage('projects', { search: TOKEN, ...opts })],
+    ]) {
+      // Walk every page via cursor with limit = 7 so tie groups of 10 cross every boundary
+      let cursor;
+      let pages = 0;
+      do {
+        const expected = fullSortPage(rows, { cursor, limit: 7 });
+        const actual = await fetchPage({ cursor, limit: 7 });
+        expect({ label, pages, ids: actual.items.map((r) => r.id), total: actual.total, nextCursor: actual.nextCursor })
+          .toEqual({ label, pages, ids: expected.pageIds, total: expected.total, nextCursor: expected.nextCursor });
+        cursor = actual.nextCursor;
+        pages += 1;
+      } while (cursor);
+      expect(pages).toBe(Math.ceil(rows.length / 7));
+
+      // Malformed cursor falls back to page 1 and ignores offset (matches rowsAfterCursor contract)
+      const malformedExpected = fullSortPage(rows, { cursor: 'not-a-valid-cursor', limit: 7, offset: 15 });
+      const malformedActual = await fetchPage({ cursor: 'not-a-valid-cursor', limit: 7, offset: 15 });
+      expect(malformedActual.items.map((r) => r.id)).toEqual(malformedExpected.pageIds);
+      expect(malformedActual.total).toBe(malformedExpected.total);
+      expect(malformedActual.nextCursor).toBe(malformedExpected.nextCursor);
+
+      // Offset > 0: small offset (bounded heap path) and deep offset (array-sort fallback path)
+      for (const offset of [5, 45, 100]) {
+        const offsetExpected = fullSortPage(rows, { limit: 7, offset });
+        const offsetActual = await fetchPage({ limit: 7, offset });
+        expect(offsetActual.items.map((r) => r.id)).toEqual(offsetExpected.pageIds);
+        expect(offsetActual.total).toBe(offsetExpected.total);
+        expect(offsetActual.nextCursor).toBe(offsetExpected.nextCursor);
+      }
+    }
+
+    // getLinksPage parity across bounded heap path, deep offset fallback, and limit: 0
+    for (const opts of [{ limit: 7, offset: 0 }, { limit: 7, offset: 9 }, { limit: 7, offset: 48 }, { limit: 0, offset: 0 }]) {
+      const expected = fullSortPage(seeded.links, opts);
+      const actual = await brainStorage.getLinksPage({ linkType: TOKEN, ...opts });
+      expect(actual.links.map((l) => l.id)).toEqual(expected.pageIds);
+      expect(actual.total).toBe(expected.total);
+    }
+  });
+
+  it('continues cleanly when the cursor boundary row is deleted mid-pagination', async () => {
+    await seedFixture();
+    const page1 = await brainStorage.getEntityPage('projects', { search: TOKEN, limit: 7 });
+    const boundaryId = page1.items[page1.items.length - 1].id;
+    const savedRecord = await rawRecord('projects', boundaryId);
+
+    try {
+      rmSync(join(getTempRoot(), 'brain', 'projects', boundaryId), { recursive: true, force: true });
+      brainStorage.invalidateAllCaches();
+
+      const remainingRows = seeded.projects.filter((r) => r.id !== boundaryId);
+      const expectedPage2 = fullSortPage(remainingRows, { cursor: page1.nextCursor, limit: 7 });
+      const actualPage2 = await brainStorage.getEntityPage('projects', {
+        search: TOKEN,
+        cursor: page1.nextCursor,
+        limit: 7,
+      });
+
+      expect(actualPage2.items.map((r) => r.id)).toEqual(expectedPage2.pageIds);
+      expect(actualPage2.total).toBe(expectedPage2.total);
+      expect(actualPage2.nextCursor).toBe(expectedPage2.nextCursor);
+    } finally {
+      await writeRawRecord('projects', boundaryId, savedRecord);
+      brainStorage.invalidateAllCaches();
+    }
+  });
+
+  it('matches full-sort output for listInboxEntries with finite, zero, and omitted limit', async () => {
+    await seedFixture();
+    const allInbox = (await brainStorage.getAll('inbox')).map((r) => ({
+      id: r.id,
+      ms: Date.parse(r.capturedAt) || 0,
+    }));
+
+    for (const limit of [7, 0, undefined]) {
+      const expected = fullSortPage(allInbox, { limit });
+      const actual = await brainStorage.listInboxEntries({ limit });
+      expect(actual.map((e) => e.id)).toEqual(expected.pageIds);
+    }
+  });
+});
+

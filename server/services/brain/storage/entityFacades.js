@@ -25,15 +25,113 @@ import {
 // row itself need not still exist. A malformed cursor yields the first page.
 const cursorKeyOf = (id, timestampMs) => `${String(timestampMs).padStart(15, '0')}_${id}`;
 
-function rowsAfterCursor(rows, cursor, timestampOf) {
+function parseCursor(cursor) {
+  if (typeof cursor !== 'string' || !cursor) return null;
   const match = /^(\d+)_(.*)$/s.exec(cursor);
-  if (!match) return rows;
-  const cursorMs = Number(match[1]);
-  const cursorId = match[2];
-  return rows.filter(([id, summary]) => {
+  if (!match) return null;
+  return { ms: Number(match[1]), id: match[2] };
+}
+
+// Newest-first by timestamp; ascending id tiebreak keeps adjacent cursor and
+// offset pages stable whenever bulk captures/imports share one millisecond.
+function compareSummaryRows(a, b, timestampOf) {
+  const dt = timestampOf(b[1]) - timestampOf(a[1]);
+  return dt !== 0 ? dt : a[0].localeCompare(b[0]);
+}
+
+// Max-heap under compareSummaryRows: the worst kept row stays at heap[0] so
+// worse candidates are rejected in O(1) without touching the rest of the heap.
+function siftUp(heap, idx, timestampOf) {
+  let i = idx;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (compareSummaryRows(heap[i], heap[parent], timestampOf) <= 0) break;
+    const tmp = heap[parent];
+    heap[parent] = heap[i];
+    heap[i] = tmp;
+    i = parent;
+  }
+}
+
+function siftDown(heap, idx, timestampOf) {
+  let i = idx;
+  const len = heap.length;
+  for (let left = (i << 1) + 1; left < len; left = (i << 1) + 1) {
+    let worst = left;
+    const right = left + 1;
+    if (right < len && compareSummaryRows(heap[right], heap[left], timestampOf) > 0) {
+      worst = right;
+    }
+    if (compareSummaryRows(heap[worst], heap[i], timestampOf) <= 0) break;
+    const tmp = heap[i];
+    heap[i] = heap[worst];
+    heap[worst] = tmp;
+    i = worst;
+  }
+}
+
+/**
+ * Single-pass filter, cursor gate, and bounded top-K selection over summary rows.
+ * Counts `total` across all predicate-matching rows before cursor filtering,
+ * maintains a bounded heap of capacity `k = effectiveOffset + limit + 1` when
+ * `limit` is finite and `k <= rows.length / 2`, and falls back cleanly to sorting
+ * the matching array for unbounded reads or deep offsets.
+ */
+function selectSummaryPage({ rows, predicate, timestampOf, cursor, limit, offset = 0 }) {
+  const parsedCursor = parseCursor(cursor);
+  const hasFiniteLimit = Number.isFinite(limit);
+  const effectiveLimit = hasFiniteLimit ? Math.max(0, limit) : Infinity;
+  const effectiveOffset = cursor ? 0 : Math.max(0, offset);
+  const k = hasFiniteLimit ? effectiveOffset + effectiveLimit + 1 : Infinity;
+  const collectRows = effectiveLimit > 0;
+  const useHeap = collectRows && hasFiniteLimit && k <= rows.length / 2;
+
+  const heap = [];
+  const selected = [];
+  let total = 0;
+  let postCursorCount = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const summary = row[1];
+    if (!summary || (predicate && !predicate(row[0], summary))) continue;
+    total++;
+
     const ms = timestampOf(summary);
-    return ms < cursorMs || (ms === cursorMs && id.localeCompare(cursorId) > 0);
-  });
+    if (parsedCursor) {
+      if (ms > parsedCursor.ms) continue;
+      if (ms === parsedCursor.ms && row[0].localeCompare(parsedCursor.id) <= 0) continue;
+    }
+    postCursorCount++;
+
+    if (useHeap) {
+      if (heap.length < k) {
+        heap.push(row);
+        siftUp(heap, heap.length - 1, timestampOf);
+      } else {
+        const root = heap[0];
+        const rootMs = timestampOf(root[1]);
+        if (ms > rootMs || (ms === rootMs && row[0].localeCompare(root[0]) < 0)) {
+          heap[0] = row;
+          siftDown(heap, 0, timestampOf);
+        }
+      }
+    } else if (collectRows) {
+      selected.push(row);
+    }
+  }
+
+  const candidates = useHeap ? heap : selected;
+  candidates.sort((a, b) => compareSummaryRows(a, b, timestampOf));
+  const pageRows = hasFiniteLimit
+    ? candidates.slice(effectiveOffset, effectiveOffset + effectiveLimit)
+    : candidates;
+  const hasMore = hasFiniteLimit && postCursorCount > effectiveOffset + effectiveLimit;
+  const nextCursor = hasMore && pageRows.length > 0
+    ? cursorKeyOf(pageRows[pageRows.length - 1][0], timestampOf(pageRows[pageRows.length - 1][1]))
+    : null;
+
+  return { pageRows, total, nextCursor };
 }
 
 /**
@@ -45,38 +143,26 @@ export async function getInboxPage(options = {}) {
   const rows = await resolveRecordIndex(summaryIndex, 'inbox', 0);
   const searchLower = search ? search.trim().toLowerCase() : null;
 
-  const matching = rows.filter(([id, summary]) => {
-    if (!summary || (!includeArchived && summary.archived)) return false;
-    if (status && summary.status !== status) return false;
-    if (searchLower) {
-      const textMatch = summary.capturedText?.toLowerCase().includes(searchLower);
-      const titleMatch = summary.title?.toLowerCase().includes(searchLower);
-      if (!textMatch && !titleMatch) return false;
-    }
-    return true;
+  const { pageRows, total, nextCursor } = selectSummaryPage({
+    rows,
+    timestampOf: (s) => s.capturedAtMs,
+    cursor,
+    limit: boundedLimit,
+    offset,
+    predicate: (_id, summary) => {
+      if (!includeArchived && summary.archived) return false;
+      if (status && summary.status !== status) return false;
+      if (searchLower) {
+        const textMatch = summary.capturedText?.toLowerCase().includes(searchLower);
+        const titleMatch = summary.title?.toLowerCase().includes(searchLower);
+        if (!textMatch && !titleMatch) return false;
+      }
+      return true;
+    },
   });
 
-  // Bulk captures can share one timestamp. The id tiebreak keeps adjacent
-  // cursor/offset pages stable so an entry is never duplicated or skipped.
-  matching.sort(([idA, a], [idB, b]) => (b.capturedAtMs - a.capturedAtMs) || idA.localeCompare(idB));
-  const total = matching.length;
-
-  let remaining = matching;
-  if (cursor) {
-    remaining = rowsAfterCursor(matching, cursor, (s) => s.capturedAtMs);
-  } else if (offset > 0) {
-    remaining = matching.slice(offset);
-  }
-
-  const pageRows = remaining.slice(0, boundedLimit);
-  const pageIds = pageRows.map(([id]) => id);
-  const page = await Promise.all(pageIds.map((id) => getById('inbox', id)));
+  const page = await Promise.all(pageRows.map(([id]) => getById('inbox', id)));
   const entries = page.filter(entry => entry && (includeArchived || !entry.archived));
-
-  const hasMore = remaining.length > boundedLimit;
-  const nextCursor = hasMore && pageRows.length > 0
-    ? cursorKeyOf(pageRows[pageRows.length - 1][0], pageRows[pageRows.length - 1][1].capturedAtMs)
-    : null;
 
   return {
     entries,
@@ -114,14 +200,17 @@ export async function listInboxEntries(options = {}) {
   const { status, since, includeArchived = true, limit } = options;
   const sinceMs = since == null ? null : safeDate(since);
   const rows = await resolveRecordIndex(summaryIndex, 'inbox', 0);
-  const matching = rows.filter(([, summary]) => {
-    if (!summary || (!includeArchived && summary.archived)) return false;
-    if (status && summary.status !== status) return false;
-    if (sinceMs !== null && summary.capturedAtMs < sinceMs) return false;
-    return true;
+  const { pageRows: selected } = selectSummaryPage({
+    rows,
+    timestampOf: (s) => s.capturedAtMs,
+    limit,
+    predicate: (_id, summary) => {
+      if (!includeArchived && summary.archived) return false;
+      if (status && summary.status !== status) return false;
+      if (sinceMs !== null && summary.capturedAtMs < sinceMs) return false;
+      return true;
+    },
   });
-  matching.sort(([idA, a], [idB, b]) => (b.capturedAtMs - a.capturedAtMs) || idA.localeCompare(idB));
-  const selected = Number.isFinite(limit) ? matching.slice(0, Math.max(0, limit)) : matching;
   const entries = await Promise.all(selected.map(([id]) => getById('inbox', id)));
   return entries.filter(entry => entry && (includeArchived || !entry.archived));
 }
@@ -368,18 +457,16 @@ export async function getLinksPage({ linkType, isRepo, limit = 50, offset = 0 } 
   // replaced: `linkType` was a truthiness check (no link type is the empty
   // string, so `''` means "don't filter"), while `isRepo` must honour an
   // explicit `false` and so can only be skipped when it is genuinely absent.
-  const matching = rows.filter(([, summary]) => summary
-    && (!linkType || summary.linkType === linkType)
-    && (isRepo === undefined || summary.isRepo === isRepo));
+  const { pageRows, total } = selectSummaryPage({
+    rows,
+    timestampOf: (s) => s.createdAtMs,
+    limit,
+    offset,
+    predicate: (_id, summary) => (!linkType || summary.linkType === linkType)
+      && (isRepo === undefined || summary.isRepo === isRepo),
+  });
 
-  // Newest-first, with the id as a deterministic tiebreak: a bulk import stamps
-  // many links with the SAME createdAt, and an unstable order across two page
-  // requests would drop or duplicate records at the slice boundary.
-  matching.sort(([idA, a], [idB, b]) => (b.createdAtMs - a.createdAtMs) || idA.localeCompare(idB));
-
-  const total = matching.length;
-  const pageIds = matching.slice(offset, offset + limit).map(([id]) => id);
-  const page = await readLinks(Promise.all(pageIds.map((id) => getById('links', id))));
+  const page = await readLinks(Promise.all(pageRows.map(([id]) => getById('links', id))));
   // A record deleted between the index read and the body read comes back null —
   // drop it rather than emitting a hole in the page.
   return { links: page.filter(Boolean), total };
@@ -425,40 +512,28 @@ export async function getEntityPage(type, options = {}) {
   const rows = await resolveRecordIndex(entitySummaryIndex, type, 0);
   const searchLower = search ? search.trim().toLowerCase() : null;
 
-  const matching = rows.filter(([, summary]) => {
-    if (!summary) return false;
-    if (!includeArchived && summary.archived) return false;
-    if (status && effectiveStatus(type, summary.status) !== status) return false;
-    if (sourceRefs && !sourceRefs.has(summary.sourceRef)) return false;
-    // An imported conversation also matches by its whole archived text (conversationText.js).
-    if (searchLower && !summary.searchableText.includes(searchLower) && !textMatchRefs?.has(summary.sourceRef)) return false;
-    return true;
+  const { pageRows, total, nextCursor } = selectSummaryPage({
+    rows,
+    timestampOf: (s) => s.sortKey,
+    cursor,
+    limit: boundedLimit,
+    offset,
+    predicate: (_id, summary) => {
+      if (!includeArchived && summary.archived) return false;
+      if (status && effectiveStatus(type, summary.status) !== status) return false;
+      if (sourceRefs && !sourceRefs.has(summary.sourceRef)) return false;
+      // An imported conversation also matches by its whole archived text (conversationText.js).
+      if (searchLower && !summary.searchableText.includes(searchLower) && !textMatchRefs?.has(summary.sourceRef)) return false;
+      return true;
+    },
   });
 
-  // Sort newest-first with id as stable tiebreak
-  matching.sort(([idA, a], [idB, b]) => (b.sortKey - a.sortKey) || idA.localeCompare(idB));
-  const total = matching.length;
-
-  let remaining = matching;
-  if (cursor) {
-    remaining = rowsAfterCursor(matching, cursor, (s) => s.sortKey);
-  } else if (offset > 0) {
-    remaining = matching.slice(offset);
-  }
-
-  const pageRows = remaining.slice(0, boundedLimit);
-  const pageIds = pageRows.map(([id]) => id);
-  const rawPage = await Promise.all(pageIds.map((id) => getById(type, id)));
+  const rawPage = await Promise.all(pageRows.map(([id]) => getById(type, id)));
   let items = rawPage.filter(Boolean);
 
   if (type === 'memories') {
     items = items.map(toMemoryListItem);
   }
-
-  const hasMore = remaining.length > boundedLimit;
-  const nextCursor = hasMore && pageRows.length > 0
-    ? cursorKeyOf(pageRows[pageRows.length - 1][0], pageRows[pageRows.length - 1][1].sortKey)
-    : null;
 
   return {
     items,
