@@ -27,7 +27,8 @@ beforeEach(async () => {
   readMetadata = vi.fn(async () => ({ mode, workspaceLabel: 'Example repo', recommendations: structuredClone(candidates), pending: candidates.filter(i => !i.taskCreated).map(i => ({ ...i })), candidate: candidates.find(i => !i.taskCreated) ?? null }));
   click = vi.fn();
   confirm = true;
-  browser = vi.fn(async (_entry, metadata, fn) => fn({ start: admit => admit({ verify: async () => {}, click: async () => {
+  browser = vi.fn(async (_entry, metadata, fn) => fn({ start: admit => admit({ verify: async () => {}, click: async onDispatch => {
+    onDispatch();
     const state = await store.read();
     const current = state.entries[0];
     expect(current.lastStart).toMatchObject({ itemId: metadata.candidate.itemId, state: 'pending' });
@@ -143,7 +144,7 @@ describe('Stitch browser automation', () => {
     const order = [];
     browser.mockImplementationOnce(async (_entry, metadata, fn) => fn({ start: admit => admit({
       verify: (() => { let count = 0; return async () => { if (++count === 2) { entered.resolve(); await release.promise; } }; })(),
-      click: async () => { order.push('click'); click(metadata.candidate.itemId); candidates[0].taskCreated = true; },
+      click: async onDispatch => { onDispatch(); order.push('click'); click(metadata.candidate.itemId); candidates[0].taskCreated = true; },
     }) }));
     const run = service.run(target, { dryRun: false });
     await entered.promise;
@@ -159,13 +160,30 @@ describe('Stitch browser automation', () => {
     await configure({ enabled: true, dryRun: false });
     browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
       verify: (() => { let count = 0; return async () => { if (++count === 2) feature.mockResolvedValue(false); }; })(),
-      click: async () => click('unexpected'),
+      click: async onDispatch => { onDispatch(); click('unexpected'); },
     }) }));
     await expect(service.run(target, { dryRun: false })).rejects.toThrow(/Feature/);
     const entry = (await store.read()).entries[0];
     expect(entry.lastStart).toBeNull();
     expect(entry.startedIds).toEqual([]);
     expect(click).not.toHaveBeenCalled();
+  });
+  it('releases a pending receipt only when the final browser dispatch callback proves no click', async () => {
+    await configure({ enabled: true, dryRun: false });
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: async () => {}, click: async () => { throw new Error('inner route drift before dispatch'); },
+    }) }));
+    const status = await service.run(target, { dryRun: false });
+    expect(status.entries[0].lastStart).toBeNull();
+    expect(status.entries[0].startedIds).toEqual([]);
+    expect(status.entries[0].lastResult.outcome).toBe('held');
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: async () => {}, click: async onDispatch => { onDispatch(); throw new Error('click response lost'); },
+    }) }));
+    const ambiguous = await service.run(target, { dryRun: false });
+    expect(ambiguous.entries[0].lastStart.state).toBe('pending');
+    expect(ambiguous.entries[0].startedIds).toEqual(['item-1']);
+    expect(ambiguous.entries[0].lastResult.outcome).toBe('uncertain');
   });
   it('honors interval and stops when disabled, even on a configured schedule', async () => {
     await configure({ enabled: true });

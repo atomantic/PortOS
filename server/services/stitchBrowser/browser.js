@@ -137,7 +137,11 @@ export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortos
             || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
             || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
         },
-        click: () => start.click({ timeout: Math.min(timeout, 2000) }),
+        click: onDispatch => {
+          if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
+          onDispatch();
+          return start.click({ timeout: Math.min(timeout, 2000) });
+        },
       });
     } });
   } finally {

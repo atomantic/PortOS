@@ -45,7 +45,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     const connect = await connectFor();
     const prepare = vi.fn(async () => {});
     await withStitchBrowser(entry, metadata, async control => {
-      await control.start(async ({verify, click}) => { await verify(); await prepare(); await click(); });
+      await control.start(async ({verify, click}) => { await verify(); await prepare(); await click(() => {}); });
       const page = context.pages().find(p => p.url() !== 'about:blank');
       const frame = page.frames().find(f => f.url().startsWith(iframe));
       expect(await frame.locator('body').getAttribute('data-started')).toBe('A');
@@ -68,7 +68,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
         const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
         await frame.goto('about:blank');
         await verify();
-        await click();
+        await click(() => {});
       });
     }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
   });
@@ -79,9 +79,22 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
         const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
         await frame.evaluate(() => history.replaceState(null, '', '/other-repo/loops/other/insights/other'));
         await verify();
-        await click();
+        await click(() => {});
       });
     }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
+  });
+  it('checks exact inner path synchronously at dispatch even after verify has passed', async () => {
+    const connect = await connectFor();
+    const dispatched = vi.fn();
+    await expect(withStitchBrowser(entry, metadata, async control => {
+      await control.start(async ({ verify, click }) => {
+        await verify();
+        const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+        await frame.evaluate(() => history.replaceState(null, '', '/other-repo/loops/other/insights/other'));
+        await click(dispatched);
+      });
+    }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
+    expect(dispatched).not.toHaveBeenCalled();
   });
   it.each([
     [{ wrongOrigin: true }, 'browser-layout-unverified'],

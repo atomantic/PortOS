@@ -200,8 +200,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
                   // actual dispatch attempt can leave an ambiguous receipt.
                   await verify();
                   await checkAuthority(initial, false);
-                  dispatched = true;
-                  await click();
+                  await click(() => { dispatched = true; });
+                  if (!dispatched) throw problem('The verified browser Start was not dispatched.');
                 } catch (error) {
                   if (!dispatched) {
                     await releaseUndispatched(initial, candidate, receipt);
