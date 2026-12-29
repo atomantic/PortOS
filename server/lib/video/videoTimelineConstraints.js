@@ -15,6 +15,18 @@ export const timelinePictureFields = ({ mirror, crop } = {}) => ({
   ...(isTimelineCrop(crop) ? { crop: { x: crop.x, y: crop.y } } : {}),
 });
 
+// The FFmpeg filter that puts a source picture on a `w`×`h` canvas. Crop at source resolution, before resizing, and include
+// the source's pixel aspect ratio (sar) so an anamorphic wide take frames like the browser. Anchors refer to the flipped picture.
+export function timelineFitFilter({ mirror, crop } = {}, w, h) {
+  const flip = mirror ? 'hflip,' : '';
+  if (!isTimelineCrop(crop)) {
+    // Fit by display aspect before making the pixels square. Older FFmpeg lacks scale's reset_sar.
+    const fit = `scale='max(2,round(min(${w},${h}*dar)/2)*2)':'max(2,round(min(${h},${w}/dar)/2)*2)'`;
+    return `${flip}${fit},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+  }
+  return `${flip}crop='min(iw,ih*${w}/${h}/sar)':'min(ih,iw*${h}/${w}*sar)':(iw-ow)*${crop.x}/100:(ih-oh)*${crop.y}/100:exact=1,scale=${w}:${h},setsar=1`;
+}
+
 /** Whether a project's own `canvas` (a Film cut's frame) sets its geometry; otherwise the first clip does. */
 export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
   && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;

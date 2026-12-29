@@ -227,13 +227,13 @@ export const hasUsableFilmClip = shot => (shot?.takes ?? []).some(take => take.v
 
 // Film plays the first linked take. Move only the note contents, leaving
 // cues, indentation and line endings in place even with interleaved action.
-export function chooseFilmTake(body, shot, src) {
+export function chooseFilmTake(body, shot, src, to = 0) {
   const index = shot.takes.findIndex(item => item.src === src);
-  if (index <= 0) return body;
+  if (index < 0 || index === to) return body;
   const excerpt = body.slice(shot.markerStart, shot.sourceEnd);
   const notes = excerpt.split('\n').map(line => line.trim()).filter(line => take.test(line));
   if (notes.length !== shot.takes.length) return body;
-  notes.unshift(...notes.splice(index, 1));
+  notes.splice(to, 0, ...notes.splice(index, 1));
   let next = 0;
   const updated = excerpt.split('\n').map(line => {
     const note = line.trim();
@@ -253,6 +253,25 @@ export function moveFilmTakeFirst(body, shotId, filename) {
   const shot = uniqueShot(body, shotId);
   const saved = shot?.takes.find(item => item.filename === filename);
   return saved ? chooseFilmTake(body, shot, saved.src) : body;
+}
+
+/**
+ * Make `filename` the shot's start still (its first non-rejected still) while the take the cut plays stays its default:
+ * list it if it is not listed, clear a rejection of it and move its note directly after the default take.
+ * Returns `body` unchanged when the shot is not exactly one explicit shot.
+ */
+export function setFilmStartStill(body, shotId, filename, label = '') {
+  let next = insertFilmTake(body, shotId, filename, label);
+  let shot = uniqueShot(next, shotId);
+  const listed = shot?.takes.find(item => item.filename === filename);
+  if (!listed) return body;
+  if (listed.review === 'rejected') {
+    next = setFilmTakeReview(next, listed, null) ?? next;
+    shot = uniqueShot(next, shotId);
+  }
+  const index = shot.takes.findIndex(item => item.filename === filename);
+  const played = shot.takes.findIndex(item => item.review !== 'rejected' && item.filename !== filename);
+  return played < 0 ? next : chooseFilmTake(next, shot, shot.takes[index].src, index < played ? played : played + 1);
 }
 
 /** A blocking identity must name exactly one explicit, non-provisional shot. */

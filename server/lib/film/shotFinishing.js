@@ -43,6 +43,7 @@ export function cleanShotFinishing(entry) {
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
   const camera = cleanShotCamera(entry.camera);
   if (camera) cleaned.camera = camera;
+  if (typeof entry.keptStart === 'string' && entry.keptStart) cleaned.keptStart = entry.keptStart;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
