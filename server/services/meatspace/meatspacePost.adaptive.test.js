@@ -1250,3 +1250,46 @@ describe('getAdaptivePreview — shared history single-load regression', () => {
     }
   });
 });
+
+describe('resolveDrillConfig — progressive executive-control trial counts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions: [] });
+      if (p.includes('post-training-log')) return Promise.resolve({ entries: [] });
+      if (p.includes('post-config')) return Promise.resolve(defaultValue);
+      return Promise.resolve(defaultValue);
+    });
+  });
+
+  it.each([
+    ['task-switching', 16],
+    ['go-no-go', 20],
+    ['flanker', 16],
+  ])('enforces %s rung count (%i >= 16) when a progressive run requests count: 10', async (type, expectedCount) => {
+    const resolved = await resolveDrillConfig(type, { count: 10 });
+    expect(resolved.progression).toBeTruthy();
+    expect(resolved.progression.level).toBe(0);
+    expect(resolved.config.count).toBe(expectedCount);
+    expect(resolved.config.count).toBeGreaterThanOrEqual(16);
+  });
+
+  it('preserves manual count when progressive is explicitly disabled for an executive-control drill', async () => {
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve({ sessions: [] });
+      if (p.includes('post-training-log')) return Promise.resolve({ entries: [] });
+      if (p.includes('post-config')) {
+        return Promise.resolve({
+          cognitive: { drillTypes: { 'task-switching': { enabled: true, progressive: false, count: 12 } } },
+        });
+      }
+      return Promise.resolve(defaultValue);
+    });
+
+    const resolved = await resolveDrillConfig('task-switching', { count: 12 });
+    expect(resolved.progression).toBeUndefined();
+    expect(resolved.config.count).toBe(12);
+  });
+});

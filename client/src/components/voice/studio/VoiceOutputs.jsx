@@ -80,7 +80,7 @@ function OutputRow({ item, profile, editor, player, params }) {
           <form onSubmit={submitRename} className="flex flex-wrap items-center gap-1.5">
             <input
               aria-label={`Rename output ${item.label}`}
-              className="vs-field !mt-0 min-w-0 flex-1 basis-28 py-1"
+              className="vs-field mt-0! min-w-0 flex-1 basis-28 py-1"
               maxLength={160}
               value={draftLabel}
               disabled={Boolean(editor.busy)}

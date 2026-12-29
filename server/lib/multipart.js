@@ -390,14 +390,14 @@ function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, f
           }
           return;
         }
-        buf = buf.slice(idx + FIRST_DELIM.length);
+        buf = buf.subarray(idx + FIRST_DELIM.length);
         state = STATE_AFTER_BOUNDARY;
         continue;
       }
 
       if (state === STATE_AFTER_BOUNDARY) {
         if (buf.length < 2) return;
-        const trailing = buf.slice(0, 2);
+        const trailing = buf.subarray(0, 2);
         if (trailing[0] === 0x2d && trailing[1] === 0x2d) { // `--`
           buf = EMPTY;
           // Mark clean termination so finish() can distinguish a proper
@@ -412,7 +412,7 @@ function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, f
         if (++partCount > maxParts) {
           return fail(multipartError(`Too many multipart parts (max ${maxParts})`));
         }
-        buf = buf.slice(2);
+        buf = buf.subarray(2);
         state = STATE_HEADERS;
         continue;
       }
@@ -453,14 +453,14 @@ function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, f
           // trailing bytes so a boundary spanning the next chunk isn't missed.
           const safe = buf.length - (PART_DELIM.length - 1);
           if (safe > 0) {
-            if (!writePartChunk(buf.slice(0, safe))) return;
+            if (!writePartChunk(buf.subarray(0, safe))) return;
             buf = Buffer.from(buf.subarray(safe));
           }
           return;
         }
         // Found end of part. Emit everything before the boundary, then advance.
-        if (!writePartChunk(buf.slice(0, idx))) return;
-        buf = buf.slice(idx + PART_DELIM.length);
+        if (!writePartChunk(buf.subarray(0, idx))) return;
+        buf = buf.subarray(idx + PART_DELIM.length);
         state = STATE_AFTER_BOUNDARY;
         // endPart may still be async (file flush) — pause the request,
         // resume after the flush completes.

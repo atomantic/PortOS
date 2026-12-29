@@ -29,11 +29,11 @@ import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageCl
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 
 export const VIVIX_API_BASE = 'https://api.vivix.ai';
-export const VIVIX_SUBMIT_TIMEOUT_MS = 60_000;
-export const VIVIX_POLL_TIMEOUT_MS = 15_000;
+const VIVIX_SUBMIT_TIMEOUT_MS = 60_000;
+const VIVIX_POLL_TIMEOUT_MS = 15_000;
 // 60 requests a minute per key: a 5 s cadence keeps ten concurrent renders inside it.
 export const VIVIX_POLL_INTERVAL_MS = 5000;
-export const VIVIX_MAX_STATUS_RETRIES = 2;
+const VIVIX_MAX_STATUS_RETRIES = 2;
 const VIVIX_UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 // docs.vivix.ai upload limits: images 10 MB (jpg/png/webp/heic), audio 10 MB.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -58,7 +58,7 @@ const CODE_HINTS = Object.freeze({
 });
 
 /** A short, single-line reason from a Vivix envelope, or ''. */
-export function vivixErrorDetail(payload) {
+function vivixErrorDetail(payload) {
   const code = Number(payload?.code);
   const message = typeof payload?.message === 'string' ? payload.message : '';
   const hint = Number.isInteger(code) && Object.hasOwn(CODE_HINTS, code) ? CODE_HINTS[code] : '';

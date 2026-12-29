@@ -140,7 +140,7 @@ export const resolveT2vTwoStageOverride = ({
  * `configOverrides`, mirroring how the H3 builder omits its key-remap flags for
  * a checkpoint that needs none.
  */
-export const LTX25_COMPUTE_DTYPE = 'float16';
+const LTX25_COMPUTE_DTYPE = 'float16';
 
 export const ltx25TextEncoderArgs = (textEncoder) => {
   if (!textEncoder) return [];

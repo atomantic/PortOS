@@ -227,7 +227,7 @@ async function openJev({ modelDir, codeRoot }) {
  * line to print when the engine is not installed, not ready or did not start.
  * `score` is the engine seam `runWordingEval` documents.
  */
-export async function openEngine({ engine, installRoot = null, jevModelDir = null }) {
+async function openEngine({ engine, installRoot = null, jevModelDir = null }) {
   const install = await resolveInstall(installRoot);
   if (!install.ok) return install;
   return engine === DECISION_ENGINE_LAYA ? openLaya() : openJev({ modelDir: jevModelDir, codeRoot: install.codeRoot });
@@ -239,7 +239,7 @@ export async function openEngine({ engine, installRoot = null, jevModelDir = nul
  * install's Prompt Guard is present but not ready. `guard` describes the layers
  * that run and `scan` is the screen seam `runWordingEval` documents.
  */
-export async function openProductionScreen({ installRoot = null }) {
+async function openProductionScreen({ installRoot = null }) {
   const install = await resolveInstall(installRoot);
   if (!install.ok) return install;
   const [{ getModelAbuseGuardStatus, runModelAbuseScan }, { ABUSE_GUARD_PAGE_BREADCRUMB }] = await Promise.all([

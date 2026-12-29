@@ -11,12 +11,14 @@ import { join } from 'node:path';
 import {
   MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING, blenderEffectiveOptions, blenderShotFrameRange, blenderShotHandleRanges, normalizeBlenderHandles,
 } from '../../lib/musicVideo/musicVideoBlender.js';
-import { blenderMediaPath, blenderShotDir, readBlenderJson } from './workspace.js';
+import { blenderMediaPath, blenderShotDir, readBlenderJson, readRegularFileNames } from './workspace.js';
 import { BLENDER_NO_OPTIONS_HASH, blenderImportsChanged, blenderOptionsHash, blenderSettingsHash, blenderShotHash, blenderSongHashes, codeModuleClosures, hashBlenderSources } from './hashing.js';
 import { getBlenderSong } from './song.js';
 import { atomicWrite } from '../../lib/fileCore.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 
 export const BLENDER_RENDER_QUALITIES = Object.freeze(['preview', 'final']);
+const BLENDER_RENDER_READ_CONCURRENCY = 8;
 const FRAME_NAME = /^frame_(m)?(\d{6,})\.(?:jpg|png)$/;
 const HANDLE_FRAME_NAME = /^handle_(in|out)_(m)?(\d{6,})\.(?:jpg|png)$/;
 const frameExtension = (quality) => (quality === 'preview' || quality === 'sheet' ? 'jpg' : 'png');
@@ -168,19 +170,24 @@ async function posterOf(owner, shot, quality, finished) {
 export const blenderStillThumbnail = (file) => file.replace(/\.png$/, '.thumb.jpg');
 
 async function readQuality(owner, shot, quality, current) {
-  const meta = await readBlenderJson(blenderRenderFile(owner, shot.id, quality));
-  if (!meta || typeof meta !== 'object') return null;
   const video = blenderShotVideo(owner, shot.id, quality);
-  const videoInfo = await fileInfo(video);
+  const [meta, videoInfo] = await Promise.all([
+    readBlenderJson(blenderRenderFile(owner, shot.id, quality)),
+    fileInfo(video),
+  ]);
+  if (!meta || typeof meta !== 'object') return null;
   const hasVideo = videoInfo !== null;
   const range = blenderShotFrameRange(shot, current.fps);
   const handleRanges = blenderShotHandleRanges(shot, current.fps);
   const complete = meta.complete === true && hasVideo;
   const reasons = staleReasons(meta, range, handleRanges, current);
   const last = complete ? null : blenderLastFinished(meta, videoInfo);
-  const poster = await posterOf(owner, shot, quality, complete || last);
   const hasAnyHandles = handleRanges.in.frameCount > 0 || handleRanges.out.frameCount > 0;
-  const handleFrames = complete && hasAnyHandles ? await countBlenderHandleFrames(owner, shot.id, quality, handleRanges) : null;
+  const [poster, handleFrames, partialFrames] = await Promise.all([
+    posterOf(owner, shot, quality, complete || last),
+    complete && hasAnyHandles ? countBlenderHandleFrames(owner, shot.id, quality, handleRanges) : null,
+    complete ? null : countBlenderFrames(owner, shot.id, quality, range),
+  ]);
   return {
     file: hasVideo ? blenderMediaPath(owner, video) : null,
     frames: Number.isInteger(meta.frameCount) ? meta.frameCount : range.frameCount,
@@ -195,7 +202,7 @@ async function readQuality(owner, shot, quality, current) {
     height: meta.height ?? null,
     fps: meta.fps ?? null,
     ...(handleFrames ? { handleFrames } : {}),
-    ...(complete ? {} : { partialFrames: await countBlenderFrames(owner, shot.id, quality, range) }),
+    ...(complete ? {} : { partialFrames }),
     ...(last ? { lastFinished: {
       width: last.width, height: last.height, fps: last.fps, frames: last.frameCount,
       startFrame: last.startFrame, endFrame: last.endFrame, finishedAt: last.finishedAt,
@@ -205,15 +212,19 @@ async function readQuality(owner, shot, quality, current) {
 }
 
 async function readStills(owner, shot, { shotHash, optionsHash, songHashes, files }) {
-  const listed = await readBlenderJson(blenderStillsFile(owner, shot.id), []);
+  const dir = blenderShotDir(owner, shot.id, 'stills');
+  const [listed, regularFiles] = await Promise.all([
+    readBlenderJson(blenderStillsFile(owner, shot.id), []),
+    readRegularFileNames(dir),
+  ]);
   const stills = [];
   for (const still of Array.isArray(listed) ? listed : []) {
-    if (!isListedStill(still)) continue;
-    const absolute = join(blenderShotDir(owner, shot.id, 'stills'), still.file);
-    if (!(await isFile(absolute))) continue;
-    const thumbnail = blenderStillThumbnail(absolute);
+    if (!isListedStill(still) || !regularFiles.has(still.file)) continue;
+    const absolute = join(dir, still.file);
+    const thumbName = blenderStillThumbnail(still.file);
+    const thumbnail = regularFiles.has(thumbName) ? join(dir, thumbName) : null;
     stills.push({
-      ...(await isFile(thumbnail) ? { thumbnail: blenderMediaPath(owner, thumbnail) } : {}),
+      ...(thumbnail ? { thumbnail: blenderMediaPath(owner, thumbnail) } : {}),
       file: blenderMediaPath(owner, absolute), timeSec: still.timeSec, createdAt: still.createdAt || null,
       stale: songChanged(still.songHash, songHashes) || still.srcHash !== shotHash || blenderImportsChanged(still.imports, files) || (still.optionsHash ?? BLENDER_NO_OPTIONS_HASH) !== optionsHash,
     });
@@ -233,12 +244,15 @@ export async function isBlenderRenderCurrent(owner, shot, quality, current) {
 }
 
 async function readSheets(owner, shot, { shotHash, optionsHash, songHashes, files }) {
-  const listed = await readBlenderJson(blenderSheetsFile(owner, shot.id), []);
+  const dir = blenderShotDir(owner, shot.id, 'sheets');
+  const [listed, regularFiles] = await Promise.all([
+    readBlenderJson(blenderSheetsFile(owner, shot.id), []),
+    readRegularFileNames(dir),
+  ]);
   const sheets = [];
   for (const sheet of Array.isArray(listed) ? listed : []) {
-    if (!isListedSheet(sheet)) continue;
-    const absolute = join(blenderShotDir(owner, shot.id, 'sheets'), sheet.file);
-    if (!(await isFile(absolute))) continue;
+    if (!isListedSheet(sheet) || !regularFiles.has(sheet.file)) continue;
+    const absolute = join(dir, sheet.file);
     sheets.push({
       file: blenderMediaPath(owner, absolute),
       firstFrame: sheet.firstFrame,
@@ -270,29 +284,37 @@ export const blenderFilmOptions = (manifest, settings) => blenderEffectiveOption
  * `hashBlenderSources()`'s result when the caller already has it. `finalsOnly`
  * reads just each shot's final render (the Shots step on a project read).
  */
-export async function readBlenderRenders(owner, manifest, { settings, sources = null, shots = manifest.shots, finalsOnly = false, skipCodeClosures = false }) {
-  const { files } = sources || await hashBlenderSources(owner);
-  const closures = skipCodeClosures ? new Map() : await codeModuleClosures(owner, shots);
+export async function readBlenderRenders(owner, manifest, {
+  settings, sources = null, shots = manifest.shots, finalsOnly = false, skipCodeClosures = false, concurrency = BLENDER_RENDER_READ_CONCURRENCY,
+}) {
+  const [{ files }, closures, song] = await Promise.all([
+    sources || hashBlenderSources(owner),
+    skipCodeClosures ? new Map() : codeModuleClosures(owner, shots),
+    getBlenderSong(owner, settings),
+  ]);
   const qualities = finalsOnly ? ['final'] : BLENDER_RENDER_QUALITIES;
   const settingsHashes = Object.fromEntries(qualities.map((quality) => [quality, blenderSettingsHash(settings, quality)]));
   const optionsHash = blenderOptionsHash(blenderFilmOptions(manifest, settings));
-  const songHashes = blenderSongHashes(await getBlenderSong(owner, settings));
-  const renders = {};
-  for (const shot of shots) {
+  const songHashes = blenderSongHashes(song);
+  const entries = await mapWithConcurrency(shots, concurrency, async (shot) => {
     const shotHash = blenderShotHash(shot, files, { closures });
-    const entry = {
-      stills: finalsOnly ? [] : await readStills(owner, shot, { shotHash, optionsHash, songHashes, files }),
-      sheets: finalsOnly ? [] : await readSheets(owner, shot, { shotHash, optionsHash, songHashes, files }),
-    };
-    for (const quality of qualities) {
-      const render = await readQuality(owner, shot, quality, { fps: settings.fps, shotHash, settingsHash: settingsHashes[quality], optionsHash, songHashes, files });
-      if (render) entry[quality] = render;
-    }
     const blend = join(blenderShotDir(owner, shot.id), 'shot.blend');
-    if (!finalsOnly && await isFile(blend)) entry.blend = blenderMediaPath(owner, blend);
-    renders[shot.id] = entry;
-  }
-  return renders;
+    const [stills, sheets, qualityRenders, hasBlend] = await Promise.all([
+      finalsOnly ? [] : readStills(owner, shot, { shotHash, optionsHash, songHashes, files }),
+      finalsOnly ? [] : readSheets(owner, shot, { shotHash, optionsHash, songHashes, files }),
+      Promise.all(qualities.map((quality) => readQuality(owner, shot, quality, {
+        fps: settings.fps, shotHash, settingsHash: settingsHashes[quality], optionsHash, songHashes, files,
+      }))),
+      finalsOnly ? false : isFile(blend),
+    ]);
+    const entry = { stills, sheets };
+    for (let i = 0; i < qualities.length; i += 1) {
+      if (qualityRenders[i]) entry[qualities[i]] = qualityRenders[i];
+    }
+    if (hasBlend) entry.blend = blenderMediaPath(owner, blend);
+    return [shot.id, entry];
+  });
+  return Object.fromEntries(entries);
 }
 
 /**

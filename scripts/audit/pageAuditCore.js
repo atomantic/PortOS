@@ -21,21 +21,21 @@ export const THRESHOLDS = Object.freeze({
   settleMs: 3000, requests: 100, pageBytes: 1024 * 1024, endpointMs: 1000, endpointBytes: 256 * 1024, elements: 5000,
 });
 export const RELATIVE_MIN_PAGES = 20;
-export const RELATIVE_FACTOR = 1.5;
+const RELATIVE_FACTOR = 1.5;
 export const REPORT_ROW_CAP = 20;
-export const REQUEST_KINDS = Object.freeze(['script', 'stylesheet', 'font', 'image', 'media', 'api', 'other']);
+const REQUEST_KINDS = Object.freeze(['script', 'stylesheet', 'font', 'image', 'media', 'api', 'other']);
 export const ENDPOINT_RUNS = 4;
-export const MAX_ENDPOINT_RUNS = 10;
+const MAX_ENDPOINT_RUNS = 10;
 export const LARGE_RESPONSE_BYTES = 512 * 1024;
 /** An image is oversized when it transferred more than `bytes` and its natural area is `areaRatio` times its drawn area (or it is not drawn at all). */
-export const OVERSIZED_IMAGE = Object.freeze({ areaRatio: 4, bytes: 200 * 1024, top: 5, locatorChars: 80 });
+const OVERSIZED_IMAGE = Object.freeze({ areaRatio: 4, bytes: 200 * 1024, top: 5, locatorChars: 80 });
 const CONTROL_ROLES = 'button|link|textbox|checkbox|radio|combobox|switch|slider|spinbutton|searchbox|tab|menuitem|option';
 const UNNAMED_CONTROL = new RegExp(`^\\s*- (?:${CONTROL_ROLES})(?=\\s*(?:\\[|:|$))`, 'gm');
 const MEDIA_KINDS = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
 
 const isStaticPath = path => !/[:*]/.test(path.split('?')[0]);
 
-export const emptyByKind = () => Object.fromEntries(REQUEST_KINDS.map(kind => [kind, { count: 0, bytes: 0 }]));
+const emptyByKind = () => Object.fromEntries(REQUEST_KINDS.map(kind => [kind, { count: 0, bytes: 0 }]));
 
 /** Map a redacted endpoint and CDP resourceType into a report request kind. */
 export function classifyRequestKind(endpoint, resourceType) {
@@ -159,7 +159,7 @@ const DATA_SHAPED_TOKEN = /\d{4,}|[a-f0-9]{8,}/i;
 const dimension = value => (Number.isFinite(value) && value > 0 ? Math.round(value) : 0);
 
 /** Locator from class names only: the element's own classes, then up to two classed ancestors, cut to the limit. */
-export function classLocator(chains) {
+function classLocator(chains) {
   const text = (Array.isArray(chains) ? chains : []).slice(0, 3)
     .map(classes => (Array.isArray(classes) ? classes : []).filter(token => typeof token === 'string' && CLASS_TOKEN.test(token) && !DATA_SHAPED_TOKEN.test(token))
       .map(token => `.${token}`).join(''))
@@ -297,7 +297,7 @@ export function rankPages(pages, limits = THRESHOLDS) {
 }
 
 /** Blocked-write rows from the transport's `reason\0endpoint` keys, largest first. */
-export function blockedRows(blocked) {
+function blockedRows(blocked) {
   return [...blocked].map(([key, count]) => {
     const [reason, endpoint] = key.split('\0');
     return { reason, endpoint, count };
@@ -309,7 +309,7 @@ export function blockedRows(blocked) {
  * 1.5x the run median once at least RELATIVE_MIN_PAGES pages are measured;
  * smaller walks fall back to the absolute THRESHOLDS.
  */
-export function computeThresholds(visited) {
+function computeThresholds(visited) {
   const measured = visited.filter(page => page.status !== 'failed');
   const sample = measured.length ? measured : visited;
   const byKind = Object.fromEntries(REQUEST_KINDS.map(kind => [kind, {

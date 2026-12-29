@@ -20,6 +20,7 @@ import { getInstanceFeatureStatus } from './instanceFeatures.js';
 import {
   computeUnifiedStreak,
   filterPostEvidenceHistory,
+  isCausalPostDate,
   recordDayKey,
   ymdShift,
   ymdToUTC,
@@ -42,7 +43,7 @@ function windowStart(today, days) {
 }
 
 function inWindow(date, today, days) {
-  return Boolean(date && date >= windowStart(today, days) && date <= today);
+  return isCausalPostDate(date, today) && date >= windowStart(today, days);
 }
 
 function daysSinceDate(lastDate, today) {
@@ -65,8 +66,12 @@ export function summarizePostEngagement({ sessions = [], trainingEntries = [], t
     sessions: asArray(sessions),
     training: asArray(trainingEntries),
   });
-  const scoredDates = new Set(scored.map((record) => dateKey(record, timezone)).filter(Boolean));
-  const trainingDates = new Set(training.map((record) => dateKey(record, timezone)).filter(Boolean));
+  const scoredDates = new Set(
+    scored.map((record) => dateKey(record, timezone)).filter((date) => isCausalPostDate(date, today)),
+  );
+  const trainingDates = new Set(
+    training.map((record) => dateKey(record, timezone)).filter((date) => isCausalPostDate(date, today)),
+  );
   const activeDates = new Set([...scoredDates, ...trainingDates]);
   const sortedDates = [...activeDates].sort();
   const firstActiveDate = sortedDates[0] || null;
@@ -268,7 +273,7 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
         const activeDates = [...new Set([
           ...evidence.sessions.map((record) => dateKey(record, timezone)),
           ...evidence.training.map((record) => dateKey(record, timezone)),
-        ].filter(Boolean))];
+        ].filter((date) => isCausalPostDate(date, today)))];
         return {
           ...summarizePostEngagement({
             sessions: evidence.sessions,

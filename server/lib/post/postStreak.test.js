@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { computePostStreaks, computeUnifiedStreak, hasPostActivityOnDay, recordDayKey, withDerivedDayKeys, ymdShift } from './postStreak.js';
+import {
+  computePostStreaks,
+  computeUnifiedStreak,
+  hasPostActivityOnDay,
+  isCausalPostDate,
+  recordDayKey,
+  withDerivedDayKeys,
+  ymdShift,
+} from './postStreak.js';
 
 const rec = (date, score) => (score == null ? { date } : { date, score });
 
@@ -49,6 +57,57 @@ describe('computePostStreaks (shared helper)', () => {
     );
     expect(r.currentStreak).toBe(1);
     expect(r.longestStreak).toBe(3);
+  });
+
+  it('excludes future-dated records from longestStreak, lastDate, currentStreak, and todayScore', () => {
+    const records = [
+      rec('2026-06-20', 70),
+      rec('2026-06-21', 82),
+      // Longer consecutive run strictly after todayStr must not leak backward.
+      rec('2026-06-23', 95),
+      rec('2026-06-24', 96),
+      rec('2026-06-25', 97),
+      rec('2026-06-26', 98),
+    ];
+    expect(computePostStreaks(records, '2026-06-22')).toEqual({
+      completedToday: false,
+      currentStreak: 2,
+      longestStreak: 2,
+      lastDate: '2026-06-21',
+      todayScore: null,
+    });
+  });
+
+  it('returns zeroed streaks and null dates when all records occur after todayStr', () => {
+    const futureOnly = [rec('2026-06-29', 90), rec('2026-06-30', 95)];
+    expect(computePostStreaks(futureOnly, '2026-06-28')).toEqual({
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+    expect(computePostStreaks(futureOnly, 'not-a-date')).toEqual({
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+  });
+});
+
+describe('isCausalPostDate', () => {
+  it('accepts valid YYYY-MM-DD day keys on or before todayStr and rejects future or invalid values', () => {
+    expect(isCausalPostDate('2026-06-27', '2026-06-28')).toBe(true);
+    expect(isCausalPostDate('2026-06-28', '2026-06-28')).toBe(true);
+    expect(isCausalPostDate('2026-06-29', '2026-06-28')).toBe(false);
+    expect(isCausalPostDate('2026-02-30', '2026-06-28')).toBe(false);
+    expect(isCausalPostDate('2026-06-28T00:00:00.000Z', '2026-06-28')).toBe(false);
+    expect(isCausalPostDate(null, '2026-06-28')).toBe(false);
+    expect(isCausalPostDate('', '2026-06-28')).toBe(false);
+    expect(isCausalPostDate('2026-06-28', null)).toBe(false);
+    expect(isCausalPostDate('2026-06-28', '2026-02-30')).toBe(false);
   });
 });
 

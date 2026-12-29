@@ -16,13 +16,13 @@ import { stripVTControlCharacters } from 'node:util';
 
 import { githubJson, githubRequest, isSuccess } from './githubActionsApi.js';
 
-export const FLAKY_TITLE_PREFIX = 'Flaky on main: ';
+const FLAKY_TITLE_PREFIX = 'Flaky on main: ';
 /** ci.yml runs a step with this name when a job passed only because its failed tests passed in a second run. */
 export const FLAKY_STEP = 'Some tests passed only when run again';
 // Labels from MANDATORY_DISPATCH_HINT_GUIDANCE (server/lib/dispatchLabels.js), which this
 // builtin-only script cannot import.
-export const FLAKY_LABELS = ['tests', 'area:testing', 'model:medium', 'effort:low'];
-export const MAX_CREATED_PER_RUN = 5;
+const FLAKY_LABELS = ['tests', 'area:testing', 'model:medium', 'effort:low'];
+const MAX_CREATED_PER_RUN = 5;
 const MAX_FILES_PER_RUN = 40;
 const MAX_NAMES_PER_FILE = 10;
 const MAX_NAME_CHARS = 200;
@@ -81,7 +81,7 @@ const hasFlakyTests = (job) => job?.conclusion === 'success'
  * A repo-relative test path, or null when it cannot be placed: unsafe characters, an escape from
  * the repo, or a workspace-relative path printed by a job whose workspace is unknown.
  */
-export function repoRelativeTestPath(printed, jobName) {
+function repoRelativeTestPath(printed, jobName) {
   let path = String(printed || '').replace(/\\/g, '/');
   const absolute = CHECKOUT_PREFIX.test(path);
   path = path.replace(CHECKOUT_PREFIX, '');
@@ -158,7 +158,7 @@ export function renderTests(tests) {
   return shown.join('\n');
 }
 
-export function buildFlakyIssueBody({ file, tests, runUrl }) {
+function buildFlakyIssueBody({ file, tests, runUrl }) {
   return [
     `\`${file}\` failed in a CI run on \`main\` and passed when the same job ran it again, so it is flaky on hosted CI.`,
     '',
@@ -173,7 +173,7 @@ export function buildFlakyIssueBody({ file, tests, runUrl }) {
   ].join('\n');
 }
 
-export const buildFlakyComment = ({ tests, runUrl }) => [
+const buildFlakyComment = ({ tests, runUrl }) => [
   'Flaked again: it failed, then passed in the second run.',
   '',
   `Run: ${runUrl}`,

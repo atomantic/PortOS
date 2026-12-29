@@ -21,8 +21,12 @@ export { filterPostEvidenceHistory, filterPostEvidenceRecords };
  *   (an unreadable file shouldn't break a drill you're mid-way through). Callers
  *   that COUNT sessions opt in — a fake 0 there is a lie, not a default (#2726).
  */
-export async function loadSessions({ strict = false } = {}) {
-  return { sessions: await listPostSessions({ strict }) };
+export async function loadSessions({ strict = false, from, to, summary = false } = {}) {
+  const queryOptions = { strict };
+  if (from) queryOptions.from = from;
+  if (to) queryOptions.to = to;
+  if (summary) queryOptions.summary = true;
+  return { sessions: await listPostSessions(queryOptions) };
 }
 
 function normalizeHistoricalLlmEvaluations(session) {
@@ -43,12 +47,16 @@ function normalizeHistoricalLlmEvaluations(session) {
  * through it — so a `settings.timezone` change re-keys existing history on read
  * instead of leaving days frozen in the zone that was active when they were
  * written. The stored `date` stays as a cache the readers ignore; the write path
- * (`submitPostSession`, via `loadSessions`) is untouched.
+ * (`submitPostSession`, via `getStoredPostSession`) is untouched.
  */
-export async function getPostSessions(from, to, options) {
-  const data = await loadSessions(options);
+export async function getPostSessions(from, to, options = {}) {
+  const { strict = false, summary = false } = options || {};
+  const data = await loadSessions({ strict, from, to, summary });
   const timezone = await getUserTimezone();
-  let sessions = withDerivedDayKeys(data.sessions, timezone).map(normalizeHistoricalLlmEvaluations);
+  let sessions = withDerivedDayKeys(data.sessions, timezone);
+  if (!summary) {
+    sessions = sessions.map(normalizeHistoricalLlmEvaluations);
+  }
   // Re-derivation can move a record across a day boundary, so re-sort rather
   // than trusting the stored-date order `submitPostSession` wrote.
   sessions.sort((a, b) => (a?.date || '').localeCompare(b?.date || ''));

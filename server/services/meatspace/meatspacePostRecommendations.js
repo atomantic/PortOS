@@ -325,13 +325,23 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
 
   const effectiveLimit = Math.max(1, limit);
   const windowLimit = effectiveLimit === 1 ? RECOMMENDATION_LIMIT : effectiveLimit;
+  const urgentScheduledCount = reservedMemory.length + reservedLearn.length + urgentNeedsRefreshCount;
+  const nonUrgentCapacity = Math.max(0, windowLimit - urgentScheduledCount);
   // Reserve trailing slots for optional setup prompts behind runnable daily
   // challenges, never displacing the top runnable drill when limit is 1 or
-  // crowding out active progression signals + benchmark + a variety slot.
+  // displacing urgent due recall items. When limit >= 5 and at least one
+  // non-urgent slot exists, guarantee one trailing slot for the opt-in
+  // executive-control pack so active learners still discover it.
   const reserveLearnSetup = showLearnSetup && effectiveLimit > 1;
   const reserveExecutiveControlOptIn = showExecutiveControlOptIn
     && (effectiveLimit > 2 || (effectiveLimit > 1 && !showLearnSetup));
-  const baseSetupSlots = Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn);
+  const guaranteeExecutiveControlOptIn = showExecutiveControlOptIn
+    && effectiveLimit >= RECOMMENDATION_LIMIT
+    && nonUrgentCapacity >= 1;
+  const baseSetupSlots = Math.min(
+    nonUrgentCapacity,
+    Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn),
+  );
   const uniqueProgressionTypes = new Set([
     ...stalled.map((stall) => stall.drillType),
     ...(weakestSkill ? [weakestSkill.type] : []),
@@ -340,14 +350,16 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const minActiveForProgression = progressionSignalCount
     + (benchmarkRec ? 1 : 0)
     + (dailyPool.length > 0 ? 1 : 0);
-  const reservedSetupSlots = progressionSignalCount > 0
+  const availableSetupSlots = progressionSignalCount > 0
     ? Math.min(baseSetupSlots, Math.max(0, windowLimit - reservedPool.length - minActiveForProgression))
     : baseSetupSlots;
+  const reservedSetupSlots = guaranteeExecutiveControlOptIn
+    ? Math.max(1, availableSetupSlots)
+    : availableSetupSlots;
   const dailyMixLimit = Math.max(1, windowLimit - reservedSetupSlots);
 
   const reservedDrillTypes = new Set(reservedPool.slice(0, dailyMixLimit).map(rec => rec.drillType).filter(Boolean));
   const hasRunnableVariety = dailyPool.some(rec => !reservedDrillTypes.has(rec.drillType));
-  const urgentScheduledCount = reservedMemory.length + reservedLearn.length + urgentNeedsRefreshCount;
   // Guarantee at least 1 variety drill when 3+ slots are requested (or when
   // limit=1 reads the head of the 5-slot daily routine) and runnable variety
   // drills exist, unless all slots are needed by due memory or overdue
@@ -431,8 +443,8 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
 
   const dailyMix = [...selectedReserved, ...selectedProgression, ...selectedBenchmark, ...selectedVariety]
     .sort((a, b) => Number(a.practicedToday) - Number(b.practicedToday));
-  if (showLearnSetup) {
-    dailyMix.push({
+  const learnSetupCard = showLearnSetup
+    ? {
       id: 'daily:learn-setup',
       kind: 'learn-setup',
       title: 'Set up Learn Cards',
@@ -440,10 +452,10 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       drillType: null,
       deepLink: '/post/learn',
       practicedToday: false,
-    });
-  }
-  if (showExecutiveControlOptIn) {
-    dailyMix.push({
+    }
+    : null;
+  const executiveControlSetupCard = showExecutiveControlOptIn
+    ? {
       id: 'daily:executive-control-setup',
       kind: 'executive-control-setup',
       title: 'Enable executive-control drills',
@@ -451,7 +463,14 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       drillType: null,
       deepLink: '/post/config?tab=cognitive',
       practicedToday: false,
-    });
+    }
+    : null;
+  const trailingSetupSlots = Math.max(0, effectiveLimit - dailyMix.length);
+  if (guaranteeExecutiveControlOptIn && learnSetupCard && trailingSetupSlots === 1) {
+    dailyMix.push(executiveControlSetupCard);
+  } else {
+    if (learnSetupCard) dailyMix.push(learnSetupCard);
+    if (executiveControlSetupCard) dailyMix.push(executiveControlSetupCard);
   }
   const recommendations = dailyMix
     .slice(0, effectiveLimit)

@@ -521,7 +521,7 @@ describe('buildLegacyZip includePdf', () => {
     const entries = await unzip(buffer);
     expect(entries['legacy-portrait.pdf']).toBeDefined();
     expect(entries['legacy-portrait.pdf'].length).toBeGreaterThan(0);
-    expect(entries['legacy-portrait.pdf'].slice(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(entries['legacy-portrait.pdf'].subarray(0, 5).toString('latin1')).toBe('%PDF-');
   });
 
   it('omits the PDF by default and leaves manifest pdf.included false', async () => {

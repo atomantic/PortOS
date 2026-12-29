@@ -11,7 +11,7 @@
 import { clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 import { round3 } from '../primitives/roundNumber.js';
 
-export const EDIT_MAP_VERSION = 1;
+const EDIT_MAP_VERSION = 1;
 const EPS = 0.001;
 const QUIET_MIN_SEC = 1;
 
@@ -23,7 +23,7 @@ const outputAt = (s, sourceSec) => s.outStartSec + (sourceSec - s.sourceInSec) /
  * Where the segment's source playback ends on the output; anything after it up to `outEndSec` holds a frame.
  * A recorded `holdSec` wins: slow motion magnifies the millisecond rounding of the source points.
  */
-export const playedEndSec = (s) => (Number.isFinite(s.holdSec)
+const playedEndSec = (s) => (Number.isFinite(s.holdSec)
   ? round3(s.outEndSec - s.holdSec)
   : Math.min(s.outEndSec, outputAt(s, s.sourceOutSec)));
 

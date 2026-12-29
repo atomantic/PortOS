@@ -231,7 +231,7 @@ function App(){const[value,setValue]=useState(null);window.show=(project,data,t)
       await phase('native-video-ready', () => native.waitForFunction(() => document.querySelector('video[data-ready="true"]')?.readyState >= 2));
     }
     if (words) await phase('native-lyrics-ready', async () => {
-      await native.waitForSelector('[data-testid="animatic-lyrics"]');
+      await native.locator('[data-testid="animatic-lyrics"]').waitFor();
       if (lyricsOff) {
         await native.getByRole('button', { name: 'Lyrics', exact: true }).click();
         await native.frameLocator('[data-testid="animatic-lyrics"]').locator('#stage').waitFor({ state: 'hidden' });

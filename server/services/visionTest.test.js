@@ -62,10 +62,11 @@ describe('Vision Test Service', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    global.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -130,7 +131,7 @@ describe('Vision Test Service', () => {
         prompt: 'Describe this image',
         expectedContent: ['test'],
       })).rejects.toThrow('Blocked outbound API-key request');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it('should successfully test vision when API returns expected content', async () => {
@@ -147,7 +148,7 @@ describe('Vision Test Service', () => {
         usage: { prompt_tokens: 100, completion_tokens: 50 }
       };
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockResponse)
       });
@@ -178,7 +179,7 @@ describe('Vision Test Service', () => {
         }]
       };
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockResponse)
       });
@@ -199,7 +200,7 @@ describe('Vision Test Service', () => {
       resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
       readFile.mockResolvedValue(mockImageBuffer);
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: false,
         status: 500,
         text: () => Promise.resolve('Internal Server Error')
@@ -217,7 +218,7 @@ describe('Vision Test Service', () => {
       resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
       readFile.mockResolvedValue(mockImageBuffer);
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: false,
         status: 503,
         text: () => Promise.resolve('x'.repeat(2000))
@@ -240,7 +241,7 @@ describe('Vision Test Service', () => {
       resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
       readFile.mockResolvedValue(mockImageBuffer);
 
-      global.fetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+      globalThis.fetch.mockRejectedValueOnce(new TypeError('fetch failed'));
       const refused = await testVision({
         imagePath: '/test/image.png',
         prompt: 'Describe this image',
@@ -251,7 +252,7 @@ describe('Vision Test Service', () => {
 
       // A stalled upstream: the deadline is the real fetchWithTimeout one.
       getProviderById.mockResolvedValue({ ...mockProvider, timeout: 10 });
-      global.fetch.mockImplementationOnce((url, { signal }) => new Promise((resolve, reject) => {
+      globalThis.fetch.mockImplementationOnce((url, { signal }) => new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       }));
       const timedOut = await testVision({
@@ -277,7 +278,7 @@ describe('Vision Test Service', () => {
 
       expect(err.status).toBe(503);
       expect(err.code).toBe('MANAGED_RUNTIME_UNAVAILABLE');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it('should use custom model when specified', async () => {
@@ -291,7 +292,7 @@ describe('Vision Test Service', () => {
         }]
       };
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockResponse)
       });
@@ -306,7 +307,7 @@ describe('Vision Test Service', () => {
       expect(result.model).toBe('custom-model');
 
       // Verify the API was called with custom model
-      const fetchCall = global.fetch.mock.calls[0];
+      const fetchCall = globalThis.fetch.mock.calls[0];
       const body = JSON.parse(fetchCall[1].body);
       expect(body.model).toBe('custom-model');
     });
@@ -337,7 +338,7 @@ describe('Vision Test Service', () => {
       // otherwise arbitrary file contents would be base64-encoded and forwarded.
       expect(resolveScreenshot).toHaveBeenCalledWith('../../../../etc/passwd');
       expect(readFile).not.toHaveBeenCalled();
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
   });
 
@@ -363,7 +364,7 @@ describe('Vision Test Service', () => {
         }]
       };
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockResponse)
       });
@@ -381,7 +382,7 @@ describe('Vision Test Service', () => {
     const DATA_URL = 'data:image/png;base64,Zm9v';
     const callWith = async (message, extra = {}) => {
       getProviderById.mockResolvedValue(mockProvider);
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ choices: [{ message, ...extra }], usage: extra.usage }),
       });
@@ -396,7 +397,7 @@ describe('Vision Test Service', () => {
     ])('rejects invalid caption requests with $code', async ({ dataUrl, provider, status, code }) => {
       getProviderById.mockResolvedValue(provider);
       await expect(describeImageDataUrlDetailed({ dataUrl })).rejects.toMatchObject({ status, code });
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
       expect(runPromptThroughProvider).not.toHaveBeenCalled();
     });
 
@@ -449,7 +450,7 @@ describe('Vision Test Service', () => {
         provider: expect.objectContaining({ id: 'codex' }), prompt: 'caption', toolFree: true, allowFallback: false,
         source: 'vision-describe', screenshots: [expect.stringContaining('vision-input.png')],
       }));
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it.each([undefined, true, async () => 1])('refuses CLI vision without verified host control (%s)', async (hasHostControl) => {
@@ -510,7 +511,7 @@ describe('Vision Test Service', () => {
           id: 'mtplx', name: 'MTPLX', type: 'api', endpoint: 'http://127.0.0.1:8000/v1', defaultModel: 'mtplx-vision',
         };
         getProviderById.mockResolvedValue(mtplxProvider);
-        global.fetch.mockResolvedValue({
+        globalThis.fetch.mockResolvedValue({
           ok: true,
           json: () => Promise.resolve({ choices: [{ message: { content: 'a scene' } }] }),
         });
@@ -528,7 +529,7 @@ describe('Vision Test Service', () => {
           id: 'ollama', name: 'Ollama', type: 'api', endpoint: 'http://127.0.0.1:41434/v1', defaultModel: 'llava',
         };
         getProviderById.mockResolvedValue(ollamaProvider);
-        global.fetch.mockResolvedValue({
+        globalThis.fetch.mockResolvedValue({
           ok: true,
           json: () => Promise.resolve({ choices: [{ message: { content: 'a scene' } }] }),
         });
@@ -551,7 +552,7 @@ describe('Vision Test Service', () => {
 
         await expect(describeImageDataUrlDetailed({ dataUrl: DATA_URL, prompt: 'caption', providerId: 'mtplx' }))
           .rejects.toThrow('MTPLX is not running and PortOS could not start it: checkpoint failed to load');
-        expect(global.fetch).not.toHaveBeenCalled();
+        expect(globalThis.fetch).not.toHaveBeenCalled();
       });
 
       it('blocks a keyed provider whose endpoint origin does not match customEndpointOrigin without calling fetch', async () => {
@@ -568,7 +569,7 @@ describe('Vision Test Service', () => {
 
         await expect(describeImageDataUrlDetailed({ dataUrl: DATA_URL, prompt: 'caption', providerId: 'custom-generic-1' }))
           .rejects.toThrow(/Blocked outbound API-key request/);
-        expect(global.fetch).not.toHaveBeenCalled();
+        expect(globalThis.fetch).not.toHaveBeenCalled();
       });
 
       it('allows a keyed provider whose endpoint origin matches customEndpointOrigin', async () => {
@@ -582,7 +583,7 @@ describe('Vision Test Service', () => {
           customEndpointOrigin: 'https://trusted.invalid',
           defaultModel: 'test-model',
         });
-        global.fetch.mockResolvedValue({
+        globalThis.fetch.mockResolvedValue({
           ok: true,
           json: () => Promise.resolve({ choices: [{ message: { content: 'a scene' } }] }),
         });
@@ -590,7 +591,7 @@ describe('Vision Test Service', () => {
         const result = await describeImageDataUrlDetailed({ dataUrl: DATA_URL, prompt: 'caption', providerId: 'custom-generic-1' });
 
         expect(result.text).toBe('a scene');
-        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(1);
       });
     });
   });
@@ -632,7 +633,7 @@ describe('Vision Test Service', () => {
     it('should return available when endpoint is reachable', async () => {
       getProviderById.mockResolvedValue(mockProvider);
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ data: [] })
       });
@@ -647,7 +648,7 @@ describe('Vision Test Service', () => {
     it('should return unavailable when endpoint not reachable', async () => {
       getProviderById.mockResolvedValue(mockProvider);
 
-      global.fetch.mockResolvedValue({
+      globalThis.fetch.mockResolvedValue({
         ok: false
       });
 
@@ -667,7 +668,7 @@ describe('Vision Test Service', () => {
 
       expect(result.available).toBe(false);
       expect(result.error).toContain('Provider endpoint blocked');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it('blocks a keyed provider on a non-allowlisted host when allowCustomEndpoint is not set', async () => {
@@ -680,7 +681,7 @@ describe('Vision Test Service', () => {
 
       expect(result.available).toBe(false);
       expect(result.error).toContain('Provider endpoint blocked');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it('allows a keyed provider on a non-allowlisted host through when allowCustomEndpoint is true', async () => {
@@ -689,12 +690,12 @@ describe('Vision Test Service', () => {
         endpoint: 'https://not-an-allowlisted-host.example',
         allowCustomEndpoint: true,
       });
-      global.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
+      globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
 
       const result = await checkVisionHealth('lmstudio');
 
       expect(result.available).toBe(true);
-      expect(global.fetch).toHaveBeenCalled();
+      expect(globalThis.fetch).toHaveBeenCalled();
     });
 
     it('blocks a keyless provider pointed at a cloud-metadata endpoint and never calls fetch', async () => {
@@ -709,7 +710,7 @@ describe('Vision Test Service', () => {
       expect(result.available).toBe(false);
       expect(result.error).toContain('Provider endpoint blocked');
       expect(result.error).toContain('cloud-metadata endpoint blocked');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -721,12 +722,12 @@ describe('Vision Test Service', () => {
         apiKey: '',
         endpoint,
       });
-      global.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
+      globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
 
       const result = await checkVisionHealth('lmstudio');
 
       expect(result.available).toBe(true);
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
 
     it('blocks a keyed provider when allowCustomEndpoint is true but endpoint origin does not match customEndpointOrigin', async () => {
@@ -745,7 +746,7 @@ describe('Vision Test Service', () => {
 
       expect(result.available).toBe(false);
       expect(result.error).toContain('Provider endpoint blocked');
-      expect(global.fetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
     it('allows a keyed provider when allowCustomEndpoint is true and endpoint origin matches customEndpointOrigin', async () => {
@@ -759,12 +760,12 @@ describe('Vision Test Service', () => {
         customEndpointOrigin: 'https://trusted.invalid',
         defaultModel: 'test-model',
       });
-      global.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
+      globalThis.fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ data: [] }) });
 
       const result = await checkVisionHealth('custom-generic-1');
 
       expect(result.available).toBe(true);
-      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
   });
 });

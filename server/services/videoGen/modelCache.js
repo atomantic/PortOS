@@ -42,7 +42,7 @@ const safeOnlyList = (owner, files, label) => {
 
 const videoModelLabel = (model) => `Video model "${model?.id}"`;
 
-export const speedProfileDownloadTarget = (model, profileId) => {
+const speedProfileDownloadTarget = (model, profileId) => {
   const profile = model?.speedProfiles?.find((p) => p?.id === profileId);
   if (!isPinnedMiniMaxH3SpeedProfile(model, profile)) {
     throw new ServerError('This model does not offer that downloadable speed profile.', { status: 400, code: 'VIDEO_SPEED_PROFILE_UNSUPPORTED' });

@@ -12,7 +12,7 @@
 
 import { FILM_LOOK_CONTROLS, normalizeFilmLook } from '../filmLook.js';
 
-export const LOOK_PLAN_VERSION = 1;
+const LOOK_PLAN_VERSION = 1;
 export const LOOK_TEXT_MAX = 300;
 export const LOOK_LIST_MAX = 12;
 
