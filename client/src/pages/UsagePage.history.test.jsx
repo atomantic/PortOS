@@ -328,7 +328,7 @@ describe('UsagePage subscription savings', () => {
   it('renders the read-only savings card from the report payload', async () => {
     api.getUsage.mockResolvedValue({ ...usage, subscriptionSavings: savings });
     render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    expect(screen.getByRole('tab', { name: 'Usage' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('Subscription vs. API Cost')).toBeInTheDocument();
     // Plan prices are edited on Subscriptions, never inline on the Usage report.
     expect(screen.queryByLabelText('Monthly cost for Claude Code')).not.toBeInTheDocument();

@@ -158,6 +158,58 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it('uses a direct link instead of a dropdown for a one-item group', () => {
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature' && feature !== 'ops-logs');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Ops' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Metrics' })).toHaveAttribute('href', '/hub/metrics');
+  });
+
+  it('keeps a hidden active destination selected as a disabled placeholder but never offers it in a group', () => {
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="secret" activeLabel="Secret page" /></MemoryRouter>);
+    const select = screen.getByRole('combobox', { name: 'Hub sections' });
+    expect(select).toHaveValue('secret');
+    expect(select.querySelector('option[value="secret"]')).toBeDisabled();
+    expect(select.querySelector('optgroup option[value="secret"]')).toBeNull();
+    expect(screen.queryByRole('link', { current: 'page' })).toBeNull();
+  });
+
+  it('falls back to a grouped select when the actual pane overflows at a desktop viewport', async () => {
+    const observers = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback) { this.callback = callback; this.targets = new Set(); observers.push(this); }
+      observe(target) { this.targets.add(target); }
+      disconnect() { this.targets.clear(); }
+    });
+    onTestFinished(() => vi.unstubAllGlobals());
+    const user = userEvent.setup();
+    const groups = buildPageNavGroups(sampleTabs, feature => feature !== 'secret-feature');
+    render(<MemoryRouter><GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" /></MemoryRouter>);
+    const nav = screen.getByRole('navigation', { name: 'Hub sections' });
+    const row = nav.querySelector('[role="group"]').parentElement;
+    let width = 900;
+    Object.defineProperties(row, {
+      clientWidth: { configurable: true, get: () => width },
+      scrollWidth: { configurable: true, get: () => 700 },
+    });
+    await user.click(within(nav).getByRole('button', { name: 'Ops' }));
+    expect(screen.getByRole('menu', { name: 'Ops' })).toBeInTheDocument();
+    const resize = () => observers.filter(observer => observer.targets.has(row)).forEach(observer => observer.callback());
+    width = 500;
+    act(resize);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(row).toHaveAttribute('inert');
+    expect(row).toHaveAttribute('aria-hidden', 'true');
+    const select = within(nav).getByRole('combobox');
+    expect(select).toHaveFocus();
+    expect(select).toHaveValue('overview');
+    width = 900;
+    act(resize);
+    expect(row).not.toHaveAttribute('inert');
+    expect(within(nav).getByRole('link', { name: 'Overview', current: 'page' })).toBeInTheDocument();
+  });
+
   it('closes an open desktop group menu when resizing below the sm breakpoint', async () => {
     const media = new EventTarget();
     media.matches = true;

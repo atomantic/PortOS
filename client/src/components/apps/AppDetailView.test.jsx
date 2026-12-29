@@ -177,6 +177,21 @@ function renderDetail(initialEntry = '/apps/app-1/overview') {
   );
 }
 
+const appNav = () => screen.getByRole('navigation', { name: 'App sections' });
+const appNavOptions = () => [...appNav().querySelectorAll('optgroup option')].map(option => option.value);
+
+async function selectAppTab(id) {
+  const tab = APP_DETAIL_TABS.find(entry => entry.id === id);
+  const inline = within(appNav()).queryByRole('link', { name: tab.label, exact: true });
+  if (inline) {
+    await act(async () => fireEvent.click(inline));
+    return;
+  }
+  fireEvent.click(within(appNav()).getByRole('button', { name: tab.navGroup }));
+  const item = await screen.findByRole('menuitem', { name: tab.label, exact: true });
+  await act(async () => fireEvent.click(item));
+}
+
 describe('AppDetailView app-removal socket handling', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -318,9 +333,9 @@ describe('AppDetailView managed-app feature tabs', () => {
     renderDetail('/apps/app-1/update?test=keep');
     expect(await screen.findByText(APP.repoPath)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/apps/app-1/overview?test=keep'));
-    expect(screen.queryByRole('tab', { name: 'Update', exact: true })).not.toBeInTheDocument();
+    expect(appNavOptions()).not.toContain('update');
     expect(screen.queryByRole('button', { name: 'Install packages' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Git' }));
+    await selectAppTab('git');
     expect(await screen.findByRole('button', { name: 'Install packages' })).toBeInTheDocument();
   });
 
@@ -333,8 +348,8 @@ describe('AppDetailView managed-app feature tabs', () => {
     renderDetail();
 
     await screen.findByRole('heading', { name: 'Example App' });
-    expect(screen.queryByRole('tab', { name: 'DataDog' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'JIRA' })).toBeNull();
+    expect(appNavOptions()).not.toContain('datadog');
+    expect(appNavOptions()).not.toContain('jira');
   });
 
   it('lets app overrides show or hide tabs independently of global settings', async () => {
@@ -350,8 +365,8 @@ describe('AppDetailView managed-app feature tabs', () => {
     renderDetail();
 
     await screen.findByRole('heading', { name: 'Example App' });
-    expect(screen.getByRole('tab', { name: 'DataDog' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'JIRA' })).toBeNull();
+    expect(appNavOptions()).toContain('datadog');
+    expect(appNavOptions()).not.toContain('jira');
   });
 
   it('keeps a disabled feature tab reachable from a direct URL', async () => {
@@ -363,13 +378,16 @@ describe('AppDetailView managed-app feature tabs', () => {
     renderDetail('/apps/app-1/datadog');
 
     await screen.findByRole('heading', { name: 'Example App' });
-    expect(screen.queryByRole('tab', { name: 'DataDog' })).toBeNull();
+    expect(appNavOptions()).not.toContain('datadog');
     expect(await screen.findByText(TAB_CONTENT.datadog)).toBeInTheDocument();
+    const select = within(appNav()).getByRole('combobox', { name: 'App sections' });
+    expect(select).toHaveValue('datadog');
+    expect(select.querySelector('option[value="datadog"]')).toBeDisabled();
   });
 
   // Tabs are lazy chunks: each one must resolve behind the Suspense boundary both
   // when the URL names it and when the tab pill is clicked from the default tab.
-  describe.each(APP_DETAIL_TABS.filter(t => t.id !== 'overview'))('lazy tab $id', ({ id, label }) => {
+  describe.each(APP_DETAIL_TABS.filter(t => t.id !== 'overview'))('lazy tab $id', ({ id }) => {
     const content = TAB_CONTENT[id];
 
     it('renders from a deep link', async () => {
@@ -385,10 +403,11 @@ describe('AppDetailView managed-app feature tabs', () => {
       getApp.mockResolvedValue(FULL_APP);
       renderDetail(`/apps/${FULL_APP.id}/overview`);
       expect(await screen.findByText(APP.repoPath)).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('tab', { name: label }));
+      await selectAppTab(id);
       await act(() => vi.dynamicImportSettled());
       expect(await screen.findByText(content)).toBeInTheDocument();
       expect(screen.getByTestId('location')).toHaveTextContent(`/${id}`);
+      await act(async () => {});
     });
   });
 
@@ -662,29 +681,34 @@ describe('AppDetailView tabpanel and heading hierarchy', () => {
     getApp.mockResolvedValue(FULL_APP);
   });
 
-  it('wires TabPills controlsIdPrefix to a matching role="tabpanel" and renders h2 headings under the h1', async () => {
+  it('uses named route links and a matching content region, preserving heading hierarchy and mobile destinations', async () => {
     renderDetail(`/apps/${FULL_APP.id}/overview`);
 
     expect(await screen.findByRole('heading', { level: 1, name: FULL_APP.name })).toBeInTheDocument();
-    const overviewTab = screen.getByRole('tab', { name: 'Overview' });
-    expect(overviewTab).toHaveAttribute('id', 'app-detail-tabpanel-tab-overview');
-    expect(overviewTab).toHaveAttribute('aria-controls', 'app-detail-tabpanel-overview');
-
-    const overviewPanel = screen.getByRole('tabpanel');
-    expect(overviewPanel).toHaveAttribute('id', 'app-detail-tabpanel-overview');
-    expect(overviewPanel).toHaveAttribute('aria-labelledby', 'app-detail-tabpanel-tab-overview');
+    const nav = appNav();
+    const overview = within(nav).getByRole('link', { name: 'Overview', current: 'page' });
+    expect(overview).toHaveAttribute('href', `/apps/${FULL_APP.id}/overview`);
+    expect(screen.getByRole('region', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Repository Path' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Agent Operations' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
-    const docsTab = screen.getByRole('tab', { name: 'Documents' });
-    expect(docsTab).toHaveAttribute('aria-controls', 'app-detail-tabpanel-documents');
-    expect(overviewTab).not.toHaveAttribute('aria-controls');
+    const groups = [...nav.querySelectorAll('optgroup')].map(group => ({
+      label: group.label,
+      tabs: [...group.querySelectorAll('option')].map(option => option.value),
+    }));
+    expect(groups.map(group => group.label)).toEqual(['App', 'Work', 'Resources', 'Code']);
+    expect(groups.flatMap(group => group.tabs).sort()).toEqual(APP_DETAIL_TABS.map(tab => tab.id).sort());
+    expect(within(nav).queryByRole('link', { name: 'Documents' })).toBeNull();
 
-    const docsPanel = screen.getByRole('tabpanel');
-    expect(docsPanel).toHaveAttribute('id', 'app-detail-tabpanel-documents');
-    expect(docsPanel).toHaveAttribute('aria-labelledby', 'app-detail-tabpanel-tab-documents');
+    await selectAppTab('documents');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Documents', current: 'page' })).toHaveAttribute('href', `/apps/${FULL_APP.id}/documents`);
+    expect(screen.getByRole('region', { name: 'Documents' })).toBeInTheDocument();
+    const select = within(nav).getByRole('combobox', { name: 'App sections' });
+    expect(select).toHaveValue('documents');
+    fireEvent.change(select, { target: { value: 'git' } });
+    expect(await screen.findByText(TAB_CONTENT.git)).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/git');
   });
 });
 
@@ -740,7 +764,7 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     expect(await screen.findByText(PROCESS_COPY.noProcessesFound)).toBeInTheDocument();
     expect(qualityReads()).toBe(0);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Quality' }));
+    await selectAppTab('quality');
     expect(await screen.findByText('Loading quality scores')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: APP.name })).toBeInTheDocument();
     expect(qualityReads()).toBe(1);

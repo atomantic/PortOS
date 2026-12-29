@@ -261,6 +261,8 @@ describe('nav contract — generated section child navigation', () => {
     ['media', ['Generate', 'Tools', 'Library']],
     ['digital-twin', ['Profile', 'Sources', 'Assessment', 'Presence', 'Legacy']],
     ['post', ['Practice', 'Tracking', 'Trainers']],
+    ['calendar', ['Calendar', 'Review', 'Manage']],
+    ['messages', ['Messages', 'Manage']],
   ])('assigns every %s page tab a manifest navGroup in %j', (tabGroup, expectedGroups) => {
     const tabs = getPageNavTabs(tabGroup);
     expect(tabs.length).toBeGreaterThan(0);

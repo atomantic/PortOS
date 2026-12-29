@@ -1,6 +1,6 @@
 // Renders single-row grouped route links on desktop and a grouped select on phones.
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { ChevronDown } from '../icons';
@@ -11,6 +11,7 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 
 const ITEM_SELECTOR = '[role="menuitem"]';
 const MENU_WIDTH = 224;
+const ROUTE_LINK_CLASS = 'flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded border border-transparent px-2 py-1 text-[13px] text-port-text transition-colors hover:bg-port-bg aria-[current=page]:border-port-accent/40 aria-[current=page]:bg-port-accent/20 aria-[current=page]:text-port-accent-text pointer-fine:sm:min-h-0';
 
 function GroupMenu({ group, activeTab, open, onOpenChange, onPick }) {
   const wrapperRef = useRef(null);
@@ -138,17 +139,21 @@ function GroupMenu({ group, activeTab, open, onOpenChange, onPick }) {
 /**
  * Desktop renders one horizontal row with the active group's tabs inline and
  * sibling groups collapsed into compact trigger menus; below `sm` the same
- * destinations collapse into one `<select>` with an `<optgroup>` per group, so
- * a long section never becomes a horizontally scrolled strip on a phone.
+ * destinations collapse into one `<select>` with an `<optgroup>` per group.
+ * The same fallback applies if the desktop row cannot fit its content pane.
  * `groups` is `[{ label, tabs: [{ id, label, to, icon }] }]`; empty groups are
  * the caller's to drop (a feature-gated tab can empty one).
  */
-export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, className = '' }) {
+export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, activeLabel = 'Current section', className = '' }) {
   const instanceId = useId();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState(null);
   const navRef = useRef(null);
+  const rowRef = useRef(null);
+  const selectRef = useRef(null);
+  const [compact, setCompact] = useState(false);
   const pickedTab = useRef(null);
+  const moveToSelect = useRef(false);
 
   // Close the menu in the render that changes the tab. An effect would also run after
   // the first render and undo a click that came before it.
@@ -158,14 +163,43 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
     setOpenGroup(null);
   }
 
+  // Width of the actual content pane, not the window: sidebars, embedded views
+  // and a wider active group can make even a desktop strip too long. Keep the
+  // compact strip measurable (but out of layout/keyboard navigation).
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const measure = () => {
+      if (!row.clientWidth) return;
+      const next = row.scrollWidth > row.clientWidth + 1;
+      if (next && (row.contains(document.activeElement) || openGroup)) moveToSelect.current = true;
+      setCompact(next);
+      if (next) setOpenGroup(null);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    for (const child of row.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [groups, activeTab, openGroup]);
+
+  useLayoutEffect(() => {
+    if (compact && moveToSelect.current) {
+      moveToSelect.current = false;
+      selectRef.current?.focus({ preventScroll: true });
+    }
+  }, [compact]);
+
   // Picking a tab from a menu removes both the menu and its button, because that
   // group moves into the row. Keep the keyboard user's place on the picked tab.
   useEffect(() => {
     if (pickedTab.current === activeTab && document.activeElement === document.body) {
-      navRef.current?.querySelector('a[aria-current="page"]')?.focus();
+      if (compact) selectRef.current?.focus();
+      else navRef.current?.querySelector('a[aria-current="page"]')?.focus();
     }
     pickedTab.current = null;
-  }, [activeTab]);
+  }, [activeTab, compact]);
 
   // Close any open desktop group menu portal when crossing below the `sm` breakpoint
   // so it never lingers over the mobile grouped `<select>`.
@@ -195,15 +229,17 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
   const selectId = `${instanceId}-select`;
 
   return (
-    <nav ref={navRef} aria-label={ariaLabel} className={`w-full min-w-0 shrink-0 ${className}`.trim()}>
-      <div className="sm:hidden border-b border-port-border px-3 py-2">
+    <nav ref={navRef} aria-label={ariaLabel} className={`relative w-full min-w-0 shrink-0 ${className}`.trim()}>
+      <div className={`${compact ? '' : 'sm:hidden'} border-b border-port-border px-3 py-2`.trim()}>
         <label htmlFor={selectId} className="sr-only">{ariaLabel}</label>
         <select
           id={selectId}
+          ref={selectRef}
           value={activeTab}
           onChange={(e) => goTo(e.target.value)}
           className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-port-text text-sm focus:outline-hidden focus:border-port-accent min-h-[44px]"
         >
+          {matchedGroupIndex < 0 && <option value={activeTab} disabled hidden>{activeLabel}</option>}
           {groups.map((group) => (
             <optgroup key={group.label} label={group.label}>
               {group.tabs.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
@@ -211,7 +247,12 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
           ))}
         </select>
       </div>
-      <div className="hidden sm:flex flex-nowrap items-center gap-x-2 overflow-x-auto scrollbar-hide border-b border-port-border px-3 py-1">
+      <div
+        ref={rowRef}
+        aria-hidden={compact || undefined}
+        inert={compact || undefined}
+        className={`hidden sm:flex flex-nowrap items-center gap-x-2 border-b border-port-border px-3 py-1 ${compact ? 'absolute inset-x-0 top-0 invisible pointer-events-none overflow-hidden' : 'overflow-x-auto scrollbar-hide'}`}
+      >
         {groups.map((group, index) => {
           const labelId = `${instanceId}-group-${index}`;
           const divider = index > 0 ? 'border-l border-port-border pl-2' : '';
@@ -231,7 +272,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
                       <Link
                         to={to}
                         aria-current={id === activeTab ? 'page' : undefined}
-                        className="flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded border border-transparent px-2 py-1 text-[13px] text-port-text transition-colors hover:bg-port-bg aria-[current=page]:border-port-accent/40 aria-[current=page]:bg-port-accent/20 aria-[current=page]:text-port-accent-text pointer-fine:sm:min-h-0"
+                        className={ROUTE_LINK_CLASS}
                       >
                         {Icon && <Icon size={14} aria-hidden="true" className="shrink-0" />}
                         {label}
@@ -239,6 +280,18 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
                     </li>
                   ))}
                 </ul>
+              </div>
+            );
+          }
+          if (group.tabs.length === 1) {
+            const { id, label, to, icon: Icon } = group.tabs[0];
+            return (
+              <div key={group.label} role="group" aria-labelledby={labelId} className={`flex shrink-0 items-center ${divider}`.trim()}>
+                <span id={labelId} className="sr-only">{group.label}</span>
+                <Link to={to} aria-current={id === activeTab ? 'page' : undefined} className={ROUTE_LINK_CLASS}>
+                  {Icon && <Icon size={14} aria-hidden="true" className="shrink-0" />}
+                  {label}
+                </Link>
               </div>
             );
           }

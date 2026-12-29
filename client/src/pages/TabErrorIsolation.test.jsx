@@ -209,7 +209,7 @@ describe('multi-tab hub error isolation', () => {
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(await screen.findByTestId('models-llm-ok')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Models sections' }), { target: { value: 'status' } });
     expect(await screen.findByTestId('models-status-ok')).toBeInTheDocument();
   });
 
@@ -229,7 +229,7 @@ describe('multi-tab hub error isolation', () => {
     expect(alerts[0]).toHaveTextContent('Messages inbox crashed');
   });
 
-  it('isolates AppDetailView tab crashes via TabPanel while keeping header actions and sibling tabs interactive', async () => {
+  it('isolates AppDetailView route crashes via TabbedSectionOutlet while keeping header actions and sibling tabs interactive', async () => {
     render(
       <MemoryRouter initialEntries={['/apps/app-1']}>
         <Routes>
@@ -251,7 +251,7 @@ describe('multi-tab hub error isolation', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     crashAppOverview = true;
-    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'App sections' }), { target: { value: 'documents' } });
     expect(await screen.findByTestId('app-documents-ok')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

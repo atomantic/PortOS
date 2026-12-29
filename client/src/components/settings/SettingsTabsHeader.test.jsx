@@ -34,8 +34,8 @@ describe('SettingsTabsHeader', () => {
       'Access',
       'Agents',
       'Integrations',
-      'Media',
     ]);
     expect(desktopStrip.firstElementChild.getAttribute('role')).toBe('group');
+    expect(screen.getByRole('link', { name: 'House Rules' })).toHaveAttribute('href', '/settings/house-rules');
   });
 });

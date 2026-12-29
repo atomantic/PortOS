@@ -309,8 +309,8 @@ describe('AIProviders page load error handling', () => {
 
     await renderPage();
 
-    const strip = await screen.findByRole('tablist', { name: 'Models sections' });
-    expect(within(strip).getByRole('tab', { name: 'Providers', selected: true })).toBeInTheDocument();
+    const strip = await screen.findByRole('navigation', { name: 'Models sections' });
+    expect(within(strip).getByRole('link', { name: 'Providers', current: 'page' })).toBeInTheDocument();
   });
 
   // The page hosts ModelsTabsHeader; before #5653 it also hand-rolled a

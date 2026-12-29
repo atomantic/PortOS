@@ -226,14 +226,14 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.brain.idealoom', path: '/brain/ideas?view=lists', label: 'IdeaLoom Lists', section: 'Brain' },
   { id: 'nav.rapid-reader', path: '/rapid-reader', label: 'Rapid Reader', section: 'Brain' },
 
-  { id: 'nav.calendar.agenda', path: '/calendar/agenda', label: 'Agenda', section: 'Calendar', tabGroup: 'calendar', tabId: 'agenda' },
-  { id: 'nav.calendar.day', path: '/calendar/day', label: 'Day', section: 'Calendar', tabGroup: 'calendar', tabId: 'day' },
-  { id: 'nav.calendar.week', path: '/calendar/week', label: 'Week', section: 'Calendar', tabGroup: 'calendar', tabId: 'week' },
-  { id: 'nav.calendar.month', path: '/calendar/month', label: 'Month', section: 'Calendar', tabGroup: 'calendar', tabId: 'month' },
-  { id: 'nav.calendar.lifetime', path: '/calendar/lifetime', label: 'Lifetime', section: 'Calendar', tabGroup: 'calendar', tabId: 'lifetime', previousPaths: ['/meatspace/calendar'] },
-  { id: 'nav.calendar.review', path: '/calendar/review', label: 'Review', section: 'Calendar', tabGroup: 'calendar', tabId: 'review' },
-  { id: 'nav.calendar.sync', path: '/calendar/sync', label: 'Sync', section: 'Calendar', tabGroup: 'calendar', tabId: 'sync' },
-  { id: 'nav.calendar.config', path: '/calendar/config', label: 'Calendar Config', tabLabel: 'Config', section: 'Calendar', tabGroup: 'calendar', tabId: 'config' },
+  { id: 'nav.calendar.agenda', path: '/calendar/agenda', label: 'Agenda', section: 'Calendar', tabGroup: 'calendar', tabId: 'agenda', navGroup: 'Calendar' },
+  { id: 'nav.calendar.day', path: '/calendar/day', label: 'Day', section: 'Calendar', tabGroup: 'calendar', tabId: 'day', navGroup: 'Calendar' },
+  { id: 'nav.calendar.week', path: '/calendar/week', label: 'Week', section: 'Calendar', tabGroup: 'calendar', tabId: 'week', navGroup: 'Calendar' },
+  { id: 'nav.calendar.month', path: '/calendar/month', label: 'Month', section: 'Calendar', tabGroup: 'calendar', tabId: 'month', navGroup: 'Calendar' },
+  { id: 'nav.calendar.lifetime', path: '/calendar/lifetime', label: 'Lifetime', section: 'Calendar', tabGroup: 'calendar', tabId: 'lifetime', navGroup: 'Review', previousPaths: ['/meatspace/calendar'] },
+  { id: 'nav.calendar.review', path: '/calendar/review', label: 'Review', section: 'Calendar', tabGroup: 'calendar', tabId: 'review', navGroup: 'Review' },
+  { id: 'nav.calendar.sync', path: '/calendar/sync', label: 'Sync', section: 'Calendar', tabGroup: 'calendar', tabId: 'sync', navGroup: 'Manage' },
+  { id: 'nav.calendar.config', path: '/calendar/config', label: 'Calendar Config', tabLabel: 'Config', section: 'Calendar', tabGroup: 'calendar', tabId: 'config', navGroup: 'Manage' },
 
   { id: 'nav.cos.dashboard', path: '/cos/dashboard', label: 'Dashboard', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'dashboard', navGroup: 'Operations', previousPaths: ['/cos/gsd'], preservePreviousPathSuffix: false },
   { id: 'nav.cos.tasks', path: '/cos/tasks', label: 'Tasks', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'tasks', navGroup: 'Operations' },
@@ -252,22 +252,22 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.feature-agents.create', path: '/feature-agents/create', label: 'Create Feature Agent', section: 'Chief of Staff' },
   { id: 'nav.cos.mind-tools', path: '/cos/mind?panel=tools', label: 'Mind Tools', section: 'Chief of Staff', previousPaths: ['/cos/tools', '/cos/mind/tools'] },
 
-  { id: 'nav.messages.inbox', path: '/messages/inbox', label: 'Inbox', section: 'Comms', tabGroup: 'messages', tabId: 'inbox' },
-  { id: 'nav.messages.drafts', path: '/messages/drafts', label: 'Drafts', section: 'Comms', tabGroup: 'messages', tabId: 'drafts' },
+  { id: 'nav.messages.inbox', path: '/messages/inbox', label: 'Inbox', section: 'Comms', tabGroup: 'messages', tabId: 'inbox', navGroup: 'Messages' },
+  { id: 'nav.messages.drafts', path: '/messages/drafts', label: 'Drafts', section: 'Comms', tabGroup: 'messages', tabId: 'drafts', navGroup: 'Messages' },
   // Comms feature group (#40): iMessage and Signal join the existing FaceTime
   // Audio toggle under the `comms` group in instanceFeatureRegistry.js. The
   // `<Route>` itself keeps resolving with the feature off, so bookmarks, direct
   // links, and voice `ui_navigate` still land — only ⌘K/sidebar visibility gates.
   // `feature` rides through `getPageNavTabs` onto the Messages tab strip, so the
   // pill is gated by the same field the sidebar reads.
-  { id: 'nav.messages.imessage', path: '/messages/imessage', label: 'iMessage', section: 'Comms', tabGroup: 'messages', tabId: 'imessage', feature: 'imessage', previousPaths: ['/imessage', '/imessage/:chatKey'] },
-  { id: 'nav.messages.signal', path: '/messages/signal', label: 'Signal', section: 'Comms', tabGroup: 'messages', tabId: 'signal', feature: 'signal', previousPaths: ['/settings/signal'] },
-  { id: 'nav.messages.contacts', path: '/messages/contacts', label: 'Contacts', section: 'Comms', tabGroup: 'messages', tabId: 'contacts', previousPaths: ['/settings/contacts'] },
+  { id: 'nav.messages.imessage', path: '/messages/imessage', label: 'iMessage', section: 'Comms', tabGroup: 'messages', tabId: 'imessage', navGroup: 'Messages', feature: 'imessage', previousPaths: ['/imessage', '/imessage/:chatKey'] },
+  { id: 'nav.messages.signal', path: '/messages/signal', label: 'Signal', section: 'Comms', tabGroup: 'messages', tabId: 'signal', navGroup: 'Messages', feature: 'signal', previousPaths: ['/settings/signal'] },
+  { id: 'nav.messages.contacts', path: '/messages/contacts', label: 'Contacts', section: 'Comms', tabGroup: 'messages', tabId: 'contacts', navGroup: 'Manage', previousPaths: ['/settings/contacts'] },
   // Ingestion config is a drawer over the iMessage manager (?settings=1), not a
   // Settings page — the settings-* aliases stay so "open iMessage settings" still lands.
   { id: 'nav.messages.imessage-settings', path: '/messages/imessage?settings=1', label: 'iMessage Settings', section: 'Comms', feature: 'imessage' },
-  { id: 'nav.messages.sync', path: '/messages/sync', label: 'Sync', section: 'Comms', tabGroup: 'messages', tabId: 'sync' },
-  { id: 'nav.messages.config', path: '/messages/config', label: 'Comms Config', tabLabel: 'Config', section: 'Comms', tabGroup: 'messages', tabId: 'config' },
+  { id: 'nav.messages.sync', path: '/messages/sync', label: 'Sync', section: 'Comms', tabGroup: 'messages', tabId: 'sync', navGroup: 'Manage' },
+  { id: 'nav.messages.config', path: '/messages/config', label: 'Comms Config', tabLabel: 'Config', section: 'Comms', tabGroup: 'messages', tabId: 'config', navGroup: 'Manage' },
   // X and Stacker News join the Comms feature group alongside iMessage and
   // Signal — default ON, so an existing install sees no change;
   // only ⌘K/sidebar visibility gates on the flag, the `<Route>` itself keeps

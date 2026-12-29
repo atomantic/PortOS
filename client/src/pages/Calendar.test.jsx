@@ -59,7 +59,7 @@ function renderCalendar(entry = '/calendar/config', strict = false) {
 }
 
 function selectTab(name) {
-  fireEvent.click(screen.getByRole('tab', { name }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Calendar sections' }), { target: { value: TABS.find(tab => tab.label === name).id } });
 }
 
 beforeEach(() => {
@@ -182,16 +182,20 @@ describe('Calendar account availability', () => {
   });
 });
 
-it('keeps all eight section tabs named with visible labels on phones', async () => {
+it('keeps all eight routes in grouped phone navigation and preserves the date query', async () => {
   api.getCalendarAccounts.mockResolvedValue([]);
-  renderCalendar();
+  renderCalendar('/calendar/config?from=2026-10-01');
   await screen.findByText('No calendar accounts configured');
 
-  const sections = within(screen.getByRole('tablist', { name: 'Calendar sections' }));
-  for (const name of ['Agenda', 'Day', 'Week', 'Month', 'Lifetime', 'Review', 'Sync', 'Config']) {
-    const tab = sections.getByRole('tab', { name });
-    expect(within(tab).getByText(name)).not.toHaveClass('max-sm:sr-only');
-  }
+  const nav = screen.getByRole('navigation', { name: 'Calendar sections' });
+  const select = within(nav).getByRole('combobox');
+  expect([...select.querySelectorAll('optgroup')].map(group => group.label)).toEqual(['Calendar', 'Review', 'Manage']);
+  expect([...select.options].map(option => option.textContent)).toEqual(['Agenda', 'Day', 'Week', 'Month', 'Lifetime', 'Review', 'Sync', 'Config']);
+  expect(within(nav).getByRole('link', { name: 'Config', current: 'page' })).toHaveAttribute('href', '/calendar/config?from=2026-10-01');
+  selectTab('Day');
+  expect(screen.getByLabelText('Current location')).toHaveTextContent('/calendar/day?from=2026-10-01');
+  expect(within(nav).getByRole('link', { name: 'Day', current: 'page' })).toBeInTheDocument();
+  await act(async () => {});
 });
 
 

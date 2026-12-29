@@ -14,7 +14,7 @@ export const isNonPm2App = (app) => !app.lifecycle && NON_PM2_TYPES.has(app.type
 // The app-config text input / select styling. Shared so a restyle of these forms
 // is one edit rather than one per config surface. Must stay a COMPLETE literal
 // class string — Tailwind only sees classes it can read in source.
-export const INPUT_CLASS = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden';
+export const INPUT_CLASS = 'w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden';
 
 // Mirrors DESKTOP_TYPES in server/services/appProcessTypes.js — app types that run
 // a GUI/desktop process with no HTTP port (a game binary). Kept in sync by hand
@@ -179,7 +179,8 @@ export const isLaunchVideoDisabled = (app) => {
   return false;
 };
 
-// Overview first, then alphabetical. Every id is a real route segment
+// Overview first, then alphabetical. navGroup determines the compact section menus.
+// Every id is a real route segment
 // (`/apps/:appId/:tab`) so each tab is linkable, bookmarkable, and reachable
 // from ⌘K — see the routing rules in client/src/AGENTS.md. Icons live in
 // `APP_DETAIL_TAB_ICONS` (`AppDetailView.jsx`) so this module stays importable
@@ -189,21 +190,21 @@ export const isLaunchVideoDisabled = (app) => {
 // app-level `featureOverrides` choice taking precedence. `visibleWhen(app)` is
 // reserved for structural conditions that are not feature participation.
 export const APP_DETAIL_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'automation', label: 'Automation' },
-  { id: 'datadog', label: 'DataDog', feature: 'datadog' },
-  { id: 'documents', label: 'Documents' },
-  { id: 'git', label: 'Git' },
-  { id: 'issues', label: 'Issues' },
-  { id: 'pull-requests', label: 'PRs / MRs' },
-  { id: 'jira', label: 'JIRA', feature: 'jira' },
-  { id: 'launch-video', label: 'Launch Video', visibleWhen: (app) => !isLaunchVideoDisabled(app) },
-  { id: 'processes', label: 'Processes' },
-  { id: 'quality', label: 'Quality' },
-  { id: 'references', label: 'References' },
+  { id: 'overview', label: 'Overview', navGroup: 'App' },
+  { id: 'automation', label: 'Automation', navGroup: 'Work' },
+  { id: 'datadog', label: 'DataDog', navGroup: 'App', feature: 'datadog' },
+  { id: 'documents', label: 'Documents', navGroup: 'Resources' },
+  { id: 'git', label: 'Git', navGroup: 'Code' },
+  { id: 'issues', label: 'Issues', navGroup: 'Work' },
+  { id: 'pull-requests', label: 'PRs / MRs', navGroup: 'Code' },
+  { id: 'jira', label: 'JIRA', navGroup: 'Work', feature: 'jira' },
+  { id: 'launch-video', label: 'Launch Video', navGroup: 'Resources', visibleWhen: (app) => !isLaunchVideoDisabled(app) },
+  { id: 'processes', label: 'Processes', navGroup: 'App' },
+  { id: 'quality', label: 'Quality', navGroup: 'Code' },
+  { id: 'references', label: 'References', navGroup: 'Resources' },
   // Only repos that declare submodules (a .gitmodules file) get the tab — most
   // managed apps have none, and an always-empty tab is just noise.
-  { id: 'submodules', label: 'Submodules', visibleWhen: (app) => !!app?.hasSubmodules },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'update', label: 'Update', visibleWhen: (app) => app?.id === PORTOS_APP_ID },
+  { id: 'submodules', label: 'Submodules', navGroup: 'Code', visibleWhen: (app) => !!app?.hasSubmodules },
+  { id: 'tasks', label: 'Tasks', navGroup: 'Work' },
+  { id: 'update', label: 'Update', navGroup: 'App', visibleWhen: (app) => app?.id === PORTOS_APP_ID },
 ];

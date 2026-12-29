@@ -6,14 +6,14 @@ import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import PageHeader from '../components/PageHeader';
-import TabPills, { TabPanel } from '../components/ui/TabPills';
+import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import { useValidTab } from '../hooks/useValidTab';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
-import { buildPageNavTabs } from '../lib/pageNavTabs.js';
+import { buildPageNavTabs, buildPageNavGroups } from '../lib/pageNavTabs.js';
 import { pluralize } from '../lib/textUtils.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
 
@@ -131,9 +131,8 @@ export default function Messages() {
     }
   }, [chatKey, activeTab, navigate]);
 
-  const handleTabChange = (tabId) => {
-    navigate(`/messages/${tabId}`);
-  };
+  const navGroups = buildPageNavGroups(visibleTabs);
+  const tabLabel = TABS.find(tab => tab.id === activeTab)?.label || activeTab;
 
   const renderTabContent = () => {
     switch (activeTab) {
@@ -175,7 +174,7 @@ export default function Messages() {
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex min-w-0 flex-col h-full min-h-0">
       <PageHeader
         icon={Mail}
         title="Messages"
@@ -188,18 +187,18 @@ export default function Messages() {
         // this fetch, same `ACCOUNT_TAB_IDS` gate the loading skeleton already
         // keys off, rather than teaching it a second "accounts" meaning.
         actions={loading || !ACCOUNT_TAB_IDS.has(activeTab) ? null : (
-          <span className="text-sm text-gray-500">
+          <span className="text-sm text-port-text-muted">
             {accounts === null ? 'Accounts unavailable' : pluralize(accounts.length, 'account')}
           </span>
         )}
       />
 
-      <TabPills tabs={visibleTabs} activeTab={activeTab} onChange={handleTabChange} ariaLabel="Messages sections" controlsIdPrefix="messages-panel" />
+      <GroupedRouteTabsHeader groups={navGroups} activeTab={activeTab} activeLabel={tabLabel} ariaLabel="Messages sections" />
 
-      <TabPanel prefix="messages-panel" tabId={activeTab} isolate={false} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
+      <section aria-label={tabLabel} className={`flex-1 min-w-0 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
         <SectionErrorBoundary
           variant="panel"
-          label={TABS.find(({ id }) => id === activeTab)?.label || activeTab}
+          label={tabLabel}
           resetKey={activeTab}
         >
           <Suspense fallback={<PageSkeleton header="none" label="Loading messages tab" cards={3} sidebar={false} />}>
@@ -209,7 +208,7 @@ export default function Messages() {
             {renderTabContent()}
           </Suspense>
         </SectionErrorBoundary>
-      </TabPanel>
+      </section>
     </div>
   );
 }
