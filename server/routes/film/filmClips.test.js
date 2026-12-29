@@ -21,6 +21,7 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 // The Film Cast tab's links live in Postgres; a test names them directly.
 vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
   ...await original(), listIngredientsForRef: async () => state.linked,
+  listMediaForIngredients: async () => new Map(),
 }));
 vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
 vi.mock('../../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: state.submit }));
