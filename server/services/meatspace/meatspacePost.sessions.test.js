@@ -264,12 +264,198 @@ describe('getSessionSkillContext', () => {
         completion: 1,
       },
     ] };
-    const { practicedSkillIds, reviewResults } = getSessionSkillContext(session);
+    const { practicedSkillIds, practiceResults, reviewResults } = getSessionSkillContext(session);
     expect(practicedSkillIds).toEqual([]);
+    expect(practiceResults).toEqual([]);
     expect(reviewResults).toEqual([
       { skillId: 'math:doubling-chain:L0', passed: true },
       { skillId: 'math:estimation:L1', passed: false },
     ]);
+  });
+
+  it('evaluates non-review practice tasks against accuracy and completion gates', () => {
+    const session = { tasks: [
+      {
+        type: 'multiplication',
+        config: { level: 7 },
+        questions: [
+          { answered: 10, correct: true }, { answered: 20, correct: true },
+          { answered: 30, correct: true }, { answered: 40, correct: true },
+          { answered: 50, correct: false },
+        ],
+      },
+      {
+        type: 'applied-numeracy',
+        config: { difficulty: 3 },
+        questions: [
+          { answered: 10, correct: true }, { answered: 20, correct: false },
+          { answered: 30, correct: false }, { answered: 40, correct: false },
+        ],
+      },
+      {
+        type: 'powers',
+        config: { level: 2 },
+        // High answered accuracy (1.0) but low completion (0.2 < 0.75) -> failed.
+        questions: [
+          { answered: 81, correct: true },
+          { answered: null, correct: false }, { answered: null, correct: false },
+          { answered: null, correct: false }, { answered: null, correct: false },
+        ],
+      },
+    ] };
+    const { practicedSkillIds, practiceResults, reviewResults } = getSessionSkillContext(session);
+    expect(reviewResults).toEqual([]);
+    expect(practicedSkillIds).toEqual(['multiplication:L7', 'applied-numeracy:D3', 'powers:L2']);
+    expect(practiceResults).toEqual([
+      { skillId: 'multiplication:L7', passed: true },
+      { skillId: 'applied-numeracy:D3', passed: false },
+      { skillId: 'powers:L2', passed: false },
+    ]);
+  });
+
+  it('settles due reviews via gated normal practice during submitPostSession and lets formal review take precedence', async () => {
+    let sessionsStore = { sessions: [] };
+    let reviewStore = {
+      skills: {
+        'multiplication:L7': {
+          skillId: 'multiplication:L7',
+          kind: 'multiplication',
+          label: 'Multiplication 3×3-digit',
+          drillType: 'multiplication',
+          level: 7,
+          factors: [3, 3],
+          masteredAt: '2026-07-01T00:00:00.000Z',
+          lastPracticedAt: '2026-07-01T00:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+        'applied-numeracy:D2': {
+          skillId: 'applied-numeracy:D2',
+          kind: 'applied-numeracy',
+          label: 'Applied Numeracy level 2',
+          drillType: 'applied-numeracy',
+          level: null,
+          factors: null,
+          config: { difficulty: 2 },
+          masteredAt: '2026-07-01T00:00:00.000Z',
+          lastPracticedAt: '2026-07-01T00:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      },
+    };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) return Promise.resolve(sessionsStore);
+      if (p.includes('post-review-schedule')) return Promise.resolve(structuredClone(reviewStore));
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-sessions')) sessionsStore = data;
+      if (p.includes('post-review-schedule')) reviewStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    vi.useFakeTimers();
+    try {
+      // Pre-due normal drill (day 4) updates lastPracticedAt without pushing nextReviewAt.
+      vi.setSystemTime(new Date('2026-07-05T00:00:00.000Z'));
+      await submitPostSession({
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        cadence: 'daily',
+        modules: ['mental-math'],
+        tasks: [{
+          module: 'mental-math',
+          type: 'multiplication',
+          config: { level: 7, count: 4 },
+          questions: [
+            { prompt: '11 x 11', expected: 121, answered: 121, responseMs: 800 },
+            { prompt: '12 x 12', expected: 144, answered: 144, responseMs: 800 },
+            { prompt: '13 x 13', expected: 169, answered: 169, responseMs: 800 },
+            { prompt: '14 x 14', expected: 196, answered: 196, responseMs: 800 },
+          ],
+          totalMs: 3200,
+        }],
+      });
+      expect(reviewStore.skills['multiplication:L7'].nextReviewAt).toBe('2026-07-08T00:00:00.000Z');
+      expect(reviewStore.skills['multiplication:L7'].lastPracticedAt).toBe('2026-07-05T00:00:00.000Z');
+      expect(reviewStore.skills['multiplication:L7'].reviewsTaken).toBe(0);
+
+      // Due session with both formal review (pass) and normal task (fail) for multiplication:L7
+      // plus a failing normal task for due applied-numeracy:D2.
+      vi.setSystemTime(new Date('2026-07-08T12:00:00.000Z'));
+      await submitPostSession({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        cadence: 'daily',
+        modules: ['mental-math'],
+        tasks: [
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            config: { level: 7, count: 4, review: true, reviewSkillId: 'multiplication:L7' },
+            questions: [
+              { prompt: '11 x 11', expected: 121, answered: 121, responseMs: 800 },
+              { prompt: '12 x 12', expected: 144, answered: 144, responseMs: 800 },
+              { prompt: '13 x 13', expected: 169, answered: 169, responseMs: 800 },
+              { prompt: '14 x 14', expected: 196, answered: 196, responseMs: 800 },
+            ],
+            totalMs: 3200,
+          },
+          {
+            module: 'mental-math',
+            type: 'multiplication',
+            config: { level: 7, count: 4 },
+            questions: [
+              { prompt: '11 x 11', expected: 121, answered: 0, responseMs: 800 },
+              { prompt: '12 x 12', expected: 144, answered: 0, responseMs: 800 },
+              { prompt: '13 x 13', expected: 169, answered: 0, responseMs: 800 },
+              { prompt: '14 x 14', expected: 196, answered: 0, responseMs: 800 },
+            ],
+            totalMs: 3200,
+          },
+          {
+            module: 'mental-math',
+            type: 'applied-numeracy',
+            config: { difficulty: 2, count: 4 },
+            questions: [
+              { prompt: 'q1', expected: 10, answered: 10, correct: true, responseMs: 800 },
+              { prompt: 'q2', expected: 20, answered: null, correct: false, responseMs: 0 },
+              { prompt: 'q3', expected: 30, answered: null, correct: false, responseMs: 0 },
+              { prompt: 'q4', expected: 40, answered: null, correct: false, responseMs: 0 },
+            ],
+            totalMs: 800,
+          },
+        ],
+      });
+
+      // multiplication:L7 recorded ONLY the formal passing review (no double-count, not overwritten by normal fail).
+      expect(reviewStore.skills['multiplication:L7'].status).toBe('fresh');
+      expect(reviewStore.skills['multiplication:L7'].reviewsTaken).toBe(1);
+      expect(reviewStore.skills['multiplication:L7'].reviewsPassed).toBe(1);
+      expect(reviewStore.skills['multiplication:L7'].reviewStage).toBe(1);
+      expect(reviewStore.skills['multiplication:L7'].verificationPasses).toBe(1);
+
+      // applied-numeracy:D2 was due and incomplete (1/4 = 0.25 < 0.75) -> needs-refresh + 3-day retry.
+      expect(reviewStore.skills['applied-numeracy:D2'].status).toBe('needs-refresh');
+      expect(reviewStore.skills['applied-numeracy:D2'].reviewsTaken).toBe(1);
+      expect(reviewStore.skills['applied-numeracy:D2'].reviewsPassed).toBe(0);
+      expect(reviewStore.skills['applied-numeracy:D2'].nextReviewAt).toBe('2026-07-11T12:00:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('regenerates a due executive-control review at its mastered ladder rung', async () => {
@@ -656,7 +842,7 @@ describe('submitPostSession — explicit lapsed status and server evidence seman
     });
 
     expect(saved.status).toBe('lapsed');
-    expect(getSessionSkillContext(saved)).toEqual({ practicedSkillIds: [], reviewResults: [] });
+    expect(getSessionSkillContext(saved)).toEqual({ practicedSkillIds: [], practiceResults: [], reviewResults: [] });
 
     // Review schedule file must not be written for a lapsed session.
     const reviewWrites = atomicWrite.mock.calls.filter(([path]) => String(path).includes('post-review-schedule.json'));

@@ -510,4 +510,83 @@ describe('submitTrainingRun — memory-sequence generated long-line round-trip',
       wordCredit: 1,
     });
   });
+
+  it('applies gated normal practice to the review schedule on first-attempt training runs', async () => {
+    let trainingStore = { entries: [] };
+    let reviewStore = {
+      skills: {
+        'multiplication:L7': {
+          skillId: 'multiplication:L7',
+          kind: 'multiplication',
+          label: 'Multiplication 3×3-digit',
+          drillType: 'multiplication',
+          level: 7,
+          factors: [3, 3],
+          masteredAt: '2026-07-01T00:00:00.000Z',
+          lastPracticedAt: '2026-07-01T00:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      },
+    };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      if (p.includes('post-review-schedule')) return Promise.resolve(structuredClone(reviewStore));
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) trainingStore = data;
+      if (p.includes('post-review-schedule')) reviewStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    // Pre-due training run does not push nextReviewAt forward.
+    await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777771',
+      startedAt: '2026-07-05T00:00:00.000Z',
+      completedAt: '2026-07-05T00:01:00.000Z',
+      attempts: [{
+        id: 'train-pre-due',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 7 },
+        questionCount: 5,
+        correctCount: 5,
+        completion: 1,
+        latencyMs: 5000,
+      }],
+    });
+    expect(reviewStore.skills['multiplication:L7'].nextReviewAt).toBe('2026-07-08T00:00:00.000Z');
+    expect(reviewStore.skills['multiplication:L7'].lastPracticedAt).toBe('2026-07-05T00:01:00.000Z');
+    expect(reviewStore.skills['multiplication:L7'].reviewsTaken).toBe(0);
+
+    // Due passing training run settles the review and advances stage/verificationPasses.
+    await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777772',
+      startedAt: '2026-07-08T00:00:00.000Z',
+      completedAt: '2026-07-08T00:01:00.000Z',
+      attempts: [{
+        id: 'train-due-pass',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 7 },
+        questionCount: 5,
+        correctCount: 4,
+        completion: 1,
+        latencyMs: 5000,
+      }],
+    });
+    expect(reviewStore.skills['multiplication:L7'].status).toBe('fresh');
+    expect(reviewStore.skills['multiplication:L7'].reviewStage).toBe(1);
+    expect(reviewStore.skills['multiplication:L7'].verificationPasses).toBe(1);
+    expect(reviewStore.skills['multiplication:L7'].reviewsTaken).toBe(1);
+  });
 });

@@ -451,58 +451,86 @@ export async function getMasteredSkills(history) {
 }
 
 /**
+ * A review (or gated normal practice settling a due review) passes only when
+ * it's both accurate AND sufficiently completed: accuracy is answered-only, so
+ * without the completion gate answering one question correctly and skipping the
+ * rest would bank a "pass" (acc===1) and advance the interval without actually
+ * re-verifying the skill. A low-completion attempt is recorded as a FAIL →
+ * needs-refresh + sooner re-review, which is the safe outcome for a bailed rep.
+ */
+function didTaskPassReview(task) {
+  const acc = deriveTaskAccuracy(task);
+  const completion = deriveTaskCompletion(task);
+  return acc != null && acc >= MASTERY_TARGET_ACCURACY
+    && (completion == null || completion >= MIN_REVIEW_COMPLETION);
+}
+
+function taskPracticedSkillIds(task) {
+  const cfg = task.config || {};
+  if (task.type === 'multiplication' && Number.isInteger(cfg.level)) {
+    return [`multiplication:L${cfg.level}`];
+  }
+  if (task.type === 'powers' && Number.isInteger(cfg.level)) {
+    return [`powers:L${cfg.level}`];
+  }
+  if (isMathLadderType(task.type)) {
+    const level = mathLadderLevelForConfig(task.type, cfg);
+    return level != null ? [`math:${task.type}:L${level}`] : [];
+  }
+  if (cognitiveLadder(task.type) && Number.isInteger(cfg.level)) {
+    return [`cognitive:${task.type}:L${cfg.level}`];
+  }
+  if (task.type === APPLIED_NUMERACY_DRILL_TYPE) {
+    const difficulty = APPLIED_NUMERACY_DIFFICULTIES.includes(cfg.difficulty) ? cfg.difficulty : 1;
+    return [`applied-numeracy:D${difficulty}`];
+  }
+  if (task.memoryItemId) {
+    const ids = [];
+    for (const q of task.questions || []) {
+      if (q?.chunkId) ids.push(`memory:${task.memoryItemId}:${q.chunkId}`);
+    }
+    return ids;
+  }
+  return [];
+}
+
+/**
  * Extract, from a scored session, which tracked skills were exercised:
  *   - `reviewResults`: maintenance-review reps (tasks whose config carries a
- *     `reviewSkillId`), pass/fail decided by the task's answered accuracy.
- *   - `practicedSkillIds`: mastered skills a NORMAL (non-review) task drilled,
- *     so their staleness clock resets (an actively-used skill never goes stale).
+ *     `reviewSkillId`), pass/fail decided by accuracy + completion gates.
+ *   - `practiceResults`: non-review tasks on tracked skills with their gated
+ *     pass/fail outcome (first attempt per skill in the session), used to
+ *     update `lastPracticedAt` pre-due and settle overdue reviews when due.
+ *   - `practicedSkillIds`: unique skill IDs exercised by normal tasks.
  */
 export function getSessionSkillContext(session) {
-  if (isLapsedPostRecord(session)) return { practicedSkillIds: [], reviewResults: [] };
+  if (isLapsedPostRecord(session)) return { practicedSkillIds: [], practiceResults: [], reviewResults: [] };
   const practicedSkillIds = new Set();
+  const practiceResultsBySkill = new Map();
   const reviewResults = [];
   for (const task of session?.tasks || []) {
     const cfg = task.config || {};
+    const passed = didTaskPassReview(task);
     if (cfg.reviewSkillId) {
-      // A review passes only when it's both accurate AND sufficiently completed:
-      // accuracy is answered-only, so without the completion gate answering one
-      // question correctly and skipping the rest would bank a "pass" (acc===1)
-      // and push the interval out without actually re-verifying the skill. A
-      // low-completion attempt is recorded as a FAIL → needs-refresh + sooner
-      // re-review, which is the safe outcome for a bailed review.
-      const acc = deriveTaskAccuracy(task);
-      const completion = deriveTaskCompletion(task);
-      const passed = acc != null && acc >= MASTERY_TARGET_ACCURACY
-        && (completion == null || completion >= MIN_REVIEW_COMPLETION);
       reviewResults.push({ skillId: cfg.reviewSkillId, passed });
       continue;
     }
-    if (task.type === 'multiplication' && Number.isInteger(cfg.level)) {
-      practicedSkillIds.add(`multiplication:L${cfg.level}`);
-    } else if (task.type === 'powers' && Number.isInteger(cfg.level)) {
-      practicedSkillIds.add(`powers:L${cfg.level}`);
-    } else if (isMathLadderType(task.type)) {
-      const level = mathLadderLevelForConfig(task.type, cfg);
-      if (level != null) practicedSkillIds.add(`math:${task.type}:L${level}`);
-    } else if (cognitiveLadder(task.type) && Number.isInteger(cfg.level)) {
-      practicedSkillIds.add(`cognitive:${task.type}:L${cfg.level}`);
-    } else if (task.type === APPLIED_NUMERACY_DRILL_TYPE) {
-      const difficulty = APPLIED_NUMERACY_DIFFICULTIES.includes(cfg.difficulty) ? cfg.difficulty : 1;
-      practicedSkillIds.add(`applied-numeracy:D${difficulty}`);
-    } else if (task.memoryItemId) {
-      for (const q of task.questions || []) {
-        if (q?.chunkId) practicedSkillIds.add(`memory:${task.memoryItemId}:${q.chunkId}`);
+    for (const skillId of taskPracticedSkillIds(task)) {
+      practicedSkillIds.add(skillId);
+      if (!practiceResultsBySkill.has(skillId)) {
+        practiceResultsBySkill.set(skillId, passed);
       }
     }
   }
-  return { practicedSkillIds: [...practicedSkillIds], reviewResults };
+  const practiceResults = Array.from(practiceResultsBySkill, ([skillId, passed]) => ({ skillId, passed }));
+  return { practicedSkillIds: [...practicedSkillIds], practiceResults, reviewResults };
 }
 
 /** Reconcile the review schedule against a just-completed scored session. */
 export async function syncReviewScheduleForSession(session, now = new Date()) {
   const masteredSkills = await getMasteredSkills();
-  const { practicedSkillIds, reviewResults } = getSessionSkillContext(session);
-  return applySessionToReviewSchedule({ masteredSkills, practicedSkillIds, reviewResults, now });
+  const { practicedSkillIds, practiceResults, reviewResults } = getSessionSkillContext(session);
+  return applySessionToReviewSchedule({ masteredSkills, practicedSkillIds, practiceResults, reviewResults, now });
 }
 
 function mean(list) {
