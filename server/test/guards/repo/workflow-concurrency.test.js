@@ -17,9 +17,39 @@ import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
 const WORKFLOW_FILES = listYamlFiles(WORKFLOWS_DIR).map((path) => basename(path));
 
+const PR_ONLY_TRIGGERS = new Set(['pull_request', 'pull_request_target']);
+
+/** Extract top-level GitHub Actions trigger names from a parsed workflow document. */
+function extractWorkflowTriggers(doc) {
+  if (!Object.hasOwn(doc, 'on')) return [];
+  const triggers = doc.on;
+  if (typeof triggers === 'string') {
+    const trimmed = triggers.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  if (Array.isArray(triggers)) {
+    return triggers
+      .filter((entry) => typeof entry === 'string' && entry.trim().length > 0)
+      .map((entry) => entry.trim());
+  }
+  if (isPlainObject(triggers)) {
+    return Object.keys(triggers);
+  }
+  return [];
+}
+
+/** True when `cancel-in-progress` unconditionally cancels active runs. */
+function isUnconditionalCancelInProgress(value) {
+  if (value === true) return true;
+  if (typeof value !== 'string') return false;
+  return /^(?:true|\$\{\{\s*true\s*\}\})$/i.test(value.trim());
+}
+
 /**
  * Validate that a workflow declares a non-empty top-level `concurrency` string
- * or a mapping with a non-empty `group`, failing closed on malformed YAML.
+ * or a mapping with a non-empty `group`, fails closed on malformed YAML, and
+ * does not set unconditional `cancel-in-progress: true` when non-PR triggers
+ * are present.
  */
 function validateTopLevelConcurrency(yaml, file) {
   const { doc, locations, violations: parseViolations } = parseWorkflowYaml(yaml, file);
@@ -37,12 +67,25 @@ function validateTopLevelConcurrency(yaml, file) {
       : push(concurrencyLine, 'top-level concurrency string must be non-empty');
   }
   if (isPlainObject(concurrency)) {
+    const violations = [];
     const group = concurrency.group;
-    if (typeof group === 'string' && group.trim().length > 0) return [];
-    const groupLine = Object.hasOwn(concurrency, 'group')
-      ? getKeyLine(locations, concurrency, 'group', concurrencyLine)
-      : concurrencyLine;
-    return push(groupLine, 'top-level concurrency mapping must declare a non-empty group');
+    if (typeof group !== 'string' || group.trim().length === 0) {
+      const groupLine = Object.hasOwn(concurrency, 'group')
+        ? getKeyLine(locations, concurrency, 'group', concurrencyLine)
+        : concurrencyLine;
+      violations.push(...push(groupLine, 'top-level concurrency mapping must declare a non-empty group'));
+    }
+
+    const nonPrTriggers = extractWorkflowTriggers(doc).filter((trigger) => !PR_ONLY_TRIGGERS.has(trigger));
+    if (nonPrTriggers.length > 0 && isUnconditionalCancelInProgress(concurrency['cancel-in-progress'])) {
+      const cancelLine = getKeyLine(locations, concurrency, 'cancel-in-progress', concurrencyLine);
+      violations.push(...push(
+        cancelLine,
+        `non-PR workflow (${nonPrTriggers.join(', ')}) must not set unconditional cancel-in-progress: true`,
+      ));
+    }
+
+    return violations;
   }
   return push(concurrencyLine, 'top-level concurrency must be a non-empty string or a mapping with a non-empty group');
 }
@@ -327,10 +370,12 @@ function runAutoReviewerScript(script, {
 }
 
 describe('GitHub Actions concurrency contract', () => {
-  it('every workflow declares a top-level concurrency block', () => {
+  it('every workflow declares a valid top-level concurrency block without unconditional non-PR cancellation', () => {
     expect(WORKFLOW_FILES.length).toBeGreaterThan(0);
-    const missing = WORKFLOW_FILES.filter((name) => !hasTopLevelConcurrency(readText(join(WORKFLOWS_DIR, name))));
-    expect(missing).toEqual([]);
+    const violations = WORKFLOW_FILES.flatMap((name) =>
+      validateTopLevelConcurrency(readText(join(WORKFLOWS_DIR, name)), name),
+    );
+    expect(violations).toEqual([]);
   });
 
   it('rejects workflows that omit, comment out, empty, null, malform, or only job-scope concurrency', () => {
@@ -354,6 +399,86 @@ describe('GitHub Actions concurrency contract', () => {
     expect(validateTopLevelConcurrency('name: Malformed\nconcurrency: { group: [unclosed\n', 'bad.yml')).toEqual([
       expect.objectContaining({ file: 'bad.yml', reason: expect.stringMatching(/YAML parse error:/) }),
     ]);
+  });
+
+  it('rejects unconditional cancel-in-progress: true on workflows with non-PR triggers', () => {
+    const nonPrWithCancelTrue = [
+      'name: ScheduledCancel',
+      'on:',
+      '  schedule:',
+      '    - cron: "23 5 * * 1"',
+      '  workflow_dispatch:',
+      '  pull_request:',
+      'concurrency:',
+      '  group: scan-${{ github.ref }}',
+      '  cancel-in-progress: true',
+      '',
+    ].join('\n');
+    expect(validateTopLevelConcurrency(nonPrWithCancelTrue, 'scan.yml')).toEqual([
+      expect.objectContaining({
+        file: 'scan.yml',
+        line: 9,
+        reason: expect.stringMatching(/non-PR workflow \(schedule, workflow_dispatch\) must not set unconditional cancel-in-progress: true/),
+      }),
+    ]);
+
+    expect(hasTopLevelConcurrency('name: PushString\non: push\nconcurrency:\n  group: g\n  cancel-in-progress: true\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: PushArray\non: [push, pull_request]\nconcurrency:\n  group: g\n  cancel-in-progress: true\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: WorkflowRun\non:\n  workflow_run:\n    workflows: [CI]\nconcurrency:\n  group: g\n  cancel-in-progress: true\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: QuotedTrue\non: workflow_dispatch\nconcurrency:\n  group: g\n  cancel-in-progress: "true"\n')).toBe(false);
+    expect(hasTopLevelConcurrency('name: ExprTrue\non: schedule\nconcurrency:\n  group: g\n  cancel-in-progress: ${{ true }}\n')).toBe(false);
+  });
+
+  it('allows cancel-in-progress: false, omitted, or PR-scoped expressions on non-PR workflows and true on PR-only workflows', () => {
+    expect(validateTopLevelConcurrency([
+      'name: NonPrFalse',
+      'on:',
+      '  schedule:',
+      '    - cron: "0 0 * * *"',
+      '  workflow_dispatch:',
+      'concurrency:',
+      '  group: nightly',
+      '  cancel-in-progress: false',
+      '',
+    ].join('\n'))).toEqual([]);
+
+    expect(validateTopLevelConcurrency([
+      'name: NonPrOmitted',
+      'on:',
+      '  push:',
+      '    branches: [main]',
+      '  workflow_dispatch:',
+      'concurrency:',
+      '  group: release-${{ github.sha }}',
+      '',
+    ].join('\n'))).toEqual([]);
+
+    expect(validateTopLevelConcurrency([
+      'name: NonPrScopedExpr',
+      'on:',
+      '  schedule:',
+      '    - cron: "23 5 * * 1"',
+      '  workflow_dispatch:',
+      '  pull_request:',
+      'concurrency:',
+      '  group: scan-${{ github.event.pull_request.number || (github.event_name == \'schedule\' && \'schedule\') || github.ref }}',
+      '  cancel-in-progress: ${{ github.event_name == \'pull_request\' }}',
+      '',
+    ].join('\n'))).toEqual([]);
+
+    expect(validateTopLevelConcurrency([
+      'name: PrOnlyMapping',
+      'on:',
+      '  pull_request:',
+      '    branches: [main]',
+      'concurrency:',
+      '  group: pr-${{ github.event.pull_request.number }}',
+      '  cancel-in-progress: true',
+      '',
+    ].join('\n'))).toEqual([]);
+
+    expect(hasTopLevelConcurrency('name: PrOnlyString\non: pull_request\nconcurrency:\n  group: pr\n  cancel-in-progress: true\n')).toBe(true);
+    expect(hasTopLevelConcurrency('name: PrOnlyArray\non: [pull_request]\nconcurrency:\n  group: pr\n  cancel-in-progress: true\n')).toBe(true);
   });
 });
 
