@@ -25,6 +25,7 @@ const FINISHING_FIELD_VERSIONS = [
   ['reverse', 1],
   ['holdLastFrame', 1],
   ['mirror', 1],
+  ['framing', 13],
   ['camera', 1],
 ];
 
@@ -49,6 +50,9 @@ describe('soundtrackWireVersion', () => {
     const followShots = { pieces: [] };
     expect(needs({ role: 'effects', followShots })).toBe(8);
     expect(needs({ role: 'score', takes: [{ followShots }] })).toBe(8);
+    const runwayCue = { picture: [{ shotId: 'a', crop: { aspect: '4:3', x: 0, y: 50 }, reverse: true }] };
+    expect(needs({ role: 'effects', runwayCue })).toBe(13);
+    expect(needs({ role: 'score', takes: [{ runwayCue }] })).toBe(13);
   });
 });
 
@@ -83,6 +87,15 @@ describe('finishingWireVersion', () => {
     for (const key of ['wipeIn', 'wipeOut']) expect(forShot({ [key]: { style: 'sync-roll' } })).toBe(11);
     expect(forShot({ filmLook: filmLookPreset('crt'), transitionIn: 'crt-on', glitches: [null, { style: 'vhs-tear' }] })).toBe(1);
     expect(forShot({ glitches: 'bad' })).toBe(1);
+  });
+
+  it('protects source and output framing from older peers without restricting existing frame sizes', () => {
+    const old = { aspect: '9:16', height: 1080 };
+    expect(finishingWireVersion({ frame: old })).toBe(1);
+    for (const setting of [{ sourceAspect: '16:9' }, { fit: 'crop' }, { height: 1280 }, { height: 1920 }, { height: 3840 }]) {
+      expect(finishingWireVersion({ frame: { ...old, ...setting } })).toBe(13);
+    }
+    expect(finishingWireVersion({ shots: { a: { framing: { fit: 'fit' } } } })).toBe(13);
   });
 
   it('lists every shot finishing field so a new one cannot sync unclassified', () => {

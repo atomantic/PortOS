@@ -3,7 +3,7 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
-import { FRAME_ASPECTS, FRAME_HEIGHTS } from './film/filmFrame.js';
+import { FRAME_ASPECTS, validFrameHeight } from './film/filmFrame.js';
 import { voiceOverLineSchema } from './projectVoiceOver.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
@@ -305,8 +305,10 @@ export const writersRoomSoundtrackSchema = z.object({
 
 const filmFrameSchema = z.object({
   aspect: z.enum(FRAME_ASPECTS),
-  height: z.number().int().refine((height) => FRAME_HEIGHTS.includes(height), 'Unsupported frame height'),
-}).strict();
+  height: z.number().int(),
+  sourceAspect: z.literal('16:9').optional(),
+  fit: z.literal('crop').optional(),
+}).strict().refine(({ aspect, height }) => validFrameHeight(aspect, height), { message: 'Unsupported frame height', path: ['height'] });
 
 // Render the draft's spoken lines against the saved script and soundtrack the client last saw.
 export const filmVoiceLinesRenderSchema = z.object({

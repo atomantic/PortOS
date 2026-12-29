@@ -492,6 +492,44 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
   });
 });
 
+describe.skipIf(!ffmpeg || !ffprobe)('film framing through real ffmpeg', () => {
+  const run = (...args) => execFileSync(ffmpeg, ['-v', 'error', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const render = (segments, w, h) => {
+    const path = join(dir, `frame-${w}x${h}.mp4`);
+    const { args, notes } = buildFfmpegArgs(lane(segments, { canonW: w, canonH: h, fps: 24 }), path);
+    expect(notes).toEqual([]);
+    run(...args);
+    const probe = execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,sample_aspect_ratio', '-of', 'json', path]);
+    expect(JSON.parse(probe).streams[0]).toMatchObject({ width: w, height: h, sample_aspect_ratio: '1:1' });
+    const pixels = run('-i', path, '-f', 'rawvideo', '-pix_fmt', 'gray', '-');
+    return (frame, x, y) => pixels[(frame * h + y) * w + x];
+  };
+
+  it('keeps the selected side of a wide take throughout a mirrored portrait dissolve and a reversed hold', () => {
+    const videoPath = join(dir, 'sides.mp4');
+    run('-f', 'lavfi', '-i', 'color=black:s=160x90:r=24:d=3,drawbox=w=80:h=90:c=white:t=fill', '-c:v', 'libx264', videoPath);
+    const clip = baseClip({ videoPath, sourceSec: 3, hasAudio: false, duration: 1, outSec: 1 });
+    const sample = render([
+      { ...clip, crop: { x: 0, y: 50 }, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 0.5 } },
+      { ...clip, inSec: 1, outSec: 2, mirror: true, crop: { x: 100, y: 50 } },
+      { ...clip, crop: { x: 100, y: 50 }, reverse: true, holdSec: 0.5, duration: 1.5 },
+    ], 54, 96);
+    // Both sides of the dissolve use the white half, including footage outside the trims.
+    for (const frame of [0, 23, 24, 46]) expect(sample(frame, 48, 6)).toBeGreaterThan(240);
+    for (const frame of [50, 81]) expect(sample(frame, 6, 48)).toBeLessThan(15);
+  });
+
+  it('fills a 4:3 canvas from the bottom of a tall still and preserves the whole picture when crop is absent', () => {
+    const assetPath = join(dir, 'tall.png');
+    run('-f', 'lavfi', '-i', 'color=black:s=90x160,drawbox=y=80:w=90:h=80:c=white:t=fill', '-frames:v', '1', assetPath);
+    const still = stillSegment({ assetPath, duration: 1 });
+    const sample = render([{ ...still, crop: { x: 50, y: 100 } }, still], 120, 90);
+    expect(sample(12, 5, 5)).toBeGreaterThan(240);
+    expect(sample(36, 5, 80)).toBeLessThan(15);
+    expect(sample(36, 60, 80)).toBeGreaterThan(240);
+  });
+});
+
 // Real encode through the timeline export's own argument builder: a one-second tagged first clip (fake values).
 describe.skipIf(!ffmpeg || !ffprobe)('timeline export over a tagged clip (#25714)', () => {
   const tagKeys = async (path) => {

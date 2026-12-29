@@ -19,6 +19,7 @@ import { blenderCutEffects, sceneCutEffect } from '../../lib/musicVideo/musicVid
 import { sceneFinishFilters } from '../../lib/musicVideo/musicVideoSceneFinish.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneWipeCuts } from '../../lib/musicVideo/musicVideoTransitions.js';
+import { timelinePictureFields } from '../../lib/video/videoTimelineConstraints.js';
 
 const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
 
@@ -92,8 +93,8 @@ export function planTimelineFinish(segments, { fps, width, height }) {
     }
     dissolves.push({
       cutFrame: endFrame,
-      ...(blend.beforeFrames ? { before: { path: incoming.videoPath, ...(incoming.mirror ? { mirror: true } : {}), startFrame: Math.round(incoming.inSec * fps) - blend.beforeFrames, frames: blend.beforeFrames } } : {}),
-      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...(outgoing.mirror ? { mirror: true } : {}), startFrame: Math.round(outgoing.outSec * fps), frames: blend.afterFrames } } : {}),
+      ...(blend.beforeFrames ? { before: { path: incoming.videoPath, ...timelinePictureFields(incoming), startFrame: Math.round(incoming.inSec * fps) - blend.beforeFrames, frames: blend.beforeFrames } } : {}),
+      ...(blend.afterFrames ? { after: { path: outgoing.videoPath, ...timelinePictureFields(outgoing), startFrame: Math.round(outgoing.outSec * fps), frames: blend.afterFrames } } : {}),
     });
   }
   return { filters, dissolves, ...(wipes.length ? { wipes } : {}), notes };

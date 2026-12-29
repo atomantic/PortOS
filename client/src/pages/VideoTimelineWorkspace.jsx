@@ -4,6 +4,7 @@ import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { formatTimecode } from '../lib/formatters';
+import { pictureCropStyle } from '../lib/videoFrame.js';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
@@ -99,6 +100,7 @@ export default function VideoTimelineWorkspace({
     if (index >= 0) seek(segmentStarts(playSegments)[index]);
   }, [selection]);
 
+  const cropStyle = pictureCropStyle(activeSegment?.crop, activeSegment?.mirror);
   const activeStillSrc = activeSegment?.type === 'still'
     ? assetUrl(activeSegment.assetKind, activeSegment.assetFile)
     : null;
@@ -157,15 +159,16 @@ export default function VideoTimelineWorkspace({
       >
         <video
           ref={videoRef}
+          style={cropStyle}
           className={`absolute inset-0 w-full h-full ${playable ? '' : 'invisible'} ${activeSegment?.mirror ? '-scale-x-100' : ''}`}
           playsInline
           preload="auto"
         />
         {activeStillSrc && (
-          <img src={activeStillSrc} alt="" className={`absolute inset-0 w-full h-full object-contain ${activeSegment.mirror ? '-scale-x-100' : ''}`} />
+          <img src={activeStillSrc} alt="" style={cropStyle} className={`absolute inset-0 w-full h-full object-contain ${activeSegment.mirror ? '-scale-x-100' : ''}`} />
         )}
         {activeSegment && isSegmentMissing(activeSegment) && (
-          <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
+          <div className="absolute inset-0 flex items-center justify-center text-port-text-muted text-sm">
             Source missing
           </div>
         )}
@@ -201,7 +204,7 @@ export default function VideoTimelineWorkspace({
           );
         })}
         {segments.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
+          <div className="absolute inset-0 flex items-center justify-center text-port-text-muted text-sm">
             Add clips to start
           </div>
         )}
@@ -223,7 +226,7 @@ export default function VideoTimelineWorkspace({
         />
       ))}
 
-      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
         <button
           type="button"
           onClick={togglePlaying}

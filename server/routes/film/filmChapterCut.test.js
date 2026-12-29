@@ -175,7 +175,31 @@ it('keeps a prepared cut and its MP4 sizes distinct across changes of project fr
     .send({ ...input, expectedUpdatedAt: original.updatedAt, finishingRevision: settings.body.revision });
   expect(updated.status).toBe(200);
   expect(updated.body.project.canvas).toEqual(classic);
+  expect(updated.body.lastRender).toMatchObject({ canvas: wide, olderCut: true });
   expect(await listed()).toMatchObject({ canvas: classic, lastRender: { canvas: wide, olderCut: true } });
+
+  // A new footage preference changes no existing pixels. Cropping changes pixels even on this same canvas.
+  await saveHistory([{ id: 'classic', timelineProjectId: original.id, filename: 'classic.mp4', createdAt: '2026-01-03T00:00:00.000Z',
+    ...classic, timelineCutHash: timelineCutHash(updated.body.project) }]);
+  const change = async (prev, frame) => {
+    const saved = await request(app).put(`${base}/versions/${draft.id}/finishing`)
+      .send({ baseRevision: prev.source.finishingRevision, frame });
+    expect(saved.status).toBe(200);
+    const result = await request(app).post(`${base}/film-cuts/${original.id}/update`)
+      .send({ ...input, expectedUpdatedAt: prev.updatedAt, finishingRevision: saved.body.revision });
+    expect(result.status).toBe(200);
+    return result.body;
+  };
+  const frame = { aspect: '4:3', height: 1080, sourceAspect: '16:9' };
+  const pinned = await change(updated.body.project, frame);
+  expect(pinned.lastRender.historyId).toBe('classic');
+  expect(pinned.lastRender).not.toHaveProperty('olderCut');
+  const cropped = await change(pinned.project, { ...frame, fit: 'crop' });
+  expect(cropped.lastRender).toMatchObject({ historyId: 'classic', olderCut: true });
+  expect(cropped.project.segments[0].crop).toEqual({ x: 50, y: 50 });
+  const noRevision = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' });
+  expect(noRevision.status).toBe(201);
+  expect(noRevision.body.source.finishingRevision).toBe(cropped.project.source.finishingRevision);
 });
 
 it('lists the cuts prepared from one film, with their source, and never another film\'s', async () => {

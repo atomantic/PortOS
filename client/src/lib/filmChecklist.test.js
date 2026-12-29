@@ -9,6 +9,16 @@ const revision = { id: 'd1', contentHash: 'h1', soundtrack: { revision: 's1' }, 
 const cut = (extra = {}) => ({ projectId: 'p', draftId: 'd1', contentHash: 'h1', soundtrackRevision: 's1', finishingRevision: 'f1', chapterId: null, ...extra });
 
 describe('filmChecklist', () => {
+  it('requires a finishing revision to trust a legacy cut at the same size when a crop is requested', () => {
+    const old = cut({ finishingRevision: undefined, canvas: { width: 1920, height: 1080 } });
+    expect(filmCutIsStale(old, revision)).toBe(false);
+    for (const settings of [{ frame: { fit: 'crop' } }, { shots: { a: { framing: { fit: 'crop', x: 10, y: 50 } } } }]) {
+      const active = { ...revision, finishing: { ...revision.finishing, ...settings } };
+      expect(filmCutIsStale(old, active)).toBe(true);
+      expect(filmCutIsStale(cut(), active)).toBe(false);
+    }
+  });
+
   it('names the shots behind each open item and calls a finished film ready', () => {
     const scenes = [shot('a', 1, [still, clip]), shot('b', 2, []), shot('c', 3, []), shot('d', 4, [still, { ...clip, filename: 'd.mp4' }])];
     const items = filmChecklist({ scenes }, { voiceStatus: 'stale', cuts: [cut()], revision,

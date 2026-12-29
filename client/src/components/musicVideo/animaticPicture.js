@@ -18,27 +18,19 @@ export function isMirroredPicture(el) {
   return flipped;
 }
 
-// Run `draw` with the canvas flipped about the frame's vertical centre when `el` is shown mirrored.
-function drawFlipped(ctx, el, width, draw) {
-  if (!isMirroredPicture(el)) { draw(); return; }
-  ctx.save();
-  ctx.translate(width, 0);
-  ctx.scale(-1, 1);
-  draw();
-  ctx.restore();
-}
-
-/** Draw a picture element the way its CSS object-fit lays it out in the frame. */
-function drawFitted(ctx, el, width, height) {
+/** Reproduce a picture's CSS fit, crop position and mirror when an effect repaints the frame. */
+export function drawFitted(ctx, el, width, height, style = getComputedStyle(el), mirrored = isMirroredPicture(el)) {
   const w = el.videoWidth || el.naturalWidth;
   const h = el.videoHeight || el.naturalHeight;
   if (!w || !h) return;
-  const fit = getComputedStyle(el).objectFit;
+  const fit = style.objectFit;
   const scale = fit === 'cover' ? Math.max(width / w, height / h) : fit === 'contain' ? Math.min(width / w, height / h) : null;
-  if (scale == null) { drawFlipped(ctx, el, width, () => ctx.drawImage(el, 0, 0, width, height)); return; }
-  const dw = w * scale;
-  const dh = h * scale;
-  drawFlipped(ctx, el, width, () => ctx.drawImage(el, (width - dw) / 2, (height - dh) / 2, dw, dh));
+  const dw = scale ? w * scale : width;
+  const dh = scale ? h * scale : height;
+  const [x, y] = (style.objectPosition || '').split(' ').map(value => value.endsWith('%') ? parseFloat(value) / 100 : 0.5);
+  if (mirrored) { ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(el, (width - dw) * (x ?? 0.5), (height - dh) * (y ?? 0.5), dw, dh);
+  if (mirrored) ctx.restore();
 }
 
 // #14277: a stacked photo sequence, composed as the renders compose it — each
@@ -87,7 +79,9 @@ export function drawFigurePicture(ctx, figure, width, height) {
   const firstStack = figure?.querySelector('[data-photo-stack]');
   const endFrame = firstStack ? [...firstStack.parentElement.children].find(el => el.tagName === 'IMG' && el.dataset.shown === 'true') : null;
   const stack = endFrame ? null : firstStack;
-  const still = stack ? null : endFrame || figure?.querySelector('img[data-shown="true"]') || figure?.querySelector('img');
+  // A preloaded next still must never bleed through the bars of a fitted clip.
+  const still = stack ? null : endFrame || figure?.querySelector('img[data-shown="true"]:not([aria-hidden="true"])')
+    || figure?.querySelector('img:not([aria-hidden="true"])');
   const clip = figure?.querySelector('video[data-ready="true"]:not([aria-hidden="true"])');
   const stillReady = stack ? drawPhotoStack(ctx, stack, width, height) : !!still?.complete && still.naturalWidth > 0;
   const clipReady = !!clip && clip.readyState >= 2;

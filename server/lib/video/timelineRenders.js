@@ -1,7 +1,7 @@
 // Which finished render of each Video Timeline project is the newest, and whether it shows the cut as it is now.
 
 import { sha256Text } from '../fileCore.js';
-import { timelineCanvasDiffers, validTimelineCanvas } from './videoTimelineConstraints.js';
+import { isTimelineCrop, timelineCanvasDiffers, validTimelineCanvas } from './videoTimelineConstraints.js';
 
 /** The newest Media History entry of each timeline project, by project id. */
 export function latestTimelineRenders(history) {
@@ -19,9 +19,12 @@ export const timelineCutHash = ({ segments, overlays, audio, finishing = null, c
   segments, overlays, audio.clipVolume, audio.tracks.map(({ label: _label, ...track }) => track), finishing, canvas,
 ]));
 
-/** The picture size is evidence of a change even for a render that predates cut hashes. */
-const renderShowsOlderCut = (entry, project) => timelineCanvasDiffers(entry, project.canvas)
-  || (!!entry.timelineCutHash && entry.timelineCutHash !== timelineCutHash(project));
+function renderShowsOlderCut(entry, project) {
+  if (timelineCanvasDiffers(entry, project.canvas)) return true;
+  if (entry.timelineCutHash) return entry.timelineCutHash !== timelineCutHash(project);
+  // Renders that predate cut hashes always fitted the whole take, even at the same canvas size.
+  return project.segments?.some(segment => isTimelineCrop(segment.crop));
+}
 
 /** Film and Video Timeline both download the file selected by the history row. */
 export function lastRenderOf(entry, project) {

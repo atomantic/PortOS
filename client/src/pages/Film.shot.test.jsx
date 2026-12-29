@@ -1,10 +1,47 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import {
-  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, savedWork, settleFilm, shotEditor, slotsSaved, stepShot, visualPrompt,
+  cabinLine, closeShotEditor, gradedStage, kodakTile, open, openFilm, openPanel, openPromptTools, openShotEditor, panel, savedWork, settleFilm, shotEditor, slotsSaved, stepShot, visualPrompt,
 } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomFinishing } from '../services/apiFilm.js';
 import { filmLookPreset } from '../lib/filmLook.js';
+
+it('moves a crop in the live cut, saves it once and returns to project framing without touching the source', async () => {
+  const frame = { aspect: '9:16', height: 1920, fit: 'crop', sourceAspect: '16:9' };
+  const shots = { pier: { mirror: true } };
+  let rev = 0;
+  saveWritersRoomFinishing.mockImplementation(async (_id, _draft, data) => ({ ...data, revision: `f${++rev}` }));
+  await openFilm(savedWork({ finishing: { frame, shots } }));
+  const stage = panel('stage').getByRole('img', { name: 'Frame' });
+  expect(stage).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 50%' });
+  const drawer = openShotEditor();
+  const picture = drawer.getByRole('img', { name: 'Frame' });
+  Object.defineProperties(picture, { naturalWidth: { value: 1920 }, naturalHeight: { value: 1080 } });
+  fireEvent.load(picture);
+  const control = drawer.getByLabelText('Shot framing');
+  const slider = drawer.getByRole('slider', { name: 'Horizontal' });
+  fireEvent.change(slider, { target: { value: '100' } });
+  expect(control).toHaveValue('crop');
+  expect(picture).toHaveStyle({ objectPosition: '0% 50%', transform: 'scaleX(-1)' });
+  expect(stage).toHaveStyle({ objectPosition: '0% 50%' });
+  expect(saveWritersRoomFinishing).not.toHaveBeenCalled();
+  fireEvent.pointerUp(slider);
+  await slotsSaved();
+  expect(saveWritersRoomFinishing).toHaveBeenCalledExactlyOnceWith('example', 'one', expect.objectContaining({
+    frame, shots: { pier: { mirror: true, framing: { fit: 'crop', x: 100, y: 50 } } },
+  }), { silent: true });
+  fireEvent.click(drawer.getByRole('button', { name: 'Center' }));
+  await slotsSaved();
+  expect(stage).toHaveStyle({ objectPosition: '50% 50%' });
+  fireEvent.change(control, { target: { value: 'fit' } });
+  await slotsSaved();
+  expect(stage.style.objectFit).toBe('');
+  expect(drawer.queryByRole('slider', { name: 'Horizontal' })).toBeNull();
+  fireEvent.change(control, { target: { value: 'project' } });
+  await slotsSaved();
+  expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one', expect.objectContaining({ frame, shots }), { silent: true });
+  expect(stage).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 50%' });
+});
 
 describe('Film shot prompt', () => {
   it('saves an edited prompt on blur, keeps it across a shot change and clears it on Reset to script', async () => {

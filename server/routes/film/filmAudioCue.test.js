@@ -25,7 +25,7 @@ const limit = vi.hoisted(() => ({ value: 300 }));
 vi.mock('../../services/settings.js', async original => ({ ...await original(), getSettings: async () => ({ videoAudioTrackLimit: limit.value }) }));
 const provider = vi.hoisted(() => ({ inspectRunwayCreative: vi.fn(), previewRunwayCreative: vi.fn(), submitRunwayCreative: vi.fn(), getRunwayCreativeTask: vi.fn(), importRunwayCreativeTask: vi.fn() }));
 vi.mock('../../services/runwayCreative/media.js', () => provider);
-const { findFfmpeg, findFfprobe, hasAudioStream, probeVideoDuration, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
+const { findFfmpeg, findFfprobe, hasAudioStream, probeVideoDuration, probeVideoGeometry, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const { withSeekableStoredZip64 } = await import('../../lib/projectBundles/seekableStoredZip64.js');
 const { default: router } = await import('../writersRoom.js');
 const app = express();
@@ -209,6 +209,27 @@ it.skipIf(!ffmpeg || !ffprobe)('never replays an ambiguous paid submission, even
   expect((await film.act(id, 'discard')).body.candidate).toBeNull();
   expect((await film.act(id, 'generate')).status).toBe(409);
   expect(provider.submitRunwayCreative).toHaveBeenCalledTimes(1);
+}, 60_000);
+
+it.skipIf(!ffmpeg || !ffprobe)('uses the visible portrait crop for the synced cue reference', async () => {
+  const film = await setup();
+  const draft = await film.read();
+  const frame = { aspect: '9:16', height: 1920, sourceAspect: '16:9', fit: 'crop' };
+  const saved = await request(app).put(`${film.base}/versions/${draft.id}/finishing`).send({
+    baseRevision: draft.finishing.revision, frame, shots: { a: { framing: { fit: 'crop', x: 0, y: 50 } } },
+  });
+  expect(saved.status).toBe(200);
+  const preview = await film.preview();
+  expect(preview.status).toBe(200);
+  const { id, picture } = preview.body.candidate;
+  expect(picture[0].crop).toEqual({ aspect: '9:16', x: 0, y: 50 });
+  let geometry;
+  provider.submitRunwayCreative.mockImplementationOnce(async input => {
+    geometry = await probeVideoGeometry(input.referenceFile.path);
+    return { id: 'runway-task-portrait', kind: 'audio' };
+  });
+  expect((await film.act(id, 'generate')).status).toBe(200);
+  expect(geometry).toMatchObject({ width: 720, height: 1280, durationSec: 6 });
 }, 60_000);
 
 it.skipIf(!ffmpeg || !ffprobe)('rounds fractional shot boundaries cumulatively before encoding the reference', async () => {

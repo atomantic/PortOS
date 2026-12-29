@@ -80,9 +80,25 @@ For instance, 4:3 at 1080p makes a 1440×1080 picture. Films without a saved
 frame use 16:9 at 1080p. **Film Look** edits the same setting. A new version
 inherits the frame and can change it independently.
 
-The Stage fits each take inside the selected frame. A different aspect ratio
-can add black bars. Any borders already in the file remain, so choose an
-original take without those borders when possible.
+To use the same footage in a wide, classic or vertical cut, set **New footage**
+to **Always 16:9**. This requests widescreen stills and clips when you change
+the output aspect. For image-to-video, start with a wide image because the
+generator may follow its shape. **Match output** keeps the original workflow.
+The choice leaves existing takes intact.
+
+**Fit whole take** keeps all four edges and can add bars. **Crop to fill**
+centers a window inside the picture. Check it on Stage, then open a shot and
+use **Shot framing** to move the window left or right, or up or down for a
+tall source. Select **Fit** for a title that needs the full width, or
+**Project** to follow the film again. The setting belongs to the shot and
+follows it across takes. Borders already in a file are part of the picture.
+Use the original footage when available.
+
+For a phone cut, make a new version and choose **9:16**. A 1080p wide
+project switches to 1080×1920. Older portrait cuts keep their saved height.
+With **Always 16:9**, new footage for this size still uses 1920×1080.
+Only the middle 32% of a wide take is visible in a centered portrait crop.
+Keep key details near the center or reposition the window per shot.
 
 **Render & export** shows the next cut’s size, each prepared cut’s size and
 the last MP4’s size when known. After a change, choose **Update cut** or

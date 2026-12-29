@@ -96,7 +96,7 @@ export default function FilmTextPanel({ workId, draftId, shot, picture, finishin
   return (
     <section aria-label="Shot text" className="space-y-3">
       <FilmSaveError label="Finishing" error={finishing.error} onRetry={finishing.retry} />
-      <ShotTextPreview effect={text.trim() ? { ...base, text } : null} lengthSec={lengthSec} picture={picture} aspect={finishing.frame?.aspect} />
+      <ShotTextPreview effect={text.trim() ? { ...base, text } : null} lengthSec={lengthSec} picture={picture} aspect={finishing.frame?.aspect} crop={shot.crop} mirror={shot.mirror} />
       <FormField label={`Title on shot ${shot.sceneId}`}>
         <input className={INPUT} value={text} maxLength={SHOT_TEXT_LIMITS.textMax} onBlur={() => { setTitle(null); finishing.settleShot(); }}
           onChange={(event) => { setTitle(event.target.value); if (event.target.value.trim()) preview({ text: event.target.value }); }} />

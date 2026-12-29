@@ -42,7 +42,7 @@ import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicV
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX, OVERLAY_PLACE } from '../../lib/video/videoTimelineConstraints.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX, OVERLAY_PLACE, timelinePictureFields } from '../../lib/video/videoTimelineConstraints.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC, OVERLAY_PLACE } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
@@ -60,7 +60,7 @@ export const TIMELINE_SCHEMA_VERSION = 2;
 const segmentFinish = (raw) => {
   const filmLook = normalizeFilmLook(raw?.filmLook);
   const textEffect = normalizeShotText(raw?.textEffect);
-  return { ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}), ...(raw?.mirror === true ? { mirror: true } : {}), ...segmentEffects(raw) };
+  return { ...(filmLook ? { filmLook } : {}), ...(textEffect ? { textEffect } : {}), ...timelinePictureFields(raw), ...segmentEffects(raw) };
 };
 
 /** A segment's cut effect, wipes, cut glitches and in-shot glitches alone, valid ones only (the render's input). */

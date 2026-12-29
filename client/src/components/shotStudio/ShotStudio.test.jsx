@@ -207,6 +207,10 @@ describe('ShotPreviewPlayer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Full source/ }));
     expect(video).toHaveAttribute('controls');
+    expect(video.style.transform).toBe('');
+    expect(screen.queryByText('Reversed')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Cut window/ }));
+    expect(video.style.transform).toBe('scaleX(-1)');
 
     expect(screen.getByRole('status')).toHaveTextContent('Previewing Chase · In cut: Still');
     fireEvent.click(screen.getByRole('button', { name: 'Back to cut take' }));

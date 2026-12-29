@@ -5,6 +5,16 @@ export const IMAGE_ASSET_KINDS = ['images', 'video-thumbnails'];
 
 export const AUDIO_ASSET_KINDS = ['audio', 'music'];
 
+// Percent of the spare picture to discard on the left and top, after mirroring.
+const isPercent = value => Number.isFinite(value) && value >= 0 && value <= 100;
+export const isTimelineCrop = crop => isPercent(crop?.x) && isPercent(crop?.y);
+
+/** The same picture transform follows each segment from a saved cut into its dissolve handles. */
+export const timelinePictureFields = ({ mirror, crop } = {}) => ({
+  ...(mirror === true ? { mirror: true } : {}),
+  ...(isTimelineCrop(crop) ? { crop: { x: crop.x, y: crop.y } } : {}),
+});
+
 /** Whether a project's own `canvas` (a Film cut's frame) sets its geometry; otherwise the first clip does. */
 export const validTimelineCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
   && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;

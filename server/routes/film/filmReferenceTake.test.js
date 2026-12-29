@@ -136,6 +136,15 @@ beforeEach(async () => {
 });
 
 describe('Film motion-reference take', () => {
+  it('offers the source format to the model when the output is cropped', async () => {
+    const { id, base, options } = await film();
+    const saved = await request(app).put(`/api/writers-room/works/${id}/versions/${options.draft.draftVersionId}/finishing`)
+      .send({ baseRevision: null, frame: { aspect: '4:3', height: 720, sourceAspect: '16:9', fit: 'crop' } });
+    expect(saved.status).toBe(200);
+    expect((await request(app).get(`${base}?source=rehearsal.mp4`)).body.frameAspect).toBe('16:9');
+    untouched();
+  });
+
   it('offers the rehearsal, linked guides and stills across the cut, and only models that can be quoted for both inputs', async () => {
     const { options, post } = await film();
     expect(options).toMatchObject({ connected: true, seconds: 5, frameAspect: '16:9', runs: [], facts: [{ label: 'Seat marks' }] });

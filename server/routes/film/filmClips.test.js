@@ -67,7 +67,8 @@ async function screenplay({ script = SCRIPT, frame } = {}) {
   await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: script });
   if (frame) {
     const current = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
-    await request(app).put(`/api/writers-room/works/${work.id}/versions/${current.activeDraftVersionId}/finishing`).send({ baseRevision: null, frame });
+    const saved = await request(app).put(`/api/writers-room/works/${work.id}/versions/${current.activeDraftVersionId}/finishing`).send({ baseRevision: null, frame });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
   }
   const saved = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
   const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
@@ -143,6 +144,13 @@ describe('Film clips batch', () => {
     // 4 s at 24 fps needs 97 frames; 3 s needs 73; 6 s needs 145.
     expect(bodies.map((body) => body.numFrames)).toEqual([97, 73, 145]);
     expect(bodies[1]).toMatchObject({ sourceImageFile: 'keeper.png', filmShot: { shotId: 'A2' } });
+  });
+
+  it('keeps clip generation wide when the output is a full-height portrait crop', async () => {
+    const { workId, snapshot } = await screenplay({ frame: { aspect: '9:16', height: 1920, sourceAspect: '16:9', fit: 'crop' } });
+    const queued = await request(app).post(url(workId)).send({ ...snapshot, shotIds: ['A1'] });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    expect(state.submit.mock.calls[0][0]).toMatchObject({ sourceImageFile: 'lamp.png', width: 1920, height: 1080 });
   });
 
   it('counts a still that is not approved only when asked, and honors the shot range and the batch cap', async () => {

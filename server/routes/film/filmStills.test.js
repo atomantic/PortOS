@@ -163,6 +163,13 @@ describe('Film stills batch', () => {
     expect(state.enqueue.mock.calls[0][0].params).toMatchObject({ width: 406, height: 720 });
   });
 
+  it('can generate widescreen stills for a 4:3 cut', async () => {
+    const { workId, snapshot } = await screenplay({ frame: { aspect: '4:3', height: 720, sourceAspect: '16:9', fit: 'crop' } });
+    const queued = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['A2'] });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    expect(state.enqueue.mock.calls[0][0].params).toMatchObject({ width: 1280, height: 720 });
+  });
+
   it('sends the prompt the shot panel composes, including a place found only in the heading text', async () => {
     const { workId, snapshot } = await screenplay();
     // The slugline differs from the heading, so only the panel's text match finds this place.

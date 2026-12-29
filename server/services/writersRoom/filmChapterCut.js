@@ -10,8 +10,8 @@ import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { shotTextForCut } from '../../lib/film/shotText.js';
 import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { FILM_DIALOGUE_FILE_PREFIX, isFollowShotsFile } from '../../lib/musicFilename.js';
-import { frameSize } from '../../lib/film/filmFrame.js';
-import { validTimelineCanvas } from '../../lib/video/videoTimelineConstraints.js';
+import { frameSize, hasFilmCrop, shotCrop } from '../../lib/film/filmFrame.js';
+import { timelinePictureFields, validTimelineCanvas } from '../../lib/video/videoTimelineConstraints.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
@@ -57,11 +57,14 @@ function cutFinishing(finishing) {
   return isFilmLookNeutral(filmLook) ? null : { filmLook };
 }
 
-const shotFinish = (finishing, shot) => {
-  const { filmLook, cutEffect, transitionIn, transitionOut, wipeIn, wipeOut, glitches, mirror, textEffect } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
+const shotFinish = (frame, settings, pictureOnly) => {
+  const { filmLook, cutEffect, transitionIn, transitionOut, wipeIn, wipeOut, glitches, mirror, textEffect } = settings;
+  // Silent cue references use the same viewport as the finished picture, before titles and effects.
+  const picture = timelinePictureFields({ mirror, crop: shotCrop(frame, settings) });
+  if (pictureOnly) return picture;
   return {
+    ...picture,
     ...(filmLook ? { filmLook } : {}),
-    ...(mirror ? { mirror: true } : {}),
     ...(textEffect ? { textEffect: shotTextForCut(textEffect) } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
     ...(wipeIn ? { wipeIn } : {}), ...(wipeOut ? { wipeOut } : {}),
@@ -97,13 +100,14 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     if (!shot.takes.length) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
     const take = filmDefaultTake(shot);
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
-    const finish = input.range ? (active.finishing?.shots?.[shot.sceneId]?.mirror ? { mirror: true } : {}) : shotFinish(active.finishing, shot);
+    const settings = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
+    const finish = shotFinish(active.finishing?.frame, settings, !!input.range);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...finish };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
-    const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false, speedFps = 0, reverse = false } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
+    const { clipStartSec: inSec = 0, clipVolume: volume = 0, holdLastFrame = false, speedFps = 0, reverse = false } = settings;
     const rate = clipSpeedRate({ speedFps });
     const sourceNeed = durationSec * rate;
     const available = historySourceDuration(entry);
@@ -167,7 +171,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
 }
 
 /** Check the saved cut against the library and the takes' real lengths; both exports refuse with the same messages. */
-export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}) {
+export async function resolveFilmCut(workId, input, { pictureInputOptions, projectId } = {}) {
   const [{ getWorkWithBody }, { readHistorySnapshot }, { resolveTimeline }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
@@ -212,20 +216,22 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
     }
   }
   if (shorts.length) throw shortClipRefusal(shorts);
-  return { lanes, resolved, durations, markers, audioNames, generatedAudio, unversionedName };
+  const render = projectId ? latestTimelineRenders(history).get(projectId) : undefined;
+  // Older callers may omit the revision. Record the actual crop so a later change to Fit is visible.
+  const finishingRevision = hasFilmCrop(active.finishing) ? active.finishing.revision : input.finishingRevision;
+  return { lanes, resolved, durations, markers, audioNames, generatedAudio, unversionedName, render, finishingRevision };
 }
 
-const filmCutSource = (workId, input, lanes) => ({
+const filmCutSource = (workId, input, lanes, finishingRevision) => ({
   kind: 'film', workId, draftId: input.draftId, contentHash: input.contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null,
   soundtrackRevision: input.soundtrackRevision,
-  // Recorded only when the caller checked it, so cuts made without it are never flagged stale by finishing.
-  ...(input.finishingRevision !== undefined ? { finishingRevision: input.finishingRevision } : {}),
+  ...(finishingRevision !== undefined ? { finishingRevision } : {}),
   audioFiles: [...new Set(lanes.audio.tracks.map(track => track.assetFile))],
 });
 
 export async function createFilmChapterCut(workId, input) {
-  const [{ lanes }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
-  return createProject(lanes.name, { ...lanes, source: filmCutSource(workId, input, lanes) });
+  const [{ lanes, finishingRevision }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
+  return createProject(lanes.name, { ...lanes, source: filmCutSource(workId, input, lanes, finishingRevision) });
 }
 
 const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut list loaded. Reload the cuts and try again.';
@@ -253,7 +259,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
-  const { lanes, unversionedName } = await resolveFilmCut(workId, input);
+  const { lanes, unversionedName, render, finishingRevision } = await resolveFilmCut(workId, input, { projectId });
   const placedBefore = source.audioFiles ?? await unrecordedFilmAudio(workId, source, existing.audio.tracks);
   const owned = new Set([...lanes.audio.tracks.map(track => track.assetFile), ...placedBefore]);
   const namedByFilm = source.namedByFilm ?? existing.name === unversionedName;
@@ -261,7 +267,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const patch = {
     segments: lanes.segments, finishing: lanes.finishing ?? null, canvas: lanes.canvas,
     audio: { clipVolume: existing.audio.clipVolume, tracks: [...lanes.audio.tracks, ...extraAudio] },
-    source: { ...filmCutSource(workId, input, lanes), namedByFilm },
+    source: { ...filmCutSource(workId, input, lanes, finishingRevision), namedByFilm },
     ...(namedByFilm ? { name: lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
@@ -270,7 +276,8 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const total = rounded(lanes.segments.reduce((sum, segment) => sum + segmentDuration(segment), 0));
   const overlaysPastEnd = project.overlays.filter(overlay => overlay.startSec + overlay.durationSec > total + 0.001)
     .map(({ assetKind, assetFile, startSec, durationSec }) => ({ assetKind, assetFile, startSec, durationSec }));
-  return { project, overlaysPastEnd };
+  // Changing only the source preference can leave the rendered picture and sound identical.
+  return { project, overlaysPastEnd, ...lastRenderOf(render, project) };
 }
 
 /** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History and whether the cut changed since. */

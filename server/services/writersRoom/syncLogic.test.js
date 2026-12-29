@@ -579,6 +579,20 @@ describe('fields an older sender cannot hold (#25325)', () => {
     expect(mergeWorkRecord(local, remote, from(11)).next.drafts[0]).not.toHaveProperty('finishing');
   });
 
+  it('preserves a shot crop and its cue through edits from v12, accepting explicit clears from v13', () => {
+    const crop = { x: 100, y: 0 };
+    const runwayCue = { picture: [{ shotId: 'a', crop: { aspect: '4:3', ...crop } }] };
+    const local = withSoundtrack({ revision: 'r3', tracks: [{ ...basic.tracks[0], takes: [{ runwayCue }] }] });
+    local.drafts[0].finishing = { revision: 'f1', frame: { aspect: '4:3', height: 720 }, shots: { a: { framing: { fit: 'crop', ...crop } } } };
+    const remote = edit(basic);
+    const kept = mergeWorkRecord(local, remote, from(12)).next;
+    expect(kept.title).toBe('Renamed');
+    expect(kept.drafts[0]).toMatchObject({ finishing: local.drafts[0].finishing, soundtrack: local.drafts[0].soundtrack });
+    const cleared = mergeWorkRecord(local, remote, from(13)).next;
+    expect(cleared.drafts[0]).not.toHaveProperty('finishing');
+    expect(cleared.drafts[0].soundtrack).toEqual(basic);
+  });
+
   it('restores nothing into a tombstone or over one', () => {
     const tombstone = { deleted: true, deletedAt: '2026-01-05T00:00:00.000Z' };
     const deleted = mergeWorkRecord(withSoundtrack(cued, newer), edit(undefined, tombstone), from(1)).next;

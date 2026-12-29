@@ -221,7 +221,7 @@ it('refuses short shots by shot id, then holds their last frame once ticked, in 
   });
 });
 
-it('plans a baked clip of the exact timeline length for retimed, reversed and mirrored shots only', () => {
+it('plans a baked clip of the exact timeline length for retimed, reversed and mirrored shots', () => {
   const clip = (name, extra = {}) => ({ type: 'clip', videoPath: `/takes/${name}.mp4`, fps: 24, inSec: 1, outSec: 3, duration: 2, ...extra });
   const resolved = {
     fps: 24, audioTracks: [], segments: [
@@ -284,6 +284,36 @@ const nearest = (frame, frames) => {
   const scores = frames.map(other => difference(frame, other));
   return scores.indexOf(Math.min(...scores));
 };
+
+it.skipIf(!ffmpeg)('packages the right side of a wide still while the next shot opts out of cropping', async () => {
+  const script = 'INT. ROOM\n[[SHOT right 1s]]\n[[TAKE wide.png]]\nWait.\n[[SHOT full 1s]]\n[[TAKE wide.png]]\nRun.';
+  const { base, revision } = await setup('Viewport', [['images', 'wide.png']], script);
+  const wide = join(ROOT(), 'images', 'wide.png');
+  await sharp({ create: { width: 80, height: 90, channels: 3, background: 'black' } })
+    .extend({ right: 80, background: 'white' }).png().toFile(wide);
+  const settings = await request(app).put(`${base}/versions/${revision.id}/finishing`).send({
+    baseRevision: null, frame: { aspect: '9:16', height: 1280, sourceAspect: '16:9', fit: 'crop' },
+    shots: { right: { framing: { fit: 'crop', x: 100, y: 50 } }, full: { framing: { fit: 'fit' } } },
+  });
+  expect(settings.status).toBe(200);
+  const input = { target: 'film', draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null, finishingRevision: settings.body.revision };
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send(input);
+  expect(cut.status).toBe(201);
+  const project = await getProject(cut.body.id);
+  expect(project.canvas).toEqual({ width: 720, height: 1280 });
+  expect(project.segments.map(segment => segment.crop)).toEqual([{ x: 100, y: 50 }, undefined]);
+  const res = await download(base, input);
+  expect(res.status, res.body.toString().slice(0, 500)).toBe(200);
+  const archive = join(scratch, 'cropped.zip');
+  await writeFile(archive, res.body);
+  await withSeekableStoredZip64(archive, async reader => {
+    const path = join(scratch, 'cropped.mp4');
+    await writeFile(path, await reader.readSmall('media/baked-shot-1.mp4', 1024 * 1024));
+    const [frame] = await grayFrames(path);
+    expect(Math.min(...frame)).toBeGreaterThan(240);
+    expect(reader.entries.map(entry => entry.name)).toContain('media/image-1.png');
+  });
+}, 60_000);
 
 it.skipIf(!ffmpeg)('renders each retimed shot into the package at its played length', async () => {
   const script = '[[CHAPTER one | One]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE one.mp4]]\nRun.\n[[SHOT b 2s]]\n[[TAKE two.mp4]]\nBack.\n[[SHOT c 1s]]\n[[TAKE a.png]]\nStop.';

@@ -2,7 +2,7 @@
 
 import { normalizeShotText } from './shotText.js';
 import { normalizeFilmLook } from './filmLook.js';
-import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
+import { isTimelineCrop, MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { cleanShotCamera } from './camera/filmCameraSetups.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
@@ -37,6 +37,9 @@ export function cleanShotFinishing(entry) {
   if (entry.reverse === true) cleaned.reverse = true;
   if (entry.holdLastFrame === true) cleaned.holdLastFrame = true;
   if (entry.mirror === true) cleaned.mirror = true;
+  const framing = entry.framing;
+  if (framing?.fit === 'fit') cleaned.framing = { fit: 'fit' };
+  if (framing?.fit === 'crop' && isTimelineCrop(framing)) cleaned.framing = { fit: 'crop', x: framing.x, y: framing.y };
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
   const camera = cleanShotCamera(entry.camera);
   if (camera) cleaned.camera = camera;

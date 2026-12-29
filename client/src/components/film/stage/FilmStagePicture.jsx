@@ -1,17 +1,18 @@
 // Keep the next take mounted across the cut and hold the outgoing picture until its replacement has a frame.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
+import { pictureCropStyle } from '../../../lib/videoFrame.js';
 import { releaseMediaLevel, setMediaLevel } from '../../../lib/mediaLevel.js';
 
 export default function FilmStagePicture({
-  shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
+  scenes, shot, take, src, playing, nextShot, nextTake, nextStartSec, videoRef, clipVolume, clipStartSec,
   speedFps = 0, reversed = false, mirrored, onClipLength, sync, setError,
 }) {
   const imageRef = useRef(null);
   const failedImages = useRef(new WeakSet());
   const [shown, setShown] = useState(null);
   const current = useMemo(() => ({
-    key: `${shot.sceneId}:${src}`, src, video: take.video, name: take.name, mirrored, end: shot.endSec,
+    key: `${shot.sceneId}:${src}`, sceneId: shot.sceneId, src, video: take.video, name: take.name, mirrored, end: shot.endSec,
   }), [shot.sceneId, shot.endSec, src, take.video, take.name, mirrored]);
   const offset = shot.startSec - clipStartSec;
   const failed = useCallback(() => {
@@ -64,7 +65,10 @@ export default function FilmStagePicture({
   return pictures.map((picture) => {
     const active = picture === current;
     const visible = hold ? picture === shown : active;
+    // Keep the outgoing crop during a slow seek. Framing changes must not restart the playing clip.
+    const view = active ? shot : visible ? scenes?.find(scene => scene.sceneId === picture.sceneId) : nextShot;
     const style = {
+      ...pictureCropStyle(view?.crop, picture.mirrored),
       visibility: visible ? 'visible' : 'hidden',
       transform: picture.mirrored ? 'scaleX(-1)' : undefined,
     };

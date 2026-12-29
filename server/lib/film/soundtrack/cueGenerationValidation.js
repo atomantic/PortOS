@@ -1,6 +1,8 @@
 /** Validate Film's Runway audio preview, candidate actions, spoken reads and the provenance a bound take keeps. */
 import { z } from '../../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from '../filmPrevizVocabulary.js';
+import { FRAME_ASPECTS } from '../filmFrame.js';
+import { cropFields } from '../shotEffectsValidation.js';
 import { runwayCreativeModelIdSchema } from '../../runwayCreativeValidation.js';
 import { voiceOverLineSchema } from '../../projectVoiceOver.js';
 import { CLIP_SPEED_FPS_RANGE } from '../../musicVideo/musicVideoLayers.js';
@@ -37,6 +39,7 @@ export const filmCueSourceSchema = z.object({
   tool: z.enum(FILM_CUE_TOOLS).optional(), pictureDependent: z.boolean().optional(), generatedSeconds: z.number().int().positive().max(360).optional(),
   picture: z.array(z.object({ shotId, take: z.string().max(512).nullable(), durationSec: z.number().positive(),
     clipStartSec: z.number().min(0), holdLastFrame: z.boolean(), mirror: z.boolean(),
+    crop: z.object({ aspect: z.enum(FRAME_ASPECTS), ...cropFields }).strict().optional(),
     speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).optional(), reverse: z.boolean().optional() }).strict()).min(1).max(3600),
   taskId: z.string().regex(/^[a-zA-Z0-9_-]{8,120}$/),
 }).strict();

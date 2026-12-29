@@ -1,6 +1,7 @@
 // Unified shot preview player with Cut-window vs Full-source playback, live offset preview, mirror/speed/reverse, and audition banner.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { formatTimecode } from '../../lib/formatters.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
@@ -18,6 +19,8 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export default function ShotPreviewPlayer({
   take,
   aspect = 16 / 9,
+  crop = null,
+  cutControls = null,
   shotSec = 0,
   startSec = 0,
   speedFps = 0,
@@ -37,6 +40,8 @@ export default function ShotPreviewPlayer({
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.src || localUrl;
   const [failedSrc, setFailedSrc] = useState(null);
+  const [source, setSource] = useState(null);
+  const sourceAspect = source?.src === src ? source?.aspect : null;
   const [mode, setMode] = useState('cut'); // 'cut' | 'source'
   const [loop, setLoop] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -45,6 +50,9 @@ export default function ShotPreviewPlayer({
   const [duration, setDuration] = useState(null);
   const [currentTime, setCurrentTime] = useState(startSec);
 
+  const showCut = mode === 'cut' || !take?.video;
+  const ratio = !showCut && sourceAspect ? sourceAspect : aspect;
+  const pictureStyle = showCut ? { ...pictureCropStyle(crop, mirror), transform: mirror ? 'scaleX(-1)' : undefined } : undefined;
   const rate = clipSpeedRate({ speedFps });
   const sourceSpan = Math.max(0.05, shotSec * rate);
   const cutIn = Math.max(0, startSec);
@@ -245,8 +253,8 @@ export default function ShotPreviewPlayer({
       )}
 
       <div
-        style={{ aspectRatio: aspect }}
-        className="relative grid max-h-[58vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted"
+        style={{ aspectRatio: ratio, maxWidth: `${58 * ratio}vh` }}
+        className="relative mx-auto grid max-h-[58vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted"
       >
         {!take || !src ? (
           <p className="port-media-overlay-strong rounded p-2 text-sm">{emptyMessage}</p>
@@ -257,7 +265,8 @@ export default function ShotPreviewPlayer({
             src={src}
             alt={take.name}
             loading="eager"
-            style={mirror ? { transform: 'scaleX(-1)' } : undefined}
+            onLoad={({ currentTarget: img }) => { if (img.naturalHeight) setSource({ src, aspect: img.naturalWidth / img.naturalHeight }); }}
+            style={pictureStyle}
             className="h-full w-full object-contain"
             onError={() => setFailedSrc(src)}
           />
@@ -272,9 +281,11 @@ export default function ShotPreviewPlayer({
             playsInline
             preload="metadata"
             aria-label={take.name}
-            style={mirror ? { transform: 'scaleX(-1)' } : undefined}
+            style={pictureStyle}
             className="h-full w-full object-contain"
             onLoadedMetadata={(event) => {
+              const { videoWidth, videoHeight } = event.currentTarget;
+              if (videoHeight) setSource({ src, aspect: videoWidth / videoHeight });
               const sec = event.currentTarget.duration;
               const finite = Number.isFinite(sec) && sec > 0 ? sec : null;
               setDuration(finite);
@@ -294,12 +305,14 @@ export default function ShotPreviewPlayer({
             onError={() => setFailedSrc(src)}
           />
         )}
-        {take?.video && reverse && (
+        {showCut && take?.video && reverse && (
           <span className="port-media-overlay-strong pointer-events-none absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px]">
             Reversed
           </span>
         )}
       </div>
+
+      {showCut && src && failedSrc !== src && cutControls?.(sourceAspect)}
 
       {audition && (
         <div

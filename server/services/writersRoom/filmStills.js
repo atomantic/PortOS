@@ -17,7 +17,7 @@
  */
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { frameSize } from '../../lib/film/filmFrame.js';
+import { frameSize, generationFrame } from '../../lib/film/filmFrame.js';
 import { filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
@@ -110,7 +110,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
   }
   return {
     draftId: active.id,
-    frame: frameSize(active.finishing?.frame),
+    frame: frameSize(generationFrame(active.finishing?.frame)),
     negativePrompt: work.imageStyle?.negativePrompt || '',
     houseRules: input.houseRules,
     skipped,
@@ -177,7 +177,7 @@ function splitReferences(shot, target) {
 }
 
 /**
- * The request one still is rendered from: the film's frame size, the panel's prompt and the cast's reference sheets.
+ * The request one still is rendered from: the film's source size, the panel's prompt and the cast's reference sheets.
  * Its `filmShot` identity lets Image Gen add the shot's continuity facts (labelled chips and any reference stills
  * that still fit), the same way for the preview and the queued render.
  */

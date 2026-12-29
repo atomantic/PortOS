@@ -65,14 +65,18 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     if (cutBlocked) return;
     setCut({ pending: true });
     try {
-      const { project, overlaysPastEnd } = await updateFilmCut(workId, item.projectId, {
+      const { project, overlaysPastEnd, lastRender } = await updateFilmCut(workId, item.projectId, {
         draftId: revision.id, contentHash: revision.contentHash,
         soundtrackRevision: revision.soundtrack?.revision ?? null, finishingRevision: revision.finishing?.revision ?? null,
         expectedUpdatedAt: item.updatedAt,
       }, { silent: true });
       if (!mounted.current) return;
       setCut({ pending: false });
-      updateCuts(previous => (previous ?? []).map(row => (row.projectId === project.id ? { ...cutRow(project), ...(row.lastRender ? { lastRender: { ...row.lastRender, olderCut: true } } : {}) } : row)));
+      updateCuts(previous => (previous ?? []).map(row => {
+        if (row.projectId !== project.id) return row;
+        const latest = lastRender ?? (row.lastRender && { ...row.lastRender, olderCut: true });
+        return { ...cutRow(project), lastRender: latest, ...(latest && latest.historyId === row.lastRender?.historyId ? { review: row.review } : {}) };
+      }));
       const past = overlaysPastEnd.length;
       if (past) toast.info(`${past} overlay${past === 1 ? '' : 's'} now run${past === 1 ? 's' : ''} past the end`);
       else toast.success('Cut updated');
@@ -179,6 +183,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           <h3 className="text-xs font-semibold">Render &amp; export</h3>
           <p className="flex flex-wrap items-center gap-1 text-xs">
             Next cut · {targetSize}
+            {frame?.fit === 'crop' && <span> · Crop to fill</span>}
             {onEditFrame && <button type="button" className="port-studio-btn" onClick={onEditFrame}>Edit frame</button>}
           </p>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
@@ -213,13 +218,16 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                 {(showAllCuts ? cuts : cuts.slice(0, NEWEST_CUTS)).map(item => {
                   const stale = filmCutIsStale(item, revision);
                   const differentFrame = filmCutFrameDiffers(item, frame);
+                  // The saved revision still matches while a framing change is pending or waiting for Retry.
+                  const previous = stale || differentFrame || cutDisabled || auditioning;
+                  const older = item.lastRender?.olderCut || previous;
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
                       <span className="min-w-0 break-words">
                         {item.name} <span className="text-port-text-muted">{formatDateTime(item.createdAt)}</span>
                         {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script, soundtrack, or finishing changed since this cut was prepared.">Stale</span>}
-                        <span className={`block ${differentFrame ? 'text-port-warning' : 'text-port-text-muted'}`}>
-                          Cut · {formatFilmSize(item.canvas)}{differentFrame && ' · Update to use the project frame'}
+                        <span className={`block ${stale || differentFrame ? 'text-port-warning' : 'text-port-text-muted'}`}>
+                          Cut · {formatFilmSize(item.canvas)}{differentFrame ? ' · Update to use the project frame' : stale && ' · Update to use the current edit and framing'}
                         </span>
                         {item.lastRender && (
                           <span className={`block ${item.lastRender.olderCut || differentFrame ? 'text-port-warning' : 'text-port-text-muted'}`}>
@@ -230,14 +238,14 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                       <span className="flex flex-wrap gap-1">
                         {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
-                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${item.lastRender.olderCut ? 'older render' : 'render'} of ${item.name}`} title={item.lastRender.olderCut ? 'The cut changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{item.lastRender.olderCut ? 'Open older render' : 'Open render'}</Link>}
+                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open ${older ? 'older render' : 'render'} of ${item.name}`} title={older ? 'The edit changed since this was rendered.' : undefined} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>{older ? 'Open older render' : 'Open render'}</Link>}
                         {(!item.lastRender || item.lastRender.olderCut) && (
                           <button type="button" className="port-studio-btn" disabled={startingRender || cut.pending}
-                            aria-label={differentFrame ? `Render ${item.name} at previous size` : `Render ${item.name}`} onClick={() => renderCut(item)}>
-                            {differentFrame ? 'Render previous size' : 'Render MP4'}
+                            aria-label={differentFrame ? `Render ${item.name} at previous size` : previous ? `Render previous cut of ${item.name}` : `Render ${item.name}`} onClick={() => renderCut(item)}>
+                            {differentFrame ? 'Render previous size' : previous ? 'Render previous cut' : 'Render MP4'}
                           </button>
                         )}
-                        <RenderDownloads name={item.name} lastRender={item.lastRender} stale={stale || differentFrame} />
+                        <RenderDownloads name={item.name} lastRender={item.lastRender} stale={previous} />
                         {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
                       </span>
                     </li>

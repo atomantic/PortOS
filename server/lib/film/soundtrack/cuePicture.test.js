@@ -28,4 +28,16 @@ describe('cue picture speed and reverse (#25485)', () => {
       expect(filmCueSourceSchema.parse(source)).toEqual(source);
     }
   });
+
+  it('compares the visible crop across saves, ignoring the generation format and text-only cues', () => {
+    const frame = { aspect: '4:3', height: 1080, fit: 'crop' };
+    const shots = { b: { framing: { fit: 'fit' } } };
+    const source = filmCueSourceSchema.parse(sourceFor({ frame, shots }));
+    expect(source.picture[0].crop).toEqual({ aspect: '4:3', x: 50, y: 50 });
+    expect(source.picture[1]).not.toHaveProperty('crop');
+    expect(filmCuePictureStale(source, scenes, { frame: { ...frame, sourceAspect: '16:9' }, shots })).toBe(false);
+    expect(filmCuePictureStale(source, scenes, { frame: { ...frame, aspect: '9:16' }, shots })).toBe(true);
+    expect(filmCuePictureStale(source, scenes, { frame, shots: { ...shots, a: { framing: { fit: 'crop', x: 0, y: 50 } } } })).toBe(true);
+    expect(filmCuePictureStale({ ...source, pictureDependent: false }, scenes, undefined)).toBe(false);
+  });
 });

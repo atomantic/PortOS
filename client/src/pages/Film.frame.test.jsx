@@ -63,6 +63,28 @@ it('waits for a new frame to save before offering generation and passes that siz
   expect(await screen.findByText(/^\/media\/video\?width=1440&height=1080&.*sourceImageFile=pier.png/)).toBeInTheDocument();
 });
 
+it('retains a wide source while switching from a 4:3 cut to a cropped portrait cut', async () => {
+  const saving = Promise.withResolvers();
+  const frame = { aspect: '4:3', height: 1080 };
+  saveWritersRoomFinishing.mockReturnValueOnce(saving.promise).mockImplementationOnce(async (_work, _draft, body) => ({ ...body, revision: 'third' }));
+  await openFilm(savedWork({ contentHash: 'script', finishing: { revision: 'first', frame } }), '/film/example/shot/pier');
+  openPromptTools();
+  const video = screen.getByRole('button', { name: 'Open Video Gen' });
+  fireEvent.click(projectFrame('4:3 · 1440×1080'));
+  fireEvent.change(screen.getByLabelText('New footage'), { target: { value: '16:9' } });
+  expect(video).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Framing'), { target: { value: 'crop' } });
+  fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '9:16' } });
+  await act(async () => saving.resolve({ revision: 'second', frame: { ...frame, sourceAspect: '16:9' } }));
+  await waitFor(() => expect(video).toBeEnabled());
+  expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one', expect.objectContaining({
+    baseRevision: 'second', frame: { aspect: '9:16', height: 1920, sourceAspect: '16:9', fit: 'crop' },
+  }), { silent: true });
+  expect(projectFrame('9:16 · 1080×1920')).toBeInTheDocument();
+  fireEvent.click(video);
+  expect(await screen.findByText(/^\/media\/video\?width=1920&height=1080&.*sourceImageFile=pier.png/)).toBeInTheDocument();
+});
+
 it('retries the complete frame shown after a height edit arrives during a failed aspect save', async () => {
   const saving = Promise.withResolvers();
   saveWritersRoomFinishing.mockReturnValueOnce(saving.promise).mockImplementationOnce(async (_work, _draft, body) => ({ ...body, revision: 'saved' }));
@@ -78,6 +100,22 @@ it('retries the complete frame shown after a height edit arrives during a failed
   expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one',
     expect.objectContaining({ baseRevision: null, frame: { aspect: '4:3', height: 720 } }), { silent: true });
   expect(projectFrame('4:3 · 960×720')).toBeInTheDocument();
+});
+
+it('keeps a same-size MP4 out of Publish when changing the framing failed to save', async () => {
+  const canvas = { width: 1440, height: 1080 };
+  listFilmCuts.mockResolvedValueOnce([{
+    projectId: 'first', name: 'Harbor', draftId: 'one', contentHash: 'script', finishingRevision: 'f1',
+    createdAt: '2026-01-01T00:00:00.000Z', canvas, lastRender: { historyId: 'mp4', filename: 'fit.mp4', canvas },
+  }]);
+  await openFilm(savedWork({ contentHash: 'script', finishing: { revision: 'f1', frame: { aspect: '4:3', height: 1080 } } }));
+  renderMenu();
+  expect(screen.getByRole('link', { name: 'Publish Harbor' })).toBeInTheDocument();
+  saveWritersRoomFinishing.mockRejectedValueOnce(new Error('Offline'));
+  fireEvent.change(screen.getByLabelText('Framing'), { target: { value: 'crop' } });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Finishing not saved');
+  expect(screen.queryByRole('link', { name: 'Publish Harbor' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Download older MP4 of Harbor' })).toBeInTheDocument();
 });
 
 it('keeps the previous widescreen export visible but out of Publish after a cut is updated to the project frame', async () => {

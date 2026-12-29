@@ -1,11 +1,12 @@
 // The shot's text over a still of its picture, with its own play button, so it can be judged without the Stage (a phone shows one panel at a time).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pictureCropStyle } from '../../../lib/videoFrame.js';
 import { Pause, Play } from '../../icons';
 import { frameRatio } from '../../../../../server/lib/film/filmFrame.js';
 import { shotTextWindow } from '../../../../../server/lib/film/shotText.js';
 import FilmShotTextOverlay from '../stage/FilmShotTextOverlay.jsx';
 
-export default function ShotTextPreview({ effect, lengthSec, picture, aspect }) {
+export default function ShotTextPreview({ effect, lengthSec, picture, aspect, crop, mirror }) {
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(null);
   const started = useRef({ t: 0, wall: 0 });
@@ -39,8 +40,10 @@ export default function ShotTextPreview({ effect, lengthSec, picture, aspect }) 
   return (
     // Stays in view above the settings, which are longer than a docked panel.
     <div className="port-opaque-surface sticky -top-2.5 z-10 -mx-2.5 -mt-2.5 space-y-1.5 px-2.5 pb-1.5 pt-2.5">
-      <div className="relative w-full overflow-hidden rounded border border-port-border bg-black" style={{ aspectRatio: String(frameRatio(aspect)) }}>
-        {picture ? <img src={picture} alt="" className="absolute inset-0 h-full w-full object-contain" /> : null}
+      <div className="relative mx-auto w-full overflow-hidden rounded border border-port-border bg-black"
+        style={{ aspectRatio: String(frameRatio(aspect)), maxWidth: `${44 * frameRatio(aspect)}dvh` }}>
+        {picture ? <img src={picture} alt="" className="absolute inset-0 h-full w-full object-contain"
+          style={{ ...pictureCropStyle(crop, mirror), transform: mirror ? 'scaleX(-1)' : undefined }} /> : null}
         {effect && window
           ? <FilmShotTextOverlay effect={effect} startSec={0} endSec={lengthSec} clock={clock} time={playing ? null : time} aspect={aspect} />
           : <p className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs text-port-text-muted">{effect ? 'The text starts after this shot ends.' : 'Type a title to see it here.'}</p>}
