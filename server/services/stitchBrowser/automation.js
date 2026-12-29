@@ -3,15 +3,16 @@ import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
+import { resolveInstanceFeature } from '../../lib/instanceFeatureRegistry.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
-import { settingsEvents } from '../settings.js';
+import { dispatchWithSettingsSnapshot, settingsEvents } from '../settings.js';
 import { getAppById, getActiveApps } from '../apps.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { resolveStitchAuth, STITCH_FEATURE_ID } from '../portosMetrics/stitchReporting.js';
 import { getHealthStatus } from '../browserService.js';
 import { createStitchBrowserStore } from './store.js';
-import { discoverStitchLoops, discoverStitchRoster, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata } from './cli.js';
-import { withStitchBrowser } from './browser.js';
+import { discoverStitchLoops, discoverStitchRoster, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata, switchStitchNativeToSuggestions } from './cli.js';
+import { withStitchBrowser, findStitchWorkspaceUrl, parseStitchOverviewUrl } from './browser.js';
 
 const CHECK_MS = 60_000;
 const HISTORY_LIMIT = 24;
@@ -20,11 +21,13 @@ const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCa
 const problem = (message, code = 'STITCH_BROWSER_BLOCKED', status = 409) => new ServerError(message, { code, status });
 const reasons = {
   'cli-unavailable': 'Stitch CLI could not read the workspace. Check the CLI sign-in and try again.',
-  'cli-runtime-required': 'Prepare the existing Stitch CLI from the Stitch Loop reporting card first.',
-  'cli-login-required': 'Configure a Stitch CLI sign-in or credential using the Stitch Loop reporting card first.',
+  'cli-runtime-required': 'Prepare the existing Stitch CLI from the Stitch setup card first.',
+  'cli-login-required': 'Configure a Stitch CLI sign-in or credential using the Stitch setup card first.',
   'cli-network-error': 'Stitch CLI could not reach the official service. Check network connectivity and Stitch service status before retrying.',
   'cli-rate-limited': 'Stitch rate-limited this check. Automatic checks wait until the next configured interval; do not retry repeatedly.',
   'cli-unverified': 'Stitch CLI returned unrecognized metadata. No Start was attempted.',
+  'native-mode-changed': 'Stitch native mode changed since discovery. Refresh before trying again.',
+  'native-mode-unconfirmed': 'Stitch did not confirm Suggestions mode. Refresh discovery before trying again.',
   'native-mode-unverified': 'Stitch did not return a recognized native autonomy mode.',
   'workspace-unverified': 'Stitch workspace does not prove a single connected repository matching this managed app.',
   'loop-unverified': 'Stitch loop identity or name does not match the saved configuration.',
@@ -55,11 +58,30 @@ async function resolveRepository(appId) {
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, activeApps = getActiveApps, instanceId = getInstanceId } = {}) {
+  notify = defaultNotify, now = Date.now, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId } = {}) {
   let running = null;
+  let switchingNative = null;
   let timer = null;
   let checking = false;
   let rosterRead = null;
+  // Ephemeral one-time discovery evidence, bounded and scoped to the exact
+  // current workspace, repository, path and verified loop roster. No disk state
+  // or new authority is created until an operator explicitly saves settings.
+  const verifiedUrls = new Map();
+  const URL_PROOF_MS = 15 * CHECK_MS;
+  const urlProofKey = (appId, workspaceId, repository, workspaceSlug, browserRepoSlug) =>
+    JSON.stringify([appId, workspaceId, repository.toLowerCase(), workspaceSlug, browserRepoSlug]);
+  const pruneUrls = () => {
+    for (const [key, proof] of verifiedUrls) if (now() - proof.at > URL_PROOF_MS) verifiedUrls.delete(key);
+    while (verifiedUrls.size > 128) verifiedUrls.delete(verifiedUrls.keys().next().value);
+  };
+  const hasVerifiedUrl = (target, config, identity) => {
+    pruneUrls();
+    const proof = verifiedUrls.get(urlProofKey(target.appId, config.workspaceId, identity.repository, config.workspaceSlug, config.browserRepoSlug));
+    return proof?.loops.some(loop => loop.loopId === target.loopId && loop.loopName === config.loopName) === true;
+  };
+  const savedBinding = (entry, config, identity) => entry.workspaceId === config.workspaceId && sameRepo(entry, identity)
+    && entry.workspaceSlug === config.workspaceSlug && entry.repoSlug === config.browserRepoSlug;
   const withGrant = createMutex();
   const changed = () => Promise.resolve().then(notify).catch(() => {});
   const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
@@ -75,17 +97,42 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const ownerInstanceId = await instanceId();
     if (!ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('This PortOS installation identity is not ready.');
     if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
+    const { browserRepoSlug, ...savedConfig } = config;
+    const aliased = browserRepoSlug !== undefined && browserRepoSlug !== identity.repoSlug;
+    let verifiedSavedAliasLoop = false;
+    if (aliased && !hasVerifiedUrl(target, config, identity)) {
+      const current = await store.read();
+      const prior = current.entries.find(entry => matches(entry, target));
+      if (!prior && current.entries.some(entry => savedBinding(entry, config, identity))) {
+        // Existing exact verified path can be reused across sibling loops,
+        // but verify the selected current CLI loop before the first local save.
+        try {
+          const { workspaces } = await discover(identity);
+          verifiedSavedAliasLoop = workspaces.some(workspace => workspace.workspaceId === config.workspaceId && sameRepo(workspace, identity)
+            && workspace.loops.some(loop => loop.loopId === target.loopId && loop.loopName === config.loopName));
+        } catch (error) {
+          throw problem(reasons[error?.stitchReason] || 'Could not verify this loop on the saved browser workspace. Refresh discovery and try again.');
+        }
+      }
+    }
     await withGrant(() => store.update(state => {
       const prior = state.entries.find(entry => matches(entry, target));
-      if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug || !sameRepo(prior, identity))) {
+      if (switchingNative && switchingNative.workspaceId === config.workspaceId && switchingNative.loopId === target.loopId
+        && config.enabled && !config.dryRun) throw problem('Wait for the native mode change to finish before enabling live automation.');
+      if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug
+        || browserRepoSlug !== undefined && prior.repoSlug !== browserRepoSlug || !sameRepo(prior, identity))) {
         throw problem('The existing loop identity is retained for Start deduplication. Configure another loop for a different workspace or repository.');
+      }
+      if (!prior && aliased && !hasVerifiedUrl(target, config, identity)
+        && !(verifiedSavedAliasLoop && state.entries.some(entry => savedBinding(entry, config, identity)))) {
+        throw problem('Find and verify the browser workspace URL before using a repository alias.');
       }
       if (state.entries.some(entry => !matches(entry, target) && entry.workspaceId === config.workspaceId && entry.loopId === target.loopId)) {
         throw problem('This Stitch workspace and loop are already configured on another app.');
       }
       if (prior && prior.ownerInstanceId !== ownerInstanceId && config.enabled) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before re-enabling.');
       const next = { nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [], ...prior,
-        ...target, ...identity, ...config, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
+        ...target, ...identity, ...savedConfig, repoSlug: prior?.repoSlug ?? browserRepoSlug ?? identity.repoSlug, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
       return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next] };
     }));
     await changed();
@@ -134,7 +181,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId) } : entry);
   }
   async function discoverApp({ appId }) {
-    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
     const identity = await repo(appId);
     if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
     try { return await discover(identity); } catch (error) {
@@ -142,7 +189,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   async function roster() {
-    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
     if (rosterRead) return rosterRead;
     rosterRead = (async () => {
       try {
@@ -165,6 +212,81 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     })();
     return rosterRead;
   }
+  async function findWorkspaceUrl({ appId, workspaceId }) {
+    if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
+    const identity = await repo(appId);
+    if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
+    try {
+      const { workspaces } = await discover(identity);
+      const workspace = workspaces.find(item => item.workspaceId === workspaceId && sameRepo(item, identity));
+      // The visible browser does not expose the CLI workspace UUID; never bind
+      // ambiguous CLI labels/repositories or a workspace with no verified loops.
+      if (!workspace?.loops?.length || workspaces.filter(item => item.label === workspace.label && sameRepo(item, identity)).length !== 1) {
+        throw problem('The workspace could not be uniquely matched to this repository.');
+      }
+      const result = await resolveWorkspaceUrl(workspace, { beforeOpen: async () => {
+        const latest = await repo(appId);
+        if (!await feature() || !latest || !sameRepo(latest, identity)) throw problem('Feature or managed repository changed. Refresh discovery.');
+      } });
+      const path = parseStitchOverviewUrl(result?.url);
+      if (!path) throw problem('Could not verify the official Stitch workspace path.');
+      const key = urlProofKey(appId, workspace.workspaceId, identity.repository, path.workspaceSlug, path.repoSlug);
+      verifiedUrls.set(key, { at: now(), loops: workspace.loops });
+      pruneUrls();
+      return { url: path.url.href };
+    } catch (error) {
+      if (error instanceof ServerError) throw error;
+      throw problem(reasons[error?.stitchReason] || 'Could not verify the workspace URL in the managed browser. Open Stitch and paste the official Loops URL instead.');
+    }
+  }
+  async function switchNativeMode(target, config) {
+    if (running) throw problem('Another Stitch operation is running.');
+    running = { ...target };
+    switchingNative = { ...target, workspaceId: config.workspaceId };
+    let dispatchAttempted = false;
+    const verifyLocal = async identity => {
+      if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
+      const current = await repo(target.appId);
+      if (!current || !sameRepo(identity, current)) throw problem('The managed repository changed. Refresh discovery.');
+      const related = (await store.read()).entries.filter(entry => matches(entry, target)
+        || entry.workspaceId === config.workspaceId && entry.loopId === target.loopId);
+      if (related.some(entry => entry.workspaceId !== config.workspaceId || !sameRepo(entry, identity)
+        || entry.enabled && !entry.dryRun || entry.lastStart?.state === 'pending')) {
+        throw problem('Disable live automation or resolve any pending Start before changing native mode.');
+      }
+    };
+    try {
+      await changed();
+      const identity = await repo(target.appId);
+      if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
+      await verifyLocal(identity);
+      const result = await switchNative({ ...target, ...identity, workspaceId: config.workspaceId, loopName: config.loopName }, {
+        expectedMode: config.expectedMode, expectedUpdatedAt: config.expectedUpdatedAt,
+        dispatch: async fn => {
+          const { result } = await withGrant(async () => {
+            await verifyLocal(identity);
+            return nativeDispatch(({ settings, corrupt }) => {
+              if (!resolveInstanceFeature(STITCH_FEATURE_ID, settings, { corrupt }).enabled) throw problem('Stitch was disabled before the native mode change.');
+              dispatchAttempted = true;
+              return fn();
+            });
+          });
+          return result;
+        },
+      });
+      // No local config, history or Start receipt is created or changed; the
+      // fresh discovery response will expose the actual new native mode.
+      return result;
+    } catch (error) {
+      if (dispatchAttempted) throw problem('The native mode change may have been sent but could not be verified. Refresh discovery before retrying; no browser Start was attempted.');
+      if (error instanceof ServerError) throw error;
+      throw problem(reasons[error?.stitchReason] || 'Could not verify current Stitch native mode. Refresh discovery and try again.');
+    } finally {
+      switchingNative = null;
+      running = null;
+      await changed();
+    }
+  }
   async function run(target, { dryRun = true, scheduled = false } = {}) {
     if (running) throw problem('Another Stitch loop check is running.');
     running = { appId: target.appId, loopId: target.loopId };
@@ -176,7 +298,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     try {
       initial = await getEntry(target);
       if (!initial) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
-      if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+      if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
       await checkAuthority(initial, dryRun);
       if ((!dryRun || scheduled) && (!initial.enabled || (!dryRun && initial.dryRun))) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
       await replace(target, entry => ({ ...entry, lastAttemptAt: nowIso(now) }));
@@ -257,7 +379,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   async function queueRun(target, options = {}) {
     const entry = await getEntry(target);
     if (!entry) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
-    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
     if (options.dryRun === false && (!entry.enabled || entry.dryRun)) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
     if (running) throw problem('Another Stitch loop check is running.');
     // The HTTP request admits the run, not the entire cohort. The owner can
@@ -287,7 +409,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, run, queueRun, discoverApp, roster, tick, reconcile, stop };
+  return { status, save, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
 }
 const automation = createStitchBrowserAutomation();
 export const getStitchBrowserStatus = automation.status;
@@ -295,6 +417,8 @@ export const saveStitchBrowserLoop = automation.save;
 export const runStitchBrowserLoop = automation.queueRun;
 export const discoverStitchBrowserApp = automation.discoverApp;
 export const discoverStitchBrowserRoster = automation.roster;
+export const findStitchBrowserWorkspaceUrl = automation.findWorkspaceUrl;
+export const switchStitchBrowserNativeMode = automation.switchNativeMode;
 let subscribed = false;
 export function startStitchBrowserSchedule() {
   if (!subscribed) {

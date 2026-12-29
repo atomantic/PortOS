@@ -4,10 +4,10 @@ The central **Apps → Stitch** page shows the local browser connection, install
 Stitch CLI and configured credential source, all existing accessible Stitch loops
 and recent activity. When Stitch is enabled and the CLI is ready, opening this
 page automatically discovers the roster and matches exact connected repositories
-to managed apps. Unmatched workspaces appear separately; no loop is automatically
-registered. Unavailable workspace reads are labeled as incomplete rather than empty. Refresh discovery to read the latest native autonomy modes.
+to managed apps. Unmatched workspaces appear separately; viewing never enables
+automation. Unavailable workspace reads are labeled as incomplete rather than empty. Refresh discovery to read the latest native autonomy modes.
 Each managed app (including PortOS) has its own **Stitch** tab. The global Stitch
-Loop feature in Settings → Features is off by default; each loop is separately
+feature in Settings → Features is off by default; each loop is separately
 schedule-off and dry-run by default. Enable a loop on only one installation:
 its Start authorization and attempt history are machine-local, not a distributed lock.
 
@@ -18,17 +18,35 @@ in PortOS Browser. CLI credentials are passed only to the CLI, not the web page.
 A detected credential or connected browser is not itself proof of authenticated
 workspace access.
 
-On a managed GitHub.com app, opening Work → Stitch automatically discovers its matching workspaces and loops. Choose Configure loop to register an existing loop for local automation.
-PortOS only accepts a workspace with one connected repository exactly matching
-that app's Git origin. Paste the official workspace's Loops URL to supply the
-browser workspace slug when the CLI does not expose it. Save the desired loop and
-cadence, then run a dry check. It verifies the official CLI's current loop,
+Open a managed GitHub.com app’s Work → Stitch tab or the central Apps → Stitch
+page. **Configure automation** expands the selected existing loop in place;
+the other loops remain visible. Set schedule, interval and dry-run mode, then
+save once. PortOS only accepts a workspace with one connected repository exactly
+matching that app's Git origin. The official workspace Loops URL is shared by
+loops on the same exact workspace/repository. Use **Find workspace URL in
+Browser** to read the visible authenticated workspace switcher and Context → Code
+repository link, or paste the actual official Loops URL once if verification
+fails. A browser repository alias that differs from the Git repository name is
+accepted only after the browser proves its exact connected GitHub repository.
+The verified route can be reused for sibling loops, and aliased browser paths
+are checked against the visible Code repository again before each recommendation
+attempt. The returned URL is only a suggestion until you save; browser Start
+still revalidates the exact loop and recommendation. No settings are saved merely by
+opening the list or finding the URL. Run a dry check after saving. It verifies
+the official CLI's current loop,
 ACTIVE insights and rank-one task-not-created assessments, and inspects their
 visible recommended Start controls without clicking.
 
 Browser starts require native Stitch's autonomy mode `CREATE_SUGGESTIONS`.
-`CREATE_ASSETS` and `SUBMIT_ASSETS` hold browser automation; PortOS never changes
-this setting. To run live, explicitly enable the loop and turn off dry-run.
+`CREATE_ASSETS` and `SUBMIT_ASSETS` hold browser automation. If you want to use
+PortOS instead, the separately confirmed **Switch native mode to Suggestions**
+action uses the official CLI to read the exact workspace, repository, loop,
+native mode and update time, refuses changed observations, changes only native
+autonomy to `CREATE_SUGGESTIONS`, and verifies the readback. This is a remote
+configuration change; it does not start recommendations or enable PortOS. Save
+local automation off or dry-run first if it was enabled in live mode. There is
+no automatic native mode change or retry after an uncertain result. To run live,
+explicitly enable the loop and turn off dry-run.
 A manual live run or scheduled run starts the currently verified pending
 recommended assessments sequentially. Each is revalidated with uncached official
 CLI reads immediately before clicking its own exact rank-A Start. New suggestions

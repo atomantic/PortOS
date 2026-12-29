@@ -1,17 +1,18 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Workflow, RefreshCw, ExternalLink, Plus, Clock } from '../icons';
+import { Workflow, RefreshCw, ExternalLink, Clock } from '../icons';
 import { formatDateTime } from '../../lib/formatters.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import useMounted from '../../hooks/useMounted.js';
-import { getStitchBrowser, discoverStitchBrowserLoops, discoverStitchBrowserRoster, saveStitchBrowserLoop, runStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
+import { getStitchBrowser, discoverStitchBrowserLoops, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, saveStitchBrowserLoop, runStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
 import Pill from '../ui/Pill';
 import ListLoadError from '../ui/ListLoadError';
 import { SkeletonCard } from '../ui/Skeleton';
 
 const STITCH_URL = 'https://stitch.google.com/';
+const STITCH_LOOP_HOME = `${STITCH_URL}loop/`;
 const STITCH_EVENTS = ['stitch-browser:changed', 'browser:changed'];
-const EMPTY_LOOP = { workspaceSlug: '', workspaceId: '', loopId: '', loopName: '', enabled: false, dryRun: true, intervalMinutes: 120 };
+const DEFAULT_AUTOMATION = { enabled: false, dryRun: true, intervalMinutes: 120 };
 const FIELD = 'w-full min-w-0 rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-hidden disabled:opacity-60';
 const CARD = 'min-w-0 rounded-lg border border-port-border bg-port-card p-4 space-y-3';
 const OUTCOMES = {
@@ -26,18 +27,36 @@ const loopKey = (entry) => `${entry.appId}:${entry.loopId}`;
 const appPath = (appId) => `/apps/${encodeURIComponent(appId)}/stitch`;
 const isRunning = (state, entry) => state.running.some(run => run.appId === entry.appId && run.loopId === entry.loopId);
 const readStatus = ({ signal }) => getStitchBrowser({ silent: true, signal });
-const savedConfig = (entry) => ({
-  workspaceSlug: entry.workspaceSlug, workspaceId: entry.workspaceId, loopId: entry.loopId,
-  loopName: entry.loopName, enabled: entry.enabled === true, dryRun: entry.dryRun !== false,
-  intervalMinutes: entry.intervalMinutes,
-});
-const validInterval = (value) => Number.isInteger(Number(value)) && Number(value) >= 60 && Number(value) <= 1440;
-const validIdentity = (values) => [values.workspaceSlug, values.workspaceId, values.loopId, values.loopName].every(value => typeof value === 'string' && value.trim());
-function toPayload(values) {
-  return {
-    workspaceSlug: values.workspaceSlug.trim(), workspaceId: values.workspaceId.trim(), loopName: values.loopName.trim(),
-    enabled: values.enabled, dryRun: values.dryRun, intervalMinutes: Number(values.intervalMinutes),
-  };
+const savedConfig = entry => ({ loopName: entry.loopName, enabled: entry.enabled === true, dryRun: entry.dryRun !== false, intervalMinutes: entry.intervalMinutes });
+const validInterval = value => Number.isInteger(Number(value)) && Number(value) >= 60 && Number(value) <= 1440;
+const sameWorkspace = (entry, workspace) => entry.workspaceId === workspace.workspaceId
+  && entry.repository?.toLowerCase() === workspace.repository?.toLowerCase();
+const sameLoop = (entry, workspace, loop) => sameWorkspace(entry, workspace) && entry.loopId === loop.loopId;
+const validSlug = slug => typeof slug === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(slug);
+const workspaceUrl = (slug, repo) => `${STITCH_URL}loop/${encodeURIComponent(slug)}/${encodeURIComponent(repo)}/loops`;
+function parseWorkspaceUrl(value) {
+  try {
+    const url = new URL(value.trim());
+    const segments = url.pathname.replace(/\/$/, '').slice(1).split('/');
+    if (url.origin === 'https://stitch.google.com' && !url.username && !url.password
+      && segments.length === 4 && segments[0] === 'loop' && segments[3] === 'loops'
+      && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(segments[2]) && validSlug(segments[1])) {
+      return { workspaceSlug: segments[1], browserRepoSlug: segments[2], url: workspaceUrl(segments[1], segments[2]) };
+    }
+  } catch { /* Only an official Loops URL is a candidate. */ }
+  return null;
+}
+
+function AutomationPills({ entry, state, observation }) {
+  const scheduled = entry?.enabled === true;
+  const mode = observation?.mode;
+  return <div className="flex flex-wrap gap-1.5 items-center">
+    <Pill tone={scheduled ? 'success' : 'muted'}>{scheduled ? `Scheduled · ${entry.intervalMinutes} min` : 'Automation off'}</Pill>
+    {scheduled && <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>}
+    <Pill tone={mode === 'CREATE_SUGGESTIONS' && !observation.held ? 'muted' : 'warning'}>{mode === 'CREATE_ASSETS' || mode === 'SUBMIT_ASSETS' ? `Native active · ${MODES[mode]}` : `Native: ${MODES[mode] ?? 'Unverified'}`}</Pill>
+    {entry && isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
+    {(mode !== 'CREATE_SUGGESTIONS' || observation?.held || entry?.lastStart?.state === 'pending' || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state)) && <Pill tone="warning">Browser Start held</Pill>}
+  </div>;
 }
 
 function Outcome({ result }) {
@@ -78,7 +97,7 @@ function Health({ state, onRefresh, stale, busy }) {
         </div>
       </div>
       <p className="text-xs text-port-text-muted">Stitch browser actions are scoped to the configured repository and exact loop. An active or unverified native loop is held rather than started again.{' '}
-        <a href={STITCH_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open Google Stitch <ExternalLink size={12} aria-hidden="true" /></a>
+        <a href={STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open Google Stitch <ExternalLink size={12} aria-hidden="true" /></a>
       </p>
       {stale && <p role="alert" className="text-sm text-port-warning">Showing the last loaded status. Refresh before changing settings or running a loop.</p>}
     </section>
@@ -106,98 +125,127 @@ function History({ entry }) {
   );
 }
 
-function LoopCard({ entry, observation, state, disabled, busy, onSave, onRun }) {
+function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observation, state, disabled, newBlocked, collision, busy, onSave, onRun, onSwitch, expanded, onToggle }) {
   const id = useId();
   const saved = savedConfig(entry);
-  const fingerprint = JSON.stringify(saved);
+  const fingerprint = JSON.stringify({ ...saved, revision: stored?.revision ?? null });
   const [draft, setDraft] = useState(null);
   const [confirmLive, setConfirmLive] = useState(false);
-  const values = draft?.values ?? saved;
-  const dirty = JSON.stringify(values) !== fingerprint;
+  const [confirmSwitch, setConfirmSwitch] = useState(null);
+  const [switchVerifiedAt, setSwitchVerifiedAt] = useState(null);
+  const proposed = remoteLoop ? { ...saved, loopName: remoteLoop.loopName } : saved;
+  const values = draft?.values ?? proposed;
+  const dirty = JSON.stringify(values) !== JSON.stringify(saved);
   const changedElsewhere = draft !== null && draft.base !== fingerprint;
-  const running = isRunning(state, entry);
+  const remoteChanged = remoteLoop && values.loopName !== remoteLoop.loopName;
+  const running = !!stored && isRunning(state, entry);
   const busyRun = state.running.length > 0 || busy;
-  const runBlocked = disabled || !state.featureEnabled || !state.browser.connected || state.cli?.signedIn !== true || state.cli?.runtimeReady !== true || busyRun || dirty || changedElsewhere;
-  const allowLive = saved.enabled && !saved.dryRun && !observation?.held && (entry.nativeMode == null || entry.nativeMode === 'CREATE_SUGGESTIONS');
+  const boundSlug = stored?.workspaceSlug ?? slug;
+  const saveBlocked = disabled || busy || (!stored && (newBlocked || collision || !validSlug(boundSlug))) || changedElsewhere || remoteChanged || !validInterval(values.intervalMinutes);
+  const runBlocked = !stored || disabled || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state)
+    || busyRun || dirty || changedElsewhere || remoteChanged;
+  const allowLive = !!stored && saved.enabled && !saved.dryRun && !observation?.held
+    && observation?.mode === 'CREATE_SUGGESTIONS' && stored?.lastStart?.state !== 'pending';
+  const nativeActive = ['CREATE_ASSETS', 'SUBMIT_ASSETS'].includes(observation?.mode);
+  const switchTarget = remoteLoop && { workspaceId: entry.workspaceId, loopName: remoteLoop.loopName,
+    expectedMode: remoteLoop.nativeMode, expectedUpdatedAt: remoteLoop.nativeUpdatedAt, confirmed: true };
+  const confirmSwitchCurrent = confirmSwitch && JSON.stringify(confirmSwitch) === JSON.stringify(switchTarget);
+  const alreadySwitched = switchVerifiedAt != null && remoteLoop?.nativeUpdatedAt === switchVerifiedAt;
+  const allowSwitch = nativeActive && remoteLoop?.nativeMode === observation.mode && !observation.stale && !newBlocked
+    && !!remoteLoop.nativeUpdatedAt && discoveryAvailable(state) && !disabled && !collision && !busyRun && !dirty && !changedElsewhere
+    && !(stored?.enabled && !stored?.dryRun) && stored?.lastStart?.state !== 'pending' && !alreadySwitched;
   const change = (key, value) => {
     setConfirmLive(false);
-    setDraft(current => ({ base: current?.base ?? fingerprint, values: { ...(current?.values ?? saved), [key]: value } }));
+    setConfirmSwitch(null);
+    setDraft(current => ({ base: current?.base ?? fingerprint, values: { ...(current?.values ?? proposed), [key]: value } }));
   };
-  const save = async (event) => {
+  const save = async event => {
     event.preventDefault();
-    if (!dirty || changedElsewhere || disabled || busy || !validInterval(values.intervalMinutes) || !validIdentity(values)) return;
-    if (await onSave(entry.loopId, toPayload(values))) setDraft(null);
+    if (saveBlocked || (stored && !dirty)) return;
+    if (await onSave(entry.loopId, { workspaceSlug: boundSlug, workspaceId: entry.workspaceId, loopName: values.loopName,
+      ...(!stored && browserRepoSlug && browserRepoSlug !== entry.repoSlug ? { browserRepoSlug } : {}),
+      enabled: values.enabled, dryRun: values.dryRun, intervalMinutes: Number(values.intervalMinutes) })) {
+      setDraft(null);
+      setConfirmLive(false);
+    }
   };
-  const blockedReason = dirty || changedElsewhere ? 'Save or reset edits before running.'
-    : !state.featureEnabled ? 'Enable Stitch in Settings → Features to run.'
-      : !state.browser.connected ? 'Connect the managed browser and sign in to Stitch.'
-        : state.cli?.signedIn !== true || state.cli?.runtimeReady !== true ? 'Set up the Stitch CLI runtime and credential first.'
-          : busyRun ? 'A Stitch operation is already running.' : null;
+  const blockedReason = !stored ? 'Save automation settings before running a dry check.'
+    : dirty || changedElsewhere || remoteChanged ? 'Save or reset edits before running.'
+      : !state.featureEnabled ? 'Enable Stitch in Settings → Features to run.'
+        : !state.browser.connected ? 'Connect the managed browser and sign in to Stitch.'
+          : !discoveryAvailable(state) ? 'Set up the Stitch CLI runtime and credential first.'
+            : busyRun ? 'A Stitch operation is already running.' : null;
   return (
-    <article className={CARD} aria-label={`Loop ${entry.loopName}`}>
+    <article className={`${CARD} ${expanded ? '' : 'space-y-1'}`} aria-label={`Loop ${remoteLoop?.loopName ?? entry.loopName}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="font-semibold text-port-text break-words">{entry.loopName}</h3>
-          <p className="text-xs text-port-text-muted break-all">{entry.repository || entry.repoSlug} · {entry.workspaceSlug}</p>
+        <div className="min-w-0 flex-1 basis-40">
+          <h3 className="font-semibold text-port-text break-words">{remoteLoop?.loopName ?? entry.loopName}</h3>
+          {stored?.lastResult?.message && <p className="text-xs text-port-text-muted break-words mt-1">{stored.lastResult.message}</p>}
+          {observation?.at && <p className="text-xs text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</p>}
+          {collision && <p className="text-xs text-port-warning">This loop ID conflicts with saved automation in another workspace.</p>}
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Pill tone={saved.enabled ? 'success' : 'muted'}>{saved.enabled ? 'Scheduled' : 'Schedule off'}</Pill>
-          <Pill tone={saved.dryRun ? 'accent' : 'warning'}>{saved.dryRun ? 'Dry run' : 'Live mode'}</Pill>
-          {running && <Pill tone="accent">Running</Pill>}
-        </div>
+        <AutomationPills entry={stored} state={state} observation={observation} />
+        <button type="button" className="port-btn port-btn-secondary" aria-expanded={expanded} aria-controls={`${id}-settings`} disabled={collision}
+          onClick={() => { setConfirmLive(false); setConfirmSwitch(null); onToggle(); }}>{expanded ? 'Close settings' : 'Configure automation'}</button>
       </div>
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2 text-xs text-port-text-muted">
-        <div className="min-w-0"><dt>Workspace ID</dt><dd className="text-port-text break-all">{entry.workspaceId}</dd></div>
-        <div className="min-w-0"><dt>Loop ID</dt><dd className="text-port-text break-all">{entry.loopId}</dd></div>
-        <div className="min-w-0"><dt>Native mode</dt><dd className="text-port-text break-words">{MODES[entry.nativeMode] ?? 'Not verified yet'}{observation?.at && <span className="block text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</span>}</dd></div>
-      </dl>
-      {running && <p className="text-xs text-port-text-muted">You can disable scheduled checks and save to stop further Starts; an already dispatched Start cannot be undone here.</p>}
-      <form onSubmit={save} className="space-y-3">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
-          <div className="min-w-0">
-            <label htmlFor={`${id}-name`} className="block mb-1 text-sm text-port-text-muted">Loop name</label>
-            <input id={`${id}-name`} className={FIELD} value={values.loopName} onChange={(event) => change('loopName', event.target.value)} disabled={disabled || busy} required />
+      {expanded && <div id={`${id}-settings`} className="border-t border-port-border pt-3 space-y-3">
+        <p className="text-xs text-port-text-muted">Native mode: {MODES[observation?.mode] ?? 'Not verified yet'}</p>
+        {running && <p className="text-xs text-port-text-muted">You can disable scheduled checks and save to stop further Starts; an already dispatched Start cannot be undone here.</p>}
+        <form onSubmit={save} className="space-y-3">
+          {remoteLoop && stored?.loopName !== remoteLoop.loopName && stored && <p className="text-xs text-port-warning">Stitch renamed this loop. Saving uses its current name.</p>}
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="min-w-0 max-w-48">
+              <label htmlFor={`${id}-interval`} className="block mb-1 text-sm text-port-text-muted">Interval (minutes)</label>
+              <input id={`${id}-interval`} className={FIELD} type="number" min={60} max={1440} step={1} value={values.intervalMinutes} onChange={event => change('intervalMinutes', event.target.value)} disabled={disabled || busy} required />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-port-text">
+              <input type="checkbox" checked={values.enabled} onChange={event => change('enabled', event.target.checked)} disabled={disabled || busy} /> Enable scheduled checks
+            </label>
+            <label className="flex items-center gap-2 text-sm text-port-text">
+              <input type="checkbox" checked={values.dryRun} onChange={event => change('dryRun', event.target.checked)} disabled={disabled || busy} /> Dry run only
+            </label>
           </div>
-          <div className="min-w-0">
-            <label htmlFor={`${id}-interval`} className="block mb-1 text-sm text-port-text-muted">Interval (minutes)</label>
-            <input id={`${id}-interval`} className={FIELD} type="number" min={60} max={1440} step={1} value={values.intervalMinutes} onChange={(event) => change('intervalMinutes', event.target.value)} disabled={disabled || busy} required />
+          {!values.dryRun && <p className="text-xs text-port-warning">Live mode can start every verified pending recommended item when the saved schedule is enabled. Only turn this on for a loop you intend to automate.</p>}
+          {!stored && !validSlug(boundSlug) && <p className="text-xs text-port-warning">Provide the official workspace Loops URL above before saving.</p>}
+          {(changedElsewhere || remoteChanged) && <p role="alert" className="text-sm text-port-warning">Settings or the remote loop identity changed. Reset edits to use the latest values.</p>}
+          {newBlocked && !stored && <p className="text-xs text-port-warning">Refresh discovery and verify the workspace before saving new automation.</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" className="port-btn port-btn-primary" disabled={saveBlocked || !!stored && !dirty}>Save settings</button>
+            {(dirty || changedElsewhere || remoteChanged) && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => { setDraft(null); setConfirmLive(false); }}>Reset edits</button>}
           </div>
+        </form>
+        <div className="border-t border-port-border pt-3 space-y-2">
+          {stored && <div className="flex flex-wrap items-center gap-2"><Outcome result={stored.lastResult} />{stored.lastAttemptAt && <span className="text-xs text-port-text-muted">Last attempt {formatDateTime(stored.lastAttemptAt)}</span>}</div>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => onRun(entry.loopId, true)}>Run dry check</button>
+            {allowLive && !confirmLive && <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => setConfirmLive(true)}>Run live</button>}
+            {allowLive && confirmLive && <>
+              <span className="text-sm text-port-warning">Start all currently verified pending recommended items for this loop? Stops on an uncertain outcome.</span>
+              <button type="button" className="port-btn port-btn-primary" disabled={runBlocked} onClick={() => { setConfirmLive(false); onRun(entry.loopId, false); }}>Start pending recommendations</button>
+              <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmLive(false)}>Cancel</button>
+            </>}
+          </div>
+          {blockedReason && <p className="text-xs text-port-text-muted">{blockedReason}</p>}
+          {observation?.held && (observation.mode == null || observation.stale) ? <p className="text-xs text-port-warning">Native mode discovery is unverified or stale. Refresh or run a dry check before starting.</p>
+            : nativeActive ? <div className="space-y-2">
+              <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to Suggestions. <a href={validSlug(boundSlug) ? workspaceUrl(boundSlug, stored?.repoSlug ?? browserRepoSlug ?? entry.repoSlug) : STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">Open Stitch</a> to inspect the loop.</p>
+              {stored?.enabled && !stored.dryRun && <p className="text-xs text-port-text-muted">Save automation off or dry-run first, so switching the native mode won't admit a scheduled live Start.</p>}
+              {!remoteLoop?.nativeUpdatedAt && <p className="text-xs text-port-text-muted">Refresh discovery before switching native mode.</p>}
+              {alreadySwitched && <p role="status" className="text-sm text-port-text-muted">Suggestions mode confirmed. Refresh discovery to see the new mode.</p>}
+              {allowSwitch && !confirmSwitchCurrent && <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmSwitch(switchTarget)}>Switch native mode to Suggestions</button>}
+              {allowSwitch && confirmSwitchCurrent && <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-port-warning">Change {remoteLoop.loopName} in Google Stitch from {MODES[observation.mode]} to Suggestions? This changes the remote loop only. It will not enable PortOS automation or start recommendations.</p>
+                <button type="button" className="port-btn port-btn-primary" onClick={async () => {
+                  setConfirmSwitch(null);
+                  const changed = await onSwitch(entry.loopId, confirmSwitch);
+                  if (changed) setSwitchVerifiedAt(confirmSwitch.expectedUpdatedAt);
+                }}>Confirm switch to Suggestions</button>
+                <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmSwitch(null)}>Cancel switch</button>
+              </div>}
+            </div> : !allowLive && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off and verify native mode.</p>}
         </div>
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
-          <label className="flex items-center gap-2 text-sm text-port-text">
-            <input type="checkbox" checked={values.enabled} onChange={(event) => change('enabled', event.target.checked)} disabled={disabled || busy} /> Enable scheduled checks
-          </label>
-          <label className="flex items-center gap-2 text-sm text-port-text">
-            <input type="checkbox" checked={values.dryRun} onChange={(event) => change('dryRun', event.target.checked)} disabled={disabled || busy} /> Dry run only
-          </label>
-        </div>
-        {!values.dryRun && <p className="text-xs text-port-warning">Live mode can start every verified pending recommended item when the saved schedule is enabled. Only turn this on for a loop you intend to automate.</p>}
-        {changedElsewhere && <p role="alert" className="text-sm text-port-warning">Settings changed elsewhere. Reset edits to use the latest saved settings.</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" className="port-btn port-btn-primary" disabled={disabled || busy || !dirty || changedElsewhere || !validInterval(values.intervalMinutes) || !validIdentity(values)}>Save settings</button>
-          {dirty && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => { setDraft(null); setConfirmLive(false); }}>Reset edits</button>}
-        </div>
-      </form>
-      <div className="border-t border-port-border pt-3 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Outcome result={entry.lastResult} />
-          {entry.lastAttemptAt && <span className="text-xs text-port-text-muted">Last attempt {formatDateTime(entry.lastAttemptAt)}</span>}
-        </div>
-        {entry.lastResult?.message && <p className="text-sm text-port-text break-words">{entry.lastResult.message}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => onRun(entry.loopId, true)}>Run dry check</button>
-          {allowLive && !confirmLive && <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => setConfirmLive(true)}>Run live</button>}
-          {allowLive && confirmLive && <>
-            <span className="text-sm text-port-warning">Start all currently verified pending recommended items for this loop? Stops on an uncertain outcome.</span>
-            <button type="button" className="port-btn port-btn-primary" disabled={runBlocked} onClick={() => { setConfirmLive(false); onRun(entry.loopId, false); }}>Start pending recommendations</button>
-            <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmLive(false)}>Cancel</button>
-          </>}
-        </div>
-        {allowLive && entry.nativeMode == null && <p className="text-xs text-port-text-muted">Native mode is not yet verified. A dry check is recommended; Start also verifies mode before taking action.</p>}
-        {blockedReason && <p className="text-xs text-port-text-muted">{blockedReason}</p>}
-        {observation?.held && (entry.nativeMode == null || observation.stale) ? <p className="text-xs text-port-warning">Native mode discovery is unverified or stale. Refresh or run a dry check before starting.</p> : entry.nativeMode && entry.nativeMode !== 'CREATE_SUGGESTIONS' ? <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to suggestions.</p> : !allowLive && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off.</p>}
-      </div>
-      <History entry={entry} />
+        {stored && <History entry={stored} />}
+      </div>}
     </article>
   );
 }
@@ -257,97 +305,81 @@ const modeObservation = (entry, workspace, loop, stale) => {
     held: stale || loop.nativeMode == null, stale };
 };
 
-function AddLoop({ state, discovery, entries, disabled, busy, onSave }) {
+// The URL is required once per workspace; existing exact workspace/repo
+// settings supply it for the other loops. Never infer it from a workspace ID.
+function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStale, disabled, busy, onSave, onRun, onSwitch, expandedKey, onToggle }) {
   const id = useId();
-  const [values, setValues] = useState(EMPTY_LOOP);
-  const [open, setOpen] = useState(false);
-  const { data: workspaces, loading: discovering } = discovery;
-  const [workspaceUrl, setWorkspaceUrl] = useState('');
-  const workspace = workspaces?.find(item => item.workspaceId === values.workspaceId);
-  const loop = workspace?.loops.find(item => item.loopId === values.loopId);
-  const existingIds = new Set(entries.map(entry => entry.loopId));
-  const duplicate = existingIds.has(values.loopId);
-  const registered = (workspace, loop) => entries.some(entry => entry.workspaceId === workspace.workspaceId
-    && entry.loopId === loop.loopId && entry.repository?.toLowerCase() === workspace.repository?.toLowerCase());
-  const locked = disabled || busy || discovering || !!discovery.error || !discoveryAvailable(state);
-  const reset = () => { setValues(EMPTY_LOOP); setWorkspaceUrl(''); };
-  const chooseWorkspace = event => {
-    const selected = workspaces.find(item => item.workspaceId === event.target.value);
-    setWorkspaceUrl('');
-    setValues({ ...EMPTY_LOOP, workspaceId: selected?.workspaceId ?? '', workspaceSlug: selected?.workspaceSlug ?? '' });
-  };
-  const chooseLoop = event => {
-    const selected = workspace?.loops.find(item => item.loopId === event.target.value);
-    setValues(current => ({ ...current, loopId: selected?.loopId ?? '', loopName: selected?.loopName ?? '' }));
-  };
-  const changeWorkspaceUrl = event => {
-    const value = event.target.value;
-    setWorkspaceUrl(value);
-    let slug = '';
+  const [url, setUrl] = useState('');
+  const [verifiedPath, setVerifiedPath] = useState(null);
+  const [finding, setFinding] = useState(false);
+  const [urlError, setUrlError] = useState(null);
+  const mounted = useMounted();
+  const inFlight = useRef(false);
+  const findUrl = async () => {
+    if (inFlight.current || disabled || busy || discoveryStale || !state.browser.connected) return;
+    inFlight.current = true;
+    setFinding(true);
+    setUrlError(null);
     try {
-      const url = new URL(value.trim());
-      const segments = url.pathname.slice(1).split('/');
-      if (url.origin === 'https://stitch.google.com' && !url.username && !url.password && !url.search && !url.hash
-        && segments.length === 4 && segments[0] === 'loop' && segments[3] === 'loops'
-        && segments[2] === workspace.repoSlug && /^[a-zA-Z0-9_-]+$/.test(segments[1])) slug = segments[1];
-    } catch { /* An incomplete or unrelated URL never identifies a workspace. */ }
-    setValues(current => ({ ...current, workspaceSlug: slug }));
-  };
-  const add = async event => {
-    event.preventDefault();
-    if (locked || duplicate || !loop || values.loopName !== loop.loopName || !validIdentity(values)) return;
-    if (await onSave(values.loopId, toPayload(values))) {
-      reset();
-      setOpen(false);
+      const result = await findStitchBrowserWorkspaceUrl(app.id, workspace.workspaceId, { silent: true });
+      const path = parseWorkspaceUrl(result?.url ?? '');
+      if (!path) throw new Error('Stitch did not return a verified workspace Loops URL.');
+      if (mounted.current) { setVerifiedPath(path); setUrl(path.url); }
+    } catch (err) {
+      if (mounted.current) setUrlError(err?.message || 'Unable to verify the workspace URL. Paste the official URL instead.');
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setFinding(false);
     }
   };
-  return (
-    <section className={CARD}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0"><h3 className="text-sm font-semibold text-port-text">Discovered Stitch loops</h3><p className="text-xs text-port-text-muted">Discover existing loops for this repository. Registration does not create or start work on Google.</p></div>
-        {!open && <button type="button" className="port-btn port-btn-primary" onClick={() => setOpen(true)} disabled={disabled || busy}><Plus size={15} aria-hidden="true" /> Add loop</button>}
-      </div>
-      <DiscoveryStatus state={state} discovery={discovery} />
-      {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No matching workspaces found for this repository.</p>}
-      {!open && workspaces?.map(workspace => <div key={workspace.workspaceId} className="space-y-1">
-        <h4 className="text-xs font-medium text-port-text-muted">{workspace.label}</h4>
-        {workspace.loops.length === 0 && <p className="text-xs text-port-text-muted">No loops in this workspace.</p>}
-        {workspace.loops.length > 0 && workspace.loops.every(loop => registered(workspace, loop)) && <p className="text-xs text-port-text-muted">All discovered loops are registered above.</p>}
-        <ul className="divide-y divide-port-border">{workspace.loops.filter(loop => !registered(workspace, loop)).map(loop => <li key={loop.loopId} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <div className="min-w-0"><p className="text-sm text-port-text break-words">{loop.loopName}</p><p className="text-xs text-port-text-muted">Native: {MODES[loop.nativeMode] ?? 'Unverified'}</p></div>
-          {existingIds.has(loop.loopId) ? <Pill tone="warning">Conflicting saved loop ID</Pill> : <div className="flex flex-wrap items-center gap-1.5"><Pill>Not registered</Pill>{loop.nativeMode !== 'CREATE_SUGGESTIONS' && <Pill tone="warning">Browser Start held</Pill>}<button type="button" className="port-btn port-btn-secondary" disabled={locked} onClick={() => {
-            setValues({ ...EMPTY_LOOP, workspaceId: workspace.workspaceId, workspaceSlug: workspace.workspaceSlug ?? '', loopId: loop.loopId, loopName: loop.loopName });
-            setWorkspaceUrl(''); setOpen(true);
-          }}>Configure loop</button></div>}
-        </li>)}</ul>
-      </div>)}
-      {open && <form onSubmit={add} className="space-y-3">
-        {workspaces?.length > 0 && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
-          <div className="min-w-0"><label htmlFor={`${id}-workspace`} className="block mb-1 text-sm text-port-text-muted">Workspace</label><select id={`${id}-workspace`} className={FIELD} value={values.workspaceId} required disabled={locked} onChange={chooseWorkspace}>
-            <option value="">Choose a workspace</option>
-            {workspaces.map(item => <option key={item.workspaceId} value={item.workspaceId}>{item.label} · {item.repository}</option>)}
-          </select></div>
-          {workspace && <div className="min-w-0"><label htmlFor={`${id}-loop`} className="block mb-1 text-sm text-port-text-muted">Loop</label><select id={`${id}-loop`} className={FIELD} value={values.loopId} required disabled={locked} onChange={chooseLoop}>
-            <option value="">{workspace.loops.length ? 'Choose a loop' : 'No loops in this workspace'}</option>
-            {workspace.loops.map(item => <option key={item.loopId} value={item.loopId} disabled={existingIds.has(item.loopId)}>{item.loopName}{existingIds.has(item.loopId) ? ' (registered)' : ''}</option>)}
-          </select></div>}
-          {workspace && !workspace.workspaceSlug && <div className="min-w-0"><label htmlFor={`${id}-slug`} className="block mb-1 text-sm text-port-text-muted">Stitch repository URL</label><input id={`${id}-slug`} className={FIELD} type="url" required autoComplete="off" spellCheck={false} value={workspaceUrl} disabled={locked} aria-invalid={Boolean(workspaceUrl && !values.workspaceSlug)} onChange={changeWorkspaceUrl} placeholder={`https://stitch.google.com/loop/workspace/${workspace.repoSlug}/loops`} /><p className="mt-1 text-xs text-port-text-muted">Paste the Loops page URL for this repository from Google Stitch. Only the matching official URL is accepted.</p></div>}
-        </div>}
-        {loop && <p className="text-xs text-port-text-muted">Native mode: {MODES[loop.nativeMode] ?? 'Not verified yet'}. Browser automation will not start work when native automation is active.</p>}
-        {duplicate && <p role="alert" className="text-sm text-port-warning">This loop is already registered. Edit its saved settings above.</p>}
-        <p className="text-xs text-port-text-muted">Saved with schedule off, dry-run only, and a 120-minute interval.</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className="port-btn port-btn-primary" disabled={locked || duplicate || !loop || values.loopName !== loop.loopName || !validIdentity(values)}>Register loop</button>
-          <button type="button" className="port-btn port-btn-secondary" disabled={busy || discovering} onClick={() => { setOpen(false); reset(); }}>Cancel</button>
-        </div>
-      </form>}
-    </section>
-  );
+  const savedPaths = [...new Set(state.entries.filter(entry => sameWorkspace(entry, workspace) && validSlug(entry.workspaceSlug))
+    .map(entry => workspaceUrl(entry.workspaceSlug, entry.repoSlug)))];
+  const knownPath = savedPaths.length === 1 ? parseWorkspaceUrl(savedPaths[0]) : null;
+  const pasted = parseWorkspaceUrl(url);
+  // A Git basename may be pasted directly. An alias must be confirmed by our
+  // browser locator's exact Code repository proof or an immutable saved path.
+  const accepted = pasted && (pasted.browserRepoSlug === workspace.repoSlug || pasted.url === verifiedPath?.url) ? pasted : null;
+  const path = knownPath ?? accepted;
+  const slug = path?.workspaceSlug ?? '';
+  const findSaved = loop => entries.find(entry => sameLoop(entry, workspace, loop));
+  const keyFor = loop => `${workspace.workspaceId}:${loop.loopId}`;
+  const needsUrl = !knownPath && workspace.loops.some(loop => keyFor(loop) === expandedKey && !findSaved(loop));
+  return <section className="space-y-2" aria-label={`Workspace ${workspace.label}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0"><h3 className="font-semibold text-port-text break-words">{workspace.label}</h3><p className="text-xs text-port-text-muted">{workspace.repository}</p></div>
+      {central && <Link to={appPath(app.id)} className="text-xs text-port-accent hover:underline">Open {app.name} Stitch tab</Link>}
+      {knownPath && <a href={knownPath.url} target="_blank" rel="noopener noreferrer" className="text-xs text-port-accent hover:underline">Saved workspace Loops page <ExternalLink size={12} className="inline" aria-hidden="true" /></a>}
+    </div>
+    {needsUrl && <div className="rounded-lg border border-port-border bg-port-card p-3 space-y-2">
+      <label htmlFor={id} className="block text-sm font-medium text-port-text">Workspace Loops URL (once)</label>
+      <p className="text-xs text-port-text-muted">Open <a href={STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">Google Stitch</a>, go to this repository's Loops page, and paste its actual URL. It is shared by all automation settings for this workspace. {savedPaths.length > 1 ? 'Saved settings disagree on the workspace URL; use the actual page.' : 'The CLI verifies the repository and loop IDs but does not provide the browser URL.'}</p>
+      <button type="button" className="port-btn port-btn-secondary" disabled={disabled || busy || finding || discoveryStale || !state.browser.connected} onClick={findUrl}>{finding ? 'Finding workspace URL…' : 'Find workspace URL in Browser'}</button>
+      {!state.browser.connected && <p className="text-xs text-port-text-muted">Connect and sign in to PortOS Browser to find the URL, or paste it manually.</p>}
+      {urlError && <p role="alert" className="text-xs text-port-warning">{urlError}</p>}
+      <input id={id} className={FIELD} type="url" autoComplete="off" spellCheck={false} value={url} disabled={disabled || busy || finding} aria-invalid={Boolean(url && !slug)} onChange={event => { setUrl(event.target.value); setUrlError(null); }} />
+      {url && !slug && <p role="alert" className="text-xs text-port-warning">{pasted ? 'This browser repository alias needs verification. Use Find workspace URL in Browser.' : `Use the official Loops URL for ${workspace.repository}.`}</p>}
+      {path && <p className="text-xs text-port-text-muted break-all">Workspace URL to save: {path.url}</p>}
+    </div>}
+    {!workspace.loops.length && <p className="text-sm text-port-text-muted">No loops in this workspace.</p>}
+    {workspace.loops.map(loop => {
+      const stored = findSaved(loop);
+      const collision = !stored && state.entries.some(entry => entry.appId === app.id && entry.loopId === loop.loopId
+        || entry.workspaceId === workspace.workspaceId && entry.loopId === loop.loopId);
+      const entry = stored ?? { appId: app.id, workspaceId: workspace.workspaceId, repository: workspace.repository, repoSlug: workspace.repoSlug, loopId: loop.loopId, loopName: loop.loopName, ...DEFAULT_AUTOMATION };
+      const observation = modeObservation(stored, workspace, loop, discoveryStale);
+      const key = keyFor(loop);
+      return <LoopCard key={key} entry={entry} stored={stored} remoteLoop={loop} slug={slug} browserRepoSlug={path?.browserRepoSlug} observation={observation} state={state}
+        disabled={disabled} newBlocked={discoveryStale || finding || state.running.length > 0} collision={collision} busy={busy} expanded={expandedKey === key} onToggle={() => onToggle(key)} onSave={onSave} onRun={onRun} onSwitch={onSwitch} />;
+    })}
+  </section>;
 }
 
-function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
+function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, disabled, busy, onSave, onRun, onSwitch }) {
+  const [expandedKey, setExpandedKey] = useState(null);
+  const toggle = key => setExpandedKey(current => current === key ? null : key);
   const discovery = useLoopDiscovery(state);
   const workspaces = discovery.data;
+  const discoveryStale = !!discovery.error || discovery.loading || !discoveryAvailable(state);
   const discoveredCount = workspaces?.reduce((total, workspace) => total + (workspace.loops?.length ?? 0), 0);
   const incomplete = workspaces?.filter(workspace => workspace.loops === null).length ?? 0;
   const findEntry = (workspace, loop) => state.entries.find(entry => entry.workspaceId === workspace.workspaceId
@@ -365,14 +397,22 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
         <div className="flex flex-wrap gap-1.5">{discoveredCount != null && <Pill>{incomplete > 0 && discoveredCount === 0 ? 'Discovery incomplete' : `${discoveredCount} discovered${incomplete > 0 ? ' (partial)' : ''}`}</Pill>}<Pill>{state.entries.length} configured</Pill><Pill tone="success">{configured.length} scheduled</Pill><Pill>{state.running.length} running</Pill></div>
       </div>
       <DiscoveryStatus state={state} discovery={discovery} />
-      <p className="text-xs text-port-text-muted">Discovery is read-only. Register a loop only if you want PortOS to automate it.</p>
+      <p className="text-xs text-port-text-muted">Discovery is read-only. Configure automation only for the loops you want PortOS to check or start.</p>
       {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No Stitch workspaces found for this credential.</p>}
       {incomplete > 0 && <p role="alert" className="text-sm text-port-warning">{incomplete} workspace(s) could not be fully read. Refresh discovery to retry.</p>}
       {workspaces && [true, false].map(managed => {
         const group = workspaces.filter(workspace => !!workspace.apps?.length === managed);
         return group.length > 0 && <div key={String(managed)} className="space-y-2">
           <h3 className="text-sm font-medium text-port-text">{managed ? 'Managed workspaces' : 'Other Stitch workspaces'}</h3>
-          {group.map(workspace => <div key={workspace.workspaceId} className="rounded-lg border border-port-border p-3 space-y-2">
+          {group.map(workspace => {
+            if (workspace.apps?.length === 1 && Array.isArray(workspace.loops)) {
+              const { appId, appName, repoSlug } = workspace.apps[0];
+              return <WorkspaceLoops key={workspace.workspaceId} workspace={{ ...workspace, repoSlug }} app={{ id: appId, name: appName }} central
+                state={state} entries={state.entries.filter(entry => entry.appId === appId)} discoveryStale={discoveryStale}
+                disabled={disabled} busy={busy} onSave={(loopId, body) => onSave(appId, loopId, body)} onRun={(loopId, dryRun) => onRun(appId, loopId, dryRun)}
+                onSwitch={async (loopId, body) => { const changed = await onSwitch(appId, loopId, body); discovery.refresh(); return changed; }} expandedKey={expandedKey} onToggle={toggle} />;
+            }
+            return <div key={workspace.workspaceId} className="rounded-lg border border-port-border p-3 space-y-2">
         <div className="flex flex-wrap justify-between items-start gap-2">
           <div className="min-w-0"><h3 className="font-medium text-port-text break-words">{workspace.label}</h3>
             <p className="text-xs text-port-text-muted break-words">{workspace.repositories?.join(', ') || workspace.repository || 'No verified repository binding'}</p>
@@ -392,37 +432,32 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
               {workspace.apps?.map(app => <Link key={app.appId} to={appPath(app.appId)} className="text-xs text-port-accent hover:underline mr-2">{app.appName} settings</Link>)}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Pill tone={observation.mode === 'CREATE_SUGGESTIONS' && !observation.held ? 'muted' : 'warning'}>Native: {MODES[observation.mode] ?? 'Unverified'}</Pill>{observation.at && <span className="text-xs text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</span>}
+              <Pill tone={observation.mode === 'CREATE_SUGGESTIONS' && !observation.held ? 'muted' : 'warning'}>{observation.mode === 'CREATE_ASSETS' || observation.mode === 'SUBMIT_ASSETS' ? `Native active · ${MODES[observation.mode]}` : `Native: ${MODES[observation.mode] ?? 'Unverified'}`}</Pill>{observation.at && <span className="text-xs text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</span>}
               {entry ? <>
-                <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
-                <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>
+                <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Automation off'}</Pill>
+                {entry.enabled && <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>}
                 {isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
                 <Outcome result={entry.lastResult} />
-              </> : <Pill>Not registered</Pill>}
+              </> : <Pill>Automation off</Pill>}
               {(observation.mode !== 'CREATE_SUGGESTIONS' || observation.held || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state) || entry?.lastStart?.state === 'pending') && <Pill tone="warning">Browser Start held</Pill>}
             </div>
           </li>;
         })}</ul>
-      </div>)}
+      </div>;
+          })}
         </div>;
       })}
       {unmatchedEntries.length > 0 && <h3 className="text-sm font-medium text-port-text">Saved loops{workspaces ? ' not in current discovery' : ''}</h3>}
-      {unmatchedEntries.length > 0 ? <ul className="divide-y divide-port-border">{unmatchedEntries.map(entry => <li key={loopKey(entry)} className="flex flex-wrap items-start justify-between gap-2 py-3">
-        <div className="min-w-0 flex-1 basis-48 space-y-1">
-          <Link to={appPath(entry.appId)} className="font-medium text-port-accent hover:underline break-words">{appNames.get(entry.appId) || entry.appId}</Link>
-          <p className="text-sm text-port-text break-words">{entry.loopName}</p>
-          <p className="text-xs text-port-text-muted break-all">{entry.repository || entry.repoSlug} · {entry.workspaceSlug}</p>
-          {entry.lastResult?.message && <p className="text-xs text-port-text-muted break-words">{entry.lastResult.message}</p>}
-        </div>
-        <div className="flex flex-wrap gap-1.5 items-center">
-          {isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
-          <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
-          <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>
-          <Pill tone={entry.nativeMode === 'CREATE_SUGGESTIONS' ? 'muted' : 'warning'}>Native: {MODES[entry.nativeMode] ?? 'Unverified'}</Pill>
-          {entry.lastResult?.at && <span className="text-xs text-port-text-muted">Last check · {formatDateTime(entry.lastResult.at)}</span>}
-          <Outcome result={entry.lastResult} />
-        </div>
-      </li>)}</ul> : null}
+      {unmatchedEntries.map(entry => {
+        const key = `${entry.workspaceId}:${entry.loopId}`;
+        const observation = modeObservation(entry, null, null, discoveryStale);
+        return <div key={loopKey(entry)} className="space-y-1">
+          <Link to={appPath(entry.appId)} className="text-xs text-port-accent hover:underline">{appNames.get(entry.appId) || entry.appId}</Link>
+          <LoopCard entry={entry} stored={entry} observation={observation} state={state} disabled={disabled || discovery.loading && !workspaces && !isRunning(state, entry)} busy={busy}
+            onSave={(loopId, body) => onSave(entry.appId, loopId, body)} onRun={(loopId, dryRun) => onRun(entry.appId, loopId, dryRun)}
+            expanded={expandedKey === key} onToggle={() => toggle(key)} />
+        </div>;
+      })}
       <h3 className="text-sm font-medium text-port-text">Configure an app</h3>
       {appsError && <ListLoadError what="managed apps" error={appsError} onRetry={onRefreshApps} />}
       {!appsLoaded && !appsError && <p className="text-xs text-port-text-muted">Loading managed apps…</p>}
@@ -439,23 +474,32 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
   </>;
 }
 
-function AppOverview({ app, state, entries, disabled, busy, onSave, onRun }) {
+function AppOverview({ app, state, entries, disabled, busy, onSave, onRun, onSwitch }) {
   const discovery = useLoopDiscovery(state, app.id);
-  const findWorkspace = entry => discovery.data?.find(workspace => workspace.workspaceId === entry.workspaceId
-    && workspace.repository?.toLowerCase() === entry.repository?.toLowerCase());
+  const [expandedKey, setExpandedKey] = useState(null);
+  const toggle = key => setExpandedKey(current => current === key ? null : key);
+  const workspaces = discovery.data;
+  const discoveryStale = !!discovery.error || discovery.loading || !discoveryAvailable(state);
+  const unmatched = entries.filter(entry => !workspaces?.some(workspace => workspace.loops.some(loop => sameLoop(entry, workspace, loop))));
   return <>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold text-port-text">Loops for {app.name}</h2>
       <Link to="/apps/stitch" className="text-sm text-port-accent hover:underline">All Stitch configuration &amp; health</Link>
     </div>
-    {!entries.length && <p className="text-sm text-port-text-muted">No local automation registered for this app.</p>}
-    {entries.map(entry => {
-      const workspace = findWorkspace(entry);
-      const loop = workspace?.loops.find(loop => loop.loopId === entry.loopId);
-      const observation = modeObservation(entry, workspace, loop, !!discovery.error || discovery.loading || !discoveryAvailable(state));
-      return <LoopCard key={loopKey(entry)} observation={observation} entry={{ ...entry, nativeMode: observation.mode }} state={state} disabled={disabled} busy={busy} onSave={onSave} onRun={onRun} />;
-    })}
-    <AddLoop state={state} discovery={discovery} entries={entries} disabled={disabled} busy={busy || state.running.length > 0} onSave={onSave} />
+    <section className={CARD}>
+      <p className="text-sm text-port-text-muted">These are existing Google Stitch loops. Automation is off until you explicitly enable and save it for a loop. Opening settings and dry checks never start work.</p>
+      <DiscoveryStatus state={state} discovery={discovery} />
+      {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No matching workspaces found for this repository.</p>}
+      {workspaces?.map(workspace => <WorkspaceLoops key={`${workspace.workspaceId}:${workspace.repository}`} workspace={workspace} app={app} state={state} entries={entries} discoveryStale={discoveryStale} disabled={disabled} busy={busy} onSave={onSave} onRun={onRun} onSwitch={async (loopId, body) => { const changed = await onSwitch(loopId, body); discovery.refresh(); return changed; }} expandedKey={expandedKey} onToggle={toggle} />)}
+      {unmatched.length > 0 && <h3 className="text-sm font-medium text-port-text">Saved automation{workspaces ? ' not in current discovery' : ''}</h3>}
+      {unmatched.map(entry => {
+        const key = `${entry.workspaceId}:${entry.loopId}`;
+        const observation = modeObservation(entry, null, null, discoveryStale);
+        return <LoopCard key={key} entry={entry} stored={entry} observation={observation} state={state} disabled={disabled || discovery.loading && !workspaces && !isRunning(state, entry)} busy={busy}
+          onSave={onSave} onRun={onRun} expanded={expandedKey === key} onToggle={() => toggle(key)} />;
+      })}
+      {!entries.length && !workspaces && !discovery.loading && <p className="text-sm text-port-text-muted">No local automation configured.</p>}
+    </section>
   </>;
 }
 
@@ -482,13 +526,30 @@ export default function StitchAutomation({ app, apps = [], appsLoaded = false, a
       if (mounted.current) setBusy(false);
     }
   };
+  const switchMode = async (appId, loopId, body) => {
+    if (busyRef.current || error || !state) return false;
+    busyRef.current = true;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const result = await switchStitchBrowserNativeMode(appId, loopId, body, { silent: true });
+      if (result?.nativeMode !== 'CREATE_SUGGESTIONS') throw new Error('Stitch did not confirm Suggestions mode. Refresh discovery.');
+      return true;
+    } catch (err) {
+      if (mounted.current) setActionError(err);
+      return false;
+    } finally {
+      busyRef.current = false;
+      if (mounted.current) { setBusy(false); refetch(); }
+    }
+  };
   if (!state) return loading ? <SkeletonCard /> : <ListLoadError what="Stitch automation status" error={error} onRetry={refetch} />;
   const entries = state.entries.filter(entry => entry.appId === app?.id);
-  const onSave = (loopId, body) => mutate(() => saveStitchBrowserLoop(app.id, loopId, body, { silent: true }));
-  const onRun = (loopId, dryRun) => mutate(() => runStitchBrowserLoop(app.id, loopId, dryRun, { silent: true }));
+  const onSave = (appId, loopId, body) => mutate(() => saveStitchBrowserLoop(appId, loopId, body, { silent: true }));
+  const onRun = (appId, loopId, dryRun) => mutate(() => runStitchBrowserLoop(appId, loopId, dryRun, { silent: true }));
   return <div className="space-y-4 min-w-0" aria-busy={busy || undefined}>
     <Health state={state} onRefresh={() => { setActionError(null); refetch(); }} stale={Boolean(error)} busy={busy} />
     {actionError && <p role="alert" className="rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm text-port-error">{actionError.message || 'Stitch operation failed.'}</p>}
-    {app ? <AppOverview key={app.id} app={app} state={state} entries={entries} disabled={Boolean(error)} busy={busy} onSave={onSave} onRun={onRun} /> : <GlobalOverview state={state} apps={apps} appsLoaded={appsLoaded} appsError={appsError} onRefreshApps={onRefreshApps} />}
+    {app ? <AppOverview key={app.id} app={app} state={state} entries={entries} disabled={Boolean(error)} busy={busy} onSave={(loopId, body) => onSave(app.id, loopId, body)} onRun={(loopId, dryRun) => onRun(app.id, loopId, dryRun)} onSwitch={(loopId, body) => switchMode(app.id, loopId, body)} /> : <GlobalOverview state={state} apps={apps} appsLoaded={appsLoaded} appsError={appsError} onRefreshApps={onRefreshApps} disabled={Boolean(error)} busy={busy} onSave={onSave} onRun={onRun} onSwitch={switchMode} />}
   </div>;
 }

@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from '../../lib/router/index.js';
 import StitchAutomation from './StitchAutomation';
 import socket from '../../services/socket';
-import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
+import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
 
 vi.mock('../../services/apiStitchBrowser.js', () => ({
-  discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(),
+  discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), findStitchBrowserWorkspaceUrl: vi.fn(), switchStitchBrowserNativeMode: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(),
 }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true } }));
 
@@ -20,7 +20,11 @@ const state = {
   featureEnabled: true, browser: { connected: true }, cli: { signedIn: true, runtimeReady: true }, entries: [entry], running: [],
 };
 const show = props => render(<MemoryRouter><StitchAutomation {...props} /></MemoryRouter>);
-const card = () => screen.findByRole('article', { name: 'Loop Maintenance' });
+const openCard = async (name = 'Maintenance') => {
+  const local = within(await screen.findByRole('article', { name: `Loop ${name}` }));
+  fireEvent.click(local.getByRole('button', { name: 'Configure automation' }));
+  return local;
+};
 
 describe('Stitch automation', () => {
   beforeEach(() => { vi.resetAllMocks(); getStitchBrowser.mockResolvedValue(state); discoverStitchBrowserLoops.mockResolvedValue([]); discoverStitchBrowserRoster.mockResolvedValue([]); });
@@ -37,26 +41,39 @@ describe('Stitch automation', () => {
     expect(screen.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
   });
 
-  it('discovers an exact loop for the selected app and registers it disabled, dry-run only', async () => {
+  it('shows exact loop settings inline and saves defaults once without registering or starting remotely', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
     discoverStitchBrowserLoops.mockResolvedValue([{
       workspaceId: 'w1', label: 'My workspace', repository: 'atomantic/PortOS', repoSlug: 'PortOS',
-      loops: [{ loopId: 'l1', loopName: 'Design', nativeMode: 'CREATE_SUGGESTIONS' }],
+      loops: [{ loopId: 'l1', loopName: 'Design', nativeMode: 'CREATE_SUGGESTIONS' }, { loopId: 'l2', loopName: 'Other design', nativeMode: 'CREATE_SUGGESTIONS' }],
     }]);
-    saveStitchBrowserLoop.mockResolvedValue(state);
+    const newEntry = { ...entry, workspaceId: 'w1', workspaceSlug: 'team', loopId: 'l1', loopName: 'Design' };
+    saveStitchBrowserLoop.mockResolvedValueOnce({ ...state, entries: [newEntry] }).mockResolvedValueOnce({ ...state, entries: [newEntry, { ...newEntry, loopId: 'l2', loopName: 'Other design', enabled: true, intervalMinutes: 90 }] });
     show({ app });
-    fireEvent.click(await screen.findByRole('button', { name: 'Configure loop' }));
-    fireEvent.change(await screen.findByLabelText('Workspace'), { target: { value: 'w1' } });
-    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'l1' } });
-    const url = screen.getByLabelText('Stitch repository URL');
+    const design = await openCard('Design');
+    expect(screen.getByRole('article', { name: 'Loop Other design' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Workspace')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Loop')).not.toBeInTheDocument();
+    expect(design.getByRole('button', { name: 'Run dry check' })).toBeDisabled();
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    const url = screen.getByLabelText('Workspace Loops URL (once)');
     fireEvent.change(url, { target: { value: 'https://evil.example/loop/team/PortOS/loops' } });
-    expect(screen.getByRole('button', { name: 'Register loop' })).toBeDisabled();
+    expect(design.getByRole('button', { name: 'Save settings' })).toBeDisabled();
     fireEvent.change(url, { target: { value: 'https://stitch.google.com/loop/team/OtherRepo/loops' } });
-    expect(screen.getByRole('button', { name: 'Register loop' })).toBeDisabled();
+    expect(design.getByRole('button', { name: 'Save settings' })).toBeDisabled();
     fireEvent.change(url, { target: { value: 'https://stitch.google.com/loop/team/PortOS/loops' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Register loop' }));
+    fireEvent.click(design.getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledWith(app.id, 'l1', {
       workspaceId: 'w1', workspaceSlug: 'team', loopName: 'Design', enabled: false, dryRun: true, intervalMinutes: 120,
+    }, { silent: true }));
+    await waitFor(() => expect(design.getByRole('button', { name: 'Run dry check' })).toBeEnabled());
+    const otherDesign = await openCard('Other design');
+    expect(screen.queryByLabelText('Workspace Loops URL (once)')).not.toBeInTheDocument();
+    fireEvent.click(otherDesign.getByLabelText('Enable scheduled checks'));
+    fireEvent.change(otherDesign.getByLabelText('Interval (minutes)'), { target: { value: '90' } });
+    fireEvent.click(otherDesign.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenLastCalledWith(app.id, 'l2', {
+      workspaceId: 'w1', workspaceSlug: 'team', loopName: 'Other design', enabled: true, dryRun: true, intervalMinutes: 90,
     }, { silent: true }));
     expect(discoverStitchBrowserLoops).toHaveBeenCalledWith(app.id, { silent: true, signal: expect.any(AbortSignal) });
     expect(discoverStitchBrowserLoops).toHaveBeenCalledTimes(1);
@@ -68,7 +85,7 @@ describe('Stitch automation', () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [saved] });
     discoverStitchBrowserRoster.mockResolvedValue([
       { workspaceId: entry.workspaceId, label: 'PortOS workspace', repository: entry.repository, repositories: [entry.repository],
-        apps: [{ appId: app.id, appName: app.name, repository: entry.repository }], loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }, { loopId: 'new', loopName: 'Existing design loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
+        apps: [{ appId: app.id, appName: app.name, repository: entry.repository, repoSlug: entry.repoSlug }], loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }, { loopId: 'new', loopName: 'Existing design loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
       { workspaceId: 'elsewhere', label: 'Unmanaged workspace', repository: 'example/other', apps: [], loops: [{ loopId: entry.loopId, loopName: 'Unmanaged existing loop', nativeMode: null }] },
     ]);
     show({ apps: [app], appsLoaded: true });
@@ -77,14 +94,90 @@ describe('Stitch automation', () => {
     expect(screen.getByText('Existing design loop')).toBeInTheDocument();
     expect(screen.getByText('Unmanaged existing loop')).toBeInTheDocument();
     expect(screen.getByText('Not managed on this instance')).toBeInTheDocument();
-    expect(screen.getAllByText('Not registered')).toHaveLength(2);
-    expect(screen.getByText('Schedule off')).toBeInTheDocument();
-    expect(screen.getByText('Native: Assets')).toBeInTheDocument();
+    expect(screen.getAllByText('Automation off')).toHaveLength(3);
+    expect(screen.getByText('Native active · Assets')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Configure automation' })).toHaveLength(2);
     expect(screen.getByText('Previously held')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Configure PortOS' })).toHaveAttribute('href', '/apps/portos-default/stitch');
+    expect(screen.getByRole('link', { name: 'Open PortOS Stitch tab' })).toHaveAttribute('href', '/apps/portos-default/stitch');
     expect(discoverStitchBrowserRoster).toHaveBeenCalledTimes(1);
     expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('configures and dry-checks a managed existing loop directly from the central page, with a shared saved URL', async () => {
+    const next = { ...entry, loopId: 'next', loopName: 'Next loop', enabled: true, dryRun: true };
+    discoverStitchBrowserRoster.mockResolvedValue([{ workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository,
+      apps: [{ appId: app.id, appName: app.name, repository: entry.repository, repoSlug: entry.repoSlug }],
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }, { loopId: next.loopId, loopName: next.loopName, nativeMode: 'CREATE_ASSETS' }] }]);
+    saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [entry, next] });
+    runStitchBrowserLoop.mockResolvedValue({ ...state, entries: [entry, next] });
+    show({ apps: [app], appsLoaded: true });
+    const local = await openCard('Next loop');
+    expect(local.getByText('Native active · Assets')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Workspace Loops URL (once)')).not.toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Loop Maintenance' })).toBeInTheDocument();
+    fireEvent.click(local.getByLabelText('Enable scheduled checks'));
+    fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, next.loopId, {
+      workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, loopName: next.loopName, enabled: true, dryRun: true, intervalMinutes: 120,
+    }, { silent: true }));
+    await waitFor(() => expect(local.getByRole('button', { name: 'Run dry check' })).toBeEnabled());
+    expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+    fireEvent.click(local.getByRole('button', { name: 'Run dry check' }));
+    await waitFor(() => expect(runStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, next.loopId, true, { silent: true }));
+  });
+
+  it('finds one verified workspace URL only on click, without saving, then allows a single save', async () => {
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
+    discoverStitchBrowserLoops.mockResolvedValue([{ workspaceId: 'w1', label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug, loops: [{ loopId: 'first', loopName: 'First', nativeMode: 'CREATE_SUGGESTIONS' }] }]);
+    findStitchBrowserWorkspaceUrl.mockResolvedValue({ url: 'https://stitch.google.com/loop/team/portos-alias/loops' });
+    saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...entry, workspaceId: 'w1', workspaceSlug: 'team', repoSlug: 'portos-alias', loopId: 'first', loopName: 'First' }] });
+    show({ app });
+    const local = await openCard('First');
+    expect(findStitchBrowserWorkspaceUrl).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Workspace Loops URL (once)'), { target: { value: 'https://stitch.google.com/loop/team/portos-alias/loops' } });
+    expect(local.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Find workspace URL in Browser' }));
+    await waitFor(() => expect(screen.getByLabelText('Workspace Loops URL (once)')).toHaveValue('https://stitch.google.com/loop/team/portos-alias/loops'));
+    expect(findStitchBrowserWorkspaceUrl).toHaveBeenCalledExactlyOnceWith(app.id, 'w1', { silent: true });
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(saveStitchBrowserLoop).toHaveBeenCalledExactlyOnceWith(app.id, 'first', { workspaceId: 'w1', workspaceSlug: 'team', browserRepoSlug: 'portos-alias', loopName: 'First', enabled: false, dryRun: true, intervalMinutes: 120 }, { silent: true }));
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('requires separate explicit native switch confirmation and never enables or starts automation', async () => {
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
+    const at = '2026-01-01T00:01:00Z';
+    const remote = { loopId: 'remote', loopName: 'Native loop', nativeMode: 'CREATE_ASSETS', nativeUpdatedAt: at };
+    const workspace = { workspaceId: 'w1', label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug, loops: [remote] };
+    discoverStitchBrowserLoops.mockResolvedValueOnce([workspace]).mockResolvedValueOnce([{ ...workspace, loops: [{ ...remote, nativeMode: 'CREATE_SUGGESTIONS' }] }]);
+    switchStitchBrowserNativeMode.mockResolvedValue({ nativeMode: 'CREATE_SUGGESTIONS' });
+    show({ app });
+    const local = await openCard('Native loop');
+    expect(switchStitchBrowserNativeMode).not.toHaveBeenCalled();
+    fireEvent.click(local.getByRole('button', { name: 'Switch native mode to Suggestions' }));
+    expect(switchStitchBrowserNativeMode).not.toHaveBeenCalled();
+    fireEvent.click(local.getByRole('button', { name: 'Confirm switch to Suggestions' }));
+    await waitFor(() => expect(switchStitchBrowserNativeMode).toHaveBeenCalledExactlyOnceWith(app.id, 'remote', { workspaceId: 'w1', loopName: remote.loopName, expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: at, confirmed: true }, { silent: true }));
+    expect(await local.findByText('Native: Suggestions')).toBeInTheDocument();
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('expires native switch confirmation if the verified remote update time changes', async () => {
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
+    const remote = { loopId: 'remote', loopName: 'Native loop', nativeMode: 'CREATE_ASSETS', nativeUpdatedAt: '2026-01-01T00:01:00Z' };
+    const workspace = { workspaceId: 'w1', label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug, loops: [remote] };
+    discoverStitchBrowserLoops.mockResolvedValueOnce([workspace]).mockResolvedValueOnce([{ ...workspace, loops: [{ ...remote, nativeUpdatedAt: '2026-01-01T00:02:00Z' }] }]);
+    show({ app });
+    const local = await openCard('Native loop');
+    fireEvent.click(local.getByRole('button', { name: 'Switch native mode to Suggestions' }));
+    expect(local.getByRole('button', { name: 'Confirm switch to Suggestions' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh discovered loops' }));
+    expect(await local.findByRole('button', { name: 'Switch native mode to Suggestions' })).toBeEnabled();
+    expect(local.queryByRole('button', { name: 'Confirm switch to Suggestions' })).not.toBeInTheDocument();
+    expect(switchStitchBrowserNativeMode).not.toHaveBeenCalled();
   });
 
   it('shows verified partial results and per-workspace errors rather than empty loops', async () => {
@@ -111,9 +204,10 @@ describe('Stitch automation', () => {
     show({ app });
     expect(await screen.findByText('Not registered design')).toBeInTheDocument();
     expect(screen.getAllByText('Maintenance')).toHaveLength(1);
-    expect(within(await card()).getByText(/Native automation is active/)).toBeInTheDocument();
-    expect(within(await card()).queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Configure loop' })).toBeEnabled();
+    const local = await openCard();
+    expect(local.getByText(/Native automation is active/)).toBeInTheDocument();
+    expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('article', { name: 'Loop Not registered design' })).getByRole('button', { name: 'Configure automation' })).toBeEnabled();
     expect(discoverStitchBrowserLoops).toHaveBeenCalledTimes(1);
     expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
@@ -128,8 +222,8 @@ describe('Stitch automation', () => {
     discoverStitchBrowserLoops.mockResolvedValueOnce([workspace]).mockResolvedValueOnce([{ ...workspace, observedAt: '2026-01-01T00:03:00Z' }]).mockRejectedValueOnce(new Error('Discovery unavailable'));
     runStitchBrowserLoop.mockResolvedValue({ ...state, entries: [modeResult] });
     show({ app });
-    const local = within(await card());
-    await local.findByText(/Discovery ·/);
+    await screen.findByText(/Discovery ·/);
+    const local = await openCard();
     expect(local.getByRole('button', { name: 'Run live' })).toBeEnabled();
     fireEvent.click(local.getByRole('button', { name: 'Run dry check' }));
     await local.findByText(/Last check ·/);
@@ -155,12 +249,12 @@ describe('Stitch automation', () => {
       at: '2026-01-01T00:02:00Z', outcome: 'held', message: 'Stitch did not return a recognized native autonomy mode.',
     } }] });
     show({ app });
-    const local = within(await card());
-    await local.findByText(/Discovery ·/);
+    await screen.findByText(/Discovery ·/);
+    const local = await openCard();
     expect(local.getByRole('button', { name: 'Run live' })).toBeEnabled();
     fireEvent.click(local.getByRole('button', { name: 'Run dry check' }));
     await local.findByText(/Last check ·/);
-    expect(local.getByText('Not verified yet')).toBeInTheDocument();
+    expect(local.getByText('Native mode: Not verified yet')).toBeInTheDocument();
     expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
     expect(local.getByRole('button', { name: 'Run dry check' })).toBeEnabled();
   });
@@ -170,7 +264,7 @@ describe('Stitch automation', () => {
       loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }] };
     discoverStitchBrowserRoster.mockResolvedValue([workspace]);
     show({ apps: [app], appsLoaded: true });
-    expect(await screen.findByText('Native: Assets')).toBeInTheDocument();
+    expect(await screen.findByText('Native active · Assets')).toBeInTheDocument();
     expect(screen.getByText('Browser Start held')).toBeInTheDocument();
     getStitchBrowser.mockResolvedValue({ ...state, entries: [{ ...entry, nativeMode: 'CREATE_SUGGESTIONS', lastResult: { at: '2026-01-01T00:02:00Z', outcome: 'dry-run', message: 'Checked' } }] });
     await act(async () => { socket.on.mock.calls.find(([event]) => event === 'stitch-browser:changed')[1]({}); });
@@ -193,7 +287,7 @@ describe('Stitch automation', () => {
   it('does not allow discovery while the instance feature is off', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, featureEnabled: false, entries: [] });
     show({ app });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add loop' }));
+    await screen.findByText('No local automation configured.');
     expect(screen.getByRole('button', { name: 'Refresh discovered loops' })).toBeDisabled();
     expect(discoverStitchBrowserLoops).not.toHaveBeenCalled();
   });
@@ -203,7 +297,8 @@ describe('Stitch automation', () => {
     saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...entry, intervalMinutes: 90 }] });
     runStitchBrowserLoop.mockResolvedValue(state);
     show({ app });
-    const local = within(await card());
+    await screen.findByText('No matching workspaces found for this repository.');
+    const local = await openCard();
     expect(screen.queryByText('Other loop')).not.toBeInTheDocument();
     fireEvent.change(local.getByLabelText('Interval (minutes)'), { target: { value: '90' } });
     expect(local.getByRole('button', { name: 'Run dry check' })).toBeDisabled();
@@ -218,7 +313,8 @@ describe('Stitch automation', () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [{ ...entry, enabled: true, dryRun: false }] });
     runStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...entry, enabled: true, dryRun: false }], running: [{ appId: other.id, loopId: 'elsewhere' }] });
     show({ app });
-    const local = within(await card());
+    await screen.findByText('No matching workspaces found for this repository.');
+    const local = await openCard();
     fireEvent.click(local.getByRole('button', { name: 'Run live' }));
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
     fireEvent.click(local.getByRole('button', { name: 'Start pending recommendations' }));
@@ -231,7 +327,8 @@ describe('Stitch automation', () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [live], running: [{ appId: app.id, loopId: entry.loopId }] });
     saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...live, enabled: false }], running: [{ appId: app.id, loopId: entry.loopId }] });
     show({ app });
-    const local = within(await card());
+    await screen.findByText('No matching workspaces found for this repository.');
+    const local = await openCard();
     expect(local.getByRole('button', { name: 'Run dry check' })).toBeDisabled();
     fireEvent.click(local.getByLabelText('Enable scheduled checks'));
     fireEvent.click(local.getByRole('button', { name: 'Save settings' }));
@@ -241,7 +338,8 @@ describe('Stitch automation', () => {
   it('holds live Start for active native automation while allowing a dry check', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [{ ...entry, enabled: true, dryRun: false, nativeMode: 'CREATE_ASSETS' }] });
     show({ app });
-    const local = within(await card());
+    await screen.findByText('No matching workspaces found for this repository.');
+    const local = await openCard();
     expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
     expect(local.getByText(/Native automation is active/)).toBeInTheDocument();
     expect(local.getByRole('button', { name: 'Run dry check' })).toBeEnabled();
@@ -251,6 +349,6 @@ describe('Stitch automation', () => {
     getStitchBrowser.mockRejectedValue(new Error('Connection timed out'));
     show({ app });
     expect(await screen.findByText(/Connection timed out/)).toBeInTheDocument();
-    expect(screen.queryByText('No local automation registered for this app.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No local automation configured.')).not.toBeInTheDocument();
   });
 });
