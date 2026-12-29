@@ -42,6 +42,9 @@ const lane = (segments, extra = {}) => ({
   ...extra,
 });
 
+const fit768 = "scale='max(2,round(min(768,512*dar)/2)*2)':'max(2,round(min(512,768/dar)/2)*2)',pad=768:512:(ow-iw)/2:(oh-ih)/2,setsar=1";
+const fit1024 = "scale='max(2,round(min(1024,576*dar)/2)*2)':'max(2,round(min(576,1024/dar)/2)*2)',pad=1024:576:(ow-iw)/2:(oh-ih)/2,setsar=1";
+
 describe('buildFfmpegArgs', () => {
   it('throws on empty clip list', () => {
     expect(() => buildFfmpegArgs({ segments: [] }, '/out.mp4')).toThrow(/empty/i);
@@ -60,7 +63,7 @@ describe('buildFfmpegArgs', () => {
     const filter = args[fcIdx + 1];
 
     // Single clip → only one input, audio uses the same input idx (0:a)
-    expect(filter).toContain('[0:v]scale=768:512');
+    expect(filter).toContain(`[0:v]${fit768}`);
     expect(filter).toContain('trim=start=0:end=4');
     expect(filter).toContain('[0:a]aresample=48000');
     expect(filter).toContain('atrim=start=0:end=4');
@@ -71,8 +74,8 @@ describe('buildFfmpegArgs', () => {
   it('flips only the mirrored segment before fitting it to the canvas', () => {
     const { args } = buildFfmpegArgs(lane([baseClip({ mirror: true }), baseClip({ index: 1 })]), '/out.mp4');
     const filter = args[args.indexOf('-filter_complex') + 1];
-    expect(filter).toContain('[0:v]hflip,scale=768:512');
-    expect(filter).not.toContain('hflip,scale=768:512:force_original_aspect_ratio=decrease,pad=768:512:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,fps=24,trim=start=0:end=4,setpts=PTS-STARTPTS[v1]');
+    expect(filter).toContain(`[0:v]hflip,${fit768}`);
+    expect(filter).toContain(`[1:v]${fit768},format=yuv420p,fps=24,trim=start=0:end=4,setpts=PTS-STARTPTS[v1]`);
     expect(filter.match(/hflip/g)).toHaveLength(1);
   });
 
@@ -95,10 +98,10 @@ describe('buildFfmpegArgs', () => {
     // Clip 0's video uses input 0; its audio uses input 1 (silent stub) and
     // is normalized to match the real-audio sample-format/layout so concat
     // accepts both branches.
-    expect(filter).toContain('[0:v]scale=768:512');
+    expect(filter).toContain(`[0:v]${fit768}`);
     expect(filter).toContain('[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0]');
     // Clip 1's video uses input 2; its audio uses input 2 (real audio)
-    expect(filter).toContain('[2:v]scale=768:512');
+    expect(filter).toContain(`[2:v]${fit768}`);
     expect(filter).toContain('[2:a]aresample=48000');
   });
 
@@ -131,8 +134,8 @@ describe('buildFfmpegArgs', () => {
     expect(canonH).toBe(576);
     const filter = args[args.indexOf('-filter_complex') + 1];
     // Both video chains scale to 1024:576
-    const scales = filter.match(/scale=1024:576/g) || [];
-    expect(scales).toHaveLength(2);
+    expect(filter).toContain(`[0:v]${fit1024}`);
+    expect(filter).toContain(`[1:v]${fit1024}`);
   });
 
   it('emits encoder + faststart + progress flags', () => {
@@ -192,7 +195,7 @@ describe('buildFfmpegArgs — stills in the video lane', () => {
     const filter = filterOf(args);
     // The still is scaled/padded to the SAME canvas as the clip, and forced to
     // yuv420p so concat's link parameters match.
-    expect(filter).toContain('[1:v]scale=1024:576');
+    expect(filter).toContain(`[1:v]${fit1024}`);
     expect(filter).toContain('format=yuv420p');
     expect(filter).toContain('trim=start=0:end=3');
     // A still has no audio of its own — it gets the silent stub.
@@ -205,7 +208,7 @@ describe('buildFfmpegArgs — stills in the video lane', () => {
     expect(canonW).toBe(1280);
     expect(canonH).toBe(720);
     expect(fps).toBe(24);
-    expect(filterOf(args)).toContain('scale=1280:720');
+    expect(filterOf(args)).toContain("scale='max(2,round(min(1280,720*dar)/2)*2)':'max(2,round(min(720,1280/dar)/2)*2)',pad=1280:720");
   });
 });
 
@@ -368,11 +371,11 @@ describe('buildFfmpegArgs — combined lanes and input indexing', () => {
     }, '/out.mp4');
 
     const filter = filterOf(args);
-    expect(filter).toContain('[0:v]scale=768:512');
+    expect(filter).toContain(`[0:v]${fit768}`);
     expect(filter).toContain('[1:a]aresample=48000');
-    expect(filter).toContain('[2:v]scale=768:512');
+    expect(filter).toContain(`[2:v]${fit768}`);
     expect(filter).toContain('[3:a]aresample=48000');
-    expect(filter).toContain('[4:v]scale=768:512');
+    expect(filter).toContain(`[4:v]${fit768}`);
     expect(filter).toContain('[4:a]aresample=48000');
     expect(filter).toContain('[5:v]scale=384:-2');
     expect(filter).toContain('[6:a]aresample=48000');
@@ -489,6 +492,55 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     const filter = args[args.indexOf('-filter_complex') + 1];
     expect(filter).toContain('trim=start=0:end=6,setpts=PTS-STARTPTS,reverse,setpts=PTS/1.5,fps=24[v0]');
     expect(filter).toContain('atrim=start=0:end=6,asetpts=PTS-STARTPTS,areverse,atempo=1.5[a0]');
+  });
+});
+
+describe.skipIf(!ffmpeg || !ffprobe)('film framing through real ffmpeg', () => {
+  const run = (...args) => execFileSync(ffmpeg, ['-v', 'error', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const render = (segments, w, h) => {
+    const path = join(dir, `frame-${w}x${h}.mp4`);
+    const { args, notes } = buildFfmpegArgs(lane(segments, { canonW: w, canonH: h, fps: 24 }), path);
+    expect(notes).toEqual([]);
+    run(...args);
+    const probe = execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,sample_aspect_ratio', '-of', 'json', path]);
+    expect(JSON.parse(probe).streams[0]).toMatchObject({ width: w, height: h, sample_aspect_ratio: '1:1' });
+    const pixels = run('-i', path, '-f', 'rawvideo', '-pix_fmt', 'gray', '-');
+    return (frame, x, y) => pixels[(frame * h + y) * w + x];
+  };
+
+  it('fits or crops the displayed widescreen picture from anamorphic PAL footage', () => {
+    const videoPath = join(dir, 'pal.mp4');
+    run('-f', 'lavfi', '-i', 'color=white:s=720x576:r=24:d=1,setsar=64/45', '-c:v', 'libx264', videoPath);
+    const clip = baseClip({ videoPath, sourceSec: 1, hasAudio: false, duration: 1, outSec: 1 });
+    const sample = render([clip, { ...clip, crop: { x: 50, y: 50 } }], 160, 120);
+    // 16:9 fills the width with 15 dark rows above and below. A crop fills both axes.
+    expect(sample(12, 80, 8)).toBeLessThan(15);
+    expect(sample(12, 2, 18)).toBeGreaterThan(240);
+    expect(sample(36, 2, 8)).toBeGreaterThan(240);
+  });
+
+  it('keeps the selected side of a wide take throughout a mirrored portrait dissolve and a reversed hold', () => {
+    const videoPath = join(dir, 'sides.mp4');
+    run('-f', 'lavfi', '-i', 'color=black:s=160x90:r=24:d=3,drawbox=w=80:h=90:c=white:t=fill', '-c:v', 'libx264', videoPath);
+    const clip = baseClip({ videoPath, sourceSec: 3, hasAudio: false, duration: 1, outSec: 1 });
+    const sample = render([
+      { ...clip, crop: { x: 0, y: 50 }, cutEffect: { style: 'dissolve', enabled: true, overlapSec: 0.5 } },
+      { ...clip, inSec: 1, outSec: 2, mirror: true, crop: { x: 100, y: 50 } },
+      { ...clip, crop: { x: 100, y: 50 }, reverse: true, holdSec: 0.5, duration: 1.5 },
+    ], 54, 96);
+    // Both sides of the dissolve use the white half, including footage outside the trims.
+    for (const frame of [0, 23, 24, 46]) expect(sample(frame, 48, 6)).toBeGreaterThan(240);
+    for (const frame of [50, 81]) expect(sample(frame, 6, 48)).toBeLessThan(15);
+  });
+
+  it('fills a 4:3 canvas from the bottom of a tall still and preserves the whole picture when crop is absent', () => {
+    const assetPath = join(dir, 'tall.png');
+    run('-f', 'lavfi', '-i', 'color=black:s=90x160,drawbox=y=80:w=90:h=80:c=white:t=fill', '-frames:v', '1', assetPath);
+    const still = stillSegment({ assetPath, duration: 1 });
+    const sample = render([{ ...still, crop: { x: 50, y: 100 } }, still], 120, 90);
+    expect(sample(12, 5, 5)).toBeGreaterThan(240);
+    expect(sample(36, 5, 80)).toBeLessThan(15);
+    expect(sample(36, 60, 80)).toBeGreaterThan(240);
   });
 });
 

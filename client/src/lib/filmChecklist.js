@@ -3,7 +3,7 @@
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
-import { frameSize } from '../../../server/lib/film/filmFrame.js';
+import { frameSize, hasFilmCrop } from '../../../server/lib/film/filmFrame.js';
 import { timelineCanvasDiffers, validTimelineCanvas } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 
@@ -22,7 +22,10 @@ export function filmCutFrameDiffers(cut, frame) {
  */
 export const filmCutIsStale = (cut, revision) => cut.contentHash !== revision?.contentHash
   || (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
-  || (cut.finishingRevision !== undefined && cut.finishingRevision !== (revision?.finishing?.revision ?? null))
+  // The dimensions alone cannot tell us whether a legacy cut used the requested crop.
+  || (cut.finishingRevision !== undefined
+    ? cut.finishingRevision !== (revision?.finishing?.revision ?? null)
+    : hasFilmCrop(revision?.finishing))
   || filmCutFrameDiffers(cut, revision?.finishing?.frame);
 
 const shotRef = (shot, text) => ({ sceneId: shot.sceneId, label: `Shot ${shot.number ?? shot.sceneId}`, text });

@@ -141,7 +141,7 @@ export function FilmStagePanel({
               >
                 <figure ref={figureRef} data-preview-picture className="relative flex h-full w-full items-center justify-center">
                   <FilmStagePicture
-                    shot={shot} take={take} src={src} playing={position.playing}
+                    scenes={scenes} shot={shot} take={take} src={src} playing={position.playing}
                     nextShot={nextShot} nextTake={nextTake} nextStartSec={nextStartSec}
                     videoRef={videoRef} clipVolume={clipVolume} clipStartSec={clipStartSec} speedFps={speedFps} reversed={reversed} mirrored={mirrored}
                     onClipLength={onClipLength} sync={sync} setError={setError}

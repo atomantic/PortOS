@@ -29,7 +29,7 @@ describe('Film Stage transport in one column (#27405)', () => {
           onReplaceBody={vi.fn()} onChange={vi.fn()} onSave={vi.fn()} onView={vi.fn()} takes={{}} setTakes={vi.fn()}
           dockLayout={createDockPane('main', ['stage', 'timeline'], 'stage')} onDockLayoutChange={vi.fn()}
           soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }}
-          finishing={{ shots: { a: { cutEffect: { style, overlapSec: 1 } }, b: { clipStartSec: 7 } } }} />
+          finishing={{ shots: { a: { cutEffect: { style, overlapSec: 1 } }, b: { clipStartSec: 7, mirror: true, framing: { fit: 'crop', x: 75, y: 50 } } } }} />
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
@@ -37,6 +37,7 @@ describe('Film Stage transport in one column (#27405)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
     const incoming = screen.getByTestId('film-cut-incoming');
     expect(incoming).toHaveAttribute('src', '/data/video-poster-thumbnails/long.at-70.webp');
+    expect(incoming).toHaveStyle({ objectFit: 'cover', objectPosition: '25% 50%', transform: 'scaleX(-1)' });
     fireEvent.error(incoming);
     expect(incoming.style.visibility).toBe('hidden');
     Object.defineProperties(incoming, { complete: { value: true }, naturalWidth: { value: 512 } });

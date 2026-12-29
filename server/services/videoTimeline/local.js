@@ -67,7 +67,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
-import { timelineCanvasDiffers, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
+import { isTimelineCrop, timelineCanvasDiffers, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
@@ -440,7 +440,7 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
       duration: p.duration,
       fadeInSec: p.fades.fadeInSec,
       fadeOutSec: p.fades.fadeOutSec,
-      ...(p.seg.mirror ? { mirror: true } : {}),
+      ...timelinePictureFields(p.seg),
       ...segmentEffects(p.seg),
     }
     : {
@@ -462,7 +462,7 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
       ...(p.speedFps ? { speedFps: p.speedFps } : {}),
       ...(p.reverse ? { reverse: true } : {}),
       sourceSec: historySourceDuration(p.entry),
-      ...(p.seg.mirror ? { mirror: true } : {}),
+      ...timelinePictureFields(p.seg),
       ...segmentEffects(p.seg),
     }));
 
@@ -502,7 +502,19 @@ const fadeChain = (prefix, { fadeInSec = 0, fadeOutSec = 0 }, duration, lead = [
   return parts.length > 0 ? `,${parts.join(',')}` : '';
 };
 
-// scale+pad, format, aresample and aformat are unconditional
+// Crop at source resolution, before resizing. Include the source's pixel aspect ratio (sar)
+// so an anamorphic wide take frames like the browser. Anchor coordinates refer to the flipped picture.
+function fitToCanvas({ mirror, crop }, w, h) {
+  const flip = mirror ? 'hflip,' : '';
+  if (!isTimelineCrop(crop)) {
+    // Fit by display aspect before making the pixels square. Older FFmpeg lacks scale's reset_sar.
+    const fit = `scale='max(2,round(min(${w},${h}*dar)/2)*2)':'max(2,round(min(${h},${w}/dar)/2)*2)'`;
+    return `${flip}${fit},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+  }
+  return `${flip}crop='min(iw,ih*${w}/${h}/sar)':'min(ih,iw*${h}/${w}*sar)':(iw-ow)*${crop.x}/100:(ih-oh)*${crop.y}/100:exact=1,scale=${w}:${h},setsar=1`;
+}
+
+// Canvas fitting, format, aresample and aformat are unconditional
 // belt-and-suspenders. Without them, mixed LTX-2 versions error with "Input
 // link parameters do not match" mid-render — and an RGBA still concatenated
 // after a yuv420p clip fails exactly the same way.
@@ -529,7 +541,6 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   let inputIdx = 0;
 
   const totalDuration = segments.reduce((sum, seg) => sum + seg.duration, 0);
-  const fitToCanvas = `scale=${canonW}:${canonH}:force_original_aspect_ratio=decrease,pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
   // The effects each segment sets on its cuts, placed on the joined lane's own frames.
   const finish = planTimelineFinish(segments, { fps, width: canonW, height: canonH });
   const finished = finish.dissolves.length > 0 || finish.filters.length > 0;
@@ -569,7 +580,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
     const base = wipeIn ? `wbase${i}` : `v${i}`;
     const output = wipeOut ? `,split[${base}][wtail${i}]` : `[${base}]`;
     filters.push(
-      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}${output}`
+      `[${vIdx}:v]${fitToCanvas(seg, canonW, canonH)},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${reverseVideo}${speedVideo}${holdVideo}${frameFit}${fadeChain('fade', seg, duration)}${output}`
     );
     if (wipeOut) {
       // Give all frames the same timestamp on the held branch. The fps filter keeps the last
@@ -640,7 +651,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
         const inIdx = inputIdx++;
         inputs.push('-i', half.path);
         const ramp = side === 'before' ? 'in' : 'out';
-        filters.push(`[${inIdx}:v]${half.mirror ? 'hflip,' : ''}${fitToCanvas},format=rgba,fps=${fps},trim=start=${fmt(half.startFrame / fps)}:end=${fmt((half.startFrame + half.frames) / fps)},`
+        filters.push(`[${inIdx}:v]${fitToCanvas(half, canonW, canonH)},format=rgba,fps=${fps},trim=start=${fmt(half.startFrame / fps)}:end=${fmt((half.startFrame + half.frames) / fps)},`
           + `setpts=PTS-STARTPTS,colorchannelmixer=aa=0.5,fade=t=${ramp}:st=0:d=${fmt(half.frames / fps)}:alpha=1,setpts=PTS+${fmt(startFrame / fps)}/TB${label}`);
         const out = `[dm${k}${side}]`;
         filters.push(`${picture}${label}overlay=eof_action=pass:enable='between(t,${fmt(startFrame / fps)},${fmt((startFrame + half.frames) / fps)})'${out}`);

@@ -54,6 +54,36 @@ describe('drawFigurePicture', () => {
     expect(flipped.calls).toEqual(['save', 'translate:320,0', 'scale:-1,1', 'draw', 'restore']);
   });
 
+  it('leaves the bars of a fitted clip empty even when a cropped next still is ready', () => {
+    const figure = document.createElement('div');
+    const clip = document.createElement('video');
+    clip.dataset.ready = 'true';
+    clip.style.objectFit = 'contain';
+    Object.defineProperties(clip, { readyState: { value: 4 }, videoWidth: { value: 16 }, videoHeight: { value: 9 } });
+    figure.append(clip);
+    const preload = readyImg(figure);
+    delete preload.dataset.shown;
+    preload.style.objectFit = 'cover';
+    preload.setAttribute('aria-hidden', 'true');
+    const draws = [];
+    document.body.append(figure);
+    drawFigurePicture({ drawImage: (...args) => draws.push(args) }, figure, 180, 320);
+    figure.remove();
+    expect(draws).toEqual([[clip, 0, 109.375, 180, 101.25]]);
+  });
+
+  it('keeps the exact visible region when a glitch samples an off-center crop', () => {
+    const figure = document.createElement('div');
+    const clip = readyImg(figure);
+    clip.style.objectFit = 'cover';
+    clip.style.objectPosition = '25% 50%';
+    const draws = [];
+    document.body.append(figure);
+    drawFigurePicture({ drawImage: (...args) => draws.push(args) }, figure, 240, 180);
+    figure.remove();
+    expect(draws).toEqual([[clip, -20, 0, 320, 180]]);
+  });
+
   it('flips a mirrored shot\'s laid-out photo stack', () => {
     const figure = document.createElement('div');
     const stack = document.createElement('div');

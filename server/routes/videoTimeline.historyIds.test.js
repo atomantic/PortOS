@@ -5,6 +5,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { timelineCutHash } from '../lib/video/timelineRenders.js';
 
 // A timeline clip names a video-history row, and that store holds more than
 // UUID generations: Media Gen uploads and Runway Creative imports mint
@@ -40,7 +41,7 @@ vi.mock('../lib/ffmpeg.js', async () => {
 });
 
 const { default: videoTimelineRoutes } = await import('./videoTimeline.js');
-const { resolveTimeline, buildFfmpegArgs } = await import('../services/videoTimeline/local.js');
+const { resolveTimeline, buildFfmpegArgs, createProject: createCut } = await import('../services/videoTimeline/local.js');
 
 const VIDEOS = join(tempRoot, 'videos');
 const IMAGES = join(tempRoot, 'images');
@@ -109,6 +110,33 @@ describe('Video Timeline — uploaded and imported history clips', () => {
     const { args } = buildFfmpegArgs(timeline, join(VIDEOS, 'out.mp4'));
     expect(args).toContain(join(VIDEOS, `${UPLOAD_ID}.mp4`));
     expect(args).toContain(join(IMAGES, 'title.png'));
+  });
+
+  it('keeps independent film crops through edits and flags a render made with the old framing', async () => {
+    const canvas = { width: 1440, height: 1080 };
+    const clip = { type: 'clip', clipId: UPLOAD_ID, inSec: 0, outSec: 2, mirror: true, crop: { x: 0, y: 50 } };
+    const still = { type: 'still', assetKind: 'images', assetFile: 'title.png', durationSec: 1, crop: { x: 50, y: 100 } };
+    const { id } = await createCut('Framing', { canvas, segments: [{ type: 'clip', clipId: UPLOAD_ID, inSec: 0, outSec: 2 }, { ...still, crop: undefined }] });
+    const url = `/api/video-timeline/projects/${id}`;
+    const render = { id: 'render', timelineProjectId: id, ...canvas };
+    h.history.push(render);
+    expect((await request(app).get(url)).body.lastRender).toEqual({ historyId: 'render', canvas });
+    const saved = await request(app).patch(url).send({ segments: [clip, still] });
+    expect(saved.status).toBe(200);
+    expect((await request(app).get(url)).body.lastRender.olderCut).toBe(true);
+    render.timelineCutHash = timelineCutHash(saved.body);
+    const { body } = await request(app).get(url);
+    expect(body.lastRender).toEqual({ historyId: 'render', canvas });
+    expect((await resolveTimeline(body)).segments).toMatchObject([
+      { mirror: true, crop: clip.crop }, { crop: still.crop },
+    ]);
+    for (const crop of [{ x: -1, y: 50 }, { x: 50, y: 101 }, { x: '5', y: 50 }, { x: 50 }]) {
+      const res = await request(app).patch(url).send({ segments: [{ ...clip, crop }, still] });
+      expect(res.status).toBe(400);
+    }
+    const shifted = await request(app).patch(url).send({ segments: [{ ...clip, crop: { x: 80, y: 50 } }, still] });
+    expect(shifted.status).toBe(200);
+    expect((await request(app).get(url)).body.lastRender.olderCut).toBe(true);
   });
 
   it('keeps an older clips-only save working, duplicate placements included', async () => {

@@ -65,6 +65,18 @@ describe('Cuts of this film', () => {
     expect(screen.queryByText(/when wipes were preview-only/)).not.toBeInTheDocument();
   });
 
+  it('labels the previous framing even if the cut has the right dimensions', () => {
+    const canvas = { width: 1440, height: 1080 };
+    const source = { contentHash: 'same', canvas, createdAt: '2026-01-02T10:00:00.000Z' };
+    show(chapter('arrival', 12), { contentHash: 'same', finishing: { frame: { aspect: '4:3', height: 1080, fit: 'crop' } } }, [
+      { ...source, projectId: 'cut-a', name: 'Window', lastRender: { historyId: 'h', filename: 'fit.mp4', canvas } },
+      { ...source, projectId: 'cut-b', name: 'Station' },
+    ]);
+    expect(screen.getByRole('link', { name: 'Open older render of Window' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Render previous cut of Station' })).toHaveTextContent('Render previous cut');
+    expect(screen.getByRole('button', { name: 'Update Window' })).toBeEnabled();
+  });
+
   it('explains how to keep timeline edits when an older cut can lack wipes despite matching revisions', () => {
     const cuts = [{ projectId: 'cut-1', name: 'Cut one', contentHash: 'same', finishingRevision: 'f1', createdAt: '2026-01-02T10:00:00.000Z' }];
     const finishing = { revision: 'f1', shots: { arrival1: { wipeOut: { style: 'iris' } } } };

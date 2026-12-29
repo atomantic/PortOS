@@ -16,7 +16,7 @@ import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 /**
  * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
  * Looks, fades and effects are not exported; OTIO has no portable form for them. A held last frame is a gap after its clip with a marker.
- * A shot the cut retimes, reverses or mirrors is listed in `bakes`: its target is a file the caller renders at the played length.
+ * A shot the cut retimes, reverses, mirrors or crops is listed in `bakes`: its target is a file the caller renders at the played length.
  */
 export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, generatedAudio = [] }, audioDurations = new Map(), gainAdjusted = new Map()) {
   const { fps, segments } = resolved;
@@ -28,9 +28,9 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
   const bounds = timelineFrameBoundaries(segments.map(segment => segment.duration), fps);
   const holdMarkers = [];
   const bakes = [];
-  // An editor would play the take at 1x, forwards and unflipped, so these play from a rendered file instead.
+  // An editor would play the whole frame at 1x, forwards and unflipped, so these play from a rendered file instead.
   const source = (segment, index, frames, prefix, path) => {
-    if (!segment.speedFps && !segment.reverse && !segment.mirror) return { target: stage(path, prefix) };
+    if (!segment.speedFps && !segment.reverse && !segment.mirror && !segment.crop) return { target: stage(path, prefix) };
     const target = `media/baked-shot-${index + 1}.mp4`;
     bakes.push({ label: `shot ${index + 1}`, target, frames, segment });
     return { target, baked: true };
@@ -82,13 +82,13 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
 
 /**
  * Render one shot's picture at its played length with the cut's own graph, so it matches the approved film frame for frame.
- * Only the source window and its retime are carried over: a look, fade or cut effect is not exported.
+ * Carry the source window, retime and framing. Looks, fades and cut effects stay in Film.
  */
 async function bakeShot({ label, frames, segment }, output, { resolved: { canonW, canonH, fps }, bin, dir, signal }) {
   const [{ buildFfmpegArgs }, { encode }] = await Promise.all([import('../videoTimeline/local.js'), import('../musicVideo/otioPackage.js')]);
-  const { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror } = segment;
+  const { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop } = segment;
   // A second of spare last frame, trimmed back to `frames`, absorbs rounding at any rate.
-  const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, duration: frames / fps + 1, holdSec: 1 };
+  const picture = { type, assetPath, videoPath, inSec, outSec, speedFps, reverse, mirror, crop, duration: frames / fps + 1, holdSec: 1 };
   const { args } = buildFfmpegArgs({ segments: [picture], canonW, canonH, fps }, output,
     { pictureOnly: true, pictureFrameCounts: [frames], colorTagFilter: await bt709TagFilter() });
   // Its progress report shares stderr and would push a failure's cause (a full disk) out of the tail encode reads.

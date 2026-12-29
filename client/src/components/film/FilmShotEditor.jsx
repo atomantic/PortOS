@@ -12,6 +12,8 @@ import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
 import { ChevronDown, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
+import { pictureCropStyle } from '../../lib/videoFrame.js';
+import FilmShotFraming from './stage/FilmShotFraming.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
@@ -42,8 +44,10 @@ function ComparePicture({ take, thumbnail = false, onDuration = null, playback =
   const [failed, setFailed] = useState(null);
   if (!src) return null;
   if (failed === src) return <span role="status" className="text-xs text-port-warning">Media unavailable</span>;
+  const framing = playback?.sourceTime == null ? playback?.shot : null;
   const props = {
     src,
+    style: { ...pictureCropStyle(framing?.crop, framing?.mirror), transform: framing?.mirror ? 'scaleX(-1)' : undefined },
     className: 'h-full w-full object-contain',
     onError: () => setFailed(src),
   };
@@ -248,7 +252,7 @@ function ShotEffects({ shot, isLast, onChange, initialOpen }) {
 
 export default function FilmShotEditor({
   workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, busy, frameAspect,
-  continuity = null, shotLength = null, initialEffectsOpen = false,
+  continuity = null, shotLength = null, initialEffectsOpen = false, projectFit,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
@@ -386,6 +390,11 @@ export default function FilmShotEditor({
               <ShotPreviewPlayer
                 take={preview}
                 aspect={frameRatio(frameAspect)}
+                crop={shot.crop}
+                cutControls={onPatchFinishing && (sourceAspect => (
+                  <FilmShotFraming shot={shot} frameAspect={frameAspect} projectFit={projectFit} sourceAspect={sourceAspect}
+                    onPatch={onPatchFinishing} onPreview={onPreviewFinishing} onSettle={onSettleFinishing} disabled={busy} />
+                ))}
                 shotSec={shotSec}
                 startSec={activeStartSec}
                 speedFps={savedFinishing?.speedFps ?? 0}

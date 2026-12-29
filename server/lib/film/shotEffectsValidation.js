@@ -107,6 +107,8 @@ export const shotTextSchema = z.object({
   design: titleDesignSchema.nullable().optional(),
 }).strict();
 
+export const cropFields = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };
+
 export const shotFinishingSchema = z.object({
   ...shotFinishingFields,
   textEffect: shotTextSchema.nullable().optional(),
@@ -127,6 +129,10 @@ export const shotFinishingSchema = z.object({
   holdLastFrame: z.boolean().nullable().optional(),
   // Flip the shot's picture left to right in the cut and rehearsal (Music Video's Mirror); false/null clears it.
   mirror: z.boolean().nullable().optional(),
+  framing: z.union([
+    z.object({ fit: z.literal('fit') }).strict(),
+    z.object({ fit: z.literal('crop'), ...cropFields }).strict(),
+  ]).nullable().optional(),
   // The shot's camera setup, reason and field overrides (filmCameraSetups.js). Film-only; null resets it to inherited.
   camera: shotCameraSchema.nullable().optional(),
 }).strict();

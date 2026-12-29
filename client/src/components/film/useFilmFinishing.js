@@ -65,7 +65,8 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   const saveFrame = useCallback((nextFrame) => {
     const frame = normalizeFrame(nextFrame);
-    commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame }));
+    // The first request can still land after the user switches back to the stored frame.
+    commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame, frameEdited: true }));
   }, [commit]);
 
   const patchShot = useCallback((sceneId, patch) => {
@@ -97,7 +98,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       if (!state.shots[fromId] && !video) return state;
       const from = state.shots[fromId] ?? {};
       const [firstEffects, secondEffects] = splitShotEffects(from, firstSec);
-      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera } = from;
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
@@ -106,7 +107,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, ...secondEffects,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       }) };
     });
@@ -148,7 +149,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     shots,
     cameras: pending ? pending.cameras : serverCameras,
     frame,
-    framePending: frame.aspect !== serverFrame.aspect || frame.height !== serverFrame.height,
+    framePending: !!pending?.frameEdited,
     available: Boolean(draftId),
     // The saved slot's revision: Develop look refuses a plan previewed against an older one.
     revision: stored?.revision ?? null,

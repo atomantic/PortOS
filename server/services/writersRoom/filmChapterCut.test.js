@@ -227,6 +227,25 @@ it('places anchored cues at their shots, stops a cue early with a fade, and keep
   ]);
 });
 
+it('uses the output viewport for whole films and silent cue references, preserving shot overrides', () => {
+  const frame = { aspect: '9:16', height: 1920, sourceAspect: '16:9', fit: 'crop' };
+  const framing = { fit: 'crop', x: 100, y: 50 };
+  const shots = { street: { framing, mirror: true, transitionIn: 'vhs-glitch' } };
+  const finished = { ...work, drafts: [{ ...draft, finishing: { frame, shots } }] };
+  const film = filmChapterCutPlan(finished, body, { ...snapshot, target: 'film' }, history);
+  expect(film.canvas).toEqual({ width: 1080, height: 1920 });
+  expect(film.segments).toMatchObject([
+    { type: 'still', crop: { x: 50, y: 50 } },
+    { type: 'clip', crop: { x: 100, y: 50 }, mirror: true, transitionIn: 'vhs-glitch' },
+  ]);
+  const range = { startShotId: 'room', endShotId: 'street' };
+  const reference = filmChapterCutPlan(finished, body, { ...snapshot, range }, history);
+  expect(reference.segments.map(seg => seg.crop)).toEqual(film.segments.map(seg => seg.crop));
+  expect(reference.segments[1].mirror).toBe(true);
+  expect(reference.segments[1]).not.toHaveProperty('transitionIn');
+  expect(reference.audio.tracks).toEqual([]);
+});
+
 it('carries a shot\'s Mirror onto its segment and leaves unmirrored shots unchanged', () => {
   const long = [{ ...history[0], numFrames: 240 }];
   const cut = filmChapterCutPlan(heldWork({ mirror: true }), body, { ...snapshot, target: 'film' }, long);

@@ -67,6 +67,25 @@ it('scrubs across a still-to-video seam and mixes the overlay and bed at project
   expect(screen.getByTestId('overlay-preview')).toBe(caption);
 });
 
+it('crops the still and mirrored video at their own offsets, then restores the uncropped preview', () => {
+  const segments = [
+    { ...still, crop: { x: 50, y: 100 } },
+    { ...clip, crop: { x: 25, y: 50 }, mirror: true },
+    { ...clip, _key: 'fit' },
+  ];
+  const { container } = render(<VideoTimelineWorkspace {...fixture()} playSegments={segments} total={6} />);
+  const video = container.querySelector('video');
+  expect(video.parentElement.querySelector('img[src="/data/images/opening.png"]')).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 100%' });
+  const slider = screen.getByRole('slider', { name: 'Playhead position' });
+  fireEvent.change(slider, { target: { value: '2' } });
+  expect(video).toHaveClass('-scale-x-100');
+  expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '75% 50%' });
+  expect(screen.getByTestId('overlay-preview').style.objectFit).toBe('');
+  fireEvent.change(slider, { target: { value: '4' } });
+  expect(video.style.objectFit).toBe('');
+  expect(video.style.objectPosition).toBe('');
+});
+
 it('halts playback at the timeline end and clamps the playhead when a trim shortens it', () => {
   const props = fixture();
   const { rerender } = render(<VideoTimelineWorkspace {...props} />);

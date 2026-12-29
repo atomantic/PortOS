@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { sceneWipeCuts } from '../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { compileWipeNode, createMusicVideoWipePainter, wipeDefinition } from '../../../../server/lib/musicVideo/musicVideoWipes.js';
-import { drawFigurePicture } from './animaticPicture.js';
+import { pictureCropStyle } from '../../lib/videoFrame.js';
+import { drawFigurePicture, drawFitted } from './animaticPicture.js';
 import { useSettledPaint, useSongFrames } from './animaticTiming.js';
 
 // The canvas paints at most this wide, as the glitch overlay does.
@@ -18,16 +19,6 @@ function sizeCanvas(canvas, width, height) {
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
   return canvas.getContext('2d');
-}
-
-function drawContained(ctx, img, width, height, mirror = false) {
-  const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
-  const dw = img.naturalWidth * scale;
-  const dh = img.naturalHeight * scale;
-  // A mirrored shot's still shows flipped in the frame, as the render's hflip does.
-  if (mirror) { ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1); }
-  ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
-  if (mirror) ctx.restore();
 }
 
 /**
@@ -56,7 +47,9 @@ export default function WipeOverlay({
       if (!src || typeof Image === 'undefined') continue;
       const img = new Image();
       img.src = src;
-      map.set(cut.fromSceneId, { img, mirror: scene?.mirror === true });
+      const mirror = scene?.mirror === true;
+      const style = pictureCropStyle(scene?.crop, mirror) ?? { objectFit: 'contain' };
+      map.set(cut.fromSceneId, { img, mirror, style });
     }
     return map;
   }, [scenes, cuts, posters]);
@@ -72,7 +65,10 @@ export default function WipeOverlay({
     const height = Math.round(width * box.height / box.width);
     const held = heldRef.current;
     const ahead = cutAhead(cuts, frame);
-    const holdKey = (cut) => `${cut.cutFrame}:${width}x${height}:${stills.get(cut.fromSceneId)?.img.src ?? ''}`;
+    const holdKey = (cut) => {
+      const still = stills.get(cut.fromSceneId);
+      return `${cut.cutFrame}:${width}x${height}:${still?.img.src ?? ''}:${still?.mirror}:${still?.style.objectPosition}`;
+    };
     if (ahead) {
       // Keep the outgoing shot's picture as the frame shows it before the cut.
       held.canvas ||= document.createElement('canvas');
@@ -86,13 +82,13 @@ export default function WipeOverlay({
     const key = holdKey(cut);
     let outgoing = held.key === key ? held.canvas : null;
     if (!outgoing) {
-      const { img: still, mirror } = stills.get(cut.fromSceneId) || {};
+      const { img: still, mirror, style } = stills.get(cut.fromSceneId) || {};
       if (!still?.complete || !still.naturalWidth) { hide(); return; }
       held.canvas ||= document.createElement('canvas');
       const ctx = sizeCanvas(held.canvas, width, height);
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, width, height);
-      drawContained(ctx, still, width, height, mirror);
+      drawFitted(ctx, still, width, height, style, mirror);
       held.key = key;
       outgoing = held.canvas;
     }

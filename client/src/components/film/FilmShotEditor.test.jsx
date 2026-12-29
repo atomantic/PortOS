@@ -42,6 +42,24 @@ const clip = { name: 'Motion', filename: 'door.mp4', src: '/data/videos/door.mp4
 const secondStill = { ...saved(null), name: 'Alternate', filename: 'alternate.png', src: '/data/images/alternate.png' };
 const secondClip = { ...clip, name: 'Alternate motion', filename: 'alternate.mp4', src: '/data/videos/alternate.mp4' };
 
+it('applies vertical framing in the cut and compare panes and opens the full clip without a crop', () => {
+  const crop = { x: 50, y: 0 };
+  const onPatchFinishing = vi.fn();
+  renderEditor([clip, secondStill], { shot: { ...shot, crop }, onPatchFinishing, projectFit: 'crop', frameAspect: '4:3' });
+  const video = screen.getByLabelText('Motion');
+  Object.defineProperties(video, { videoWidth: { value: 1080 }, videoHeight: { value: 1920 } });
+  fireEvent.loadedMetadata(video);
+  expect(video).toHaveStyle({ objectFit: 'cover', objectPosition: '50% 0%' });
+  fireEvent.change(screen.getByRole('slider', { name: 'Vertical' }), { target: { value: '75' } });
+  expect(onPatchFinishing).toHaveBeenCalledWith('door', { framing: { fit: 'crop', x: 50, y: 75 } });
+  fireEvent.click(screen.getByRole('button', { name: 'Full source' }));
+  expect(video.style.objectFit).toBe('');
+  expect(screen.queryByLabelText('Shot framing')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  expect(screen.getByLabelText('Motion')).toHaveStyle({ objectPosition: '50% 0%' });
+  expect(screen.getByRole('img', { name: 'Alternate' })).toHaveStyle({ objectPosition: '50% 0%' });
+});
+
 it('compares any pair, with independent review, promotion and removal actions', () => {
   const still = saved(null);
   const onReview = vi.fn(), onChoose = vi.fn(), onRemove = vi.fn();

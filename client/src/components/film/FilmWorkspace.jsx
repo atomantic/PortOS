@@ -30,6 +30,7 @@ import useFollowShots from './soundtrack/useFollowShots.js';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmCameraPanel from './camera/FilmCameraPanel.jsx';
 import FilmTextPanel from './text/FilmTextPanel.jsx';
+import { shotCrop } from '../../../../server/lib/film/filmFrame.js';
 import { shotTextWindow } from '../../../../server/lib/film/shotText.js';
 import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/camera/filmCameraCuts.js';
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
@@ -183,9 +184,10 @@ export default function FilmWorkspace({
     filmLook: finishing.filmLook ?? null,
     scenes: plan.scenes.map((scene) => {
       const extra = finishing.shots?.[scene.sceneId];
-      return extra ? { ...scene, ...extra } : scene;
+      const crop = shotCrop(finishing.frame, extra);
+      return extra || crop ? { ...scene, ...extra, crop } : scene;
     }),
-  }), [workId, finishing.filmLook, finishing.shots, plan.scenes]);
+  }), [workId, finishing.filmLook, finishing.frame?.fit, finishing.shots, plan.scenes]);
 
   const liveShotIds = useMemo(() => plan.scenes.map((scene) => scene.sceneId), [plan.scenes]);
   const staleFinishingIds = useMemo(() => staleShotFinishingIds(finishing.shots, liveShotIds), [finishing.shots, liveShotIds]);
@@ -1206,6 +1208,7 @@ export default function FilmWorkspace({
       </Suspense>}
       {reviewing && shot && !reading && (
         <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
+          projectFit={finishing.frame?.fit}
           initialEffectsOpen={editorSection === 'effects'}
           onClose={() => { setEditorSection(null); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}

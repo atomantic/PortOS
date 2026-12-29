@@ -51,6 +51,14 @@ describe('useFilmFinishing splitShot (#24977)', () => {
   };
   const saved = () => vi.mocked(saveWritersRoomFinishing).mock.calls[0][2].shots;
 
+  it('keeps the visible window on both halves of a split shot', async () => {
+    const framing = { fit: 'crop', x: 83, y: 50 };
+    const result = await setup({ framing });
+    act(() => { result.current.splitShot('door', 'door-2', 2); });
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(1));
+    expect(saved()).toEqual({ door: { framing }, 'door-2': { framing } });
+  });
+
   it('moves the fade and later glitches to the new half and copies whole-shot settings', async () => {
     const result = await setup({
       transitionOut: 'fade', clipVolume: 0.5, prompt: 'Rain', motionMode: true, motionPrompt: 'The rain eases.', clipStartSec: 1, screenTravel: 'left',

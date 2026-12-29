@@ -8,7 +8,7 @@
  * note. Sibling of `musicVideoFiling.js`.
  */
 
-import { frameSize } from '../../../server/lib/film/filmFrame.js';
+import { frameSize, generationFrame } from '../../../server/lib/film/filmFrame.js';
 import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 import { filmDefaultTake } from './filmScript.js';
 import { musicVideoShotParamsOf, musicVideoShotOf, withoutMusicVideoShot } from './musicVideoFiling.js';
@@ -62,7 +62,7 @@ export function filmFilingFields(searchParams, { houseRules = true } = {}) {
 }
 
 /**
- * Image Gen or Video Gen for a Film shot, opened at the film's frame size. Image Gen reads
+ * Image Gen or Video Gen for a Film shot, opened at the source size. Image Gen reads
  * `width`/`height` too; Video Gen also reads `shotSec`, the take seconds the shot plays under
  * its finishing (`shotFinishing`: start offset, speed), so it can pick a duration that covers it.
  * A render made for an explicit shot of the saved draft comes back as a TAKE note under it; Video
@@ -70,7 +70,7 @@ export function filmFilingFields(searchParams, { houseRules = true } = {}) {
  * ID to file under.
  */
 export function filmGeneratorPath(kind, workId, draftId, shot, frame, shotFinishing) {
-  const { width, height } = frameSize(frame);
+  const { width, height } = frameSize(generationFrame(frame));
   const params = new URLSearchParams({ width, height });
   const seconds = shot ? filmShotSourceWindow(shot, shotFinishing).requiredEndSec : NaN;
   if (kind === 'video' && seconds > 0) params.set('shotSec', String(Math.round(seconds * 100) / 100));

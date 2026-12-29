@@ -14,7 +14,7 @@ import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { probeVideoDuration } from '../../../lib/ffmpeg.js';
 import { sha256File } from '../../../lib/fileUtils.js';
-import { normalizeFrame } from '../../../lib/film/filmFrame.js';
+import { generationFrame } from '../../../lib/film/filmFrame.js';
 import { filmScript, insertFilmTake, stableFilmShotIds } from '../../../lib/film/filmScript.js';
 import { matchShotCast } from '../../../lib/film/filmShotPrompt.js';
 import { referenceLegend, referenceOmissions, tagReferences } from '../../../lib/film/reference/referenceTake.js';
@@ -101,7 +101,7 @@ export async function getFilmReferenceOptions(workId, shotId, { source }) {
     connected,
     draft: { draftVersionId: active.id, expectedContentHash: active.contentHash },
     seconds: Math.round((context.shot.endSec - context.shot.startSec) * 1000) / 1000,
-    frameAspect: normalizeFrame(active.finishing?.frame).aspect,
+    frameAspect: generationFrame(active.finishing?.frame).aspect,
     motionTakes: context.shot.takes.filter((take) => take.video).map((take) => ({
       filename: take.filename, label: take.name, blocked: isMp4(take.filename) ? null : 'Runway takes an MP4 motion reference.',
     })),

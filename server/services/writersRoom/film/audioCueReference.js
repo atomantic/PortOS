@@ -4,7 +4,7 @@ import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { timelineFrameBoundaries } from '../../../lib/video/videoTimelineSourceSpans.js';
-import { frameSize, normalizeFrame } from '../../../lib/film/filmFrame.js';
+import { frameSize, PORTRAIT_HEIGHTS } from '../../../lib/film/filmFrame.js';
 import { RUNWAY_VIDEO_REFERENCE_MAX_BYTES } from '../../../lib/runwayCreativeValidation.js';
 import { sha256File } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
@@ -26,7 +26,8 @@ export async function withFilmCueReference(workId, snapshot, range, frame, pictu
   const dir = await mkdtemp(join(tmpdir(), 'portos-film-cue-'));
   try {
     const path = join(dir, 'reference.mp4');
-    const { width, height } = frameSize({ ...normalizeFrame(frame), height: 720 });
+    // Keep an exact portrait crop when reducing to the 720p reference tier. Legacy previews retain their dimensions.
+    const { width, height } = frameSize({ ...frame, height: PORTRAIT_HEIGHTS.includes(frame?.height) ? 1280 : 720 });
     const { buildFfmpegArgs } = await import('../../videoTimeline/local.js');
     const fps = 24;
     const durations = picture.map(shot => shot.durationSec);

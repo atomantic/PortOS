@@ -4,7 +4,7 @@
  * The sibling of the stills batch (filmStills.js). A shot is eligible when its default take is a still
  * (not rejected), it has no clip take and no clip job for it is queued or rendering; by default only a
  * still marked approved counts. Each job is the request the shot's **Open Video Gen** link builds: the
- * still as the start frame, the prompt the shot panel composes, the film's frame size and a length that
+ * still as the start frame, the prompt the shot panel composes, the film's source size and a length that
  * covers the take seconds the shot plays (its start offset plus its length times its speed), tagged
  * `filmShot` so the film take hook files the clip as a take.
  *
@@ -15,7 +15,7 @@
  * shots; the rest are listed as skipped for a second batch.
  */
 import { ServerError, failValidation } from '../../lib/errorHandler.js';
-import { frameSize } from '../../lib/film/filmFrame.js';
+import { frameSize, generationFrame } from '../../lib/film/filmFrame.js';
 import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLanes.js';
 import { filmDefaultTake, hasUsableFilmClip } from '../../lib/film/filmScript.js';
 import { filmShotSourceWindow } from '../../lib/film/retime/shotSourceWindow.js';
@@ -153,7 +153,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
   skipped.push(...over.map(shot => ({ shotId: shot.sceneId, reason: `beyond the ${FILM_CLIPS_MAX_BATCH}-clip batch limit; queue another batch` })));
   return {
     draftId: active.id,
-    frame: frameSize(active.finishing?.frame),
+    frame: frameSize(generationFrame(active.finishing?.frame)),
     houseRules: input.houseRules,
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({

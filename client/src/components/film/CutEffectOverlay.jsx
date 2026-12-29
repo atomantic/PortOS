@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { pictureCropStyle } from '../../lib/videoFrame.js';
 import { sceneCutEffects } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { useImagePreload, useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
 
@@ -20,7 +21,7 @@ export default function CutEffectOverlay({ scenes, posters = null, clock, time, 
     if (!black || !incoming) return;
     let blackOpacity = 0;
     let incomingOpacity = 0;
-    let incomingSrc = '';
+    let incomingId;
     for (const fx of effects) {
       if (fx.style === 'fade-black') {
         if (t >= fx.outStartSec && t < fx.cutSec && fx.cutSec > fx.outStartSec) {
@@ -29,28 +30,28 @@ export default function CutEffectOverlay({ scenes, posters = null, clock, time, 
           blackOpacity = Math.max(blackOpacity, Math.min(1, 1 - (t - fx.cutSec) / (fx.inEndSec - fx.cutSec)));
         }
       } else if (fx.style === 'dissolve' && t >= fx.windowStartSec && t < fx.cutSec && fx.cutSec > fx.windowStartSec) {
-        const src = posters?.get?.(fx.toSceneId) || '';
-        if (src) {
-          incomingSrc = src;
-          incomingOpacity = Math.min(1, (t - fx.windowStartSec) / (fx.cutSec - fx.windowStartSec));
-        }
+        incomingId = fx.toSceneId;
+        incomingOpacity = Math.min(1, (t - fx.windowStartSec) / (fx.cutSec - fx.windowStartSec));
       } else if (fx.style === 'beat-toggle' && fx.incoming?.some(([a, b]) => t >= a && t < b)) {
-        const src = posters?.get?.(fx.toSceneId) || '';
-        if (src) {
-          incomingSrc = src;
-          incomingOpacity = 1;
-        }
+        incomingId = fx.toSceneId;
+        incomingOpacity = 1;
       }
     }
     black.style.opacity = String(blackOpacity);
     black.style.visibility = blackOpacity > 0.001 ? 'visible' : 'hidden';
-    if (incomingOpacity > 0.001 && incomingSrc) {
+    const incomingSrc = incomingOpacity > 0.001 && posters?.get?.(incomingId);
+    if (incomingSrc) {
+      const next = scenes.find(scene => scene.sceneId === incomingId);
+      const crop = pictureCropStyle(next?.crop, next?.mirror);
+      incoming.style.objectFit = crop?.objectFit ?? '';
+      incoming.style.objectPosition = crop?.objectPosition ?? '';
+      incoming.style.transform = next?.mirror ? 'scaleX(-1)' : '';
       if (incoming.getAttribute('src') !== incomingSrc) incoming.setAttribute('src', incomingSrc);
     }
-    const visible = incomingOpacity > 0.001 && incoming.complete && incoming.naturalWidth > 0;
+    const visible = incomingSrc && incoming.complete && incoming.naturalWidth > 0;
     incoming.style.opacity = visible ? String(incomingOpacity) : '0';
     incoming.style.visibility = visible ? 'visible' : 'hidden';
-  }, [effects, posters]);
+  }, [effects, posters, scenes]);
 
   useSettledPaint(null, time, paint, clock);
   useSongFrames(null, paint, effects.length > 0, clock);
