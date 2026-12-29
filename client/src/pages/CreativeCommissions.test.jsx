@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 
 const socketHandlers = vi.hoisted(() => ({}));
-vi.mock('../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn((event, handler) => { socketHandlers[event] = handler; }) }));
+vi.mock('../hooks/useSocketEvent', async importOriginal => ({
+  ...await importOriginal(),
+  useSocketEvent: vi.fn((event, handler) => { socketHandlers[event] = handler; }),
+}));
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
 
 vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
@@ -226,6 +229,27 @@ describe('New Commission preset flow', () => {
     expect(screen.getByLabelText('Intent')).toHaveValue('');
     expect(screen.getByLabelText('Creative output')).toHaveValue('video');
     expect(createCommission).not.toHaveBeenCalled();
+  });
+
+  it('saves a custom film with render and catalog choices from the builder without starting it', async () => {
+    createCommission.mockImplementation(async payload => ({ ...payload, id: 'film-commission' }));
+    await renderPage('/creative-commission/new');
+    fireEvent.click(screen.getByRole('link', { name: 'Start from scratch' }));
+    const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change('Name', 'Harbor');
+    change('Intent', 'A rider boards the ferry.');
+    change('Creative output', 'film');
+    change('Clip length', '8');
+    fireEvent.click(screen.getByRole('button', { name: 'Invent cast member' }));
+    change('Save cast member 1', 'new');
+    fireEvent.click(screen.getByLabelText('Render a sheet for each'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(where.pathname).toBe('/creative-commission/film-commission'));
+    expect(createCommission.mock.calls[0][0]).toMatchObject({
+      name: 'Harbor', targetAbility: 'video', generation: { durationMode: 'manual', targetDurationSeconds: 8 },
+      brief: { production: { destination: 'film', openingFrame: true, subjects: [{ source: 'new', type: 'character', sheet: true }] } },
+    });
+    expect(runCommissionNow).not.toHaveBeenCalled();
   });
 
   it('falls back to choosing a preset when the URL names an unknown one', async () => {
