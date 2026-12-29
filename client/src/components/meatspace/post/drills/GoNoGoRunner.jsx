@@ -1,10 +1,9 @@
-import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import useMounted from '../../../../hooks/useMounted';
 import useKeyCapture from '../../../../hooks/useKeyCapture';
 import { isPressKey } from '../../../../lib/a11yKeyboard.js';
-import { buildCognitiveResult, scoreGoNoGoTrial } from '../cognitiveScoring';
-import DrillHeader from './DrillHeader';
+import { scoreGoNoGoTrial } from '../cognitiveScoring';
+import DrillShell from './DrillShell';
+import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
 export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
@@ -16,38 +15,27 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   const [accepting, setAccepting] = useState(true);
   const questionsRef = useRef([]);
   const trialStartRef = useRef(Date.now());
-  const startedAtRef = useRef(Date.now());
   const acceptingRef = useRef(false);
   const hideTimerRef = useRef(null);
   const deadlineTimerRef = useRef(null);
-  const advanceTimerRef = useRef(null);
-  const finishedRef = useRef(false);
-  const mountedRef = useMounted();
 
-  const finish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    onComplete(buildCognitiveResult({ type: 'go-no-go', drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
-  }, [drill, onComplete]);
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
-
-  const finishEarly = useCallback(() => {
-    if (finishedRef.current || !onFinishEarly || benchmark) return;
-    finishedRef.current = true;
-    acceptingRef.current = false;
-    clearTimeout(hideTimerRef.current);
-    clearTimeout(deadlineTimerRef.current);
-    clearTimeout(advanceTimerRef.current);
-    onFinishEarly(buildCognitiveResult({ type: 'go-no-go', drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, onFinishEarly]);
+  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+    type: 'go-no-go',
+    drill,
+    onComplete,
+    onFinishEarly,
+    benchmark,
+    hasProgress: (trialIdx + (feedback ? 1 : 0)) > 0,
+    getQuestions: () => questionsRef.current,
+    onBeforeFinishEarly: () => { acceptingRef.current = false; },
+  });
 
   const record = useCallback((pressed) => {
     if (!acceptingRef.current) return;
     acceptingRef.current = false;
     setAccepting(false);
-    clearTimeout(hideTimerRef.current);
-    clearTimeout(deadlineTimerRef.current);
+    clearTimer(hideTimerRef.current);
+    clearTimer(deadlineTimerRef.current);
     const question = scoreGoNoGoTrial({
       trial: trials[trialIdx],
       index: trialIdx,
@@ -58,11 +46,10 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
     setFeedback(question.correct ? (pressed ? 'Go' : 'Held') : pressed ? 'No-go lure' : 'Missed go signal');
     setVisible(false);
     const isLast = trialIdx + 1 >= trials.length;
-    advanceTimerRef.current = setTimeout(() => {
-      if (!mountedRef.current) return;
+    scheduleTimer(() => {
       if (isLast) finishRef.current(); else setTrialIdx(index => index + 1);
     }, isTraining ? 700 : 250);
-  }, [deadlineMs, isTraining, trialIdx, trials]);
+  }, [clearTimer, deadlineMs, finishRef, isTraining, scheduleTimer, trialIdx, trials]);
   const recordRef = useRef(record);
   recordRef.current = record;
 
@@ -73,17 +60,13 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
     trialStartRef.current = Date.now();
     setVisible(true);
     setFeedback(null);
-    hideTimerRef.current = setTimeout(() => {
-      if (mountedRef.current) setVisible(false);
-    }, stimulusMs);
-    deadlineTimerRef.current = setTimeout(() => recordRef.current(false), deadlineMs);
+    hideTimerRef.current = scheduleTimer(() => setVisible(false), stimulusMs);
+    deadlineTimerRef.current = scheduleTimer(() => recordRef.current(false), deadlineMs);
     return () => {
       acceptingRef.current = false;
-      clearTimeout(hideTimerRef.current);
-      clearTimeout(deadlineTimerRef.current);
-      clearTimeout(advanceTimerRef.current);
+      clearAllTimers();
     };
-  }, [deadlineMs, stimulusMs, trialIdx, trials]);
+  }, [clearAllTimers, deadlineMs, finishRef, scheduleTimer, stimulusMs, trialIdx, trials]);
 
   // Claimed in the capture phase so the voice widget's global push-to-talk
   // hotkey (Space by default) can't open the mic on every go press.
@@ -99,16 +82,18 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
   const symbolLabel = { '●': 'filled circle', '◉': 'ringed circle', '■': 'filled square' }[trial?.symbol] || 'signal';
   const toneClass = trial?.tone === 'red' ? 'text-port-error' : trial?.tone === 'amber' ? 'text-port-warning' : 'text-port-success';
   const progressPct = trials.length ? (trialIdx / trials.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (feedback ? 1 : 0)) > 0;
+  const progressText = `Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`;
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader
-        type="go-no-go"
-        isTraining={isTraining}
-        drillIndex={drillIndex}
-        drillCount={drillCount}
-        onFinishEarly={canFinishEarly ? finishEarly : null}
-      />
+    <DrillShell
+      type="go-no-go"
+      isTraining={isTraining}
+      drillIndex={drillIndex}
+      drillCount={drillCount}
+      onFinishEarly={canFinishEarly ? finishEarly : null}
+      progressPct={progressPct}
+      progressText={progressText}
+      progressLabel="Go/no-go trial progress"
+    >
       <p className="text-center text-sm text-gray-400">Press for <span className="text-port-success font-medium">green go</span>. Withhold for red or amber no-go lures.</p>
       <button
         type="button"
@@ -122,16 +107,6 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
         </span>
       </button>
       <div className={`text-center min-h-6 ${feedback && !questionsRef.current.at(-1)?.correct ? 'text-port-error' : 'text-port-success'}`} role="status" aria-live="polite">{feedback || 'Ready'}</div>
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500"><span>Trial {Math.min(trialIdx + 1, trials.length)} of {trials.length}</span><span>{Math.round(progressPct)}%</span></div>
-        <ProgressBar
-          percent={progressPct}
-          label="Go/no-go trial progress"
-          valueText={`Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`}
-          tone="accent2"
-          track="border"
-        />
-      </div>
-    </div>
+    </DrillShell>
   );
 }
