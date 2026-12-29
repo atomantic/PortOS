@@ -462,3 +462,94 @@ describe.skipIf(!runDb)('postRunDb content scrubbing (#27601)', () => {
     expect(secondResult).toEqual({ sessionsUpdated: 0, attemptsUpdated: 0 });
   });
 });
+
+describe.skipIf(!runDb)('postRunDb listScoredSessions date pushdown and summary projection parity', () => {
+  it('filters by 1-day-padded local_day and projects summaries identically to projectPostSessionSummary', async () => {
+    const { projectPostSessionSummary } = await import('./postRunDb.js');
+    const schema = `post_summary_proj_${randomUUID().replaceAll('-', '')}`;
+    await withTransaction(async (client) => {
+      await client.query(`CREATE SCHEMA ${schema}`);
+      await client.query(`SET LOCAL search_path TO ${schema}`);
+      for (const statement of postDdl) {
+        await client.query(statement);
+      }
+
+      const sessions = [
+        {
+          id: 'before-window',
+          date: '2026-07-08',
+          startedAt: '2026-07-08T12:00:00.000Z',
+          completedAt: '2026-07-08T12:05:00.000Z',
+          durationMs: 300000,
+          modules: ['mental-math'],
+          score: 70,
+          tasks: [{ module: 'mental-math', type: 'multiplication', totalMs: 300000, questions: [{ prompt: '2x2' }] }],
+        },
+        {
+          id: 'boundary-prev-day',
+          date: '2026-07-09',
+          startedAt: '2026-07-10T03:00:00.000Z',
+          completedAt: '2026-07-10T03:04:00.000Z',
+          durationMs: 240000,
+          modules: ['mental-math', 'llm-drills'],
+          score: 88,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', totalMs: 120000, questions: [{ prompt: '7x8' }] },
+            { module: 'llm-drills', type: 'word-association', totalMs: 0, responses: [{ response: 'ok' }], evaluation: { overallScore: 88 } },
+          ],
+        },
+        {
+          id: 'lapsed-in-window',
+          date: '2026-07-11',
+          startedAt: '2026-07-11T10:00:00.000Z',
+          completedAt: '2026-07-11T10:01:00.000Z',
+          durationMs: 0,
+          status: 'lapsed',
+          modules: [],
+          score: 0,
+          tasks: [],
+        },
+        {
+          id: 'after-window',
+          date: '2026-07-13',
+          startedAt: '2026-07-13T12:00:00.000Z',
+          completedAt: '2026-07-13T12:05:00.000Z',
+          durationMs: 300000,
+          modules: ['mental-math'],
+          score: 95,
+          tasks: [{ module: 'mental-math', type: 'powers', totalMs: 300000 }],
+        },
+      ];
+
+      for (const session of sessions) {
+        await saveNormalizedRunWithClient(client, {
+          id: session.id,
+          mode: 'test',
+          localDay: session.date,
+          startedAt: session.startedAt,
+          completedAt: session.completedAt,
+          status: session.status || 'completed',
+          planned: {},
+          data: session,
+          attempts: [],
+        });
+      }
+
+      // Window 2026-07-10..2026-07-11 pads to 2026-07-09..2026-07-12,
+      // excluding 07-08 and 07-13 while keeping boundary-prev-day and lapsed-in-window.
+      const projected = await listScoredSessions(client, {
+        from: '2026-07-10',
+        to: '2026-07-11',
+        summary: true,
+      });
+      expect(projected).toEqual([
+        projectPostSessionSummary(sessions[1]),
+        projectPostSessionSummary(sessions[2]),
+      ]);
+
+      throw Object.assign(new Error('rollback'), { rollback: true });
+    }).catch((error) => {
+      if (!error.rollback) throw error;
+    });
+  });
+});

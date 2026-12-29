@@ -8,6 +8,7 @@
 
 import { toPgJson } from '../lib/pgJson.js';
 import { LEARN_DRILL_TYPES } from '../lib/post/postDrillTypes.js';
+import { ymdShift, ymdToUTC } from '../lib/post/postStreak.js';
 import {
   deriveTaskAccuracy,
   deriveTaskAvgResponseMs,
@@ -211,10 +212,94 @@ export function saveNormalizedRun(db, run) {
   return db.withTransaction((client) => saveNormalizedRunWithClient(client, run));
 }
 
-export async function listScoredSessions(db, { strict: _strict = false } = {}) {
-  const result = await db.query(
-    `SELECT data FROM post_runs WHERE mode = 'test' ORDER BY started_at, id`,
-  );
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SUMMARY_FIELDS = ['id', 'date', 'startedAt', 'completedAt', 'durationMs', 'modules', 'score', 'status'];
+
+const SUMMARY_PROJECTION_SQL = `(
+  jsonb_strip_nulls(
+    jsonb_build_object(
+      'id', data->'id',
+      'date', data->'date',
+      'startedAt', data->'startedAt',
+      'completedAt', data->'completedAt',
+      'durationMs', data->'durationMs',
+      'modules', data->'modules',
+      'score', data->'score',
+      'status', data->'status'
+    )
+  )
+  || jsonb_build_object(
+       'tasks',
+       CASE
+         WHEN jsonb_typeof(data->'tasks') = 'array' THEN COALESCE(
+           (
+             SELECT jsonb_agg(
+               CASE
+                 WHEN jsonb_typeof(t.task) = 'object' THEN jsonb_strip_nulls(
+                   jsonb_build_object(
+                     'type', t.task->'type',
+                     'totalMs', t.task->'totalMs'
+                   )
+                 )
+                 ELSE '{}'::jsonb
+               END
+               ORDER BY t.ord
+             )
+             FROM jsonb_array_elements(data->'tasks') WITH ORDINALITY AS t(task, ord)
+           ),
+           '[]'::jsonb
+         )
+         ELSE '[]'::jsonb
+       END
+     )
+) AS data`;
+
+/** Validate a YYYY-MM-DD day key and shift it by `deltaDays`, or return null if not a valid calendar date. */
+export function padPostSessionDateBound(value, deltaDays) {
+  if (typeof value !== 'string' || !YMD_RE.test(value)) return null;
+  const utc = ymdToUTC(value);
+  if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 10) !== value) return null;
+  return ymdShift(value, deltaDays);
+}
+
+/** Project a scored session to the lightweight list summary shape (parity with SUMMARY_PROJECTION_SQL). */
+export function projectPostSessionSummary(session) {
+  if (!session || typeof session !== 'object') return session;
+  const summary = {};
+  for (const key of SUMMARY_FIELDS) {
+    if (session[key] != null) summary[key] = session[key];
+  }
+  summary.tasks = Array.isArray(session.tasks)
+    ? session.tasks.map((task) => {
+        if (!task || typeof task !== 'object') return {};
+        const stub = {};
+        if (task.type != null) stub.type = task.type;
+        if (task.totalMs != null) stub.totalMs = task.totalMs;
+        return stub;
+      })
+    : [];
+  return summary;
+}
+
+export async function listScoredSessions(db, { strict: _strict = false, from, to, summary = false } = {}) {
+  const conditions = [`mode = 'test'`];
+  const params = [];
+  // Pad by 1 calendar day on each side so timezone re-derivation in
+  // `withDerivedDayKeys` never misses boundary sessions while still using
+  // `idx_post_runs_mode_day (mode, local_day DESC)`.
+  const paddedFrom = padPostSessionDateBound(from, -1);
+  if (paddedFrom) {
+    params.push(paddedFrom);
+    conditions.push(`local_day >= $${params.length}::date`);
+  }
+  const paddedTo = padPostSessionDateBound(to, 1);
+  if (paddedTo) {
+    params.push(paddedTo);
+    conditions.push(`local_day <= $${params.length}::date`);
+  }
+  const selectExpr = summary ? SUMMARY_PROJECTION_SQL : 'data';
+  const sql = `SELECT ${selectExpr} FROM post_runs WHERE ${conditions.join(' AND ')} ORDER BY started_at, id`;
+  const result = params.length ? await db.query(sql, params) : await db.query(sql);
   return result.rows.map((row) => row.data);
 }
 

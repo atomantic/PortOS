@@ -17,6 +17,8 @@ import {
   getScoredSession as getScoredSessionDb,
   listScoredSessions as listScoredSessionsDb,
   listTrainingEntries as listTrainingEntriesDb,
+  padPostSessionDateBound,
+  projectPostSessionSummary,
   saveNormalizedRun,
   scrubLearnCardContent as scrubLearnCardContentDb,
   scrubLearnCardRecord,
@@ -79,10 +81,24 @@ async function scrubFileStores(scrubRecord) {
   return { sessionsUpdated, attemptsUpdated };
 }
 
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 function makeFileBackend() {
   return {
     name: 'file',
-    listScoredSessions: loadFileSessions,
+    listScoredSessions: async ({ strict = true, from, to, summary = false } = {}) => {
+      let sessions = await loadFileSessions({ strict });
+      const paddedFrom = padPostSessionDateBound(from, -1);
+      const paddedTo = padPostSessionDateBound(to, 1);
+      if (paddedFrom || paddedTo) {
+        sessions = sessions.filter((session) => {
+          const storedDay = typeof session?.date === 'string' ? session.date.slice(0, 10) : '';
+          if (!YMD_RE.test(storedDay)) return true;
+          return (!paddedFrom || storedDay >= paddedFrom) && (!paddedTo || storedDay <= paddedTo);
+        });
+      }
+      return summary ? sessions.map(projectPostSessionSummary) : sessions;
+    },
     getScoredSession: async (id) => (await loadFileSessions()).find((session) => session.id === id) || null,
     saveScoredSession: (session) => queueSessionsWrite(async () => {
       const sessions = await loadFileSessions();

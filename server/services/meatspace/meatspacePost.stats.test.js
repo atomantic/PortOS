@@ -156,6 +156,57 @@ describe('POST readers re-derive day keys after a timezone change (issue #4168)'
     expect(await getPostSessions('2026-07-18', '2026-07-18')).toHaveLength(1);
   });
 
+  it('summary=true matches exact re-derived timezone filtering and omits bulky task fields', async () => {
+    freezeAt('2026-07-18T12:00:00Z', 'UTC');
+    mockHistory([
+      {
+        id: 'la-1',
+        date: '2026-07-16',
+        startedAt: '2026-07-17T05:30:00.000Z',
+        completedAt: '2026-07-17T05:35:00.000Z',
+        durationMs: 300000,
+        modules: ['mental-math'],
+        score: 80,
+        tasks: [{
+          module: 'mental-math',
+          type: 'multiplication',
+          totalMs: 300000,
+          questions: [{ prompt: '6x7', answered: 42, correct: true }],
+          drillData: { secret: true },
+        }],
+      },
+      {
+        id: 'la-2',
+        date: '2026-07-17',
+        startedAt: '2026-07-18T05:30:00.000Z',
+        completedAt: '2026-07-18T05:34:00.000Z',
+        durationMs: 240000,
+        modules: ['llm-drills'],
+        score: 90,
+        tasks: [{
+          module: 'llm-drills',
+          type: 'word-association',
+          totalMs: 240000,
+          responses: [{ prompt: 'sky', response: 'blue' }],
+          evaluation: { overallScore: 90, scores: [{ score: 90, feedback: 'great' }] },
+        }],
+      },
+    ]);
+
+    expect(await getPostSessions('2026-07-16', '2026-07-16', { summary: true })).toEqual([]);
+    const summaries = await getPostSessions('2026-07-18', '2026-07-18', { summary: true });
+    expect(summaries).toEqual([{
+      id: 'la-2',
+      date: '2026-07-18',
+      startedAt: '2026-07-18T05:30:00.000Z',
+      completedAt: '2026-07-18T05:34:00.000Z',
+      durationMs: 240000,
+      modules: ['llm-drills'],
+      score: 90,
+      tasks: [{ type: 'word-association', totalMs: 240000 }],
+    }]);
+  });
+
   it('getPostSession re-keys the single record the same way the list does', async () => {
     freezeAt('2026-07-18T12:00:00Z', 'UTC');
     mockHistory(laHistory.map((s, i) => ({ ...s, id: `s${i}` })));
