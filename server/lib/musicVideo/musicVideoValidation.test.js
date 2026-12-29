@@ -96,3 +96,15 @@ describe('scene lastFailure slot (#24607)', () => {
     expect(musicVideoSceneUpdateSchema.safeParse({ lastFailure: { ...failure, slot: 'middle' } }).success).toBe(false);
   });
 });
+
+describe('Substack post format', () => {
+  it.each(['video', 'article'])('validates and persists %s', (substackFormat) => {
+    const choice = { substackFormat };
+    expect(musicVideoPublishPrepareSchema.parse(choice)).toEqual(choice);
+    expect(musicVideoPublishCopyPatchSchema.parse({ postOptions: { substack: choice } })).toEqual({ postOptions: { substack: choice } });
+  });
+  it('rejects a malformed format at both boundaries', () => {
+    expect(musicVideoPublishPrepareSchema.safeParse({ substackFormat: 'unknown' }).success).toBe(false);
+    expect(musicVideoPublishCopyPatchSchema.safeParse({ postOptions: { substack: { substackFormat: 'unknown' } } }).success).toBe(false);
+  });
+});

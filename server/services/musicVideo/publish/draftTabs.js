@@ -82,7 +82,7 @@ export function createDraftTabs({ idPrefix, emit, present }) {
    * `mediaDir` holds copies made for this upload. The browser reads them until the tab is gone, so they go with
    * the tab; `sharedCopyGc.js` removes those of a tab that stays open after its post.
    */
-  function open({ deps = {}, label, stepLabel, opening, progress, mediaDir, replaces }, fill, opened) {
+  function open({ deps = {}, label, stepLabel, opening, progress, mediaDir, replaces, beforeOpen }, fill, opened) {
     // The PortOS Browser fills one post at a time (X can hold it for minutes while its
     // upload finishes): say what this fill waits on, then what it is doing.
     const holder = browserOperationInProgress();
@@ -92,6 +92,8 @@ export function createDraftTabs({ idPrefix, emit, present }) {
     }
     let tab = null;
     return serializeBrowserOperation(async () => {
+      try { await beforeOpen?.(); }
+      catch (err) { await removeSharedCopyDir(mediaDir); throw err; }
       progress('filling', opening);
       const { browser, context } = await (deps.connect || connectPortosBrowser)().catch(async (err) => {
         await removeSharedCopyDir(mediaDir);
