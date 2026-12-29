@@ -38,6 +38,47 @@ describe('Settings › Software › Homebrew', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('shows a failed first read and retries into the Homebrew section', async () => {
+    getHomebrewStatus
+      .mockRejectedValueOnce(Object.assign(new Error('brew info failed: broken tap'), { code: 'HOMEBREW_READ_FAILED' }))
+      .mockResolvedValueOnce(status);
+    render(<HomebrewUpgrades className="mt-3" />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Homebrew — brew info failed: broken tap');
+    expect(screen.getByRole('alert')).toHaveClass('mt-3');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByLabelText('pgvector')).toBeInTheDocument();
+    expect(getHomebrewStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a failed first read when the Software page refreshes', async () => {
+    getHomebrewStatus
+      .mockRejectedValueOnce(Object.assign(new Error('brew outdated timed out'), { code: 'HOMEBREW_TIMEOUT' }))
+      .mockResolvedValueOnce(status);
+    const view = render(<HomebrewUpgrades refreshNonce={0} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('brew outdated timed out');
+    view.rerender(<HomebrewUpgrades refreshNonce={1} />);
+
+    expect(await screen.findByLabelText('pgvector')).toBeInTheDocument();
+    expect(getHomebrewStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the loaded package list after a failed background read', async () => {
+    getHomebrewStatus
+      .mockResolvedValueOnce(status)
+      .mockRejectedValueOnce(new Error('brew info failed during refresh'));
+    render(<HomebrewUpgrades />);
+
+    expect(await screen.findByLabelText('pgvector')).toBeInTheDocument();
+    act(() => fire('software:changed', {}));
+
+    await waitFor(() => expect(getHomebrewStatus).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('pgvector')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load Homebrew/)).not.toBeInTheDocument();
+  });
+
   it('leaves a breaking upgrade unticked and asks before upgrading it', async () => {
     upgradeHomebrewPackages.mockRejectedValueOnce(Object.assign(new Error('pgvector: drops postgresql@17'), { code: 'HOMEBREW_UPGRADE_RISK' }));
     upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, jobId: 'brew-job', kind: 'upgrade', names: ['pgvector', 'ffmpeg', 'wget'] });
