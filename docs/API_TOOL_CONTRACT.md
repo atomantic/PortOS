@@ -88,7 +88,8 @@ The answer is advisory: never an authorization, a safety verdict or a check
 before a destructive action. A completed call with `kind: "abstained"` and a
 failed call both mean there is no answer, and the caller decides. The text is
 screened by the abuse guard unless the caller sets `untrusted` to `false`,
-which is only for text it or the operator wrote. `accurate` is answered by
-the Local Classifier only; `fast` asks the Fast Local Model first, which is
-quicker and less accurate. Refusal codes and floors are in [Decision
-classifier setup](JEV_SETUP.md#ad-hoc-decisions).
+which is only for text it or the operator wrote. The Local Classifier (`jev`)
+answers `accurate` requests. The quicker and less accurate Fast Local Model
+(`laya-mlx`) gets the first attempt for `fast` requests. See
+[Decision classifier setup](JEV_SETUP.md#ad-hoc-decisions) for refusal codes
+and floors.

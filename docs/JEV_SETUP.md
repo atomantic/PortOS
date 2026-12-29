@@ -32,8 +32,8 @@ for the service boundary.
 
 ### Install and diagnose
 
-Choose **Install** in Local Classifier Setup. From the
-primary installation checkout you can also run:
+Choose **Install** in **Local Classifier Setup**. From the primary
+installation checkout you can also run:
 
 ```sh
 node scripts/setup-jev.js --status
@@ -67,8 +67,8 @@ A manual request takes 2–32 hypotheses of at most 512 characters each and
 a premise of at most 32,000 characters. The rendered pair also has to fit
 the model window. Shorten oversize input and honor abstentions. If the trained
 Local Classifier head is invalid, unreadable or incompatible with the checkpoint,
-discard it to return to the stock scorer or
-retrain it against the installed revision.
+discard it to return to the stock scorer or retrain it against the installed
+revision.
 
 ### Integration policy
 
@@ -95,9 +95,8 @@ overview's selector to pin Local Classifier or Fast Local Model. An adopted
 embedding head is eligible for its own decision under `auto`. Fast Local Model
 can answer an explicit `fast` request and is measured on shipped `accurate`
 decisions. A machine with only the Fast Local Model therefore needs another
-eligible engine to answer those
-integrations locally. The overview shows the resolution for both profiles
-and counts agreement per decision and engine.
+eligible engine to answer those integrations locally. The overview shows the
+resolution for both profiles and counts agreement per decision and engine.
 
 ### Wording evaluation
 
@@ -129,7 +128,8 @@ The [API tool contract](API_TOOL_CONTRACT.md) describes `portos.decide`.
 result as advice and honor `kind: "abstained"` with `choice: null`. The
 default profile is `accurate`. Minimum margins are 0.25 for Local Classifier
 and 0.5 for Fast Local Model. `minMargin` can raise these floors. If the
-Local Classifier's rendered options are too long, shorten them and retry after `decide-wording-too-long` (400).
+Local Classifier's rendered options are too long, shorten them and retry
+after `decide-wording-too-long` (400).
 
 `classifiers-disabled`, `classifiers-not-installed` and
 `classifiers-not-ready` (503) identify the missing eligibility condition.
