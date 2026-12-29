@@ -93,7 +93,7 @@ export default function PostSessionDetail({
     }
     getPostRecommendations(1, { silent: true })
       .then(recs => {
-        if (!cancelled) setBenchmarkDue(Boolean(recs?.benchmark?.due));
+        if (!cancelled) setBenchmarkDue(recs?.benchmark?.due === true);
       })
       .catch(() => {
         if (!cancelled) setBenchmarkDue(false);

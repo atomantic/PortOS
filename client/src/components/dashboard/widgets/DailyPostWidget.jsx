@@ -61,7 +61,7 @@ export default function DailyPostWidget() {
         setStatsWeek(week);
         setConfig(cfg);
         setTopRec(recs?.recommendations?.[0] || null);
-        setBenchmarkDue(Boolean(recs?.benchmark?.due));
+        setBenchmarkDue(recs?.benchmark?.due === true);
         setStale(false);
         setLoadedForFeature(true);
         setLoaded(true);
@@ -71,11 +71,12 @@ export default function DailyPostWidget() {
         setStatsWeek(week);
         setConfig(cfg);
         setTopRec(recs?.recommendations?.[0] || null);
-        setBenchmarkDue(Boolean(recs?.benchmark?.due));
+        setBenchmarkDue(false);
         setStale(false);
         setLoadedForFeature(true);
         setLoaded(true);
       } else if (!hasStatsRef.current) {
+        setBenchmarkDue(false);
         setStale(false);
         setLoadedForFeature(true);
         setLoaded(true);
@@ -219,7 +220,7 @@ export default function DailyPostWidget() {
         </div>
       )}
 
-      {benchmarkDue && (
+      {benchmarkDue && !refreshing && !stale && (
         <div className="relative z-10 mt-2 flex items-center">
           <Link
             to="/post/launcher?start=benchmark"
