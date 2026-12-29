@@ -16,11 +16,12 @@
  * Conversation ids are sortable: `ask_<base36-ms-padded>_<hex>`. Lexically
  * sorting filenames descending returns newest-first without reading any
  * file, which lets `listConversations` JSON-parse only the head of the
- * list to fill summaries. Beyond the page cutoff we `stat()` each file
- * (mtime fast path) and only open the JSON for files whose mtime is older
- * than the 30-day expiry — those need a JSON read to honour the `promoted`
- * flag. Net cost: O(limit) JSON reads + O(N) stats for fresh tails, plus
- * O(stale-files) JSON reads for the prune sweep.
+ * list with bounded concurrency to fill summaries. Remaining tail files
+ * are swept asynchronously off the request path (single-flight with a
+ * cooldown window): we `stat()` each tail file (mtime fast path) and only
+ * open the JSON for files whose mtime is older than the 30-day expiry —
+ * those need a JSON read to honour the `promoted` flag. Request-path cost
+ * stays O(limit) JSON reads regardless of total history size.
  */
 
 import { join } from 'node:path';
@@ -28,12 +29,20 @@ import { readdir, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PATHS, atomicWrite, ensureDir, readJSONFile, safeDate, unlinkGuarded } from '../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { VALID_MODES, ID_RE, formatAskId } from '../lib/askConversationIds.js';
 export { VALID_MODES, ID_RE } from '../lib/askConversationIds.js';
 
 export const ASK_DIR = join(PATHS.data, 'ask-conversations');
 export const EXPIRY_DAYS = 30;
 export const TITLE_MAX_LENGTH = 120;
+
+const HEAD_READ_CONCURRENCY = 16;
+const TAIL_PRUNE_CONCURRENCY = 16;
+const TAIL_PRUNE_COOLDOWN_MS = 60_000;
+
+let tailPruneInFlight = null;
+let lastTailPruneAt = 0;
 
 const generateId = () => formatAskId(Date.now(), randomUUID());
 
@@ -91,6 +100,62 @@ async function pruneIfStillExpired(id, expiryMs) {
   return null;
 }
 
+function toSummary(conv) {
+  return {
+    id: conv.id,
+    title: conv.title || '(untitled)',
+    mode: conv.mode,
+    createdAt: conv.createdAt,
+    updatedAt: conv.updatedAt,
+    turnCount: Array.isArray(conv.turns) ? conv.turns.length : 0,
+    // Count promotable assistant answers separately: a conversation can have
+    // turns (turnCount > 0) with no promotable answer when an Ask stream
+    // errors or the client disconnects — either before any assistant text is
+    // persisted (user turn only) OR after only whitespace deltas (a blank
+    // assistant turn). Promotion gates on a NON-EMPTY assistant turn (see
+    // latestAssistantTurn in askPromote.js, which `.trim()`s content), so this
+    // count must apply the same predicate or it would advertise a dead-end row.
+    assistantTurnCount: Array.isArray(conv.turns)
+      ? conv.turns.filter((t) => t?.role === 'assistant' && (t.content || '').trim()).length
+      : 0,
+    promoted: !!conv.promoted,
+  };
+}
+
+async function pruneExpiredTail(tailIds, now, expiryMs) {
+  await mapWithConcurrency(tailIds, TAIL_PRUNE_CONCURRENCY, async (id) => {
+    // Cheap check first — only open the JSON if mtime indicates the file
+    // could be expired. atomicWrite touches mtime on every update.
+    const mtime = await stat(pathFor(id)).then((s) => s.mtimeMs, () => null);
+    if (mtime === null || (now - mtime) <= expiryMs) return;
+    // A failed read returns null and therefore cannot enter the prune path;
+    // preserve that file while the sweep continues over independent records.
+    const conv = await readConversation(id, { strict: false });
+    if (!conv) return;
+    if (await isExpiredUnpinned(id, conv, now, expiryMs)) {
+      await queueConversationWrite(id, () => pruneIfStillExpired(id, expiryMs));
+    }
+  });
+}
+
+function scheduleTailPrune(tailIds, now, expiryMs) {
+  if (tailIds.length === 0) return;
+  if (tailPruneInFlight) return;
+  if (lastTailPruneAt > 0 && (now - lastTailPruneAt) < TAIL_PRUNE_COOLDOWN_MS) return;
+
+  lastTailPruneAt = now;
+  const sweep = pruneExpiredTail(tailIds, now, expiryMs)
+    .catch((err) => {
+      console.error(`❌ Ask tail expiry prune failed: ${err?.code || err?.message || err}`);
+    })
+    .finally(() => {
+      if (tailPruneInFlight === sweep) {
+        tailPruneInFlight = null;
+      }
+    });
+  tailPruneInFlight = sweep;
+}
+
 export async function listConversations({ limit = 50 } = {}) {
   await ensureDir(ASK_DIR);
   const entries = await readdir(ASK_DIR).catch((err) => {
@@ -100,10 +165,9 @@ export async function listConversations({ limit = 50 } = {}) {
 
   // Filenames carry a sortable timestamp prefix (`ask_<base36-ms-padded>_…`)
   // so a descending lexical sort gives newest-first ordering without
-  // reading any file. The two-tier sweep below uses this: JSON-read the
-  // head page for summaries, `stat()` everything else and only JSON-read
-  // tail files whose mtime puts them past the expiry window (those are
-  // pruning candidates and we still need the JSON to honour `promoted`).
+  // reading any file. We read only the head page in bounded-concurrency
+  // batches to fill `summaries`, and decouple tail expiry pruning into a
+  // single-flight background sweep so request latency stays O(limit).
   const ids = entries
     .filter((f) => f.endsWith('.json'))
     .map((f) => f.slice(0, -5))
@@ -113,60 +177,35 @@ export async function listConversations({ limit = 50 } = {}) {
   const summaries = [];
   const now = Date.now();
   const expiryMs = EXPIRY_DAYS * 24 * 60 * 60 * 1000;
+  const effectiveLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : (limit > 0 ? ids.length : 0);
+  let cursor = 0;
 
-  // Two-tier sweep: filenames are newest-first, so we only read JSON for
-  // (a) the head of the list to fill `summaries`, and (b) anything whose
-  // mtime is older than the expiry window — those are pruning candidates
-  // and we still have to open them to honour the `promoted` flag. Fresh
-  // files past the `limit` cutoff are skipped entirely.
-  for (const id of ids) {
-    const headSlot = summaries.length < limit;
-    let conv = null;
-    let mtime = null;
-    if (headSlot) {
+  while (summaries.length < effectiveLimit && cursor < ids.length) {
+    const batchSize = effectiveLimit - summaries.length;
+    const batch = ids.slice(cursor, cursor + batchSize);
+    cursor += batch.length;
+
+    const batchSummaries = await mapWithConcurrency(batch, HEAD_READ_CONCURRENCY, async (id) => {
       // Listing aggregates independent files and never rewrites a skipped
       // record, so one unreadable conversation must not hide every healthy one.
-      conv = await readConversation(id, { strict: false });
-      if (!conv) continue;
-    } else {
-      // Cheap check first — only open the JSON if mtime indicates the file
-      // could be expired. atomicWrite touches mtime on every update.
-      mtime = await stat(pathFor(id)).then((s) => s.mtimeMs, () => null);
-      if (mtime === null) continue;
-      if ((now - mtime) <= expiryMs) continue;
-      // A failed read returns null and therefore cannot enter the prune path;
-      // preserve that file while the sweep continues over independent records.
-      conv = await readConversation(id, { strict: false });
-      if (!conv) continue;
-    }
+      let conv = await readConversation(id, { strict: false });
+      if (!conv) return null;
 
-    if (await isExpiredUnpinned(id, conv, now, expiryMs)) {
-      const current = await queueConversationWrite(id, () => pruneIfStillExpired(id, expiryMs));
-      if (!current) continue;
-      conv = current;
-    }
+      if (await isExpiredUnpinned(id, conv, now, expiryMs)) {
+        conv = await queueConversationWrite(id, () => pruneIfStillExpired(id, expiryMs));
+        if (!conv) return null;
+      }
 
-    if (headSlot) {
-      summaries.push({
-        id: conv.id,
-        title: conv.title || '(untitled)',
-        mode: conv.mode,
-        createdAt: conv.createdAt,
-        updatedAt: conv.updatedAt,
-        turnCount: Array.isArray(conv.turns) ? conv.turns.length : 0,
-        // Count promotable assistant answers separately: a conversation can have
-        // turns (turnCount > 0) with no promotable answer when an Ask stream
-        // errors or the client disconnects — either before any assistant text is
-        // persisted (user turn only) OR after only whitespace deltas (a blank
-        // assistant turn). Promotion gates on a NON-EMPTY assistant turn (see
-        // latestAssistantTurn in askPromote.js, which `.trim()`s content), so this
-        // count must apply the same predicate or it would advertise a dead-end row.
-        assistantTurnCount: Array.isArray(conv.turns)
-          ? conv.turns.filter((t) => t?.role === 'assistant' && (t.content || '').trim()).length
-          : 0,
-        promoted: !!conv.promoted,
-      });
+      return toSummary(conv);
+    });
+
+    for (const summary of batchSummaries) {
+      if (summary) summaries.push(summary);
     }
+  }
+
+  if (cursor < ids.length) {
+    scheduleTailPrune(ids.slice(cursor), now, expiryMs);
   }
 
   return summaries;
@@ -343,6 +382,22 @@ export async function eraseSourceIds(sourceIds) {
   });
 }
 
+async function flushTailPrune() {
+  if (tailPruneInFlight) await tailPruneInFlight;
+}
+
+async function resetTailPrune() {
+  await flushTailPrune();
+  lastTailPruneAt = 0;
+}
+
 // Test helper — exposed so tests can introspect/clean state without
 // duplicating path math. Not part of the public API.
-export const __test = { pathFor, generateId, ASK_DIR };
+export const __test = {
+  pathFor,
+  generateId,
+  ASK_DIR,
+  TAIL_PRUNE_COOLDOWN_MS,
+  flushTailPrune,
+  resetTailPrune,
+};

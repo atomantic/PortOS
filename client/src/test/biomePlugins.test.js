@@ -10,6 +10,8 @@ const LEGACY_THREE = ['three', 'examples', 'jsm'].join('/');
 const LEGACY_FLEX_SHRINK = ['flex', 'shrink-0'].join('-');
 const LEGACY_BG_GRADIENT = ['bg', 'gradient-to'].join('-');
 const LEGACY_OUTLINE_NONE = ['outline', 'none'].join('-');
+const LEGACY_VAR_PREFIX = ['[var(', '--'].join('');
+const LEGACY_BANG = '!';
 const BIOME_CONFIG_FILES = [
   'biome.jsonc',
   'lint-no-global-shadow.grit',
@@ -110,6 +112,13 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       `<input className="w-full focus:${LEGACY_OUTLINE_NONE} focus:border-port-accent" />;`,
       `<button className={\`px-2 focus-visible:${LEGACY_OUTLINE_NONE} \${tone}\`} />;`,
       `const pickerClass = 'peer-focus-visible:${LEGACY_OUTLINE_NONE} peer-focus-visible:ring-2';`,
+      `<div className="bg-${LEGACY_VAR_PREFIX}wr-reading-paper)]" />;`,
+      `<div className={\`lg:w-${LEGACY_VAR_PREFIX}sidebar-w)] \${tone}\`} />;`,
+      `const termTextClass = 'text-${LEGACY_VAR_PREFIX}port-terminal-text)]/75';`,
+      `<button className="vs-field ${LEGACY_BANG}py-1" />;`,
+      `<button className={\`${LEGACY_BANG}min-h-9 pointer-coarse:${LEGACY_BANG}min-h-11 \${tone}\`} />;`,
+      `const activeHeading = '${LEGACY_BANG}border-port-accent/40';`,
+      `const hiddenLegacy = 'sm:${LEGACY_BANG}hidden';`,
     ];
 
     const source = [
@@ -177,7 +186,12 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       `const nonBoundaryShrink = 'my-${LEGACY_FLEX_SHRINK} ${LEGACY_FLEX_SHRINK}0 ${LEGACY_FLEX_SHRINK}-custom';`,
       `const nonBoundaryGrad = 'custom-${LEGACY_BG_GRADIENT}-r ${LEGACY_BG_GRADIENT}-right ${LEGACY_BG_GRADIENT}-top';`,
       `const nonBoundaryOutline = 'my-${LEGACY_OUTLINE_NONE} ${LEGACY_OUTLINE_NONE}0 ${LEGACY_OUTLINE_NONE}-custom';`,
-      `// ${LEGACY_FLEX_SHRINK} ${LEGACY_BG_GRADIENT}-r ${LEGACY_OUTLINE_NONE}`,
+      '<div className="bg-(--wr-reading-paper) text-(--port-terminal-text)/75 lg:w-(--sidebar-w)" />;',
+      '<div className={`bg-(--wr-reading-paper)/85 ${tone}`} />;',
+      '<button className="min-h-9! px-2! py-1! pointer-coarse:min-h-11! border-port-accent/40! bg-[#3a3a40]!" />;',
+      '<button className={`py-1! sm:hidden! ${tone}`} />;',
+      'const plainCssAndEnglish = "color: var(--port-terminal-text) !important; Hello! Wait! text-sm foo!py-1";',
+      `// ${LEGACY_FLEX_SHRINK} ${LEGACY_BG_GRADIENT}-r ${LEGACY_OUTLINE_NONE} ${LEGACY_BANG}py-1 bg-${LEGACY_VAR_PREFIX}wr-reading-paper)]`,
     ];
 
     const fixtureDir = join(root, 'src', 'components');
@@ -266,8 +280,12 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
           `const c = \`${LEGACY_BG_GRADIENT}-bl from-black to-transparent\`;`,
           `const d = 'focus:${LEGACY_OUTLINE_NONE}';`,
           `const e = \`peer-focus-visible:${LEGACY_OUTLINE_NONE} \${tone}\`;`,
-          "const ok1 = 'shrink-0 bg-linear-to-r from-port-accent to-cyan-400 focus:outline-hidden';",
-          `const ok2 = 'my-${LEGACY_FLEX_SHRINK} ${LEGACY_BG_GRADIENT}-right my-${LEGACY_OUTLINE_NONE}';`,
+          `const f = 'bg-${LEGACY_VAR_PREFIX}wr-reading-paper)]';`,
+          `const g = 'text-${LEGACY_VAR_PREFIX}port-terminal-text)]/75';`,
+          `const h = '${LEGACY_BANG}py-1';`,
+          `const i = \`pointer-coarse:${LEGACY_BANG}min-h-11 \${tone}\`;`,
+          "const ok1 = 'shrink-0 bg-linear-to-r from-port-accent to-cyan-400 focus:outline-hidden bg-(--wr-reading-paper) text-(--port-terminal-text)/75 py-1! pointer-coarse:min-h-11!';",
+          `const ok2 = 'my-${LEGACY_FLEX_SHRINK} ${LEGACY_BG_GRADIENT}-right my-${LEGACY_OUTLINE_NONE} !important Hello! text-sm';`,
         ].join('\n'),
       );
       const twResult = spawnSync(process.execPath, [
@@ -278,13 +296,27 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       const { diagnostics: twDiagnostics } = JSON.parse(twResult.stdout);
       expect(twDiagnostics.map(({ category, severity, location }) => [
         category, severity, location?.start?.line,
-      ])).toEqual([['plugin', 'error', 1], ['plugin', 'error', 2], ['plugin', 'error', 3], ['plugin', 'error', 4], ['plugin', 'error', 5]]);
+      ])).toEqual([
+        ['plugin', 'error', 1],
+        ['plugin', 'error', 2],
+        ['plugin', 'error', 3],
+        ['plugin', 'error', 4],
+        ['plugin', 'error', 5],
+        ['plugin', 'error', 6],
+        ['plugin', 'error', 7],
+        ['plugin', 'error', 8],
+        ['plugin', 'error', 9],
+      ]);
       const diagnosticText = (d) => (Array.isArray(d.message) ? d.message.map((part) => part.content ?? '').join('') : String(d.description ?? d.message ?? ''));
       expect(diagnosticText(twDiagnostics[0])).toContain('shrink-0');
       expect(diagnosticText(twDiagnostics[1])).toContain('bg-linear-to-*');
       expect(diagnosticText(twDiagnostics[2])).toContain('bg-linear-to-*');
       expect(diagnosticText(twDiagnostics[3])).toContain('outline-hidden');
       expect(diagnosticText(twDiagnostics[4])).toContain('outline-hidden');
+      expect(diagnosticText(twDiagnostics[5])).toContain('(--...)');
+      expect(diagnosticText(twDiagnostics[6])).toContain('(--...)');
+      expect(diagnosticText(twDiagnostics[7])).toContain("trailing '!'");
+      expect(diagnosticText(twDiagnostics[8])).toContain("trailing '!'");
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });

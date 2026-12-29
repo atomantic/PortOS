@@ -3,6 +3,7 @@ import { Link } from '../lib/router/index.js';
 import { isUnsaved } from '../lib/runwayCreativeTasks.js';
 import { runwayCreativeTask, runwayCreativeImport } from '../services/apiRunwayCreative.js';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair.jsx';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const OPTIONS = { silent: true };
 const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', 'endFrame'];
@@ -52,6 +53,7 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRe
       {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
       {task.status === 'imported' && task.key && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={onRemix}>Remix</button>}
       {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
+      {task.status === 'running' && <RenderPracticeOffer />}
       {task.status !== 'running' && (confirmingClear
         ? <ConfirmButtonPair prompt="Discard this unsaved result?" confirmText="Yes, discard" ariaLabel="Confirm discard unsaved result" onConfirm={() => onChange(null)} onCancel={() => setConfirmingClear(false)} />
         : <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={clear}>Clear result</button>)}

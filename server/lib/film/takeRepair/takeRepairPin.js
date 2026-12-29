@@ -24,7 +24,7 @@ export const TAKE_REPAIR_FAULT_RESULTS = ['fixed', 'not-fixed', 'unchecked'];
 /** A still is also inspected whole, so a fix in one region cannot hide a new break elsewhere. */
 export const TAKE_REPAIR_FULL_IMAGE_RESULTS = ['ok', 'problem', 'unchecked'];
 /** Scalar request fields, in display order. */
-export const TAKE_REPAIR_REQUEST_FIELDS = Object.freeze([['model', 'Model'], ['camera', 'Camera'], ['audio', 'Audio']]);
+const TAKE_REPAIR_REQUEST_FIELDS = Object.freeze([['model', 'Model'], ['camera', 'Camera'], ['audio', 'Audio']]);
 
 const known = (value) => value !== null && value !== undefined;
 const collapse = (text) => String(text).replace(/\s+/g, ' ').trim();
@@ -84,7 +84,7 @@ export function countPhrase(text, phrase) {
  * occurrence left; `reduced`: a repeated occurrence was dropped; `absent`: the baseline never
  * worded it, so only a visual check can speak for it; `unknown`: either prompt was not recorded.
  */
-export function protectedWordingChanges(baselinePrompt, proposedPrompt, preserve = []) {
+function protectedWordingChanges(baselinePrompt, proposedPrompt, preserve = []) {
   return preserve.map((phrase) => {
     if (!known(baselinePrompt) || !known(proposedPrompt)) return { phrase, status: 'unknown', before: null, after: null };
     const before = countPhrase(baselinePrompt, phrase);

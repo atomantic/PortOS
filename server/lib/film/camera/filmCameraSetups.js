@@ -26,7 +26,7 @@ export const FILM_CAMERA_ID_PATTERN = /^cam-[a-z0-9-]{1,40}$/;
 const options = (rows) => Object.freeze(rows.map(([value, label, text]) => Object.freeze({ value, label, text })));
 const fromVocabulary = (values, table) => options(values.map((value) => [value, table[value]?.[0] ?? value, table[value]?.[1] ?? value]));
 
-export const FILM_CAMERA_HEIGHTS = options([
+const FILM_CAMERA_HEIGHTS = options([
   ['ground', 'Ground level', 'the camera at ground level'],
   ['knee', 'Knee height', 'the camera at about knee height'],
   ['waist', 'Waist height', 'the camera at about waist height'],
@@ -37,7 +37,7 @@ export const FILM_CAMERA_HEIGHTS = options([
   ['aerial', 'In the air', 'the camera flying high in the air'],
 ]);
 
-export const FILM_CAMERA_ANGLES = fromVocabulary(SHOT_ANGLES, {
+const FILM_CAMERA_ANGLES = fromVocabulary(SHOT_ANGLES, {
   'eye-level': ['Level', 'pointed level at the subject'],
   high: ['Looking down', 'tilted down toward the subject'],
   low: ['Looking up', 'tilted up toward the subject'],
@@ -47,7 +47,7 @@ export const FILM_CAMERA_ANGLES = fromVocabulary(SHOT_ANGLES, {
   dutch: ['Dutch tilt', 'rolled so the horizon slants'],
 });
 
-export const FILM_CAMERA_SIZES = fromVocabulary(SHOT_TYPES, {
+const FILM_CAMERA_SIZES = fromVocabulary(SHOT_TYPES, {
   'extreme-wide': ['Extreme wide', 'an extreme wide shot'],
   wide: ['Wide', 'a wide shot'],
   full: ['Full', 'a full shot, head to toe'],
@@ -63,7 +63,7 @@ export const FILM_CAMERA_SIZES = fromVocabulary(SHOT_TYPES, {
   pov: ['Point of view', 'a point-of-view shot'],
 });
 
-export const FILM_CAMERA_DISTANCES = options([
+const FILM_CAMERA_DISTANCES = options([
   ['within-reach', 'Within reach', "within arm's reach of the subject"],
   ['few-steps', 'A few steps', 'a few steps from the subject'],
   ['across-room', 'Across the room', 'across the room from the subject'],
@@ -71,13 +71,13 @@ export const FILM_CAMERA_DISTANCES = options([
   ['distant', 'Distant', 'a long way off from the subject'],
 ]);
 
-export const FILM_CAMERA_LENSES = fromVocabulary(SHOT_LENSES, {
+const FILM_CAMERA_LENSES = fromVocabulary(SHOT_LENSES, {
   'wide-angle': ['Wide-angle', 'a wide-angle lens that stretches depth'],
   normal: ['Normal', 'a normal lens with natural perspective'],
   telephoto: ['Telephoto', 'a telephoto lens that flattens depth'],
 });
 
-export const FILM_CAMERA_SUPPORTS = options([
+const FILM_CAMERA_SUPPORTS = options([
   ['handheld', 'Handheld', 'handheld, with slight natural shake'],
   ['shoulder', 'Shoulder rig', 'on the shoulder, with a gentle sway'],
   ['body-mount', 'Body mount', 'mounted on the body, moving with it'],

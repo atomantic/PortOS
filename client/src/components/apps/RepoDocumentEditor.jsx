@@ -58,7 +58,7 @@ export default function RepoDocumentEditor({ editor }) {
         value={text}
         onChange={(event) => editor.setText(event.target.value)}
         disabled={editor.saving || editor.opening}
-        className="w-full h-[500px] bg-[var(--port-terminal-bg)] text-[var(--port-terminal-text)] border border-port-border rounded-lg p-3 font-mono text-sm resize-y focus:outline-hidden focus:border-port-accent/50"
+        className="w-full h-[500px] bg-(--port-terminal-bg) text-(--port-terminal-text) border border-port-border rounded-lg p-3 font-mono text-sm resize-y focus:outline-hidden focus:border-port-accent/50"
         spellCheck={false}
       />
     </div>

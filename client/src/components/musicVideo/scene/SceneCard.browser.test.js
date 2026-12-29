@@ -194,10 +194,10 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       expect(await b.isVisible()).toBe(true);
       expect(await clock()).toBeCloseTo(0.25);
       const frame = b.locator('video');
-      const waitFrame = async (sec) => page.waitForFunction(
-        ({ el, sec }) => !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - sec) < 0.002,
-        { el: await frame.elementHandle(), sec },
-      );
+      const waitFrame = (sec) => expect.poll(
+        () => frame.evaluate((el, target) => !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - target) < 0.002, sec),
+        { timeout: 4000 },
+      ).toBe(true);
       await waitFrame(0.50);
       await page.keyboard.press('ArrowRight');
       expect(await clock()).toBeCloseTo(0.25 + 1 / 24, 4);
@@ -366,7 +366,10 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       const end = page.getByRole('textbox', { name: 'End frame prompt' });
       const fit = async (locator) => {
         await locator.waitFor({ state: 'visible' });
-        await page.waitForFunction(el => el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1, await locator.elementHandle(), { timeout: 5000 });
+        await expect.poll(
+          () => locator.evaluate(el => el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1),
+          { timeout: 5000 },
+        ).toBe(true);
         return locator.evaluate(el => el.clientHeight);
       };
       const initialHeight = await fit(start);
@@ -385,13 +388,17 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await fit(start);
       const wideWidth = await start.evaluate(el => el.clientWidth);
       await page.setViewportSize({ width: 420, height: 900 });
-      await page.waitForFunction(([el, oldWidth]) => el.clientWidth !== oldWidth,
-        [await start.elementHandle(), wideWidth], { timeout: 5000 });
+      await expect.poll(
+        () => start.evaluate(el => el.clientWidth),
+        { timeout: 5000 },
+      ).not.toBe(wideWidth);
       const middleHeight = await fit(start);
       const middleWidth = await start.evaluate(el => el.clientWidth);
       await page.locator('main').evaluate(el => { el.style.width = '100px'; });
-      await page.waitForFunction(([el, oldHeight]) => el.clientHeight > oldHeight && el.scrollHeight <= el.clientHeight + 1,
-        [await start.elementHandle(), middleHeight], { timeout: 5000 });
+      await expect.poll(
+        () => start.evaluate((el, oldHeight) => el.clientHeight > oldHeight && el.scrollHeight <= el.clientHeight + 1, middleHeight),
+        { timeout: 5000 },
+      ).toBe(true);
       expect(await start.evaluate(el => el.clientWidth)).toBeLessThan(middleWidth);
       // Exercise the same labeled tabs after the strip starts scrolling.
       const show = page.getByRole('tablist', { name: 'Show', exact: true });

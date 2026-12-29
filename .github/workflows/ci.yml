@@ -264,28 +264,32 @@ jobs:
       # venv with the repo's hashed numpy and Pillow pins and make those suites
       # fail rather than skip if no capable interpreter resolves. Never touches
       # system Python.
+      - name: Detect host Python version for CTC virtualenv
+        id: ctc-python
+        if: steps.tool-selection.outputs.numpy == 'true'
+        run: |
+          py_version="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+          echo "version=$py_version" >> "$GITHUB_OUTPUT"
+
       - name: Restore CTC numpy virtualenv
         id: ctc-venv-restore
-        if: steps.tool-selection.outputs.numpy == 'true' && (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        if: steps.tool-selection.outputs.numpy == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
-          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt') }}
-
-      - name: Cache CTC numpy virtualenv
-        id: ctc-venv-cache
-        if: steps.tool-selection.outputs.numpy == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ctc-venv
-          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt') }}
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.ctc-python.outputs.version }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt') }}
 
       - name: Provide numpy for the CTC Viterbi tests
         if: steps.tool-selection.outputs.numpy == 'true'
         env:
-          CTC_VENV_CACHE_HIT: ${{ steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit }}
+          CTC_VENV_CACHE_HIT: ${{ steps.ctc-venv-restore.outputs.cache-hit }}
         run: |
-          if [ "$CTC_VENV_CACHE_HIT" != "true" ]; then
+          rebuild=true
+          if [ "$CTC_VENV_CACHE_HIT" = "true" ] && "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy, PIL' 2>/dev/null; then
+            rebuild=false
+          fi
+          if [ "$rebuild" = "true" ]; then
+            rm -rf "$RUNNER_TEMP/ctc-venv"
             # One package's hashed stanzas; fails when the lock no longer pins it.
             stanza() {
               awk -v pin="^$1==" '$0 ~ pin { if (collecting) print block; block = $0; collecting = 1; found = 1; next }
@@ -304,6 +308,15 @@ jobs:
           "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy, PIL'
           echo "PORTOS_TEST_PYTHON=$RUNNER_TEMP/ctc-venv/bin/python" >> "$GITHUB_ENV"
           echo "CI_EXPECT_NUMPY_PYTHON=true" >> "$GITHUB_ENV"
+
+      - name: Save CTC numpy virtualenv
+        id: ctc-venv-save
+        if: steps.tool-selection.outputs.numpy == 'true' && steps.ctc-venv-restore.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ctc-venv
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.ctc-python.outputs.version }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt') }}
 
       - name: Run server tests
         id: server-tests

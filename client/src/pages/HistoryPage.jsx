@@ -28,7 +28,7 @@ const HISTORY_TAB_PRESENTATION = {
   'process-history': { icon: Terminal },
 };
 
-export const HISTORY_TABS = Object.freeze(buildPageNavTabs(getPageNavTabs('devtools-history'), HISTORY_TAB_PRESENTATION, 'History'));
+const HISTORY_TABS = Object.freeze(buildPageNavTabs(getPageNavTabs('devtools-history'), HISTORY_TAB_PRESENTATION, 'History'));
 const VALID_TAB_IDS = new Set(HISTORY_TABS.map((entry) => entry.id));
 const PAGE_SIZE = 100;
 

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdirSync, rmSync } from 'node:fs';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 
 const { TEMP_ROOT } = vi.hoisted(() => {
   const { mkdtempSync } = require('node:fs');
@@ -8,9 +8,23 @@ const { TEMP_ROOT } = vi.hoisted(() => {
   return { TEMP_ROOT: mkdtempSync(join(tmpdir(), 'ask-conversations-')) };
 });
 
-// Test-only hook: runs once, after the sweep's first read of `path`, so a
-// concurrent write can land between the sweep's read and its delete.
-const hooks = vi.hoisted(() => ({ afterRead: null }));
+// Test-only hooks:
+// - afterRead: runs once after the sweep's first read of `path` (or for every read if `matchAll` is set)
+// - onStat: intercepts `fs/promises.stat` to observe or gate tail stat calls
+const hooks = vi.hoisted(() => ({ afterRead: null, onStat: null }));
+
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
+  return {
+    ...actual,
+    stat: async (path, ...rest) => {
+      if (hooks.onStat) {
+        return hooks.onStat(path, () => actual.stat(path, ...rest));
+      }
+      return actual.stat(path, ...rest);
+    },
+  };
+});
 
 vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
@@ -19,10 +33,14 @@ vi.mock('../lib/fileUtils.js', async () => {
     PATHS: { ...actual.PATHS, data: TEMP_ROOT },
     readJSONFile: async (path, ...rest) => {
       const data = await actual.readJSONFile(path, ...rest);
-      if (hooks.afterRead && hooks.afterRead.path === path) {
-        const { run } = hooks.afterRead;
-        hooks.afterRead = null;
-        await run();
+      if (hooks.afterRead) {
+        if (typeof hooks.afterRead === 'function') {
+          await hooks.afterRead(path);
+        } else if (hooks.afterRead.path === path) {
+          const { run } = hooks.afterRead;
+          hooks.afterRead = null;
+          await run();
+        }
       }
       return data;
     },
@@ -31,15 +49,27 @@ vi.mock('../lib/fileUtils.js', async () => {
 
 const convs = await import('./askConversations.js');
 
-afterAll(() => {
+afterAll(async () => {
+  hooks.afterRead = null;
+  hooks.onStat = null;
+  await convs.__test.resetTailPrune();
   rmSync(TEMP_ROOT, { recursive: true, force: true });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  hooks.afterRead = null;
+  hooks.onStat = null;
+  await convs.__test.resetTailPrune();
   // Fresh scratch state per test — rm then recreate the same dir so the
   // vi.mock of PATHS.data still resolves to a real path.
   rmSync(TEMP_ROOT, { recursive: true, force: true });
   mkdirSync(TEMP_ROOT, { recursive: true });
+});
+
+afterEach(async () => {
+  hooks.afterRead = null;
+  hooks.onStat = null;
+  await convs.__test.resetTailPrune();
 });
 
 describe('askConversations', () => {
@@ -306,6 +336,169 @@ describe('askConversations', () => {
 
       const summaries = await convs.listConversations();
       expect(summaries.find((s) => s.id === promoted.id)).toBeDefined();
+    });
+
+    it('backfills the head page when head files are expired or unreadable', async () => {
+      const ids = Array.from({ length: 6 }, (_, i) => `ask_00000000${i + 1}_0000000${i + 1}`);
+      for (const id of ids) {
+        await convs.createConversation({ requestedId: id, title: `conv ${id}` });
+      }
+
+      // Newest file (#6) is corrupted/unreadable; #5 is expired and unpinned.
+      const unreadablePath = convs.__test.pathFor(ids[5]);
+      writeFileSync(unreadablePath, '{"truncated":');
+
+      const expiredPath = convs.__test.pathFor(ids[4]);
+      const expiredData = JSON.parse(readFileSync(expiredPath, 'utf-8'));
+      expiredData.updatedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
+      writeFileSync(expiredPath, JSON.stringify(expiredData));
+
+      const summaries = await convs.listConversations({ limit: 3 });
+      expect(summaries.map((s) => s.id)).toEqual([ids[3], ids[2], ids[1]]);
+      // Expired head file is pruned; unreadable file is preserved untouched.
+      expect(existsSync(expiredPath)).toBe(false);
+      expect(readFileSync(unreadablePath, 'utf-8')).toBe('{"truncated":');
+    });
+
+    it('preserves exact newest-first lexical ordering under concurrent head reads', async () => {
+      const ids = Array.from(
+        { length: 24 },
+        (_, i) => `ask_${String(i + 1).padStart(9, '0')}_${String(i + 1).padStart(8, '0')}`,
+      );
+      for (const id of ids) {
+        await convs.createConversation({ requestedId: id, title: `title-${id}` });
+      }
+
+      // Delay newer files slightly more than older files so reads complete out of order.
+      hooks.afterRead = async (path) => {
+        const idx = ids.findIndex((id) => convs.__test.pathFor(id) === path);
+        if (idx >= 0) {
+          await new Promise((resolve) => setTimeout(resolve, idx % 5));
+        }
+      };
+
+      const summaries = await convs.listConversations({ limit: 20 });
+      const expected = [...ids].reverse().slice(0, 20);
+      expect(summaries.map((s) => s.id)).toEqual(expected);
+      expect(summaries[0]).toEqual({
+        id: expected[0],
+        title: `title-${expected[0]}`,
+        mode: 'ask',
+        createdAt: expect.any(String),
+        updatedAt: expect.any(String),
+        turnCount: 0,
+        assistantTurnCount: 0,
+        promoted: false,
+      });
+    });
+
+    it('returns without awaiting tail stat calls', async () => {
+      const ids = Array.from({ length: 6 }, (_, i) => `ask_00000000${i + 1}_0000000${i + 1}`);
+      for (const id of ids) {
+        await convs.createConversation({ requestedId: id, title: `conv ${id}` });
+      }
+
+      let releaseTailStats;
+      const tailStatGate = new Promise((resolve) => {
+        releaseTailStats = resolve;
+      });
+      const statPaths = [];
+
+      hooks.onStat = async (path, runActual) => {
+        statPaths.push(path);
+        await tailStatGate;
+        return runActual();
+      };
+
+      const summaries = await convs.listConversations({ limit: 2 });
+      expect(summaries.map((s) => s.id)).toEqual([ids[5], ids[4]]);
+
+      releaseTailStats();
+      await convs.__test.flushTailPrune();
+      expect(statPaths).toHaveLength(4);
+    });
+
+    it('runs background tail pruning single-flight with cooldown and preserves pinned tail files', async () => {
+      const ids = Array.from({ length: 4 }, (_, i) => `ask_00000000${i + 1}_0000000${i + 1}`);
+      for (const id of ids) {
+        await convs.createConversation({ requestedId: id, title: `conv ${id}` });
+      }
+      // Pin #1 so it survives background tail pruning; leave #2 unpinned so it is pruned.
+      await convs.setPromoted(ids[0], true);
+
+      const staleMs = Date.now() - 31 * 24 * 60 * 60 * 1000;
+      const staleDate = new Date(staleMs);
+      for (const id of [ids[0], ids[1]]) {
+        const path = convs.__test.pathFor(id);
+        const data = JSON.parse(readFileSync(path, 'utf-8'));
+        data.updatedAt = staleDate.toISOString();
+        writeFileSync(path, JSON.stringify(data));
+        utimesSync(path, staleDate, staleDate);
+      }
+
+      let releaseTailStats;
+      const tailStatGate = new Promise((resolve) => {
+        releaseTailStats = resolve;
+      });
+      const statPaths = [];
+      hooks.onStat = async (path, runActual) => {
+        statPaths.push(path);
+        await tailStatGate;
+        return runActual();
+      };
+
+      // Two overlapping list calls while the first background sweep is in-flight
+      // must not stack a second tail scan.
+      const first = await convs.listConversations({ limit: 2 });
+      const second = await convs.listConversations({ limit: 2 });
+      expect(first.map((s) => s.id)).toEqual([ids[3], ids[2]]);
+      expect(second.map((s) => s.id)).toEqual([ids[3], ids[2]]);
+
+      releaseTailStats();
+      await convs.__test.flushTailPrune();
+
+      // Single-flight: only the 2 tail files were stat'd once.
+      expect(statPaths).toHaveLength(2);
+      expect(existsSync(convs.__test.pathFor(ids[1]))).toBe(false);
+      expect(existsSync(convs.__test.pathFor(ids[0]))).toBe(true);
+
+      // Cooldown: an immediate follow-up list call does not trigger another tail sweep.
+      statPaths.length = 0;
+      hooks.onStat = async (path, runActual) => {
+        statPaths.push(path);
+        return runActual();
+      };
+      await convs.listConversations({ limit: 2 });
+      await convs.__test.flushTailPrune();
+      expect(statPaths).toHaveLength(0);
+    });
+
+    it('catches unexpected background tail prune errors without unhandled rejections', async () => {
+      const ids = Array.from({ length: 3 }, (_, i) => `ask_00000000${i + 1}_0000000${i + 1}`);
+      for (const id of ids) {
+        await convs.createConversation({ requestedId: id, title: `conv ${id}` });
+      }
+
+      const staleDate = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+      const tailPath = convs.__test.pathFor(ids[0]);
+      const data = JSON.parse(readFileSync(tailPath, 'utf-8'));
+      data.updatedAt = staleDate.toISOString();
+      writeFileSync(tailPath, JSON.stringify(data));
+      utimesSync(tailPath, staleDate, staleDate);
+
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        hooks.afterRead = async (path) => {
+          if (path === tailPath) throw new Error('disk exploded');
+        };
+
+        const summaries = await convs.listConversations({ limit: 2 });
+        expect(summaries.map((s) => s.id)).toEqual([ids[2], ids[1]]);
+        await convs.__test.flushTailPrune();
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Ask tail expiry prune failed'));
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 

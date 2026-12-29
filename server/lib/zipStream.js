@@ -75,7 +75,7 @@ export function parseZip() {
 
         if (sig !== LOCAL_SIG) {
           // Skip one byte and retry (handles padding)
-          buf = buf.slice(1);
+          buf = buf.subarray(1);
           continue;
         }
 
@@ -90,12 +90,12 @@ export function parseZip() {
 
         if (buf.length < headerSize) return;
 
-        const rawName = buf.slice(30, 30 + nameLen).toString('utf-8');
+        const rawName = buf.subarray(30, 30 + nameLen).toString('utf-8');
         // Sanitize: normalize path separators and reject directory traversal
         const name = rawName.replace(/\\/g, '/').split('/').filter(s => s !== '..' && s !== '.').join('/');
         const dataDescriptor = (flags & 0x0008) !== 0; // bit 3: sizes in data descriptor
 
-        buf = buf.slice(headerSize);
+        buf = buf.subarray(headerSize);
 
         const passThrough = new PassThrough();
         let piped = false;
@@ -157,26 +157,26 @@ export function parseZip() {
             // Flush safe bytes (keep last 16 for boundary overlap)
             const safe = buf.length - 16;
             if (safe > 0) {
-              await writeEntry(buf.slice(0, safe));
-              buf = buf.slice(safe);
+              await writeEntry(buf.subarray(0, safe));
+              buf = buf.subarray(safe);
             }
             return;
           }
 
           // A descriptor may itself span input chunks.
           if (buf.length < found + descLen) return;
-          await writeEntry(buf.slice(0, found));
+          await writeEntry(buf.subarray(0, found));
           currentEntry.passThrough.end();
           await currentEntry.completion;
-          buf = buf.slice(found + descLen);
+          buf = buf.subarray(found + descLen);
           currentEntry = null;
           state = 'HEADER';
 
         } else {
           if (buf.length === 0 && entryBytesRemaining > 0) return;
           const take = Math.min(entryBytesRemaining, buf.length);
-          await writeEntry(buf.slice(0, take));
-          buf = buf.slice(take);
+          await writeEntry(buf.subarray(0, take));
+          buf = buf.subarray(take);
           entryBytesRemaining -= take;
 
           if (entryBytesRemaining === 0) {
