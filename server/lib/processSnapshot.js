@@ -1,5 +1,6 @@
 /** Read OS process tables and match detached jobs to their expected command lines. */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
@@ -26,7 +27,7 @@ const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3}\s+\d{1,2} \d{2}
 export async function snapshotProcesses() {
   if (process.platform === 'win32') throw new Error('Process-group snapshots are unavailable on Windows');
   const { stdout } = await execFileAsync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat=', '-o', 'lstart=', '-o', 'command='],
-    safeChildProcessOptions({ timeout: 15000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } }));
+    safeChildProcessOptions({ timeout: 15000, maxBuffer: 32 * 1024 * 1024, env: { ...withoutServerSecretsEnv(), LC_ALL: 'C' } }));
   const rows = stdout.split('\n').filter(line => line.trim()).map((line) => {
     const match = PS_ROW.exec(line);
     const startedAt = match ? Date.parse(match[5]) : NaN;

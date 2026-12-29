@@ -94,16 +94,16 @@ afterEach(() => {
 
 describe('forge credential resolution', () => {
   it('pins the repository owner for PR operations without mutating ambient auth', async () => {
+    vi.stubEnv('PGPASSWORD', 'example-db-password');
     githubAccount();
     const forge = await resolveForgeForRepo('/example/repo');
-    // The resolver strips every other ambient token; derive the expectation the
-    // same way so a CI/proxy environment that exports GITHUB_TOKEN can't fail it.
-    const expectedEnv = { ...process.env, GH_HOST: 'github.com', GH_TOKEN: 'test-owner-token' };
-    for (const key of ['GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete expectedEnv[key];
     expect(forge).toEqual({
       cli: 'gh', host: 'github.com', owner: 'example-owner', account: 'example-owner',
-      env: expectedEnv, identity: null
+      env: expect.objectContaining({ GH_HOST: 'github.com', GH_TOKEN: 'test-owner-token' }), identity: null,
     });
+    for (const key of ['GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'PGPASSWORD']) {
+      expect(forge.env[key]).toBeUndefined();
+    }
     expect(spawn).toHaveBeenNthCalledWith(3, 'gh', ['auth', 'token', '-u', 'example-owner', '-h', 'github.com'], { shell: false, env: expect.objectContaining({ GH_HOST: 'github.com' }) });
     expect(process.env.GH_TOKEN).toBe('test-ambient-token');
   });

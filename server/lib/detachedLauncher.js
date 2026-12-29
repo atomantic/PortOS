@@ -51,6 +51,7 @@
 // the supervisor records the exit status — exactly as if the original handle
 // had never gone away (#1332).
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { open, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn } from './childProcess.js';
@@ -236,7 +237,7 @@ async function launchWindowsSupervisor({ controlDir, bin, args, env, cwd, observ
   ], {
     // Pin PWD to the spawn cwd — see withSpawnCwdEnv (#3193). The supervisor
     // and the job both inherit this environment.
-    env: withSpawnCwdEnv(env ?? process.env, cwd),
+    env: withSpawnCwdEnv(env ?? withoutServerSecretsEnv(), cwd),
     cwd,
     stdio: 'ignore',
   });
@@ -452,7 +453,7 @@ async function spawnDetachedWithReservation(bin, args, {
       .catch((err) => { launcherSpawnError = err; return null; })
     : spawn('sh', ['-c', POSIX_DETACHED_LAUNCHER, 'sh', controlDir, bin, ...args], {
       // Pin PWD to the spawn cwd — see withSpawnCwdEnv (#3193).
-      env: withSpawnCwdEnv(env ?? process.env, cwd),
+      env: withSpawnCwdEnv(env ?? withoutServerSecretsEnv(), cwd),
       cwd,
       detached: true,
       stdio: 'ignore',

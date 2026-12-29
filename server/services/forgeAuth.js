@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { execGitSafe } from '../lib/execGit.js';
 import { parseGitRemote, detectForgeCli, pickGhAccountForOwner } from '../lib/gitForge.js';
@@ -26,7 +27,7 @@ const tokenKeyForHost = (host) => host === 'github.com' || host.endsWith('.ghe.c
   ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN';
 
 function ghHostEnv(host, token = null) {
-  const env = { ...process.env, GH_HOST: host };
+  const env = { ...withoutServerSecretsEnv(), GH_HOST: host };
   // Account discovery must read this host's keyring, never an ambient token
   // that can make a different account look like the requested login.
   for (const key of TOKEN_ENV_KEYS) delete env[key];

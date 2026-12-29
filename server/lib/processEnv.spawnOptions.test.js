@@ -13,6 +13,15 @@ import { safeChildProcessOptions, whichFirst, whichFirstSync } from './processEn
 const pathProbeCommand = process.platform === 'win32' ? 'where' : 'which';
 
 describe('safeChildProcessOptions', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('scrubs ambient secrets while leaving explicitly selected auth intact', () => {
+    vi.stubEnv('OPENAI_API_KEY', 'example-ambient-key');
+    expect(safeChildProcessOptions().env.OPENAI_API_KEY).toBeUndefined();
+    expect(safeChildProcessOptions({ env: { OPENAI_API_KEY: 'example-selected-key' } }).env)
+      .toEqual({ OPENAI_API_KEY: 'example-selected-key' });
+  });
+
   it('hides console windows and sanitizes an explicitly supplied environment', () => {
     expect(safeChildProcessOptions({
       cwd: '/example',

@@ -1,3 +1,4 @@
+import { cliProbeEnv } from '../lib/processEnv.js';
 import { notifyProviderQuotaUpdated } from './provider/providerQuotaEvents.js';
 import { spawn } from '../lib/childProcess.js';
 import { systemTimeZone } from '../lib/systemTimeZone.js';
@@ -174,7 +175,8 @@ const usageCache = createStaleWhileRevalidate({
 function runUsageCli() {
   return new Promise((resolve, reject) => {
     const tz = systemTimeZone();
-    const env = tz ? { ...process.env, TZ: tz } : process.env;
+    const env = cliProbeEnv({ command: CLI_COMMAND });
+    if (tz) env.TZ = tz;
     const child = spawn(CLI_COMMAND, CLI_ARGS, { stdio: ['pipe', 'pipe', 'pipe'], env });
     let stdout = '';
     let stderr = '';

@@ -3,6 +3,7 @@
  * Process-tree helpers signal, escalate, or confirm Windows taskkill completion.
  */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { isPidConfirmedDead } from './processLiveness.js';
 import { spawn, ChildProcess } from './childProcess.js';
 import { managedGrokCommand } from './grokUnifiedRuntime.js';
@@ -226,7 +227,7 @@ function hasProcessGroup(pid) {
  * @returns {Promise<object>} structured result (never rejects)
  */
 export function bufferedSpawn(cmd, args, {
-  cwd, env = process.env, timeoutMs, killGraceMs = 8000, shell, processGroup = false, signal, onOutput, stdin,
+  cwd, env, timeoutMs, killGraceMs = 8000, shell, processGroup = false, signal, onOutput, stdin,
   maxStdoutBytes = MAX_OUTPUT_BYTES,
 } = {}) {
   const aborted = { success: false, code: -1, signal: null, timedOut: false, aborted: true };
@@ -236,7 +237,7 @@ export function bufferedSpawn(cmd, args, {
     const child = trackDetachedGroup(spawn(cmd, args, {
       cwd,
       // Pin PWD to the spawn cwd (see withSpawnCwdEnv); unchanged copy of env when no cwd.
-      env: withSpawnCwdEnv(env, cwd),
+      env: withSpawnCwdEnv(env ?? withoutServerSecretsEnv(), cwd),
       shell: shell === undefined ? needsShell(cmd) : shell,
       ...(processGroup && { detached, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] }),
     }), detached);

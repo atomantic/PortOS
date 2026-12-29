@@ -35,7 +35,9 @@ describe('execGit', () => {
     vi.unstubAllEnvs();
   });
 
-  it('passes args, cwd, and shell:false to spawn', async () => {
+  it('passes args and cwd with a scrubbed environment that keeps forge credentials', async () => {
+    vi.stubEnv('GH_TOKEN', 'example-forge-token');
+    vi.stubEnv('PGPASSWORD', 'example-db-password');
     const child = makeChild();
     spawn.mockReturnValue(child);
     const promise = execGit(['status'], '/repo');
@@ -44,8 +46,9 @@ describe('execGit', () => {
     expect(spawn).toHaveBeenCalledWith('git', ['status'], {
       cwd: '/repo',
       shell: false,
-      env: { ...process.env, LANGUAGE: 'en' },
+      env: expect.objectContaining({ GH_TOKEN: 'example-forge-token', LANGUAGE: 'en' }),
     });
+    expect(spawn.mock.calls[0][2].env.PGPASSWORD).toBeUndefined();
   });
 
   it('keeps git diagnostics in English when the server runs under a translated locale', async () => {

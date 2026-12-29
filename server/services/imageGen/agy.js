@@ -30,7 +30,7 @@ import {
   pickAntigravityRelayModel,
 } from '../../lib/provider/providerModels.js';
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
-import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { cliProbeEnv, safeChildProcessOptions } from '../../lib/processEnv.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildNoImageReason } from './noImageReason.js';
@@ -90,9 +90,10 @@ export async function listModelsWithDefault({ agyPath } = {}) {
 // intentionally owns the child instead of using bufferedSpawn.
 export function listModels({ agyPath } = {}) {
   const bin = agyPath || DEFAULT_BIN;
-  const { command, args } = prepareCliSpawn(bin, ['models']);
+  const env = cliProbeEnv({ command: DEFAULT_BIN });
+  const { command, args } = prepareCliSpawn(bin, ['models'], env);
   return new Promise((resolve) => {
-    const proc = spawn(command, args, safeChildProcessOptions({ shell: false, stdio: ['pipe', 'pipe', 'pipe'] }));
+    const proc = spawn(command, args, safeChildProcessOptions({ env, shell: false, stdio: ['pipe', 'pipe', 'pipe'] }));
     let stdout = '';
     let stderr = '';
     let settled = false;

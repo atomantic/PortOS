@@ -1,3 +1,4 @@
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { spawn } from '../lib/childProcess.js';
 import { captureCliOutput } from '../lib/runCliBounded.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
@@ -25,7 +26,8 @@ const DEFAULT_EXEC_GLAB_TIMEOUT_MS = 60000;
  */
 export function execGlab(args, cwd, timeoutMs = DEFAULT_EXEC_GLAB_TIMEOUT_MS, { env = null, rejectOnError = false } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn('glab', args, { cwd, shell: false, env: withSpawnCwdEnv(env || process.env, cwd) });
+    const baseEnv = env && env !== process.env ? env : withoutServerSecretsEnv();
+    const child = spawn('glab', args, { cwd, shell: false, env: withSpawnCwdEnv(baseEnv, cwd) });
     const readOutput = captureCliOutput(child);
     let settled = false;
     // One settle path so the timer is always cleared and can't re-settle after `close`.

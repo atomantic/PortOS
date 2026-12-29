@@ -15,6 +15,7 @@ import { commandExists } from '../../lib/commandExists.js';
 import { execGit } from '../../lib/execGit.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isPlainObject as isRecord } from '../../lib/objects.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { resolveAppForgeTarget } from '../../lib/workTracker.js';
 import {
@@ -404,7 +405,7 @@ const readManagerVersions = async (names, repoPath, dependencies, runtime) => {
     if (!command) return [name, null];
     const result = await dependencies.execFile(command, ['--version'], {
       cwd: repoPath,
-      env: withSpawnCwdEnv(process.env, repoPath),
+      env: withSpawnCwdEnv(withoutServerSecretsEnv(), repoPath),
       timeout: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.probeTimeoutMs,
       maxBuffer: 4 * 1024,
     }).catch(() => null);
@@ -452,7 +453,7 @@ const forgeProbeFor = (dependencies) => {
           : FORGE_AUTH_ARGS[forge];
         promise = dependencies.execFile(cli, authArgs, {
           cwd: repoPath,
-          env: withSpawnCwdEnv(process.env, repoPath),
+          env: withSpawnCwdEnv(withoutServerSecretsEnv(), repoPath),
           timeout: PERSISTENT_MIND_WORKSPACE_PREFLIGHT_LIMITS.probeTimeoutMs,
           maxBuffer: 8 * 1024,
         }).then(() => true).catch((error) => isTimeout(error) ? null : false);

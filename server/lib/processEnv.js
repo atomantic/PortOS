@@ -16,11 +16,13 @@ import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, resolve, win32 } from 'node:path';
 import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
 import { PATHS } from './paths.js';
-import { CREDENTIALS } from './credentialRegistry.js';
+import { CLI_PROVIDER_AUTH_RULES, withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { LOCAL_RUNTIME_MARKER_KEYS, hasLocalRuntimeMarker } from './aiToolkit/internal/localRuntimeMarkers.js';
 import { extractBakedModel } from './aiToolkit/internal/bakedModel.js';
 import { commandBasename } from './aiToolkit/internal/commandBasename.js';
 import { PI_COMMAND } from './aiToolkit/internal/pi.js';
+
+export { serverSecretEnvKeys, withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -32,7 +34,7 @@ export function stripDebugMallocEnv(env) {
 }
 
 export function safeChildProcessEnv(extra = {}) {
-  return withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath({ ...process.env, ...extra })));
+  return withTorchCompilerCacheEnv(stripDebugMallocEnv(withGrokUnifiedPath({ ...withoutServerSecretsEnv(), ...extra })));
 }
 
 // For a fixed artifact-fetch subprocess, keep configured proxy and trust-store
@@ -55,8 +57,8 @@ export function withTorchCompilerCacheEnv(env, cacheRoot = join(PATHS.data, 'cac
 // from its launch terminal, so a Windows console executable spawned without
 // windowsHide asks the default terminal host to open a transient UI window.
 export function safeChildProcessOptions(options = {}) {
-  const { env = withGrokUnifiedPath(process.env), ...rest } = options;
-  return { ...rest, env: stripDebugMallocEnv(env), windowsHide: true };
+  const { env, ...rest } = options;
+  return { ...rest, env: stripDebugMallocEnv(env ?? withGrokUnifiedPath(withoutServerSecretsEnv())), windowsHide: true };
 }
 
 // AI CLIs need the host's runtime essentials and forge-delivery fallbacks, but
@@ -75,20 +77,6 @@ const SAFE_CLI_BASE_ENV_KEYS = new Set([
 ]);
 
 const SAFE_CLI_BASE_ENV_PREFIXES = ['LC_'];
-
-const CLI_PROVIDER_AUTH_RULES = Object.freeze({
-  claude: {
-    keys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'],
-    prefixes: ['CLAUDE_CODE_', 'CLAUDE_'],
-  },
-  codex: { keys: ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_API_BASE'], prefixes: [] },
-  agy: { keys: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY'], prefixes: ['GEMINI_CLI_'] },
-  grok: { keys: ['XAI_API_KEY', 'GROK_API_KEY'], prefixes: [] },
-  kimi: { keys: ['KIMI_API_KEY', 'MOONSHOT_API_KEY'], prefixes: [] },
-  cursor: { keys: ['CURSOR_API_KEY'], prefixes: [] },
-  // Hermes keeps its credentials in its own `$HERMES_HOME/.env`; only the home selector crosses.
-  hermes: { keys: ['HERMES_HOME'], prefixes: [] },
-});
 
 // AWS credentials also serve non-AI workloads. Scope this rule to AI CLI launches.
 const PI_BEDROCK_AUTH_RULE = {
@@ -185,45 +173,6 @@ export const cliProbeEnv = (provider, model = null, env = process.env) => ({
   ...buildSafeCliBaseEnv(env, provider, model),
   ...provider?.envVars,
 });
-
-// Server-held secrets a non-agent child (managed app, deploy.sh, third-party
-// install script) must not inherit: the vault key, database credentials, PortOS
-// session tokens, the credentials PortOS keeps in its private store and AI
-// provider credentials. Managed apps receive their own configured variables
-// through explicit env overlays, not through ambient server state.
-const SERVER_SECRET_ENV_KEYS = new Set([
-  'PRIVACY_VAULT_KEY', 'ARTIFICIAL_ANALYSIS_API_KEY', 'HUGGING_FACE_HUB_TOKEN',
-  ...CREDENTIALS.filter((credential) => credential.privateStore).flatMap((credential) => credential.envVars),
-  ...Object.values(CLI_PROVIDER_AUTH_RULES).flatMap((rule) => rule.keys),
-]);
-const SERVER_SECRET_ENV_PATTERNS = [
-  /^PG[A-Z]+$/,
-  /^PORTOS_[A-Z_]*(TOKEN|KEY|PASSWORD|SECRET)$/,
-  /^(ANTHROPIC|CLAUDE|OPENAI|GEMINI|XAI|GROK|KIMI|MOONSHOT|CURSOR|NVIDIA|OPENROUTER|CIVITAI|HF)_[A-Z_]*(API_KEY|AUTH_TOKEN|TOKEN)$/,
-];
-
-// Matched case-insensitively: Windows treats `PgPassword` as `PGPASSWORD`.
-const isServerSecretEnvKey = (key, keep) => {
-  const name = key.toUpperCase();
-  return !keep.some((kept) => kept.toUpperCase() === name)
-    && (SERVER_SECRET_ENV_KEYS.has(name) || SERVER_SECRET_ENV_PATTERNS.some((pattern) => pattern.test(name)));
-};
-
-/** Names present in `env` that `withoutServerSecretsEnv` would remove. */
-export function serverSecretEnvKeys(env = process.env, { keep = [] } = {}) {
-  return Object.keys(env || {}).filter((key) => isServerSecretEnvKey(key, keep));
-}
-
-/**
- * Copy of `env` minus server-held secrets, for children that are not AI CLIs
- * (those use `buildSafeCliBaseEnv`). `keep` exempts names the child needs by
- * design, such as the Codex image agent's own provider key.
- */
-export function withoutServerSecretsEnv(env = process.env, { keep = [] } = {}) {
-  return Object.fromEntries(
-    Object.entries(env || {}).filter(([key]) => !isServerSecretEnvKey(key, keep)),
-  );
-}
 
 /**
  * Homebrew settings for a child that may install or upgrade one package. No tap
