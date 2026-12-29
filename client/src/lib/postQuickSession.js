@@ -125,8 +125,9 @@ export function buildQuickDrillConfig({ type, cfg = {}, source, memoryItemId, du
   }
   if (source === 'cognitive') {
     const minCount = executiveControlMinCount(type);
-    const quick = buildCognitiveDrillConfig(cfg, { maxCount: minCount ?? 10 });
-    if (minCount != null && cfg.progressive !== false) {
+    const applyExecutiveFloor = minCount != null && cfg.progressive !== false;
+    const quick = buildCognitiveDrillConfig(cfg, { maxCount: applyExecutiveFloor ? minCount : 10 });
+    if (applyExecutiveFloor) {
       return {
         ...quick,
         count: Math.max(minCount, Number.isFinite(quick.count) ? quick.count : minCount),
@@ -155,6 +156,7 @@ function defaultEstimateSec(candidate) {
   }
   if (source === 'cognitive') {
     const minCount = executiveControlMinCount(candidate?.type);
+    const applyExecutiveFloor = minCount != null && candidate?.cfg?.progressive !== false;
     const length = Number(config.length);
     const maxLength = Number(config.maxLength);
     const size = Number(config.size);
@@ -166,8 +168,8 @@ function defaultEstimateSec(candidate) {
           ? maxLength
           : Number.isFinite(size)
             ? size * size
-            : (minCount ?? 10);
-    const trials = minCount != null && candidate?.cfg?.progressive !== false
+            : (applyExecutiveFloor ? minCount : 10);
+    const trials = applyExecutiveFloor
       ? Math.max(minCount, baseTrials)
       : baseTrials;
     return Math.max(30, Math.round(trials * (candidate?.type === 'reaction-time' ? 2 : 2.5)));

@@ -390,6 +390,66 @@ describe('postQuickSession', () => {
     })).toBe(40);
   });
 
+  it('preserves the Quick cap of 10 and omits the executive-control floor in manual mode (progressive: false)', () => {
+    const manualSwitchingCfg = { progressive: false, count: 30, ruleCount: 3, switchRatePct: 60 };
+    const manualGoNoGoCfg = { progressive: false, count: 20, noGoPct: 30 };
+    const manualFlankerShortCfg = { progressive: false, count: 8, congruentPct: 50 };
+    const manualFlankerLongCfg = { progressive: false, count: 25, congruentPct: 50 };
+    const manualOmittedCountCfg = { progressive: false };
+
+    const quickSwitching = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: manualSwitchingCfg });
+    const quickGoNoGo = buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: manualGoNoGoCfg });
+    const quickFlankerShort = buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: manualFlankerShortCfg });
+    const quickFlankerLong = buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: manualFlankerLongCfg });
+    const quickOmitted = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: manualOmittedCountCfg });
+
+    expect(quickSwitching.count).toBe(10);
+    expect(quickSwitching.ruleCount).toBe(3);
+    expect(quickSwitching.switchRatePct).toBe(60);
+    expect(quickGoNoGo.count).toBe(10);
+    expect(quickGoNoGo.noGoPct).toBe(30);
+    expect(quickFlankerShort.count).toBe(8);
+    expect(quickFlankerLong.count).toBe(10);
+    expect(quickOmitted.count).toBeUndefined();
+
+    expect(estimateQuickDrillDurationSec({
+      type: 'task-switching',
+      source: 'cognitive',
+      cfg: manualSwitchingCfg,
+      quickConfig: quickSwitching,
+    })).toBe(30);
+    expect(estimateQuickDrillDurationSec({
+      type: 'go-no-go',
+      source: 'cognitive',
+      cfg: manualGoNoGoCfg,
+      quickConfig: quickGoNoGo,
+    })).toBe(30);
+    expect(estimateQuickDrillDurationSec({
+      type: 'task-switching',
+      source: 'cognitive',
+      cfg: manualOmittedCountCfg,
+      quickConfig: quickOmitted,
+    })).toBe(30);
+
+    const plan = composeQuickSession({
+      durationMinutes: 5,
+      domainEntries: [
+        {
+          domain: 'cognitive',
+          drills: [
+            { type: 'task-switching', source: 'cognitive', cfg: manualSwitchingCfg },
+          ],
+        },
+      ],
+    });
+    expect(plan.selected).toHaveLength(1);
+    expect(plan.selected[0]).toMatchObject({
+      type: 'task-switching',
+      estimateSec: 30,
+      quickConfig: expect.objectContaining({ count: 10, ruleCount: 3, switchRatePct: 60 }),
+    });
+  });
+
   // Issue #5319: a domain with several enabled drills used to resolve to
   // registry-order list[0] forever, so Quick Session served the same drill every
   // day. Recency + a local-day rotation replace that fixed order — without
