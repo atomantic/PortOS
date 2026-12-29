@@ -185,11 +185,15 @@ describe('PublishPostingPanel (#9282)', () => {
     expandAll();
     const substack = row('Substack');
     expect(within(substack).getByLabelText('Publication')).toHaveAttribute('placeholder', 'example');
+    expect(within(substack).getByLabelText('Post format')).toHaveValue('video');
     fireEvent.click(within(substack).getByRole('button', { name: 'Fill draft' }));
     expect(publishing.prepare).toHaveBeenCalledWith('substack', {});
     fireEvent.change(within(substack).getByLabelText('Publication'), { target: { value: 'other' } });
     fireEvent.click(within(substack).getByRole('button', { name: 'Fill draft' }));
     expect(publishing.prepare).toHaveBeenLastCalledWith('substack', { publication: 'other' });
+    fireEvent.change(within(substack).getByLabelText('Post format'), { target: { value: 'article' } });
+    fireEvent.click(within(substack).getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith('substack', { publication: 'other', substackFormat: 'article' });
   });
 
   it.each([['LinkedIn', 'linkedin'], ['Facebook', 'facebook']])('fills a %s draft with the links comment on, unless the director turns it off', (label, target) => {

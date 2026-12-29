@@ -302,6 +302,16 @@ export const getSettingsWithStatus = async () => {
 export const getSettings = async () => (await getSettingsWithStatus()).settings;
 export const saveSettings = (settings, options) => queueWrite(() => save(settings, options));
 
+// External dispatches whose authority depends on current settings must begin in
+// the same serialized turn as settings writes. A fresh strict disk snapshot
+// avoids the cache and is not hydrated with secrets. The callback starts work
+// synchronously; box its possibly pending promise so the queue releases before
+// the child operation finishes, allowing opt-out and unrelated settings writes.
+export const dispatchWithSettingsSnapshot = (dispatch) => queueWrite(async () => {
+  const snapshot = await readSettingsStrict();
+  return { result: dispatch(snapshot) };
+});
+
 // The merge base for every partial write, read strictly inside the queued turn.
 // A tolerant read would turn a present-but-unreadable or malformed file into `{}`, and a
 // partial write merged onto that replaced every setting (auth secret included)

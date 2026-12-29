@@ -46,6 +46,7 @@ const BROWSER_SUITE_OWNERS = {
   'server/services/videoGen/realesrganUpscale.browser.test.js': 7,
   'server/services/imageGen/geminiWebResponseText.browser.test.js': 4,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
+  'server/services/musicVideo/publish/substack.browser.test.js': 3,
   'server/routes/film/filmDevelopment.browser.test.js': 3,
   'server/services/videoTimeline/local.filmLook.browser.test.js': 2,
 };

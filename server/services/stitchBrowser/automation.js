@@ -5,12 +5,12 @@ import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { settingsEvents } from '../settings.js';
-import { getAppById } from '../apps.js';
+import { getAppById, getActiveApps } from '../apps.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { resolveStitchAuth, STITCH_FEATURE_ID } from '../portosMetrics/stitchReporting.js';
 import { getHealthStatus } from '../browserService.js';
 import { createStitchBrowserStore } from './store.js';
-import { discoverStitchLoops, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata } from './cli.js';
+import { discoverStitchLoops, discoverStitchRoster, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata } from './cli.js';
 import { withStitchBrowser } from './browser.js';
 
 const CHECK_MS = 60_000;
@@ -55,10 +55,11 @@ async function resolveRepository(appId) {
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, instanceId = getInstanceId } = {}) {
+  notify = defaultNotify, now = Date.now, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, activeApps = getActiveApps, instanceId = getInstanceId } = {}) {
   let running = null;
   let timer = null;
   let checking = false;
+  let rosterRead = null;
   const withGrant = createMutex();
   const changed = () => Promise.resolve().then(notify).catch(() => {});
   const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
@@ -139,6 +140,30 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     try { return await discover(identity); } catch (error) {
       throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
     }
+  }
+  async function roster() {
+    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    if (rosterRead) return rosterRead;
+    rosterRead = (async () => {
+      try {
+        const { workspaces } = await discoverRoster();
+        const bindings = [];
+        for (const app of await activeApps()) {
+          const identity = await repo(app.id);
+          if (identity) bindings.push({ appId: app.id, appName: app.name, ...identity });
+        }
+        return { workspaces: workspaces.map(workspace => ({
+          ...workspace,
+          ...(workspace.error ? { error: reasons[workspace.error] || 'Could not read this workspace. Refresh discovery to try again.' } : {}),
+          apps: workspace.repository ? bindings.filter(binding => sameRepo(binding, workspace)) : [],
+        })) };
+      } catch (error) {
+        throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
+      } finally {
+        rosterRead = null;
+      }
+    })();
+    return rosterRead;
   }
   async function run(target, { dryRun = true, scheduled = false } = {}) {
     if (running) throw problem('Another Stitch loop check is running.');
@@ -262,13 +287,14 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, run, queueRun, discoverApp, tick, reconcile, stop };
+  return { status, save, run, queueRun, discoverApp, roster, tick, reconcile, stop };
 }
 const automation = createStitchBrowserAutomation();
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
 export const runStitchBrowserLoop = automation.queueRun;
 export const discoverStitchBrowserApp = automation.discoverApp;
+export const discoverStitchBrowserRoster = automation.roster;
 let subscribed = false;
 export function startStitchBrowserSchedule() {
   if (!subscribed) {

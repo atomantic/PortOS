@@ -225,6 +225,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   // Substack: the publication (name.substack.com or a custom domain); defaults to the account under Where you post.
   publication: z.string().trim().min(1).max(200),
   substackNotesFormat: z.enum(['video', 'link']),
+  substackFormat: z.enum(['video', 'article']),
   songUrl: publishUrl,
   pin: z.boolean(),
   // Suno Hook: keep the page's lyric overlay (default off: the cut carries its own).
@@ -271,7 +272,7 @@ const postOptionValue = z.union([z.string().max(25000), z.boolean(), z.number().
 
 const postOptionsEntry = z.object(Object.fromEntries(Object.keys(musicVideoPublishPrepareSchema.shape)
   .filter((k) => k !== 'again').map((k) => [k, postOptionValue])))
-  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
+  .extend({ youtubeAiDisclosure: musicVideoPublishPrepareSchema.shape.youtubeAiDisclosure, substackFormat: musicVideoPublishPrepareSchema.shape.substackFormat, substackNotesFormat: musicVideoPublishPrepareSchema.shape.substackNotesFormat }).partial().strict();
 
 const musicVideoPublishPostOptionsSchema = z.object(Object.fromEntries(MUSIC_VIDEO_PUBLISH_TARGETS
   .map((t) => [t, postOptionsEntry]))).partial().strict();

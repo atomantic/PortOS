@@ -19,11 +19,14 @@ export const runStitchBrowserLoop = (appId, loopId, dryRun = true, options = {})
   ...options, method: 'POST', body: JSON.stringify({ dryRun: dryRun !== false }),
 }).then(requireState);
 
-export const discoverStitchBrowserLoops = (appId, options = {}) => request(`/stitch-browser/apps/${encodeURIComponent(appId)}/discover`, {
+const discover = (path, options, allowPartial = false) => request(path, {
   ...options, method: 'POST', body: '{}',
 }).then(result => {
-  if (!Array.isArray(result?.workspaces) || result.workspaces.some(workspace => !Array.isArray(workspace.loops))) {
+  if (!Array.isArray(result?.workspaces) || result.workspaces.some(workspace => !Array.isArray(workspace.loops) && !(allowPartial && workspace.loops === null && typeof workspace.error === 'string'))) {
     throw new Error('Stitch returned incomplete loop discovery. Try again.');
   }
   return result.workspaces;
 });
+
+export const discoverStitchBrowserLoops = (appId, options = {}) => discover(`/stitch-browser/apps/${encodeURIComponent(appId)}/discover`, options);
+export const discoverStitchBrowserRoster = (options = {}) => discover('/stitch-browser/discover', options, true);

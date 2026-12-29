@@ -602,6 +602,11 @@ export const saveStitchWorkspace = (workspaceId, options = {}) => request('/insi
   body: JSON.stringify({ workspaceId }),
   ...options,
 });
+export const saveStitchReportingEnabled = (reportingEnabled, workspaceId, options = {}) => request('/insights/portos-metrics/stitch', {
+  method: 'PUT',
+  body: JSON.stringify({ reportingEnabled, ...(reportingEnabled ? { expectedWorkspaceId: workspaceId } : {}) }),
+  ...options,
+});
 export const sendStitchReport = (dryRun = false, options = {}) => request('/insights/portos-metrics/stitch/send', {
   method: 'POST',
   body: JSON.stringify({ dryRun }),

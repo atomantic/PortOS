@@ -105,9 +105,13 @@ const GIT_READS = {
 const FEATURES = ['datadog', 'jira'];
 const enabledFeatures = () => FEATURES.map(id => ({ id, enabled: true }));
 let features;
+let stitchStatus;
+let stitchReads;
 beforeEach(() => {
   __resetInstanceFeatureCache();
   features = enabledFeatures();
+  stitchStatus = API_READS['/api/stitch-browser'];
+  stitchReads = [];
   getProcessesList.mockResolvedValue([]);
   const unhandledFetch = globalThis.fetch;
   vi.stubGlobal('fetch', async (url, options) => {
@@ -117,11 +121,20 @@ beforeEach(() => {
     if (target.origin === 'https://example.com' && method === 'GET') {
       if (pathname === '/api/settings/features') return Response.json({ features });
       if (pathname === '/api/update/node-runtime') return new Response(null, { status: 204 });
+      if (pathname === '/api/stitch-browser') return Response.json(stitchStatus);
       if (Object.hasOwn(API_READS, pathname)) return Response.json(API_READS[pathname]);
       const appRead = pathname.match(/^\/api\/apps\/([^/]+)\/([^/]+)$/);
       if (appRead && APP_IDS.has(appRead[1]) && Object.hasOwn(APP_READS, appRead[2])) {
         return Response.json(APP_READS[appRead[2]]);
       }
+    }
+    if (target.origin === 'https://example.com' && pathname.startsWith('/api/stitch-browser/')) {
+      stitchReads.push([method, pathname, options?.body]);
+      if (method === 'POST' && pathname === '/api/stitch-browser/apps/app-1/discover') return Response.json({
+        workspaces: [{ workspaceId: 'example', label: 'Example workspace', repository: 'example/repo', repoSlug: 'repo',
+          loops: [{ loopId: 'existing', loopName: 'Existing remote loop', nativeMode: 'CREATE_SUGGESTIONS' }] }],
+      });
+      throw new Error('Unexpected Stitch mutation from a read-only view');
     }
     if (target.origin === 'https://example.com' && method === 'POST' && Object.hasOwn(GIT_READS, pathname)) {
       return Response.json(GIT_READS[pathname]);
@@ -152,7 +165,7 @@ const TAB_CONTENT = {
   processes: PROCESS_COPY.noProcessesFound,
   quality: 'Quality: not assessed',
   references: 'No reference repos configured.',
-  stitch: 'No loops registered for this app.',
+  stitch: 'No local automation registered for this app.',
   submodules: 'No git submodules found in this repository.',
   tasks: 'Recent Agent Tasks',
   update: 'Current Version',
@@ -193,6 +206,16 @@ async function selectAppTab(id) {
   const item = await screen.findByRole('menuitem', { name: tab.label, exact: true });
   await act(async () => fireEvent.click(item));
 }
+
+it('opens the app Stitch tab and automatically discovers an existing loop without registration or Start', async () => {
+  getApp.mockResolvedValue(APP);
+  stitchStatus = { featureEnabled: true, browser: { connected: true }, cli: { signedIn: true, runtimeReady: true }, entries: [], running: [] };
+  renderDetail('/apps/app-1/stitch');
+  expect(await screen.findByText('Existing remote loop')).toBeInTheDocument();
+  expect(screen.getByText('Not registered')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Configure loop' })).toBeEnabled();
+  expect(stitchReads).toEqual([['POST', '/api/stitch-browser/apps/app-1/discover', '{}']]);
+});
 
 describe('AppDetailView app-removal socket handling', () => {
   beforeEach(() => {

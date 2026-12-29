@@ -49,8 +49,8 @@ export const INSTANCE_FEATURES = Object.freeze([
   }),
   Object.freeze({
     id: 'stitch-loop',
-    label: 'Stitch Loop reporting',
-    description: 'Opt in to daily aggregate PortOS Metrics reporting and individually configured Stitch browser loops. Browser starts are separately disabled by default; uses the optional Stitch CLI.',
+    label: 'Stitch',
+    description: 'Enable Stitch authentication, the optional CLI and individually configured browser loops. Daily aggregate PortOS Metrics reporting is a separate opt-in.',
     // Outbound reporting to a third-party service: never on unless the owner turns it on for this install.
     defaultEnabled: false,
   }),

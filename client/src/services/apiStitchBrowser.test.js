@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from './apiCore.js';
-import { discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from './apiStitchBrowser.js';
+import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from './apiStitchBrowser.js';
 
 vi.mock('./apiCore.js', () => ({ request: vi.fn() }));
 const state = { featureEnabled: false, browser: { connected: false }, entries: [], running: [] };
@@ -19,6 +19,11 @@ describe('Stitch browser API', () => {
     request.mockResolvedValue({ workspaces: [{ loops: [] }] });
     expect(await discoverStitchBrowserLoops('app/a')).toEqual([{ loops: [] }]);
     expect(request).toHaveBeenCalledWith('/stitch-browser/apps/app%2Fa/discover', { method: 'POST', body: '{}' });
+  });
+  it('requests the full read-only roster without an app id', async () => {
+    request.mockResolvedValue({ workspaces: [{ loops: [] }] });
+    expect(await discoverStitchBrowserRoster()).toEqual([{ loops: [] }]);
+    expect(request).toHaveBeenCalledWith('/stitch-browser/discover', { method: 'POST', body: '{}' });
   });
   it('rejects invalid status and discovery instead of treating them as empty', async () => {
     request.mockResolvedValue({ entries: [] });

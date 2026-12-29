@@ -52,3 +52,42 @@ describe('Substack adapter', () => {
     await expect(substackAdapter.prepare(fakePage({ url: 'https://substack.com/sign-in?redirect=x' }), payload)).rejects.toMatchObject({ code: 'PUBLISH_LOGIN_REQUIRED' });
   });
 });
+
+describe('native Substack video draft', () => {
+  function nativePage({ url = 'https://example.substack.com/publish', trusted = true, titleFails = false } = {}) {
+    const page = fakePage({ url });
+    const control = (name) => ({
+      first: () => control(name), or: () => control(name), count: async () => 1,
+      waitFor: async () => {}, click: async () => page.log.push(['click', name]),
+    });
+    page.getByRole = (_role, { name }) => control(name);
+    page.getByText = control;
+    page.waitForEvent = async (event) => {
+      page.log.push([event]);
+      return {
+        element: () => ({ evaluate: async () => trusted }),
+        setFiles: async (path) => page.log.push(['file', path]),
+      };
+    };
+    if (titleFails) {
+      page.locator = () => ({ first: () => ({ waitFor: async () => { throw new Error('missing title'); } }) });
+    }
+    return page;
+  }
+  const videoPayload = { ...payload, substackFormat: 'video', video: { name: 'master.mp4', path: '/test/master.mp4' } };
+  it('follows Create, Video, Select file and only fills a draft', async () => {
+    const page = nativePage();
+    expect(await substackAdapter.prepare(page, videoPayload)).toMatchObject({ video: 'Native video selected: master.mp4' });
+    expect(page.log.filter(([type]) => type === 'click')).toEqual([['click', 'Create'], ['click', 'Video'], ['click', 'Select file']]);
+    expect(page.log).toContainEqual(['file', '/test/master.mp4']);
+    expect(page.log.filter(([type]) => type === 'paste')).toEqual([['paste', payload.body]]);
+  });
+  it('refuses redirects, embedded file pickers and preserves partial uploads', async () => {
+    const redirect = nativePage({ url: 'https://other.substack.com/publish' });
+    await expect(substackAdapter.prepare(redirect, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_WRONG_ACCOUNT' });
+    const embedded = nativePage({ trusted: false });
+    await expect(substackAdapter.prepare(embedded, videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_WRONG_ACCOUNT' });
+    expect(embedded.log.some(([type]) => type === 'file')).toBe(false);
+    await expect(substackAdapter.prepare(nativePage({ titleFails: true }), videoPayload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL' });
+  });
+});
