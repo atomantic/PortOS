@@ -641,15 +641,30 @@ describe('workflow contract', () => {
     for (const row of SCAN_MATRIX.filter((r) => r.arch === 'arm64')) expect(row.runner).toBe('ubuntu-24.04-arm');
   });
 
-  it('caches pinned scanner binaries by arch + version and Grype DB daily, with one writer per key', () => {
-    expect(jobs.scan).toContain('key: scanners-${{ env.TOOL_ARCH }}-${{ env.SYFT_VERSION }}-${{ env.GRYPE_VERSION }}');
-    expect(jobs.scan).toContain("if: steps.scanner-cache.outputs.cache-hit != 'true'");
+  it('caches pinned scanner archives by arch + version and Grype DB daily, with one writer per key', () => {
+    const scannerRestore = scanSteps.find((step) => step.startsWith('name: Restore pinned syft and grype\n'));
+    const scannerInstall = scanSteps.find((step) => step.startsWith('name: Install pinned syft and grype\n'));
+    const scannerSave = scanSteps.find((step) => step.startsWith('name: Save pinned syft and grype\n'));
+    const dbSave = scanSteps.find((step) => step.startsWith('name: Save Grype vulnerability DB\n'));
+
+    expect(scannerRestore).toContain('path: ${{ runner.temp }}/scanner-cache');
+    expect(scannerRestore).not.toContain('${{ runner.temp }}/scanner-bin');
+    expect(scannerRestore).toContain('key: scanners-archive-${{ env.TOOL_ARCH }}-${{ env.SYFT_VERSION }}-${{ env.GRYPE_VERSION }}');
+
+    // Every run verifies the archive SHA-256 before extraction, including cache hits.
+    expect(scannerInstall).not.toContain("if: steps.scanner-cache.outputs.cache-hit != 'true'");
+    expect(scannerInstall).toContain('if [ -f "$cached" ]; then');
+    expect(scannerInstall).toContain('echo "${!sha_var}  $cached" | sha256sum -c -');
+    expect(scannerInstall).toContain('echo "${!sha_var}  $tmp" | sha256sum -c -');
+    expect(scannerInstall).toContain('mv "$tmp" "$cached"');
+    expect(scannerInstall.indexOf('sha256sum -c -')).toBeLessThan(scannerInstall.indexOf('tar -xzf "$cached"'));
+
+    expect(scannerSave).toContain('path: ${{ runner.temp }}/scanner-cache');
+    expect(scannerSave).not.toContain('${{ runner.temp }}/scanner-bin');
     expect(jobs.scan).toContain('path: ~/.cache/grype/db');
     expect(jobs.scan).toContain('key: grype-db-${{ needs.plan.outputs.grype_db_day }}');
     expect(jobs.scan).toContain('grype-db-');
     const defaultBranchOnly = "github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)";
-    const scannerSave = scanSteps.find((step) => step.startsWith('name: Save pinned syft and grype\n'));
-    const dbSave = scanSteps.find((step) => step.startsWith('name: Save Grype vulnerability DB\n'));
     expect(scannerSave).toContain(`if: matrix.target == 'pgvector' && ${defaultBranchOnly} && steps.scanner-cache.outputs.cache-hit != 'true'\n`);
     expect(dbSave).toContain(`if: matrix.target == 'pgvector' && matrix.arch == 'amd64' && ${defaultBranchOnly} && steps.grype-db-cache.outputs.cache-hit != 'true'\n`);
     expect(SCAN_MATRIX.filter((row) => row.target === 'pgvector').map((row) => row.arch).sort()).toEqual(['amd64', 'arm64']);

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ACTIONLINT_SHA256_LINUX_AMD64, ACTIONLINT_VERSION, parseActionlintVersion, probeActionlint, selectWorkflowFiles, touchesActionlintTooling } from './lib/actionlint.js';
-import { archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installActionlint, verifySha256 } from './install-actionlint.js';
+import { archiveName, archiveUrl, DOWNLOAD_ATTEMPTS, downloadArchive, installActionlint, verifySha256 } from './install-actionlint.js';
 import { allWorkflowFiles, resolveTargets } from './run-actionlint.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
@@ -22,10 +22,41 @@ describe('pinned actionlint', () => {
     const extract = vi.fn();
     await expect(installActionlint({ dir, fetchArchive: async (u) => { urls.push(u); return bytes; }, extract })).rejects.toThrow(/checksum mismatch/);
     expect(extract).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'actionlint-cache', archiveName()))).toBe(false);
     expect(urls).toEqual([archiveUrl()]);
     expect(archiveUrl()).toContain(`v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz`);
     expect(() => verifySha256(bytes, createHash('sha256').update(bytes).digest('hex'))).not.toThrow();
     expect(ACTIONLINT_SHA256_LINUX_AMD64).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('caches the verified archive and re-verifies SHA-256 on cache hits before extraction', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'actionlint-cache-'));
+    roots.push(dir);
+    const bytes = Buffer.from('valid-archive-payload');
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const fetchArchive = vi.fn(async () => bytes);
+    const extract = vi.fn();
+
+    const binDir = await installActionlint({ dir, fetchArchive, extract, expectedSha256: digest });
+    const cachedArchive = join(dir, 'actionlint-cache', archiveName());
+    expect(binDir).toBe(join(dir, 'actionlint-bin'));
+    expect(fetchArchive).toHaveBeenCalledTimes(1);
+    expect(extract).toHaveBeenCalledWith(cachedArchive, binDir);
+    expect(readFileSync(cachedArchive)).toEqual(bytes);
+
+    // Second run reuses the cached archive without downloading and still verifies its checksum.
+    fetchArchive.mockClear();
+    extract.mockClear();
+    await installActionlint({ dir, fetchArchive, extract, expectedSha256: digest });
+    expect(fetchArchive).not.toHaveBeenCalled();
+    expect(extract).toHaveBeenCalledWith(cachedArchive, binDir);
+
+    // Tampered or corrupted cache entry fails closed before extraction.
+    writeFileSync(cachedArchive, Buffer.from('tampered-archive'));
+    extract.mockClear();
+    await expect(installActionlint({ dir, fetchArchive, extract, expectedSha256: digest })).rejects.toThrow(/checksum mismatch/);
+    expect(fetchArchive).not.toHaveBeenCalled();
+    expect(extract).not.toHaveBeenCalled();
   });
 
   describe('archive download', () => {
@@ -64,11 +95,14 @@ describe('pinned actionlint', () => {
     });
   });
 
-  it('keeps the pins out of the CI workflow and invalidates the binary cache on installer edits', () => {
+  it('keeps the pins out of the CI workflow and caches the archive rather than the binary', () => {
     const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
     expect(ci).not.toContain(ACTIONLINT_SHA256_LINUX_AMD64);
-    expect(ci).toContain('node scripts/install-actionlint.js');
-    const cacheKeys = ci.match(/key: actionlint-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-[^\n]+/g) ?? [];
+    expect(ci).toContain('run: node scripts/install-actionlint.js');
+    expect(ci).toContain('${{ runner.temp }}/actionlint-cache');
+    expect(ci).not.toContain('${{ runner.temp }}/actionlint-bin');
+    expect(ci).not.toContain('ACTIONLINT_CACHE_HIT');
+    const cacheKeys = ci.match(/key: actionlint-archive-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-[^\n]+/g) ?? [];
     expect(cacheKeys).toHaveLength(2);
     for (const key of cacheKeys) {
       expect(key).toContain("hashFiles('scripts/lib/actionlint.js', 'scripts/install-actionlint.js')");
