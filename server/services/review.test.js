@@ -35,6 +35,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 const {
   createItem,
   getItems,
+  getHistorySnapshot,
   getPendingCounts,
   completeItem,
   resolveStoredItem,
@@ -666,6 +667,199 @@ describe('review service', () => {
       expect(original).toBeTruthy();
       expect(original.injected).toBeUndefined();
       expect(original.metadata.injected).toBeUndefined();
+    });
+  });
+
+  describe('getItems sorting, pagination, and top-K parity', () => {
+    const ITEM_TYPES_REF = ['alert', 'todo', 'briefing', 'cos'];
+
+    function referenceGetItems(live, archive, { status, type, limit, offset, matches } = {}) {
+      let items = live.map(item => ({ ...item, metadata: { ...(item.metadata || {}) } }));
+      if (!status || status === 'completed' || status === 'dismissed') {
+        const liveIds = new Set(items.map(i => i.id));
+        items = items.concat(archive.filter(i => !liveIds.has(i.id)));
+      }
+      if (status) items = items.filter(i => i.status === status);
+      if (type) items = items.filter(i => i.type === type);
+      if (matches) items = items.filter(matches);
+      items.sort((a, b) => {
+        const typeOrder = ITEM_TYPES_REF.indexOf(a.type) - ITEM_TYPES_REF.indexOf(b.type);
+        if (typeOrder !== 0) return typeOrder;
+        return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      });
+      if (limit !== undefined || offset !== undefined) {
+        const rawLimit = Number.parseInt(limit, 10);
+        const rawOffset = Number.parseInt(offset, 10);
+        const pageLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 50;
+        const pageOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+        return {
+          items: structuredClone(items.slice(pageOffset, pageOffset + pageLimit)),
+          total: items.length,
+          limit: pageLimit,
+          offset: pageOffset,
+        };
+      }
+      return structuredClone(items);
+    }
+
+    it('matches reference full-sort order and total counts across top-K, fallback, tie-breaking, unknown types, and duplicates', async () => {
+      stat.mockResolvedValue({ mtimeMs: 840001, size: 1 });
+      const liveItems = [
+        { id: 'dup-1', type: 'todo', status: 'completed', title: 'live dup', createdAt: '2026-03-10T12:00:00.000Z', metadata: {} },
+        { id: 'tie-live', type: 'alert', status: 'completed', title: 'live tie', createdAt: '2026-03-15T00:00:00.000Z', metadata: {} },
+        { id: 'unk-live', type: 'custom-type', status: 'completed', title: 'unknown type', createdAt: '2026-03-01T00:00:00.000Z', metadata: {} },
+        { id: 'pending-todo', type: 'todo', status: 'pending', title: 'pending todo', createdAt: '2026-03-20T00:00:00.000Z', metadata: {} },
+        { id: 'cos-1', type: 'cos', status: 'dismissed', title: 'live cos', createdAt: '2026-03-18T00:00:00.000Z', metadata: {} },
+      ];
+      const archiveItems = [
+        { id: 'dup-1', type: 'todo', status: 'completed', title: 'archive dup', createdAt: '2026-03-10T12:00:00.000Z', metadata: {} },
+        { id: 'tie-arch-1', type: 'alert', status: 'completed', title: 'archive tie 1', createdAt: '2026-03-15T00:00:00.000Z', metadata: {} },
+        { id: 'tie-arch-2', type: 'alert', status: 'completed', title: 'archive tie 2', createdAt: '2026-03-15T00:00:00.000Z', metadata: {} },
+        { id: 'unk-arch', type: 'other', status: 'dismissed', title: 'unknown archive', createdAt: '2026-03-19T00:00:00.000Z', metadata: {} },
+        ...Array.from({ length: 30 }, (_, index) => ({
+          id: `arch-${index}`,
+          type: ITEM_TYPES_REF[index % ITEM_TYPES_REF.length],
+          status: index % 2 === 0 ? 'completed' : 'dismissed',
+          title: `Archive ${index}`,
+          createdAt: new Date(Date.parse('2026-01-01T00:00:00.000Z') + ((index * 13) % 30) * 3600_000).toISOString(),
+          metadata: {},
+        })),
+      ];
+      readFile.mockImplementation((path) =>
+        Promise.resolve(String(path).endsWith('archive.json') ? JSON.stringify(archiveItems) : JSON.stringify(liveItems)));
+
+      const queries = [
+        {},
+        { limit: 3, offset: 0 }, // bounded top-K path (topK=3 < 19)
+        { limit: 5, offset: 4 }, // bounded top-K path with offset
+        { limit: 25, offset: 0 }, // fallback full-sort path (topK=25 >= 19)
+        { limit: 5, offset: 100 }, // offset past total
+        { status: 'completed', limit: 4, offset: 1 },
+        { type: 'todo', matches: item => item.status !== 'pending', limit: 4 },
+        { matches: item => item.status !== 'pending' && item.type !== 'todo', limit: 6, offset: 2 },
+        { status: 'pending', limit: 2 },
+      ];
+
+      for (const query of queries) {
+        const actual = await getItems(query);
+        const expected = referenceGetItems(liveItems, archiveItems, query);
+        expect(actual).toEqual(expected);
+
+        const returnedItems = Array.isArray(actual) ? actual : actual.items;
+        for (const item of returnedItems) {
+          expect(item).not.toHaveProperty('typeRank');
+          expect(item).not.toHaveProperty('createdAtMs');
+          expect(item).not.toHaveProperty('order');
+        }
+      }
+    });
+
+    it('matches reference full-sort order when items contain invalid or missing timestamps', async () => {
+      stat.mockResolvedValue({ mtimeMs: 840002, size: 1 });
+      const liveItems = [
+        { id: 'valid-new', type: 'todo', status: 'completed', createdAt: '2026-04-02T00:00:00.000Z', metadata: {} },
+        { id: 'invalid-ts', type: 'todo', status: 'completed', createdAt: 'not-a-date', metadata: {} },
+      ];
+      const archiveItems = [
+        { id: 'missing-ts', type: 'todo', status: 'completed', metadata: {} },
+        ...Array.from({ length: 12 }, (_, index) => ({
+          id: `a-${index}`,
+          type: 'todo',
+          status: 'completed',
+          createdAt: new Date(Date.parse('2026-01-01T00:00:00.000Z') + index * 86400_000).toISOString(),
+          metadata: {},
+        })),
+      ];
+      readFile.mockImplementation((path) =>
+        Promise.resolve(String(path).endsWith('archive.json') ? JSON.stringify(archiveItems) : JSON.stringify(liveItems)));
+
+      for (const query of [{}, { limit: 3, offset: 0 }, { limit: 3, offset: 2 }]) {
+        expect(await getItems(query)).toEqual(referenceGetItems(liveItems, archiveItems, query));
+      }
+    });
+
+    it('shares a single merged snapshot via getHistorySnapshot without re-reading files or leaking mutations', async () => {
+      const liveItems = [
+        { id: 't-1', type: 'todo', status: 'completed', createdAt: '2026-05-02T00:00:00.000Z', metadata: { tag: 'live' } },
+        { id: 'a-1', type: 'alert', status: 'dismissed', createdAt: '2026-05-03T00:00:00.000Z', metadata: { tag: 'alert' } },
+      ];
+      const archiveItems = [
+        { id: 't-1', type: 'todo', status: 'completed', createdAt: '2026-05-02T00:00:00.000Z', metadata: { tag: 'stale' } },
+        { id: 't-2', type: 'todo', status: 'completed', createdAt: '2026-05-01T00:00:00.000Z', metadata: { tag: 'arch' } },
+        { id: 'b-1', type: 'briefing', status: 'completed', createdAt: '2026-05-01T00:00:00.000Z', metadata: { tag: 'brief' } },
+      ];
+      readFile.mockImplementation((path) =>
+        Promise.resolve(String(path).endsWith('archive.json') ? JSON.stringify(archiveItems) : JSON.stringify(liveItems)));
+
+      const snapshot = await getHistorySnapshot();
+      expect(readFile).toHaveBeenCalledTimes(2);
+
+      const todos = await getItems({ type: 'todo', matches: item => item.status !== 'pending', limit: 2, snapshot });
+      const nonTodos = await getItems({ matches: item => item.status !== 'pending' && item.type !== 'todo', limit: 2, snapshot });
+
+      // Neither getItems call re-read items.json or archive.json.
+      expect(readFile).toHaveBeenCalledTimes(2);
+      expect(todos.items.map(i => i.id)).toEqual(['t-1', 't-2']);
+      expect(todos.items[0].metadata.tag).toBe('live');
+      expect(nonTodos.items.map(i => i.id)).toEqual(['a-1', 'b-1']);
+
+      todos.items[0].metadata.tag = 'mutated';
+      const todosAgain = await getItems({ type: 'todo', limit: 1, snapshot });
+      expect(todosAgain.items[0].metadata.tag).toBe('live');
+    });
+
+    it('reads live before archive so concurrent archive-first retention cannot omit a durably archived item', async () => {
+      const archivedItem = {
+        id: 'c-retained',
+        type: 'todo',
+        status: 'completed',
+        title: 'Moved by retention',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      };
+      let liveState = [archivedItem];
+      let archiveState = [];
+      const readOrder = [];
+
+      let signalLiveReadStarted;
+      const liveReadStarted = new Promise((resolve) => {
+        signalLiveReadStarted = resolve;
+      });
+      let releaseLiveRead;
+      const liveReadBarrier = new Promise((resolve) => {
+        releaseLiveRead = resolve;
+      });
+
+      readFile.mockImplementation(async (path) => {
+        const isArchive = String(path).endsWith('archive.json');
+        readOrder.push(isArchive ? 'archive.json' : 'items.json');
+        if (!isArchive) {
+          signalLiveReadStarted();
+          await liveReadBarrier;
+          return JSON.stringify(liveState);
+        }
+        return JSON.stringify(archiveState);
+      });
+
+      const snapshotPromise = getHistorySnapshot();
+      await liveReadStarted;
+      // Flush microtasks: archive.json must not be read until items.json finishes.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(readOrder).toEqual(['items.json']);
+
+      // Simulate applyRetention committing archive-first, then trimming live items.
+      archiveState = [archivedItem];
+      liveState = [];
+      releaseLiveRead();
+
+      const snapshot = await snapshotPromise;
+      expect(readOrder).toEqual(['items.json', 'archive.json']);
+
+      const page = await getItems({ status: 'completed', limit: 10, snapshot });
+      expect(page.total).toBe(1);
+      expect(page.items.map(i => i.id)).toEqual(['c-retained']);
     });
   });
 });

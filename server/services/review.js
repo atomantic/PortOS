@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { isPaginationRequested, parsePagination } from '../lib/queryValidation.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { reviewEvents } from './reviewEvents.js';
 
@@ -80,7 +80,98 @@ async function runMutation(region) {
 
 // Valid item types and statuses
 const ITEM_TYPES = ['alert', 'todo', 'briefing', 'cos'];
+const TYPE_RANK = new Map(ITEM_TYPES.map((type, index) => [type, index]));
 const ITEM_STATUSES = ['pending', 'completed', 'dismissed'];
+const EMPTY_DECORATED_SNAPSHOT = Object.freeze({ items: [], entries: [], hasInvalidCreatedAt: false });
+
+function createDecoratedSnapshot(items) {
+  let hasInvalidCreatedAt = false;
+  const entries = new Array(items.length);
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const createdAtMs = Date.parse(item.createdAt);
+    if (Number.isNaN(createdAtMs)) hasInvalidCreatedAt = true;
+    entries[i] = {
+      item,
+      typeRank: TYPE_RANK.get(item.type) ?? -1,
+      createdAtMs,
+    };
+  }
+  return { items, entries, hasInvalidCreatedAt };
+}
+
+function compareDecorated(a, b) {
+  const typeOrder = a.typeRank - b.typeRank;
+  if (typeOrder !== 0) return typeOrder;
+  return b.createdAtMs - a.createdAtMs;
+}
+
+function compareOrdered(a, b) {
+  const typeOrder = a.entry.typeRank - b.entry.typeRank;
+  if (typeOrder !== 0) return typeOrder;
+  const dateOrder = b.entry.createdAtMs - a.entry.createdAtMs;
+  if (dateOrder !== 0) return dateOrder;
+  return a.order - b.order;
+}
+
+function siftDownMaxHeap(heap, index) {
+  const length = heap.length;
+  let current = index;
+  while (true) {
+    const left = (current << 1) + 1;
+    if (left >= length) break;
+    const right = left + 1;
+    let worst = left;
+    if (right < length && compareOrdered(heap[right], heap[left]) > 0) {
+      worst = right;
+    }
+    if (compareOrdered(heap[worst], heap[current]) <= 0) break;
+    const tmp = heap[current];
+    heap[current] = heap[worst];
+    heap[worst] = tmp;
+    current = worst;
+  }
+}
+
+function selectTopKEntries(entries, { status, type, matches }, topK) {
+  const heap = [];
+  let heapified = false;
+  let total = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const item = entry.item;
+    if (status && item.status !== status) continue;
+    if (type && item.type !== type) continue;
+    if (matches && !matches(item)) continue;
+
+    total++;
+    if (heap.length < topK) {
+      heap.push({ entry, order: i });
+      continue;
+    }
+    if (!heapified) {
+      for (let j = (topK >>> 1) - 1; j >= 0; j--) {
+        siftDownMaxHeap(heap, j);
+      }
+      heapified = true;
+    }
+
+    // Because `i` strictly increases, an equal `(typeRank, createdAtMs)` tie is
+    // always strictly worse than `heap[0]` (which has a smaller `order`).
+    const worst = heap[0];
+    const typeDiff = entry.typeRank - worst.entry.typeRank;
+    if (typeDiff > 0) continue;
+    if (typeDiff === 0 && entry.createdAtMs <= worst.entry.createdAtMs) continue;
+
+    worst.entry = entry;
+    worst.order = i;
+    siftDownMaxHeap(heap, 0);
+  }
+
+  heap.sort(compareOrdered);
+  return { winners: heap, total };
+}
 
 // Retention: on a daily debounce, move completed/dismissed items older than
 // this out of items.json and into archive.json (see `applyRetention`).
@@ -118,24 +209,29 @@ const statReviewFile = (file) => stat(file).catch((err) => {
 const matchesFileIdentity = (stats, cache) =>
   stats && cache && stats.ino === cache.ino && stats.mtimeMs === cache.mtimeMs && stats.size === cache.size;
 
-const reviewSnapshot = (stats, items) => stats ? { ino: stats.ino, mtimeMs: stats.mtimeMs, size: stats.size, items } : null;
+const reviewSnapshot = (stats, data) => stats ? { ino: stats.ino, mtimeMs: stats.mtimeMs, size: stats.size, ...data } : null;
 
 // STRICT (#4115): `getPendingCounts()` reduces this list into the Review Hub's
 // total/alert/todo/briefing/cos tiles, so a swallowed unreadable read reports a
 // confident "0 pending" that is simply false. It is also the base of every
 // read-modify-write (createItem/status updates → `saveItems`), where an
 // unreadable file collapsing to `[]` would destroy every stored review item.
-async function loadItemsSnapshot() {
+async function loadItemsSnapshotData() {
   const revision = itemsCacheRevision;
   const stats = await statReviewFile(ITEMS_FILE);
-  if (matchesFileIdentity(stats, itemsCache)) return itemsCache.items;
+  if (matchesFileIdentity(stats, itemsCache)) return itemsCache;
 
   // On Windows an in-flight atomic swap can report ENOENT. Let readJSONFile
   // retry that gap and avoid caching content under an unknown identity.
   const items = await readJSONFile(ITEMS_FILE, [], { strict: true });
   const snapshot = items.map(item => ({ ...item, metadata: { ...(item.metadata || {}) } }));
-  if (itemsCacheRevision === revision) itemsCache = reviewSnapshot(stats, snapshot);
-  return snapshot;
+  const data = createDecoratedSnapshot(snapshot);
+  if (itemsCacheRevision === revision) itemsCache = reviewSnapshot(stats, data);
+  return data;
+}
+
+async function loadItemsSnapshot() {
+  return (await loadItemsSnapshotData()).items;
 }
 
 async function loadItems() {
@@ -143,20 +239,25 @@ async function loadItems() {
 }
 
 /** Share the parsed archive across history readers and preserve strict reads for writers. */
-function loadArchive() {
+function loadArchiveSnapshotData() {
   if (archiveRead) return archiveRead;
 
   const read = statReviewFile(ARCHIVE_FILE).then(async (stats) => {
-    if (matchesFileIdentity(stats, archiveCache)) return archiveCache.items;
+    if (matchesFileIdentity(stats, archiveCache)) return archiveCache;
     const items = await readJSONFile(ARCHIVE_FILE, [], { strict: true });
+    const data = createDecoratedSnapshot(items);
     // A write may have invalidated this read while it was in flight.
-    if (archiveRead === read) archiveCache = reviewSnapshot(stats, items);
-    return items;
+    if (archiveRead === read) archiveCache = reviewSnapshot(stats, data);
+    return data;
   }).finally(() => {
     if (archiveRead === read) archiveRead = null;
   });
   archiveRead = read;
   return read;
+}
+
+async function loadArchive() {
+  return (await loadArchiveSnapshotData()).items;
 }
 
 async function saveArchive(items) {
@@ -172,10 +273,44 @@ async function saveArchive(items) {
  * and overwrite real archived history with just the newest batch.
  */
 async function loadArchiveOrEmpty(context) {
-  return loadArchive().catch((err) => {
+  return loadArchiveSnapshotData().catch((err) => {
     console.error(`⚠️ Review archive unreadable (${context}), continuing without archived items: ${err.message}`);
-    return [];
+    return EMPTY_DECORATED_SNAPSHOT;
   });
+}
+
+async function loadMergedSnapshot(context) {
+  // Read live BEFORE archive to match `applyRetention`'s archive-first write
+  // order: if retention runs concurrently, a reader may see an item in both
+  // files (deduped below, live winning) but can never observe old archive +
+  // trimmed live and omit a durably archived item.
+  const live = await loadItemsSnapshotData();
+  const archived = await loadArchiveOrEmpty(context);
+  if (archived.entries.length === 0) return live;
+  if (live.entries.length === 0) return archived;
+
+  const liveIds = new Set();
+  for (let i = 0; i < live.entries.length; i++) {
+    liveIds.add(live.entries[i].item.id);
+  }
+  const entries = live.entries.slice();
+  for (let i = 0; i < archived.entries.length; i++) {
+    const entry = archived.entries[i];
+    if (!liveIds.has(entry.item.id)) entries.push(entry);
+  }
+  return {
+    entries,
+    hasInvalidCreatedAt: live.hasInvalidCreatedAt || archived.hasInvalidCreatedAt,
+  };
+}
+
+/**
+ * Load and deduplicate the combined live + archive snapshot once so multiple
+ * callers within the same request (e.g. Review Queue's todo and history
+ * producers) can query it without repeating the merge and deduplication.
+ */
+export async function getHistorySnapshot() {
+  return loadMergedSnapshot('getHistorySnapshot');
 }
 
 /**
@@ -265,23 +400,72 @@ async function loadItemCollection(id) {
  * (live copy wins) in case a crash left the same item in both files
  * mid-retention; see `applyRetention`'s doc comment.
  */
-export async function getItems({ status, type, limit, offset, matches } = {}) {
-  let items = [...await loadItemsSnapshot()];
-  if (!status || ARCHIVE_ELIGIBLE_STATUSES.has(status)) {
-    const archived = await loadArchiveOrEmpty('getItems');
-    const liveIds = new Set(items.map(i => i.id));
-    items = items.concat(archived.filter(i => !liveIds.has(i.id)));
-  }
-  if (status) items = items.filter(i => i.status === status);
-  if (type) items = items.filter(i => i.type === type);
-  if (matches) items = items.filter(matches);
-  items.sort((a, b) => {
-    const typeOrder = ITEM_TYPES.indexOf(a.type) - ITEM_TYPES.indexOf(b.type);
-    if (typeOrder !== 0) return typeOrder;
-    return Date.parse(b.createdAt) - Date.parse(a.createdAt);
-  });
+export async function getItems({ status, type, limit, offset, matches, snapshot } = {}) {
+  const source = Array.isArray(snapshot?.entries)
+    ? snapshot
+    : (!status || ARCHIVE_ELIGIBLE_STATUSES.has(status))
+      ? await loadMergedSnapshot('getItems')
+      : await loadItemsSnapshotData();
+
+  const entries = source.entries;
   const page = { limit, offset };
-  return structuredClone(isPaginationRequested(page) ? paginateArray(items, page) : items);
+  const paginated = isPaginationRequested(page);
+
+  if (paginated) {
+    const { limit: pageLimit, offset: pageOffset } = parsePagination(page);
+    const topK = pageOffset + pageLimit;
+
+    if (pageOffset >= entries.length) {
+      let total = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const item = entries[i].item;
+        if (status && item.status !== status) continue;
+        if (type && item.type !== type) continue;
+        if (matches && !matches(item)) continue;
+        total++;
+      }
+      return { items: [], total, limit: pageLimit, offset: pageOffset };
+    }
+
+    if (!source.hasInvalidCreatedAt && topK < (entries.length >>> 1)) {
+      const { winners, total } = selectTopKEntries(entries, { status, type, matches }, topK);
+      const pageItems = [];
+      const end = Math.min(winners.length, topK);
+      for (let i = pageOffset; i < end; i++) {
+        pageItems.push(winners[i].entry.item);
+      }
+      return { items: structuredClone(pageItems), total, limit: pageLimit, offset: pageOffset };
+    }
+
+    const matched = [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const item = entry.item;
+      if (status && item.status !== status) continue;
+      if (type && item.type !== type) continue;
+      if (matches && !matches(item)) continue;
+      matched.push(entry);
+    }
+    matched.sort(compareDecorated);
+    const pageItems = [];
+    const end = Math.min(matched.length, topK);
+    for (let i = pageOffset; i < end; i++) {
+      pageItems.push(matched[i].item);
+    }
+    return { items: structuredClone(pageItems), total: matched.length, limit: pageLimit, offset: pageOffset };
+  }
+
+  const matched = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const item = entry.item;
+    if (status && item.status !== status) continue;
+    if (type && item.type !== type) continue;
+    if (matches && !matches(item)) continue;
+    matched.push(entry);
+  }
+  matched.sort(compareDecorated);
+  return structuredClone(matched.map(entry => entry.item));
 }
 
 /**
