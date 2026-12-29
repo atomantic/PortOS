@@ -187,13 +187,13 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
       };
     });
     try {
-      await page.waitForSelector('[data-node="cut-open"][data-phase="entry"]');
+      await page.locator('[data-node="cut-open"][data-phase="entry"]').waitFor();
       const prose = page.locator('#prose');
       expect(await prose.innerText()).toContain('<script>alert(1)</script>');
       expect(await prose.locator('img, script').count()).toBe(0);
       expect(parseFloat(await prose.evaluate((node) => getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(18);
       await ended(page);
-      await page.waitForSelector('[data-node="decision-gate"][data-phase="hold"]');
+      await page.locator('[data-node="decision-gate"][data-phase="hold"]').waitFor();
       expect(await page.locator('#stage').evaluate((video) => video.loop)).toBe(true);
       await ended(page);
       expect(await page.locator('#player').getAttribute('data-node')).toBe('decision-gate');
@@ -204,11 +204,11 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
       expect(await page.locator('#player').getAttribute('data-node')).toBe('decision-gate');
       await page.locator('#message').fill('open the gate');
       await page.locator('#composer button[type="submit"]').click();
-      await page.waitForSelector('[data-node="ending-home"][data-phase="entry"]');
+      await page.locator('[data-node="ending-home"][data-phase="entry"]').waitFor();
       expect(await page.locator('#choices button').count()).toBe(0);
       expect(await page.locator('#composer').isHidden()).toBe(true);
       await ended(page);
-      await page.waitForSelector('[data-phase="ended"][data-ended="true"]');
+      await page.locator('[data-phase="ended"][data-ended="true"]').waitFor();
       expect(await page.locator('#ending').innerText()).toBe('Home');
       expect(dialogs).toEqual([]);
       expect(errors).toEqual([]);
@@ -223,14 +223,14 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
   it('moves the choice focus with the keyboard and activates the focused chip', async () => {
     const { page, errors } = await open('/good/player/index.html');
     try {
-      await page.waitForSelector('[data-node="cut-open"]');
+      await page.locator('[data-node="cut-open"]').waitFor();
       await ended(page);
-      await page.waitForSelector('button[data-choice="open"]');
+      await page.locator('button[data-choice="open"]').waitFor();
       await page.locator('button[data-choice="wait"]').focus();
       await page.keyboard.press('ArrowRight');
       expect(await page.evaluate(() => document.activeElement?.dataset.choice)).toBe('open');
       await page.keyboard.press('Enter');
-      await page.waitForSelector('[data-node="ending-home"]');
+      await page.locator('[data-node="ending-home"]').waitFor();
       expect(errors).toEqual([]);
     } finally { await page.close(); }
   });
@@ -252,9 +252,9 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
       };
     });
     try {
-      await page.waitForSelector('[data-node="cut-open"]');
+      await page.locator('[data-node="cut-open"]').waitFor();
       await ended(page);
-      await page.waitForSelector('[data-node="decision-gate"][data-turn="listening"]');
+      await page.locator('[data-node="decision-gate"][data-turn="listening"]').waitFor();
       await page.locator('#message').fill('missing');
       await page.locator('#composer button[type="submit"]').click();
       await page.waitForFunction(() => document.querySelector('#status').textContent.includes('not on this scene'));
@@ -264,10 +264,10 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
       await page.waitForFunction(() => document.querySelector('#narration').textContent === 'held here');
       expect(await page.locator('#player').getAttribute('data-node')).toBe('decision-gate');
       await page.locator('button[data-choice="open"]').click();
-      await page.waitForSelector('[data-turn="speaking"]');
+      await page.locator('[data-turn="speaking"]').waitFor();
       expect(await page.locator('#player').getAttribute('data-node')).toBe('decision-gate');
       await page.evaluate(() => globalThis.FableLoomPlayer.session.selectEpisode('episode-other'));
-      await page.waitForSelector('[data-node="other-start"]');
+      await page.locator('[data-node="other-start"]').waitFor();
       await page.evaluate(() => globalThis.__finish());
       expect(await page.locator('#player').getAttribute('data-node')).toBe('other-start');
       expect(errors).toEqual([]);
@@ -277,7 +277,7 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
   it('leaves a cut when its clip cannot be loaded and keeps the next hold', async () => {
     const { page, errors } = await open('/bare/player/index.html');
     try {
-      await page.waitForSelector('[data-node="decision-gate"][data-phase="hold"]');
+      await page.locator('[data-node="decision-gate"][data-phase="hold"]').waitFor();
       await page.waitForFunction(() => document.querySelector('#status').textContent.includes('could not be played'));
       expect(await page.locator('#player').getAttribute('data-node')).toBe('decision-gate');
       expect(await page.locator('#choices button').count()).toBe(2);
@@ -288,12 +288,12 @@ describe.skipIf(!canRun)('static reference player in a generic file server', () 
   it('opens the requested episode and refuses a newer package major', async () => {
     const other = await open('/good/player/index.html?episode=episode-other');
     try {
-      await other.page.waitForSelector('[data-node="other-start"]');
+      await other.page.locator('[data-node="other-start"]').waitFor();
       expect(other.errors).toEqual([]);
     } finally { await other.page.close(); }
     const bad = await open('/bad/player/index.html');
     try {
-      await bad.page.waitForSelector('#failure:not([hidden])');
+      await bad.page.locator('#failure:not([hidden])').waitFor();
       expect(await bad.page.locator('#failure').innerText()).toMatch(/major version 1/);
       expect(await bad.page.locator('#player').getAttribute('data-node')).toBeNull();
       expect(bad.dialogs).toEqual([]);

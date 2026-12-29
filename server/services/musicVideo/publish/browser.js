@@ -31,11 +31,12 @@ const isTransientNavError = (err) => /execution context was destroyed|cannot fin
 export async function pollUntil(check, { timeoutMs = PUBLISH_STEP_TIMEOUT_MS, pollMs = DEFAULT_POLL_MS, timeoutMessage = 'condition was not met' } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const value = await check();
+    const remaining = Math.max(1, deadline - Date.now());
+    const value = await check(remaining);
     if (value) return value;
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error(`Timeout ${timeoutMs}ms exceeded: ${timeoutMessage}`);
-    await delay(Math.min(pollMs, remaining));
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error(`Timeout ${timeoutMs}ms exceeded: ${timeoutMessage}`);
+    await delay(Math.min(pollMs, left));
   }
 }
 

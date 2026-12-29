@@ -63,7 +63,7 @@ export default function PostHistory({ onBack }) {
       ? shiftDayKey(todayKeyInTimezone(timezone), -range)
       : undefined;
     const [sessionsResult, statsResult] = await Promise.allSettled([
-      getPostSessions(from, undefined, { silent: true }),
+      getPostSessions(from, undefined, { silent: true, summary: true }),
       getPostStats(range, { silent: true }),
     ]);
     if (gen !== loadGenRef.current) return; // a newer load superseded this one

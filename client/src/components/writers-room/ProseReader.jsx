@@ -96,7 +96,7 @@ export default function ProseReader({
   return (
     <div
       className={`w-full h-full overflow-auto px-6 py-6 font-serif text-base leading-relaxed ${
-        light ? 'bg-[var(--wr-reading-paper)] text-gray-900' : 'bg-port-bg text-gray-200'
+        light ? 'bg-(--wr-reading-paper) text-gray-900' : 'bg-port-bg text-gray-200'
       }`}
     >
       <div className="max-w-[68ch] mx-auto">
@@ -123,7 +123,7 @@ export default function ProseReader({
                 <h2
                   className={`uppercase tracking-[0.14em] text-[12px] font-medium pb-2 mb-4 border-b ${
                     light ? 'border-gray-300 text-gray-600' : 'border-port-border text-gray-400'
-                  } ${isActive ? '!text-port-accent !border-port-accent/40' : ''}`}
+                  } ${isActive ? 'text-port-accent! border-port-accent/40!' : ''}`}
                 >
                   {sec.heading}
                 </h2>

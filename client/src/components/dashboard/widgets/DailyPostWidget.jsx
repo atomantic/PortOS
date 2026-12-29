@@ -1,6 +1,6 @@
 // Shows daily POST activity and configuration on the dashboard.
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Brain, ArrowRight, Compass, Target } from '../../icons';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
@@ -8,6 +8,7 @@ import { getPostStats, getPostConfig, getPostRecommendations } from '../../../se
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import { computeGoalProgress } from '../../meatspace/post/constants';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
+import { useSocketEvent } from '../../../hooks/useSocketEvent.js';
 import WidgetUnavailable from '../WidgetUnavailable.jsx';
 import PostMoreOptionsLink from '../../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
@@ -29,20 +30,21 @@ export default function DailyPostWidget() {
   const [benchmarkDue, setBenchmarkDue] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadedForFeature, setLoadedForFeature] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [stale, setStale] = useState(false);
   const { features } = useInstanceFeatures();
   // Read the raw list rather than the hook's navigation helper: a failed or
   // still-loading feature read must hide this dashboard widget.
   const featureEnabled = features?.find((feature) => feature.id === 'post')?.enabled === true;
+  const requestIdRef = useRef(0);
+  const featureEnabledRef = useRef(featureEnabled);
+  featureEnabledRef.current = featureEnabled;
+  const hasStatsRef = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    setLoaded(false);
-    setLoadedForFeature(null);
-    if (!featureEnabled) {
-      setLoadedForFeature(false);
-      setLoaded(true);
-      return () => { active = false; };
-    }
+  const loadPostData = useCallback(({ background = false } = {}) => {
+    if (!featureEnabledRef.current) return;
+    const requestId = ++requestIdRef.current;
+    setRefreshing(true);
 
     // Recommendations/config/week-stats are best-effort — a failure just hides
     // the extra rows; the streak card still renders from `stats`.
@@ -52,19 +54,73 @@ export default function DailyPostWidget() {
       getPostConfig({ silent: true }).catch(() => null),
       getPostRecommendations(1, { silent: true }).catch(() => null),
     ]).then(([data, week, cfg, recs]) => {
-      if (!active) return;
-      setStats(data);
-      setStatsWeek(week);
-      setConfig(cfg);
-      setTopRec(recs?.recommendations?.[0] || null);
-      setBenchmarkDue(Boolean(recs?.benchmark?.due));
-      setLoadedForFeature(true);
-      setLoaded(true);
+      if (requestIdRef.current !== requestId || !featureEnabledRef.current) return;
+      if (data) {
+        hasStatsRef.current = true;
+        setStats(data);
+        setStatsWeek(week);
+        setConfig(cfg);
+        setTopRec(recs?.recommendations?.[0] || null);
+        setBenchmarkDue(Boolean(recs?.benchmark?.due));
+        setStale(false);
+        setLoadedForFeature(true);
+        setLoaded(true);
+      } else if (!background) {
+        hasStatsRef.current = false;
+        setStats(null);
+        setStatsWeek(week);
+        setConfig(cfg);
+        setTopRec(recs?.recommendations?.[0] || null);
+        setBenchmarkDue(Boolean(recs?.benchmark?.due));
+        setStale(false);
+        setLoadedForFeature(true);
+        setLoaded(true);
+      } else if (!hasStatsRef.current) {
+        setStale(false);
+        setLoadedForFeature(true);
+        setLoaded(true);
+      } else {
+        setStale(true);
+      }
+      setRefreshing(false);
     });
+  }, []);
+
+  const refreshPostData = useCallback(() => {
+    loadPostData({ background: true });
+  }, [loadPostData]);
+
+  useEffect(() => {
+    if (!featureEnabled) {
+      requestIdRef.current += 1;
+      hasStatsRef.current = false;
+      setStats(null);
+      setStatsWeek(null);
+      setConfig(null);
+      setTopRec(null);
+      setBenchmarkDue(false);
+      setRefreshing(false);
+      setStale(false);
+      setLoadedForFeature(false);
+      setLoaded(true);
+      return undefined;
+    }
+
+    setLoaded(false);
+    setLoadedForFeature(null);
+    setStale(false);
+    loadPostData({ background: false });
     return () => {
-      active = false;
+      requestIdRef.current += 1;
     };
-  }, [featureEnabled, attempt]);
+  }, [featureEnabled, attempt, loadPostData]);
+
+  // POST completion routes (`noteCompleted`) emit `post:completed`, while
+  // `reconcile` covers tab-show / socket-reconnect refreshes on open dashboards.
+  useSocketEvent('post:completed', refreshPostData, {
+    enabled: featureEnabled,
+    reconcile: refreshPostData,
+  });
 
   if (!loaded || loadedForFeature !== featureEnabled || !featureEnabled) return null;
 
@@ -107,7 +163,7 @@ export default function DailyPostWidget() {
         <Link to="/post/launcher" aria-label={`Open ${WORKSPACES.brainTraining.widgetTitle}`} className={CARD_LINK} />
       ) : (
         <div className="mb-2">
-          <PostPromptShown surface="dashboard" />
+          {!refreshing && !stale && <PostPromptShown surface="dashboard" />}
           <Link to="/post/launcher?start=one&from=dashboard&returnTo=%2F" className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
             One drill, about a minute <ArrowRight size={14} aria-hidden="true" />
           </Link>

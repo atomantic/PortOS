@@ -3,7 +3,7 @@
 // Pure and shared by the prepared cut, the OTIO export and the rehearsal player, so each places a cue on the same film second.
 
 /** A cue that stops before its file ends fades out over this long. */
-export const CUE_FADE_OUT_SEC = 0.5;
+const CUE_FADE_OUT_SEC = 0.5;
 
 const rounded = (value) => Math.round(value * 1e3) / 1e3;
 

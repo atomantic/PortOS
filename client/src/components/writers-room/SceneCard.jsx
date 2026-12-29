@@ -295,7 +295,7 @@ function SceneCard({
     : light ? 'border-gray-300' : 'border-port-border';
   const cardBg = isActive
     ? (light ? 'bg-port-accent/10 text-gray-900' : 'bg-port-accent/[0.06]')
-    : (light ? 'bg-[var(--wr-reading-paper)] text-gray-900' : 'bg-port-card/40');
+    : (light ? 'bg-(--wr-reading-paper) text-gray-900' : 'bg-port-card/40');
 
   // hotRef shape: {kind, refId} or null. Char hot state rings the matching
   // name chip; place hot state rings the slugline. Object hot state has no

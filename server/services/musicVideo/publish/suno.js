@@ -6,7 +6,7 @@
  * opens the song's own Publish dialog and fills it; submit() presses Publish.
  * Lyrics and styles are left exactly as the director made them.
  */
-import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, ensureToggleBeside, loginRequired, step } from './browser.js';
+import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, ensureToggleBeside, loginRequired, pollUntil, step } from './browser.js';
 import { SUNO_SONG_MENU_SELECTOR, waitForSunoSongPage, markSunoSongMenu, openMarkedSunoSongMenu } from '../../../lib/sunoPage.js';
 
 const label = 'Suno';
@@ -49,11 +49,13 @@ export const sunoAdapter = {
     if (payload.caption) {
       await step(label, 'write the caption', async () => {
         await page.locator('[role=dialog]').getByText('Edit caption, lyrics and styles').first().click({ timeout: T });
-        await page.locator("[role=dialog] textarea[placeholder='Add a caption']").fill(payload.caption);
         const caption = page.locator("[role=dialog] textarea[placeholder='Add a caption']");
+        await caption.fill(payload.caption, { timeout: T });
         const details = caption.locator('xpath=ancestor::*[@role="dialog"][1]');
-        await page.waitForFunction(({ field, text }) => field.value === text,
-          { field: await caption.elementHandle(), text: payload.caption }, { timeout: T });
+        await pollUntil(async (remaining) => (await caption.inputValue({ timeout: remaining })) === payload.caption, {
+          timeoutMs: T,
+          timeoutMessage: 'caption did not update',
+        });
         await clickVisibleText(page, 'Save'); // the details dialog's Save, stacked above the Publish dialog's
         await details.waitFor({ state: 'hidden', timeout: T });
       });

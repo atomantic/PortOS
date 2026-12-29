@@ -24,7 +24,7 @@ export const I2V_REFERENCE_MODE_OPTIONS = Object.freeze([
 ]);
 
 // Runtimes that can honor each mode; `null` means every runtime (`anchor` is what an i2v pipeline does by construction). `inspire` needs per-image conditioning strength, which only the LTX-2.5 pin exposes (ImageConditioningInput on generate_and_save); the 2.3 pin shares the family predicate but not that API, so it is NOT listed.
-export const I2V_REFERENCE_MODE_RUNTIMES = Object.freeze({
+const I2V_REFERENCE_MODE_RUNTIMES = Object.freeze({
   anchor: null,
   inspire: Object.freeze(['ltx25']),
 });

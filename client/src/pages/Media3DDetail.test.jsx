@@ -1,4 +1,4 @@
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({ default: {
@@ -13,7 +13,25 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useEffect, useRef, useState } from 'react';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import Media3DDetail from './Media3DDetail';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 const getImageTo3dModel = vi.fn();
 const generateImageTo3dModel = vi.fn();
@@ -124,7 +142,14 @@ function deferred() {
 }
 
 describe('Media3DDetail', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
 
   it('renders lifecycle progress and terminal updates without polling, with reconnect and visibility recovery', async () => {
     getImageTo3dModel.mockResolvedValue(record({ status: 'generating', runs: [{ percent: 10 }] }));
@@ -447,5 +472,71 @@ describe('Media3DDetail', () => {
     const meta = screen.getByText(/seed 777/);
     expect(meta.textContent).toContain('24 steps');
     expect(meta.textContent).toContain('background keyed');
+  });
+});
+
+describe('Media3DDetail — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+  });
+
+  it('mounts beside JobProgress and StopRunButton while generating and unmounts when generation ends', async () => {
+    getImageTo3dModel.mockResolvedValue(record({ status: 'generating', runs: [{ percent: 35 }] }));
+    renderAt();
+
+    const offer = await screen.findByRole('link', { name: 'One-minute drill' });
+    const url = new URL(offer.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render' });
+    expect(offer).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Mesh render progress' })).toBeInTheDocument();
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    getImageTo3dModel.mockResolvedValue(record({ status: 'ready' }));
+    await emitModel('image-to-3d:changed', { id: 'image3d-1' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull());
+  });
+
+  it('stays hidden when the model is idle', async () => {
+    getImageTo3dModel.mockResolvedValue(record({ status: 'ready' }));
+    renderAt();
+    await screen.findByTestId('glb-viewer');
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['POST is completed today', () => postMock.getPostStats.mockResolvedValue({ completedToday: true })],
+    ['POST is disabled', () => postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: false }] })],
+  ])('omits the offer while generating when %s', async (_label, arrange) => {
+    arrange();
+    getImageTo3dModel.mockResolvedValue(record({ status: 'generating', runs: [{ percent: 20 }] }));
+    renderAt();
+    await screen.findByRole('button', { name: 'Stop' });
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('hides the offer for the rest of the day when dismissed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 29, 10) });
+    getImageTo3dModel.mockResolvedValue(record({ status: 'generating', runs: [{ percent: 20 }] }));
+    renderAt();
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 29, 10).toDateString());
   });
 });

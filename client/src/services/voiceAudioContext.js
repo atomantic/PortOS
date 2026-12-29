@@ -47,7 +47,7 @@ export const getVoiceAudioContext = () => {
  * Unlock a reusable, DOM-attached HTMLAudioElement inside a user gesture so
  * iOS/iPadOS Safari permits asynchronous unmuted TTS playback later.
  */
-export const unlockVoiceAudioElement = ({ busy = false } = {}) => {
+const unlockVoiceAudioElement = ({ busy = false } = {}) => {
   if (voiceAudioElementUnlocked || voiceAudioElementUnlocking || busy) return;
   if (typeof Audio !== 'function') return;
   try {

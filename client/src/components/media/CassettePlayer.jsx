@@ -71,7 +71,7 @@ export default function CassettePlayer({
           <p className="font-mono text-2xl font-semibold tabular-nums text-[#ece6d6] @lg:text-4xl" aria-label={`${clock(elapsed)} of ${clock(duration)}`}>
             {clock(elapsed, true)}<span className="text-base text-[#8a857a] @lg:text-xl"> / {clock(duration)}</span>
           </p>
-          <ProgressBar percent={progress * 100} label="Played" duration={300} className="!bg-[#3a3a40]" fillClassName="!bg-[#ece6d6]" />
+          <ProgressBar percent={progress * 100} label="Played" duration={300} className="bg-[#3a3a40]!" fillClassName="bg-[#ece6d6]!" />
           <div className="flex items-center justify-center gap-2">
             {onRestart && (
               <button type="button" onClick={onRestart} aria-label="Restart" title="Restart"
