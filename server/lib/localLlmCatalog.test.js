@@ -159,6 +159,11 @@ describe('localLlmCatalog', () => {
         id: 'hf.co/orcarouter/Inkling-2-Mini-abliterated-GGUF',
         gated: true,
       });
+      expect(ollama.find((m) => m.key === 'qwen38-27b-uncensored-gguf')).toMatchObject({
+        id: 'hf.co/orcarouter/Qwen3.8-27B-Uncensored-GGUF:Q4_K_M',
+        repository: 'orcarouter/Qwen3.8-27B-Uncensored-GGUF',
+        gated: true,
+      });
     });
 
     it('keeps every primary and secondary recommendation category known', () => {
@@ -435,13 +440,22 @@ describe('localLlmCatalog', () => {
         contextLength: 1048576,
         publisherReview: 'established-publisher',
       });
-      expect(ollama.find((m) => m.key === 'bonsai-2-27b')).toMatchObject({
-        id: 'bonsai-2:27b',
+      expect(ollama.find((m) => m.key === 'bonsai-2.5-27b')).toMatchObject({
+        id: 'hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Ternary-Bonsai-2.5-27B-Q2_0.gguf',
         category: 'lightweight',
         size: '8.3 GB',
         contextLength: 262144,
         publisherReview: 'established-publisher',
       });
+      expect(ollama.some((m) => m.key === 'bonsai-2-27b')).toBe(false);
+      expect(ollama.find((m) => m.key === 'nemotron-cascade-3-30b-a3b')).toMatchObject({
+        id: 'hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M',
+        category: 'reasoning',
+        size: '24.7 GB',
+        contextLength: 1048576,
+        publisherReview: 'established-publisher',
+      });
+      expect(ollama.some((m) => m.key === 'nemotron-cascade-2-30b-a3b')).toBe(false);
       expect(ollama.find((m) => m.key === 'qwen3-embedding-0.6b')).toMatchObject({
         id: 'qwen3-embedding:0.6b',
         category: 'embedding',
@@ -549,8 +563,18 @@ describe('localLlmCatalog', () => {
         .toEqual({ targetId: 'lmstudio-community/NemoChonk-Nano-95B-A7B-Preview-GGUF', exact: true });
       expect(mapModelToBackend('lmstudio', 'unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF', 'ollama'))
         .toEqual({ targetId: 'mistral-5-nano:95b-a7b', exact: true });
+      expect(mapModelToBackend('ollama', 'hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Ternary-Bonsai-2.5-27B-Q2_0.gguf', 'lmstudio'))
+        .toEqual({ targetId: 'prism-ml/Ternary-Bonsai-2.5-27B-GGUF@Q2_0', exact: true });
+      expect(mapModelToBackend('lmstudio', 'prism-ml/Ternary-Bonsai-2.5-27B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Ternary-Bonsai-2.5-27B-Q2_0.gguf', exact: true });
       expect(mapModelToBackend('ollama', 'bonsai-2:27b', 'lmstudio'))
         .toEqual({ targetId: 'prism-ml/Ternary-Bonsai-2-27B-gguf', exact: true });
+      expect(mapModelToBackend('ollama', 'hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M', 'lmstudio'))
+        .toEqual({ targetId: 'bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF', exact: true });
+      expect(mapModelToBackend('lmstudio', 'mradermacher/Nemotron-Labs-Cascade-3-30B-A3B-GGUF', 'ollama'))
+        .toEqual({ targetId: 'hf.co/bartowski/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:Q4_K_M', exact: true });
+      expect(mapModelToBackend('ollama', 'nemotron-cascade-2:30b-a3b-q4_K_M', 'lmstudio'))
+        .toEqual({ targetId: 'bartowski/nvidia_Nemotron-Cascade-2-30B-A3B-GGUF', exact: true });
       expect(mapModelToBackend('ollama', 'qwen3-embedding:0.6b', 'lmstudio'))
         .toEqual({ targetId: 'Qwen/Qwen3-Embedding-0.6B-GGUF', exact: true });
       expect(mapModelToBackend('ollama', 'qwen3-embedding:8b', 'lmstudio'))
