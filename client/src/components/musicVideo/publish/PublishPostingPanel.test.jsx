@@ -17,7 +17,7 @@ vi.mock('../../imageGen/GalleryImagePicker', () => ({
 // Publish cards and platform rows fold when done; open everything so a test sees the whole page.
 const expandAll = () => { for (let b = screen.queryAllByRole('button', { expanded: false }); b.length; b = screen.queryAllByRole('button', { expanded: false })) b.forEach((x) => fireEvent.click(x)); };
 
-const ALL = ['youtube', 'suno', 'sunoHook', 'x', 'linkedin', 'facebook', 'shorts', 'tiktok', 'instagram', 'reddit', 'stackerNews', 'substack', 'distrokid'];
+const ALL = ['youtube', 'suno', 'sunoHook', 'x', 'linkedin', 'facebook', 'shorts', 'tiktok', 'instagram', 'reddit', 'stackerNews', 'substack', 'substackNotes', 'distrokid'];
 const hook = (over = {}) => ({ drafts: {}, busy: {}, errors: {}, prepare: vi.fn(), submit: vi.fn(), discard: vi.fn(), enabledTargets: ALL, platforms: {}, recordPost: vi.fn(async () => null), ...over });
 const project = (kit = {}) => ({ id: 'mv-1', publishKit: { builtAt: '2026-01-01T00:00:00.000Z', thumbnails: ['t1.jpg'], ...kit } });
 const row = (label) => screen.getAllByRole('listitem').find((li) => li.querySelector('h4 button > span')?.firstChild?.textContent === label);
@@ -167,6 +167,16 @@ describe('PublishPostingPanel (#9282)', () => {
     fireEvent.change(within(reddit).getByLabelText('Post type'), { target: { value: 'link' } });
     fireEvent.click(within(reddit).getByRole('button', { name: 'Fill draft' }));
     expect(publishing.prepare).toHaveBeenCalledWith('reddit', { subreddit: 'SunoAI', kind: 'link' });
+  });
+
+  it('offers Substack Notes separately, with vertical or link-only handoff', () => {
+    const publishing = hook({ enabledTargets: ['substackNotes'] });
+    render(<PublishPostingPanel project={project()} publishing={publishing} />);
+    const notes = row('Substack Notes');
+    expect(within(notes).getByLabelText('Note format')).toHaveValue('video');
+    fireEvent.change(within(notes).getByLabelText('Note format'), { target: { value: 'link' } });
+    fireEvent.click(within(notes).getByRole('button', { name: 'Open Note composer' }));
+    expect(publishing.prepare).toHaveBeenCalledWith('substackNotes', { substackNotesFormat: 'link' });
   });
 
   it('fills a Substack draft on the publication typed, else the one under Where you post', () => {
