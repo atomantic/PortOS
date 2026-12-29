@@ -389,7 +389,7 @@ async function localFilenames(dir) {
  * Items held only here are left out. `self` is this machine's instance id.
  * If card keys are supplied, select those files before reading primary metadata.
  */
-export async function listMediaHolders(cardKeys) {
+export async function listMediaHolders({ cardKeys } = {}) {
   let fileKeys;
   let history;
   if (cardKeys) {

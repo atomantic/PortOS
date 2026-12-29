@@ -19,7 +19,7 @@ router.get('/', asyncHandler(async (req, res) => {
 
 router.post('/lookup', asyncHandler(async (req, res) => {
   const { keys } = validateRequest(mediaKeyLookupSchema, req.body ?? {});
-  res.json(await listMediaHolders(keys));
+  res.json(await listMediaHolders({ cardKeys: keys }));
 }));
 
 router.post('/primary', asyncHandler(async (req, res) => {

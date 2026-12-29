@@ -103,7 +103,9 @@ describe('scoped media holders lookup', () => {
 
     const full = await listMediaHolders();
     readImagePrimary.mockClear();
-    const scoped = await listMediaHolders(['video:alias', 'video:another.mp4', 'image:lookup.png', 'image:only-local.png', 'image:../outside.png']);
+    const scoped = await listMediaHolders({
+      cardKeys: ['video:alias', 'video:another.mp4', 'image:lookup.png', 'image:only-local.png', 'image:../outside.png'],
+    });
     expect(scoped).toEqual({
       self: full.self,
       items: { 'video:v1.mp4': full.items['video:v1.mp4'], 'image:lookup.png': full.items['image:lookup.png'] },
@@ -115,7 +117,7 @@ describe('scoped media holders lookup', () => {
   });
 
   it('returns an empty map and avoids reading image primaries when no cards are requested', async () => {
-    expect(await listMediaHolders([])).toEqual({ self: 'local-inst', items: {} });
+    expect(await listMediaHolders({ cardKeys: [] })).toEqual({ self: 'local-inst', items: {} });
     expect(readImagePrimary).not.toHaveBeenCalled();
   });
 });

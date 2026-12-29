@@ -33,7 +33,7 @@ describe('/api/media/holders', () => {
     const res = await request(app).post('/api/media/holders/lookup').send({ keys });
     expect(res.status).toBe(200);
     expect(res.body).toEqual(body);
-    expect(service.listMediaHolders).toHaveBeenCalledExactlyOnceWith(keys);
+    expect(service.listMediaHolders).toHaveBeenCalledExactlyOnceWith({ cardKeys: keys });
   });
 
   it('refuses malformed or oversize key lists before reading holders', async () => {
