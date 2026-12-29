@@ -225,6 +225,27 @@ describe('publish drafts (#9282)', () => {
     expect(hook.prepare.mock.calls[1][1].title).toBe('Example Song');
   });
 
+  it('previews and fills native Substack with a non-empty full render and refuses missing files before connecting', async () => {
+    const { id } = await projects.createProject({ name: 'Synthetic release' });
+    const filename = 'substack-native-test.mp4';
+    await projects.mutateProjectRecord(id, current => ({ project: { ...current, publishKit: {
+      master: { filename, renderHistoryId: current.renderHistoryId }, copy: { substack: { title: 'Release', body: 'Body' } },
+    } } }));
+    const { connect } = fakeBrowser();
+    const substack = adapter({ label: 'Substack' });
+    const deps = { connect, adapters: { substack }, platforms: { substack: { enabled: true, account: 'example' } } };
+    await expect(previewPublishPost(id, 'substack', {}, deps)).resolves.toMatchObject({ ready: false, problem: expect.stringMatching(/missing on disk/) });
+    await expect(preparePublishDraft(id, 'substack', {}, deps)).rejects.toMatchObject({ code: 'PUBLISH_ASSET_MISSING' });
+    expect(connect).not.toHaveBeenCalled();
+    await mkdir(PATHS.videos, { recursive: true });
+    const path = join(PATHS.videos, filename);
+    await writeFile(path, 'synthetic fixture');
+    await expect(previewPublishPost(id, 'substack', {}, deps)).resolves.toMatchObject({ ready: true, parts: expect.arrayContaining([{ label: 'Post format', text: 'Native video' }]) });
+    const draft = await preparePublishDraft(id, 'substack', {}, deps);
+    expect(substack.prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ substackFormat: 'video', video: { dir: 'videos', name: filename, path } }));
+    await discardPublishDraft(id, draft.draftId);
+  });
+
   it('fills a Substack post on the publication named under Where you post', async () => {
     const { id } = await projects.createProject({ name: 'Release' });
     await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, publishKit: {
@@ -232,8 +253,8 @@ describe('publish drafts (#9282)', () => {
     } } }));
     const { connect } = fakeBrowser();
     const substack = adapter({ label: 'Substack' });
-    await preparePublishDraft(id, 'substack', {}, { connect, adapters: { substack }, platforms: { substack: { enabled: true, account: 'example' } } });
-    expect(substack.prepare).toHaveBeenCalledWith(expect.anything(), { publication: 'example.substack.com', videoUrl: 'https://youtu.be/abc', title: 'Song', subtitle: 'Sub', body: 'b', crossLinks: ['youtube'] });
+    await preparePublishDraft(id, 'substack', { substackFormat: 'article' }, { connect, adapters: { substack }, platforms: { substack: { enabled: true, account: 'example' } } });
+    expect(substack.prepare).toHaveBeenCalledWith(expect.anything(), { publication: 'example.substack.com', substackFormat: 'article', videoUrl: 'https://youtu.be/abc', title: 'Song', subtitle: 'Sub', body: 'b', crossLinks: ['youtube'] });
     await expect(preparePublishDraft(id, 'substack', { again: true }, { connect, adapters: { substack }, platforms: { substack: { enabled: true, account: null } } }))
       .rejects.toMatchObject({ status: 422, message: expect.stringMatching(/publication/) });
   });

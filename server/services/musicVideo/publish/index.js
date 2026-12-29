@@ -32,7 +32,7 @@ import { linkedinAdapter } from './linkedin.js';
 import { facebookAdapter } from './facebook.js';
 import { redditAdapter } from './reddit.js';
 import { stackerNewsAdapter } from './stackerNews.js';
-import { substackAdapter } from './substack.js';
+import { SUBSTACK_DRAFT_WARNING, substackAdapter } from './substack.js';
 import { sunoAdapter } from './suno.js';
 import { sunoHookAdapter } from './sunoHook.js';
 import { distrokidAdapter } from './distrokid.js';
@@ -62,7 +62,7 @@ const { drafts } = tabs;
 // it guards the retry button in this session, and the Private draft itself is in the platform.
 const uploadedFills = new Map();
 const fillKey = (projectId, target) => `${projectId}:${target}`;
-const uploadedRefusal = (target) => new ServerError(`${PRIVATE_DRAFT_WARNING} Upload again anyway only if you want a second copy.`, {
+const uploadedRefusal = (target) => new ServerError(`${target === 'substack' ? SUBSTACK_DRAFT_WARNING : PRIVATE_DRAFT_WARNING} Upload again anyway only if you want a second copy.`, {
   status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { target, uploaded: true, retry: true },
 });
 
@@ -112,15 +112,20 @@ async function checkedPublishPayload(target, project, options, { resolveMedia = 
   // A Hook needs song time: tell it how long the final's cold open is (never taken from the request).
   const entry = target === 'sunoHook' && project.renderHistoryId ? await getHistoryItem(project.renderHistoryId) : null;
   const draft = buildPublishPayload(target, project, { ...options, leadSec: entry?.songStartSec });
-  const payload = resolveMedia || target === 'sunoHook' ? resolvePublishFiles(draft) : draft;
-  if (target !== 'sunoHook') return payload;
+  const nativeSubstack = target === 'substack' && draft.substackFormat === 'video';
+  const payload = resolveMedia || target === 'sunoHook' || nativeSubstack ? resolvePublishFiles(draft) : draft;
+  if (target !== 'sunoHook' && !nativeSubstack) return payload;
 
   const { video } = payload;
   const info = await stat(video.path).catch((err) => {
     if (err.code === 'ENOENT') return null;
     throw err;
   });
-  if (!info?.isFile()) throw missingReleaseFile(video.name);
+  if (!info?.isFile() || (nativeSubstack && info.size === 0)) throw missingReleaseFile(video.name);
+  if (nativeSubstack) {
+    if (info.size > 20_000_000_000) throw new ServerError('Substack video uploads must be at most 20 GB. Re-encode the final video first.', { status: 422, code: 'PUBLISH_ASSET_TOO_LARGE' });
+    return resolveMedia ? payload : draft;
+  }
   if (info.size >= SUNO_HOOK_MAX_BYTES) {
     throw new ServerError('Suno Hook videos must be under 200 MB. Choose a shorter 9:16 cut or rebuild the publishing kit.', {
       status: 422, code: 'PUBLISH_ASSET_TOO_LARGE',

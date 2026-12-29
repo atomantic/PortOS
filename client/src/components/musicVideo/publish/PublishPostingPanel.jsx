@@ -41,7 +41,7 @@ export const PUBLISH_TARGETS = [
   { target: 'stackerNews', label: 'Stacker News', note: 'A link post to the full video' },
   {
     target: 'substack', label: 'Substack', accountPlaceholder: 'name.substack.com',
-    note: 'A post with the full video at the top, then your title, subtitle and body. Substack keeps it in Drafts; you choose who gets it and press Publish',
+    note: 'A native video draft with your title, subtitle and body, or an article with a YouTube embed. You review and publish in Substack',
   },
   {
     // `accountPlaceholder` marks an account that is a name, not an @handle.
@@ -298,7 +298,14 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     return <div className="grid @sm:grid-cols-2 gap-2">{text('territory', 'Territory', 'art')}<div className="@sm:col-span-2">{area('firstComment', 'First comment (optional)')}</div></div>;
   }
   if (target === 'substack') {
-    return text('publication', 'Publication', account || 'name.substack.com');
+    return <div className="space-y-2">
+      {text('publication', 'Publication', account || 'name.substack.com')}
+      {field('substackFormat', 'Post format', <select id={idFor('substackFormat')} aria-label="Post format" value={options.substackFormat || 'video'} className={inputCls} onChange={(e) => setOption('substackFormat', e.target.value)}>
+        <option value="video">Native video (default)</option>
+        <option value="article">Article with YouTube embed</option>
+      </select>)}
+      <p className="text-xs text-port-text-muted">{options.substackFormat === 'article' ? 'Uses the public YouTube link in the article editor.' : 'Uploads the full final render directly, without needing YouTube. Use your name.substack.com publication address.'}</p>
+    </div>;
   }
   if (target === 'suno') {
     return (

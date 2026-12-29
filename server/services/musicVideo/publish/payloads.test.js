@@ -203,17 +203,31 @@ describe('buildPublishPayload (#9282)', () => {
 
   it('reads the Substack publication from a name, a pasted URL or a custom domain', () => {
     const copy = { substack: { title: 'Song', subtitle: '', body: 'Body' } };
-    const host = (publication) => buildPublishPayload('substack', project({ copy }), { publication }).publication;
+    const host = (publication) => buildPublishPayload('substack', project({ copy }), { publication, substackFormat: 'article' }).publication;
     expect(host('https://Example.substack.com/p/old-post')).toBe('example.substack.com');
     expect(host('news.example.com')).toBe('news.example.com');
     expect(() => host('not a host')).toThrow(/Substack publication/);
     expect(host('https://open.substack.com/pub/example/p/old-post?r=abc')).toBe('example.substack.com');
     expect(() => host('https://substack.com/@example')).toThrow(/Substack publication/);
     expect(() => host('www.substack.com')).toThrow(/Substack publication/);
-    expect(buildPublishPayload('substack', project({ copy }), { publication: 'example' }))
-      .toEqual({ publication: 'example.substack.com', videoUrl: 'https://youtu.be/abc', title: 'Song', subtitle: '', body: 'Body\n\nSong: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc', crossLinks: ['youtube', 'suno'] });
-    expect(() => buildPublishPayload('substack', project({ copy, links: {} }), { publication: 'example' })).toThrow(/publish to YouTube first/);
-    expect(() => buildPublishPayload('substack', project(), { publication: 'example' })).toThrow(/substack title/);
+    expect(buildPublishPayload('substack', project({ copy }), { publication: 'example', substackFormat: 'article' }))
+      .toEqual({ publication: 'example.substack.com', substackFormat: 'article', videoUrl: 'https://youtu.be/abc', title: 'Song', subtitle: '', body: 'Body\n\nSong: https://suno.com/song/12345678-abcd-4abc-8abc-123456789abc', crossLinks: ['youtube', 'suno'] });
+    expect(() => buildPublishPayload('substack', project({ copy, links: {} }), { publication: 'example', substackFormat: 'article' })).toThrow(/publish to YouTube first/);
+    expect(() => buildPublishPayload('substack', project(), { publication: 'example', substackFormat: 'article' })).toThrow(/substack title/);
+  });
+
+  it('defaults to a fresh full native Substack video for both music videos and films, without YouTube', () => {
+    const copy = { substack: { title: 'Release', subtitle: 'A line', body: 'Body' } };
+    const mv = project({ copy, links: {} });
+    for (const release of [mv, { ...mv, source: { kind: 'film', timelineId: 't1' } }]) {
+      const payload = buildPublishPayload('substack', release, { publication: 'example' });
+      expect(payload).toMatchObject({ publication: 'example.substack.com', substackFormat: 'video', video: { dir: 'videos', name: 'master.mp4' }, body: 'Body' });
+      expect(payload.videoUrl).toBeUndefined();
+      expect(publishPreviewParts('substack', release, payload)).toContainEqual({ label: 'Post format', text: 'Native video' });
+    }
+    expect(() => buildPublishPayload('substack', mv, { publication: 'news.example.com' })).toThrow(/name.substack.com/);
+    expect(() => buildPublishPayload('substack', { ...mv, renderHistoryId: 'new' }, { publication: 'example' })).toThrow(/earlier render/);
+    expect(() => buildPublishPayload('substack', project({ copy, master: null }), { publication: 'example' })).toThrow(/final render/);
   });
 
   it('posts a native video to r/aivideo by default, and validates other subreddits\' rules', () => {

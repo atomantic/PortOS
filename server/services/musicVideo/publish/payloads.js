@@ -333,12 +333,21 @@ const BUILDERS = {
   substack: (project, kit, options = {}) => {
     const publication = substackPublication(options.publication);
     if (!publication) throw missing('Name your Substack publication (name.substack.com) under Release destinations');
-    const videoUrl = fullVideoUrl(kit);
-    if (!videoUrl) throw missing('Substack posts embed the full video: publish to YouTube first, or add its URL to the kit');
+    const substackFormat = options.substackFormat ?? 'video';
+    if (!['video', 'article'].includes(substackFormat)) throw missing('Choose a valid Substack post format');
+    const native = substackFormat === 'video';
+    if (native && !/^[a-z0-9-]{1,63}\.substack\.com$/.test(publication)) {
+      throw missing('For native video use the publication’s name.substack.com address; custom domains remain available in Article mode');
+    }
+    const videoUrl = native ? null : fullVideoUrl(kit);
+    if (native) {
+      requireFreshKit(project, kit);
+      if (!kit.master?.filename) throw missing('Build the publishing kit from the final render first');
+    } else if (!videoUrl) throw missing('Substack articles embed the full video: publish to YouTube first, or add its URL to the kit');
     const copy = text(kit.copy?.substack?.body);
-    const body = { text: copy, ...otherPosts(kit, options, copy, { exclude: ['youtube', 'substack'], always: ['youtube'] }) };
+    const body = { text: copy, ...otherPosts(kit, options, copy, { exclude: native ? ['substack'] : ['youtube', 'substack'], always: native ? [] : ['youtube'] }) };
     return {
-      publication, videoUrl,
+      publication, substackFormat, ...(native ? { video: { dir: 'videos', name: kit.master.filename } } : { videoUrl }),
       title: requireTitle('substack', text(kit.copy?.substack?.title)),
       subtitle: text(kit.copy?.substack?.subtitle), body: withLines(body.text, body.lines), crossLinks: body.carried,
     };
@@ -499,7 +508,7 @@ export function publishPreviewParts(platform, project, payload) {
       add('Where', `~${p.territory}`); add('Title', p.title); add('Link', p.url); add('Body', p.body); add('First comment', p.firstComment);
       break;
     case 'substack':
-      add('Publication', p.publication); add('Video at the top', p.videoUrl); add('Title', p.title); add('Subtitle', p.subtitle); add('Body', p.body);
+      add('Publication', p.publication); add('Post format', p.substackFormat === 'video' ? 'Native video' : 'Article with YouTube embed'); add('Video at the top', p.video?.name || p.videoUrl); add('Title', p.title); add('Subtitle', p.subtitle); add('Body', p.body);
       add('Saved as', 'A draft in Substack (you choose who gets it)');
       break;
     case 'suno':
