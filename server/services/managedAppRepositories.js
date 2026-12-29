@@ -8,6 +8,7 @@ import { githubApiHost, hostToWorkTracker, isGithubHost } from '../lib/workTrack
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { isSafeGitRef } from '../lib/gitArgs.js';
 import { execGitSafe } from '../lib/execGit.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { fetchOrigin, isFetchFresh } from './git/fetch.js';
 import { resolveForgeForRepo } from './forgeAuth.js';
 import { execGh } from './github/github.js';
@@ -109,7 +110,7 @@ async function githubRepositoryMetadata(repoPath, origin, { verifyWriteAccess = 
         + 'sourceFullName: .source.full_name, sourceDefaultBranch: .source.default_branch}',
     ], GH_TIMEOUT_MS, {
       cwd: repoPath,
-      env: forge?.env || process.env,
+      env: withoutServerSecretsEnv(forge?.env),
     }).catch((error) => {
       failure = error;
       return null;
@@ -205,7 +206,7 @@ async function compareForkWithUpstream(checkout, repoPath) {
       '{status: .status, ahead: .ahead_by, behind: .behind_by}',
     ], GH_TIMEOUT_MS, {
       cwd: repoPath,
-      env: { ...(forge?.env || process.env), GH_HOST: host },
+      env: { ...withoutServerSecretsEnv(forge?.env), GH_HOST: host },
     }).catch(() => null);
     const parsed = safeJSONParse(raw, null);
     if (!parsed || !Number.isInteger(parsed.ahead) || !Number.isInteger(parsed.behind)) {
@@ -474,7 +475,7 @@ export async function syncManagedAppFork(app, { includeRuntimeBranch = false } =
   const forge = await resolveForgeForRepo(app.repoPath);
   const args = ['repo', 'sync', origin.fullName, '--source', upstream.fullName];
   if (branch) args.push('--branch', branch);
-  const options = { cwd: app.repoPath, env: { ...(forge?.env || process.env), GH_HOST: githubApiHost(origin.host) } };
+  const options = { cwd: app.repoPath, env: { ...withoutServerSecretsEnv(forge?.env), GH_HOST: githubApiHost(origin.host) } };
   const output = await execGh(args, GH_TIMEOUT_MS, options).catch((error) => {
     // Syncing upstream commits that touch `.github/workflows/` needs the token's
     // `workflow` scope: a credential fix, not a failed sync.

@@ -40,6 +40,19 @@ describe('automatic Reactor runtime preparation', () => {
     expect(mocks.execFile).toHaveBeenCalledTimes(3);
   });
 
+  it('passes the data directory to setup without ambient server secrets', async () => {
+    const secretNames = ['PGPASSWORD', 'PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'REACTOR_API_KEY'];
+    for (const key of secretNames) vi.stubEnv(key, 'test-secret');
+    mocks.execFile.mockImplementationOnce(reply(new Error('missing SDK'))).mockImplementation(reply());
+
+    await ensureReactorRuntime();
+
+    const [, args, options] = mocks.execFile.mock.calls.find(([file]) => file === process.execPath);
+    expect(args).toEqual([join('/example/app', 'scripts', 'setup-reactor.js')]);
+    expect(options.env.PORTOS_REACTOR_DATA).toBe('/example/data');
+    for (const key of secretNames) expect(options.env).not.toHaveProperty(key);
+  });
+
   it('retries a failed install without exposing installer diagnostics', async () => {
     mocks.execFile.mockImplementation(reply(new Error('private installer details')));
     await expect(ensureReactorRuntime()).rejects.toThrow('Automatic Reactor runtime preparation failed');

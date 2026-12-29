@@ -25,6 +25,7 @@ afterEach(() => {
   process.exitCode = previousExitCode;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 it.each([
@@ -43,10 +44,19 @@ it.each([
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
-it('finishes all setup steps when the runtime is installed successfully', async () => {
+it('finishes setup without passing ambient server secrets to the child processes', async () => {
+  const secretNames = ['PGPASSWORD', 'PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY', 'REACTOR_API_KEY'];
+  for (const key of secretNames) vi.stubEnv(key, 'test-secret');
+  vi.stubEnv('HTTPS_PROXY', 'https://proxy.example');
   await import('./setup-reactor.js');
   await vi.waitFor(() => expect(console.log).toHaveBeenCalledWith('✅ Reactor runtime ready'));
+
   expect(mocks.spawn).toHaveBeenCalledTimes(4);
+  for (const [, , { env }] of mocks.spawn.mock.calls) {
+    expect(env.HTTPS_PROXY).toBe('https://proxy.example');
+    expect(env.UV_NO_PROGRESS).toBe('1');
+    for (const key of secretNames) expect(env).not.toHaveProperty(key);
+  }
   expect(process.exitCode).toBeUndefined();
 });
 

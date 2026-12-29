@@ -514,6 +514,19 @@ describe('getGitHubAuthStatus cache', () => {
     expect(spawnMock).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps GitHub token aliases while stripping server secrets from the auth probe', async () => {
+    const tokens = {
+      GH_TOKEN: 'fake-gh-token',
+      GITHUB_TOKEN: 'fake-github-token',
+      GH_ENTERPRISE_TOKEN: 'fake-gh-enterprise-token',
+      GITHUB_ENTERPRISE_TOKEN: 'fake-github-enterprise-token',
+    };
+    await getGitHubAuthStatus({ env: { ...env, ...tokens, PGPASSWORD: 'test-secret' } });
+    const childEnv = spawnMock.mock.calls[0][2].env;
+    expect(childEnv).toMatchObject(tokens);
+    expect(childEnv).not.toHaveProperty('PGPASSWORD');
+  });
+
   it('always probes on the pinned path', async () => {
     vi.stubEnv('GH_TOKEN', 'fake-token');
     await getGitHubAuthStatus();

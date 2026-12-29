@@ -24,6 +24,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import { hasCredentialBootstrap, resolveCliSpawn } from '../lib/credentialBootstrap.js';
 import { commandOutput } from '../lib/commandExists.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { compareHarnessVersions, parseHarnessModels, parseNpmLatestVersion } from '../lib/harnessOutput.js';
 import { isDerivedPreset } from '../lib/provider/providerGraphRecords.js';
 import { cliProbeEnv, findCommandOnPath } from '../lib/processEnv.js';
@@ -70,7 +71,7 @@ export async function getLatestPublishedVersion(packageName, { fresh = false, ru
     // `shell: false` does no PATHEXT search, so a bare 'npm' would never run there.
     const probe = prepareCliSpawn('npm', ['view', packageName, 'version']);
     // No debug-log file: a background probe would otherwise add one to ~/.npm/_logs per package and check.
-    const env = { ...process.env, npm_config_logs_max: '0' };
+    const env = { ...withoutServerSecretsEnv(), npm_config_logs_max: '0' };
     const stdout = await run(probe.command, probe.args, { timeoutMs: REGISTRY_TIMEOUT_MS, env });
     const version = parseNpmLatestVersion(stdout);
     // THROW, don't cache a null: an unreachable registry is a failure the backoff should pace.

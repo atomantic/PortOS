@@ -4,10 +4,11 @@ import { safeJSONParse } from '../../lib/fileUtils.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { execGh, GITHUB_HOST, ghCredentialCacheKey, ghListQuotaWaitUntil, ghQuotaError, observeGhQuota, ghRateLimitExceeded } from './ghCli.js';
 
 const GITHUB_ENV_TOKEN_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN'];
-const githubDotComEnv = (baseEnv = process.env) => ({ ...baseEnv, GH_HOST: GITHUB_HOST });
+const githubDotComEnv = (baseEnv) => ({ ...withoutServerSecretsEnv(baseEnv), GH_HOST: GITHUB_HOST });
 const githubEnvironmentToken = (env = process.env) => (
   GITHUB_ENV_TOKEN_KEYS.map((key) => env[key]).find((value) => typeof value === 'string' && value.trim())?.trim() || null
 );
@@ -16,7 +17,7 @@ const githubCredentialSource = (env = process.env) => (
     ? 'env'
     : 'cli'
 );
-const githubPinnedEnv = (token, baseEnv = process.env) => {
+const githubPinnedEnv = (token, baseEnv) => {
   const env = githubDotComEnv(baseEnv);
   delete env.GITHUB_TOKEN;
   env.GH_TOKEN = token;
@@ -219,7 +220,7 @@ function probeGh(timeoutMs, hostname, env = null) {
  */
 export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOUT_MS, hostname = null, env = null } = {}) {
   const now = Date.now();
-  // A null env means the probe inherits process.env, so key off the same view.
+  // A null env uses the scrubbed ambient environment, with the same forge settings.
   const probeEnv = env || process.env;
   const host = (hostname || probeEnv.GH_HOST || GITHUB_HOST).toLowerCase();
   // `gh api rate_limit` is free and exits 0 even with the quota exhausted, so an
@@ -315,7 +316,7 @@ async function probeGitHubAuthStatus(env) {
 }
 
 export async function getPinnedGitHubAuth() {
-  const baseEnv = { ...process.env };
+  const baseEnv = withoutServerSecretsEnv();
   const environmentToken = githubEnvironmentToken(baseEnv);
   // Always probes: a cached account must not choose the credential for a write.
   const status = await probeGitHubAuthStatus(environmentToken ? githubPinnedEnv(environmentToken, baseEnv) : baseEnv);

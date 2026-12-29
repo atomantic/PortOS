@@ -22,6 +22,7 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { execGh } from './ghCli.js';
 import { classifyGhError, ghRemedy } from './ghHealth.js';
 import { purgeNotificationRowsExcept, removeAccountAuditNotice } from './githubNotificationPurge.js';
@@ -244,7 +245,7 @@ const TOKEN_LOOKUP_FAULTS = new Set(['not-installed', 'unreachable']);
  * host works without `gh auth switch`; an account with no login uses whichever
  * login is active on that host.
  */
-export async function resolveGitHubAccountEnv(account, { baseEnv = process.env } = {}) {
+export async function resolveGitHubAccountEnv(account, { baseEnv = withoutServerSecretsEnv() } = {}) {
   const env = { ...baseEnv, GH_HOST: account.host };
   if (!account.login) return { env };
   const lookup = await execGh(
