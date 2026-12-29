@@ -467,7 +467,8 @@ export function sameFilmLook(a, b) {
  * SELF-CONTAINED by contract (inlined into sandboxed pages via toString()).
  * `look` is a normalized look; missing values read as their neutral.
  */
-export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1080, id = 'portos-film-look' } = {}) {
+export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1080, id = 'portos-film-look', annotate = false } = {}) {
+  const tag = (name) => (annotate ? ` data-fl="${name}"` : '');
   const v = (key, neutral = 0) => (look && Number.isFinite(look[key]) ? look[key] : neutral);
   const hex = (key, fallback) => (look && typeof look[key] === 'string' && /^#[0-9a-f]{6}$/i.test(look[key]) ? look[key] : fallback);
   const rgb = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
@@ -569,7 +570,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const p = f * v('weaveRate', 1);
     const dx = weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6;
     const dy = weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6;
-    emit(`<feOffset in="${cur}" dx="${n(dx)}" dy="${n(dy)}" result=""/>`);
+    emit(`<feOffset${tag('weave')} in="${cur}" dx="${n(dx)}" dy="${n(dy)}" result=""/>`);
   }
   const defocus = v('defocus');
   const filmRes = ver >= 3 ? v('filmResolution') : 0;
@@ -705,7 +706,8 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const effWarmth = warmth + 0.08 * bCol;
     const effTint = tint + 0.04 * bCol;
     const channel = { r: (1 + 0.18 * effWarmth) * (1 + 0.07 * effTint), g: 1 - 0.15 * effTint, b: (1 - 0.18 * effWarmth) * (1 + 0.07 * effTint) };
-    const fn = (name, scale) => `<feFunc${name} type="linear" slope="${n(slope * scale)}" intercept="${n(intercept * scale)}"/>`;
+    const dynamicTone = flicker > 0 || breath > 0;
+    const fn = (name, scale) => `<feFunc${name}${dynamicTone ? tag(`tone-${name.toLowerCase()}`) : ''} type="linear" slope="${n(slope * scale)}" intercept="${n(intercept * scale)}"/>`;
     emit(`<feComponentTransfer in="${cur}" result="">${fn('R', channel.r)}${fn('G', channel.g)}${fn('B', channel.b)}</feComponentTransfer>`);
   }
   const saturation = v('saturation');
@@ -756,14 +758,14 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
       const rough = v('grainRoughness', 0.45);
       const restraint = v('grainHighlights', 0.35);
       const fineFreq = Math.min(1.5, (1.05 - 0.72 * size) * (1920 / w));
-      const fineRaw = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(fineFreq)}" numOctaves="3" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+      const fineRaw = emit(`<feTurbulence${tag('grain-fine')} type="fractalNoise" baseFrequency="${n(fineFreq)}" numOctaves="3" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
       const toTone = (src) => (look && look.grainColor === true
         ? emit(`<feColorMatrix in="${src}" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result=""/>`)
         : emit(`<feColorMatrix in="${src}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`));
       let grainTex = toTone(fineRaw);
       if (rough > 0.05) {
         const clumpFreq = Math.min(1.2, Math.max(0.06, fineFreq * (0.48 - 0.16 * rough)));
-        const clumpRaw = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(clumpFreq)}" numOctaves="2" seed="${((f * 3 + 17) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+        const clumpRaw = emit(`<feTurbulence${tag('grain-clump')} type="fractalNoise" baseFrequency="${n(clumpFreq)}" numOctaves="2" seed="${((f * 3 + 17) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
         const clumpTone = toTone(clumpRaw);
         const mix = n(0.42 * rough);
         grainTex = emit(`<feComposite in="${grainTex}" in2="${clumpTone}" operator="arithmetic" k1="0" k2="${n(1 - mix)}" k3="${mix}" k4="0" result=""/>`);
@@ -795,7 +797,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     } else {
       // Grain features scale with the frame: the same look is as fine on a 4K still as in a phone preview.
       const base = Math.min(1.5, (0.95 - 0.7 * size) * (1920 / w));
-      const noise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(base)}" numOctaves="2" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+      const noise = emit(`<feTurbulence${tag('grain-fine')} type="fractalNoise" baseFrequency="${n(base)}" numOctaves="2" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
       const mono = look && look.grainColor === true
         ? emit(`<feColorMatrix in="${noise}" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result=""/>`)
         : emit(`<feColorMatrix in="${noise}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`);
@@ -808,13 +810,13 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     // Sparse positive white dust specks and dark emulsion dirt flecks shifting per frame.
     const pic = cur;
     const dFreq = Math.min(0.45, Math.max(0.03, 0.14 * (1920 / w)));
-    const whiteNoise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(dFreq)}" numOctaves="2" seed="${((f * 29 + 131) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+    const whiteNoise = emit(`<feTurbulence${tag('dust-white')} type="fractalNoise" baseFrequency="${n(dFreq)}" numOctaves="2" seed="${((f * 29 + 131) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
     const wCut = 0.855 - 0.065 * dust;
     const wPeaks = emit(`<feComponentTransfer in="${whiteNoise}" result=""><feFuncR type="linear" slope="32" intercept="${n(-32 * wCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer>`);
     const wGain = n(0.85 * dust);
     const wSpecks = emit(`<feColorMatrix in="${wPeaks}" type="matrix" values="${wGain} 0 0 0 0 ${wGain} 0 0 0 0 ${wGain} 0 0 0 0 0 0 0 0 1" result=""/>`);
     const withWhite = emit(`<feBlend in="${wSpecks}" in2="${pic}" mode="screen" result=""/>`);
-    const darkNoise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(dFreq * 0.85)}" numOctaves="2" seed="${((f * 41 + 509) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+    const darkNoise = emit(`<feTurbulence${tag('dust-dark')} type="fractalNoise" baseFrequency="${n(dFreq * 0.85)}" numOctaves="2" seed="${((f * 41 + 509) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
     const dCut = 0.86 - 0.06 * dust;
     const dPeaks = emit(`<feComponentTransfer in="${darkNoise}" result=""><feFuncR type="linear" slope="32" intercept="${n(-32 * dCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer>`);
     const dGain = n(-0.78 * dust);
@@ -831,25 +833,29 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     for (let s = 0; s < slots; s++) {
       const life = 7 + s * 4;
       const runId = Math.floor(f / life);
-      if (hash(runId * 97 + s * 313 + 7) > 0.35 + 0.55 * scratches) continue;
-      const baseX = 0.07 + 0.86 * hash(runId * 193 + s * 521 + 19);
-      const jitter = (hash(f * 13 + s * 71) - 0.5) * 0.004;
-      const sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
-      const sw = Math.max(1, Math.round((0.0008 + 0.0008 * hash(runId * 43 + s)) * w));
-      const partial = hash(runId * 67 + s * 11) > 0.55;
-      const sy = partial ? Math.round(hash(f * 17 + s * 89) * h * 0.55) : 0;
-      const sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * hash(f * 23 + s * 47)) * h))) : h;
-      const strength = Math.min(0.85, (0.28 + 0.52 * hash(f * 5 + s * 29)) * scratches);
+      const activeSlot = hash(runId * 97 + s * 313 + 7) <= 0.35 + 0.55 * scratches;
+      if (!activeSlot && !annotate) continue;
+      let sx = 0; let sy = 0; let sw = 0; let sh = 0; let strength = 0;
+      if (activeSlot) {
+        const baseX = 0.07 + 0.86 * hash(runId * 193 + s * 521 + 19);
+        const jitter = (hash(f * 13 + s * 71) - 0.5) * 0.004;
+        sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
+        sw = Math.max(1, Math.round((0.0008 + 0.0008 * hash(runId * 43 + s)) * w));
+        const partial = hash(runId * 67 + s * 11) > 0.55;
+        sy = partial ? Math.round(hash(f * 17 + s * 89) * h * 0.55) : 0;
+        sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * hash(f * 23 + s * 47)) * h))) : h;
+        strength = Math.min(0.85, (0.28 + 0.52 * hash(f * 5 + s * 29)) * scratches);
+      }
       if (s % 2 === 0) {
         if (!blackBg) blackBg = emit(`<feFlood flood-color="#000000" x="0" y="0" width="${w}" height="${h}" result=""/>`);
-        const hexL = Math.round(255 * strength).toString(16).padStart(2, '0');
-        const line = emit(`<feFlood flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
+        const hexL = activeSlot ? Math.round(255 * strength).toString(16).padStart(2, '0') : '00';
+        const line = emit(`<feFlood${tag(`scratch-${s}`)} flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
         const flat = emit(`<feComposite in="${line}" in2="${blackBg}" operator="over" result=""/>`);
         acc = emit(`<feBlend in="${flat}" in2="${acc}" mode="screen" result=""/>`);
       } else {
         if (!whiteBg) whiteBg = emit(`<feFlood flood-color="#ffffff" x="0" y="0" width="${w}" height="${h}" result=""/>`);
-        const hexL = Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0');
-        const line = emit(`<feFlood flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
+        const hexL = activeSlot ? Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0') : 'ff';
+        const line = emit(`<feFlood${tag(`scratch-${s}`)} flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
         const mask = emit(`<feComposite in="${line}" in2="${whiteBg}" operator="over" result=""/>`);
         acc = emit(`<feBlend in="${acc}" in2="${mask}" mode="multiply" result=""/>`);
       }
@@ -858,7 +864,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   const tape = v('tapeNoise');
   if (tape > 0) {
     const pic = cur;
-    const bands = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(0.0015 * (1920 / w))} ${n(0.45 * (1080 / h))}" numOctaves="1" seed="${((f * 7) % 9973) + 1}" result=""/>`);
+    const bands = emit(`<feTurbulence${tag('tape')} type="fractalNoise" baseFrequency="${n(0.0015 * (1920 / w))} ${n(0.45 * (1080 / h))}" numOctaves="1" seed="${((f * 7) % 9973) + 1}" result=""/>`);
     if (ver >= 3) {
       const mono = emit(`<feColorMatrix in="${bands}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 ${n(0.8 * tape)}" result=""/>`);
       emit(`<feBlend in="${mono}" in2="${pic}" mode="soft-light" result=""/>`);
@@ -872,14 +878,14 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   if (tracking > 0) {
     const pic = cur;
     // Dropouts: thin horizontal streaks where one row of the noise peaks, re-drawn every frame.
-    const noise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(0.004 * (1920 / w))} ${n(0.3 * (1080 / h))}" numOctaves="1" seed="${((f * 13) % 9973) + 1}" result=""/>`);
+    const noise = emit(`<feTurbulence${tag('tracking-noise')} type="fractalNoise" baseFrequency="${n(0.004 * (1920 / w))} ${n(0.3 * (1080 / h))}" numOctaves="1" seed="${((f * 13) % 9973) + 1}" result=""/>`);
     const peaks = emit(`<feComponentTransfer in="${noise}" result=""><feFuncR type="linear" slope="14" intercept="${n(-14 * (0.74 - 0.04 * tracking))}"/></feComponentTransfer>`);
     const streaks = emit(`<feColorMatrix in="${peaks}" type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 ${n(0.7 * tracking)} 0 0 0 0" result=""/>`);
     const dropped = emit(`<feComposite in="${streaks}" in2="${pic}" operator="over" result=""/>`);
     // Head switching: the bottom rows torn sideways and lifted, jumping a little every frame.
     const band = Math.max(1, (0.012 + 0.025 * tracking) * h);
     const jump = 0.6 + 0.4 * hash(f + 101);
-    const torn = emit(`<feOffset in="${dropped}" dx="${n(tracking * 0.03 * w * jump)}" dy="0" x="0" y="${n(h - band)}" width="${n(w)}" height="${n(band)}" result=""/>`);
+    const torn = emit(`<feOffset${tag('tracking-torn')} in="${dropped}" dx="${n(tracking * 0.03 * w * jump)}" dy="0" x="0" y="${n(h - band)}" width="${n(w)}" height="${n(band)}" result=""/>`);
     const lifted = emit(`<feComponentTransfer in="${torn}" x="0" y="${n(h - band)}" width="${n(w)}" height="${n(band)}" result=""><feFuncR type="linear" slope="0.85" intercept="0.1"/><feFuncG type="linear" slope="0.85" intercept="0.1"/><feFuncB type="linear" slope="0.85" intercept="0.1"/></feComponentTransfer>`);
     emit(`<feComposite in="${lifted}" in2="${dropped}" operator="over" result=""/>`);
   }
@@ -903,17 +909,17 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
       const color = hex('leakColor', '#ff7a2a');
       const core = `#${rgb(color).map((c) => Math.round(255 * (c + (1 - c) * 0.55)).toString(16).padStart(2, '0')).join('')}`;
       const top = h * (0.05 + 0.25 * (drift - 0.62) / 0.23);
-      const glow = emit(`<feFlood flood-color="${color}" x="${n(w * 0.86)}" y="${n(top)}" width="${n(w * 0.4)}" height="${n(h * 0.8)}" result=""/>`);
+      const glow = emit(`<feFlood${tag('leak-glow')} flood-color="${color}" x="${n(w * 0.86)}" y="${n(top)}" width="${n(w * 0.4)}" height="${n(h * 0.8)}" result=""/>`);
       const wide = emit(`<feGaussianBlur in="${glow}" stdDeviation="${n(0.11 * w)}" x="0" y="0" width="${n(w)}" height="${n(h)}" result=""/>`);
-      const hot = emit(`<feFlood flood-color="${core}" x="${n(w * 0.95)}" y="${n(top + h * 0.15)}" width="${n(w * 0.2)}" height="${n(h * 0.5)}" result=""/>`);
+      const hot = emit(`<feFlood${tag('leak-hot')} flood-color="${core}" x="${n(w * 0.95)}" y="${n(top + h * 0.15)}" width="${n(w * 0.2)}" height="${n(h * 0.5)}" result=""/>`);
       const tight = emit(`<feGaussianBlur in="${hot}" stdDeviation="${n(0.05 * w)}" x="0" y="0" width="${n(w)}" height="${n(h)}" result=""/>`);
       const fog = emit(`<feBlend in="${tight}" in2="${wide}" mode="screen" result=""/>`);
-      const faded = emit(`<feComponentTransfer in="${fog}" result=""><feFuncA type="linear" slope="${n(Math.min(1, 1.2 * leak * breathe))}" intercept="0"/></feComponentTransfer>`);
+      const faded = emit(`<feComponentTransfer in="${fog}" result=""><feFuncA${tag('leak-alpha')} type="linear" slope="${n(Math.min(1, 1.2 * leak * breathe))}" intercept="0"/></feComponentTransfer>`);
       emit(`<feBlend in="${faded}" in2="${pic}" mode="screen" result=""/>`);
     } else {
-      const glow = emit(`<feFlood flood-color="${hex('leakColor', '#ff7a2a')}" x="${n(w * drift)}" y="${n(-h * 0.2)}" width="${n(w * 0.3)}" height="${n(h * 1.4)}" result=""/>`);
+      const glow = emit(`<feFlood${tag('leak-glow')} flood-color="${hex('leakColor', '#ff7a2a')}" x="${n(w * drift)}" y="${n(-h * 0.2)}" width="${n(w * 0.3)}" height="${n(h * 1.4)}" result=""/>`);
       const soft = emit(`<feGaussianBlur in="${glow}" stdDeviation="${n(0.09 * w)}" x="0" y="0" width="${n(w)}" height="${n(h)}" result=""/>`);
-      const faded = emit(`<feComponentTransfer in="${soft}" result=""><feFuncA type="linear" slope="${n(leak * breathe)}" intercept="0"/></feComponentTransfer>`);
+      const faded = emit(`<feComponentTransfer in="${soft}" result=""><feFuncA${tag('leak-alpha')} type="linear" slope="${n(leak * breathe)}" intercept="0"/></feComponentTransfer>`);
       emit(`<feBlend in="${faded}" in2="${pic}" mode="screen" result=""/>`);
     }
   }
@@ -1070,6 +1076,139 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     css: `url(#${id})`,
     active: parts.length > 2,
   };
+}
+
+const frameHash = (seed) => {
+  let x = Math.imul(seed + 0x9e3779b9, 0x85ebca6b) >>> 0;
+  x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35) >>> 0; x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+};
+
+/**
+ * Per-frame attribute patches for an annotated exact-mode SVG filter built with
+ * `filmLookFilterMarkup(look, { ..., annotate: true })`. Computes only the
+ * frame-dependent primitive attributes without rebuilding 256-entry LUT tables
+ * or static filter markup.
+ */
+export function filmLookExactFrameAttributes(look, { frame = 0, width = 1920, height = 1080 } = {}) {
+  const attrs = {};
+  if (!look || typeof look !== 'object') return attrs;
+  const v = (key, neutral = 0) => (Number.isFinite(look[key]) ? look[key] : neutral);
+  const n = (value) => String(Number(value.toFixed(4)));
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const f = Math.max(0, Math.floor(frame));
+  const ver = look.version || 1;
+
+  const weave = v('weave');
+  if (weave > 0) {
+    const p = f * v('weaveRate', 1);
+    const dx = weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6;
+    const dy = weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6;
+    attrs.weave = { dx: n(dx), dy: n(dy) };
+  }
+
+  const flicker = v('flicker');
+  const breath = ver >= 3 ? v('breath') : 0;
+  if (flicker > 0 || breath > 0) {
+    const exposure = v('exposure');
+    const contrast = v('contrast');
+    const fade = v('fade');
+    const warmth = v('warmth');
+    const tint = v('tint');
+    const at = f * v('flickerRate', 1);
+    const i = Math.floor(at);
+    const wobble = frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i);
+    const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
+    const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
+    const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
+    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * (wobble * 2 - 1));
+    const c = 1 + (contrast + 0.06 * bCon) * 0.8;
+    const s = 1 - 0.28 * fade;
+    const slope = e * c * s;
+    const intercept = s * ((1 - c) / 2) + 0.2 * fade;
+    const effWarmth = warmth + 0.08 * bCol;
+    const effTint = tint + 0.04 * bCol;
+    const r = (1 + 0.18 * effWarmth) * (1 + 0.07 * effTint);
+    const g = 1 - 0.15 * effTint;
+    const b = (1 - 0.18 * effWarmth) * (1 + 0.07 * effTint);
+    attrs['tone-r'] = { slope: n(slope * r), intercept: n(intercept * r) };
+    attrs['tone-g'] = { slope: n(slope * g), intercept: n(intercept * g) };
+    attrs['tone-b'] = { slope: n(slope * b), intercept: n(intercept * b) };
+  }
+
+  const grain = v('grain');
+  if (grain > 0) {
+    attrs['grain-fine'] = { seed: String((f % 9973) + 1) };
+    if (ver >= 3 && v('grainRoughness', 0.45) > 0.05) {
+      attrs['grain-clump'] = { seed: String(((f * 3 + 17) % 9973) + 1) };
+    }
+  }
+
+  const dust = ver >= 3 ? v('dust') : 0;
+  if (dust > 0) {
+    attrs['dust-white'] = { seed: String(((f * 29 + 131) % 9973) + 1) };
+    attrs['dust-dark'] = { seed: String(((f * 41 + 509) % 9973) + 1) };
+  }
+
+  const scratches = ver >= 3 ? v('scratches') : 0;
+  if (scratches > 0) {
+    const slots = Math.min(5, Math.max(1, Math.ceil(scratches * 5)));
+    for (let s = 0; s < slots; s++) {
+      const life = 7 + s * 4;
+      const runId = Math.floor(f / life);
+      const activeSlot = frameHash(runId * 97 + s * 313 + 7) <= 0.35 + 0.55 * scratches;
+      if (!activeSlot) {
+        attrs[`scratch-${s}`] = {
+          'flood-color': s % 2 === 0 ? '#000000' : '#ffffff',
+          x: '0', y: '0', width: '0', height: '0',
+        };
+        continue;
+      }
+      const baseX = 0.07 + 0.86 * frameHash(runId * 193 + s * 521 + 19);
+      const jitter = (frameHash(f * 13 + s * 71) - 0.5) * 0.004;
+      const sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
+      const sw = Math.max(1, Math.round((0.0008 + 0.0008 * frameHash(runId * 43 + s)) * w));
+      const partial = frameHash(runId * 67 + s * 11) > 0.55;
+      const sy = partial ? Math.round(frameHash(f * 17 + s * 89) * h * 0.55) : 0;
+      const sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * frameHash(f * 23 + s * 47)) * h))) : h;
+      const strength = Math.min(0.85, (0.28 + 0.52 * frameHash(f * 5 + s * 29)) * scratches);
+      const hexL = s % 2 === 0
+        ? Math.round(255 * strength).toString(16).padStart(2, '0')
+        : Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0');
+      attrs[`scratch-${s}`] = {
+        'flood-color': `#${hexL}${hexL}${hexL}`,
+        x: String(sx), y: String(sy), width: String(sw), height: String(sh),
+      };
+    }
+  }
+
+  const tape = v('tapeNoise');
+  if (tape > 0) attrs.tape = { seed: String(((f * 7) % 9973) + 1) };
+
+  const tracking = v('tracking');
+  if (tracking > 0) {
+    const jump = 0.6 + 0.4 * frameHash(f + 101);
+    attrs['tracking-noise'] = { seed: String(((f * 13) % 9973) + 1) };
+    attrs['tracking-torn'] = { dx: n(tracking * 0.03 * w * jump) };
+  }
+
+  const leak = v('leak');
+  if (leak > 0) {
+    const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
+    const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
+    if (ver >= 2) {
+      const top = h * (0.05 + 0.25 * (drift - 0.62) / 0.23);
+      attrs['leak-glow'] = { y: n(top) };
+      attrs['leak-hot'] = { y: n(top + h * 0.15) };
+      attrs['leak-alpha'] = { slope: n(Math.min(1, 1.2 * leak * breathe)) };
+    } else {
+      attrs['leak-glow'] = { x: n(w * drift) };
+      attrs['leak-alpha'] = { slope: n(leak * breathe) };
+    }
+  }
+
+  return attrs;
 }
 
 /**
@@ -1229,6 +1368,211 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
     if (fmt === 'super8') layers.unshift('radial-gradient(ellipse 1.8% 11% at 2.8% 50%, rgba(242,235,224,0.92) 70%, transparent 100%)');
     overlays.push({ key: 'gate', kind: 'gradient', opacity: n(gateBorder), blend: 'normal', gradient: layers.join(', ') });
   }
+  return { filter: filter.join(' ') || null, transform, overlays };
+}
+
+/**
+ * Frame-invariant motion-mode overlay definitions, building `svgDataUrl` tiles
+ * for `grain`, `dust` and `tape` once per look and size. Dynamic layers
+ * (`warmth`/`tint` when `breath > 0`, `scratches`, `leak`) stay mounted so
+ * per-frame updates mutate DOM styles without React re-renders.
+ */
+export function filmLookMotionStaticLayers(look, { width = 1920, height = 1080 } = {}) {
+  const settings = normalizeFilmLook(look);
+  if (!settings || isFilmLookNeutral(settings)) return null;
+  const FILM_LOOK_TILE_PX = 256;
+  const svgDataUrl = (markup) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" ${markup}</svg>`)}`;
+  const hexColor = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
+  const v = (key) => (Number.isFinite(settings[key]) ? settings[key] : 0);
+  const n = (value) => Number(value.toFixed(4));
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const breath = v('breath');
+  const filmStock = v('filmStock');
+  const stockType = settings.stockType || 'vision3-250d';
+  const stockBw = filmStock > 0 && (stockType === 'trix-bw' || stockType === 'double-x-bw');
+  const overlays = [];
+
+  const warmth = v('warmth');
+  if (warmth || breath > 0) {
+    overlays.push({
+      key: 'warmth', kind: 'flat', blend: 'soft-light', dynamic: breath > 0,
+      color: warmth >= 0 ? '#ff9a3c' : '#3c9aff',
+      opacity: warmth ? n(Math.min(1, Math.abs(warmth) * 0.9)) : 0,
+    });
+  }
+  const tint = v('tint');
+  if (tint || breath > 0) {
+    overlays.push({
+      key: 'tint', kind: 'flat', blend: 'soft-light', dynamic: breath > 0,
+      color: tint >= 0 ? '#ff3cff' : '#3cff3c',
+      opacity: tint ? n(Math.min(1, Math.abs(tint) * 0.6)) : 0,
+    });
+  }
+  const cast = v('cast');
+  if (cast > 0) {
+    overlays.push({ key: 'cast', kind: 'flat', color: hexColor(settings.castColor, '#b9c04a'), opacity: n(cast), blend: 'soft-light', dynamic: false });
+  }
+  if (filmStock > 0 && !stockBw) {
+    const stockWash = { 'vision3-50d': ['#ffd9a8', 0.08], 'vision3-250d': ['#ffc884', 0.14], 'vision3-500t': ['#4e9ec4', 0.14], 'kodak-2383': ['#1d6b70', 0.18], 'ektachrome-100d': ['#62a0ff', 0.14], 'portra-400': ['#ffd2a6', 0.16], 'kodachrome-64': ['#e87a42', 0.16], 'fuji-eterna': ['#4fa382', 0.14] }[stockType];
+    if (stockWash) overlays.push({ key: 'stock', kind: 'flat', color: stockWash[0], opacity: n(stockWash[1] * filmStock), blend: 'soft-light', dynamic: false });
+  }
+  const mono = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1';
+  const color = '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1';
+  const grain = v('grain');
+  if (grain > 0) {
+    const size = Number.isFinite(settings.grainSize) ? settings.grainSize : 0.35;
+    const baseFrequency = Math.min(1.5, (0.95 - 0.7 * size) * (1920 / w));
+    const tile = FILM_LOOK_TILE_PX;
+    overlays.push({
+      key: 'grain', kind: 'tile', size: [tile, tile], opacity: n(grain), blend: 'overlay', dynamic: true,
+      image: svgDataUrl(`width="${tile}" height="${tile}"><filter id="g" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(baseFrequency)}" numOctaves="2" seed="7" stitchTiles="stitch"/><feColorMatrix type="matrix" values="${settings.grainColor === true ? color : mono}"/></filter><rect width="${tile}" height="${tile}" filter="url(#g)"/>`),
+    });
+  }
+  const dust = v('dust');
+  if (dust > 0) {
+    const tile = FILM_LOOK_TILE_PX;
+    const dFreq = Math.min(0.45, Math.max(0.03, 0.14 * (1920 / w)));
+    const wCut = 0.855 - 0.065 * dust;
+    overlays.push({
+      key: 'dust', kind: 'tile', size: [tile, tile], opacity: n(0.75 * dust), blend: 'screen', dynamic: true,
+      image: svgDataUrl(`width="${tile}" height="${tile}"><filter id="d" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(dFreq)}" numOctaves="2" seed="19" stitchTiles="stitch"/><feComponentTransfer><feFuncR type="linear" slope="32" intercept="${n(-32 * wCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer><feColorMatrix type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1"/></filter><rect width="${tile}" height="${tile}" filter="url(#d)"/>`),
+    });
+  }
+  if (v('scratches') > 0) {
+    overlays.push({ key: 'scratches', kind: 'gradient', opacity: 0, blend: 'screen', gradient: 'none', dynamic: true });
+  }
+  const tape = v('tapeNoise');
+  if (tape > 0) {
+    const tileW = Math.round(w);
+    const tileH = 128;
+    overlays.push({
+      key: 'tape', kind: 'tile', size: [tileW, tileH], opacity: n(0.8 * tape), blend: 'soft-light', dynamic: true,
+      image: svgDataUrl(`width="${tileW}" height="${tileH}"><filter id="t" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(0.0015 * (1920 / w))} ${n(0.45 * (1080 / h))}" numOctaves="1" seed="11" stitchTiles="stitch"/><feColorMatrix type="matrix" values="${mono}"/></filter><rect width="${tileW}" height="${tileH}" filter="url(#t)"/>`),
+    });
+  }
+  const vignette = v('vignette');
+  if (vignette > 0) {
+    overlays.push({
+      key: 'vignette', kind: 'gradient', opacity: 1, blend: 'normal', dynamic: false,
+      gradient: `radial-gradient(ellipse at center, rgba(0,0,0,0) ${Math.round(58 - 22 * vignette)}%, rgba(0,0,0,${n(vignette)}) 100%)`,
+    });
+  }
+  if (v('leak') > 0) {
+    overlays.push({ key: 'leak', kind: 'gradient', opacity: 0, blend: 'screen', gradient: 'none', dynamic: true });
+  }
+  const gateBorder = v('gateBorder');
+  if (gateBorder > 0) {
+    const fmt = settings.gateFormat || 'super8';
+    const [mL, mR, mY] = fmt === '35mm' ? [1.2, 1.2, 1.6] : fmt === '16mm' ? [2.4, 2.4, 2.6] : [6.8, 2.2, 3.2];
+    const layers = [
+      `linear-gradient(to right, #000 0%, #000 ${mL}%, transparent ${mL + 1.2}%)`,
+      `linear-gradient(to left, #000 0%, #000 ${mR}%, transparent ${mR + 1.2}%)`,
+      `linear-gradient(to bottom, #000 0%, #000 ${mY}%, transparent ${mY + 1.4}%)`,
+      `linear-gradient(to top, #000 0%, #000 ${mY}%, transparent ${mY + 1.4}%)`,
+    ];
+    if (fmt === 'super8') layers.unshift('radial-gradient(ellipse 1.8% 11% at 2.8% 50%, rgba(242,235,224,0.92) 70%, transparent 100%)');
+    overlays.push({ key: 'gate', kind: 'gradient', opacity: n(gateBorder), blend: 'normal', gradient: layers.join(', '), dynamic: false });
+  }
+  return { overlays };
+}
+
+/**
+ * Per-frame style values for motion-mode playback (`picture` filter/transform
+ * and dynamic overlay patches) without rebuilding `svgDataUrl` tile strings.
+ */
+export function filmLookMotionFrameStyle(look, { frame = 0, width = 1920, height = 1080 } = {}) {
+  const settings = look && typeof look === 'object' ? (look.preset !== undefined ? look : normalizeFilmLook(look)) : null;
+  if (!settings) return null;
+  const hexColor = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
+  const v = (key) => (Number.isFinite(settings[key]) ? settings[key] : 0);
+  const rate = (key) => (Number.isFinite(settings[key]) ? settings[key] : 1);
+  const n = (value) => Number(value.toFixed(4));
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const f = Math.max(0, Math.floor(frame));
+
+  const filter = [];
+  const defocus = v('defocus');
+  const blur = Math.pow(defocus, 1.5) * 0.014 * w + v('smear') * 0.002 * w + v('filmResolution') * 0.0008 * w;
+  if (blur > 0) filter.push(`blur(${n(blur)}px)`);
+
+  const exposure = v('exposure');
+  const contrast = v('contrast');
+  const fade = v('fade');
+  const flicker = v('flicker');
+  const breath = v('breath');
+  const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
+  const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
+  const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
+  const filmStock = v('filmStock');
+  const stockType = settings.stockType || 'vision3-250d';
+  const stockBw = filmStock > 0 && (stockType === 'trix-bw' || stockType === 'double-x-bw');
+  const stockContrast = filmStock > 0 ? ({ 'kodak-2383': 0.12, 'ektachrome-100d': 0.16, 'kodachrome-64': 0.16, 'trix-bw': 0.22, 'double-x-bw': 0.1 }[stockType] || 0) * filmStock : 0;
+  if (exposure || contrast || fade || flicker || breath || stockContrast) {
+    const at = f * rate('flickerRate');
+    const i = Math.floor(at);
+    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * ((frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i)) * 2 - 1));
+    const c = 1 + (contrast + 0.06 * bCon + stockContrast) * 0.8;
+    const s = 1 - 0.28 * fade;
+    const slope = e * c * s;
+    const intercept = s * ((1 - c) / 2) + 0.2 * fade;
+    const k = Math.max(0.05, 1 - 2 * intercept);
+    filter.push(`brightness(${n(slope / k)})`, `contrast(${n(k)})`);
+  }
+  const saturation = v('saturation');
+  const effSat = stockBw ? Math.max(0, (1 + saturation) * (1 - filmStock)) : Math.max(0, 1 + saturation);
+  if (saturation || stockBw) filter.push(`saturate(${n(effSat)})`);
+
+  const weave = v('weave');
+  const p = f * rate('weaveRate');
+  const transform = weave > 0
+    ? `translate(${n(weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6)}px, ${n(weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6)}px)`
+    : null;
+
+  const overlays = {};
+  if (breath > 0) {
+    const warmth = v('warmth') + 0.08 * bCol;
+    overlays.warmth = {
+      color: warmth > 0 ? '#ff9a3c' : '#3c9aff',
+      opacity: warmth ? n(Math.min(1, Math.abs(warmth) * 0.9)) : 0,
+    };
+    const tint = v('tint') + 0.04 * bCol;
+    overlays.tint = {
+      color: tint > 0 ? '#ff3cff' : '#3cff3c',
+      opacity: tint ? n(Math.min(1, Math.abs(tint) * 0.6)) : 0,
+    };
+  }
+  if (v('grain') > 0) overlays.grain = { shift: [n(frameHash(f)), n(frameHash(f + 1))] };
+  if (v('dust') > 0) overlays.dust = { shift: [n(frameHash(f * 29 + 131)), n(frameHash(f * 41 + 509))] };
+  const scratches = v('scratches');
+  if (scratches > 0) {
+    const slots = Math.min(3, Math.max(1, Math.ceil(scratches * 3)));
+    const lines = [];
+    for (let s = 0; s < slots; s++) {
+      const runId = Math.floor(f / (7 + s * 4));
+      if (frameHash(runId * 97 + s * 313 + 7) > 0.35 + 0.55 * scratches) continue;
+      const pct = n((0.07 + 0.86 * frameHash(runId * 193 + s * 521 + 19) + (frameHash(f * 13 + s * 71) - 0.5) * 0.004) * 100);
+      const a = n(Math.min(0.75, (0.28 + 0.45 * frameHash(f * 5 + s * 29)) * scratches));
+      lines.push(`linear-gradient(to right, transparent ${pct}%, rgba(255,255,255,${a}) ${pct}%, rgba(255,255,255,${a}) calc(${pct}% + 1.5px), transparent calc(${pct}% + 1.5px))`);
+    }
+    overlays.scratches = lines.length
+      ? { opacity: 1, gradient: lines.join(', ') }
+      : { opacity: 0, gradient: 'none' };
+  }
+  if (v('tapeNoise') > 0) overlays.tape = { shift: [0, n(frameHash(f * 7))] };
+  const leak = v('leak');
+  if (leak > 0) {
+    const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
+    const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
+    const color = hexColor(settings.leakColor, '#ff7a2a');
+    overlays.leak = settings.version >= 2
+      ? { opacity: n(Math.min(1, 1.2 * leak * breathe)),
+        gradient: `radial-gradient(ellipse 35% 60% at 100% ${n((0.45 + 0.25 * (drift - 0.62) / 0.23) * 100)}%, ${color} 0%, rgba(0,0,0,0) 75%)` }
+      : { opacity: n(Math.min(1, leak * breathe)),
+        gradient: `radial-gradient(ellipse 40% 140% at ${n((drift + 0.15) * 100)}% 50%, ${color} 0%, rgba(0,0,0,0) 70%)` };
+  }
+
   return { filter: filter.join(' ') || null, transform, overlays };
 }
 
