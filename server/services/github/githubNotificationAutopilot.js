@@ -90,6 +90,8 @@ async function queueAppLane(taskType, app, origin, pin) {
   return request?.error ? { error: request.error } : { requestId: request.id };
 }
 
+const readsDiscussion = lane => lane === GENERIC_AGENT_LANE || lane === 'do-review';
+
 async function queueLane(plan, app, origin, { account, rows, immediate = false, env = null }) {
   const pin = plan.pin || {};
   if (plan.lane === 'security-fix') {
@@ -99,10 +101,11 @@ async function queueLane(plan, app, origin, { account, rows, immediate = false, 
   if (plan.lane === GENERIC_AGENT_LANE) return queueNotificationResolveTask({ account, row: rows[0], origin, ...pin });
   if (plan.lane === 'do-review') {
     // The stored html url is rebuilt from GitHub's own API url on the account's host.
-    const url = rows[0]?.html_url || '';
+    const row = rows[0];
+    const url = row.html_url || '';
     if (!url.endsWith(`/pull/${plan.pullNumber}`)) return { error: 'No pull request link for this notification' };
     const githubAccount = await githubReviewAccountSelector(account, env || await requireAccountEnv(account));
-    const queued = await spawnPrDoReviewTask({ app, pullRequest: { number: plan.pullNumber, url }, repoFullName: plan.repo, githubAccount, ...pin, immediate, notificationAccount: account, notificationOrigin: origin });
+    const queued = await spawnPrDoReviewTask({ app, pullRequest: { number: plan.pullNumber, url }, repoFullName: plan.repo, githubAccount, ...pin, immediate, notificationAccount: account, notificationThreadId: row.thread_id, notificationOrigin: origin });
     if (!queued.task) return { error: 'The review could not be queued' };
     return queued.duplicate ? { duplicate: true, taskId: queued.task.id } : { taskId: queued.task.id };
   }
@@ -222,9 +225,8 @@ export async function autopilotAccountNotifications(account, env = null, { manag
     const batchPlan = lane === 'do-review' || (lane === 'pr-reviewer' && pullNumbers.size === 1)
       ? plan
       : { lane, repo, ...(plan.pin ? { pin: plan.pin } : {}) };
-    // The generic run reads the whole thread, not just the latest comment
-    // triage rated, so every commenter is checked first, as on a tap.
-    if (lane === GENERIC_AGENT_LANE) {
+    // These lanes read the whole discussion, including earlier replies.
+    if (readsDiscussion(lane)) {
       const vouched = await threadDiscussionVouched(account, env || await requireAccountEnv(account), entries[0].row).catch(() => false);
       if (!vouched) {
         for (const entry of entries) await record({ ...entry, outcome: { skipped: 'outside-content' } });
@@ -273,11 +275,11 @@ export async function handOffThread(account, threadId, perRun) {
   if (plan.refused) throw new ServerError(REFUSED_MESSAGES[plan.refused] || 'No agent may take this thread', { status: 409, code: 'GITHUB_NOTIFICATION_HANDOFF_REFUSED' });
   const app = (await managedAppsByRepoKey()).get(`${account.host}/${row.repo_full_name}`.toLowerCase()) || null;
   if (!APP_FREE_LANES.has(plan.lane) && !app) throw new ServerError(REFUSED_MESSAGES['no-managed-app'], { status: 409, code: 'GITHUB_NOTIFICATION_HANDOFF_REFUSED' });
-  // The generic run reads the whole thread, not just the latest comment triage rated.
-  if (plan.lane === GENERIC_AGENT_LANE && !(await threadDiscussionVouched(account, await requireAccountEnv(account), row))) {
+  const env = readsDiscussion(plan.lane) ? await requireAccountEnv(account) : null;
+  if (env && !(await threadDiscussionVouched(account, env, row).catch(() => false))) {
     throw new ServerError(REFUSED_MESSAGES['outside-content'], { status: 409, code: 'GITHUB_NOTIFICATION_HANDOFF_REFUSED' });
   }
-  const queued = await queueLane(plan, app, ON_DEMAND_ORIGINS.USER, { account, rows: [row], immediate: true });
+  const queued = await queueLane(plan, app, ON_DEMAND_ORIGINS.USER, { account, env, rows: [row], immediate: true });
   if (queued.error) throw new ServerError(String(queued.error), { status: 409, code: 'GITHUB_NOTIFICATION_LANE_UNAVAILABLE' });
   await recordHandoff(account, row, {
     lane: plan.lane,

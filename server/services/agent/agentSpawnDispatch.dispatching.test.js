@@ -695,6 +695,50 @@ describe('dispatchAgentRun GitHub inbox account binding', () => {
     expect(spawnDirectly).not.toHaveBeenCalled();
   });
 
+  it.each(['vouched', 'outside', 'unreadable', 'retargeted', 'legacy'])('rechecks a queued inbox review at dispatch: %s', async scenario => {
+    const repo = 'inbox-user/repo';
+    const threadId = '62';
+    const pullNumber = 17;
+    const context = inboxContext({
+      githubNotificationResolve: undefined,
+      slashdoCommand: 'review',
+      slashdoArgs: `https://github.com/${repo}/pull/${pullNumber} --no-apply`,
+      targetPullRequest: pullNumber,
+      githubNotificationReview: scenario === 'legacy' ? undefined : { accountId: account.id, host: account.host, threadId, repo, pullNumber },
+    });
+    query.mockResolvedValue({ rows: [{
+      thread_id: threadId, repo_full_name: repo, repo_owner: account.login, subject_type: 'PullRequest',
+      subject_api_url: `https://api.github.com/repos/${repo}/pulls/${scenario === 'retargeted' ? 18 : pullNumber}`,
+      state: 'open', trust: 'trusted', evidence: { repoOwned: true, subjectState: 'open' },
+    }] });
+    const reviewPath = `repos/${repo}/pulls/${pullNumber}/reviews`;
+    const identity = JSON.stringify({ id: 42, login: account.login });
+    execGh.mockImplementation(async args => {
+      if (args.includes('user')) return identity;
+      if (args.includes(reviewPath)) {
+        if (scenario === 'unreadable') throw new Error('API unavailable');
+        if (scenario === 'outside') return JSON.stringify({ login: 'visitor', type: 'User' });
+      }
+      if (args.includes(`repos/${repo}/collaborators/visitor/permission`)) return JSON.stringify({ permission: 'read' });
+      return '';
+    });
+
+    if (scenario === 'vouched') {
+      expect(await dispatchAgentRun(context)).toBe(context.agentId);
+      expect(spawnDirectly).toHaveBeenCalledOnce();
+    } else {
+      expect(await dispatchAgentRun(context)).toBeNull();
+      expect(context.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ category: 'github-inbox-outside-content' }));
+      expect(prepareAgentWorkspace).not.toHaveBeenCalled();
+      expect(spawnDirectly).not.toHaveBeenCalled();
+    }
+    if (['vouched', 'outside', 'unreadable'].includes(scenario)) {
+      expect(query).toHaveBeenCalledWith(expect.any(String), [account.id, threadId]);
+      expect(execGh).toHaveBeenCalledWith(expect.arrayContaining([reviewPath, '--paginate']), expect.any(Number),
+        expect.objectContaining({ env: expect.objectContaining({ GH_TOKEN: 'inbox-b-token' }) }));
+    }
+  });
+
   it('refuses a missing credential or a token that answers as another login', async () => {
     const context = inboxContext();
     resolveGitHubAccountEnv.mockResolvedValueOnce({ status: 'not-authenticated' });
