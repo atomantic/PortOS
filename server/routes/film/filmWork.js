@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -212,6 +212,22 @@ router.post('/works/:id/film/shots/:shotId/handoff-frame', asyncHandler(async (r
   validateRequest(emptyQuerySchema, req.query);
   const { createFilmHandoffFrame } = await import('../../services/writersRoom/film/handoff.js');
   res.json(await createFilmHandoffFrame(req.params.id, req.params.shotId));
+}));
+
+// Film start check (#27727): compare each played clip's first picture with its start still. Local and read-only.
+router.get('/works/:id/film/start-check', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { checkFilmStarts } = await import('../../services/writersRoom/film/startCheck.js');
+  res.json(await checkFilmStarts(req.params.id));
+}));
+
+// Save that first picture to the gallery as the shot's start still, behind the clip the cut plays.
+router.post('/works/:id/film/shots/:shotId/start-frame', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(writersRoomFilmStartFrameSchema, req.body ?? {});
+  const { saveFilmStartFrame } = await import('../../services/writersRoom/film/startCheck.js');
+  res.json(await saveFilmStartFrame(req.params.id, shotId, input));
 }));
 
 // Refine one saved clip take (#25120): options, a dry-run preview and the explicit submit share one body.

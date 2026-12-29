@@ -17,6 +17,7 @@ import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmShotTests from './shotTest/FilmShotTests.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
+import FilmStartCheck from './FilmStartCheck.jsx';
 import { filmShotActions } from './filmShotActions.js';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
@@ -60,7 +61,7 @@ function ShotRowPicture({ src }) {
     onError={() => setFailed(src)} loading="lazy" alt="" className="h-full w-full object-cover" />;
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onAddCredits = null, onMerge = null, onRemove = null, textEffect = null, onText = null, onOpenEditor, onOpenEffects = null, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null, startCheck = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   const renderScenes = useMemo(() => scenes.filter(item => !item.creditsCard), [scenes]);
@@ -154,12 +155,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={shotActions} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
-      {(stills || clips) && (
+      {(stills || clips || startCheck) && (
         <RenderShotsFold
           rendering={rendering.size + (clips?.rendering?.size ?? 0)}
           failed={failedStills.size + failedClips.size}
           unreadable={Boolean(stills?.loadError || clips?.loadError)}
         >
+          {startCheck && <FilmStartCheck {...startCheck} scenes={renderScenes} onOpenShot={select} />}
           {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={renderScenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
           {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
           {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={renderScenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}

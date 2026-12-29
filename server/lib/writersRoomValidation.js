@@ -29,7 +29,7 @@ import { filmCueSourceSchema, filmTakeGenerationSchema } from './film/soundtrack
 import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots.js';
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
-import { shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { FILM_START_SIGNATURE_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
@@ -342,6 +342,13 @@ export const writersRoomFilmStillsSchema = z.object({
   model: z.string().trim().min(1).max(128).nullable().optional(),
   // false leaves the owner's house rules out of these stills (#25770).
   houseRules: z.boolean().optional(),
+}).strict();
+
+// Save a clip head as a shot's start still (#27727): the saved draft and the comparison the start check returned.
+export const writersRoomFilmStartFrameSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  signature: z.string().min(1).max(FILM_START_SIGNATURE_MAX),
 }).strict();
 
 // Film clips batch (#24730): the saved draft the dialog read, the renderer lane and model the director

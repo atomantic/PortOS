@@ -120,7 +120,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
-  disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
+  disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
@@ -972,6 +972,12 @@ export default function FilmWorkspace({
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
           checklist={{ voiceStatus, cuts, shortfalls: clipShortfalls, revision: stillsRevision, onOpenPanel: showPanel }}
+          startCheck={workId && onDraftSaved ? {
+            workId, revision: stillsRevision, stableIds, onSaved: onDraftSaved,
+            finishing: { shots: finishing.shots, frame: finishing.frame },
+            blocked: renderBlock('checking start stills') ?? (finishing.busy ? 'Saving the shot settings…' : null),
+            onKeep: finishing.available ? (shotId, keptStart) => finishing.patchShot(shotId, { keptStart }) : null,
+          } : null}
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, waiting: stillJobs.waiting, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: renderBlock('rendering stills'),

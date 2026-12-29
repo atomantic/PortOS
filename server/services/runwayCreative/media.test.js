@@ -869,6 +869,82 @@ describe('Runway Creative preview across image, video, and audio', () => {
     const generateArgs = mocks.call.mock.calls.find(([name]) => name === generateTool)?.[1];
     expect(previewArgs).toEqual(generateArgs);
   });
+
+  const wrappedEstimator = (methods = ['generate_image', 'generate_video'], args = { type: 'object', additionalProperties: true }) => ({
+    name: 'estimate_cost', inputSchema: { type: 'object', additionalProperties: false, required: ['tool', 'arguments'], properties: {
+      tool: { type: 'string', enum: methods }, arguments: args,
+    } },
+  });
+  // Replaces the flat estimator; `reply` answers `estimate_cost`.
+  const wrapped = (estimator = wrappedEstimator(), reply = () => ({ structuredContent: { credits: 15 } })) => {
+    mocks.listTools.mockResolvedValue([...allTools().filter(item => !CREATIVE_ESTIMATE_TOOLS.includes(item.name)), ...(estimator ? [estimator] : [])]);
+    const call = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation(async (name, args) => (name === 'estimate_cost' ? reply() : call(name, args)));
+  };
+  const quotes = () => mocks.call.mock.calls.filter(([name]) => name === 'estimate_cost').map(([, args]) => args);
+  const clip = { kind: 'video', model: clipRow.id, prompt: 'Waves at dusk', duration: 10 };
+
+  it.each([
+    ['image', { kind: 'image', model: stillRow.id, prompt: 'A red boat', ratio: '16:9', referenceImages: ['ref.png'] }, 'generate_image',
+      { model: stillRow.id, promptText: 'A red boat', count: 1, ratio: '16:9' }],
+    ['video', clip, 'generate_video', { model: clipRow.id, promptText: 'Waves at dusk', duration: 10, ratio: '16:9' }],
+  ])('wraps the %s request for a nested estimator, pricing preview and submission alike', async (_kind, body, method, priced) => {
+    wrapped();
+    mocks.uploadImages.mockResolvedValue(['https://media.runwayml.com/staged.png']);
+
+    expect(await post('preview', body)).toMatchObject({ status: 200, body: { credits: 15 } });
+    expect(quotes()).toEqual([{ tool: method, arguments: priced }]);
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+
+    expect((await post('generate', body)).status).toBe(202);
+    expect(quotes()[1]).toEqual(quotes()[0]);
+    expect((await request(app).get('/api/video-gen/runway-creative/status')).body.credits).toMatchObject({ used: 15, unquoted: 0 });
+  });
+
+  it('sends rationale only where the nested schema declares it', async () => {
+    const field = { type: 'string' };
+    wrapped(wrappedEstimator(undefined, { type: 'object', required: ['model', 'rationale'], properties: {
+      model: field, promptText: field, ratio: field, duration: { type: 'integer' }, rationale: field,
+    } }));
+    expect((await post('preview', clip)).body.credits).toBe(15);
+    expect(quotes()[0].arguments).toHaveProperty('rationale');
+    expect(quotes()[0]).not.toHaveProperty('rationale');
+  });
+
+  it('keeps a quoted zero distinct from an unknown quote', async () => {
+    wrapped(undefined, () => ({ structuredContent: { credits: 0 } }));
+    const { body } = await post('preview', clip);
+    expect(body.credits).toBe(0);
+    expect(body).not.toHaveProperty('creditsReason');
+  });
+
+  const declined = () => { throw Object.assign(new Error('Runway said: this model cannot be estimated.'), { refused: true }); };
+  it.each([
+    ['declines the input', undefined, declined, /cannot be estimated/, 1],
+    ['fails in transport', undefined, () => { throw new Error('socket closed'); }, /did not complete/, 1],
+    ['replies without a quote', undefined, () => ({ structuredContent: { message: 'Model not priced' } }), /without a confirmed.*Model not priced/, 1],
+    ['does not advertise the method', wrappedEstimator(['generate_speech']), undefined, /did not advertise/, 0],
+    ['requires a field PortOS does not know', { name: 'estimate_cost', inputSchema: { ...wrappedEstimator().inputSchema, required: ['tool', 'arguments', 'account'] } }, undefined, /did not advertise/, 0],
+    ['declares arguments that lack a priced field', wrappedEstimator(undefined, { type: 'object', properties: { model: { type: 'string' } } }), undefined, /did not advertise/, 0],
+    ['has no estimator', null, undefined, /did not advertise/, 0],
+  ])('leaves the quote unknown, with a reason, when the estimator %s', async (_label, estimator, reply, reason, calls) => {
+    wrapped(estimator, reply);
+    const response = await post('preview', clip);
+    expect(response).toMatchObject({ status: 200, body: { credits: null } });
+    expect(response.body.creditsReason).toMatch(reason);
+    expect(runwayCreativePreviewResponseSchema.safeParse(response.body).success).toBe(true);
+    expect(quotes()).toHaveLength(calls);
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('surfaces a nested estimator reconnect from preview and submission', async () => {
+    wrapped(undefined, () => { throw Object.assign(new Error('Reconnect Runway'), { code: 'RUNWAY_CREATIVE_RECONNECT', status: 409 }); });
+    for (const action of ['preview', 'generate']) {
+      expect(await post(action, clip)).toMatchObject({ status: 409, body: { code: 'RUNWAY_CREATIVE_RECONNECT' } });
+    }
+    expect(paidCalls()).toEqual([]);
+  });
 });
 
 describe('Runway Creative mixed catalog with optional audio and unsupported detail shapes', () => {

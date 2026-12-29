@@ -131,29 +131,33 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const { flush } = sync;
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
+  // A server write to the saved script (credits card, start still): apply its response unless newer text is on screen.
+  const applySavedDraft = (work, baseDraft) => {
+    if (draft.bodyRef.current !== draft.savedBodyRef.current) {
+      request('body');
+      return;
+    }
+    trackWrite(previous => {
+      if (previous.activeDraftVersionId !== baseDraft.id) return previous;
+      const saved = work.drafts.find(item => item.id === baseDraft.id);
+      if (!previous.drafts.some(item => item.id === saved.id && item.contentHash === baseDraft.contentHash)) return previous;
+      return {
+        ...previous,
+        activeDraftBody: work.activeDraftBody,
+        updatedAt: work.updatedAt,
+        drafts: previous.drafts.map(item => item.id === saved.id ? {
+          ...saved, soundtrack: item.soundtrack, finishing: item.finishing, previz: item.previz, audioCue: item.audioCue,
+        } : item),
+      };
+    });
+    setScriptEditReset(value => value + 1);
+  };
   const saveCredits = async (input) => {
     const baseDraft = { id: revision.id, contentHash: revision.contentHash };
     setCreditSaving(true);
     try {
       const result = await saveFilmCreditsShot(workId, { ...input, baseDraft }, { silent: true });
-      if (draft.bodyRef.current === draft.savedBodyRef.current) {
-        trackWrite(previous => {
-          if (previous.activeDraftVersionId !== baseDraft.id) return previous;
-          const saved = result.work.drafts.find(item => item.id === baseDraft.id);
-          if (!previous.drafts.some(item => item.id === saved.id && item.contentHash === baseDraft.contentHash)) return previous;
-          return {
-            ...previous,
-            activeDraftBody: result.work.activeDraftBody,
-            updatedAt: result.work.updatedAt,
-            drafts: previous.drafts.map(item => item.id === saved.id ? {
-              ...saved, soundtrack: item.soundtrack, finishing: item.finishing, previz: item.previz, audioCue: item.audioCue,
-            } : item),
-          };
-        });
-        setScriptEditReset(value => value + 1);
-      } else {
-        request('body');
-      }
+      applySavedDraft(result.work, baseDraft);
       return result.shotId;
     } catch (error) {
       request('body');
@@ -293,6 +297,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             saving={draft.saving}
             onSave={draft.handleSave}
             onSaveCredits={saveCredits}
+            onDraftSaved={applySavedDraft}
             dirty={draft.dirty}
             onChange={editBody}
             onReplaceBody={replaceBody}

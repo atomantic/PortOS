@@ -118,6 +118,7 @@ export const shotTextSchema = z.object({
   design: titleDesignSchema.nullable().optional(),
 }).strict();
 
+export const FILM_START_SIGNATURE_MAX = 1000;
 export const cropFields = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };
 
 export const shotFinishingSchema = z.object({
@@ -146,4 +147,6 @@ export const shotFinishingSchema = z.object({
   ]).nullable().optional(),
   // The shot's camera setup, reason and field overrides (filmCameraSetups.js). Film-only; null resets it to inherited.
   camera: shotCameraSchema.nullable().optional(),
+  // The director keeps a start still that differs from the clip head (#27727): the `signature` the start check returned. null clears it.
+  keptStart: z.string().max(FILM_START_SIGNATURE_MAX).nullable().optional(),
 }).strict();

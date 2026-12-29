@@ -27,6 +27,7 @@ const FINISHING_FIELD_VERSIONS = [
   ['mirror', 1],
   ['framing', 13],
   ['camera', 1],
+  ['keptStart', 15],
 ];
 
 const needs = (track) => soundtrackWireVersion({ tracks: [{ role: 'score', filename: 'a.wav' }, track] });

@@ -48,7 +48,7 @@ export const runwayCreativePreviewSchema = z.union([
     referenceTaskId: id.optional(), uploadedReference: z.boolean().optional(),
   }).strict().refine(value => !(value.referenceTaskId && value.uploadedReference), 'Choose either a video upload or a Runway video task ID'),
 ]);
-const previewBase = { credits: z.number().min(0).nullable(), model: runwayCreativeModelIdSchema, prompt: z.string() };
+const previewBase = { credits: z.number().min(0).nullable(), creditsReason: z.string().optional(), model: runwayCreativeModelIdSchema, prompt: z.string() };
 export const runwayCreativePreviewResponseSchema = z.union([
   z.object({
     ...previewBase,
