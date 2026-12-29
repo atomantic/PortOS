@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  generateTaskSwitching,
+  generateGoNoGo,
+  generateFlanker,
+} from '../../services/meatspace/meatspacePostCognitive.js';
+import {
   createProgression,
   clampLevel,
   COGNITIVE_LADDERS,
@@ -298,6 +303,36 @@ describe('cognitive ladders', () => {
     expect(flanker.map(rung => rung.congruentPct)).toEqual([75, 60, 50, 40]);
     expect(flanker.map(rung => rung.flankerDistance)).toEqual([4, 3, 2, 1]);
     expect(flanker.map(rung => rung.flankerStrength)).toEqual([1, 2, 2, 3]);
+  });
+
+  it('executive-control rungs define explicit 16..20 trial counts with at least 4 minority trials per rung', () => {
+    for (const type of ['task-switching', 'go-no-go', 'flanker']) {
+      for (const rung of COGNITIVE_LADDERS[type].levels) {
+        expect(rung.count).toBeGreaterThanOrEqual(16);
+        expect(rung.count).toBeLessThanOrEqual(20);
+      }
+    }
+
+    for (const [level, rung] of COGNITIVE_LADDERS['task-switching'].levels.entries()) {
+      const drill = generateTaskSwitching({ ...rung, seed: `ts-l${level}` });
+      expect(drill.trials).toHaveLength(rung.count);
+      expect(drill.trials.filter(t => t.switched).length).toBeGreaterThanOrEqual(4);
+      const incongruent = drill.trials.filter(t => t.incongruent).length;
+      expect(Math.min(incongruent, drill.trials.length - incongruent)).toBeGreaterThanOrEqual(4);
+    }
+
+    for (const [level, rung] of COGNITIVE_LADDERS['go-no-go'].levels.entries()) {
+      const drill = generateGoNoGo({ ...rung, seed: `gng-l${level}` });
+      expect(drill.trials).toHaveLength(rung.count);
+      expect(drill.trials.filter(t => t.kind === 'no-go').length).toBeGreaterThanOrEqual(4);
+    }
+
+    for (const [level, rung] of COGNITIVE_LADDERS.flanker.levels.entries()) {
+      const drill = generateFlanker({ ...rung, seed: `flanker-l${level}` });
+      expect(drill.trials).toHaveLength(rung.count);
+      const congruent = drill.trials.filter(t => t.congruent).length;
+      expect(Math.min(congruent, drill.trials.length - congruent)).toBeGreaterThanOrEqual(4);
+    }
   });
 
   it('cognitiveLevelConfig returns the clamped rung knobs (a fresh copy)', () => {

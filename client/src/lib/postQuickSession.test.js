@@ -324,7 +324,7 @@ describe('postQuickSession', () => {
     })).toMatchObject({ count: 5, steps: 4, maxDigits: 2 });
   });
 
-  it('forwards all 25 manual cognitive fields in buildQuickDrillConfig while capping count at 10', () => {
+  it('forwards all 25 manual cognitive fields in buildQuickDrillConfig while capping non-executive drills at 10 and honoring the executive-control trial floor', () => {
     const fullCognitiveCfg = {
       n: 3,
       length: 24,
@@ -353,12 +353,41 @@ describe('postQuickSession', () => {
       flankerStrength: 3,
     };
 
-    const quick = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: fullCognitiveCfg });
-    expect(Object.keys(quick)).toHaveLength(25);
-    expect(quick).toEqual({ ...fullCognitiveCfg, count: 10 });
+    const quickStroop = buildQuickDrillConfig({ type: 'stroop', source: 'cognitive', cfg: fullCognitiveCfg });
+    expect(Object.keys(quickStroop)).toHaveLength(25);
+    expect(quickStroop).toEqual({ ...fullCognitiveCfg, count: 10 });
+
+    const quickSwitching = buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: fullCognitiveCfg });
+    expect(Object.keys(quickSwitching)).toHaveLength(25);
+    expect(quickSwitching).toEqual({ ...fullCognitiveCfg, count: 16 });
 
     const full = buildCognitiveDrillConfig(fullCognitiveCfg);
     expect(full).toEqual(fullCognitiveCfg);
+  });
+
+  it('keeps executive-control Quick configs and duration estimates aligned with the rung trial floor', () => {
+    expect(buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: { count: 18 } }).count).toBe(16);
+    expect(buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: { count: 10 } }).count).toBe(16);
+    expect(buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: { count: 20 } }).count).toBe(20);
+    expect(buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: { count: 10 } }).count).toBe(20);
+    expect(buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: { count: 20 } }).count).toBe(16);
+    expect(buildQuickDrillConfig({ type: 'flanker', source: 'cognitive', cfg: {} }).count).toBe(16);
+
+    expect(estimateQuickDrillDurationSec({
+      type: 'task-switching',
+      source: 'cognitive',
+      quickConfig: buildQuickDrillConfig({ type: 'task-switching', source: 'cognitive', cfg: { count: 18 } }),
+    })).toBe(40);
+    expect(estimateQuickDrillDurationSec({
+      type: 'go-no-go',
+      source: 'cognitive',
+      quickConfig: buildQuickDrillConfig({ type: 'go-no-go', source: 'cognitive', cfg: { count: 20 } }),
+    })).toBe(50);
+    expect(estimateQuickDrillDurationSec({
+      type: 'flanker',
+      source: 'cognitive',
+      quickConfig: { count: 10 },
+    })).toBe(40);
   });
 
   // Issue #5319: a domain with several enabled drills used to resolve to

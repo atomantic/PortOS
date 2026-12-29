@@ -5,7 +5,19 @@
 // estimator and composer side-effect free makes the time-budget contract easy
 // to test and keeps provider calls out of the planning path.
 
+import { EXECUTIVE_CONTROL_TYPES } from '../../../server/lib/post/postDrillTypes.js';
+import { COGNITIVE_LADDERS } from '../../../server/lib/post/postProgression.js';
 import { orderByRecencyRotation } from './postRotation.js';
+
+const EXECUTIVE_CONTROL_SET = new Set(EXECUTIVE_CONTROL_TYPES);
+
+function executiveControlMinCount(type) {
+  if (!EXECUTIVE_CONTROL_SET.has(type)) return null;
+  const counts = (COGNITIVE_LADDERS[type]?.levels || [])
+    .map(level => Number(level?.count))
+    .filter(count => Number.isFinite(count) && count > 0);
+  return counts.length ? Math.min(...counts) : null;
+}
 
 export const QUICK_DURATION_MINUTES = [3, 5, 10, 15];
 const DEFAULT_QUICK_DURATION_MINUTES = 5;
@@ -96,7 +108,7 @@ export function buildCognitiveDrillConfig(cfg = {}, { maxCount } = {}) {
 }
 
 /** Mirror the launcher's existing short-form config rules in one pure helper. */
-export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId, dueOnly = false } = {}) {
+export function buildQuickDrillConfig({ type, cfg = {}, source, memoryItemId, dueOnly = false } = {}) {
   if (source === 'math') {
     return {
       steps: cfg.steps,
@@ -112,7 +124,15 @@ export function buildQuickDrillConfig({ cfg = {}, source, memoryItemId, dueOnly 
     };
   }
   if (source === 'cognitive') {
-    return buildCognitiveDrillConfig(cfg, { maxCount: 10 });
+    const minCount = executiveControlMinCount(type);
+    const quick = buildCognitiveDrillConfig(cfg, { maxCount: minCount ?? 10 });
+    if (minCount != null && cfg.progressive !== false) {
+      return {
+        ...quick,
+        count: Math.max(minCount, Number.isFinite(quick.count) ? quick.count : minCount),
+      };
+    }
+    return quick;
   }
   const count = Math.min(cfg.count || 5, source === 'learn' ? 5 : 3);
   return source === 'memory'
@@ -134,10 +154,11 @@ function defaultEstimateSec(candidate) {
     return Math.max(30, (Number.isFinite(count) ? count * 5 : 25) + (Number.isFinite(steps) ? steps * 2 : 10));
   }
   if (source === 'cognitive') {
+    const minCount = executiveControlMinCount(candidate?.type);
     const length = Number(config.length);
     const maxLength = Number(config.maxLength);
     const size = Number(config.size);
-    const trials = Number.isFinite(count)
+    const baseTrials = Number.isFinite(count)
       ? count
       : Number.isFinite(length)
         ? length
@@ -145,7 +166,10 @@ function defaultEstimateSec(candidate) {
           ? maxLength
           : Number.isFinite(size)
             ? size * size
-            : 10;
+            : (minCount ?? 10);
+    const trials = minCount != null && candidate?.cfg?.progressive !== false
+      ? Math.max(minCount, baseTrials)
+      : baseTrials;
     return Math.max(30, Math.round(trials * (candidate?.type === 'reaction-time' ? 2 : 2.5)));
   }
   if (source === 'memory') return Math.max(30, (Number.isFinite(count) ? count : 3) * 12);
