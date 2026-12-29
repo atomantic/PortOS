@@ -46,7 +46,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 }));
 
 import {
-  issueNumberFromRef, ticketKeyFromRef, bodyReferencesIssue, prReferencesIssue,
+  issueNumberFromRef, ticketKeyFromRef, bodyReferencesIssue, prReferencesIssue, indexPrsByIssue,
   isJiraStartedStatus, isJiraShippedStatus,
   classifyIssue, classifyIssues, reconcile, gatherIssueState,
   zombieSignature, formatZombiesForPrompt,
@@ -160,6 +160,84 @@ describe('prReferencesIssue', () => {
   });
   it('is false when neither references it', () => {
     expect(prReferencesIssue({ headRefName: 'feat/x', body: 'Closes #99' }, 2220)).toBe(false);
+  });
+});
+
+describe('indexPrsByIssue', () => {
+  it('indexes PRs by headRefName across claim, CoS, and next conventions', () => {
+    const pr1 = { number: 101, headRefName: 'claim/issue-2220', body: '' };
+    const pr2 = { number: 102, headRefName: 'cos/task/issue-2221/agent-a', body: null };
+    const pr3 = { number: 103, headRefName: 'next/issue-2222', body: undefined };
+    const index = indexPrsByIssue([pr1, pr2, pr3]);
+    expect(index.get(2220)).toBe(pr1);
+    expect(index.get(2221)).toBe(pr2);
+    expect(index.get(2222)).toBe(pr3);
+  });
+
+  it('indexes PRs by #num tokens in body, including multiple references in one body', () => {
+    const pr = { number: 201, headRefName: 'feat/batch', body: 'Closes #10 and Refs #20\nAlso touches #30.' };
+    const index = indexPrsByIssue([pr]);
+    expect(index.get(10)).toBe(pr);
+    expect(index.get(20)).toBe(pr);
+    expect(index.get(30)).toBe(pr);
+  });
+
+  it('does NOT match prefix numbers like #222 against #2220', () => {
+    const pr = { number: 202, headRefName: 'feat/covers', body: 'Closes #2220' };
+    const index = indexPrsByIssue([pr]);
+    expect(index.get(2220)).toBe(pr);
+    expect(index.has(222)).toBe(false);
+  });
+
+  it('ignores leading-zero tokens like #042 and non-safe integers to match bodyReferencesIssue', () => {
+    const pr = {
+      number: 203,
+      headRefName: 'feat/x',
+      body: 'Refs #042 and #00 and #99999999999999999999 and #42 and #0',
+    };
+    const index = indexPrsByIssue([pr]);
+    expect(index.get(42)).toBe(pr);
+    expect(index.get(0)).toBe(pr);
+
+    const leadingZeroOnly = { number: 204, headRefName: 'feat/y', body: 'Refs #042 and #00 and #99999999999999999999' };
+    const lzIndex = indexPrsByIssue([leadingZeroOnly]);
+    expect(lzIndex.has(42)).toBe(false);
+    expect(lzIndex.has(0)).toBe(false);
+    expect(lzIndex.size).toBe(0);
+  });
+
+  it('preserves first-in-order precedence when multiple PRs reference the same issue', () => {
+    const newer = { number: 300, headRefName: 'feat/newer', body: 'Refs #42' };
+    const older = { number: 200, headRefName: 'claim/issue-42', body: 'Closes #42' };
+    const index = indexPrsByIssue([newer, older]);
+    expect(index.get(42)).toBe(newer);
+  });
+
+  it('handles missing/null bodies, null PR entries, and empty/non-array inputs without throwing', () => {
+    const pr = { number: 400, headRefName: 'claim/issue-77', body: null };
+    const index = indexPrsByIssue([null, undefined, { number: 401 }, { number: 402, body: '' }, pr]);
+    expect(index.get(77)).toBe(pr);
+    expect(index.size).toBe(1);
+    expect(indexPrsByIssue([]).size).toBe(0);
+    expect(indexPrsByIssue(null).size).toBe(0);
+    expect(indexPrsByIssue(undefined).size).toBe(0);
+  });
+
+  it('matches prReferencesIssue().find() identically across a mixed PR corpus', () => {
+    const prs = [
+      null,
+      { number: 510, headRefName: 'feat/multi', body: 'Closes #2220, Refs #042, #99#100, #99999999999999999999' },
+      { number: 505, headRefName: 'claim/issue-222', body: 'Follow-up for #2220' },
+      { number: 501, headRefName: 'cos/t/issue-42/a', body: null },
+      { number: 499, headRefName: 'feat/older', body: 'Refs #42 and #222 and #100' },
+      { number: 490, headRefName: 'next/issue-7', body: '' },
+    ];
+    const index = indexPrsByIssue(prs);
+    for (const id of [0, 7, 42, 99, 100, 222, 2220, 9999]) {
+      const expected = prs.find((pr) => prReferencesIssue(pr, id)) || null;
+      const actual = index.get(id) || null;
+      expect(actual).toBe(expected);
+    }
   });
 });
 
@@ -513,6 +591,25 @@ describe('reconcile', () => {
     const result = await reconcile('/repo');
     expect(result).not.toBeNull();
     expect(result.zombies).toHaveLength(0);
+  });
+
+  it('picks the newest merged PR when multiple merged PRs reference the same issue in unsorted order', async () => {
+    mockGh({
+      issues: [
+        { number: 222, title: 'prefix issue', labels: [{ name: 'in-progress' }], assignees: [{ login: 'atomantic' }], url: 'u1' },
+        { number: 2220, title: 'full issue', labels: [{ name: 'in-progress' }], assignees: [{ login: 'atomantic' }], url: 'u2' },
+      ],
+      merged: [
+        { number: 300, headRefName: 'claim/issue-2220', body: 'Older PR for #2220', url: 'p300' },
+        { number: 350, headRefName: 'feat/followup', body: 'Newer PR Refs #2220', url: 'p350' },
+        { number: 310, headRefName: 'feat/mid', body: null, url: 'p310' },
+      ],
+      open: [],
+    });
+    const gathered = await gatherIssueState('/repo');
+    const byNum = new Map(gathered.issues.map((i) => [i.number, i]));
+    expect(byNum.get(222).mergedPr).toBeNull();
+    expect(byNum.get(2220).mergedPr.number).toBe(350);
   });
 });
 
