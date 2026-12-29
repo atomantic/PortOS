@@ -14,6 +14,7 @@ import {
   findSaidBookisms,
   findUnattributedDialogueRuns,
   runManuscriptLlmCheck,
+  runSectionCheck,
   splitPhraseList,
   z,
 } from '../checkInfra.js';
@@ -69,35 +70,25 @@ export const dialogueChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const allowWords = splitPhraseList(cfg.allowWords);
       const extraWords = splitPhraseList(cfg.extraWords);
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const hits = findSaidBookisms(s?.content || '', { allowWords, extraWords });
-        for (const hit of hits) {
-          if (findings.length >= max) break;
-          const issueNumber = Number.isInteger(s?.number) ? s.number : null;
-          const location = issueNumber != null ? `Issue ${issueNumber}` : 'Manuscript';
-          const problem = hit.kind === 'non-speech'
-            ? `"${hit.anchor}" uses a non-speech action ("${hit.verb}") as a dialogue tag — you cannot ${hit.verb} a line of dialogue.`
-            : `"${hit.anchor}" uses the said-bookism "${hit.verb}" as a dialogue tag — ornate tags pull readers out and call attention to the prose.`;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'dialogue',
-            location,
-            problem,
-            suggestion: hit.kind === 'non-speech'
-              ? `Split it into a tag and a beat: "Of course." She smiled. — let the action stand on its own sentence.`
-              : `Use "said" or "asked" and let an action beat or the line itself carry the tone.`,
-            anchorQuote: hit.anchor,
-            issueNumber,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'dialogue',
+        visit: (_s, emit, { text }) => {
+          for (const hit of findSaidBookisms(text, { allowWords, extraWords })) {
+            const problem = hit.kind === 'non-speech'
+              ? `"${hit.anchor}" uses a non-speech action ("${hit.verb}") as a dialogue tag — you cannot ${hit.verb} a line of dialogue.`
+              : `"${hit.anchor}" uses the said-bookism "${hit.verb}" as a dialogue tag — ornate tags pull readers out and call attention to the prose.`;
+            if (!emit({
+              problem,
+              suggestion: hit.kind === 'non-speech'
+                ? `Split it into a tag and a beat: "Of course." She smiled. — let the action stand on its own sentence.`
+                : `Use "said" or "asked" and let an action beat or the line itself carry the tone.`,
+              anchorQuote: hit.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -128,29 +119,20 @@ export const dialogueChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const minRun = cfg.minRun ?? 6;
       const beatChars = cfg.beatChars ?? 16;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const runs = findUnattributedDialogueRuns(s?.content || '', { minRun, beatChars });
-        for (const run of runs) {
-          if (findings.length >= max) break;
-          const issueNumber = Number.isInteger(s?.number) ? s.number : null;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'dialogue',
-            location: issueNumber != null ? `Issue ${issueNumber}` : 'Manuscript',
-            problem: `${run.count} dialogue lines in a row with no speech tag or action beat (starting "${run.anchor}") — past a few exchanges the reader can't track who is speaking.`,
-            suggestion: 'Drop in an occasional "said"/"asked" or a short action beat to re-anchor the speaker — every few lines is enough to keep a long exchange clear.',
-            anchorQuote: run.anchor,
-            issueNumber,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'dialogue',
+        visit: (_s, emit, { text }) => {
+          for (const run of findUnattributedDialogueRuns(text, { minRun, beatChars })) {
+            if (!emit({
+              problem: `${run.count} dialogue lines in a row with no speech tag or action beat (starting "${run.anchor}") — past a few exchanges the reader can't track who is speaking.`,
+              suggestion: 'Drop in an occasional "said"/"asked" or a short action beat to re-anchor the speaker — every few lines is enough to keep a long exchange clear.',
+              anchorQuote: run.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -194,45 +176,33 @@ export const dialogueChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
-      const allowWords = splitPhraseList(cfg.allowWords);
-      const extraWords = splitPhraseList(cfg.extraWords);
       const opts = {
-        allowWords,
-        extraWords,
+        allowWords: splitPhraseList(cfg.allowWords),
+        extraWords: splitPhraseList(cfg.extraWords),
         minTags: cfg.minTags ?? 6,
         monotonyCount: cfg.monotonyCount ?? 6,
         monotonyRatio: cfg.monotonyRatio ?? 0.7,
         overVariationRatio: cfg.overVariationRatio ?? 0.85,
         minDistinct: cfg.minDistinct ?? 5,
       };
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const hits = findDialogueTagVariety(s?.content || '', opts);
-        for (const hit of hits) {
-          if (findings.length >= max) break;
-          const issueNumber = Number.isInteger(s?.number) ? s.number : null;
-          const location = issueNumber != null ? `Issue ${issueNumber}` : 'Manuscript';
-          const sceneLabel = `scene ${hit.sceneOrdinal}`;
-          const problem = hit.type === 'monotony'
-            ? `The tag "${hit.verb}" carries ${hit.count} of ${hit.total} dialogue tags in ${sceneLabel} — one repeated tag verb turns monotonous and starts to call attention to itself.`
-            : `${sceneLabel} uses ${hit.distinct} different tag verbs across ${hit.total} tagged lines — a fresh verb on nearly every line reads as thesaurus churn and pulls the reader out.`;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'dialogue',
-            location,
-            problem,
-            suggestion: hit.type === 'monotony'
-              ? 'Vary the rhythm: drop some tags entirely (let an action beat carry the speaker) and swap a few for "asked"/a beat so no single tag dominates.'
-              : 'Lean on the invisible "said"/"asked" for most lines and reserve a distinctive tag for the moments that earn it — constant variation is as distracting as monotony.',
-            anchorQuote: hit.anchor,
-            issueNumber,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'dialogue',
+        visit: (_s, emit, { text }) => {
+          for (const hit of findDialogueTagVariety(text, opts)) {
+            const sceneLabel = `scene ${hit.sceneOrdinal}`;
+            const problem = hit.type === 'monotony'
+              ? `The tag "${hit.verb}" carries ${hit.count} of ${hit.total} dialogue tags in ${sceneLabel} — one repeated tag verb turns monotonous and starts to call attention to itself.`
+              : `${sceneLabel} uses ${hit.distinct} different tag verbs across ${hit.total} tagged lines — a fresh verb on nearly every line reads as thesaurus churn and pulls the reader out.`;
+            if (!emit({
+              problem,
+              suggestion: hit.type === 'monotony'
+                ? 'Vary the rhythm: drop some tags entirely (let an action beat carry the speaker) and swap a few for "asked"/a beat so no single tag dominates.'
+                : 'Lean on the invisible "said"/"asked" for most lines and reserve a distinctive tag for the moments that earn it — constant variation is as distracting as monotony.',
+              anchorQuote: hit.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
