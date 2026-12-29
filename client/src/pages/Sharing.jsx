@@ -80,7 +80,7 @@ export const SECTIONS = buildPageNavTabs(getPageNavTabs('sharing'), SECTION_PRES
 // Per-bucket detail sub-tabs. Held in the `?tab=` URL search param (not local
 // state) so the open view is deep-linkable, reload-safe, and stays in sync with
 // browser back/forward — a stale/hand-edited value degrades to Inbox.
-export const BUCKET_TAB_IDS = ['inbox', 'activity', 'settings'];
+const BUCKET_TAB_IDS = ['inbox', 'activity', 'settings'];
 
 const INBOX_EVENTS = ['sharing:inbox-updated', 'sharing:manifest-processed'];
 const ACTIVITY_EVENTS = ['sharing:manifest-processed'];

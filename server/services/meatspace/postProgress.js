@@ -32,6 +32,7 @@ import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePos
 import {
   computeUnifiedStreak,
   filterPostEvidenceHistory,
+  isCausalPostDate,
   recordDayKey,
   ymdShift,
 } from '../../lib/post/postStreak.js';
@@ -250,7 +251,7 @@ export async function getAppliedNumeracyProgress(history, { now, timezone: provi
   for (const { task, dayKey: date } of tasksByType.get(APPLIED_NUMERACY_DRILL_TYPE) || []) {
     // Exclude undated and future-dated tasks relative to `now` before both
     // historical rolling mastery and current-window aggregation.
-    if (!date || date > todayStr) continue;
+    if (!isCausalPostDate(date, todayStr)) continue;
     if (pendingRollingDate && date !== pendingRollingDate) {
       evaluateRollingDay(pendingRollingDate);
     }
@@ -606,7 +607,8 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
   for (let i = 0; i < allSessions.length; i += 1) {
     const s = allSessions[i];
     const date = sessionDayKeys[i];
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (!isCausalPostDate(date, todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     windowSessions.push({ session: s, date });
     sessionMs += s.durationMs || 0;
   }
@@ -615,7 +617,8 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
   for (let i = 0; i < allTraining.length; i += 1) {
     const e = allTraining[i];
     const date = trainingDayKeys[i];
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (!isCausalPostDate(date, todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     windowTraining.push({ entry: e, date, task: trainingTasks[i] });
     trainingMs += e.totalMs || 0;
   }
@@ -639,7 +642,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
   for (let i = 0; i < allSessions.length; i += 1) {
     const s = allSessions[i];
     const date = sessionDayKeys[i];
-    if (!date) continue;
+    if (!isCausalPostDate(date, todayStr)) continue;
     const compat = benchmarkCompatibility(s);
     if (compat === 'compatible') {
       pushMetricSeries(benchmarkMap, 'benchmark', date, s.score, null, null);
@@ -746,7 +749,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
   // between comparable baseline and retest so transfer metrics never conflate
   // benchmark runs with training or lose older practice outside `days`.
   const scoredBenchmarkDays = benchmarkByDay.filter(
-    (row) => typeof row.date === 'string' && typeof row.score === 'number' && !Number.isNaN(row.score)
+    (row) => isCausalPostDate(row.date, todayStr) && typeof row.score === 'number' && !Number.isNaN(row.score)
   );
   let benchmarkTrainingExposure = null;
   if (scoredBenchmarkDays.length >= 2) {
@@ -761,7 +764,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
       const s = allSessions[i];
       if (benchmarkCompatibility(s) !== null) continue;
       const date = sessionDayKeys[i];
-      if (!date || date < fromDate || date > toDate) continue;
+      if (!isCausalPostDate(date, todayStr) || date < fromDate || date > toDate) continue;
       const sessionDomains = new Set();
       for (const task of s.tasks || []) {
         if (typeof task?.module === 'string' && task.module) sessionDomains.add(task.module);
@@ -770,7 +773,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
     }
     for (let i = 0; i < allTraining.length; i += 1) {
       const date = trainingDayKeys[i];
-      if (!date || date < fromDate || date > toDate) continue;
+      if (!isCausalPostDate(date, todayStr) || date < fromDate || date > toDate) continue;
       const task = trainingTasks[i];
       if (typeof task?.module === 'string' && task.module) recordExposure(task.module);
     }
@@ -853,25 +856,24 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
     streak,
     mastery: {
       multiplication: {
-        level: mulProgress.level,
+        ...mulProgress,
+        type: 'multiplication',
         description: mulProgress.label,
-        floorLevel: mulProgress.floorLevel,
-        recovery: mulProgress.recovery,
+        sampleUnit: 'questions',
       },
       powers: {
-        level: powersProgress.level,
+        ...powersProgress,
+        type: 'powers',
         description: powersProgress.label,
-        floorLevel: powersProgress.floorLevel,
-        recovery: powersProgress.recovery,
+        sampleUnit: 'questions',
       },
       appliedNumeracy: {
-        level: appliedNumeracyProgress.level,
-        floorLevel: appliedNumeracyProgress.floorLevel,
-        difficulty: appliedNumeracyProgress.difficulty,
-        recovery: appliedNumeracyProgress.recovery,
-        levels: appliedNumeracyProgress.levels,
+        ...appliedNumeracyProgress,
+        sampleUnit: 'runs',
       },
-      mathLadders: mathLaddersProgress,
+      mathLadders: Object.fromEntries(
+        Object.entries(mathLaddersProgress).map(([type, prog]) => [type, { ...prog, sampleUnit: 'runs' }])
+      ),
       cognitive: cognitiveProgress,
       morse: morseProgress,
       memoryItems: memoryAvailable
@@ -922,6 +924,7 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
   let floorLevel = 0;
   let runOrder = 0;
   for (const { task, dayKey: date } of tasksByType.get('multiplication') || []) {
+    if (!isCausalPostDate(date, todayStr)) continue;
     const level = Number.isInteger(task.config?.level) ? task.config.level : null;
     if (level == null) continue; // legacy maxDigits-only tasks carry no level
     // All-time floor: any answered question at this level (regardless of the
@@ -929,7 +932,7 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
     const anyAnswered = (task.questions || []).some(q => q?.answered != null);
     if (anyAnswered && level > floorLevel) floorLevel = level;
     // Mastery stats are windowed — skip out-of-window sessions for the buckets.
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     const bucket = byLevel[level] || (byLevel[level] = { samples: 0, correct: 0, totalResponseMs: 0, runs: [] });
     let taskSamples = 0;
     let taskCorrect = 0;
@@ -973,11 +976,12 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
   let floorLevel = 0;
   let runOrder = 0;
   for (const { task, dayKey: date } of tasksByType.get('powers') || []) {
+    if (!isCausalPostDate(date, todayStr)) continue;
     const level = Number.isInteger(task.config?.level) ? task.config.level : null;
     if (level == null) continue;
     const anyAnswered = (task.questions || []).some(question => question?.answered != null);
     if (anyAnswered && level > floorLevel) floorLevel = level;
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     const taskByLevel = {};
     for (const question of task.questions || []) {
       if (question?.answered == null) continue;
@@ -1062,6 +1066,7 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
   let floorLevel = 0;
   let runOrder = 0;
   for (const { task, dayKey: date } of tasksByType.get(type) || []) {
+    if (!isCausalPostDate(date, todayStr)) continue;
     const level = mathLadderLevelForConfig(type, task.config);
     if (level == null) continue;
     const acc = deriveTaskAccuracy(task);
@@ -1073,7 +1078,7 @@ export async function getMathLadderLevelStats(type, windowDays = MATH_LADDER_MAS
     // stats without locking learners onto a higher rung.
     const hasExplicitLevel = Number.isInteger(task.config?.level) && task.config.level === level;
     if (reached && hasExplicitLevel && level > floorLevel) floorLevel = level;
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     const bucket = byLevel[level] || (byLevel[level] = {
       attempts: 0,
       samples: 0,
@@ -1190,6 +1195,7 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
   let floorLevel = 0;
   let runOrder = 0;
   for (const { task, dayKey: date } of tasksByType.get(type) || []) {
+    if (!isCausalPostDate(date, todayStr)) continue;
     const level = Number.isInteger(task.config?.level) ? task.config.level : null;
     if (level == null) continue; // pre-#2095 tasks carry no level
     // All-time floor: any reached (non-empty) drill at this level proves the
@@ -1197,7 +1203,7 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
     const reached = ((task.totalCount ?? (task.questions?.length || 0)) > 0);
     if (reached && level > floorLevel) floorLevel = level;
     // Mastery stats are windowed.
-    if (cutoffStr && (!date || date < cutoffStr || date > todayStr)) continue;
+    if (cutoffStr && date < cutoffStr) continue;
     const acc = deriveTaskAccuracy(task);
     const derivedComp = deriveTaskCompletion(task);
     const comp = derivedComp == null ? 1 : derivedComp;

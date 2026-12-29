@@ -137,11 +137,11 @@ describe('runLocalLlmTest timeout/abort contract', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    delete global.fetch;
+    vi.unstubAllGlobals();
   });
 
   const stubStream = (reader) => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
   };
 
   const waitForAbort = (signal) => new Promise((_, reject) => {
@@ -150,7 +150,7 @@ describe('runLocalLlmTest timeout/abort contract', () => {
 
   async function runToDeadline(options, lines) {
     vi.useFakeTimers();
-    global.fetch = vi.fn((_url, { signal }) => {
+    vi.stubGlobal('fetch', vi.fn((_url, { signal }) => {
       if (!lines) return waitForAbort(signal);
       const reader = makeReader(lines);
       const read = reader.read;
@@ -159,7 +159,7 @@ describe('runLocalLlmTest timeout/abort contract', () => {
         return chunk.done ? waitForAbort(signal) : chunk;
       };
       return Promise.resolve({ ok: true, status: 200, body: { getReader: () => reader } });
-    });
+    }));
     const result = runLocalLlmTest({ modelId: 'm1', prompt: 'hi', timeoutMs: 5000, ...options });
     await vi.advanceTimersByTimeAsync(5000);
     return result;
@@ -177,7 +177,7 @@ describe('runLocalLlmTest timeout/abort contract', () => {
     expect(result.error).toBeUndefined();
     expect(result.text).toBe('Done.');
     expect(tokens).toEqual(['Done.']);
-    const [url, request] = global.fetch.mock.calls[0];
+    const [url, request] = globalThis.fetch.mock.calls[0];
     expect(url).toBe('http://localhost:11434/api/chat');
     expect(JSON.parse(request.body)).toMatchObject({ model: 'm1', stream: true, options: { num_ctx: 16384, num_predict: 32 } });
     expect(finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({ output: 'Done.', success: true }));
@@ -191,7 +191,7 @@ describe('runLocalLlmTest timeout/abort contract', () => {
       stubStream(makeReader([sse({ content: 'Done.' })]));
       const result = await runLocalLlmTest({ backend, modelId: 'm1', prompt: 'hi', maxTokens: 32 });
       expect(result.error).toBeUndefined();
-      const [url, request] = global.fetch.mock.calls[0];
+      const [url, request] = globalThis.fetch.mock.calls[0];
       expect(url).toBe(`${endpoint}/chat/completions`);
       expect(JSON.parse(request.body)).toEqual({
         model: 'm1', messages: [{ role: 'user', content: 'hi' }], stream: true,
@@ -217,7 +217,7 @@ describe('runLocalLlmTest timeout/abort contract', () => {
 
     const result = await runToDeadline({ backend: 'ollama', nativeOllamaUsage: true });
 
-    expect(global.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.anything());
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.anything());
     expect(result).toMatchObject({ error: 'Timed out after 5000ms', text: '', timings: { ttftMs: null } });
     expect(finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
       error: 'Timed out after 5000ms', success: false, exitCode: 1, reportFailure: false,
@@ -225,7 +225,7 @@ describe('runLocalLlmTest timeout/abort contract', () => {
   });
 
   it('keeps transport failures in the playground result and the run record', async () => {
-    global.fetch = vi.fn().mockRejectedValue(new Error('fetch failed: ECONNREFUSED'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed: ECONNREFUSED')));
 
     const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
 
@@ -370,10 +370,10 @@ describe('runLocalLlmTest timeout/abort contract', () => {
 
   it('forwards a client cancel onto the upstream fetch so the reader tears down early', async () => {
     let capturedSignal = null;
-    global.fetch = vi.fn().mockImplementation((_url, init) => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((_url, init) => {
       capturedSignal = init.signal;
       return Promise.resolve({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'partial' })], { abort: true }) } });
-    });
+    }));
 
     // A client that hung up before the run even started is the worst case — the
     // upstream signal must already be aborted, not run on to the 5s timeout.
@@ -395,10 +395,10 @@ describe('runLocalLlmTest timeout/abort contract', () => {
 
   it('aborts the upstream fetch when the client signal fires mid-run', async () => {
     let capturedSignal = null;
-    global.fetch = vi.fn().mockImplementation((_url, init) => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((_url, init) => {
       capturedSignal = init.signal;
       return Promise.resolve({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'partial' })], { abort: true }) } });
-    });
+    }));
 
     const clientController = new AbortController();
     const promise = runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000, signal: clientController.signal });
@@ -418,11 +418,11 @@ describe('token counting through the stream', () => {
     finalizeRunRecord.mockResolvedValue(undefined);
   });
 
-  afterEach(() => { delete global.fetch; __resetUsageSupport(); });
+  afterEach(() => { vi.unstubAllGlobals(); __resetUsageSupport(); });
 
   const stubStream = (reader) => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
-    return global.fetch;
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
+    return globalThis.fetch;
   };
 
   const usageFrame = (usage) => `data: ${JSON.stringify({ choices: [], usage })}\n`;
@@ -476,40 +476,40 @@ describe('token counting through the stream', () => {
   it('retries without stream_options when the daemon rejects it, and remembers', async () => {
     const reject = { ok: false, status: 400, text: async () => 'unknown field stream_options' };
     const stream = { ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'Hi' })]) } };
-    global.fetch = vi.fn()
+    vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce(reject)
-      .mockResolvedValue(stream);
+      .mockResolvedValue(stream));
 
     const first = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
     expect(first.text).toBe('Hi');
-    expect(JSON.parse(global.fetch.mock.calls[1][1].body).stream_options).toBeUndefined();
+    expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body).stream_options).toBeUndefined();
 
     // The SECOND run must not re-discover the same incompatibility: a sweep runs
     // hundreds of samples against one daemon, and each rediscovery costs a whole
     // extra prefill.
-    global.fetch.mockClear();
-    global.fetch.mockResolvedValue({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'Hi' })]) } });
+    globalThis.fetch.mockClear();
+    globalThis.fetch.mockResolvedValue({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'Hi' })]) } });
     await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).stream_options).toBeUndefined();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).stream_options).toBeUndefined();
   });
 
   it('does not cache an unrelated 400 as stream_options incompatibility', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 400, text: async () => 'invalid model name' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 400, text: async () => 'invalid model name' }));
 
     const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
 
     expect(result.error).toContain('invalid model name');
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
   // A 401 says nothing about the body. Retrying it would double every real
   // auth failure against a key-gated vLLM.
   it('does not retry an auth failure as though it were a body rejection', async () => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 401, text: async () => 'unauthorized' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, text: async () => 'unauthorized' }));
     const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'm1', prompt: 'hi', timeoutMs: 5000 });
     expect(result.error).toContain('401');
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -520,13 +520,13 @@ describe('endpoint runtimes in the Playground', () => {
     createRun.mockResolvedValue({ runId: 'run-1', provider: { id: 'ollama' } });
     runtimeApiKey.mockResolvedValue('');
   });
-  afterEach(() => { delete global.fetch; });
+  afterEach(() => { vi.unstubAllGlobals(); });
 
   it('reports a timeout when a wrapped transport error follows the endpoint deadline', async () => {
     vi.useFakeTimers();
-    global.fetch = vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+    vi.stubGlobal('fetch', vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(new Error('socket closed before response headers')), { once: true });
-    }));
+    })));
 
     const resultPromise = runEndpointLlmTest({
       runtime: 'llama', endpoint: 'http://127.0.0.1:9100/v1', modelId: 'm1', prompt: 'hi', timeoutMs: 5000,
@@ -538,7 +538,7 @@ describe('endpoint runtimes in the Playground', () => {
   });
 
   const stubStream = (reader) => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
   };
 
   it('sends the prompt unchanged to the resolved endpoint with its key, streams tokens, and records no run', async () => {
@@ -552,7 +552,7 @@ describe('endpoint runtimes in the Playground', () => {
     expect(result).toMatchObject({ backend: 'llama', modelId: 'dflash', endpoint: 'http://127.0.0.1:9100/v1', text: 'Hello' });
     expect(result.error).toBeUndefined();
     expect(tokens).toEqual(['Hel', 'lo']);
-    const [url, request] = global.fetch.mock.calls[0];
+    const [url, request] = globalThis.fetch.mock.calls[0];
     expect(url).toBe('http://127.0.0.1:9100/v1/chat/completions');
     expect(request.headers.Authorization).toBe('Bearer secret');
     expect(JSON.parse(request.body).messages).toEqual([
@@ -579,7 +579,7 @@ describe('endpoint runtimes in the Playground', () => {
         cancel: vi.fn(async () => {}),
       };
     };
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: heldReader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: heldReader } }));
 
     const running = runLocalLlmTest({ backend: 'mtplx', modelId: 'm', prompt: 'hi' });
     await vi.waitFor(() => expect(isLocalEndpointBusy('http://127.0.0.1:9100/v1')).toBe(true));
@@ -591,7 +591,7 @@ describe('endpoint runtimes in the Playground', () => {
     // Aborted mid-run: the slot is released and the result is a canceled one, not a throw.
     const controller = new AbortController();
     let aborted;
-    global.fetch = vi.fn().mockImplementation(async (_url, init) => ({
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url, init) => ({
       ok: true,
       status: 200,
       body: { getReader: () => ({
@@ -600,7 +600,7 @@ describe('endpoint runtimes in the Playground', () => {
         })),
         cancel: vi.fn(async () => {}),
       }) },
-    }));
+    })));
     aborted = runLocalLlmTest({ backend: 'mtplx', modelId: 'm', prompt: 'hi', signal: controller.signal });
     await vi.waitFor(() => expect(isLocalEndpointBusy('http://127.0.0.1:9100/v1')).toBe(true));
     controller.abort();
@@ -613,13 +613,13 @@ describe('endpoint runtimes in the Playground', () => {
     runtimeEndpoint.mockResolvedValue('http://127.0.0.1:9100/v1');
     const { acquireLocalSlot, releaseLocalSlot } = await import('../lib/localLlmConcurrency.js');
     await acquireLocalSlot('http://127.0.0.1:9100/v1');
-    global.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
     const controller = new AbortController();
     const queued = runLocalLlmTest({ backend: 'mtplx', modelId: 'm', prompt: 'hi', signal: controller.signal });
     await Promise.resolve();
     controller.abort();
     expect(await queued).toMatchObject({ canceled: true });
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     releaseLocalSlot('http://127.0.0.1:9100/v1');
     expect(isLocalEndpointBusy('http://127.0.0.1:9100/v1')).toBe(false);
   });
@@ -629,10 +629,10 @@ describe('endpoint runtimes in the Playground', () => {
     const endpoint = 'http://127.0.0.1:9100/v1';
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({
       read: vi.fn(async () => { await gate; return { done: true, value: undefined }; }),
       cancel: vi.fn(async () => {}),
-    }) } });
+    }) } }));
     const running = runEndpointLlmTest({ runtime: 'mtplx', endpoint, modelId: 'm', prompt: 'hi' });
     await vi.waitFor(() => expect(isLocalEndpointBusy(endpoint)).toBe(true));
     release();
@@ -645,20 +645,20 @@ describe('endpoint runtimes in the Playground', () => {
     const endpoint = 'http://127.0.0.1:9100/v1';
     const { acquireLocalSlot, releaseLocalSlot } = await import('../lib/localLlmConcurrency.js');
     await acquireLocalSlot(endpoint);
-    global.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
     const controller = new AbortController();
     const queued = runEndpointLlmTest({ runtime: 'mtplx', endpoint, modelId: 'm', prompt: 'hi', signal: controller.signal });
     await Promise.resolve();
     controller.abort();
     expect(await queued).toMatchObject({ canceled: true, backend: 'mtplx', endpoint });
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     releaseLocalSlot(endpoint);
     expect(isLocalEndpointBusy(endpoint)).toBe(false);
   });
 
   it('returns an inline error, not a throw, when the daemon is down', async () => {
     runtimeEndpoint.mockResolvedValue('http://127.0.0.1:9100/v1');
-    global.fetch = vi.fn().mockRejectedValue(new Error('fetch failed'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
     const result = await runLocalLlmTest({ backend: 'mtplx', modelId: 'm', prompt: 'hi' });
     expect(result).toMatchObject({ backend: 'mtplx', modelId: 'm', text: '' });
     expect(result.error).toMatch(/fetch failed/);
@@ -667,18 +667,18 @@ describe('endpoint runtimes in the Playground', () => {
 
   it('returns an inline error when a runtime has no endpoint and makes no request', async () => {
     runtimeEndpoint.mockResolvedValue(null);
-    global.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
     const result = await runLocalLlmTest({ backend: 'sglang', modelId: 'm', prompt: 'hi' });
     expect(result.error).toBe('No endpoint is configured for the sglang runtime');
     expect(result.timings).toBeTruthy();
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('compares an Ollama model beside an endpoint runtime, each through its own transport', async () => {
     runtimeEndpoint.mockResolvedValue('http://127.0.0.1:9100/v1');
-    global.fetch = vi.fn()
+    vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'from ollama' })]) } })
-      .mockResolvedValueOnce({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'from llama' })]) } });
+      .mockResolvedValueOnce({ ok: true, status: 200, body: { getReader: () => makeReader([sse({ content: 'from llama' })]) } }));
     finalizeRunRecord.mockResolvedValue(undefined);
 
     const { results } = await compareLocalLlmModels({
@@ -687,7 +687,7 @@ describe('endpoint runtimes in the Playground', () => {
     });
 
     expect(results.map((r) => [r.backend, r.text])).toEqual([['ollama', 'from ollama'], ['llama', 'from llama']]);
-    expect(global.fetch.mock.calls[1][0]).toBe('http://127.0.0.1:9100/v1/chat/completions');
+    expect(globalThis.fetch.mock.calls[1][0]).toBe('http://127.0.0.1:9100/v1/chat/completions');
     expect(createRun).toHaveBeenCalledTimes(1);
   });
 
@@ -705,12 +705,12 @@ describe('endpoint runtimes in the Playground', () => {
     getProviderById.mockResolvedValue(mismatched);
     createRun.mockResolvedValue({ runId: 'run-blocked', provider: mismatched, usedFallback: false });
     finalizeRunRecord.mockResolvedValue(undefined);
-    global.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
 
     const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'test-model', prompt: 'hi' });
 
     expect(result.error).toMatch(/Blocked outbound API-key request/);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('allows a keyed provider whose endpoint origin matches customEndpointOrigin', async () => {
@@ -727,16 +727,16 @@ describe('endpoint runtimes in the Playground', () => {
     getProviderById.mockResolvedValue(matched);
     createRun.mockResolvedValue({ runId: 'run-allowed', provider: matched, usedFallback: false });
     finalizeRunRecord.mockResolvedValue(undefined);
-    global.fetch = vi.fn().mockResolvedValue({
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       body: { getReader: () => makeReader([sse({ content: 'ok' })]) },
-    });
+    }));
 
     const result = await runLocalLlmTest({ backend: 'lmstudio', modelId: 'test-model', prompt: 'hi' });
 
     expect(result.error).toBeUndefined();
     expect(result.text).toBe('ok');
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 });

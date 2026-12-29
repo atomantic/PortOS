@@ -50,11 +50,17 @@ describe('useSingToScore', () => {
     transcribeMock.mockClear();
     trackerOnUpdate = null;
     metroOpts = null;
-    global.navigator.mediaDevices = { getUserMedia: vi.fn(async () => fakeStream()) };
-    global.performance = { now: () => 1000 };
+    vi.stubGlobal('navigator', {
+      ...globalThis.navigator,
+      mediaDevices: { getUserMedia: vi.fn(async () => fakeStream()) },
+    });
+    vi.stubGlobal('performance', { ...globalThis.performance, now: () => 1000 });
   });
 
-  afterEach(() => { vi.clearAllMocks(); });
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('walks idle → count-in → recording → idle and transcribes on stop', async () => {
     const { result } = renderHook(() => useSingToScore({ tempo: 96, score: 'time: 3/4', musicKey: 'Eb' }));

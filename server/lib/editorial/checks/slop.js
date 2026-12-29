@@ -15,7 +15,7 @@ import {
   findStructuralTics,
   findSuspiciousWordClusters,
   paragraphLengthUniformity,
-  sectionIssue,
+  runSectionCheck,
   splitPhraseList,
   tokenizeWords,
   transitionOpenerRatio,
@@ -72,55 +72,35 @@ export const slopChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const density = cfg.tier1DensityPer1000 ?? 3;
       const clusterThreshold = cfg.tier2ClusterThreshold ?? 3;
       const allowWords = splitPhraseList(cfg.allowWords);
       const extraWords = splitPhraseList(cfg.extraWords);
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const text = s?.content || '';
-        const { number, location } = sectionIssue(s);
-
-        // Tier 1 — density-scaled, one finding per offending section.
-        const words = tokenizeWords(text).length;
-        const hits = words > 0 ? findBannedWordsTier1(text, { allowWords, extraWords }) : [];
-        if (hits.length) {
-          const rate = Math.round((hits.length / words) * 1000 * 10) / 10;
-          if (rate >= density) {
-            findings.push({
-              severity: ctx.severityDefault,
-              category: 'style',
-              location,
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          // Tier 1 — density-scaled, one finding per offending section.
+          const words = tokenizeWords(text).length;
+          const hits = words > 0 ? findBannedWordsTier1(text, { allowWords, extraWords }) : [];
+          if (hits.length) {
+            const rate = Math.round((hits.length / words) * 1000 * 10) / 10;
+            if (rate >= density && !emit({
               problem: `${hits.length} Tier 1 "AI slop" word${hits.length === 1 ? '' : 's'} (e.g. "${hits[0].anchor}") — about ${rate}/1000 words. Words like "delve"/"myriad"/"utilize" are recognizable LLM-generation tells.`,
               suggestion: 'Replace with plain, specific vocabulary — or add intentional uses to the allowlist.',
               anchorQuote: hits[0].anchor,
-              issueNumber: number,
-            });
+            })) return;
           }
-        }
-        if (findings.length >= max) break;
 
-        // Tier 2 — cluster-only, one finding per clustered paragraph.
-        const clusters = findSuspiciousWordClusters(text, { allowWords, extraWords, clusterThreshold });
-        for (const cluster of clusters) {
-          if (findings.length >= max) break;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `${cluster.count} suspicious "AI slop" words cluster in one paragraph (${cluster.anchor}) — no single word is a tell, but the density reads synthetic.`,
-            suggestion: 'Vary the vocabulary — cut or replace at least one of the clustered words.',
-            anchorQuote: cluster.anchor,
-            issueNumber: number,
-          });
-        }
-      }
-
-      return findings;
+          // Tier 2 — cluster-only, one finding per clustered paragraph.
+          for (const cluster of findSuspiciousWordClusters(text, { allowWords, extraWords, clusterThreshold })) {
+            if (!emit({
+              problem: `${cluster.count} suspicious "AI slop" words cluster in one paragraph (${cluster.anchor}) — no single word is a tell, but the density reads synthetic.`,
+              suggestion: 'Vary the vocabulary — cut or replace at least one of the clustered words.',
+              anchorQuote: cluster.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -146,29 +126,19 @@ export const slopChecks = [
     ],
     gate: hasManuscript,
     run: (ctx) => {
-      const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
-      const allowPatterns = splitPhraseList(cfg.allowPatterns);
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const hits = findAiTells(s?.content || '', { allowPatterns });
-        const { number, location } = sectionIssue(s);
-        for (const hit of hits) {
-          if (findings.length >= max) break;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `${hit.label} ("${hit.anchor}") — a recognizable LLM-generation idiom.`,
-            suggestion: hit.suggestion,
-            anchorQuote: hit.anchor,
-            issueNumber: number,
-          });
-        }
-      }
-      return findings;
+      const allowPatterns = splitPhraseList(ctx.config?.allowPatterns);
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          for (const hit of findAiTells(text, { allowPatterns })) {
+            if (!emit({
+              problem: `${hit.label} ("${hit.anchor}") — a recognizable LLM-generation idiom.`,
+              suggestion: hit.suggestion,
+              anchorQuote: hit.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -200,32 +170,23 @@ export const slopChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const opts = {
         maxWords: cfg.triadicMaxWords ?? 4,
         minRun: cfg.triadicMinRun ?? 3,
         negativeAssertionDensityPer1000: cfg.negativeAssertionDensityPer1000 ?? 4,
       };
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const tics = findStructuralTics(s?.content || '', opts);
-        const { number, location } = sectionIssue(s);
-        for (const t of tics) {
-          if (findings.length >= max) break;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: STRUCTURAL_TIC_PROBLEMS[t.type](t),
-            suggestion: STRUCTURAL_TIC_SUGGESTIONS[t.type],
-            anchorQuote: t.anchor,
-            issueNumber: number,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          for (const t of findStructuralTics(text, opts)) {
+            if (!emit({
+              problem: STRUCTURAL_TIC_PROBLEMS[t.type](t),
+              suggestion: STRUCTURAL_TIC_SUGGESTIONS[t.type],
+              anchorQuote: t.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -257,75 +218,54 @@ export const slopChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const emDashThreshold = cfg.emDashThresholdPer1000 ?? 15;
       const transitionThreshold = cfg.transitionRatioThreshold ?? 0.3;
       const uniformityMinRun = cfg.paragraphUniformityMinRun ?? 3;
       const sectionBreakThreshold = cfg.sectionBreakThresholdPer1000 ?? 8;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const text = s?.content || '';
-        const words = tokenizeWords(text).length;
-        const { number, location } = sectionIssue(s);
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          const words = tokenizeWords(text).length;
 
-        const emDash = emDashDensityPer1000(text);
-        if (findings.length < max && emDash.count >= MIN_DENSITY_OCCURRENCES && emDash.rate >= emDashThreshold) {
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `Em-dash rate of ${emDash.rate}/1000 words (${emDash.count} total) — a heavy em-dash reliance reads as a mechanical punctuation crutch.`,
-            suggestion: 'Recast some em-dash breaks as separate sentences, commas, or parentheticals to vary the punctuation texture.',
-            anchorQuote: '',
-            issueNumber: number,
-          });
-        }
-
-        const transitions = transitionOpenerRatio(text);
-        if (findings.length < max && transitions.count >= MIN_DENSITY_OCCURRENCES && transitions.ratio > transitionThreshold) {
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `${transitions.count} of ${transitions.total} sentences (${Math.round(transitions.ratio * 100)}%) open with an essay-style transition word (e.g. "${transitions.anchor}") — reads as signposting rather than fiction's momentum.`,
-            suggestion: 'Cut most transition openers and let the prose\'s own causality carry the connection.',
-            anchorQuote: transitions.anchor,
-            issueNumber: number,
-          });
-        }
-
-        if (findings.length < max && words > 0) {
-          const breaks = countSectionBreaks(text);
-          const breakRate = Math.round((breaks / words) * 1000 * 10) / 10;
-          if (breaks > 0 && breakRate >= sectionBreakThreshold) {
-            findings.push({
-              severity: ctx.severityDefault,
-              category: 'style',
-              location,
-              problem: `${breaks} scene/section breaks (about ${breakRate}/1000 words) — an over-fragmented rate of breaks reads as choppy, mechanical pacing.`,
-              suggestion: 'Consolidate some scenes, or replace a hard break with a transitional paragraph.',
+          const emDash = emDashDensityPer1000(text);
+          if (emDash.count >= MIN_DENSITY_OCCURRENCES && emDash.rate >= emDashThreshold) {
+            if (!emit({
+              problem: `Em-dash rate of ${emDash.rate}/1000 words (${emDash.count} total) — a heavy em-dash reliance reads as a mechanical punctuation crutch.`,
+              suggestion: 'Recast some em-dash breaks as separate sentences, commas, or parentheticals to vary the punctuation texture.',
               anchorQuote: '',
-              issueNumber: number,
-            });
+            })) return;
           }
-        }
 
-        for (const run of paragraphLengthUniformity(text, { minRun: uniformityMinRun })) {
-          if (findings.length >= max) break;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `${run.count} consecutive paragraphs averaging ${run.avgWords} words each with little variation — a mechanically uniform paragraph cadence.`,
-            suggestion: 'Vary paragraph length deliberately — break a long paragraph or combine a few short ones.',
-            anchorQuote: run.anchor,
-            issueNumber: number,
-          });
-        }
-      }
-      return findings;
+          const transitions = transitionOpenerRatio(text);
+          if (transitions.count >= MIN_DENSITY_OCCURRENCES && transitions.ratio > transitionThreshold) {
+            if (!emit({
+              problem: `${transitions.count} of ${transitions.total} sentences (${Math.round(transitions.ratio * 100)}%) open with an essay-style transition word (e.g. "${transitions.anchor}") — reads as signposting rather than fiction's momentum.`,
+              suggestion: 'Cut most transition openers and let the prose\'s own causality carry the connection.',
+              anchorQuote: transitions.anchor,
+            })) return;
+          }
+
+          if (words > 0) {
+            const breaks = countSectionBreaks(text);
+            const breakRate = Math.round((breaks / words) * 1000 * 10) / 10;
+            if (breaks > 0 && breakRate >= sectionBreakThreshold) {
+              if (!emit({
+                problem: `${breaks} scene/section breaks (about ${breakRate}/1000 words) — an over-fragmented rate of breaks reads as choppy, mechanical pacing.`,
+                suggestion: 'Consolidate some scenes, or replace a hard break with a transitional paragraph.',
+                anchorQuote: '',
+              })) return;
+            }
+          }
+
+          for (const run of paragraphLengthUniformity(text, { minRun: uniformityMinRun })) {
+            if (!emit({
+              problem: `${run.count} consecutive paragraphs averaging ${run.avgWords} words each with little variation — a mechanically uniform paragraph cadence.`,
+              suggestion: 'Vary paragraph length deliberately — break a long paragraph or combine a few short ones.',
+              anchorQuote: run.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
 ];

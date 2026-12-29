@@ -87,13 +87,13 @@ function renderShell(props, { initialEntry = '/pipeline/series/ser-1/test', swit
 
 beforeEach(() => {
   MockEventSource.reset();
-  global.EventSource = MockEventSource;
+  vi.stubGlobal('EventSource', MockEventSource);
   vi.clearAllMocks();
   getPipelineSeries.mockReset().mockResolvedValue({ id: 'ser-1', name: 'Example Series' });
 });
 
 afterEach(() => {
-  delete global.EventSource;
+  vi.unstubAllGlobals();
 });
 
 describe('SeriesRunPageShell', () => {

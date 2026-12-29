@@ -36,7 +36,7 @@ import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConvers
 import { uuidv4 } from '../lib/uuid.js';
 import useSwapFocus from '../hooks/useSwapFocus.js';
 
-export const ASK_MODES = [
+const ASK_MODES = [
   { id: 'ask', label: 'Ask', help: 'Answer as yourself, grounded in your own notes and goals.' },
   { id: 'advise', label: 'Advise', help: 'Coach you using your goals and constraints — push back where they conflict.' },
   { id: 'draft', label: 'Draft', help: 'Produce text in your voice for the recipient/platform you specify.' },

@@ -15,7 +15,19 @@ Python sidecars that `server/` spawns for image, music and transcription work.
   hand-write either `print`.
 - **Checkpoint revisions belong to the JS model tables** and arrive through
   `--revision`. A runner never hardcodes or floats a revision.
-- **Every `*_test.py` needs a `.test.js` wrapper** so CI runs it (see
-  `align_lyrics_ctc.test.js`). A test that needs an optional package skips with
-  a printed reason instead of installing it.
+- **Every `*_test.py` and `test_*.py` needs a `.test.js` wrapper** so CI runs it
+  (enforced by `server/test/guards/repo/mlPythonTestWrappers.test.js`; see
+  `align_lyrics_ctc.test.js`, `lora_effect_probe.test.js`, and
+  `avatarforcing/avatarforcing.test.js`). A test that needs an optional package
+  skips cleanly locally when no capable interpreter resolves, instead of
+  installing it. To run a `numpy`-backed wrapper locally, point
+  `PORTOS_TEST_PYTHON` at a `numpy`-capable interpreter (and optionally set
+  `CI_EXPECT_NUMPY_PYTHON=true` to fail instead of skipping). When adding a new
+  `numpy`-backed wrapper that must run in CI, mark line 1 with
+  `// test-memo: never`, fail when `CI_EXPECT_NUMPY_PYTHON === 'true'` and no
+  `numpy` interpreter resolves, register the suite in `NUMPY_PYTHON_SUITES` in
+  `scripts/run-ci-tests.js`, and co-locate it in the `ctc-numpy-venv` group in
+  `scripts/lib/serverShardRebalance.js` and
+  `scripts/lib/serverShardOwners.generated.json` so a single shard owns the
+  cached `ctc-venv`.
 - Keep Python files LF and do not assert on raw line endings (Windows CI).

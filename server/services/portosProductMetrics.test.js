@@ -103,6 +103,71 @@ describe('summarizePostEngagement', () => {
     });
     expect(hasPostActivityOnDay(sessions, trainingEntries, today, timezone)).toBe(false);
   });
+
+  it('excludes future-dated sessions and training entries on backdated snapshots', () => {
+    const result = summarizePostEngagement({
+      timezone,
+      today: '2026-08-24',
+      sessions: [
+        { startedAt: '2026-08-22T12:00:00.000Z', date: '2026-08-22', score: 80 },
+        { startedAt: '2026-08-25T12:00:00.000Z', date: '2026-08-25', score: 90 },
+        { startedAt: '2026-08-26T12:00:00.000Z', date: '2026-08-26', score: 92 },
+        { startedAt: '2026-08-27T12:00:00.000Z', date: '2026-08-27', score: 94 },
+      ],
+      trainingEntries: [
+        { timestamp: '2026-08-28T12:00:00.000Z', date: '2026-08-28' },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      firstActiveDate: '2026-08-22',
+      lastActiveDate: '2026-08-22',
+      daysSinceActivity: 2,
+      currentStreak: 0,
+      longestStreak: 1,
+      activeDaysLast7: 1,
+      activeDaysLast30: 1,
+      adherenceLast30Percent: 33,
+      scoredSessionsLast7: 1,
+      scoredSessionsLast30: 1,
+      trainingEntriesLast7: 0,
+      trainingEntriesLast30: 0,
+    });
+  });
+
+  it('returns null dates, null daysSinceActivity, and null adherence when all records occur after today', () => {
+    const result = summarizePostEngagement({
+      timezone,
+      today: '2026-08-20',
+      sessions: [
+        { startedAt: '2026-08-22T12:00:00.000Z', date: '2026-08-22', score: 85 },
+        { startedAt: '2026-08-23T12:00:00.000Z', date: '2026-08-23', score: 88 },
+      ],
+      trainingEntries: [
+        { timestamp: '2026-08-24T12:00:00.000Z', date: '2026-08-24' },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      status: 'ok',
+      today: '2026-08-20',
+      completedToday: false,
+      firstActiveDate: null,
+      lastActiveDate: null,
+      daysSinceActivity: null,
+      currentStreak: 0,
+      longestStreak: 0,
+      activeDaysLast7: 0,
+      activeDaysLast30: 0,
+      adherenceLast30Percent: null,
+      scoredSessionsLast7: 0,
+      scoredSessionsLast30: 0,
+      trainingEntriesLast7: 0,
+      trainingEntriesLast30: 0,
+    });
+  });
 });
 
 describe('summarizeCreativeFeedback', () => {

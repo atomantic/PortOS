@@ -38,7 +38,7 @@ function printResult(label, result) {
   }
 }
 
-export async function runAssayCli(args) {
+async function runAssayCli(args) {
   const entries = args.length > 0
     ? await Promise.all(args.map(async (path) => {
       const modulePath = resolve(process.cwd(), path);

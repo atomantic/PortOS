@@ -12,7 +12,7 @@ import { getSystemHealth } from '../services/apiSystem.js';
 import { NAV_COMMANDS } from '../../../server/lib/navManifest.js';
 import { PROCESS_COPY } from '../../../server/lib/ui/copyGlossary.js';
 
-export const DEV_TOOLS_DASHBOARD_PATH = '/devtools/dashboard';
+const DEV_TOOLS_DASHBOARD_PATH = '/devtools/dashboard';
 
 // One line per tool, keyed by its sidebar path (or the label of a local-only row).
 // DevToolsDashboard.test.jsx fails when a Dev Tools sidebar destination has no line here.

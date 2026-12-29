@@ -20,6 +20,7 @@ export const DEFAULT_CO_LOCATED_GROUPS = Object.freeze([
     files: Object.freeze([
       'scripts/ml/align_lyrics_ctc.test.js',
       'scripts/ml/avatarforcing/avatarforcing.test.js',
+      'scripts/ml/lora_effect_probe.test.js',
       // Full runs only (run-ci-tests.js numpyVenvSuites).
       'scripts/ml/_minimax_h3_mlx_history.test.js',
       'scripts/ml/generate_wan22_cuda.test.js',

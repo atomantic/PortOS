@@ -10,6 +10,15 @@ import PostFunnel from '../meatspace/post/PostFunnel';
 import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
 
 const pct = (value) => formatPercent(value, { decimals: 0 });
+const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+const formatReviewSampleHint = (sample) => {
+  if (!sample || !isFiniteNumber(sample.reviewsTaken)) return undefined;
+  if (isFiniteNumber(sample.reviewsPassed)) {
+    return `${formatCount(sample.reviewsPassed)}/${formatCount(sample.reviewsTaken)} passed`;
+  }
+  return `${formatCount(sample.reviewsTaken)} rev`;
+};
 
 function Stat({ label, value, hint }) {
   return (
@@ -155,6 +164,17 @@ function DrillDifficulty({ drills, difficulty }) {
 function RecallHorizons({ recallHorizons }) {
   if (!recallHorizons) return null;
   const { skills, learn, memory } = recallHorizons;
+  const learnStateParts = learn?.status === 'ok'
+    ? [
+      isFiniteNumber(learn.totalCards) ? `Total ${formatCount(learn.totalCards)}` : null,
+      isFiniteNumber(learn.dueCount) ? `Due now ${formatCount(learn.dueCount)}` : null,
+      isFiniteNumber(learn.states?.new) ? `New ${formatCount(learn.states.new)}` : null,
+      isFiniteNumber(learn.states?.due) ? `Review due ${formatCount(learn.states.due)}` : null,
+      isFiniteNumber(learn.states?.scheduled) ? `Scheduled ${formatCount(learn.states.scheduled)}` : null,
+      isFiniteNumber(learn.states?.learned) ? `Learned ${formatCount(learn.states.learned)}` : null,
+    ].filter(Boolean)
+    : [];
+  const hasUnattributedSkillReviews = isFiniteNumber(skills?.unattributed?.reviewsTaken) && skills.unattributed.reviewsTaken > 0;
   return (
     <Section title="Recall horizons">
       <div className="space-y-3">
@@ -170,8 +190,16 @@ function RecallHorizons({ recallHorizons }) {
               <span>Due {formatCount(skills.states?.due, { fallback: '0' })}</span>
               <span>Needs refresh {formatCount(skills.states?.['needs-refresh'], { fallback: '0' })}</span>
               <span>Permanent {formatCount(skills.states?.permanent, { fallback: '0' })}</span>
+              {hasUnattributedSkillReviews && (
+                <span>
+                  Unattributed{' '}
+                  {isFiniteNumber(skills.unattributed.reviewsPassed)
+                    ? `${formatCount(skills.unattributed.reviewsPassed)}/${formatCount(skills.unattributed.reviewsTaken)}`
+                    : formatCount(skills.unattributed.reviewsTaken)}
+                </span>
+              )}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className={skills.refresh ? 'grid grid-cols-2 sm:grid-cols-4 gap-2' : 'grid grid-cols-3 gap-2'}>
               {(skills.stages || []).map((stage) => (
                 <Stat
                   key={`skill-${stage.intervalDays}`}
@@ -180,6 +208,13 @@ function RecallHorizons({ recallHorizons }) {
                   hint={`${formatCount(stage.tracked, { fallback: '0' })} tracked · ${formatCount(stage.reviewsTaken, { fallback: '0' })} rev`}
                 />
               ))}
+              {skills.refresh && (
+                <Stat
+                  label="Skill refresh (3d)"
+                  value={pct(skills.refresh.retentionPct)}
+                  hint={formatReviewSampleHint(skills.refresh)}
+                />
+              )}
             </div>
           </div>
         ) : null}
@@ -191,15 +226,25 @@ function RecallHorizons({ recallHorizons }) {
             Learn recall horizons could not be read ({learn.reason}). This is not zero progress.
           </p>
         ) : learn?.status === 'ok' ? (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {(learn.intervals || []).map((bucket) => (
-              <Stat
-                key={`learn-${bucket.intervalDays}`}
-                label={`Learn ${bucket.intervalDays}d`}
-                value={pct(bucket.recallPct)}
-                hint={`${formatCount(bucket.reviews, { fallback: '0' })} rev · ${formatCount(bucket.cards, { fallback: '0' })} cards`}
-              />
-            ))}
+          <div className="space-y-2">
+            {learnStateParts.length > 0 && (
+              <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
+                <span>Learn:</span>
+                {learnStateParts.map((part) => (
+                  <span key={part}>{part}</span>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {(learn.intervals || []).map((bucket) => (
+                <Stat
+                  key={`learn-${bucket.intervalDays}`}
+                  label={`Learn ${bucket.intervalDays}d`}
+                  value={pct(bucket.recallPct)}
+                  hint={`${formatCount(bucket.reviews, { fallback: '0' })} rev · ${formatCount(bucket.cards, { fallback: '0' })} cards`}
+                />
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -425,7 +470,7 @@ function PostMetrics({ post, daily, dailyStatus }) {
             <Stat
               label="Skill retention"
               value={skillRetentionUnavailable ? '—' : pct(learning.skillRetention?.retentionPct ?? learning.skillRetentionPct)}
-              hint={skillRetentionUnavailable ? 'Unavailable' : undefined}
+              hint={skillRetentionUnavailable ? 'Unavailable' : formatReviewSampleHint(learning.skillRetention)}
             />
             <Stat
               label="Delayed recall (30 days)"
@@ -463,12 +508,36 @@ function NewMaterial({ learn }) {
     return <p className="text-sm text-port-warning" role="status">Learn cards could not be read. This is not zero progress.</p>;
   }
   if (!learn) return null;
+  const inventoryParts = [
+    isFiniteNumber(learn.deckCount) ? `Decks ${formatCount(learn.deckCount)}` : null,
+    isFiniteNumber(learn.totalCards) ? `Total ${formatCount(learn.totalCards)}` : null,
+    isFiniteNumber(learn.newCards) ? `New ${formatCount(learn.newCards)}` : null,
+    isFiniteNumber(learn.dueCards) ? `Due ${formatCount(learn.dueCards)}` : null,
+    isFiniteNumber(learn.learnedCards) ? `Learned ${formatCount(learn.learnedCards)}` : null,
+  ].filter(Boolean);
+  const backlogHintParts = [
+    isFiniteNumber(learn.newCards) ? `${formatCount(learn.newCards)} new` : null,
+    isFiniteNumber(learn.dueCards) ? `${formatCount(learn.dueCards)} due` : null,
+  ].filter(Boolean);
   return (
     <Section title={`New material (last ${learn.windowDays} days)`}>
+      {inventoryParts.length > 0 && (
+        <div className="flex flex-wrap gap-3 text-xs text-port-text-muted">
+          <span>Inventory:</span>
+          {inventoryParts.map((part) => (
+            <span key={part}>{part}</span>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Stat label="Cards added" value={formatCount(learn.cardsAdded)} />
         <Stat label="Recalled on first try" value={pct(learn.recallPct)} hint={`${formatCount(learn.reviews)} reviews`} />
         <Stat label="Retained at 7 days" value={formatCount(learn.cardsRetainedAt7Days)} hint={`${formatCount(learn.cardsCheckedAt7Days)} checked`} />
+        <Stat
+          label="Total cards"
+          value={formatCount(learn.totalCards)}
+          hint={backlogHintParts.length > 0 ? backlogHintParts.join(' · ') : undefined}
+        />
       </div>
     </Section>
   );

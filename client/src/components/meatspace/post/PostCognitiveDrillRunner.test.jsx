@@ -1476,4 +1476,225 @@ describe('PostCognitiveDrillRunner — mid-drill Finish & save', () => {
     fireEvent.click(screen.getByRole('button', { name: '1' }));
     expect(screen.queryByRole('button', { name: 'Finish & save' })).not.toBeInTheDocument();
   });
+
+  it('flanker: cancels pending advance timer on Finish & save and submits partial results once', () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'flanker',
+      config: { responseDeadlineMs: 800 },
+      trials: [
+        { target: 'left', flanker: 'left', congruent: true },
+        { target: 'right', flanker: 'left', congruent: false },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /left/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly.mock.calls[0][0].questions).toHaveLength(1);
+  });
+
+  it('digit-span: cancels pending reveal timers on Finish & save and pads remaining sequences', () => {
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'digit-span',
+      config: { direction: 'forward', showMs: 400 },
+      sequences: [
+        { digits: [7], length: 1 },
+        { digits: [3, 9], length: 2 },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    act(() => { vi.advanceTimersByTime(1200); });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: '7' } });
+    fireEvent.submit(screen.getByRole('textbox', { name: 'Your answer' }).closest('form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly.mock.calls[0][0].questions).toEqual([
+      expect.objectContaining({ index: 0, answered: '7', correct: true }),
+      expect.objectContaining({ index: 1, answered: null, correct: false }),
+    ]);
+  });
+
+  it('n-back: cancels pending stimulus timers on Finish & save and emits partial results once', () => {
+    markDrillTutorialSeen('n-back');
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'n-back',
+      config: { n: 1, stimulusMs: 1000 },
+      sequence: ['A', 'A', 'B', 'C'],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    act(() => { vi.advanceTimersByTime(1900); });
+    fireEvent.click(screen.getByRole('button', { name: 'Match' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly.mock.calls[0][0].questions[0]).toMatchObject({ index: 1, answered: 'match', correct: true });
+  });
+
+  it('schulte-table: clears pending miss-flash timer on unmount', () => {
+    const onComplete = vi.fn();
+    const drill = {
+      type: 'schulte-table',
+      config: { size: 2 },
+      cells: [2, 1, 4, 3],
+    };
+
+    const view = render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        isTraining={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(vi.getTimerCount()).toBe(1);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe('BinaryChoiceRunner wrong-answer feedback copy', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    markDrillTutorialSeen('task-switching');
+    markDrillTutorialSeen('flanker');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the cued rule and expected attribute value on Task Switching misses while preserving left/right scoring', () => {
+    const onComplete = vi.fn();
+    const drill = {
+      type: 'task-switching',
+      config: { cueStimulusIntervalMs: 200, responseDeadlineMs: 2000 },
+      rules: [
+        { id: 'color', values: ['blue', 'orange'] },
+        { id: 'shape', values: ['circle', 'triangle'] },
+      ],
+      trials: [
+        { rule: 'color', stimulus: { color: 'blue', shape: 'triangle' }, switched: false, incongruent: true },
+        { rule: 'shape', stimulus: { color: 'blue', shape: 'triangle' }, switched: true, incongruent: true },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        isTraining={false}
+      />,
+    );
+
+    // Reveal trial 1 (rule: color -> expected 'blue' / 'left') and answer wrong ('right').
+    act(() => { vi.advanceTimersByTime(200); });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Rule (color): blue');
+    expect(status).not.toHaveTextContent('Center answer:');
+
+    // Advance to trial 2 (rule: shape -> expected 'triangle' / 'right') and answer wrong ('left').
+    act(() => { vi.advanceTimersByTime(250); });
+    act(() => { vi.advanceTimersByTime(200); });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(screen.getByRole('status')).toHaveTextContent('Rule (shape): triangle');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Center answer:');
+
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0].questions).toEqual([
+      expect.objectContaining({ index: 0, expected: 'left', answered: 'right', correct: false, rule: 'color' }),
+      expect.objectContaining({ index: 1, expected: 'right', answered: 'left', correct: false, rule: 'shape' }),
+    ]);
+  });
+
+  it('keeps Center answer copy on Flanker misses', () => {
+    const onComplete = vi.fn();
+    const drill = {
+      type: 'flanker',
+      config: { flankerDistance: 2, flankerStrength: 2, responseDeadlineMs: 1600 },
+      trials: [
+        { target: 'left', flanker: 'right', congruent: false },
+      ],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        isTraining={false}
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByRole('status')).toHaveTextContent('Center answer: left');
+
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0].questions[0]).toMatchObject({
+      expected: 'left',
+      answered: 'right',
+      correct: false,
+    });
+  });
 });

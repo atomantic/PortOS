@@ -1,7 +1,7 @@
-import ProgressBar from '../../../ui/ProgressBar.jsx';
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { buildCognitiveResult, scoreSchulteClick } from '../cognitiveScoring';
-import DrillHeader from './DrillHeader';
+import { useState, useRef, useCallback } from 'react';
+import { scoreSchulteClick } from '../cognitiveScoring';
+import DrillShell from './DrillShell';
+import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
 export default function SchulteTableRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const cells = drill.cells || [];
@@ -12,43 +12,23 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
   const [flash, setFlash] = useState(null); // value of a just-missed (wrong) click
   const questionsRef = useRef([]);
   const stepStartRef = useRef(Date.now());
-  const startedAtRef = useRef(Date.now());
   const flashTimeoutRef = useRef(null);
   // Mirrors `target` synchronously so a double-tap/double-click that fires two
   // handleClick calls before React commits the setTarget update can't both read
   // the same stale `target` and both advance — the second call sees the bumped
   // ref and is treated as a miss instead of a duplicate correct answer.
   const targetRef = useRef(target);
-  const finishedRef = useRef(false);
+  const found = Math.min(target - 1, total);
 
-  useEffect(() => () => clearTimeout(flashTimeoutRef.current), []);
-
-  const finish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    clearTimeout(flashTimeoutRef.current);
-    onComplete(buildCognitiveResult({
-      type: 'schulte-table',
-      drill,
-      questions: questionsRef.current,
-      totalMs: Date.now() - startedAtRef.current,
-    }));
-  }, [drill, onComplete]);
-
-  const finishEarly = useCallback(() => {
-    if (finishedRef.current || !onFinishEarly || benchmark) return;
-    finishedRef.current = true;
-    clearTimeout(flashTimeoutRef.current);
-    onFinishEarly(buildCognitiveResult({
-      type: 'schulte-table',
-      drill,
-      questions: questionsRef.current,
-      totalMs: Date.now() - startedAtRef.current,
-    }));
-  }, [benchmark, drill, onFinishEarly]);
-
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
+  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer } = useCognitiveDrillLifecycle({
+    type: 'schulte-table',
+    drill,
+    onComplete,
+    onFinishEarly,
+    benchmark,
+    hasProgress: found > 0,
+    getQuestions: () => questionsRef.current,
+  });
 
   const handleClick = useCallback((value) => {
     const current = targetRef.current;
@@ -60,8 +40,8 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
     questionsRef.current.push(question);
     if (!question.correct) {
       setFlash(value);
-      clearTimeout(flashTimeoutRef.current);
-      flashTimeoutRef.current = setTimeout(() => setFlash(null), 200);
+      clearTimer(flashTimeoutRef.current);
+      flashTimeoutRef.current = scheduleTimer(() => setFlash(null), 200);
       return;
     }
     // Advance the ref immediately (synchronously) so a second handleClick call
@@ -70,21 +50,22 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
     stepStartRef.current = Date.now();
     if (current >= total) finishRef.current();
     else setTarget(current + 1);
-  }, [total]);
+  }, [clearTimer, finishRef, scheduleTimer, total]);
 
-  const found = Math.min(target - 1, total);
   const progressPct = total > 0 ? (found / total) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && found > 0;
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader
-        type="schulte-table"
-        isTraining={isTraining}
-        drillIndex={drillIndex}
-        drillCount={drillCount}
-        onFinishEarly={canFinishEarly ? finishEarly : null}
-      />
+    <DrillShell
+      type="schulte-table"
+      isTraining={isTraining}
+      drillIndex={drillIndex}
+      drillCount={drillCount}
+      onFinishEarly={canFinishEarly ? finishEarly : null}
+      progressPct={progressPct}
+      progressText={`${found} / ${total} found`}
+      progressLabel="Schulte table numbers found"
+      progressValueText={`${found} of ${total} found`}
+    >
 
       <p className="text-center text-sm text-gray-400">
         Tap the numbers in order — <span className="text-rose-400 font-semibold">1, 2, 3...</span> — as fast as you can.
@@ -122,19 +103,6 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
         })}
       </div>
 
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500">
-          <span>{found} / {total} found</span>
-          <span>{Math.round(progressPct)}%</span>
-        </div>
-        <ProgressBar
-          percent={progressPct}
-          label="Schulte table numbers found"
-          valueText={`${found} of ${total} found`}
-          tone="accent2"
-          track="border"
-        />
-      </div>
-    </div>
+    </DrillShell>
   );
 }

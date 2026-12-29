@@ -64,11 +64,17 @@ describe('useSingToVerify', () => {
     trackerOnUpdate = null;
     metronomeOptions = null;
     clock = 1000;
-    global.performance = { now: () => clock };
-    global.navigator.mediaDevices = { getUserMedia: vi.fn(async () => fakeStream()) };
+    vi.stubGlobal('performance', { ...globalThis.performance, now: () => clock });
+    vi.stubGlobal('navigator', {
+      ...globalThis.navigator,
+      mediaDevices: { getUserMedia: vi.fn(async () => fakeStream()) },
+    });
   });
 
-  afterEach(() => { vi.clearAllMocks(); });
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('captures from the selected start bar and aligns rows on stop', async () => {
     const { result } = renderHook(() => useSingToVerify({

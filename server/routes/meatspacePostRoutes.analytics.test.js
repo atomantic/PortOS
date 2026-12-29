@@ -17,6 +17,7 @@ vi.mock('../services/meatspace/meatspacePost.js', () => ({
   getPostConfig: vi.fn(),
   updatePostConfig: vi.fn(),
   generateDrill: vi.fn(),
+  getPostSessions: vi.fn(),
   getPostReviewReps: vi.fn(),
   getPostProgress: vi.fn(),
   getMultiplicationProgress: vi.fn(),
@@ -175,6 +176,24 @@ describe('meatspace post query validation (repeated keys are refused)', () => {
   it('GET /post/sessions 400s on a repeated from key', async () => {
     const res = await request(makeApp()).get('/api/meatspace/post/sessions?from=2026-01-01&from=2026-02-01');
     expect(res.status).toBe(400);
+  });
+
+  it('GET /post/sessions 400s on a repeated summary key', async () => {
+    const res = await request(makeApp()).get('/api/meatspace/post/sessions?summary=true&summary=false');
+    expect(res.status).toBe(400);
+  });
+
+  it('GET /post/sessions forwards summary=true opt-in and defaults to full payload when omitted', async () => {
+    vi.clearAllMocks();
+    postService.getPostSessions.mockResolvedValue([]);
+
+    const summaryRes = await request(makeApp()).get('/api/meatspace/post/sessions?from=2026-07-01&to=2026-07-31&summary=true');
+    expect(summaryRes.status).toBe(200);
+    expect(postService.getPostSessions).toHaveBeenLastCalledWith('2026-07-01', '2026-07-31', { summary: true });
+
+    const fullRes = await request(makeApp()).get('/api/meatspace/post/sessions?from=2026-07-01');
+    expect(fullRes.status).toBe(200);
+    expect(postService.getPostSessions).toHaveBeenLastCalledWith('2026-07-01', undefined, undefined);
   });
 });
 

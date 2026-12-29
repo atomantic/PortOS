@@ -61,16 +61,19 @@ describe('usePitchCaptureSession', () => {
     metronomeOptions = null;
     metronomeStartImpl = null;
     clock = 1000;
-    global.performance = { now: () => clock };
-    global.navigator.mediaDevices = { getUserMedia: vi.fn(async () => fakeStream()) };
+    vi.stubGlobal('performance', { ...globalThis.performance, now: () => clock });
     // Safari 16.4+ only — jsdom/happy-dom has no `navigator.audioSession`, so
     // the iOS session tests below stub the shape the arbiter writes to.
-    global.navigator.audioSession = { type: 'auto' };
+    vi.stubGlobal('navigator', {
+      ...globalThis.navigator,
+      mediaDevices: { getUserMedia: vi.fn(async () => fakeStream()) },
+      audioSession: { type: 'auto' },
+    });
   });
 
   afterEach(() => {
     vi.clearAllMocks();
-    delete global.navigator.audioSession;
+    vi.unstubAllGlobals();
   });
 
   it('walks idle → countIn → recording → idle and returns { track, captureEndMs } on stop', async () => {
@@ -160,7 +163,7 @@ describe('usePitchCaptureSession', () => {
   });
 
   it('reports unavailable microphone APIs without pinning audioSession or getting stuck', async () => {
-    global.navigator.mediaDevices = undefined;
+    vi.stubGlobal('navigator', { ...globalThis.navigator, mediaDevices: undefined });
     const { result } = renderHook(() => usePitchCaptureSession(defaultOpts));
 
     await act(async () => { await result.current.start(); });

@@ -1,6 +1,6 @@
 /** Streaming mono resampling with source-clock phase preserved across PCM packet boundaries. */
 
-export const CALLABLE_PCM_RATE = 16000;
+const CALLABLE_PCM_RATE = 16000;
 
 export function createVoiceRigResampler(sourceRate, targetRate = CALLABLE_PCM_RATE) {
   if (!Number.isInteger(sourceRate) || sourceRate < 8000 || sourceRate > 192000) throw new Error('Unsupported speech sample rate');
