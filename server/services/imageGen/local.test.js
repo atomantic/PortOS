@@ -175,6 +175,27 @@ describe('imageGen local.buildArgs flux2 dispatch', () => {
     expect(() => buildArgs({ ...input, initImagePath: '/tmp/init.png' })).toThrow('at most 10');
   });
 
+  it('runs Omni on the pinned Qwen pipeline with only the reviewed FP8 weights and shared files', async () => {
+    mockResolveFlux2Python.mockReturnValue('/fake/venv-flux2/bin/python3');
+    const { getShippedMediaRegistry } = await import('../../lib/mediaModels.js');
+    const model = getShippedMediaRegistry().image.find(m => m.id === 'qwen-image-2.1-omni-fp8');
+    const [base] = model.requiredWeights;
+    const input = { ...baseInput, model, referenceImagePaths: ['/tmp/ref.png'] };
+    const { args } = buildArgs(input);
+    expect(args[args.indexOf('--repo') + 1]).toBe(base.repo);
+    expect(args[args.indexOf('--revision') + 1]).toBe(base.revision);
+    expect(args[args.indexOf('--reference-images') + 1]).toBe('/tmp/ref.png');
+    const start = args.indexOf('--qwen-fp8-transformer');
+    expect(args.slice(start + 1, start + 5)).toEqual([
+      model.repo, model.revision, model.repoFiles[0], '3840be722a1617c565bbc8215b4211645b9fd859a604919a33b8ca69d2914502',
+    ]);
+    const files = args.indexOf('--pipeline-files') + 1;
+    expect(args.slice(files, files + base.files.length)).toEqual(base.files);
+    for (const change of [{ revision: 'main' }, { repoFiles: ['other.safetensors'] }, { requiredWeights: [] }]) {
+      expect(() => buildArgs({ ...input, model: { ...model, ...change } })).toThrow('pinned FP8');
+    }
+  });
+
   it('routes SDNQ flux2 models to the flux2 venv + flux2_macos.py', () => {
     mockResolveFlux2Python.mockReturnValue('/fake/venv-flux2/bin/python3');
     const { bin, args } = buildArgs({

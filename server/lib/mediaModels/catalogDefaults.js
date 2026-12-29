@@ -1,7 +1,7 @@
 /** Shipped image and video catalog entries, weight pins, and model profiles. */
 
 import { MOSS_IMAGE_MODEL_ID, MINIMAX_H3_IMAGE_MODEL_ID } from '../image/imageRuntimeRemedies.js';
-import { flux2RepoRevision, diffusersRepoRevision } from '../runners.js';
+import { flux2RepoRevision, diffusersRepoRevision, QWEN_OMNI_FP8 } from '../runners.js';
 import { SHARED_GEMMA3_ENCODERS } from '../video/ltx23TextEncoderCatalog.js';
 import { applyVideoDisclosures } from '../video/videoDisclosure.js';
 import { applyVideoFinishProfiles } from '../video/videoFinishProfiles.js';
@@ -237,6 +237,18 @@ const shardFiles = (dir, stem, count) => Array.from(
   { length: count },
   (_, i) => `${dir}/${stem}-${String(i + 1).padStart(5, '0')}-of-${String(count).padStart(5, '0')}.safetensors`,
 );
+
+// Omni reuses Qwen's architecture and conditioning stack. Keep the stock
+// transformer's shards separate so a shared cache cannot imply both are ready.
+const QWEN_21_SHARED_FILES = Object.freeze([
+  'model_index.json', 'scheduler/scheduler_config.json', 'transformer/config.json',
+  'text_encoder/config.json', 'text_encoder/model.safetensors.index.json',
+  ...shardFiles('text_encoder', 'model', 4),
+  'vae/config.json', 'vae/diffusion_pytorch_model.safetensors',
+  ...['added_tokens.json', 'chat_template.jinja', 'merges.txt', 'preprocessor_config.json',
+    'special_tokens_map.json', 'tokenizer.json', 'tokenizer_config.json', 'video_preprocessor_config.json',
+    'vocab.json'].map(file => `processor/${file}`),
+]);
 
 // MiniMax H3 on CUDA loads through diffusers' `MiniMaxH3ModularPipeline`, whose
 // `fl2va` workflow reads the `transformer/` partition plus the shared
@@ -1089,11 +1101,33 @@ export const DEFAULT_REGISTRY = {
       runner: 'qwen',
       repo: 'Qwen/Qwen-Image-2.1',
       revision: diffusersRepoRevision('Qwen/Qwen-Image-2.1'),
+      repoFiles: [...QWEN_21_SHARED_FILES, 'transformer/diffusion_pytorch_model.safetensors.index.json',
+        ...shardFiles('transformer', 'diffusion_pytorch_model', 2)],
       pipelineClass: 'QwenImage21Pipeline',
       steps: 40,
       guidance: 1.0,
       cfgDisabled: true,
       licenseUrl: 'https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE',
+    },
+    {
+      id: QWEN_OMNI_FP8.id,
+      name: 'Qwen-Image 2.1 Uncensored Omni v0.2 (FP8)',
+      runner: 'qwen',
+      repo: QWEN_OMNI_FP8.repo,
+      revision: diffusersRepoRevision(QWEN_OMNI_FP8.repo),
+      repoFiles: [QWEN_OMNI_FP8.file],
+      requiredWeights: [{
+        repo: QWEN_OMNI_FP8.baseRepo,
+        revision: diffusersRepoRevision(QWEN_OMNI_FP8.baseRepo),
+        files: QWEN_21_SHARED_FILES,
+      }],
+      pipelineClass: 'QwenImage21Pipeline',
+      quantization: 'fp8',
+      steps: 35,
+      guidance: 5,
+      license: 'qwen-research',
+      licenseUrl: `https://huggingface.co/${QWEN_OMNI_FP8.repo}/blob/${diffusersRepoRevision(QWEN_OMNI_FP8.repo)}/LICENSE`,
+      disclosure: '7.1 GB plus up to 18.9 GB of shared Qwen files. FP8 weights expand to BF16 on GPU. Commercial use requires a separate license.',
     },
     // z-image runner — Apache 2.0, ungated, reuses the FLUX.2 venv. Turbo
     // distillation runs ~8 steps with CFG disabled (guidance 1.0).

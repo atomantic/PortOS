@@ -394,6 +394,7 @@ const DIFFUSERS_REVISION_FIELDS = [
   ['repo', 'revision'],
   ['textEncoderRepo', 'textEncoderRevision'],
 ];
+const stockQwen21 = DEFAULT_REGISTRY.image.find(model => model.id === 'qwen-image-2.1');
 
 const backfillDiffusersRevisions = (list) => {
   if (!Array.isArray(list)) return list;
@@ -405,6 +406,10 @@ const backfillDiffusersRevisions = (list) => {
       const pin = typeof entry[repoKey] === 'string' ? diffusersRepoRevision(entry[repoKey]) : null;
       if (pin) next = { ...next, [revKey]: pin };
     }
+    // Older installs checked for any weights, which would count Omni's shared
+    // encoder and VAE as a complete stock Qwen installation.
+    if (next.id === stockQwen21.id && next.repo === stockQwen21.repo && next.revision === stockQwen21.revision
+      && !('repoFiles' in next)) next = { ...next, repoFiles: [...stockQwen21.repoFiles] };
     return next;
   });
 };

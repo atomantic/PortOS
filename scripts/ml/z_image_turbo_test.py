@@ -1,5 +1,6 @@
 """Runner contract tests without model weights or a torch installation."""
 import contextlib
+import hashlib
 import importlib
 import io
 import sys
@@ -7,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -92,6 +93,54 @@ class FakeQwenDecodePipeline:
 
 
 class RunnerContract(unittest.TestCase):
+    def test_omni_verifies_the_file_before_opening_and_never_falls_back_to_stock(self):
+        with patch.dict(sys.modules, {'torch': SimpleNamespace()}):
+            runner = importlib.import_module('z_image_turbo')
+        hub = Mock()
+        pipeline = Mock()
+        transformer = Mock()
+        matrix, scale, norm = Mock(), Mock(), Mock()
+        data = {'proj._weight_qdata': matrix, 'proj._weight_scale': scale, 'norm.weight': norm}
+        weights = SimpleNamespace(keys=data.keys, get_tensor=data.__getitem__)
+        safe_open = Mock(return_value=contextlib.nullcontext(weights))
+        modules = {
+            'huggingface_hub': hub,
+            'safetensors': SimpleNamespace(safe_open=safe_open),
+            'accelerate': SimpleNamespace(init_empty_weights=contextlib.nullcontext),
+            'diffusers': SimpleNamespace(QwenImage21Pipeline=pipeline, QwenImage21Transformer2DModel=transformer),
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, modules), patch.multiple(
+            runner, suppress_cosmetic_clip_truncation=lambda: None,
+            heartbeat=lambda _: contextlib.nullcontext(), place_pipeline=lambda *_: 'cpu',
+        ), contextlib.redirect_stderr(io.StringIO()):
+            path = Path(directory) / 'weights.safetensors'
+            hub.snapshot_download.return_value = directory
+            hub.hf_hub_download.return_value = str(path)
+            spec = ('org/omni', 'a' * 40, 'fp8/weights.safetensors', hashlib.sha256(b'reviewed').hexdigest())
+            kwargs = dict(revision='b' * 40, qwen_fp8_transformer=spec, pipeline_files=['transformer/config.json'])
+            path.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                runner.load_pipeline('org/base', 'cpu', 'fp32', 'QwenImage21Pipeline', **kwargs)
+            safe_open.assert_not_called()
+            pipeline.from_pretrained.assert_not_called()
+
+            path.write_bytes(b'reviewed')
+            runner.load_pipeline('org/base', 'cpu', 'fp32', 'QwenImage21Pipeline', **kwargs)
+            hub.snapshot_download.assert_called_with(repo_id='org/base', revision='b' * 40,
+                                                     allow_patterns=kwargs['pipeline_files'], token=False)
+            hub.hf_hub_download.assert_called_with(repo_id=spec[0], revision=spec[1], filename=spec[2], token=False)
+            transformer.load_config.assert_called_once_with(Path(directory) / 'transformer')
+            matrix.float.return_value.mul_.assert_called_once_with(scale)
+            instance = transformer.from_config.return_value
+            instance.load_state_dict.assert_called_once_with({
+                'proj.weight': matrix.float.return_value.mul_.return_value.to.return_value,
+                'norm.weight': norm.to.return_value,
+            }, strict=True, assign=True)
+            pipeline.from_pretrained.assert_called_once_with(
+                directory, revision='b' * 40, low_cpu_mem_usage=True, dtype='fp32',
+                transformer=instance.eval.return_value, use_safetensors=True, local_files_only=True,
+            )
+
     def test_missing_pipeline_reports_runtime_remedy_before_exit_two(self):
         with patch.dict(sys.modules, {'torch': SimpleNamespace()}):
             runner = importlib.import_module('z_image_turbo')
@@ -273,14 +322,18 @@ class RunnerContract(unittest.TestCase):
         )
         with patch.dict(sys.modules, {'torch': torch}):
             runner = importlib.import_module('z_image_turbo')
-        for device, references in (('mps', 0), ('mps', 2), ('cpu', 0)):
-            with self.subTest(device=device, references=references), tempfile.TemporaryDirectory() as directory:
+        for device, references, omni in (('mps', 0, False), ('mps', 2, False), ('cpu', 0, False), ('mps', 1, True)):
+            with self.subTest(device=device, references=references, omni=omni), tempfile.TemporaryDirectory() as directory:
                 source = Path(directory) / 'source.png'
                 Image.new('RGBA', (16, 16)).save(source)
                 argv = ['runner', '--model', 'qwen-image-2.1', '--repo', 'Qwen/Qwen-Image-2.1',
                         '--pipeline-class', 'QwenImage21Pipeline', '--prompt', 'A lighthouse',
-                        '--negative-prompt', 'blurry', '--guidance', '4', '--steps', '3',
+                        '--guidance', '4', '--steps', '3',
                         '--seed', '1', '--output', str(Path(directory) / 'output.png')]
+                if omni:
+                    argv += ['--qwen-fp8-transformer', 'org/omni', 'a' * 40, 'fp8.safetensors', 'b' * 64]
+                else:
+                    argv += ['--negative-prompt', 'blurry']
                 if references:
                     argv += ['--reference-images'] + [str(source)] * references
                 pipe = EncodingQwen21Pipeline()
@@ -300,7 +353,7 @@ class RunnerContract(unittest.TestCase):
                 # The prompt and negative prompt (with any reference images)
                 # are encoded by a live encoder; on MPS no denoising step runs
                 # with it still resident, elsewhere it stays untouched.
-                self.assertEqual(pipe.encoded, [('A lighthouse', references), ('blurry', references)])
+                self.assertEqual(pipe.encoded, [('A lighthouse', references), ('' if omni else 'blurry', references)])
                 resident = device != 'mps'
                 self.assertEqual(pipe.encoder_resident_per_step, [resident] * 3)
                 self.assertEqual(emptied, [] if resident else [True, True])

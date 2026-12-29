@@ -62,6 +62,22 @@ describe('ImageGenControls — custom dimensions', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('option', { name: /1536/ })).toBeNull();
   });
+  it('offers the Omni download with its license, fixed FP8 format and adjustable guidance', () => {
+    const model = { id: 'qwen-image-2.1-omni-fp8', name: 'Qwen-Image 2.1 Uncensored Omni v0.2 (FP8)',
+      runner: 'qwen', quantization: 'fp8', license: 'qwen-research', licenseUrl: 'https://example.test/LICENSE',
+      disclosure: 'FP8 weights expand to BF16 on GPU.' };
+    const onModelDownload = vi.fn();
+    render(<ImageGenControls {...baseProps({ models: [model], modelId: model.id, width: 1024, height: 1024,
+      guidance: 5, onGuidanceChange: vi.fn(), modelStatus: { id: model.id, cached: false }, onModelDownload })} />);
+    expect(screen.getByLabelText('Model')).toHaveValue(model.id);
+    expect(screen.getByText(/FP8 weights expand/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Read the Qwen Research License' })).toHaveAttribute('href', model.licenseUrl);
+    expect(screen.queryByLabelText(/Quantiz/i)).toBeNull();
+    expect(screen.getByLabelText(/Guidance/i)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(onModelDownload).toHaveBeenCalledWith(model.id);
+  });
+
   it('does not offer unvalidated MOSS quantization choices', () => {
     render(<ImageGenControls {...baseProps({ models: [{ id: 'moss', runner: 'moss-swift' }], modelId: 'moss', width: 1024, height: 1024, showQuantize: true })} />);
     expect(screen.queryByLabelText(/Quantiz/i)).toBeNull();
