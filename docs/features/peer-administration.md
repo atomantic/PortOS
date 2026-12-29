@@ -43,7 +43,7 @@ before publication and never replaces an existing destination file.
 On the sending host, prepare the desired action, inspect its exact signed
 preflight, then request execution. The sender stores the request identity and signed preview before
 sending and refuses dispatch if that recovery record cannot be read back.
-An uncertain response retains the request and offers **Check status**; it never
+An uncertain response retains the request and offers **Check execution status**; it never
 starts another attempt automatically. The receiving host owns the durable ledger;
 browser storage retains the evidence needed to recover its receipt. A proven local
 pre-send rejection permits a fresh preview. A timeout or unsigned remote refusal

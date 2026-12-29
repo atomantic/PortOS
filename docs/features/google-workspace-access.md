@@ -1,6 +1,6 @@
 # Google Workspace in PortOS
 
-Use one Google OAuth setup for the deterministic Gmail and Calendar clients. Enable only the product APIs you need in the same Google Cloud project, then authorize the intended Google account in Messages or Calendar → Config. Google’s [Standard Tier](https://developers.google.com/workspace/guides/quota-usage-tiers) does not require Cloud Billing. PortOS does not enroll the project in Scaled Tier.
+Use one Google OAuth setup for the deterministic Gmail and Calendar clients. Enable only the product APIs you need in the same Google Cloud project, then authorize the intended Google account in **Comms → Config** or **Calendar → Config**. Google’s [Standard Tier](https://developers.google.com/workspace/guides/quota-usage-tiers) does not require Cloud Billing. PortOS does not enroll the project in Scaled Tier.
 
 Calendar no longer offers Claude as a sync provider. If an existing Calendar account used that route, open **Calendar → Config**, expand it, and choose **Switch to Google OAuth**. Confirm the intended Google account and then discover or select the calendars before syncing. Switching does not delete old events or change credentials. The old sync URLs return a retirement error instead of calling Claude or silently using a different credential.
 
