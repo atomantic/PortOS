@@ -129,6 +129,7 @@ describe('decide refusals', () => {
     ];
     expect(table.map(([code]) => [code, adHocDecisionFailureStatus(code), isHandledAdHocDecisionRefusal(code)])).toEqual(table);
     expect(adHocDecisionFailureMessage('classifiers-disabled')).toMatch(/turned off/);
+    expect(adHocDecisionFailureMessage('decide-decision-not-preferred')).toContain('Models → Decision Classifiers → Local Classifier → Integrations');
     expect(adHocDecisionFailureMessage('__proto__')).toBe('The decision classifier could not answer.');
   });
 });

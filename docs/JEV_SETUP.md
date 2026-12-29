@@ -6,8 +6,8 @@ it, then use its Try form to score a sample.
 
 | Engine | Requirements and footprint |
 | --- | --- |
-| Jev | Python 3.11+, about 9 GB for the checkpoint and 9 GB resident. Apple Silicon and NVIDIA GPUs accelerate scoring. |
-| Laya-MLX | Apple Silicon, macOS 14+, native arm64 Python 3.11+, and about 650 MB for weights. |
+| Local Classifier | Python 3.11+, about 9 GB for the checkpoint and 9 GB resident. Apple Silicon and NVIDIA GPUs accelerate scoring. |
+| Fast Local Model | Apple Silicon, macOS 14+, native arm64 Python 3.11+, and about 650 MB for weights. |
 | Embedding head | Ollama or LM Studio embeddings on loopback and a trained head for the decision. Uses your configured local model. |
 
 **Settings → Features → Decision classifiers** is on by default and controls
@@ -28,12 +28,12 @@ routing, design rationale and evaluation, and the
 [decision service ADR](decisions/2026-09-18-local-jev-decision-service.md)
 for the service boundary.
 
-## Jev
+## Local Classifier
 
 ### Install and diagnose
 
-Choose **Install** in Jev Setup. From the primary installation checkout you
-can also run:
+Choose **Install** in Local Classifier Setup. From the
+primary installation checkout you can also run:
 
 ```sh
 node scripts/setup-jev.js --status
@@ -65,9 +65,10 @@ For `jev-timeout`, check machine load and the default 30-second limit.
 
 A manual request takes 2–32 hypotheses of at most 512 characters each and
 a premise of at most 32,000 characters. The rendered pair also has to fit
-the model window. Shorten oversize input and honor abstentions. If a trained
-Jev head is invalid, unreadable or incompatible with the checkpoint, discard
-it to return to the stock scorer or retrain it against the installed revision.
+the model window. Shorten oversize input and honor abstentions. If the trained
+Local Classifier head is invalid, unreadable or incompatible with the checkpoint,
+discard it to return to the stock scorer or
+retrain it against the installed revision.
 
 ### Integration policy
 
@@ -90,10 +91,11 @@ that requires it before local decision scoring.
 ## Engine routing
 
 Leave **Engine** on `auto` to follow each decision's profile or use the
-overview's selector to pin Jev or Laya-MLX. An adopted embedding head is
-eligible for its own decision under `auto`. Laya-MLX can answer an explicit
-`fast` request and is measured on shipped `accurate` decisions. A machine
-with only Laya-MLX therefore needs another eligible engine to answer those
+overview's selector to pin Local Classifier or Fast Local Model. An adopted
+embedding head is eligible for its own decision under `auto`. Fast Local Model
+can answer an explicit `fast` request and is measured on shipped `accurate`
+decisions. A machine with only the Fast Local Model therefore needs another
+eligible engine to answer those
 integrations locally. The overview shows the resolution for both profiles
 and counts agreement per decision and engine.
 
@@ -109,8 +111,8 @@ node scripts/decision-wording-eval.js --engine laya-mlx
 Use `--json` for structured output. Use `--screened` with an installed
 Abuse Guard to apply production screens and count blocked fixtures
 separately. The run measures the stock checkpoint, prints counts and margins,
-and leaves settings, heads and agreement counters untouched. Jev uses a
-separate loopback port and holds another copy of the model while it runs.
+and leaves settings, heads and agreement counters untouched. Local Classifier
+uses a separate loopback port and holds another copy of the model while it runs.
 
 ## Ad-hoc decisions
 
@@ -125,9 +127,9 @@ The [API tool contract](API_TOOL_CONTRACT.md) describes `portos.decide`.
 `POST /api/local-llm/decide` takes `premise`, `question`, and 2–12 unique
 `options`, with optional `profile`, `minMargin` and `untrusted`. Treat the
 result as advice and honor `kind: "abstained"` with `choice: null`. The
-default profile is `accurate`. Minimum margins are 0.25 for Jev and 0.5 for
-Laya-MLX. `minMargin` can raise these floors. If Jev's rendered options are
-too long, shorten them and retry after `decide-wording-too-long` (400).
+default profile is `accurate`. Minimum margins are 0.25 for Local Classifier
+and 0.5 for Fast Local Model. `minMargin` can raise these floors. If the
+Local Classifier's rendered options are too long, shorten them and retry after `decide-wording-too-long` (400).
 
 `classifiers-disabled`, `classifiers-not-installed` and
 `classifiers-not-ready` (503) identify the missing eligibility condition.
@@ -170,13 +172,13 @@ decisions toward guarded choices at shipped floors. A stale head needs
 retraining after the embeddings provider, model or decision options change.
 **Discard** returns the decision to the usual engine routing.
 
-## Laya-MLX
+## Fast Local Model
 
 ### Install and diagnose
 
-Choose **Install Laya-MLX** to download and verify the runtime and model in
-`data/python/laya-mlx`. **Repair Laya-MLX** verifies a replacement before
-discarding a working install.
+Choose **Install Fast Local Model** to download and verify the runtime and
+model in `data/python/laya-mlx`. **Repair Fast Local Model** verifies a
+replacement before discarding a working install.
 
 | Failure | Check |
 | --- | --- |
