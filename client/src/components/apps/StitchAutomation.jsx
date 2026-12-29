@@ -256,7 +256,7 @@ const discoveryAvailable = state => state.featureEnabled && state.cli?.signedIn 
 function useLoopDiscovery(state, appId) {
   const enabled = discoveryAvailable(state);
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState({ data: null, error: null, loading: false });
+  const [result, setResult] = useState({ data: null, unavailableApps: [], error: null, loading: false });
   useEffect(() => {
     if (!enabled) return;
     let disposed = false;
@@ -265,7 +265,7 @@ function useLoopDiscovery(state, appId) {
     const options = { silent: true, signal: controller.signal };
     const read = appId ? discoverStitchBrowserLoops(appId, options) : discoverStitchBrowserRoster(options);
     read.then(data => {
-      if (!disposed) setResult({ data, error: null, loading: false });
+      if (!disposed) setResult({ data: appId ? data : data.workspaces, unavailableApps: appId ? [] : data.unavailableApps, error: null, loading: false });
     }).catch(error => {
       if (!disposed) setResult(previous => ({ ...previous, error, loading: false }));
     });
@@ -400,6 +400,10 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
       <p className="text-xs text-port-text-muted">Discovery is read-only. Configure automation only for the loops you want PortOS to check or start.</p>
       {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No Stitch workspaces found for this credential.</p>}
       {incomplete > 0 && <p role="alert" className="text-sm text-port-warning">{incomplete} workspace(s) could not be fully read. Refresh discovery to retry.</p>}
+      {discovery.unavailableApps.length > 0 && <div role="alert" className="text-sm text-port-warning space-y-1">
+        <p>Could not read the Git checkout for these apps. Verify their repository paths in Edit app, then refresh discovery. Other workspaces are still shown.</p>
+        <ul>{discovery.unavailableApps.map(app => <li key={app.appId}><Link to={`/apps/${encodeURIComponent(app.appId)}`} className="text-port-accent hover:underline">{app.appName}</Link></li>)}</ul>
+      </div>}
       {workspaces && [true, false].map(managed => {
         const group = workspaces.filter(workspace => !!workspace.apps?.length === managed);
         return group.length > 0 && <div key={String(managed)} className="space-y-2">
@@ -418,7 +422,7 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
             <p className="text-xs text-port-text-muted break-words">{workspace.repositories?.join(', ') || workspace.repository || 'No verified repository binding'}</p>
           </div>
           {workspace.apps?.length === 1 ? <Link to={appPath(workspace.apps[0].appId)} className="text-sm text-port-accent hover:underline">Configure {workspace.apps[0].appName}</Link>
-            : <Pill tone="warning">{workspace.apps?.length > 1 ? 'Multiple matching managed apps' : workspace.error && !workspace.repository ? 'Repository not verified' : 'Not managed on this instance'}</Pill>}
+            : <Pill tone="warning">{workspace.apps?.length > 1 ? 'Multiple matching managed apps' : workspace.error && !workspace.repository ? 'Repository not verified' : discovery.unavailableApps.length > 0 ? 'No verified local app match' : 'Not managed on this instance'}</Pill>}
         </div>
         {workspace.error && <p role="alert" className="text-sm text-port-error">{workspace.error}</p>}
         {workspace.loops?.length === 0 && <p className="text-sm text-port-text-muted">No loops in this workspace.</p>}

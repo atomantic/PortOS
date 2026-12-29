@@ -51,11 +51,44 @@ describe('Stitch browser automation', () => {
     expect(first).toEqual(second);
     expect(discoverRoster).toHaveBeenCalledTimes(1);
     expect(first.workspaces.map(w => w.apps)).toEqual([[{ appId: target.appId, appName: 'Example app', ...identity }], [], []]);
+    expect(first.unavailableApps).toEqual([]);
     expect((await store.read()).entries).toEqual([]);
     expect(browser).not.toHaveBeenCalled();
     feature.mockResolvedValue(false);
     await expect(rosterService.roster()).rejects.toThrow(/Turn on Stitch/);
     expect(discoverRoster).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves discovered loops and verified bindings when one checkout was moved', async () => {
+    const moved = { id: 'moved', name: 'Moved app' };
+    const second = { id: 'second', name: 'Second app' };
+    const secondIdentity = { repository: 'example/second', repoSlug: 'second' };
+    const workspace = { workspaceId: base.workspaceId, repository: identity.repository, label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName }] };
+    const movedWorkspace = { workspaceId: 'moved-workspace', repository: 'example/moved', label: 'Moved', loops: [{ loopId: 'other-loop', loopName: 'Other loop' }] };
+    const secondWorkspace = { workspaceId: 'second-workspace', repository: secondIdentity.repository, label: 'Second', loops: [] };
+    const appRepo = vi.fn(async appId => {
+      if (appId === moved.id) throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
+      return appId === second.id ? secondIdentity : identity;
+    });
+    const discover = vi.fn();
+    const local = createStitchBrowserAutomation({ store, feature, repo: appRepo, discover,
+      discoverRoster: async () => ({ workspaces: [workspace, movedWorkspace, secondWorkspace] }),
+      activeApps: async () => [{ id: target.appId, name: 'Example app' }, moved, second], browser });
+    const result = await local.roster();
+    expect(result.unavailableApps).toEqual([{ appId: moved.id, appName: moved.name }]);
+    expect(result.workspaces.map(w => w.apps)).toEqual([[{ appId: target.appId, appName: 'Example app', ...identity }], [], [{ appId: second.id, appName: second.name, ...secondIdentity }]]);
+    expect(result.workspaces.map(w => w.loops)).toEqual([workspace.loops, movedWorkspace.loops, secondWorkspace.loops]);
+    await expect(local.discoverApp({ appId: moved.id })).rejects.toMatchObject({ message: expect.stringMatching(/repository path in Edit app/) });
+    await expect(local.save({ appId: moved.id, loopId: 'other-loop' }, base)).rejects.toThrow();
+    expect(discover).not.toHaveBeenCalled();
+    expect((await store.read()).entries).toEqual([]);
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes failure to read the local app registry from a CLI sign-in failure', async () => {
+    const local = createStitchBrowserAutomation({ store, feature, repo, discoverRoster: async () => ({ workspaces: [] }),
+      activeApps: async () => { throw new Error('registry read failed'); }, browser });
+    await expect(local.roster()).rejects.toThrow(/managed app registry/);
   });
 
   it('finds a URL only for a unique exact CLI workspace without saving or running', async () => {

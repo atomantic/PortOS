@@ -25,7 +25,12 @@ const discover = (path, options, allowPartial = false) => request(path, {
   if (!Array.isArray(result?.workspaces) || result.workspaces.some(workspace => !Array.isArray(workspace.loops) && !(allowPartial && workspace.loops === null && typeof workspace.error === 'string'))) {
     throw new Error('Stitch returned incomplete loop discovery. Try again.');
   }
-  return result.workspaces;
+  if (!allowPartial) return result.workspaces;
+  const unavailableApps = result.unavailableApps === undefined ? [] : result.unavailableApps;
+  if (!Array.isArray(unavailableApps) || unavailableApps.some(app => typeof app?.appId !== 'string' || typeof app?.appName !== 'string')) {
+    throw new Error('Stitch returned incomplete app discovery. Try again.');
+  }
+  return { workspaces: result.workspaces, unavailableApps };
 });
 
 export const discoverStitchBrowserLoops = (appId, options = {}) => discover(`/stitch-browser/apps/${encodeURIComponent(appId)}/discover`, options);

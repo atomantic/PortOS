@@ -22,8 +22,15 @@ describe('Stitch browser API', () => {
   });
   it('requests the full read-only roster without an app id', async () => {
     request.mockResolvedValue({ workspaces: [{ loops: [] }] });
-    expect(await discoverStitchBrowserRoster()).toEqual([{ loops: [] }]);
+    expect(await discoverStitchBrowserRoster()).toEqual({ workspaces: [{ loops: [] }], unavailableApps: [] });
     expect(request).toHaveBeenCalledWith('/stitch-browser/discover', { method: 'POST', body: '{}' });
+  });
+  it('preserves partial local checkout failures and validates their shape', async () => {
+    const result = { workspaces: [{ loops: [] }], unavailableApps: [{ appId: 'moved', appName: 'Moved app' }] };
+    request.mockResolvedValue(result);
+    expect(await discoverStitchBrowserRoster()).toEqual(result);
+    request.mockResolvedValue({ ...result, unavailableApps: null });
+    await expect(discoverStitchBrowserRoster()).rejects.toThrow('incomplete app discovery');
   });
   it('rejects invalid status and discovery instead of treating them as empty', async () => {
     request.mockResolvedValue({ entries: [] });
