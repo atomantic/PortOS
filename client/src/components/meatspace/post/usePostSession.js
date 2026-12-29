@@ -825,8 +825,10 @@ export function usePostSession() {
 
   const finishEarly = useCallback((partialDrillResult) => {
     if (benchmark) return false;
-    if (state === STATES.BETWEEN_DRILLS) {
+    if (state === STATES.BETWEEN_DRILLS || state === STATES.LOADING) {
       if (drillResults.length === 0) return false;
+      if (state === STATES.LOADING) runGenerationRef.current += 1;
+      setLastAnswer(null);
       setDrillError(null);
       runCompletedAtRef.current = new Date().toISOString();
       setSessionScore(computeSessionScoreFromResults(drillResults));
@@ -872,6 +874,14 @@ export function usePostSession() {
         setDrillError(null);
         runCompletedAtRef.current = new Date().toISOString();
         setSessionScore(computeSessionScoreFromResults(newResults));
+        setState(STATES.COMPLETE);
+        return true;
+      }
+      if (drillResults.length > 0) {
+        setLastAnswer(null);
+        setDrillError(null);
+        runCompletedAtRef.current = new Date().toISOString();
+        setSessionScore(computeSessionScoreFromResults(drillResults));
         setState(STATES.COMPLETE);
         return true;
       }

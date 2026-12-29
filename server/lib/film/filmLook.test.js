@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import {
   FILM_LOOK_CONTROLS, FILM_LOOK_GATE_FORMATS, FILM_LOOK_PRESET_CATEGORIES, FILM_LOOK_PRESETS, FILM_LOOK_STOCK_TYPES,
-  describeFilmLook, filmLookFilterMarkup, filmLookMotionLayers, filmLookPreset, filmLookRuntimeSource,
+  describeFilmLook, filmLookExactFrameAttributes, filmLookFilterMarkup, filmLookMotionFrameStyle, filmLookMotionLayers,
+  filmLookMotionStaticLayers, filmLookPreset, filmLookRuntimeSource,
   hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from './filmLook.js';
 import { filmLookSchema } from './filmLookValidation.js';
@@ -429,5 +430,135 @@ describe('version 3 photochemical film stocks and effects', () => {
     expect(keys).toContain('dust');
     expect(keys).toContain('gate');
     expect(motion.overlays.find((layer) => layer.key === 'gate').gradient).toContain('242,235,224');
+  });
+});
+
+describe('memoized static markup and per-frame patch helpers', () => {
+  const patchAnnotatedFilter = (annotatedFilter, attrs) => {
+    let out = annotatedFilter;
+    for (const [key, values] of Object.entries(attrs)) {
+      out = out.replace(new RegExp(`(<[A-Za-z]+[^>]*data-fl="${key}"[^>]*>)`), (tag) => {
+        let next = tag;
+        for (const [attr, val] of Object.entries(values)) {
+          next = next.replace(new RegExp(`\\b${attr}="[^"]*"`), `${attr}="${val}"`);
+        }
+        return next;
+      });
+    }
+    return out;
+  };
+
+  it('patches an annotated exact-mode v3 SVG filter to byte parity across frames without rebuilding LUTs', () => {
+    const look = normalizeFilmLook({
+      version: 3, filmStock: 0.9, stockType: 'kodak-2383', shoulder: 0.3, toe: 0.2,
+      bloom: 0.3, halation: 0.4, exposure: 0.1, contrast: 0.15, fade: 0.1, warmth: 0.05, tint: -0.04,
+      weave: 0.5, weaveRate: 1.2, flicker: 0.35, flickerRate: 0.6, breath: 0.4,
+      grain: 0.5, grainSize: 0.4, grainRoughness: 0.6, dust: 0.3, scratches: 0.45,
+      tapeNoise: 0.25, tracking: 0.3, vignette: 0.2, leak: 0.4, gateBorder: 0.7,
+    });
+    expect(filmLookFilterMarkup(look, { frame: 0, width: 1280, height: 720 }).filter).not.toContain('data-fl=');
+    const base = filmLookFilterMarkup(look, { frame: 0, width: 1280, height: 720, annotate: true });
+    expect(base.filter).toContain('data-fl="weave"');
+    expect(base.filter).toContain('data-fl="tone-r"');
+    expect(base.filter).toContain('data-fl="grain-fine"');
+    expect(base.filter).toContain('data-fl="grain-clump"');
+    expect(base.filter).toContain('data-fl="dust-white"');
+    expect(base.filter).toContain('data-fl="dust-dark"');
+    expect(base.filter).toContain('data-fl="scratch-0"');
+    expect(base.filter).toContain('data-fl="scratch-sel-0"');
+    expect(base.filter).toContain('data-fl="tape"');
+    expect(base.filter).toContain('data-fl="tracking-noise"');
+    expect(base.filter).toContain('data-fl="tracking-torn"');
+    expect(base.filter).toContain('data-fl="leak-glow"');
+    expect(base.filter).toContain('data-fl="leak-hot"');
+    expect(base.filter).toContain('data-fl="leak-alpha"');
+
+    let sawInactiveScratch = false;
+    let sawActiveScratch = false;
+    for (const frame of [0, 1, 7, 15, 29, 42, 100]) {
+      const attrs = filmLookExactFrameAttributes(look, { frame, width: 1280, height: 720 });
+      for (const [k, v] of Object.entries(attrs)) {
+        if (!/^scratch-\d+$/.test(k)) continue;
+        const slot = k.slice('scratch-'.length);
+        if (v.width === '0') {
+          sawInactiveScratch = true;
+          expect(attrs[`scratch-sel-${slot}`]).toEqual({ k2: '0', k3: '1' });
+        } else {
+          sawActiveScratch = true;
+          expect(attrs[`scratch-sel-${slot}`]).toEqual({ k2: '1', k3: '0' });
+        }
+      }
+      const patched = patchAnnotatedFilter(base.filter, attrs);
+      const fresh = filmLookFilterMarkup(look, { frame, width: 1280, height: 720, annotate: true }).filter;
+      expect(patched).toBe(fresh);
+    }
+    expect(sawActiveScratch).toBe(true);
+    expect(sawInactiveScratch).toBe(true);
+  });
+
+  it('matches v1 exact-mode dynamic attributes for grain, flicker and horizontal leak drift', () => {
+    const look = normalizeFilmLook({ version: 1, grain: 0.4, flicker: 0.3, leak: 0.5 });
+    const base = filmLookFilterMarkup(look, { frame: 0, width: 1000, height: 500, annotate: true });
+    expect(base.filter).not.toContain('data-fl="leak-hot"');
+    expect(base.filter).not.toContain('data-fl="grain-clump"');
+    for (const frame of [0, 5, 27]) {
+      const attrs = filmLookExactFrameAttributes(look, { frame, width: 1000, height: 500 });
+      const patched = patchAnnotatedFilter(base.filter, attrs);
+      const fresh = filmLookFilterMarkup(look, { frame, width: 1000, height: 500, annotate: true }).filter;
+      expect(patched).toBe(fresh);
+    }
+    expect(filmLookExactFrameAttributes(null)).toEqual({});
+  });
+
+  it('splits motion-mode static tile data URLs from per-frame styles with parity across breath sign flips and scratches', () => {
+    expect(filmLookMotionStaticLayers(null)).toBeNull();
+    expect(filmLookMotionStaticLayers(filmLookPreset('none'))).toBeNull();
+    const look = normalizeFilmLook({
+      version: 3, defocus: 0.2, exposure: 0.05, contrast: 0.1, fade: 0.12, flicker: 0.25, breath: 0.8,
+      warmth: 0.01, tint: -0.01, cast: 0.15, filmStock: 0.8, stockType: 'vision3-250d',
+      grain: 0.4, dust: 0.25, scratches: 0.3, tapeNoise: 0.2, vignette: 0.3, leak: 0.35, gateBorder: 0.6, weave: 0.4,
+    });
+    const stat = filmLookMotionStaticLayers(look, { width: 1280, height: 720 });
+    expect(stat.overlays.map((l) => l.key)).toEqual([
+      'warmth', 'tint', 'cast', 'stock', 'grain', 'dust', 'scratches', 'tape', 'vignette', 'leak', 'gate',
+    ]);
+    let sawWarmthPos = false;
+    let sawWarmthNeg = false;
+    let sawScratchOn = false;
+    let sawScratchOff = false;
+    for (const frame of [0, 5, 12, 24, 38, 55, 72]) {
+      const full = filmLookMotionLayers(look, { frame, width: 1280, height: 720 });
+      const dyn = filmLookMotionFrameStyle(look, { frame, width: 1280, height: 720 });
+      expect(dyn.filter).toBe(full.filter);
+      expect(dyn.transform).toBe(full.transform);
+      for (const key of ['grain', 'dust', 'tape']) {
+        const fullLayer = full.overlays.find((l) => l.key === key);
+        const statLayer = stat.overlays.find((l) => l.key === key);
+        expect(statLayer.image).toBe(fullLayer.image);
+        expect(dyn.overlays[key].shift).toEqual(fullLayer.shift);
+      }
+      const fullWarmth = full.overlays.find((l) => l.key === 'warmth');
+      if (fullWarmth) {
+        expect(dyn.overlays.warmth).toEqual({ color: fullWarmth.color, opacity: fullWarmth.opacity });
+        if (fullWarmth.color === '#ff9a3c') sawWarmthPos = true;
+        else sawWarmthNeg = true;
+      } else {
+        expect(dyn.overlays.warmth.opacity).toBe(0);
+      }
+      const fullScratches = full.overlays.find((l) => l.key === 'scratches');
+      if (fullScratches) {
+        sawScratchOn = true;
+        expect(dyn.overlays.scratches).toEqual({ opacity: 1, gradient: fullScratches.gradient });
+      } else {
+        sawScratchOff = true;
+        expect(dyn.overlays.scratches).toEqual({ opacity: 0, gradient: 'none' });
+      }
+      const fullLeak = full.overlays.find((l) => l.key === 'leak');
+      expect(dyn.overlays.leak).toEqual({ opacity: fullLeak.opacity, gradient: fullLeak.gradient });
+    }
+    expect(sawWarmthPos).toBe(true);
+    expect(sawWarmthNeg).toBe(true);
+    expect(sawScratchOn).toBe(true);
+    expect(sawScratchOff).toBe(true);
   });
 });
