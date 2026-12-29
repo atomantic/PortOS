@@ -1,7 +1,7 @@
 /** Managed application lifecycle and process Socket.IO contracts. */
 
 import { zodToOpenApiSchema } from '../apiContractSchemas.js';
-import { input } from './shared.js';
+import { input, output, shape } from './shared.js';
 import {
   appDeployCancelSchema,
   appDeployCompleteSchema,
@@ -13,6 +13,7 @@ import {
 } from '../socketValidation.js';
 
 export const APPS_SOCKET_CONTRACTS = {
+  'stitch-browser:changed': output('Invalidate machine-local Stitch automation configuration and run status.', shape({})),
   'app:lane-health': {
     direction: 'server-to-client',
     summary: 'Updated lane health report or tracker failure for a managed app.',

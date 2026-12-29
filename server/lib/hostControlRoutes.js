@@ -235,6 +235,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/spotify': 'operator',
   '/api/sprites': 'open',
   '/api/stacker-news': 'operator',
+  '/api/stitch-browser': 'operator',
   '/api/story-builder': 'open',
   '/api/storyboards': 'open',
   '/api/sync': 'operator',

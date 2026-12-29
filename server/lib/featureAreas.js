@@ -70,7 +70,13 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'stitch-loop', label: 'Stitch Loop reporting', instanceFeatureId: 'stitch-loop',
     codeGlobs: [
       'server/services/portosMetrics/stitchReporting*',
+      'server/services/stitchBrowser/**',
+      'server/routes/stitchBrowser*',
+      'server/lib/stitchBrowserValidation.js',
       'server/runtimes/stitch/**',
+      'client/src/components/apps/StitchAutomation*',
+      'client/src/pages/AppsStitch*',
+      'client/src/services/apiStitchBrowser.js',
     ],
   }),
   area({
