@@ -29,8 +29,9 @@ function getOutcomes(status) {
 }
 
 function absentBranch(args) {
+  if (args[0] === 'for-each-ref') return { exitCode: 0, stdout: '', stderr: '' };
   if (args[0] === 'show-ref') return { exitCode: 2 };
-  if (args[0] === 'rev-parse') return { exitCode: 0, stdout: join(PATHS.cos, 'git') };
+  if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${join(PATHS.cos, 'git')}\n`, stderr: '' };
   return { exitCode: 0 };
 }
 
@@ -64,7 +65,7 @@ describe('schedule branch inventory annotations', () => {
     const unresolved = await seedOutcome('unreadable', [missingRow('fix/unreadable')]);
     const status = scheduleStatus({ unreadable: unresolved, empty: { status: 'complete', remaining: [] } });
     const before = structuredClone(status);
-    execGit.mockImplementation(async args => ({ exitCode: args[0] === 'show-ref' ? 1 : 0 }));
+    execGit.mockImplementation(async args => ({ exitCode: ['for-each-ref', 'show-ref'].includes(args[0]) ? 1 : 0 }));
     const onChange = vi.fn();
     dashboardEvents.on('cos:schedule:changed', onChange);
     vi.clearAllMocks();

@@ -14,7 +14,7 @@ vi.mock('../lib/paths.js', async importOriginal => makePathsProxy(await importOr
 }));
 vi.mock('./repoCleanupObservation.js', async original => {
   const actual = await original();
-  return { ...actual, readCheckoutPathPresence: vi.fn(actual.readCheckoutPathPresence), readLocalBranchPresence: vi.fn(actual.readLocalBranchPresence) };
+  return { ...actual, readCheckoutPathPresence: vi.fn(actual.readCheckoutPathPresence), readInventoryBranchHead: vi.fn(actual.readInventoryBranchHead) };
 });
 vi.mock('./apps.js', () => ({ getAppById: getApp }));
 vi.mock('./cos/cosClaimOwnership.js', () => ({ readClaimOwnershipAgents: owners }));
@@ -22,7 +22,7 @@ vi.mock('./agent/agentState.js', () => ({ getActiveAgentIds: () => new Set() }))
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 vi.mock('./supersededLedger.js', async importOriginal => ({ ...await importOriginal(), readVerdictLedger: async () => [] }));
 
-import { readCheckoutPathPresence, readLocalBranchPresence } from './repoCleanupObservation.js';
+import { readCheckoutPathPresence, readInventoryBranchHead } from './repoCleanupObservation.js';
 import { PATHS } from '../lib/paths.js';
 import { getBranchReconcileOutcome, getBranchReconcileInventory, recordBranchReconcileOutcome } from './branchReconcileOutcome.js';
 import { refreshBranchReconcileInventory } from './branchReconcileRefresh.js';
@@ -92,7 +92,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch reconciliation inventory refresh
       { branch: 'fix/unknown-ref', head: 'b'.repeat(40), reason: 'branch-held' }];
     await recordBranchReconcileOutcome('example', { status: 'incomplete', remaining: rows });
     readCheckoutPathPresence.mockResolvedValueOnce(null);
-    readLocalBranchPresence.mockResolvedValueOnce(null);
+    readInventoryBranchHead.mockResolvedValueOnce(null);
     expect((await getBranchReconcileInventory('example')).remaining).toEqual(rows);
     expect((await getBranchReconcileOutcome('example')).remaining).toEqual(rows);
   });
