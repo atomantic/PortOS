@@ -3,7 +3,6 @@ import { Link } from '../../../lib/router/index.js';
 import {
   Activity,
   Brain,
-  CalendarClock,
   Database,
   ExternalLink,
   Gauge,
@@ -13,8 +12,13 @@ import {
   Sparkles,
 } from '../../icons';
 import toast from '../../ui/Toast';
+import ListLoadError from '../../ui/ListLoadError';
+import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
+import { useSocketResource } from '../../../hooks/useSocketResource';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 import { updateCosConfig, getCosBudgetUsage } from '../../../services/apiAgents.js';
 import ConfigRow from './ConfigRow';
+import ConfigSection from './ConfigSection';
 import MemoryEmbeddingRecommendation from '../MemoryEmbeddingRecommendation';
 import AutomationOptimizerSettings from '../AutomationOptimizerSettings';
 import {
@@ -48,6 +52,8 @@ const DOMAIN_MODE_COLORS = {
     active: 'border-port-success bg-port-success text-port-on-success',
   },
 };
+
+const BUDGET_EVENTS = ['cos:config:changed'];
 
 const PRIORITY_OPTIONS = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
   .map((value) => ({ value, label: value[0] + value.slice(1).toLowerCase() }));
@@ -101,16 +107,27 @@ const getDefaultFormData = (config, avatarStyle) => ({
   ])),
 });
 
-function SectionHeading({ id, icon: Icon, title, description }) {
+function BudgetField({ domainId, field, cap, capped, onChange }) {
+  const [draft, setDraft] = useState(null);
+  const inputId = `budget-${domainId}-${field.id}`;
   return (
-    <div className="flex items-start gap-3">
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-port-accent/10 text-port-accent">
-        <Icon size={17} aria-hidden="true" />
-      </span>
-      <div>
-        <h3 id={id} className="text-sm font-semibold text-port-text">{title}</h3>
-        {description && <p className="mt-0.5 text-xs leading-relaxed text-port-text-muted">{description}</p>}
-      </div>
+    <div>
+      <label htmlFor={inputId} className="mb-1 block text-[11px] text-port-text-muted">{field.label}</label>
+      <input
+        id={inputId}
+        type="number"
+        min="0"
+        inputMode="numeric"
+        value={draft ?? cap ?? ''}
+        placeholder="Unlimited"
+        onChange={event => setDraft(event.target.value)}
+        onBlur={event => {
+          if (draft !== null) onChange(domainId, field.id, event.target.value);
+          setDraft(null);
+        }}
+        onKeyDown={commitOnEnter}
+        className={`w-full rounded-md border bg-port-bg px-2 py-1.5 text-xs text-port-text ${capped ? 'border-port-warning' : 'border-port-border'}`}
+      />
     </div>
   );
 }
@@ -125,18 +142,20 @@ function DomainAutomationControl({ config, usage, onDomainChange, onBudgetChange
       {AUTONOMY_DOMAINS.map((domain) => {
         const current = getDomainMode(config, domain.id);
         const budget = getDomainBudget(config, domain.id);
-        const domainUsage = usage?.[domain.id] || { actions: 0, ms: 0 };
-        const minutesUsed = Math.round((domainUsage.ms || 0) / 60_000);
+        const domainUsage = usage.data?.[domain.id];
+        const usageKnown = Number.isFinite(domainUsage?.actions) && Number.isFinite(domainUsage?.ms);
+        const minutesUsed = usageKnown ? domainUsage.ms / 60_000 : null;
 
         return (
           <article key={domain.id} className="rounded-lg border border-port-border bg-port-card p-4">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h4 className="text-sm font-medium text-port-text">{domain.label}</h4>
                 <p className="mt-1 text-xs leading-relaxed text-port-text-muted">{domain.description}</p>
               </div>
               <span className="shrink-0 rounded-full bg-port-bg px-2 py-1 text-[11px] text-port-text-muted">
-                {domainUsage.actions || 0} actions · {minutesUsed} min today
+                {usageKnown ? `${domainUsage.actions} actions · ${Math.round(minutesUsed)} min today`
+                  : usage.loading ? 'Loading usage…' : 'Usage unavailable'}
               </span>
             </div>
 
@@ -159,32 +178,18 @@ function DomainAutomationControl({ config, usage, onDomainChange, onBudgetChange
               })}
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-port-border pt-3">
-              {DOMAIN_BUDGET_FIELDS.map((field) => {
-                const inputId = `budget-${domain.id}-${field.id}`;
-                const cap = budget[field.id];
-                const used = field.usageKey === 'actions'
-                  ? domainUsage.actions || 0
-                  : (domainUsage.ms || 0) / 60_000;
-                const capped = cap != null && used >= cap;
-                return (
-                  <div key={field.id}>
-                    <label htmlFor={inputId} className="mb-1 block text-[11px] text-port-text-muted">{field.label}</label>
-                    <input
-                      id={inputId}
-                      key={`${inputId}-${cap ?? ''}`}
-                      type="number"
-                      min="0"
-                      inputMode="numeric"
-                      defaultValue={cap ?? ''}
-                      placeholder="Unlimited"
-                      onBlur={(event) => onBudgetChange(domain.id, field.id, event.target.value)}
-                      className={`w-full rounded-md border bg-port-bg px-2 py-1.5 text-xs text-port-text ${capped ? 'border-port-warning' : 'border-port-border'}`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+            <details className="mt-3 border-t border-port-border pt-2">
+              <summary className="cursor-pointer py-1 text-xs font-medium text-port-text">
+                Daily budget · {budget.maxActionsPerDay ?? 'Unlimited'} actions · {budget.maxMinutesPerDay ?? 'Unlimited'} min
+              </summary>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {DOMAIN_BUDGET_FIELDS.map((field) => {
+                  const cap = budget[field.id];
+                  const used = field.usageKey === 'actions' ? domainUsage?.actions : minutesUsed;
+                  return <BudgetField key={field.id} domainId={domain.id} field={field} cap={cap} capped={usageKnown && cap != null && used >= cap} onChange={onBudgetChange} />;
+                })}
+              </div>
+            </details>
           </article>
         );
       })}
@@ -252,7 +257,14 @@ export default function ConfigTab({
   const [domainAutonomyOverrides, setDomainAutonomyOverrides] = useState({});
   const [domainBudgetOverrides, setDomainBudgetOverrides] = useState({});
   const [saveStatus, setSaveStatus] = useState('idle');
-  const [budgetUsage, setBudgetUsage] = useState({});
+  const toolbarRef = useStickyTopOffset();
+  const budgetUsage = useSocketResource(async ({ signal }) => {
+    const response = await getCosBudgetUsage({ signal, silent: true });
+    if (!response?.usage || typeof response.usage !== 'object' || Array.isArray(response.usage)) {
+      throw new Error('Invalid budget usage response');
+    }
+    return response.usage;
+  }, { events: BUDGET_EVENTS });
   const embeddingSource = useEmbeddingSource();
   const configSaveQueueRef = useRef(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
@@ -352,14 +364,6 @@ export default function ConfigTab({
     };
   }, [confirmedConfig, domainAutonomyOverrides, domainBudgetOverrides]);
 
-  const refreshBudgetUsage = useCallback(() => (
-    getCosBudgetUsage({ silent: true })
-      .then((response) => setBudgetUsage(response?.usage || {}))
-      .catch(() => {})
-  ), []);
-
-  useEffect(() => { void refreshBudgetUsage(); }, [refreshBudgetUsage]);
-
   // Built-in styles plus the install's verified animated records (#5894). A
   // record entry carries its state coverage in the label, so what the
   // character can and cannot do is visible BEFORE it is picked.
@@ -415,47 +419,53 @@ export default function ConfigTab({
           ? { ...overrides, [domainId]: fields }
           : removeOverride(overrides, domainId);
       }),
-      onSuccess: refreshBudgetUsage,
+      onSuccess: budgetUsage.refetch,
     });
   };
 
   const mindProfile = confirmedConfig?.persistentMindProfile;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-7 pb-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-port-text">Chief of Staff settings</h2>
-          <p className="mt-1 max-w-2xl text-sm text-port-text-muted">
-            Configure capacity, automatic work, the persistent mind, and supporting services. Domain guardrails are the authoritative autonomy controls.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <span data-testid="config-save-status" role={saveStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={`text-xs ${saveStatus === 'error' ? 'text-port-error' : 'text-port-text-muted'}`}>
-            {saveStatus === 'saving' ? 'Saving changes…'
-              : saveStatus === 'error' ? 'Some changes could not be saved. Change those settings to retry.'
-                : saveStatus === 'saved' ? 'All changes saved'
-                  : 'Changes save automatically'}
-          </span>
-          <button
-            type="button"
-            onClick={onEvaluate}
-            disabled={Boolean(pendingAction)}
-            className="port-btn port-btn-tint gap-2 rounded-lg px-3 py-2 text-sm disabled:opacity-50"
-            title="Immediately check for pending tasks and spawn eligible agents"
-          >
-            <Activity size={14} /> Force Evaluate
-          </button>
-        </div>
+    <div className="mx-auto w-full max-w-6xl space-y-2 pb-6">
+      <header>
+        <h2 className="text-lg font-semibold text-port-text">Chief of Staff settings</h2>
       </header>
+      <div ref={toolbarRef} className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-port-border bg-port-bg py-2">
+        <span data-testid="config-save-status" role={saveStatus === 'error' ? 'alert' : 'status'} aria-live="polite" className={`text-xs ${saveStatus === 'error' ? 'text-port-error' : 'text-port-text-muted'}`}>
+          {saveStatus === 'saving' ? 'Saving changes…'
+            : saveStatus === 'error' ? 'Some changes could not be saved. Change those settings to retry.'
+              : saveStatus === 'saved' ? 'All changes saved'
+                : 'Changes save automatically'}
+        </span>
+        <button
+          type="button"
+          onClick={onEvaluate}
+          disabled={Boolean(pendingAction)}
+          className="port-btn port-btn-tint shrink-0 gap-2 rounded-lg px-3 py-2 text-sm disabled:opacity-50"
+          title="Immediately check for pending tasks and spawn eligible agents"
+        >
+          <Activity size={14} /> Force Evaluate
+        </button>
+      </div>
 
-      <section className="space-y-3" aria-labelledby="persistent-mind-config-heading">
-        <SectionHeading
-          id="persistent-mind-config-heading"
-          icon={Brain}
-          title="Persistent Mind"
-          description="The saved profile determines which provider and model the Mind uses on each wake."
-        />
+      <ConfigSection id="capacity-heading" icon={Gauge} title="Capacity and health" description={`${formData.maxConcurrentAgents} concurrent agents · ${formData.maxConcurrentAgentsPerProject} per project`}>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ConfigRow label="Concurrent agents" description="Maximum active agents across all projects." type="number" inputValue={formData.maxConcurrentAgents} min={1} onChange={(value) => updateSetting('maxConcurrentAgents', value)} />
+          <ConfigRow label="Agents per project" description="Prevents one project from consuming every agent slot." type="number" inputValue={formData.maxConcurrentAgentsPerProject} min={1} onChange={(value) => updateSetting('maxConcurrentAgentsPerProject', value)} />
+          <ConfigRow label="Process count alert" description="Flags an unexpectedly large background process fleet." type="number" inputValue={formData.maxTotalProcesses} min={1} onChange={(value) => updateSetting('maxTotalProcesses', value)} />
+          <ConfigRow label="Health check interval" description="How often Chief of Staff checks processes and memory." type="number" inputValue={formData.healthCheckIntervalMs / 60_000} min={1} step="any" suffix="minutes" onChange={(value) => updateSetting('healthCheckIntervalMs', Math.round(value * 60_000))} />
+          <ConfigRow label="Nudge a silent agent after (minutes)" description="Long test suites and CI waits are silent; wait this long before nudging a silent interactive agent." type="number" inputValue={formData.stallNudgeIdleMinutes} min={5} max={240} step={1} suffix="minutes" onChange={(value) => updateSetting('stallNudgeIdleMinutes', value)} />
+          <ConfigRow label="Archive completed Codex chats" description="Archive verified chats created by Chief of Staff after delivery. Claims wait for merge and releases for publication. Codex can include the run’s child chats. Personal chats stay open; archives are recoverable." type="checkbox" inputValue={formData.archiveCompletedCodexChats} onChange={(value) => updateSetting('archiveCompletedCodexChats', value)} />
+          <ConfigRow label="Start on server boot" description="Start Chief of Staff when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
+        </div>
+      </ConfigSection>
+
+      <ConfigSection
+        id="persistent-mind-config-heading"
+        icon={Brain}
+        title="Persistent Mind"
+        description={mindProfile ? 'Provider and model for each wake.' : 'Operator access required for the AI profile.'}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card p-4">
           <p className="min-w-0 max-w-full break-words text-sm text-port-text">
             {!mindProfile
@@ -470,15 +480,15 @@ export default function ConfigTab({
             Open Mind Settings <ExternalLink size={13} aria-hidden="true" />
           </Link>
         </div>
-      </section>
+      </ConfigSection>
 
-      <section className="space-y-3" aria-labelledby="automation-heading">
-        <SectionHeading
-          id="automation-heading"
-          icon={ShieldCheck}
-          title="Automation guardrails"
-          description="Choose what each domain may do automatically and cap its daily action or runtime allowance. Blank budgets are unlimited."
-        />
+      <ConfigSection
+        id="automation-heading"
+        icon={ShieldCheck}
+        title="Automation guardrails"
+        description={budgetUsage.error ? 'Daily usage could not be refreshed. Open to retry.' : 'Domain modes, daily budgets and approval gates.'}
+      >
+        {budgetUsage.error && <ListLoadError what="daily budget usage" error={budgetUsage.error} onRetry={budgetUsage.refetch} />}
         <DomainAutomationControl
           config={displayConfig}
           usage={budgetUsage}
@@ -504,33 +514,11 @@ export default function ConfigTab({
             ))}
           </div>
         </div>
-      </section>
+      </ConfigSection>
 
-      <section className="space-y-3" aria-labelledby="optimizer-heading">
-        <SectionHeading
-          id="optimizer-heading"
-          icon={CalendarClock}
-          title="Automation optimizer"
-          description="A System task that reviews your managed apps, decides which automations each needs and how often, and reschedules them inside your hours with less agent overlap."
-        />
-        <AutomationOptimizerSettings />
-      </section>
+      <AutomationOptimizerSettings />
 
-      <section className="space-y-3" aria-labelledby="capacity-heading">
-        <SectionHeading id="capacity-heading" icon={Gauge} title="Capacity and health" description="Concurrency and health thresholds for the local Chief of Staff runtime." />
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <ConfigRow label="Concurrent agents" description="Maximum active agents across all projects." type="number" inputValue={formData.maxConcurrentAgents} min={1} onChange={(value) => updateSetting('maxConcurrentAgents', value)} />
-          <ConfigRow label="Agents per project" description="Prevents one project from consuming every agent slot." type="number" inputValue={formData.maxConcurrentAgentsPerProject} min={1} onChange={(value) => updateSetting('maxConcurrentAgentsPerProject', value)} />
-          <ConfigRow label="Process count alert" description="Flags an unexpectedly large background process fleet." type="number" inputValue={formData.maxTotalProcesses} min={1} onChange={(value) => updateSetting('maxTotalProcesses', value)} />
-          <ConfigRow label="Health check interval" description="How often Chief of Staff checks processes and memory." type="number" inputValue={formData.healthCheckIntervalMs / 60_000} min={1} step="any" suffix="minutes" onChange={(value) => updateSetting('healthCheckIntervalMs', Math.round(value * 60_000))} />
-          <ConfigRow label="Nudge a silent agent after (minutes)" description="Long test suites and CI waits are silent; wait this long before nudging a silent interactive agent." type="number" inputValue={formData.stallNudgeIdleMinutes} min={5} max={240} step={1} suffix="minutes" onChange={(value) => updateSetting('stallNudgeIdleMinutes', value)} />
-          <ConfigRow label="Archive completed Codex chats" description="Archive verified chats created by Chief of Staff after delivery. Claims wait for merge and releases for publication. Codex can include the run’s child chats. Personal chats stay open; archives are recoverable." type="checkbox" inputValue={formData.archiveCompletedCodexChats} onChange={(value) => updateSetting('archiveCompletedCodexChats', value)} />
-          <ConfigRow label="Start on server boot" description="Start Chief of Staff when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
-        </div>
-      </section>
-
-      <section className="space-y-3" aria-labelledby="space-heading">
-        <SectionHeading id="space-heading" icon={HardDrive} title="Disk space and performance" description="Each health check can watch this machine, alert you when space runs low, and offer one-click recovery." />
+      <ConfigSection id="space-heading" icon={HardDrive} title="Disk space and performance" description={formData.guardEnabled ? `Monitoring enabled · ${formData.guardMinFreeGb} GB low-space limit` : 'Machine monitoring off'}>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <ConfigRow label="Watch this machine" description="Check free space and performance with every health check." type="checkbox" inputValue={formData.guardEnabled} onChange={(value) => patchGuard('guardEnabled', 'enabled', value)} />
           <ConfigRow label="Low-space limit" description="Alert when free space drops below this." type="number" inputValue={formData.guardMinFreeGb} min={1} max={1000} step={1} suffix="GB" onChange={(value) => patchGuard('guardMinFreeGb', 'minFreeGb', value)} />
@@ -541,10 +529,9 @@ export default function ConfigTab({
         <Link to="/system-resources/storage" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">
           Review recoverable storage <ExternalLink size={13} aria-hidden="true" />
         </Link>
-      </section>
+      </ConfigSection>
 
-      <section className="space-y-3" aria-labelledby="work-heading">
-        <SectionHeading id="work-heading" icon={Sparkles} title="Work generation and scheduling" description="Independent switches for how eligible work enters and moves through the queue." />
+      <ConfigSection id="work-heading" icon={Sparkles} title="Work generation and scheduling" description="Scheduled jobs, improvements and idle app reviews.">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <ConfigRow label="Improvement tasks" description="Allow improvement work for PortOS and managed apps." type="checkbox" inputValue={formData.improvementEnabled} onChange={(value) => updateSetting('improvementEnabled', value)} />
           <ConfigRow label="Idle app review" description="Look for app improvements when user work is idle." type="checkbox" inputValue={formData.idleReviewEnabled} onChange={(value) => updateSetting('idleReviewEnabled', value)} />
@@ -553,10 +540,9 @@ export default function ConfigTab({
           <ConfigRow label="App review cooldown" description="Minimum time before Chief of Staff reviews the same app again." type="number" inputValue={formData.appReviewCooldownMs / 60_000} min={0} step="any" suffix="minutes" onChange={(value) => updateSetting('appReviewCooldownMs', Math.round(value * 60_000))} />
           <ConfigRow label="Auto-approve investigations" description="Admit failure-loop and failure-storm investigations unattended." type="checkbox" inputValue={formData.autoApproveInvestigations} onChange={(value) => updateSetting('autoApproveInvestigations', value)} />
         </div>
-      </section>
+      </ConfigSection>
 
-      <section className="space-y-3" aria-labelledby="appearance-heading">
-        <SectionHeading id="appearance-heading" icon={Palette} title="Appearance" description="Set the default avatar and whether active work may choose a matching style." />
+      <ConfigSection id="appearance-heading" icon={Palette} title="Appearance" description={riggedAvatarsUnavailable ? 'Custom avatars could not be refreshed. Open to review.' : 'Default avatar and dynamic styles.'}>
         <div className="grid gap-3 sm:grid-cols-2">
           <ConfigRow label="Default avatar" description="Visual style used by the Chief of Staff panel." type="select" inputValue={formData.avatarStyle} options={avatarOptions} onChange={(value) => updateSetting('avatarStyle', value)} />
           <ConfigRow label="Dynamic avatar" description="Switch style based on task type, provider, or priority." type="checkbox" inputValue={formData.dynamicAvatar} onChange={(value) => updateSetting('dynamicAvatar', value)} />
@@ -583,10 +569,9 @@ export default function ConfigTab({
         {selectedRiggedNote && (
           <p className="text-xs leading-relaxed text-port-text-muted">{selectedRiggedNote}</p>
         )}
-      </section>
+      </ConfigSection>
 
-      <section className="space-y-3" aria-labelledby="embeddings-heading">
-        <SectionHeading id="embeddings-heading" icon={Database} title="Memory embeddings" description="The shared embedding provider and model that index Chief of Staff memory and the creative catalog for semantic retrieval." />
+      <ConfigSection id="embeddings-heading" icon={Database} title="Memory embeddings" description={embeddingSource.error ? 'Embedding settings could not be refreshed. Open to review.' : 'Shared provider and model for memory and the creative catalog.'}>
         <div className="rounded-lg border border-port-border bg-port-card p-4">
           <EmbeddingSourceNoticeView config={embeddingSource} />
           <MemoryEmbeddingRecommendation
@@ -606,7 +591,7 @@ export default function ConfigTab({
             }}
           />
         </div>
-      </section>
+      </ConfigSection>
 
     </div>
   );

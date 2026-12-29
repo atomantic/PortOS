@@ -1,11 +1,13 @@
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ExternalLink, Play } from '../icons';
+import { CalendarClock, ExternalLink, Play } from '../icons';
 import toast from '../ui/Toast';
+import CollapsibleSection from '../ui/CollapsibleSection';
 import ListLoadError from '../ui/ListLoadError';
 import { triggerCosJob } from '../../services/apiAgents.js';
 import { useAutomationOptimizer } from '../../hooks/useAutomationOptimizer';
 import ConfigRow from './tabs/ConfigRow';
+import ConfigSection from './tabs/ConfigSection';
 import OptimizerSwitch from './OptimizerSwitch';
 
 export const AUTOMATION_OPTIMIZER_JOB_ID = 'job-automation-optimizer';
@@ -55,7 +57,7 @@ function RunWindowControl({ runWindow, onChange }) {
           type="button"
           onClick={() => onChange(anyHour ? { startHour: 8, endHour: 22 } : null)}
           aria-pressed={anyHour}
-          className={`rounded border px-2.5 py-1.5 pointer-coarse:min-h-11 ${anyHour ? 'border-port-accent bg-port-accent/15 text-port-accent' : 'border-port-border text-gray-400 hover:text-white'}`}
+          className={`rounded border px-2.5 py-1.5 pointer-coarse:min-h-11 ${anyHour ? 'border-port-accent bg-port-accent/15 text-port-accent' : 'border-port-border text-port-text-muted hover:text-port-text'}`}
         >
           Any hour
         </button>
@@ -83,16 +85,20 @@ function RunWindowControl({ runWindow, onChange }) {
  */
 export default function AutomationOptimizerSettings() {
   const { state, loading, error, refetch, saveSettings } = useAutomationOptimizer();
+  const summary = error ? 'Optimizer settings could not be refreshed. Open to retry.'
+    : state ? `${state.apps.filter(app => app.included).length} of ${state.apps.length} apps included`
+      : loading ? 'Loading optimizer settings…' : 'Optimizer settings are not available yet.';
+
+  return (
+    <ConfigSection id="optimizer-heading" icon={CalendarClock} title="Automation optimizer" description={summary}>
+      {error && <ListLoadError what="optimizer settings" verb={state ? 'refresh' : 'load'} error={error} onRetry={refetch} />}
+      {state && <OptimizerControls state={state} saveSettings={saveSettings} />}
+    </ConfigSection>
+  );
+}
+
+function OptimizerControls({ state, saveSettings }) {
   const [running, setRunning] = useState(false);
-
-  if (loading && !state) return <p role="status" className="text-xs text-port-text-muted">Loading optimizer settings…</p>;
-  if (!state) {
-    // Only a failed read alerts; an empty answer is not an error.
-    return error
-      ? <ListLoadError what="optimizer settings" error={error} onRetry={refetch} />
-      : <p role="status" className="text-xs text-port-text-muted">Optimizer settings are not available yet.</p>;
-  }
-
   const { settings, maintainer, apps } = state;
   const excluded = new Set(settings.excludedAppIds);
   const toggleApp = (app, include) => {
@@ -131,11 +137,14 @@ export default function AutomationOptimizerSettings() {
         )}
       </div>
 
-      <div className="rounded-lg border border-port-border bg-port-card">
-        <div className="border-b border-port-border px-3.5 py-2.5">
-          <p className="text-sm font-medium text-port-text">Apps the optimizer tunes</p>
-          <p className="mt-0.5 text-xs text-port-text-muted">{apps.filter(app => app.included).length} of {apps.length} included. A skipped app keeps its schedules exactly as you set them.</p>
-        </div>
+      <CollapsibleSection
+        label="Apps the optimizer tunes"
+        size="bar"
+        className="rounded-lg border border-port-border bg-port-card"
+        buttonClassName="px-3.5"
+        bodyClassName="border-t border-port-border"
+      >
+        <p className="px-3.5 py-2 text-xs text-port-text-muted">A skipped app keeps its schedules exactly as you set them.</p>
         <ul className="divide-y divide-port-border/60">
           {apps.map(app => (
             <li key={app.id} className="flex items-center justify-between gap-3 px-3.5 py-2">
@@ -151,7 +160,7 @@ export default function AutomationOptimizerSettings() {
             </li>
           ))}
         </ul>
-      </div>
+      </CollapsibleSection>
 
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={runNow} disabled={running} className="port-btn port-btn-tint gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 pointer-coarse:min-h-11">
