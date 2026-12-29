@@ -7,8 +7,8 @@
  * trusted-local entry point requires explicit server-side operator authorization;
  * it reuses supervision but provides no host filesystem/network boundary.
  */
-import { isPidPossiblyAlive, isLinuxZombieState, readLinuxProcessStat } from '../../lib/processLiveness.js';
-import { constants, readdirSync } from 'node:fs';
+import { isPidPossiblyAlive, isLinuxZombieState, readLinuxProcessStatAsync } from '../../lib/processLiveness.js';
+import { constants } from 'node:fs';
 import { access, lstat, mkdir, open, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +32,7 @@ const WORKSPACE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const SEGMENT = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9_-])?$/i;
 const TAIL_BYTES = 8192;
 const LINE_BYTES = 64 * 1024;
+const PROC_STAT_CONCURRENCY = 32;
 const active = new Set();
 const swept = new Set();
 
@@ -162,17 +163,56 @@ async function darwinGroupHasLiveMember(pgid) {
   } catch { return true; }
 }
 
-export async function groupAlive(pgid, { kill = process.kill.bind(process), platform = process.platform, observe = darwinGroupHasLiveMember } = {}) {
+export async function groupAlive(pgid, {
+  kill = process.kill.bind(process),
+  platform = process.platform,
+  observe = darwinGroupHasLiveMember,
+  readProcDir = () => readdir('/proc'),
+  readStat = readLinuxProcessStatAsync,
+} = {}) {
   try { kill(-pgid, 0); } catch (error) {
     if (error.code !== 'EPERM') return false;
     return platform === 'darwin' ? observe(pgid) : true;
   }
   if (platform !== 'linux') return true;
-  let pids;
-  try { pids = readdirSync('/proc').filter((name) => /^\d+$/.test(name)); } catch { return true; }
-  return pids.some((pid) => {
-    const stat = readLinuxProcessStat(Number(pid));
-    return stat && stat.group === pgid && !isLinuxZombieState(stat.state);
+  const isLiveMember = (stat) => Boolean(stat && stat.group === pgid && !isLinuxZombieState(stat.state));
+  if (isLiveMember(await readStat(pgid))) return true;
+  let entries;
+  try { entries = await readProcDir(); } catch { return true; }
+  const pids = [];
+  for (const name of entries) {
+    if (/^\d+$/.test(name)) {
+      const pid = Number(name);
+      if (pid !== pgid) pids.push(pid);
+    }
+  }
+  if (!pids.length) return false;
+  return new Promise((resolve) => {
+    let found = false;
+    let cursor = 0;
+    const workerCount = Math.min(PROC_STAT_CONCURRENCY, pids.length);
+    let remaining = workerCount;
+    const runWorker = async () => {
+      try {
+        while (!found && cursor < pids.length) {
+          const pid = pids[cursor];
+          cursor += 1;
+          const stat = await readStat(pid);
+          if (found) return;
+          if (isLiveMember(stat)) {
+            found = true;
+            resolve(true);
+            return;
+          }
+        }
+      } catch {
+        // readStat returns null on expected read errors; never leave a worker hanging.
+      } finally {
+        remaining -= 1;
+        if (remaining === 0 && !found) resolve(false);
+      }
+    };
+    for (let i = 0; i < workerCount; i += 1) void runWorker();
   });
 }
 

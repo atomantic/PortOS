@@ -267,3 +267,87 @@ describe('groupAlive EPERM resolution', () => {
     expect(await groupAlive(99, { kill: () => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); }, platform: 'darwin' })).toBe(false);
   });
 });
+
+describe('groupAlive Linux async /proc scan', () => {
+  const aliveKill = () => {};
+
+  it('short-circuits without listing /proc when the group leader is alive', async () => {
+    const { groupAlive } = await import('./containedWorker.js');
+    const readProcDir = vi.fn(async () => []);
+    const readStat = vi.fn(async (pid) => (pid === 420 ? { state: 'S', group: 420 } : null));
+    expect(await groupAlive(420, { kill: aliveKill, platform: 'linux', readProcDir, readStat })).toBe(true);
+    expect(readStat).toHaveBeenCalledTimes(1);
+    expect(readStat).toHaveBeenCalledWith(420);
+    expect(readProcDir).not.toHaveBeenCalled();
+  });
+
+  it('scans /proc with bounded concurrency and stops starting reads once a live non-leader member is found', async () => {
+    const { groupAlive } = await import('./containedWorker.js');
+    const entries = ['self', 'cpuinfo', '420', ...Array.from({ length: 200 }, (_, i) => String(1000 + i))];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const readPids = [];
+    const readStat = vi.fn(async (pid) => {
+      readPids.push(pid);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      inFlight -= 1;
+      if (pid === 420) return { state: 'Z', group: 420 };
+      if (pid === 1010) return { state: 'R', group: 420 };
+      return { state: 'S', group: pid };
+    });
+
+    expect(await groupAlive(420, {
+      kill: aliveKill, platform: 'linux', readProcDir: async () => entries, readStat,
+    })).toBe(true);
+    expect(maxInFlight).toBeLessThanOrEqual(32);
+    // Leader read + initial bounded batch (<= 32), stopping well before scanning all 200 entries.
+    expect(readPids.length).toBeLessThan(64);
+  });
+
+  it('returns false for a zombie-only group', async () => {
+    const { groupAlive } = await import('./containedWorker.js');
+    const entries = ['420', '421', '422', '900'];
+    const stats = new Map([
+      [420, { state: 'Z', group: 420 }],
+      [421, { state: 'X', group: 420 }],
+      [422, null],
+      [900, { state: 'S', group: 900 }],
+    ]);
+    const readStat = vi.fn(async (pid) => stats.get(pid) ?? null);
+    expect(await groupAlive(420, {
+      kill: aliveKill, platform: 'linux', readProcDir: async () => entries, readStat,
+    })).toBe(false);
+    // Leader 420 is checked once before readdir and skipped during the scan.
+    expect(readStat.mock.calls.filter(([pid]) => pid === 420)).toHaveLength(1);
+  });
+
+  it('returns true if listing /proc fails so teardown is never falsely reported complete', async () => {
+    const { groupAlive } = await import('./containedWorker.js');
+    const readProcDir = vi.fn(async () => {
+      throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    });
+    const readStat = vi.fn(async () => null);
+    expect(await groupAlive(420, { kill: aliveKill, platform: 'linux', readProcDir, readStat })).toBe(true);
+  });
+
+  it('does not block the event loop while scanning a large /proc directory', async () => {
+    const { groupAlive } = await import('./containedWorker.js');
+    const entries = Array.from({ length: 400 }, (_, i) => String(2000 + i));
+    let timerTicks = 0;
+    const ticker = setInterval(() => { timerTicks += 1; }, 1);
+    try {
+      const readStat = async (pid) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        return pid === 420 ? null : { state: 'S', group: pid };
+      };
+      expect(await groupAlive(420, {
+        kill: aliveKill, platform: 'linux', readProcDir: async () => entries, readStat,
+      })).toBe(false);
+      expect(timerTicks).toBeGreaterThan(0);
+    } finally {
+      clearInterval(ticker);
+    }
+  });
+});
