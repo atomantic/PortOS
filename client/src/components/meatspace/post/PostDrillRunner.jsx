@@ -83,6 +83,7 @@ export default function PostDrillRunner({ session }) {
     isTraining,
     benchmark,
     answers = [],
+    drillResults = [],
     lastAnswer,
     submitAnswer,
     skipQuestion,
@@ -227,7 +228,7 @@ export default function PostDrillRunner({ session }) {
   const answerClass = usesReadingTypography ? 'max-w-full text-xl font-semibold break-words whitespace-pre-wrap' : 'text-3xl font-mono font-bold';
   const isAppliedNumeracy = currentDrill.type === 'applied-numeracy';
   const isEstimation = currentDrill.type === 'estimation';
-  const canFinishEarly = !benchmark && answers.length > 0;
+  const canFinishEarly = !benchmark && (answers.length > 0 || drillResults.length > 0);
   const inputCopy = INPUT_COPY[currentDrill.type] || DEFAULT_INPUT_COPY;
   const timePct = timeLimitMs > 0 ? (timeLeft / timeLimitMs) * 100 : 0;
   const progressPct = totalQuestions > 0 ? ((currentQuestionIndex + 1) / totalQuestions) * 100 : 0;

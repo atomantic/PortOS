@@ -8,8 +8,10 @@ export default function useCognitiveDrillLifecycle({
   drill,
   onComplete,
   onFinishEarly = null,
+  hasCompletedDrills = false,
   benchmark = null,
   hasProgress = false,
+  hasEarlyEvidence = null,
   getQuestions,
   getEarlyQuestions = null,
   onBeforeFinishEarly = null,
@@ -18,8 +20,8 @@ export default function useCognitiveDrillLifecycle({
   const finishedRef = useRef(false);
   const mountedRef = useMounted();
   const timersRef = useRef(new Set());
-  const callbacksRef = useRef({ getQuestions, getEarlyQuestions, onBeforeFinishEarly });
-  callbacksRef.current = { getQuestions, getEarlyQuestions, onBeforeFinishEarly };
+  const callbacksRef = useRef({ getQuestions, getEarlyQuestions, hasEarlyEvidence, onBeforeFinishEarly });
+  callbacksRef.current = { getQuestions, getEarlyQuestions, hasEarlyEvidence, onBeforeFinishEarly };
 
   const clearTimer = useCallback((id) => {
     if (id == null) return;
@@ -62,9 +64,17 @@ export default function useCognitiveDrillLifecycle({
 
   const finishEarly = useCallback(() => {
     if (finishedRef.current || !onFinishEarly || benchmark) return;
+    const hasEvidence = callbacksRef.current.hasEarlyEvidence
+      ? Boolean(callbacksRef.current.hasEarlyEvidence())
+      : callbacksRef.current.getQuestions().length > 0;
+    if (!hasEvidence && !hasCompletedDrills) return;
     finishedRef.current = true;
     callbacksRef.current.onBeforeFinishEarly?.();
     clearAllTimers();
+    if (!hasEvidence) {
+      onFinishEarly();
+      return;
+    }
     const assemble = callbacksRef.current.getEarlyQuestions || callbacksRef.current.getQuestions;
     const questions = assemble();
     onFinishEarly(buildCognitiveResult({
@@ -73,9 +83,9 @@ export default function useCognitiveDrillLifecycle({
       questions,
       totalMs: Date.now() - startedAtRef.current,
     }));
-  }, [benchmark, clearAllTimers, drill, onFinishEarly, type]);
+  }, [benchmark, clearAllTimers, drill, hasCompletedDrills, onFinishEarly, type]);
 
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && Boolean(hasProgress);
+  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (Boolean(hasProgress) || Boolean(hasCompletedDrills));
 
   return {
     startedAtRef,
