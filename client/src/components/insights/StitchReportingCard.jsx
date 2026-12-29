@@ -19,6 +19,7 @@ const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-
 export default function StitchReportingCard() {
   const [status, setStatus] = useState(null);
   const [reportConfigOpen, setReportConfigOpen] = useState(false);
+  const [connectionCheck, setConnectionCheck] = useState(null);
   const [workspaces, setWorkspaces] = useState(null);
   const [manualId, setManualId] = useState('');
   const [choice, setChoice] = useState('');
@@ -75,6 +76,7 @@ export default function StitchReportingCard() {
   };
 
   const signIn = () => {
+    setConnectionCheck(null);
     // Open the tab inside the click so the browser does not block it, then point it at Google.
     const tab = window.open('', '_blank');
     return run('login', () => startStitchLogin({ silent: true })
@@ -84,6 +86,23 @@ export default function StitchReportingCard() {
         return null;
       })
       .catch((err) => { tab?.close(); throw err; }));
+  };
+
+  const checkConnection = () => {
+    setConnectionCheck(null);
+    return run('connection', () => getStitchWorkspaces({ silent: true }).then(({ workspaces: list }) => {
+      if (!Array.isArray(list)) throw new Error('Stitch returned an incomplete workspace list. Try again.');
+      setConnectionCheck({ authSource: status.auth.source, workspaceCount: list.length });
+      return null;
+    }).catch(err => {
+      setConnectionCheck({ authSource: status.auth.source, error: err?.message || 'Could not verify Stitch connection.' });
+      return null;
+    }));
+  };
+
+  const clearKey = () => {
+    setConnectionCheck(null);
+    return run('key', () => saveCredential('stitch', '', { silent: true }).then(() => getStitchReporting({ silent: true })));
   };
 
   const chooseWorkspace = (id) => run('workspace', () => saveStitchWorkspace(id || null, { silent: true }));
@@ -112,7 +131,7 @@ export default function StitchReportingCard() {
         </button>
         {status.auth?.source === 'settings' && (
           <button type="button" className="text-xs text-port-text-muted hover:text-port-text" disabled={busy !== null}
-            onClick={() => run('key', () => saveCredential('stitch', '', { silent: true }).then(() => getStitchReporting({ silent: true })))}>
+            onClick={clearKey}>
             Clear saved key
           </button>
         )}
@@ -121,6 +140,13 @@ export default function StitchReportingCard() {
         <p className="text-xs text-port-text-muted">Opens Google in a new tab. Use a browser on the computer PortOS runs on, since Google returns there to finish.</p>
       )}
 
+      {signedIn && <div className="space-y-1">
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy !== null} onClick={checkConnection}>
+          {busy === 'connection' ? 'Checking Stitch connection…' : 'Prepare / check Stitch connection'}
+        </button>
+        <p className="text-xs text-port-text-muted">Prepare the pinned optional Stitch CLI if needed, then verify access by listing workspaces. This does not send metrics or select a reporting workspace.</p>
+        {connectionCheck?.authSource === status.auth.source && (connectionCheck.error ? <p role="alert" className="text-xs text-port-warning">{connectionCheck.error}</p> : <p role="status" className="text-xs text-port-success">Connection verified. {connectionCheck.workspaceCount} accessible {connectionCheck.workspaceCount === 1 ? 'workspace' : 'workspaces'} at the last check.</p>)}
+      </div>}
       <p className="text-xs text-port-text-muted">Use this connection for app loop discovery and automation. <Link to="/apps/stitch" className="text-port-accent hover:underline">Stitch configuration and health</Link></p>
       <div className="border-t border-port-border pt-3 space-y-2">
         <h3 className="text-sm font-semibold text-port-text">Daily PortOS Metrics reporting (optional)</h3>

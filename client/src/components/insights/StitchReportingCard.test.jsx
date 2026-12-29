@@ -132,3 +132,36 @@ it('turns reporting off without removing auth or the selected destination', asyn
   expect(screen.getByText('Using the Stitch API key saved here.')).toBeInTheDocument();
   expect(sendStitchReport).not.toHaveBeenCalled();
 });
+
+it('prepares and verifies generic Stitch only on explicit request, without enabling or sending metrics', async () => {
+  getStitchReporting.mockResolvedValue(status({ auth: { source: 'settings' } }));
+  getStitchWorkspaces.mockResolvedValue({ workspaces: [{ id: 'existing', label: 'Example' }] });
+  renderCard();
+  const check = await screen.findByRole('button', { name: 'Prepare / check Stitch connection' });
+  expect(getStitchWorkspaces).not.toHaveBeenCalled();
+  fireEvent.click(check);
+  expect(await screen.findByRole('status')).toHaveTextContent('Connection verified. 1 accessible workspace');
+  expect(getStitchWorkspaces).toHaveBeenCalledExactlyOnceWith({ silent: true });
+  expect(screen.queryByLabelText('Stitch Loop workspace')).toBeNull();
+  expect(saveStitchWorkspace).not.toHaveBeenCalled();
+  expect(saveStitchReportingEnabled).not.toHaveBeenCalled();
+  expect(sendStitchReport).not.toHaveBeenCalled();
+  expect(saveCredential).not.toHaveBeenCalled();
+  expect(startStitchLogin).not.toHaveBeenCalled();
+});
+
+it('shows connection errors and permits retry without changing reporting or credentials', async () => {
+  getStitchReporting.mockResolvedValue(status({ auth: { source: 'env' } }));
+  getStitchWorkspaces.mockRejectedValueOnce(new Error('Stitch runtime could not be prepared')).mockResolvedValueOnce({ workspaces: [] });
+  renderCard();
+  const check = await screen.findByRole('button', { name: 'Prepare / check Stitch connection' });
+  fireEvent.click(check);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Stitch runtime could not be prepared');
+  expect(screen.queryByRole('status')).toBeNull();
+  await waitFor(() => expect(check).not.toBeDisabled());
+  fireEvent.click(check);
+  expect(await screen.findByRole('status')).toHaveTextContent('Connection verified. 0 accessible workspaces');
+  expect(saveStitchWorkspace).not.toHaveBeenCalled();
+  expect(saveStitchReportingEnabled).not.toHaveBeenCalled();
+  expect(sendStitchReport).not.toHaveBeenCalled();
+});

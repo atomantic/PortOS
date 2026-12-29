@@ -50,7 +50,8 @@ so do not run multiple independent automations for the same Stitch loop.
 ## Optional PortOS Metrics reporting
 
 The generic Stitch feature enables authentication and loop discovery without
-sending metrics. Daily reporting is a separate machine-local opt-in under
+sending metrics. With an existing API key or Google sign-in, click **Prepare / check Stitch connection** in the generic Stitch setup to prepare the pinned CLI and verify workspace access without configuring reports.
+Daily reporting is a separate machine-local opt-in under
 **Settings → Features → Stitch → Daily PortOS Metrics reporting**. Save the
 reporting workspace, then explicitly enable reporting. Changing the workspace
 turns reporting off until the new destination is authorized. Disabling reporting

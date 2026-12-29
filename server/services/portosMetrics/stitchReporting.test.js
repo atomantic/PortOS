@@ -7,6 +7,9 @@ vi.mock('../settings.js', async () => {
   return {
     settingsEvents: new EventEmitter(),
     getSettings: vi.fn(async () => state.settings),
+    dispatchWithSettingsSnapshot: vi.fn(async dispatch => ({ result: dispatch({ settings: {
+      ...state.settings, instanceFeatures: { 'stitch-loop': { enabled: state.enabled } },
+    }, corrupt: false }) })),
     updateSettingsWith: vi.fn(async (mutate) => { state.settings = mutate(state.settings); return state.settings; }),
   };
 });
@@ -128,6 +131,25 @@ describe('configuration changes during a send', () => {
     return { promise, resolve };
   };
 
+
+  it.each([
+    ['metrics opt-out', () => saveStitchReportingEnabled(false)],
+    ['generic Stitch disable', async () => { state.enabled = false; }],
+    ['different workspace', () => saveStitchWorkspace('workspace-b')],
+  ])('does not dispatch when %s completes during credential resolution', async (_label, change) => {
+    state.enabled = true;
+    await saveStitchWorkspace('workspace-a');
+    await saveStitchReportingEnabled(true, 'workspace-a');
+    const gate = deferred();
+    const spawn = vi.fn(async () => ok('{"id":"ctx-a"}'));
+    const d = { ...deps(spawn), resolveAuth: vi.fn(() => gate.promise) };
+    const sending = sendStitchReport({ deps: d });
+    await vi.waitFor(() => expect(d.resolveAuth).toHaveBeenCalled());
+    await change();
+    gate.resolve({ source: 'cli', apiKey: null });
+    await expect(sending).rejects.toMatchObject({ status: 409 });
+    expect(spawn).not.toHaveBeenCalled();
+  });
   it.each([
     ['switching the workspace', () => saveStitchWorkspace('workspace-b')],
     ['turning Stitch off', async () => { state.enabled = false; }],

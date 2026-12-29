@@ -38,7 +38,8 @@ import { scrubHomePath } from '../../lib/homePath.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
-import { getSettings, settingsEvents, updateSettingsWith } from '../settings.js';
+import { resolveInstanceFeature } from '../../lib/instanceFeatureRegistry.js';
+import { dispatchWithSettingsSnapshot, getSettings, settingsEvents, updateSettingsWith } from '../settings.js';
 
 export const STITCH_FEATURE_ID = 'stitch-loop';
 export const STITCH_SETTINGS_KEY = 'portosMetricsStitch';
@@ -325,10 +326,17 @@ export async function sendStitchReport({ dryRun = false, reason = 'manual', deps
     const cliPath = await loadCli();
     const attemptAt = new Date().toISOString();
     const run = async (args) => {
-      await assertStillAuthorized(authorized);
       const { apiKey } = await resolveAuth();
-      await assertStillAuthorized(authorized);
-      return runStitch(cliPath, [...args, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], authorized.workspaceId, apiKey, spawn);
+      // Credential resolution may await filesystem I/O. Read the latest
+      // consent and feature atomically with dispatch, after all that work.
+      // The settings lane does not wait for the child to exit.
+      const { result } = await dispatchWithSettingsSnapshot(({ settings, corrupt }) => {
+        const status = { enabled: resolveInstanceFeature(STITCH_FEATURE_ID, settings, { corrupt }).enabled,
+          ...normalizeStitchSettings(settings?.[STITCH_SETTINGS_KEY]) };
+        assertStillAuthorized(status, authorized);
+        return runStitch(cliPath, [...args, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], authorized.workspaceId, apiKey, spawn);
+      });
+      return result;
     };
     let result;
     let contextId = authorized.contextId;
@@ -374,8 +382,7 @@ function assertSendable(status) {
 const sameConfiguration = (settings, authorized) => settings.workspaceId === authorized.workspaceId
   && settings.contextId === authorized.contextId && settings.reportingEnabled === authorized.reportingEnabled;
 
-async function assertStillAuthorized(authorized) {
-  const status = await getStitchReportingStatus();
+function assertStillAuthorized(status, authorized) {
   assertSendable(status);
   if (!sameConfiguration(status, authorized)) {
     throw new ServerError('The Stitch Loop workspace changed while this report was being prepared, so it was not sent.', { status: 409, code: 'STITCH_CONFIGURATION_CHANGED' });
