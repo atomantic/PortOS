@@ -33,9 +33,9 @@ const fakeFile = { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer, ty
 
 describe('cleanImage', () => {
   it('threads GPU-only strength + maxMp into the query string', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 200, headers: { 'X-Clean-Report': '{"format":"png"}' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 200, headers: { 'X-Clean-Report': '{"format":"png"}' } }));
     await cleanImage(fakeFile, { metadata: true, diffusion: 'gpu', strength: 0.35, maxMp: 1.5 });
-    const url = global.fetch.mock.calls[0][0];
+    const url = globalThis.fetch.mock.calls[0][0];
     expect(url).toContain('diffusion=gpu');
     expect(url).toContain('strength=0.35');
     expect(url).toContain('maxMp=1.5');
@@ -43,14 +43,14 @@ describe('cleanImage', () => {
 
   it('returns { gpu:true, job } on a 202 enqueue response', async () => {
     const job = { mode: 'gpu', jobId: 'j1', modelId: 'flux2-klein-4b', strength: 0.25 };
-    global.fetch.mockResolvedValue(makeResponse({ status: 202, json: job }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 202, json: job }));
     const out = await cleanImage(fakeFile, { diffusion: 'gpu' });
     expect(out.gpu).toBe(true);
     expect(out.job.jobId).toBe('j1');
   });
 
   it('returns the blob + parsed report on a 200 sync response', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 200, headers: { 'X-Clean-Report': '{"format":"png","c2paStripped":true}' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 200, headers: { 'X-Clean-Report': '{"format":"png","c2paStripped":true}' } }));
     const out = await cleanImage(fakeFile, { metadata: true });
     expect(out.gpu).toBeUndefined();
     expect(out.report.c2paStripped).toBe(true);
@@ -58,13 +58,13 @@ describe('cleanImage', () => {
   });
 
   it('throws with the server code on an error response', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 400, ok: false, json: { error: 'No FLUX', code: 'REGEN_BACKEND_UNAVAILABLE' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 400, ok: false, json: { error: 'No FLUX', code: 'REGEN_BACKEND_UNAVAILABLE' } }));
     await expect(cleanImage(fakeFile, { diffusion: 'gpu' })).rejects.toMatchObject({ code: 'REGEN_BACKEND_UNAVAILABLE' });
   });
 
   it('forwards structured error.context through the direct-fetch wrapper', async () => {
     const context = { jobId: 'j1', retryable: false };
-    global.fetch.mockResolvedValue(
+    globalThis.fetch.mockResolvedValue(
       makeResponse({ status: 409, ok: false, json: { error: 'busy', code: 'ERR_BUSY', context } }),
     );
     await expect(cleanImage(fakeFile, { diffusion: 'gpu' })).rejects.toMatchObject({ context });
@@ -74,7 +74,7 @@ describe('cleanImage', () => {
     const replace = vi.fn();
     vi.stubGlobal('window', { location: { pathname: '/media', search: '?tab=clean', replace } });
     const response = makeResponse({ status: 401, ok: false, json: { error: 'auth required', code: 'AUTH_REQUIRED' } });
-    global.fetch.mockResolvedValue(response);
+    globalThis.fetch.mockResolvedValue(response);
     await expect(cleanImage(fakeFile, { diffusion: 'gpu' })).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
     expect(replace).toHaveBeenCalledWith('/login?next=%2Fmedia%3Ftab%3Dclean');
   });
@@ -82,25 +82,25 @@ describe('cleanImage', () => {
 
 describe('fetchCleanResult', () => {
   it('returns { pending:true } while the job is still rendering (409 RESULT_NOT_READY)', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 409, ok: false, json: { code: 'RESULT_NOT_READY' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 409, ok: false, json: { code: 'RESULT_NOT_READY' } }));
     const out = await fetchCleanResult('j1');
     expect(out.pending).toBe(true);
   });
 
   it('returns the finished blob + report on 200', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 200, headers: { 'X-Clean-Report': '{"mode":"gpu","width":8}' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 200, headers: { 'X-Clean-Report': '{"mode":"gpu","width":8}' } }));
     const out = await fetchCleanResult('j1');
     expect(out.report.mode).toBe('gpu');
     expect(out.mimeType).toBe('image/png');
   });
 
   it('throws on a hard failure (JOB_FAILED)', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 409, ok: false, json: { error: 'runner OOM', code: 'JOB_FAILED' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 409, ok: false, json: { error: 'runner OOM', code: 'JOB_FAILED' } }));
     await expect(fetchCleanResult('j1')).rejects.toMatchObject({ code: 'JOB_FAILED' });
   });
 
   it('throws on a 404 (result gone / unknown id)', async () => {
-    global.fetch.mockResolvedValue(makeResponse({ status: 404, ok: false, json: { error: 'not found', code: 'NOT_FOUND' } }));
+    globalThis.fetch.mockResolvedValue(makeResponse({ status: 404, ok: false, json: { error: 'not found', code: 'NOT_FOUND' } }));
     await expect(fetchCleanResult('j1')).rejects.toMatchObject({ status: 404 });
   });
 });

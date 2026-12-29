@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const probeOpenAiModels = vi.fn();
 vi.mock('../lib/openAiModelsProbe.js', () => ({ probeOpenAiModels: (...args) => probeOpenAiModels(...args) }));
@@ -42,7 +42,11 @@ import { ASSESSABLE_RUNTIMES, isEndpointRuntime } from '../lib/localProviderRunt
 describe('listEndpointRuntimeModels', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    global.fetch = vi.fn(() => { throw new Error('the listing must only use the model probe'); });
+    vi.stubGlobal('fetch', vi.fn(() => { throw new Error('the listing must only use the model probe'); }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('returns one labelled row per endpoint runtime, leaves the managed pair out, and only probes model lists', async () => {
@@ -60,7 +64,7 @@ describe('listEndpointRuntimeModels', () => {
     expect(mtplx).toMatchObject({ models: [], offline: true });
     expect(mtplx.error).toMatch(/not reachable/);
     expect(probeOpenAiModels).toHaveBeenCalledTimes(rows.length);
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     // A stopped runtime never pays for the slow disk/status fallback.
     expect(mtplxDisk.listMtplxCachedModels).not.toHaveBeenCalled();
   });
