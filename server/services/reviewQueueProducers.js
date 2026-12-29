@@ -510,9 +510,17 @@ const PRODUCERS = [
     drillTo: '/review?view=history',
     views: ['today', 'all', 'history'],
     async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT, ctx = {}) {
-      const page = await reviewService.getItems(ctx.view === 'history'
-        ? { type: 'todo', matches: item => item.status !== 'pending', limit }
-        : { type: 'todo', status: 'pending', limit });
+      if (ctx.view === 'history') {
+        const snapshot = ctx.readReviewHistory ? await ctx.readReviewHistory() : undefined;
+        const page = await reviewService.getItems({
+          type: 'todo',
+          matches: item => item.status !== 'pending',
+          limit,
+          ...(snapshot ? { snapshot } : {}),
+        });
+        return { items: page.items, truncated: page.total > page.items.length };
+      }
+      const page = await reviewService.getItems({ type: 'todo', status: 'pending', limit });
       return { items: page.items, truncated: page.total > page.items.length };
     },
     map(item) {
@@ -538,10 +546,12 @@ const PRODUCERS = [
     label: 'Review history',
     drillTo: '/review?view=history',
     views: ['history'],
-    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
+    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT, ctx = {}) {
+      const snapshot = ctx.readReviewHistory ? await ctx.readReviewHistory() : undefined;
       const page = await reviewService.getItems({
         matches: item => item.status !== 'pending' && item.type !== 'todo',
         limit,
+        ...(snapshot ? { snapshot } : {}),
       });
       return { items: page.items, truncated: page.total > page.items.length };
     },
@@ -967,7 +977,12 @@ export async function gatherQueueSources({ view, now, onlySources }, normalizeQu
   // Both notification-backed sources project the same store snapshot.
   let notificationRead;
   const readNotifications = () => notificationRead ??= notifications.getNotifications({ includeHidden: true });
-  const ctx = { goalOptions, view, timezone, now: clock, readNotifications };
+  // Both history-backed review sources project the same merged live + archive snapshot.
+  let reviewHistoryRead;
+  const readReviewHistory = Object.hasOwn(reviewService, 'getHistorySnapshot') && typeof reviewService.getHistorySnapshot === 'function'
+    ? () => reviewHistoryRead ??= reviewService.getHistorySnapshot()
+    : null;
+  const ctx = { goalOptions, view, timezone, now: clock, readNotifications, readReviewHistory };
 
   const results = await Promise.all(visibleProducers.map(async (producer) => {
     return gatherProducer(producer, ctx, normalizeQueueItem)

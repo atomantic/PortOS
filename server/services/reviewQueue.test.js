@@ -797,6 +797,34 @@ describe('reviewQueue.buildQueue', () => {
       .toEqual(historyRows.slice(0, REVIEW_QUEUE_SOURCE_READ_LIMIT).map(item => `history:${item.id}`).sort());
   });
 
+  it('shares a single merged history snapshot across todo and history producers on view=history', async () => {
+    const sharedSnapshot = { entries: [], hasInvalidCreatedAt: false };
+    reviewService.getHistorySnapshot = vi.fn().mockResolvedValue(sharedSnapshot);
+    storedItems.mockReturnValue([
+      { id: 'todo-done', type: 'todo', title: 'Done todo', status: 'completed', updatedAt: '2026-09-20T09:00:00.000Z' },
+      { id: 'alert-done', type: 'alert', title: 'Done alert', status: 'dismissed', updatedAt: '2026-09-20T08:00:00.000Z' },
+    ]);
+
+    try {
+      const queue = await buildQueue({ query: { view: 'history' } });
+      expect(reviewService.getHistorySnapshot).toHaveBeenCalledTimes(1);
+      expect(reviewService.getItems).toHaveBeenCalledWith({
+        type: 'todo',
+        matches: expect.any(Function),
+        limit: REVIEW_QUEUE_SOURCE_READ_LIMIT + 1,
+        snapshot: sharedSnapshot,
+      });
+      expect(reviewService.getItems).toHaveBeenCalledWith({
+        matches: expect.any(Function),
+        limit: REVIEW_QUEUE_SOURCE_READ_LIMIT + 1,
+        snapshot: sharedSnapshot,
+      });
+      expect(queue.items.map(item => item.id).sort()).toEqual(['history:alert-done', 'todo:todo-done']);
+    } finally {
+      delete reviewService.getHistorySnapshot;
+    }
+  });
+
   it('surfaces pending Stacker News approvals with an account-specific drill-down', async () => {
     stackerNews.listPendingReviewActions.mockResolvedValue([{ id: 's1', accountId: 'a1', accountLabel: 'Example account', kind: 'publish_comment', payload: { body: 'Thoughtful reply' }, createdAt: '2026-06-03T10:00:00.000Z' }]);
     const queue = await buildQueue();
