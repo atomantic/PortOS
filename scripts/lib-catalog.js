@@ -445,7 +445,7 @@ async function discoveryRows(mode) {
 }
 
 /** Operator scripts directly inside `SCRIPT_CATALOG_DIRS`, with the `npm run` names that invoke each. */
-export function catalogScripts(root = ROOT, cache) {
+function catalogScripts(root = ROOT, cache) {
   return remember(cache, `scripts:${root}`, () => {
     const manifest = join(root, 'package.json');
     const commands = Object.entries(existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).scripts ?? {} : {});

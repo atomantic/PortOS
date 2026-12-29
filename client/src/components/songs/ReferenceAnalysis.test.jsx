@@ -77,7 +77,7 @@ const installFakeAudioBuffer = (samples, durationSec) => {
       close: () => Promise.resolve(),
     };
   };
-  global.fetch = vi.fn(() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }));
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) })));
 };
 
 // Default fake: 1 s of A3 (220 Hz) for the solo-path tests.
@@ -111,14 +111,13 @@ const layers = [
 ];
 
 const originalAudioContext = window.AudioContext;
-const originalFetch = global.fetch;
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 afterEach(() => {
   window.AudioContext = originalAudioContext;
-  global.fetch = originalFetch;
+  vi.unstubAllGlobals();
 });
 
 describe('ReferenceAnalysis — fallbacks', () => {

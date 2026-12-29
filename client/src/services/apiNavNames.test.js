@@ -20,11 +20,12 @@ const ok = (json) => ({ ok: true, status: 200, json: async () => json });
 
 beforeEach(() => {
   vi.useFakeTimers();
-  global.fetch = vi.fn(async () => ok([{ id: 'u1', name: 'One' }]));
+  vi.stubGlobal('fetch', vi.fn(async () => ok([{ id: 'u1', name: 'One' }])));
 });
 afterEach(() => {
   handlers['universe:changed']?.();
   handlers['apps:changed']?.();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -36,39 +37,39 @@ describe('shared nav reads', () => {
     a.abort();
     await expect(pa).rejects.toMatchObject({ name: 'AbortError' });
     await expect(pb).resolves.toEqual([{ id: 'u1', name: 'One' }]);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-    expect(global.fetch.mock.calls[0][1].signal).toBeUndefined();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(globalThis.fetch.mock.calls[0][1].signal).toBeUndefined();
   });
 
   it('reuses the snapshot within the TTL and refetches after it', async () => {
     await listUniverseNames({ silent: true });
     await listUniverseNames({ silent: true });
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(2100);
     await listUniverseNames({ silent: true });
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
 
   it('a socket reconnect invalidates both nav reads so they refetch fresh', async () => {
     await listUniverseNames({ silent: true });
     await getApps();
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     handlers.reconnect();
     await listUniverseNames({ silent: true });
     await getApps();
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
   });
 
   it('universe:changed and apps:changed invalidate immediately', async () => {
     await listUniverseNames({ silent: true });
     handlers['universe:changed']();
     await listUniverseNames({ silent: true });
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     await getApps();
     await getApps();
-    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     handlers['apps:changed']();
     await getApps();
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
   });
 });

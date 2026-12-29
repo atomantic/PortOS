@@ -462,3 +462,113 @@ describe.skipIf(!runDb)('postRunDb content scrubbing (#27601)', () => {
     expect(secondResult).toEqual({ sessionsUpdated: 0, attemptsUpdated: 0 });
   });
 });
+
+describe.skipIf(!runDb)('postRunDb listScoredSessions date pushdown and summary projection parity', () => {
+  it('filters by conservative started_at instant bounds + legacy fallback and matches projectPostSessionSummary', async () => {
+    const { projectPostSessionSummary } = await import('./postRunDb.js');
+    const schema = `post_summary_proj_${randomUUID().replaceAll('-', '')}`;
+    await withTransaction(async (client) => {
+      await client.query(`CREATE SCHEMA ${schema}`);
+      await client.query(`SET LOCAL search_path TO ${schema}`);
+      for (const statement of postDdl) {
+        await client.query(statement);
+      }
+
+      const sessions = [
+        {
+          id: 'before-window',
+          date: '2026-07-07',
+          startedAt: '2026-07-07T12:00:00.000Z',
+          completedAt: '2026-07-07T12:05:00.000Z',
+          durationMs: 300000,
+          modules: ['mental-math'],
+          score: 70,
+          tasks: [{ module: 'mental-math', type: 'multiplication', totalMs: 300000, questions: [{ prompt: '2x2' }] }],
+        },
+        {
+          // Started 2026-07-10T01:00Z, completed 23.5h later in Asia/Tokyo (+9) -> stored local_day 2026-07-11;
+          // derived day in America/Los_Angeles (-7) is 2026-07-09.
+          id: 'midnight-start-24h',
+          date: '2026-07-11',
+          startedAt: '2026-07-10T01:00:00.000Z',
+          completedAt: '2026-07-11T00:30:00.000Z',
+          durationMs: 240000,
+          modules: ['mental-math', 'llm-drills'],
+          score: 88,
+          tasks: [
+            { module: 'mental-math', type: 'multiplication', totalMs: 120000, questions: [{ prompt: '7x8' }] },
+            { module: 'llm-drills', type: 'word-association', totalMs: 0, responses: [{ response: 'ok' }], evaluation: { overallScore: 88 } },
+          ],
+        },
+        {
+          // Recorded in Pacific/Kiritimati (+14) -> stored local_day 2026-07-11;
+          // derived day in Pacific/Pago_Pago (-11) is 2026-07-09.
+          id: 'kiritimati-to-pago',
+          date: '2026-07-11',
+          startedAt: '2026-07-10T10:30:00.000Z',
+          completedAt: '2026-07-10T10:35:00.000Z',
+          durationMs: 0,
+          status: 'lapsed',
+          modules: [],
+          score: 0,
+          tasks: [],
+        },
+        {
+          // Legacy migrated row with migration-time startedAt but authored local_day 2026-07-09.
+          id: 'legacy-authored-only',
+          date: '2026-07-09',
+          startedAt: '2026-12-01T00:00:00.000Z',
+          completedAt: '2026-12-01T00:00:00.000Z',
+          durationMs: 60000,
+          modules: ['mental-math'],
+          score: 77,
+          legacy: true,
+          tasks: [{ module: 'mental-math', type: 'powers', totalMs: 60000 }],
+        },
+        {
+          id: 'after-window',
+          date: '2026-07-13',
+          startedAt: '2026-07-13T12:00:00.000Z',
+          completedAt: '2026-07-13T12:05:00.000Z',
+          durationMs: 300000,
+          modules: ['mental-math'],
+          score: 95,
+          tasks: [{ module: 'mental-math', type: 'powers', totalMs: 300000 }],
+        },
+      ];
+
+      for (const session of sessions) {
+        await saveNormalizedRunWithClient(client, {
+          id: session.id,
+          mode: 'test',
+          localDay: session.date,
+          startedAt: session.startedAt,
+          completedAt: session.completedAt,
+          status: session.status || 'completed',
+          planned: {},
+          data: session,
+          legacy: session.legacy === true,
+          attempts: [],
+        });
+      }
+
+      // Window 2026-07-09..2026-07-09 uses started_at in [2026-07-08T10:00Z, 2026-07-10T12:00Z)
+      // OR (legacy = TRUE AND local_day in [2026-07-07, 2026-07-11]), keeping midnight-start-24h,
+      // kiritimati-to-pago, and legacy-authored-only while excluding before-window and after-window.
+      const projected = await listScoredSessions(client, {
+        from: '2026-07-09',
+        to: '2026-07-09',
+        summary: true,
+      });
+      expect(projected).toEqual([
+        projectPostSessionSummary(sessions[1]),
+        projectPostSessionSummary(sessions[2]),
+        projectPostSessionSummary(sessions[3]),
+      ]);
+
+      throw Object.assign(new Error('rollback'), { rollback: true });
+    }).catch((error) => {
+      if (!error.rollback) throw error;
+    });
+  });
+});

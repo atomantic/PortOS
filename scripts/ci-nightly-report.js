@@ -61,8 +61,8 @@ const LATEST_PUSH_FAILURE_HEADING = '### Latest push CI failure';
 const LATEST_PUSH_SECTION_RE = /\r?\n\r?\n### Latest push CI failure\r?\n[\s\S]*$/;
 const TIER_RANK = { scoped: 0, push: 1, full: 2 };
 
-export const runEventTier = (run) => (run?.event === 'schedule' ? 'full' : run?.event === 'push' ? 'push' : 'scoped');
-export const tierCovers = (candidateTier, requiredTier) => (TIER_RANK[candidateTier] ?? 0) >= (TIER_RANK[requiredTier] ?? Infinity);
+const runEventTier = (run) => (run?.event === 'schedule' ? 'full' : run?.event === 'push' ? 'push' : 'scoped');
+const tierCovers = (candidateTier, requiredTier) => (TIER_RANK[candidateTier] ?? 0) >= (TIER_RANK[requiredTier] ?? Infinity);
 
 /**
  * Classify a run's coverage tier from its event and succeeded job names:
@@ -70,7 +70,7 @@ export const tierCovers = (candidateTier, requiredTier) => (TIER_RANK[candidateT
  * - `push`: `Server tests (...)` succeeded on `push`.
  * - `scoped`: neither succeeded (e.g. generated-snapshot push).
  */
-export function classifyRunTier(run, succeededJobs = []) {
+function classifyRunTier(run, succeededJobs = []) {
   if (succeededJobs.includes(FULL_CI_GATE_JOB)) return 'full';
   if (run?.event === 'push' && succeededJobs.some((name) => PUSH_EVIDENCE_JOB.test(name))) return 'push';
   if (run?.event === 'schedule' && succeededJobs.some((name) => PUSH_EVIDENCE_JOB.test(name))) return 'push';
@@ -81,7 +81,7 @@ export function classifyRunTier(run, succeededJobs = []) {
  * Parse the single unambiguous `Required recovery tier: <full|push>` line from
  * a `main is red` issue body, or `null` when missing or ambiguous.
  */
-export function parseRequiredRecoveryTier(body) {
+function parseRequiredRecoveryTier(body) {
   const matches = String(body ?? '')
     .split('\n')
     .map((line) => RECOVERY_TIER_LINE.exec(line.trim()))
@@ -251,7 +251,7 @@ async function readNewerVerdict(run, target, fetchImpl, logger) {
  * `scoped`), or `null` when any attempt's job payload cannot be read.
  * Green failed-job reruns can inherit a successful server suite from an earlier attempt.
  */
-export async function readRunCoverageTier(run, target, fetchImpl, { stopAtPush = false } = {}) {
+async function readRunCoverageTier(run, target, fetchImpl, { stopAtPush = false } = {}) {
   let hasPushEvidence = false;
   for (let runAttempt = run.run_attempt; runAttempt > 0; runAttempt -= 1) {
     const outcomes = await fetchRunJobOutcomes(fetchImpl, {

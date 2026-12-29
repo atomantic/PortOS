@@ -114,11 +114,13 @@ describe('resolvePartialOutput', () => {
 });
 
 describe('streamOpenAiChat — pre-header retries', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it('retries an allowlisted gateway response before reading the stream', async () => {
     const cancel = vi.fn(async () => {});
     const chunk = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n');
     let read = false;
-    global.fetch = vi.fn()
+    vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 503, body: { cancel } })
       .mockResolvedValueOnce({
         ok: true,
@@ -131,14 +133,13 @@ describe('streamOpenAiChat — pre-header retries', () => {
             cancel: vi.fn(async () => {}),
           }),
         },
-      });
+      }));
 
     await expect(streamOpenAiChat({
       endpoint: 'http://127.0.0.1:11434/v1', model: 'example-model', messages: [],
     })).resolves.toBe('ok');
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     expect(cancel).toHaveBeenCalledOnce();
-    delete global.fetch;
   });
 
   it('never replays a response after streamed output has begun', async () => {
@@ -152,17 +153,16 @@ describe('streamOpenAiChat — pre-header retries', () => {
       }),
       cancel: vi.fn(async () => {}),
     };
-    global.fetch = vi.fn().mockResolvedValue({
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true, status: 200, body: { getReader: () => reader },
-    });
+    }));
 
     const error = await streamOpenAiChat({
       endpoint: 'http://127.0.0.1:11434/v1', model: 'example-model', messages: [],
     }).catch((err) => err);
     expect(error).toMatchObject({ message: 'socket reset', partialOutput: 'partial' });
-    expect(global.fetch).toHaveBeenCalledOnce();
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
     expect(reader.cancel).toHaveBeenCalledOnce();
-    delete global.fetch;
   });
 
   it('preserves the callback adapter AbortError and partial-output contract', async () => {
@@ -170,7 +170,7 @@ describe('streamOpenAiChat — pre-header retries', () => {
     const chunk = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"partial"}}]}\n');
     const cancel = vi.fn(async () => {});
     let reads = 0;
-    global.fetch = vi.fn().mockResolvedValue({
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       body: {
@@ -183,7 +183,7 @@ describe('streamOpenAiChat — pre-header retries', () => {
           cancel,
         }),
       },
-    });
+    }));
 
     const error = await streamOpenAiChat({
       endpoint: 'https://example.test/v1',
@@ -195,11 +195,12 @@ describe('streamOpenAiChat — pre-header retries', () => {
 
     expect(error).toMatchObject({ name: 'AbortError', partialOutput: 'partial' });
     expect(cancel).toHaveBeenCalledOnce();
-    delete global.fetch;
   });
 });
 
 describe('iterateOpenAiChat', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it('streams normalized chunks while skipping malformed frames and preserving usage', async () => {
     const stats = vi.fn();
     const payload = [
@@ -210,10 +211,10 @@ describe('iterateOpenAiChat', () => {
       'data: [DONE]',
       '',
     ].join('\r\n');
-    global.fetch = vi.fn().mockResolvedValue(new Response(payload, {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(payload, {
       status: 200,
       headers: { 'Content-Type': 'text/event-stream' },
-    }));
+    })));
 
     const chunks = [];
     for await (const chunk of iterateOpenAiChat({
@@ -232,13 +233,12 @@ describe('iterateOpenAiChat', () => {
       promptTokens: 2,
       estimated: false,
     });
-    delete global.fetch;
   });
 
   it('aborts and cleans up a stalled reader at the whole-stream timeout', async () => {
     vi.useFakeTimers();
     const cancel = vi.fn(async () => {});
-    global.fetch = vi.fn(async (_url, { signal }) => ({
+    vi.stubGlobal('fetch', vi.fn(async (_url, { signal }) => ({
       ok: true,
       status: 200,
       body: {
@@ -249,7 +249,7 @@ describe('iterateOpenAiChat', () => {
           cancel,
         }),
       },
-    }));
+    })));
 
     const consume = async () => {
       for await (const _chunk of iterateOpenAiChat({
@@ -266,7 +266,6 @@ describe('iterateOpenAiChat', () => {
 
     await rejected;
     expect(cancel).toHaveBeenCalledOnce();
-    delete global.fetch;
     vi.useRealTimers();
   });
 
@@ -282,11 +281,11 @@ describe('iterateOpenAiChat', () => {
         ].join('\n')),
       })
       .mockRejectedValue(new Error('reader should not continue after [DONE]'));
-    global.fetch = vi.fn().mockResolvedValue({
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       body: { getReader: () => ({ read, cancel }) },
-    });
+    }));
 
     const chunks = [];
     for await (const chunk of iterateOpenAiChat({
@@ -298,7 +297,6 @@ describe('iterateOpenAiChat', () => {
     expect(chunks).toEqual([{ text: 'done', kind: 'content' }]);
     expect(read).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();
-    delete global.fetch;
   });
 });
 
@@ -422,6 +420,8 @@ describe('parseOllamaStreamFrame', () => {
 });
 
 describe('streamOllamaChat', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
   it('uses native options and reports exact counts plus durations', async () => {
     const lines = [
       JSON.stringify({ message: { content: 'Done.' }, done: false }),
@@ -434,7 +434,7 @@ describe('streamOllamaChat', () => {
         : { done: true, value: undefined }),
       cancel: vi.fn(async () => {}),
     };
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
     const stats = [];
     const result = await streamOllamaChat({
       endpoint: 'http://localhost:11434/v1',
@@ -447,7 +447,7 @@ describe('streamOllamaChat', () => {
     });
 
     expect(result).toBe('Done.');
-    expect(global.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.objectContaining({
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.objectContaining({
       body: expect.stringContaining('"num_ctx":4096'),
     }));
     expect(stats).toEqual([{
@@ -457,7 +457,6 @@ describe('streamOllamaChat', () => {
       promptMs: 50,
       estimated: false,
     }]);
-    delete global.fetch;
   });
   it('rejects on an NDJSON error frame before any content, with no partial output', async () => {
     const lines = [JSON.stringify({ error: 'model requires more system memory (12 GiB)' })];
@@ -468,14 +467,13 @@ describe('streamOllamaChat', () => {
         : { done: true, value: undefined }),
       cancel: vi.fn(async () => {}),
     };
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
     const error = await streamOllamaChat({
       endpoint: 'http://localhost:11434/v1', model: 'm', messages: [],
     }).catch((err) => err);
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toBe('Ollama stream error: model requires more system memory (12 GiB)');
     expect(error.partialOutput).toBe('');
-    delete global.fetch;
   });
 
   it('rejects an error frame after partial content and keeps that content as partialOutput', async () => {
@@ -490,13 +488,12 @@ describe('streamOllamaChat', () => {
         : { done: true, value: undefined }),
       cancel: vi.fn(async () => {}),
     };
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
     const error = await streamOllamaChat({
       endpoint: 'http://localhost:11434/v1', model: 'm', messages: [],
     }).catch((err) => err);
     expect(error.message).toBe('Ollama stream error: runner crashed');
     expect(error.partialOutput).toBe('Partial ');
-    delete global.fetch;
   });
 
   it('forwards a string think level to the native request', async () => {
@@ -504,14 +501,13 @@ describe('streamOllamaChat', () => {
       read: vi.fn(async () => ({ done: true, value: undefined })),
       cancel: vi.fn(async () => {}),
     };
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
     await streamOllamaChat({
       endpoint: 'http://localhost:11434/v1', model: 'm', messages: [], extraBody: { think: 'low' },
     });
-    expect(global.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.objectContaining({
+    expect(globalThis.fetch).toHaveBeenCalledWith('http://localhost:11434/api/chat', expect.objectContaining({
       body: expect.stringContaining('"think":"low"'),
     }));
-    delete global.fetch;
   });
 
   it('decodes a multibyte character split across chunks in an unterminated final line', async () => {
@@ -523,43 +519,41 @@ describe('streamOllamaChat', () => {
       read: vi.fn(async () => (parts.length ? { done: false, value: parts.shift() } : { done: true })),
       cancel: vi.fn(async () => {}),
     };
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => reader } }));
     await expect(streamOllamaChat({
       endpoint: 'http://localhost:11434/v1', model: 'm', messages: [],
     })).resolves.toBe('é');
     expect(reader.cancel).toHaveBeenCalledOnce();
-    delete global.fetch;
   });
 
   it('reports the underlying transport cause instead of an opaque fetch failure', async () => {
     const cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
-    global.fetch = vi.fn().mockRejectedValue(Object.assign(new TypeError('fetch failed'), { cause }));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(Object.assign(new TypeError('fetch failed'), { cause })));
     const error = await streamOllamaChat({
       endpoint: 'https://example.test/v1', model: 'm', messages: [],
     }).catch((err) => err);
     expect(error.message).toContain('ECONNRESET');
-    delete global.fetch;
   });
 });
 
 describe('iterateOpenAiChat — EOF flush and credential rotation', () => {
   afterEach(() => {
     __resetUsageSupport();
-    delete global.fetch;
+    vi.unstubAllGlobals();
   });
 
   it('decodes a multibyte character split across chunks in an unterminated final line', async () => {
     const bytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"é"}}]}');
     const cut = bytes.indexOf(0xc3) + 1;
     const parts = [bytes.slice(0, cut), bytes.slice(cut)];
-    global.fetch = vi.fn().mockResolvedValue({
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       body: { getReader: () => ({
         read: async () => (parts.length ? { done: false, value: parts.shift() } : { done: true }),
         cancel: async () => {},
       }) },
-    });
+    }));
     const chunks = [];
     for await (const chunk of iterateOpenAiChat({ endpoint: 'https://example.test/v1', model: 'm', messages: [] })) chunks.push(chunk);
     expect(chunks).toEqual([{ text: 'é', kind: 'content' }]);
@@ -572,11 +566,11 @@ describe('iterateOpenAiChat — EOF flush and credential rotation', () => {
       new Response('rate limited', { status: 429 }),
       new Response('{"error":"unknown field stream_options"}', { status: 400 }),
     ];
-    global.fetch = vi.fn(async (_url, init) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
       bodies.push(JSON.parse(init.body));
       if (responses.length) return responses.shift();
       return new Response(okBody, { status: 200 });
-    });
+    }));
     const credentialSession = {
       apiKey: 'key-1',
       onSuccess: vi.fn(),

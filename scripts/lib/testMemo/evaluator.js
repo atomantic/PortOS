@@ -112,7 +112,7 @@ const texts = (token) => (token.t === 's' ? [token.v] : token.t === 'tpl' ? [tok
  * 'readdirSync')`). What such a module then returns is the test's to decide,
  * so nothing is inferred from a call to it.
  */
-export function mocksModule(tokens, match, accepts, members) {
+function mocksModule(tokens, match, accepts, members) {
   return tokens.some((token, i) => {
     if (texts(token).some((text) => members.includes(text))) return true;
     if (!isWord(token, 'mock', 'doMock') || !isPunct(tokens[i - 1], '.') || !isPunct(tokens[i + 1], '(') || match[i + 1] === undefined) return false;

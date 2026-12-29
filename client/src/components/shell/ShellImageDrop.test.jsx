@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ShellImageDrop from './ShellImageDrop';
@@ -24,8 +24,12 @@ const openComposer = () => fireEvent.click(screen.getByRole('button', { name: /s
 
 beforeEach(() => {
   vi.clearAllMocks();
-  global.URL.createObjectURL = vi.fn(() => 'blob:preview');
-  global.URL.revokeObjectURL = vi.fn();
+  vi.spyOn(globalThis.URL, 'createObjectURL').mockReturnValue('blob:preview');
+  vi.spyOn(globalThis.URL, 'revokeObjectURL').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('ShellImageDrop', () => {

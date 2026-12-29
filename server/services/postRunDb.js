@@ -8,6 +8,7 @@
 
 import { toPgJson } from '../lib/pgJson.js';
 import { LEARN_DRILL_TYPES } from '../lib/post/postDrillTypes.js';
+import { ymdShift, ymdToUTC } from '../lib/post/postStreak.js';
 import {
   deriveTaskAccuracy,
   deriveTaskAvgResponseMs,
@@ -211,10 +212,140 @@ export function saveNormalizedRun(db, run) {
   return db.withTransaction((client) => saveNormalizedRunWithClient(client, run));
 }
 
-export async function listScoredSessions(db, { strict: _strict = false } = {}) {
-  const result = await db.query(
-    `SELECT data FROM post_runs WHERE mode = 'test' ORDER BY started_at, id`,
-  );
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_HOUR = 60 * 60 * 1000;
+// Across all IANA timezones (UTC-12:00 through UTC+14:00):
+// - A local calendar day `from` can start as early as `from 00:00Z - 14h` (UTC+14).
+// - A local calendar day `to` can end as late as `(to + 1d) 00:00Z + 12h` (UTC-12).
+// Filtering on the stable `started_at` UTC instant avoids both multi-day timezone
+// shifts (e.g. Pacific/Kiritimati +14 -> Pacific/Pago_Pago -11) and stored completion
+// `local_day` diverging from `startedAt` by up to 24h.
+const MAX_UTC_OFFSET_AHEAD_HOURS = 14;
+const MAX_UTC_OFFSET_BEHIND_HOURS = 12;
+const LEGACY_LOCAL_DAY_PAD_DAYS = 2;
+const SUMMARY_FIELDS = ['id', 'date', 'startedAt', 'completedAt', 'durationMs', 'modules', 'score', 'status'];
+
+const SUMMARY_PROJECTION_SQL = `(
+  jsonb_strip_nulls(
+    jsonb_build_object(
+      'id', data->'id',
+      'date', data->'date',
+      'startedAt', data->'startedAt',
+      'completedAt', data->'completedAt',
+      'durationMs', data->'durationMs',
+      'modules', data->'modules',
+      'score', data->'score',
+      'status', data->'status'
+    )
+  )
+  || jsonb_build_object(
+       'tasks',
+       CASE
+         WHEN jsonb_typeof(data->'tasks') = 'array' THEN COALESCE(
+           (
+             SELECT jsonb_agg(
+               CASE
+                 WHEN jsonb_typeof(t.task) = 'object' THEN jsonb_strip_nulls(
+                   jsonb_build_object(
+                     'type', t.task->'type',
+                     'totalMs', t.task->'totalMs'
+                   )
+                 )
+                 ELSE '{}'::jsonb
+               END
+               ORDER BY t.ord
+             )
+             FROM jsonb_array_elements(data->'tasks') WITH ORDINALITY AS t(task, ord)
+           ),
+           '[]'::jsonb
+         )
+         ELSE '[]'::jsonb
+       END
+     )
+) AS data`;
+
+function parseStrictYmdUtc(value) {
+  if (typeof value !== 'string' || !YMD_RE.test(value)) return null;
+  const utc = ymdToUTC(value);
+  if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 10) !== value) return null;
+  return utc;
+}
+
+/**
+ * Compute conservative UTC `started_at` instant bounds (covering all IANA zones
+ * UTC-12..UTC+14) and a ±2-day `local_day` fallback for `legacy = TRUE` rows whose
+ * `started_at` may have been synthesized during JSON-to-PG migration.
+ */
+export function buildPostSessionDateBounds(from, to) {
+  const fromUtc = parseStrictYmdUtc(from);
+  const toUtc = parseStrictYmdUtc(to);
+  return {
+    startedFromIso: fromUtc == null
+      ? null
+      : new Date(fromUtc - MAX_UTC_OFFSET_AHEAD_HOURS * MS_PER_HOUR).toISOString(),
+    startedToExclusiveIso: toUtc == null
+      ? null
+      : new Date(toUtc + (24 + MAX_UTC_OFFSET_BEHIND_HOURS) * MS_PER_HOUR).toISOString(),
+    legacyFromDay: fromUtc == null ? null : ymdShift(from, -LEGACY_LOCAL_DAY_PAD_DAYS),
+    legacyToDay: toUtc == null ? null : ymdShift(to, LEGACY_LOCAL_DAY_PAD_DAYS),
+  };
+}
+
+/** Project a scored session to the lightweight list summary shape (parity with SUMMARY_PROJECTION_SQL). */
+export function projectPostSessionSummary(session) {
+  if (!session || typeof session !== 'object') return session;
+  const summary = {};
+  for (const key of SUMMARY_FIELDS) {
+    if (session[key] != null) summary[key] = session[key];
+  }
+  summary.tasks = Array.isArray(session.tasks)
+    ? session.tasks.map((task) => {
+        if (!task || typeof task !== 'object') return {};
+        const stub = {};
+        if (task.type != null) stub.type = task.type;
+        if (task.totalMs != null) stub.totalMs = task.totalMs;
+        return stub;
+      })
+    : [];
+  return summary;
+}
+
+export async function listScoredSessions(db, { strict: _strict = false, from, to, summary = false } = {}) {
+  const conditions = [`mode = 'test'`];
+  const params = [];
+  const {
+    startedFromIso,
+    startedToExclusiveIso,
+    legacyFromDay,
+    legacyToDay,
+  } = buildPostSessionDateBounds(from, to);
+  if (startedFromIso || startedToExclusiveIso) {
+    const instantClauses = [];
+    const legacyClauses = ['legacy = TRUE'];
+    if (startedFromIso) {
+      params.push(startedFromIso);
+      instantClauses.push(`started_at >= $${params.length}::timestamptz`);
+    }
+    if (startedToExclusiveIso) {
+      params.push(startedToExclusiveIso);
+      instantClauses.push(`started_at < $${params.length}::timestamptz`);
+    }
+    if (legacyFromDay) {
+      params.push(legacyFromDay);
+      legacyClauses.push(`local_day >= $${params.length}::date`);
+    }
+    if (legacyToDay) {
+      params.push(legacyToDay);
+      legacyClauses.push(`local_day <= $${params.length}::date`);
+    }
+    const instantExpr = instantClauses.length > 1
+      ? `(${instantClauses.join(' AND ')})`
+      : instantClauses[0];
+    conditions.push(`(${instantExpr} OR (${legacyClauses.join(' AND ')}))`);
+  }
+  const selectExpr = summary ? SUMMARY_PROJECTION_SQL : 'data';
+  const sql = `SELECT ${selectExpr} FROM post_runs WHERE ${conditions.join(' AND ')} ORDER BY started_at, id`;
+  const result = params.length ? await db.query(sql, params) : await db.query(sql);
   return result.rows.map((row) => row.data);
 }
 

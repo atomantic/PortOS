@@ -92,18 +92,19 @@ describe('codeReview helpers', () => {
     __resetThinkingUnsupportedCache()
     mockedOllamaCapabilities.current = null
     commandExistsMock.impl = async () => true
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
   describe('runLocalClaimCommentReview', () => {
     beforeEach(() => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockJsonResponse({
         message: { content: '{"claimant":"alice","suspicious":true}' },
-      }))
+      })))
     })
 
     it('bounds Ollama output and refuses a length-limited no-claim verdict', async () => {
-      global.fetch.mockResolvedValueOnce(mockJsonResponse({
+      globalThis.fetch.mockResolvedValueOnce(mockJsonResponse({
         message: { content: '{"claimant":null,"suspicious":false}' },
         done_reason: 'length',
       }))
@@ -113,7 +114,7 @@ describe('codeReview helpers', () => {
       })
       expect(result).toMatchObject({ ok: false })
       expect(result).not.toHaveProperty('claimant')
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ think: false, options: { num_predict: 2048 }, format: { required: ['claimant', 'suspicious'] } })
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toMatchObject({ think: false, options: { num_predict: 2048 }, format: { required: ['claimant', 'suspicious'] } })
     })
 
     const oneComment = [{ login: 'alice', type: 'User', body: 'Taking this' }]
@@ -121,18 +122,18 @@ describe('codeReview helpers', () => {
     it('raises the output cap with an explicit effort', async () => {
       mockedOllamaCapabilities.current = ['completion', 'thinking']
       await runLocalClaimCommentReview({ backend: 'ollama', model: 'example-model', comments: oneComment, effort: 'low' })
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toMatchObject({ think: 'low', options: { num_predict: 8192 } })
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toMatchObject({ think: 'low', options: { num_predict: 8192 } })
     })
 
     it('retries an unsupported thinking-off request and remembers the refusal', async () => {
-      global.fetch.mockResolvedValueOnce(mockTextResponse('model does not support thinking', { ok: false, status: 400 }))
+      globalThis.fetch.mockResolvedValueOnce(mockTextResponse('model does not support thinking', { ok: false, status: 400 }))
       const review = () => runLocalClaimCommentReview({ backend: 'ollama', model: 'refuses-thinking-off', comments: oneComment })
 
       await expect(review()).resolves.toMatchObject({ ok: true })
-      expect(global.fetch).toHaveBeenCalledTimes(2)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2)
       await expect(review()).resolves.toMatchObject({ ok: true })
-      expect(global.fetch).toHaveBeenCalledTimes(3)
-      const [first, retry, cached] = global.fetch.mock.calls.map(([, { body }]) => JSON.parse(body))
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3)
+      const [first, retry, cached] = globalThis.fetch.mock.calls.map(([, { body }]) => JSON.parse(body))
       expect(first.think).toBe(false)
       for (const request of [retry, cached]) {
         expect(request).not.toHaveProperty('think')
@@ -141,12 +142,12 @@ describe('codeReview helpers', () => {
     })
 
     it('keeps the free-text path, with no schema, on a backend without structured output', async () => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockJsonResponse({
         choices: [{ message: { content: '{"claimant":"alice","suspicious":false}' } }],
-      }))
+      })))
       await expect(runLocalClaimCommentReview({ backend: 'lmstudio', model: 'example-model', comments: oneComment }))
         .resolves.toMatchObject({ ok: true, claimant: 'alice' })
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body)).not.toHaveProperty('format')
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).not.toHaveProperty('format')
     })
 
     it('uses a tool-free structured prompt and returns only a validated claimant verdict', async () => {
@@ -169,7 +170,7 @@ describe('codeReview helpers', () => {
         suspicious: true,
         reviewedCommentCount: 1,
       })
-      const request = JSON.parse(global.fetch.mock.calls[0][1].body)
+      const request = JSON.parse(globalThis.fetch.mock.calls[0][1].body)
       expect(request).not.toHaveProperty('tools')
       expect(request.messages[0].role).toBe('system')
       expect(request.messages[0].content).toContain('You have no tools')
@@ -179,9 +180,9 @@ describe('codeReview helpers', () => {
 
     it('rejects a claimant the model invented or selected from a bot/current-user comment', async () => {
       for (const claimant of ['mallory', 'automation-bot', 'maintainer']) {
-        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockJsonResponse({
           choices: [{ message: { content: JSON.stringify({ claimant, suspicious: false }) } }],
-        }))
+        })))
         const result = await runLocalClaimCommentReview({
           backend: 'lmstudio',
           model: 'example-model',
@@ -199,7 +200,7 @@ describe('codeReview helpers', () => {
 
     it('fails closed on malformed or invalid model output', async () => {
       for (const content of ['not json', '{"claimant":42,"suspicious":false}']) {
-        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content } }))
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockJsonResponse({ message: { content } })))
         const result = await runLocalClaimCommentReview({
           backend: 'ollama', model: 'example-model', comments: [{ login: 'alice', type: 'User', body: 'Taking this' }],
         })
@@ -210,7 +211,7 @@ describe('codeReview helpers', () => {
     it('returns a no-claim verdict without calling a model for an empty history', async () => {
       const result = await runLocalClaimCommentReview({ backend: 'ollama', model: 'example-model', comments: [] })
       expect(result).toMatchObject({ ok: true, claimant: null, suspicious: false, reviewedCommentCount: 0 })
-      expect(global.fetch).not.toHaveBeenCalled()
+      expect(globalThis.fetch).not.toHaveBeenCalled()
     })
 
     it('fails closed before model invocation when public comment input exceeds a safety limit', async () => {
@@ -225,7 +226,7 @@ describe('codeReview helpers', () => {
         .toMatchObject({ ok: false, error: expect.stringContaining('500-comment safety limit') })
       expect(await runLocalClaimCommentReview({ backend: 'ollama', model: 'example-model', comments: oversized }))
         .toMatchObject({ ok: false, error: expect.stringContaining('per-comment safety limit') })
-      expect(global.fetch).not.toHaveBeenCalled()
+      expect(globalThis.fetch).not.toHaveBeenCalled()
     })
   })
 
@@ -237,20 +238,20 @@ describe('codeReview helpers', () => {
 
     // Default happy response; tests asserting the retry sequence override it.
     beforeEach(() => {
-      global.fetch = vi.fn(async url => localReply(url, 'No findings.'))
+      vi.stubGlobal('fetch', vi.fn(async url => localReply(url, 'No findings.')))
     })
 
     it('retries without the effort when the backend rejects thinking', async () => {
-      global.fetch = vi.fn()
+      vi.stubGlobal('fetch', vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } })))
 
       const log = vi.spyOn(console, 'log').mockImplementation(() => {})
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'nonthinking-model', diff: 'd', effort: 'low' })
 
-      expect(global.fetch).toHaveBeenCalledTimes(2)
-      const secondBody = JSON.parse(global.fetch.mock.calls[1][1].body)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+      const secondBody = JSON.parse(globalThis.fetch.mock.calls[1][1].body)
       expect('think' in secondBody).toBe(false)
       expect(r).toMatchObject({ ok: true, effort: null, effortUnsupported: true, findings: 'No findings.' })
       // A model without a thinking mode is a capability the call adapts to, not a fault: stdout.
@@ -259,34 +260,34 @@ describe('codeReview helpers', () => {
     })
 
     it('does not retry a 400 that is unrelated to thinking', async () => {
-      global.fetch = vi.fn().mockResolvedValue(mockTextResponse('bad request: missing field', { ok: false, status: 400 }))
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockTextResponse('bad request: missing field', { ok: false, status: 400 })))
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'other-400-model', diff: 'd', effort: 'low' })
 
-      expect(global.fetch).toHaveBeenCalledTimes(1)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1)
       expect(r.ok).toBe(false)
       expect(r.error).toMatch(/API error 400/)
     })
 
     it('caches the downgrade for the same backend+model across sequential calls', async () => {
-      global.fetch = vi.fn()
+      vi.stubGlobal('fetch', vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
         .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
-        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } })))
 
       await runLocalCodeReview({ backend: 'ollama', model: 'cached-model', diff: 'd1', effort: 'low' })
       const second = await runLocalCodeReview({ backend: 'ollama', model: 'cached-model', diff: 'd2', effort: 'low' })
 
-      expect(global.fetch).toHaveBeenCalledTimes(3)
-      const thirdBody = JSON.parse(global.fetch.mock.calls[2][1].body)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3)
+      const thirdBody = JSON.parse(globalThis.fetch.mock.calls[2][1].body)
       expect('think' in thirdBody).toBe(false)
       expect(second).toMatchObject({ ok: true, effort: null, effortUnsupported: true })
     })
 
     it('runLocalClaimCommentReview benefits from the same retry-and-downgrade', async () => {
-      global.fetch = vi.fn()
+      vi.stubGlobal('fetch', vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ message: { content: '{"claimant":null,"suspicious":false}' } }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: '{"claimant":null,"suspicious":false}' } })))
 
       const r = await runLocalClaimCommentReview({
         backend: 'ollama',
@@ -295,8 +296,8 @@ describe('codeReview helpers', () => {
         effort: 'low',
       })
 
-      expect(global.fetch).toHaveBeenCalledTimes(2)
-      const secondBody = JSON.parse(global.fetch.mock.calls[1][1].body)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+      const secondBody = JSON.parse(globalThis.fetch.mock.calls[1][1].body)
       expect('think' in secondBody).toBe(false)
       expect(r).toMatchObject({ ok: true, claimant: null, suspicious: false, effort: null, effortUnsupported: true })
     })
@@ -309,8 +310,8 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'probed-nonthinking', diff: 'd', effort: 'low' })
 
-      expect(global.fetch).toHaveBeenCalledTimes(1)
-      expect('think' in JSON.parse(global.fetch.mock.calls[0][1].body)).toBe(false)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+      expect('think' in JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toBe(false)
       expect(r).toMatchObject({ ok: true, effort: null, effortUnsupported: true })
     })
 
@@ -319,8 +320,8 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'probed-thinking', diff: 'd', effort: 'low' })
 
-      expect(global.fetch).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).think).toBe('low')
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).think).toBe('low')
       expect(r).toMatchObject({ ok: true, effort: 'low' })
       expect('effortUnsupported' in r).toBe(false)
     })
@@ -333,19 +334,19 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'no-caps-reported', diff: 'd', effort: 'low' })
 
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).think).toBe('low')
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).think).toBe('low')
       expect(r).toMatchObject({ ok: true, effort: 'low' })
     })
 
     it('falls back to the 400-retry when the capability probe cannot answer', async () => {
       mockedOllamaCapabilities.current = null
-      global.fetch = vi.fn()
+      vi.stubGlobal('fetch', vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } })))
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'unprobeable', diff: 'd', effort: 'low' })
 
-      expect(global.fetch).toHaveBeenCalledTimes(2)
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2)
       expect(r).toMatchObject({ ok: true, effort: null, effortUnsupported: true })
     })
 
@@ -357,7 +358,7 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'unpinned', diff: 'd' })
 
-      expect('think' in JSON.parse(global.fetch.mock.calls[0][1].body)).toBe(false)
+      expect('think' in JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toBe(false)
       expect(r).toMatchObject({ ok: true, effort: null })
       expect('effortUnsupported' in r).toBe(false)
     })
@@ -369,7 +370,7 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'lmstudio', model: 'm', diff: 'd', effort: 'low' })
 
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).reasoning_effort).toBe('low')
+      expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).reasoning_effort).toBe('low')
       expect(r).toMatchObject({ ok: true, effort: 'low' })
     })
   })

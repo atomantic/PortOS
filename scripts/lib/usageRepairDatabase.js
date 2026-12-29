@@ -6,7 +6,7 @@ import { parseEnvFile } from './envFile.js';
 import databaseSettings from './databaseSettings.cjs';
 import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
 
-export async function withUsageRepairDatabase({ root, dataDir, activeDataDir }, run) {
+async function withUsageRepairDatabase({ root, dataDir, activeDataDir }, run) {
   if (resolve(dataDir) !== resolve(activeDataDir)) return run();
   const saved = parseEnvFile(join(resolveInstallRoot(root), '.env'));
   const settings = databaseSettings.resolveDatabaseSettings({ saved });

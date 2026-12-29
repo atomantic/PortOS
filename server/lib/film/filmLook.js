@@ -20,7 +20,7 @@
  * Zod schema (`filmLookValidation.js`) and the normalizer are built from.
  */
 
-export const FILM_LOOK_VERSION = 1;
+const FILM_LOOK_VERSION = 1;
 
 export const FILM_LOOK_GROUPS = Object.freeze([
   { id: 'focus', label: 'Focus & glow' },

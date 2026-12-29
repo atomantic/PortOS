@@ -13,7 +13,7 @@ import useSseJobSlot from './useSseJobSlot.js';
 // first-use weight download the sidecar reports distinctly from a cached
 // `load-model` load — the difference between a multi-minute wait and a quick
 // one, so it gets its own label + a one-time toast (below).
-export const MIDI_STAGE_LABELS = Object.freeze({
+const MIDI_STAGE_LABELS = Object.freeze({
   starting: 'Starting…',
   'decode-audio': 'Decoding audio…',
   'import-runtime': 'Loading runtime…',
@@ -24,7 +24,7 @@ export const MIDI_STAGE_LABELS = Object.freeze({
   importing: 'Saving…',
 });
 
-export const midiStageLabel = (stage) => MIDI_STAGE_LABELS[stage] || 'Transcribing…';
+const midiStageLabel = (stage) => MIDI_STAGE_LABELS[stage] || 'Transcribing…';
 
 /**
  * One audio → MIDI transcription job slot (MuScriptor) — generic over the

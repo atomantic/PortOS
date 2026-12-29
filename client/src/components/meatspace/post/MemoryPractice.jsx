@@ -1090,6 +1090,24 @@ export function generateHint(text, hintLevel) {
   return `(${words.length} words)`;
 }
 
+function clampCredit(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  }
+  return value ? 1 : 0;
+}
+
+function chunkAccuracyPct(stats) {
+  if (typeof stats?.masteredAt === 'string') return 100;
+  if (Array.isArray(stats?.recent) && stats.recent.length > 0) {
+    const correct = stats.recent.reduce((sum, entry) => sum + clampCredit(entry), 0);
+    return Math.round((correct / stats.recent.length) * 100);
+  }
+  const attempts = Number.isFinite(stats?.attempts) ? stats.attempts : 0;
+  const correct = Number.isFinite(stats?.correct) ? stats.correct : 0;
+  return attempts > 0 ? Math.round((correct / attempts) * 100) : 0;
+}
+
 function ChunkMasteryOverview({ item }) {
   const [expanded, setExpanded] = useState(false);
   const chunks = item.content?.chunks || [];
@@ -1110,9 +1128,7 @@ function ChunkMasteryOverview({ item }) {
         <div className="px-3 pb-3 space-y-1.5">
           {chunks.map(chunk => {
             const stats = item.mastery?.chunks?.[chunk.id];
-            const accuracy = typeof stats?.masteredAt === 'string'
-              ? 100
-              : stats?.attempts > 0 ? Math.round((stats.correct / stats.attempts) * 100) : 0;
+            const accuracy = chunkAccuracyPct(stats);
             const barTone = accuracy >= 80 ? 'success' : accuracy >= 40 ? 'warning' : 'muted';
 
             return (

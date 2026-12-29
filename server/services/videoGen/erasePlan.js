@@ -17,14 +17,14 @@ export const FAL_BRIA_MASK_MODEL_ID = 'bria/bria_video_eraser/erase/mask';
 export const FAL_BRIA_KEYPOINTS_MODEL_ID = 'bria/bria_video_eraser/erase/keypoints';
 export const FAL_BRIA_PROMPT_MODEL_ID = 'bria/bria_video_eraser/erase/prompt';
 
-export const FAL_VOID_BASE_USD = 0.05;
-export const FAL_VOID_PASS2_USD = 0.05;
-export const FAL_VOID_SAM3_USD = 0.05;
-export const FAL_VOID_MIN_FRAMES = 69;
-export const FAL_VOID_MAX_FRAMES = 197;
+const FAL_VOID_BASE_USD = 0.05;
+const FAL_VOID_PASS2_USD = 0.05;
+const FAL_VOID_SAM3_USD = 0.05;
+const FAL_VOID_MIN_FRAMES = 69;
+const FAL_VOID_MAX_FRAMES = 197;
 
-export const FAL_BRIA_USD_PER_SEC = 0.14;
-export const FAL_BRIA_MAX_SEC = 5.0;
+const FAL_BRIA_USD_PER_SEC = 0.14;
+const FAL_BRIA_MAX_SEC = 5.0;
 
 /** Snap a requested frame count to VOID's CogVideoX-safe grid (69 + 8k, capped at 197). */
 export const snapVoidFrameCount = (frameCount) => {

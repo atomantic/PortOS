@@ -204,10 +204,12 @@ export const updatePostConfig = (data, options = {}) => request('/meatspace/post
   ...options
 });
 export const getPostSessions = (from, to, options = {}) => {
+  const { summary, ...requestOptions } = options || {};
   const params = new URLSearchParams();
   if (from) params.set('from', from);
   if (to) params.set('to', to);
-  return request(`/meatspace/post/sessions?${params}`, options);
+  if (summary) params.set('summary', 'true');
+  return request(`/meatspace/post/sessions?${params}`, requestOptions);
 };
 export const getPostSession = (id, options = {}) => request(`/meatspace/post/sessions/${encodeURIComponent(id)}`, options);
 export const submitPostSession = (data, options = {}) => afterPostCompletion(request('/meatspace/post/sessions', {

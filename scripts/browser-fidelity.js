@@ -31,7 +31,7 @@ const gitRead = args => {
   catch { throw Error('Git checkout identity unavailable.'); }
 };
 
-export function fidelityChildEnv(env, diagnostics) {
+function fidelityChildEnv(env, diagnostics) {
   const child = Object.fromEntries(Object.entries(env).filter(([key]) => !/TOKEN|SECRET|PASSWORD|API_KEY|AUTH|COOKIE|CREDENTIAL/i.test(key)));
   delete child.PORTOS_CI_BROWSER_OWNER;
   return { ...child, PORTOS_CI_DIAGNOSTICS_DIR: diagnostics, PORTOS_REQUIRE_BROWSER_SUITES: '1',

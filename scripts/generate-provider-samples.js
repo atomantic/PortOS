@@ -884,8 +884,8 @@ export const PROVIDER_ORDER = [
  * `lmstudio` as the one exempt id for exactly this reason — this generator
  * keeps that contract rather than erasing it.
  */
-export const SAMPLE_OVERRIDES = {};
-export const REFERENCE_OVERRIDES = {
+const SAMPLE_OVERRIDES = {};
+const REFERENCE_OVERRIDES = {
   lmstudio: {
     models: ['gptoss-20b'], defaultModel: 'gptoss-20b', enabled: true,
   },

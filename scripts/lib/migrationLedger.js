@@ -28,7 +28,7 @@ export const appliedFilePath = (rootDir) => join(rootDir, 'data', APPLIED_LEDGER
 // ledger here. The booting server runs migrations on a plain pull-and-restart
 // without setup-data.js, so every runner adopts it: an unread legacy ledger
 // reads as empty, re-runs every applied migration and disarms the purge class.
-export const legacyAppliedFilePath = (rootDir) => join(rootDir, 'data', LEGACY_APPLIED_LEDGER_RELPATH);
+const legacyAppliedFilePath = (rootDir) => join(rootDir, 'data', LEGACY_APPLIED_LEDGER_RELPATH);
 
 const pathExists = (path) => stat(path).then(() => true, (err) => {
   if (err.code === 'ENOENT') return false;

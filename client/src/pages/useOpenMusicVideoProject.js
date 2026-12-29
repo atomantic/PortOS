@@ -9,7 +9,7 @@ import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEd
 
 // Shot fields typed locally and not yet saved keep their text over an incoming scene list.
 // Returns the merged scenes and whether a kept field differs from the incoming one (a conflict).
-export function preserveUnsavedScenes(prev, next, unsaved) {
+function preserveUnsavedScenes(prev, next, unsaved) {
   let conflict = false;
   const local = new Map((prev.scenes || []).map((s) => [s.sceneId, s]));
   const scenes = (next.scenes || []).map((scene) => {
