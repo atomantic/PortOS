@@ -395,6 +395,34 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     expect(persisted().localLlm).toEqual({ ollama: { disabled: true }, mtplx: { idleMinutes: 5 } });
   });
 
+  it('accepts and clears null Autofixer provider pins on both settings write routes', async () => {
+    const app = buildApp();
+    const stored = (autofixer) => {
+      fs.writeFileSync(settingsFile, JSON.stringify({ autofixer }));
+      actual.__resetSettingsCache();
+    };
+
+    stored({ providerId: null, model: null, autoPromote: true, verifyCommand: 'npm test' });
+    expect((await patch(app, 'autofixer', { autoPromote: false })).status).toBe(200);
+    expect(persisted().autofixer).toMatchObject({ autoPromote: false, verifyCommand: 'npm test' });
+
+    stored({ providerId: 'claude-code', model: null, autoPromote: true, verifyCommand: 'npm test' });
+    expect((await patch(app, 'autofixer', { autoPromote: false })).status).toBe(200);
+    expect(persisted().autofixer).toMatchObject({ providerId: 'claude-code', autoPromote: false, verifyCommand: 'npm test' });
+
+    stored({ providerId: null, model: null, autoPromote: true, verifyCommand: 'npm test' });
+    expect((await request(app).put('/api/settings').send({ autofixer: { autoPromote: false } })).status).toBe(200);
+    expect(persisted().autofixer).toMatchObject({ autoPromote: false, verifyCommand: 'npm test' });
+
+    stored({ providerId: 'claude-code', model: 'example-model', autoPromote: true, verifyCommand: 'npm test' });
+    expect((await patch(app, 'autofixer', { providerId: null, model: null })).status).toBe(200);
+    expect(persisted().autofixer).toEqual({ autoPromote: true, verifyCommand: 'npm test' });
+
+    stored({ autoPromote: true });
+    expect((await patch(app, 'autofixer', { providerId: 42 })).status).toBe(400);
+    expect((await patch(app, 'autofixer', { providerId: 'not a provider' })).status).toBe(400);
+  });
+
   // #21641: both write primitives merge an object slice one level, through one validator table.
   const SLICE_MERGE_CASES = [
     ['apiAccess', { voice: { exposed: true } }, { sdapi: { exposed: false } }],

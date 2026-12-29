@@ -10,7 +10,19 @@ const releasePreflight = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock('../releasePreflight.js', () => ({ releasePreflight, describeReleasePreflightHold: ({ reason }) => `described ${reason}` }));
 vi.mock('../cos/cos.js', () => ({}));
 vi.mock('../cos/cosState.js', () => ({ getConfig: async () => ({}) }));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async () => f.updateResult) }));
+vi.mock('../cos/cosTaskStore.js', () => ({
+  addTask: vi.fn(async task => ({ ...task, id: 'queued-example', taskType: 'user' })),
+  updateTask: vi.fn(async () => f.updateResult),
+}));
+vi.mock('../../lib/db.js', async original => ({
+  ...await original(),
+  query: vi.fn(),
+  withTransaction: vi.fn(async work => work({ query: vi.fn() })),
+}));
+vi.mock('../apps.js', async original => ({ ...await original(), getAllApps: vi.fn(async () => []) }));
+vi.mock('../github/githubNotificationPullRequest.js', () => ({
+  automateNotificationPullRequests: vi.fn(async () => ({ reviews: 0, merged: 0 })),
+}));
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
   registerAgent: vi.fn(async () => { await f.registerGate; }),
   updateAgent: vi.fn(),
@@ -18,7 +30,12 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({
 }));
 vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn() } }));
 vi.mock('./agentRunTracking.js', () => ({ createAgentRun: vi.fn(async () => ({ runId: 'run-example' })), completeAgentRun: vi.fn() }));
-vi.mock('../github/githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
+vi.mock('../github/githubAccounts.js', async original => ({
+  ...await original(),
+  getAccount: vi.fn(),
+  listAccounts: vi.fn(),
+  resolveGitHubAccountEnv: vi.fn(),
+}));
 vi.mock('../github/ghCli.js', async (original) => ({ ...(await original()), execGh: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...await importOriginal(), ensureDir: vi.fn(), writeFileGuarded: vi.fn(),
@@ -72,6 +89,7 @@ vi.mock('../../lib/slashdoLoader.js', async (original) => ({
 }));
 vi.mock('./agentTuiSpawning.js', () => ({ buildTuiSpawnConfig: vi.fn(() => ({ command: 'codex', args: [] })), spawnTuiAgent: vi.fn(async () => 'agent-x') }));
 
+import { query } from '../../lib/db.js';
 import { writeFileGuarded } from '../../lib/fileUtils.js';
 import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE } from '../../lib/privacyPrompt.js';
 import { fenceBlock } from '../../lib/promptFencing.js';
@@ -81,12 +99,13 @@ import { getActiveAgentIds, protectedAgentIds, setUseRunner } from './agentState
 import { buildCliSpawnConfig, spawnDirectly } from './agentCliSpawning.js';
 import { buildTuiSpawnConfig, spawnTuiAgent } from './agentTuiSpawning.js';
 import { managedClaudeSlashdoArgs } from '../../lib/slashdoLoader.js';
-import { getAccount, resolveGitHubAccountEnv } from '../github/githubAccounts.js';
+import { getAccount, listAccounts, resolveGitHubAccountEnv } from '../github/githubAccounts.js';
+import { autopilotAccountNotifications, handOffThread } from '../github/githubNotificationAutopilot.js';
 import * as notificationAuth from '../github/githubNotificationAgentAuth.js';
 import { execGh } from '../github/ghCli.js';
 import { createAgentRun } from './agentRunTracking.js';
 import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
-import { updateTask } from '../cos/cosTaskStore.js';
+import { addTask, updateTask } from '../cos/cosTaskStore.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { completeAgent, registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { completeAgentRun } from './agentRunTracking.js';
@@ -577,15 +596,24 @@ describe('dispatchAgentRun ownership window', () => {
 describe('dispatchAgentRun GitHub inbox account binding', () => {
   const account = { id: 'inbox-b', label: 'Inbox B', host: 'github.com', login: 'inbox-user', enabled: true, trust: 'public' };
   const binding = { accountId: account.id, host: account.host, login: account.login };
+  const ciRow = {
+    thread_id: '61', repo_full_name: 'inbox-user/repo', subject_type: 'CheckSuite',
+    reason: 'ci_activity', trust: 'unknown', state: 'open', evidence: { repoOwned: true },
+  };
   const inboxContext = (metadata = {}) => ({ ...newContext(), task: { ...task, metadata: {
     githubNotificationAccount: binding,
-    githubNotificationResolve: { accountId: account.id, host: account.host },
+    githubNotificationResolve: {
+      accountId: account.id, host: metadata.githubNotificationAccount?.host || account.host,
+      threadId: ciRow.thread_id, repo: ciRow.repo_full_name, subjectType: ciRow.subject_type, kind: 'ci',
+    },
     ...metadata,
   } } });
 
   beforeEach(() => {
     for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) vi.stubEnv(key, '');
     getAccount.mockReset().mockResolvedValue(account);
+    listAccounts.mockReset().mockResolvedValue([account]);
+    query.mockReset().mockResolvedValue({ rows: [ciRow] });
     resolveGitHubAccountEnv.mockReset().mockResolvedValue({ env: { GH_TOKEN: 'inbox-b-token', GH_HOST: account.host } });
     execGh.mockReset().mockResolvedValue(JSON.stringify({ id: 42, login: account.login, name: 'Inbox User', email: null }));
   });
@@ -596,7 +624,7 @@ describe('dispatchAgentRun GitHub inbox account binding', () => {
     async (metadataKey) => {
       f.tui = true;
       f.provider = { id: 'grok-tui', type: 'tui', command: 'grok' };
-      const resolveNotificationAgentEnv = vi.spyOn(notificationAuth, 'resolveNotificationAgentEnv').mockResolvedValue({});
+      const resolveNotificationAgentAuthorization = vi.spyOn(notificationAuth, 'resolveNotificationAgentAuthorization').mockResolvedValue({});
       const spawnViaRunner = vi.fn();
       const context = newContext();
       context.task = { ...task, metadata: {
@@ -612,14 +640,14 @@ describe('dispatchAgentRun GitHub inbox account binding', () => {
         expect(context.blockAndBail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
           category: 'github-inbox-account-unavailable',
         }));
-        expect(resolveNotificationAgentEnv).not.toHaveBeenCalled();
+        expect(resolveNotificationAgentAuthorization).not.toHaveBeenCalled();
         expect(prepareAgentWorkspace).not.toHaveBeenCalled();
         expect(registerAgent).not.toHaveBeenCalled();
         expect(spawnDirectly).not.toHaveBeenCalled();
         expect(spawnTuiAgent).not.toHaveBeenCalled();
         expect(spawnViaRunner).not.toHaveBeenCalled();
       } finally {
-        resolveNotificationAgentEnv.mockRestore();
+        resolveNotificationAgentAuthorization.mockRestore();
       }
     },
   );
@@ -769,6 +797,114 @@ describe('dispatchAgentRun GitHub inbox account binding', () => {
     await dispatchAgentRun(inboxContext({ githubNotificationAccount: { ...binding, host: implicit.host, login: null } }));
     expect(execGh).toHaveBeenCalledOnce();
     expect(spawnDirectly.mock.calls[0][0].provider.envVars).toMatchObject({ GH_HOST: implicit.host, GH_TOKEN: '', GH_ENTERPRISE_TOKEN: 'enterprise-b-token' });
+  });
+
+  describe('generic discussion launch gate', () => {
+    const issueRow = {
+      thread_id: '62', repo_full_name: 'inbox-user/repo', repo_owner: account.login,
+      subject_type: 'Issue', reason: 'comment', state: 'open', trust: 'yours', decision: 'needs-you',
+      subject_api_url: 'https://api.github.com/repos/inbox-user/repo/issues/7',
+      evidence: { repoOwned: true, commenterTrust: 'yours' },
+    };
+    const actor = (login, type = 'User') => JSON.stringify({ login, type });
+    const viewer = JSON.stringify({ id: 42, login: account.login });
+    const issueComments = 'repos/inbox-user/repo/issues/7/comments';
+
+    async function queueThread(row, origin = 'user', comments = {}, accountOverrides = {}) {
+      const activeAccount = {
+        ...account, mode: origin === 'user' ? 'observe' : 'autopilot', ...accountOverrides,
+        agentRules: [{ kind: 'own-pr', repo: row.repo_full_name, action: 'agent' }],
+      };
+      getAccount.mockResolvedValue(activeAccount);
+      query.mockResolvedValue({ rows: [row] });
+      execGh.mockImplementation(async args => {
+        if (args[1] === 'user') return viewer;
+        const endpoint = args[args.indexOf('--method') + 2];
+        if (Object.hasOwn(comments, endpoint) && comments[endpoint] instanceof Error) throw comments[endpoint];
+        return comments[endpoint] ?? '';
+      });
+      if (origin === 'user') {
+        await handOffThread(activeAccount, row.thread_id);
+      } else {
+        expect(await autopilotAccountNotifications(activeAccount, {})).toMatchObject({ handedOff: 1, agentRuns: 1 });
+      }
+      expect(addTask).toHaveBeenCalledOnce();
+      return { ...newContext(), task: { ...addTask.mock.lastCall[0], id: 'queued-example', taskType: 'user' } };
+    }
+
+    it.each([
+      ['an untrusted author', actor('visitor'), 'discussion author visitor is untrusted'],
+      ['an unreadable list', new Error('Forge unavailable'), 'Could not verify the GitHub notification discussion authors'],
+      ['an invalid author record', actor(null), 'Could not verify the GitHub notification discussion authors'],
+    ])('blocks a queued issue with %s at launch', async (_name, launchResult, reason) => {
+      const comments = { [issueComments]: actor(account.login) };
+      const context = await queueThread(issueRow, 'user', comments);
+      comments[issueComments] = launchResult;
+      const spawnViaRunner = vi.fn();
+
+      expect(await dispatchAgentRun(context, { spawnViaRunner })).toBeNull();
+      expect(context.blockAndBail).toHaveBeenCalledExactlyOnceWith({
+        category: 'github-inbox-outside-content', reason: expect.stringContaining(reason),
+      });
+      expect(prepareAgentWorkspace).not.toHaveBeenCalled();
+      expect(registerAgent).not.toHaveBeenCalled();
+      expect(spawnDirectly).not.toHaveBeenCalled();
+      expect(spawnTuiAgent).not.toHaveBeenCalled();
+      expect(spawnViaRunner).not.toHaveBeenCalled();
+    });
+
+    it.each(['user', 'github-notification'])('launches a vouched thread from %s with the launch-time roster', async origin => {
+      const row = origin === 'user' ? issueRow : {
+        ...issueRow, subject_type: 'PullRequest', reason: 'author',
+        subject_api_url: 'https://api.github.com/repos/inbox-user/repo/pulls/7',
+      };
+      const comments = { [issueComments]: actor(account.login) };
+      const context = await queueThread(row, origin, comments, { trustedBots: ['ci-helper[bot]'] });
+      comments[issueComments] += `\n${actor('CI-Helper[bot]', 'Bot')}`;
+      buildAgentPrompt.mockImplementationOnce(async task => task.description);
+
+      expect(await dispatchAgentRun(context)).toBe(context.agentId);
+      const { prompt } = spawnDirectly.mock.lastCall[0];
+      expect(prompt).toContain(`--paginate ${issueComments} --jq`);
+      expect(prompt).toContain('["inbox-user","ci-helper[bot]"] | index($login) != null');
+      expect(prompt).not.toContain('--comments');
+      expect(prompt).toContain('Unfiltered reads');
+      expect(context.task.description).toContain('PortOS checks the discussion authors at launch.');
+      expect(context.task.description).not.toContain('ci-helper[bot]');
+      expect(execGh).toHaveBeenCalledWith(expect.arrayContaining([issueComments, '--paginate']), 20_000,
+        expect.objectContaining({ env: expect.objectContaining({ GH_TOKEN: 'inbox-b-token' }) }));
+    });
+
+    it.each([['author', 'yours'], ['review_requested', 'trusted']])(
+      'filters all three pull request endpoints for %s',
+      async (reason, trust) => {
+        const prRow = {
+          ...issueRow, repo_full_name: 'maintainer/project', repo_owner: 'maintainer', reason, trust,
+          subject_type: 'PullRequest', subject_api_url: 'https://api.github.com/repos/maintainer/project/pulls/7',
+          evidence: {}, decision: 'observe',
+        };
+        const author = trust === 'yours' ? 'Maintainer' : account.login;
+        const paths = ['issues/7/comments', 'pulls/7/comments', 'pulls/7/reviews'].map(path => `repos/maintainer/project/${path}`);
+        const context = await queueThread(prRow, 'user', { [paths[2]]: actor(author) });
+        context.task.metadata.prompt = 'Legacy stored discussion instructions';
+        buildAgentPrompt.mockImplementationOnce(async task => [task.description, task.metadata.prompt].filter(Boolean).join('\n'));
+
+        expect(await dispatchAgentRun(context)).toBe(context.agentId);
+        const { prompt } = spawnDirectly.mock.lastCall[0];
+        expect(prompt).not.toContain('--comments');
+        expect(prompt).not.toContain('Legacy stored discussion instructions');
+        for (const path of paths) expect(prompt).toContain(`--paginate ${path} --jq '.[] | (.user.login // "" | ascii_downcase) as $login | select(["${author.toLowerCase()}"] | index($login) != null)'`);
+      },
+    );
+
+    it('omits discussion reads when there are no launch-time authors', async () => {
+      const context = await queueThread(issueRow);
+      buildAgentPrompt.mockImplementationOnce(async task => task.description);
+      expect(await dispatchAgentRun(context)).toBe(context.agentId);
+      const { prompt } = spawnDirectly.mock.lastCall[0];
+      expect(prompt).toContain('Skip all comment and review reads');
+      expect(prompt).not.toContain(issueComments);
+    });
   });
 
   it('preserves the existing credential path for non-inbox tasks', async () => {

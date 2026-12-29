@@ -66,6 +66,7 @@ describe('listAppIssues — GitHub', () => {
     const result = await listAppIssues(APP);
 
     expect(result.forge).toBe('github');
+    expect(result.apiHost).toBe('github.com');
     expect(result.fullName).toBe('acme/widget');
     expect(result.reason).toBe('ok');
     expect(result.transient).toBe(false);

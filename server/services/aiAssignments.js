@@ -175,7 +175,7 @@ const creativeDirectorHandlers = [
   update: ({ providerId, model, effortPatch }) => updateSettingsWith(current => {
     const stages = current.creativeDirector;
     const next = { ...stages?.[stage], providerId, model, ...(stage === 'evaluation' ? {} : effortPatch) };
-    // The stage schema has no null: a cleared pin is an absent key.
+    // Keep cleared pins out of stored settings; shared schemas accept null as a clear.
     const pinned = Object.fromEntries(Object.entries(next).filter(([, value]) => value != null));
     return { ...current, creativeDirector: { ...stages, [stage]: pinned } };
   }),

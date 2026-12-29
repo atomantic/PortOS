@@ -53,6 +53,8 @@ const isRunnableApp = (app) => typeof app?.id === 'string' && app.id
  *   there could be filed, so the issue grant must not offer it. `fullName`,
  *   `repoSpec` (gh's host-qualified selector) and `apiHost` ride with it, so a
  *   caller never re-resolves the target just to address it.
+ * - `includeIssueReadPolicy` adds the machine-local account and issue-author
+ *   policy used to read issue previews.
  * - `granted` — the app is in the mind's `allowedAppIds` allowlist. Always true
  *   when no allowlist is stored, which is the legacy grant to every app.
  *
@@ -61,7 +63,7 @@ const isRunnableApp = (app) => typeof app?.id === 'string' && app.id
  * per grant would let one editor silently narrow the other. Model-facing
  * callers filter for themselves.
  */
-export async function readPersistentMindManagedApps({ allowedAppIds } = {}) {
+export async function readPersistentMindManagedApps({ allowedAppIds, includeIssueReadPolicy = false } = {}) {
   const [root, apps] = await Promise.all([loadState(), getActiveApps()]);
   const capabilities = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
   const effectiveAllowed = Array.isArray(allowedAppIds) ? allowedAppIds : capabilities.allowedAppIds;
@@ -81,6 +83,10 @@ export async function readPersistentMindManagedApps({ allowedAppIds } = {}) {
       fullName: filable ? target.fullName || null : null,
       repoSpec: filable ? target.repoSpec || null : null,
       apiHost: filable ? target.apiHost || null : null,
+      ...(includeIssueReadPolicy ? {
+        forgeAccount: app.forgeAccount,
+        trustedIssueAuthorPolicy: app.trustedIssueAuthorPolicy,
+      } : {}),
       granted: !allowed || allowed.has(app.id),
     };
   }));

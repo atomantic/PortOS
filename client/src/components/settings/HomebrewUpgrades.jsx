@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, Lock, RefreshCw, Unlock, Wrench } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
+import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import {
   getHomebrewStatus,
@@ -88,7 +89,7 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold, onIgnore }) {
  * Homebrew is not supported.
  */
 export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onActivity }) {
-  const { data, refetch, updateData } = useSocketResource(readStatus, { events: EVENTS });
+  const { data, error, refetch, updateData } = useSocketResource(readStatus, { events: EVENTS });
   const [selected, setSelected] = useState(null);
   const [savingIgnore, setSavingIgnore] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -113,19 +114,38 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
 
   const packages = data?.packages || [];
   const checkRef = useRef(async () => {});
+  const refreshState = useRef(null);
+  const retryingFailedRead = useRef(false);
+  refreshState.current = { data, error };
   const actionableCount = packages.filter(selectable).length;
   useEffect(() => {
     onActivity?.({ outdated: data?.supported ? actionableCount : 0, checking: checking || savingIgnore });
   }, [data?.supported, actionableCount, checking, savingIgnore, onActivity]);
   useEffect(() => {
-    if (!refreshNonce || !data?.supported) return;
+    if (!refreshNonce) return;
+    const current = refreshState.current;
+    if (!current.data) {
+      if (current.error) {
+        retryingFailedRead.current = true;
+        refetch();
+      }
+      return;
+    }
+    if (retryingFailedRead.current) {
+      retryingFailedRead.current = false;
+      return;
+    }
+    if (!current.data.supported) return;
     checkRef.current();
-  }, [refreshNonce, data?.supported]);
+  }, [refreshNonce, data?.supported, refetch]);
   // The selection follows the list until the owner changes it.
   const chosen = selected ?? preselected(packages);
   const chosenNames = [...new Set(packages.filter(pkg => chosen.has(keyFor(pkg)) && selectable(pkg)).map(pkg => pkg.name))];
 
-  if (!data?.supported) return null;
+  if (!data) {
+    return error ? <ListLoadError what="Homebrew" error={error} onRetry={refetch} className={className} /> : null;
+  }
+  if (!data.supported) return null;
 
   const start = async (launch, acknowledgements = {}) => {
     setPrompt(null);

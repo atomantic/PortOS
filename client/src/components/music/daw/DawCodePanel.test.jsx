@@ -1,7 +1,37 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderAndTypeOnMount } from '../../../test/typeOnMount.jsx';
 import DawCodePanel from './DawCodePanel';
+import { createTrack, renderTrackCode } from '../../../services/apiTracks.js';
+
+vi.mock('../../../services/apiTracks.js', () => ({
+  createTrack: vi.fn(),
+  getTrack: vi.fn(async () => ({ renders: [] })),
+  renderTrackCode: vi.fn(),
+}));
+
+vi.mock('../strudelFrame', () => ({
+  CODE_FRAME_SOURCE: 'portos-code-frame',
+  STRUDEL_VERSION: '0.0.0-test',
+  TONE_VERSION: '0.0.0-test',
+  buildStrudelFrameDoc: () => '<!doctype html><title>stub-strudel</title>',
+  buildToneFrameDoc: () => '<!doctype html><title>stub-tonejs</title>',
+}));
+
+const recordingPanel = ({ trackId = null, onPlaceTake = vi.fn() } = {}) => {
+  const lane = { id: 'lane-recording', name: 'Recorded lane', kind: 'tonejs', clips: [], codeSource: 'synthetic test source' };
+  const session = { id: 'daw-recording', title: 'Synthetic test', trackId, bpm: 120, timeSignature: [4, 4], bars: 8, importedCodeInert: false, lanes: [lane] };
+  return {
+    onPlaceTake,
+    ui: <DawCodePanel session={session} selectedLane={lane} onEdit={vi.fn()} onSelectLane={vi.fn()} onPlaceTake={onPlaceTake} />,
+  };
+};
+
+const frameMessage = async (frame, data) => {
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data: { source: 'portos-code-frame', ...data } }));
+  });
+};
 
 const EDITORS = [
   { kind: 'synth', field: 'synthSource', label: 'PortOS Synth source' },
@@ -22,6 +52,67 @@ it('says which SuperCollider length is allowed', () => {
   expect(length).not.toHaveAccessibleDescription();
   fireEvent.change(length, { target: { value: '4.5' } });
   expect(length).toHaveAccessibleDescription('Use a whole number from 4 to 300 seconds.');
+});
+
+describe('DAW frame recording persistence', () => {
+  it.each([
+    ['existing lane track', 'track-existing'],
+    ['first take track', null],
+  ])('uploads and places a recording after the stopped message on a %s', async (_label, trackId) => {
+    vi.clearAllMocks();
+    createTrack.mockResolvedValue({ id: 'track-created' });
+    renderTrackCode.mockResolvedValue({ track: { id: 'track-target', audioFilename: 'synthetic.wav', renders: [{ id: 'render-1', audioFilename: 'synthetic.wav' }] } });
+    const { ui, onPlaceTake } = recordingPanel({ trackId });
+    const { container } = render(ui);
+    fireEvent.click(screen.getByRole('button', { name: /Record to lane/ }));
+    const frame = await waitFor(() => {
+      const mounted = container.querySelector('iframe');
+      expect(mounted).toBeTruthy();
+      return mounted;
+    });
+    await frameMessage(frame, { type: 'ready' });
+    await frameMessage(frame, { type: 'state', state: 'recording' });
+    const recordingId = 1;
+    await frameMessage(frame, { type: 'recorded', recordingId, wav: new ArrayBuffer(44) });
+    await frameMessage(frame, { type: 'state', state: 'stopped' });
+
+    await waitFor(() => expect(onPlaceTake).toHaveBeenCalledTimes(1));
+    expect(createTrack).toHaveBeenCalledTimes(trackId ? 0 : 1);
+    expect(renderTrackCode).toHaveBeenCalledTimes(1);
+    const [savedTrackId, form] = renderTrackCode.mock.calls[0];
+    expect(savedTrackId).toBe(trackId || 'track-created');
+    expect(form.get('track').type).toBe('audio/wav');
+    expect(form.get('title')).toBe('Recorded lane');
+    expect(onPlaceTake).toHaveBeenCalledWith('lane-recording', { trackId: savedTrackId, renderId: 'render-1' });
+    expect(screen.getByRole('button', { name: /Record to lane/ })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByText('Recording the take…')).toBeNull();
+  });
+
+  it('shows upload errors and enables recording again', async () => {
+    vi.clearAllMocks();
+    renderTrackCode.mockRejectedValue(new Error('Synthetic upload failure'));
+    const { ui } = recordingPanel({ trackId: 'track-existing' });
+    const { container } = render(ui);
+    fireEvent.click(screen.getByRole('button', { name: /Record to lane/ }));
+    const frame = await waitFor(() => container.querySelector('iframe'));
+    await frameMessage(frame, { type: 'ready' });
+    await frameMessage(frame, { type: 'recorded', recordingId: 1, wav: new ArrayBuffer(44) });
+    await frameMessage(frame, { type: 'state', state: 'stopped' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic upload failure');
+    expect(screen.getByRole('button', { name: /Record to lane/ })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('ignores a recorded message when no recording is pending', async () => {
+    vi.clearAllMocks();
+    const { ui } = recordingPanel({ trackId: 'track-existing' });
+    const { container } = render(ui);
+    fireEvent.click(screen.getByRole('button', { name: /Record to lane/ }));
+    const frame = await waitFor(() => container.querySelector('iframe'));
+    await frameMessage(frame, { type: 'ready' });
+    await frameMessage(frame, { type: 'recorded', recordingId: 42, wav: new ArrayBuffer(44) });
+    expect(renderTrackCode).not.toHaveBeenCalled();
+    expect(createTrack).not.toHaveBeenCalled();
+  });
 });
 
 describe.each(EDITORS)('DAW code panel: $label', (editor) => {

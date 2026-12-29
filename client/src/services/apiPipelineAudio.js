@@ -121,9 +121,8 @@ export const deletePipelineMusicTrack = (filename, options = {}) =>
 
 // Available local music backends + whether each opt-in runtime is installed.
 // Returns { engines: [{ id, name, models, defaultModelId, defaultDurationSec,
-// minDurationSec, maxDurationSec, ready }], defaultEngine, ... } — the default
-// engine's fields are also flattened to the top level for back-compat. A
-// per-engine `ready=false` → show that engine's install hint, not the prompt.
+// minDurationSec, maxDurationSec, ready }], defaultEngine }. A per-engine
+// `ready=false` → show that engine's install hint, not the prompt.
 export const listPipelineMusicGenerators = (options = {}) =>
   request('/pipeline/audio/music/generators', options);
 

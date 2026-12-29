@@ -247,8 +247,8 @@ describe('getEngine / getEngineModel', () => {
 });
 
 describe('clampDuration', () => {
-  it('passes through an in-range value (default engine)', () => {
-    expect(clampDuration(12)).toBe(12);
+  it('passes through an in-range value for musicgen', () => {
+    expect(clampDuration(12, 'musicgen')).toBe(12);
   });
   it('floors at MIN and caps at MAX for musicgen', () => {
     expect(clampDuration(0, 'musicgen')).toBe(ENGINES.musicgen.minDurationSec);
@@ -263,7 +263,7 @@ describe('clampDuration', () => {
   it('falls back to the engine default on non-finite input', () => {
     expect(clampDuration(NaN, 'musicgen')).toBe(ENGINES.musicgen.defaultDurationSec);
     expect(clampDuration('abc', 'audioldm2')).toBe(ENGINES.audioldm2.defaultDurationSec);
-    expect(clampDuration(undefined)).toBe(12);
+    expect(clampDuration(undefined, 'musicgen')).toBe(ENGINES.musicgen.defaultDurationSec);
   });
 });
 

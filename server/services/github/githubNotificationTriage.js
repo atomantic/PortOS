@@ -11,7 +11,7 @@
  * `repoApiPath`, so notification data can never aim `gh` at another host.
  */
 import { query, withTransaction } from '../../lib/db.js';
-import { repoApiPath } from '../../lib/githubNotificationParse.js';
+import { notificationDiscussionPaths, repoApiPath } from '../../lib/githubNotificationParse.js';
 import { applyLearnedRule, computeThreadTrust, decideThread, matchWaitingRun, parseCiBranch, spamSignals, TRIAGE_RULES_VERSION, workflowRunEvidence } from '../../lib/githubNotificationTriage.js';
 import { parseGitRemoteUrl, readOriginRemoteUrl } from '../../lib/gitRemote.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
@@ -175,50 +175,54 @@ async function isRepoOwner(reader, repoOwner, login) {
   return reader.orgMember(repoOwner, login);
 }
 
-const DISCUSSION_SUBJECT_RE = /^repos\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}\/(issues|pulls)\/(\d{1,9})$/;
 const VOUCHED_TRUST = new Set(['yours', 'trusted']);
+const DISCUSSION_ACTORS_JQ = 'if type == "array" then .[] | {login: .user.login, type: .user.type} else error("Expected a discussion list") end';
+const unreadableDiscussion = () => ({ vouched: false, logins: [], reason: 'Could not verify the GitHub notification discussion authors.' });
 
 /**
- * Whether everyone who commented on or reviewed a thread's issue or pull
- * request is you or trusted, read at the moment of a Resolve with agent tap
- * (#13191). Triage rates only the latest comment, but an agent told to read
- * the thread reads all of it, so the generic lane re-checks every author.
- * Only logins are fetched, never bodies. An unreadable list, a login that is
- * not one, or a commented subject that is not an issue or pull request is
- * not vouched for.
+ * Read every discussion author's identity without fetching bodies into PortOS.
+ * Triage rates only the latest commenter, so generic hand-offs and their
+ * launches both check the full roster. An empty result is a verified empty
+ * discussion; an unreadable list or unverified author refuses the hand-off.
  */
-export async function threadDiscussionVouched(account, env, row) {
-  const repo = REPO_RE.test(row.repo_full_name || '') ? row.repo_full_name : null;
-  const match = DISCUSSION_SUBJECT_RE.exec(repoApiPath(row.subject_api_url, account.host) || '');
-  if (!repo || !match) return !row.latest_comment_api_url;
-  const [, kind, number] = match;
-  const paths = [`repos/${repo}/issues/${number}/comments`];
-  if (kind === 'pulls') paths.push(`repos/${repo}/pulls/${number}/comments`, `repos/${repo}/pulls/${number}/reviews`);
-  // login → the forge's user.type (Bot/User), which GitHub-native bot trust needs.
+export async function checkThreadDiscussion(account, env, row) {
+  const repo = row.repo_full_name;
+  const paths = notificationDiscussionPaths(row.subject_api_url, repo, account.host);
+  if (row.subject_type === 'Issue' && paths.length !== 1) return unreadableDiscussion();
+  if (row.subject_type === 'PullRequest' && paths.length !== 3) return unreadableDiscussion();
+  if (!paths.length) return row.latest_comment_api_url ? unreadableDiscussion() : { vouched: true, logins: [] };
+  // The forge's user.type (Bot/User) is needed to apply GitHub-native bot trust.
   const actors = new Map();
-  const outputs = await Promise.all(paths.map((path) => execGh(['api', '--hostname', account.host, '--method', 'GET', path, '--paginate', '--jq', '.[] | "\\(.user.login)\\t\\(.user.type)"'], GH_TIMEOUT_MS, { env })
+  const outputs = await Promise.all(paths.map((path) => execGh(['api', '--hostname', account.host, '--method', 'GET', path, '--paginate', '--jq', DISCUSSION_ACTORS_JQ], GH_TIMEOUT_MS, { env })
     .catch(() => null)));
   for (const out of outputs) {
-    if (out === null) return false;
-    for (const line of out.split('\n').map((entry) => entry.trim()).filter(Boolean)) {
-      const [login, type] = line.split('\t');
-      if (!loginOrNull(login)) return false;
+    if (out === null) return unreadableDiscussion();
+    for (const line of out.split('\n').filter(Boolean)) {
+      const { login, type } = safeJSONParse(line, null, { logError: false }) || {};
+      if (!loginOrNull(login)) return unreadableDiscussion();
       actors.set(login, type === 'Bot' || type === 'User' ? type : null);
     }
   }
-  if (!actors.size) return true;
+  if (!actors.size) return { vouched: true, logins: [] };
   const reader = createReader(account, env);
   const ctx = { account, reader, ownLogins: await ownLoginsFor(account, reader), repo, repoOwned: row.evidence?.repoOwned === true, repoOwner: row.repo_owner };
-  // On your own PR the repo's owner reviewing it is the work, as in agentHandoff.
-  const ownPullRequest = kind === 'pulls' && row.trust === 'yours';
-  let untrusted = false;
+  // The repo owner reviewing your own PR is the work, as in agentHandoff.
+  const ownPullRequest = paths.length > 1 && row.trust === 'yours';
+  let untrustedLogin = null;
   await mapWithConcurrency([...actors], GH_READ_CONCURRENCY, async ([login, type]) => {
-    if (untrusted) return;
+    if (untrustedLogin) return;
     if (VOUCHED_TRUST.has(await rateActor(ctx, login, type))) return;
     if (ownPullRequest && type === 'User' && await isRepoOwner(reader, row.repo_owner, login)) return;
-    untrusted = true;
+    untrustedLogin ||= login;
   });
-  return !untrusted;
+  return untrustedLogin
+    ? { vouched: false, logins: [], reason: `GitHub notification discussion author ${untrustedLogin} is untrusted.` }
+    : { vouched: true, logins: [...new Set([...actors.keys()].map(login => login.toLowerCase()))] };
+}
+
+/** Queue-time gate for inbox hand-offs that only need the verdict. */
+export async function threadDiscussionVouched(account, env, row) {
+  return (await checkThreadDiscussion(account, env, row)).vouched;
 }
 
 // GitHub uses the same notification reason for personal and group requests.

@@ -44,11 +44,9 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
 
   const defaultEngine = genEngines.find((engine) => engine.id === generators?.defaultEngine) ?? genEngines[0];
   const activeEngine = genEngines.find((engine) => engine.id === genEngineId) ?? defaultEngine;
-  const selectedModelId = genModelId || activeEngine?.defaultModelId
-    || (!genEngineId && (generators?.defaultModelId || generators?.models?.[0]?.id))
-    || activeEngine?.models?.[0]?.id;
+  const selectedModelId = genModelId || activeEngine?.defaultModelId || activeEngine?.models?.[0]?.id;
   const activeEngineReason = generatorUnavailableReason(activeEngine, selectedModelId);
-  const defaultDuration = defaultEngine?.defaultDurationSec ?? generators?.defaultDurationSec;
+  const defaultDuration = defaultEngine?.defaultDurationSec;
   const genDuration = durationOverride ?? (Number.isFinite(defaultDuration) ? defaultDuration : 12);
 
   const openGenPanel = async () => {

@@ -221,12 +221,14 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
   const recordingIdRef = useRef(0);
   const pendingRef = useRef(null);
   const queuedActionRef = useRef(null);
+  const latestRef = useRef({});
+  latestRef.current = { ensure, onPlaceTake, laneName: lane.name };
 
   useEffect(() => {
     if (inert) return undefined;
     let active = true;
     const onMessage = (event) => {
-      if (!active || !frameRef.current || event.source !== frameRef.current.contentWindow) return;
+      if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
       const msg = event.data;
       if (!msg || msg.source !== CODE_FRAME_SOURCE) return;
       if (msg.type === 'ready') {
@@ -258,22 +260,21 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
         const pending = pendingRef.current;
         if (!pending || pending.recordingId !== msg.recordingId) return;
         pendingRef.current = null;
+        const { ensure: ensureTrack, onPlaceTake: placeTake, laneName } = latestRef.current;
         (async () => {
-          const id = await ensure();
-          if (!active) return;
+          const id = await ensureTrack();
           const form = new FormData();
           form.append('track', new Blob([msg.wav], { type: 'audio/wav' }), `${language}-take.wav`);
-          form.append('title', lane.name);
+          form.append('title', laneName);
           form.append('codeLanguage', language);
           form.append('codeSource', pending.code);
           form.append('runtimeVersion', lang.version);
           const res = await renderTrackCode(id, form, { silent: true });
-          if (!active) return;
           const renderId = res?.track ? activeRenderId(res.track) : undefined;
-          await onPlaceTake({ trackId: id, ...(renderId ? { renderId } : {}) });
+          await placeTake({ trackId: id, ...(renderId ? { renderId } : {}) });
           if (active) {
             setRefreshKey((n) => n + 1);
-            toast.success(`Recorded ${lang.label} take onto ${lane.name}`);
+            toast.success(`Recorded ${lang.label} take onto ${laneName}`);
           }
         })()
           .catch((err) => { if (active) setFrameError(err?.message || 'Could not save the recorded take'); })
@@ -282,10 +283,11 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
     };
     window.addEventListener('message', onMessage);
     return () => {
+      // An accepted take keeps saving. Only this frame's UI is retired.
       active = false;
       window.removeEventListener('message', onMessage);
     };
-  }, [inert, language, lang.version, lang.label, lane.name, ensure, onPlaceTake]);
+  }, [inert, language]);
 
   const post = (msg) => frameRef.current?.contentWindow?.postMessage(msg, '*');
   const runInFrame = (msg) => {

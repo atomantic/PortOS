@@ -1,7 +1,7 @@
 /**
  * Video draft → delivery ("Finish") profiles (#3696). A *draft* model is a fast low-step variant; a *delivery* model is its slower sibling rendering the same composition at full quality.
  *
- * When they share base weights, re-rendering the draft's prompt + resolved seed + dials on the delivery model reproduces the composition instead of re-rolling it (the point of Finish). `VIDEO_FINISH_PROFILES` declares each draft entry id → `{ shippedRepo, finishModelId }` (declared, not inferred from names), only for pairs sharing runtime, base `repo` and `supportedModes` (differing in step count / sampler / adaptor weights). A pair that merely sounds related (distilled Q4 vs a bf16 build of a different checkpoint) is NOT declared: its seeds don't reproduce each other, so "finishing" would silently re-roll. `applyVideoFinishProfiles(list)` is the load-time backfill (twin of migration 238, same pattern as `applyVideoDisclosures` in `lib/video/videoDisclosure.js`; existing key wins, custom id skipped, forked `repo` skipped); `validateFinishProfileGraph(list)` returns graph problems (missing / self-referencing / chained target, runtime / repo / supportedModes mismatch); `sanitizeFinishProfiles(list)` warns + strips them at load so a typo never surfaces a Finish button targeting nothing and a user-edited registry never crashes boot (`loadMediaModels` runs at import time); `finishTargetForModel(model, availableModels)` resolves the delivery entry scoped to what this install can run.
+ * When they share base weights, re-rendering the draft's prompt + resolved seed + dials on the delivery model reproduces the composition instead of re-rolling it (the point of Finish). `VIDEO_FINISH_PROFILES` declares each draft entry id → `{ shippedRepo, finishModelId }` (declared, not inferred from names), only for pairs sharing runtime, base `repo` and `supportedModes` (differing in step count / sampler / adaptor weights). A pair that merely sounds related (distilled Q4 vs a bf16 build of a different checkpoint) is NOT declared: its seeds don't reproduce each other, so "finishing" would silently re-roll. `applyVideoFinishProfiles(list)` is the load-time backfill (twin of migration 238, same pattern as `applyVideoDisclosures` in `lib/video/videoDisclosure.js`; existing key wins, custom id skipped, forked `repo` skipped); `validateFinishProfileGraph(list)` returns graph problems (missing / self-referencing / chained target, runtime / repo / supportedModes mismatch); `sanitizeFinishProfiles(list)` warns + strips them at load so a typo never surfaces a Finish button targeting nothing and a user-edited registry never crashes boot (`loadMediaModels` runs at import time).
  *
  * The I2V lightning → full pair is deliberately NOT declared: Finish only offers itself for fully reproducible text-to-video records (image-conditioned drafts have no durable reference), so an I2V edge could never fire.
  */
@@ -94,12 +94,4 @@ export const sanitizeFinishProfiles = (list) => {
     const { finishModelId, ...rest } = entry;
     return rest;
   });
-};
-
-/** Resolve the delivery model a draft finishes into, scoped to the models this install can run (`getVideoModels()` output, already filtered for platform-broken entries): the target entry, or `null`. */
-export const finishTargetForModel = (model, availableModels) => {
-  const targetId = model?.finishModelId;
-  if (typeof targetId !== 'string' || targetId.length === 0) return null;
-  if (!Array.isArray(availableModels)) return null;
-  return availableModels.find((m) => m?.id === targetId) || null;
 };

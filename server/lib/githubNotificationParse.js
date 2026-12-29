@@ -60,6 +60,16 @@ export function repoApiPath(url, host) {
   return /^repos(?:\/[A-Za-z0-9_.-]{1,100}){3,5}$/.test(path) && !path.split('/').includes('..') ? path : null;
 }
 
+/** Discussion endpoints for the same issue or PR the notification names. */
+export function notificationDiscussionPaths(subjectApiUrl, repo, host) {
+  const path = repoApiPath(subjectApiUrl, host);
+  const match = /^(repos\/[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100})\/(issues|pulls)\/(\d{1,9})$/.exec(path || '');
+  if (!match || match[1].toLowerCase() !== `repos/${repo}`.toLowerCase()) return [];
+  const [, base, kind, number] = match;
+  const issueComments = `${base}/issues/${number}/comments`;
+  return kind === 'issues' ? [issueComments] : [issueComments, `${path}/comments`, `${path}/reviews`];
+}
+
 export const GHSA_RE = /^GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}$/;
 
 /**
