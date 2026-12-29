@@ -488,18 +488,28 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
         }
       }
 
+      const hasCompletedDrills = session.drillResults.length > 0;
       if (session.state === 'loading') {
         const label = (isLlmDrill || isCognitiveDrill)
           ? `Processing ${currentDrillConfig?.type ? currentDrillConfig.type.replace(/-/g, ' ') : 'drill'}...`
           : 'Loading next drill...';
+        const canFinishEarlyWhileLoading = !session.benchmark && hasCompletedDrills;
         return (
           <div className="flex flex-col items-center justify-center h-64 gap-3">
             <Loader size={32} className="text-port-accent-2 animate-spin" />
             <div className="text-gray-400">{label}</div>
+            {canFinishEarlyWhileLoading && (
+              <button
+                type="button"
+                onClick={() => session.finishEarly()}
+                className="port-btn port-btn-secondary px-4 py-2 text-sm mt-2"
+              >
+                Finish &amp; save completed drills
+              </button>
+            )}
           </div>
         );
       }
-      const hasCompletedDrills = session.drillResults.length > 0;
       if (session.currentDrill && isLlmDrill) {
         return (
           <PostLlmDrillRunner

@@ -33,13 +33,63 @@ const PROGRESS = {
   totals: { minutesTrained: 135, sessions: 3, practiceEntries: 2 },
   streak: { current: 3, longest: 5, lastActiveDate: '2026-06-03' },
   mastery: {
-    multiplication: { level: 2, description: '1×1×1-digit', floorLevel: 1 },
+    multiplication: {
+      type: 'multiplication',
+      level: 2,
+      description: '1×1×1-digit',
+      label: '1×1×1-digit',
+      floorLevel: 2,
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 12, accuracy: 0.96, avgResponseMs: 2800, targetMs: 4400, mastered: true },
+        { level: 1, label: '1×2-digit', samples: 12, accuracy: 0.92, avgResponseMs: 5200, targetMs: 6600, mastered: true },
+        { level: 2, label: '1×1×1-digit', samples: 8, accuracy: 0.88, avgResponseMs: 6100, targetMs: 6600, mastered: false },
+      ],
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: 0.55, reprobe: false },
+    },
+    powers: {
+      type: 'powers',
+      level: 0,
+      description: 'Powers of 2 — recall table',
+      label: 'Powers of 2 — recall table',
+      floorLevel: 0,
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'questions',
+      levels: [
+        { level: 0, label: 'Powers of 2 — recall table', samples: 10, accuracy: 0.83, avgResponseMs: 3600, targetMs: 4000, mastered: false },
+        { level: 1, label: 'Small squares & cubes', samples: 0, accuracy: 0, avgResponseMs: 0, targetMs: 5000, mastered: false },
+      ],
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: 0.55, reprobe: false },
+    },
+    appliedNumeracy: {
+      type: 'applied-numeracy',
+      level: 0,
+      floorLevel: 0,
+      difficulty: 1,
+      label: 'Level 1',
+      atHardest: false,
+      currentMastered: false,
+      sampleUnit: 'runs',
+      levels: [
+        { level: 0, difficulty: 1, label: 'Level 1', samples: 2, accuracy: 0.5, completion: 1, incompleteSamples: 0, mastered: false },
+        { level: 1, difficulty: 2, label: 'Level 2', samples: 0, accuracy: 0, completion: 0, incompleteSamples: 0, mastered: false },
+        { level: 2, difficulty: 3, label: 'Level 3', samples: 0, accuracy: 0, completion: 0, incompleteSamples: 0, mastered: false },
+      ],
+      thresholds: { minSamples: 3, targetAccuracy: 0.8, minCompletion: 0.75 },
+      recovery: { active: false, fromLevel: null, thresholdAccuracy: 0.55, reprobe: false },
+    },
     mathLadders: {
       'doubling-chain': {
         type: 'doubling-chain',
         level: 1,
         floorLevel: 1,
         label: '8 steps',
+        sampleUnit: 'runs',
         levels: [
           { level: 0, label: '4 steps', samples: 3, accuracy: 0.98, completion: 1, incompleteSamples: 0, mastered: true },
           { level: 1, label: '8 steps', samples: 1, accuracy: 0.95, completion: 1, incompleteSamples: 0, mastered: false },
@@ -52,6 +102,7 @@ const PROGRESS = {
         level: 2,
         floorLevel: 2,
         label: '10 steps',
+        sampleUnit: 'runs',
         levels: [
           { level: 0, label: '6 steps', samples: 3, accuracy: 1, completion: 1, incompleteSamples: 0, mastered: true },
           { level: 1, label: '8 steps', samples: 3, accuracy: 0.96, completion: 1, incompleteSamples: 0, mastered: true },
@@ -65,6 +116,7 @@ const PROGRESS = {
         level: 0,
         floorLevel: 0,
         label: '±15% tolerance',
+        sampleUnit: 'runs',
         levels: [
           { level: 0, label: '±15% tolerance', samples: 1, accuracy: 0.85, completion: 0.8, incompleteSamples: 0, mastered: false },
         ],
@@ -119,21 +171,58 @@ describe('PostProgress', () => {
     expect(screen.getByRole('heading', { name: 'Score Trend' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Accuracy Trend' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Response Time/ })).toBeInTheDocument();
-    // Mastery panel: multiplication + math ladders + performance-valid cognitive rung + memory.
-    expect(screen.getByText('Multiplication Ladder')).toBeInTheDocument();
-    expect(screen.getByText('L2')).toBeInTheDocument();
+    // Mastery panel: all six math ladders + performance-valid cognitive rung + memory.
+    expect(screen.queryByText('Multiplication Ladder')).not.toBeInTheDocument();
     expect(screen.getByText('Math Ladders')).toBeInTheDocument();
+    expect(screen.getByText('Multiplication')).toBeInTheDocument();
+    expect(screen.getByText('Powers')).toBeInTheDocument();
     expect(screen.getByText('Doubling Chain')).toBeInTheDocument();
     expect(screen.getByText('Serial Subtraction')).toBeInTheDocument();
     expect(screen.getByText('Estimation')).toBeInTheDocument();
+    expect(screen.getByText('Applied Numeracy')).toBeInTheDocument();
+    expect(screen.getByText('L2 · Level 3 of 3 · 1×1×1-digit')).toBeInTheDocument();
+    expect(screen.getByText('8/12 answered questions')).toBeInTheDocument();
+    expect(screen.getByText('10/12 answered questions')).toBeInTheDocument();
+    expect(screen.getByText('L0 · Level 1 of 3 · Level 1')).toBeInTheDocument();
     expect(screen.getByText('L1 · Level 2 of 2 · 8 steps')).toBeInTheDocument();
-    expect(screen.getByText('Earned floor: L2')).toBeInTheDocument();
+    expect(screen.getAllByText('Earned floor: L2').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Cognitive Ladders')).toBeInTheDocument();
     expect(screen.getByText('Stroop')).toBeInTheDocument();
-    expect(screen.getByText('2/3 exact-rung runs')).toBeInTheDocument();
+    expect(screen.getAllByText('2/3 exact-rung runs').length).toBe(2);
     expect(screen.getByText('1 incomplete excluded')).toBeInTheDocument();
     expect(screen.getByText('1.4s / ≤1.4s')).toBeInTheDocument();
     expect(screen.getByText('Elements')).toBeInTheDocument();
+  });
+
+  it('replaces raw recover pill with shared soft-recovery and re-probe explanations in LadderGroupCard', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      mastery: {
+        ...PROGRESS.mastery,
+        powers: {
+          ...PROGRESS.mastery.powers,
+          level: 1,
+          floorLevel: 2,
+          label: 'Small squares & cubes',
+          decision: { action: 'recover', reasons: ['recovery'] },
+          recovery: { active: true, fromLevel: 2, thresholdAccuracy: 0.55, reprobe: false },
+        },
+        appliedNumeracy: {
+          ...PROGRESS.mastery.appliedNumeracy,
+          level: 1,
+          floorLevel: 1,
+          difficulty: 2,
+          label: 'Level 2',
+          recovery: { active: false, fromLevel: null, thresholdAccuracy: 0.55, reprobe: true },
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByText('Soft recovery')).toBeInTheDocument());
+    expect(screen.queryByText('recover')).not.toBeInTheDocument();
+    expect(screen.getByText('Difficulty eased from L2 for a recovery rep; Earned floor: L2 stays protected.')).toBeInTheDocument();
+    expect(screen.getByText('Re-probe ready')).toBeInTheDocument();
+    expect(screen.getByText('Recovery complete — next qualifying run re-probes L1. Earned floor: L1 stays protected.')).toBeInTheDocument();
   });
 
   it('offers a per-domain trend selector', async () => {

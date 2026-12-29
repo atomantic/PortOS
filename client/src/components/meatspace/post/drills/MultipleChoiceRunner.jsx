@@ -1,10 +1,10 @@
-import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, X } from '../../../icons';
 import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
-import { buildCognitiveResult, scoreMentalRotationTrial, scoreStroopTrial } from '../cognitiveScoring';
-import DrillHeader from './DrillHeader';
+import { scoreMentalRotationTrial, scoreStroopTrial } from '../cognitiveScoring';
+import DrillShell from './DrillShell';
+import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
 const EMPTY = [];
 
@@ -39,38 +39,25 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
   const swapRef = useSwapFocus(Boolean(feedback));
   const answersRef = useRef([]);
   const trialStartRef = useRef(Date.now());
-  const startedAtRef = useRef(Date.now());
   const advancingRef = useRef(false);
-  const finishedRef = useRef(false);
 
-  const finish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    const questions = answersRef.current.filter(Boolean);
-    onComplete(buildCognitiveResult({ type, drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [type, drill, onComplete]);
-
-  const finishEarly = useCallback(() => {
-    if (finishedRef.current || !onFinishEarly || benchmark) return;
-    const hasTrials = answersRef.current.some(Boolean);
-    if (!hasTrials && !hasCompletedDrills) return;
-    finishedRef.current = true;
-    advancingRef.current = true;
-    if (!hasTrials) {
-      onFinishEarly();
-      return;
-    }
-    const questions = trials.map((t, i) => (
+  const { finishRef, finishEarly, canFinishEarly } = useCognitiveDrillLifecycle({
+    type,
+    drill,
+    onComplete,
+    onFinishEarly,
+    hasCompletedDrills,
+    benchmark,
+    hasProgress: (trialIdx + (feedback ? 1 : 0)) > 0,
+    getQuestions: () => answersRef.current.filter(Boolean),
+    getEarlyQuestions: () => trials.map((t, i) => (
       answersRef.current[i]
       || (isStroop
         ? scoreStroopTrial({ trial: t, index: i, colorName: null, responseMs: 0 })
         : scoreMentalRotationTrial({ trial: t, index: i, optionIndex: null, responseMs: 0 }))
-    ));
-    onFinishEarly(buildCognitiveResult({ type, drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, hasCompletedDrills, isStroop, onFinishEarly, trials, type]);
-
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
+    )),
+    onBeforeFinishEarly: () => { advancingRef.current = true; },
+  });
 
   useEffect(() => { trialStartRef.current = Date.now(); advancingRef.current = false; }, [trialIdx]);
 
@@ -125,17 +112,19 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
 
   const trial = trials[trialIdx];
   const progressPct = trials.length > 0 ? (trialIdx / trials.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && ((trialIdx + (feedback ? 1 : 0)) > 0 || hasCompletedDrills);
+  const progressText = `Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`;
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader
-        type={type}
-        isTraining={isTraining}
-        drillIndex={drillIndex}
-        drillCount={drillCount}
-        onFinishEarly={canFinishEarly ? finishEarly : null}
-      />
+    <DrillShell
+      type={type}
+      isTraining={isTraining}
+      drillIndex={drillIndex}
+      drillCount={drillCount}
+      onFinishEarly={canFinishEarly ? finishEarly : null}
+      progressPct={progressPct}
+      progressText={progressText}
+      progressLabel={isStroop ? 'Stroop trial progress' : 'Mental rotation trial progress'}
+    >
 
       <p className="text-center text-sm text-gray-400">
         {isStroop ? (
@@ -214,19 +203,6 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
         <div className="text-gray-500 text-center py-8">Done</div>
       )}
 
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500">
-          <span>Trial {Math.min(trialIdx + 1, trials.length)} of {trials.length}</span>
-          <span>{Math.round(progressPct)}%</span>
-        </div>
-        <ProgressBar
-          percent={progressPct}
-          label={isStroop ? 'Stroop trial progress' : 'Mental rotation trial progress'}
-          valueText={`Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`}
-          tone="accent2"
-          track="border"
-        />
-      </div>
-    </div>
+    </DrillShell>
   );
 }

@@ -856,25 +856,24 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
     streak,
     mastery: {
       multiplication: {
-        level: mulProgress.level,
+        ...mulProgress,
+        type: 'multiplication',
         description: mulProgress.label,
-        floorLevel: mulProgress.floorLevel,
-        recovery: mulProgress.recovery,
+        sampleUnit: 'questions',
       },
       powers: {
-        level: powersProgress.level,
+        ...powersProgress,
+        type: 'powers',
         description: powersProgress.label,
-        floorLevel: powersProgress.floorLevel,
-        recovery: powersProgress.recovery,
+        sampleUnit: 'questions',
       },
       appliedNumeracy: {
-        level: appliedNumeracyProgress.level,
-        floorLevel: appliedNumeracyProgress.floorLevel,
-        difficulty: appliedNumeracyProgress.difficulty,
-        recovery: appliedNumeracyProgress.recovery,
-        levels: appliedNumeracyProgress.levels,
+        ...appliedNumeracyProgress,
+        sampleUnit: 'runs',
       },
-      mathLadders: mathLaddersProgress,
+      mathLadders: Object.fromEntries(
+        Object.entries(mathLaddersProgress).map(([type, prog]) => [type, { ...prog, sampleUnit: 'runs' }])
+      ),
       cognitive: cognitiveProgress,
       morse: morseProgress,
       memoryItems: memoryAvailable

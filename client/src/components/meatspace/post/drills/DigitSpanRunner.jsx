@@ -1,10 +1,9 @@
-import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, X } from '../../../icons';
-import useMounted from '../../../../hooks/useMounted';
 import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
-import { buildCognitiveResult, scoreDigitSpanRecall } from '../cognitiveScoring';
-import DrillHeader from './DrillHeader';
+import { scoreDigitSpanRecall } from '../cognitiveScoring';
+import DrillShell from './DrillShell';
+import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
 export default function DigitSpanRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const sequences = drill.sequences || [];
@@ -18,65 +17,45 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
   const [feedback, setFeedback] = useState(null); // training-mode reveal
   const answersRef = useRef([]);
   const recallStartRef = useRef(0);
-  const startedAtRef = useRef(Date.now());
-  const mountedRef = useMounted();
   const inputRef = useRef(null);
-  const timersRef = useRef([]);
-  const finishedRef = useRef(false);
 
-  const finish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    timersRef.current.forEach(clearTimeout);
-    const questions = answersRef.current.filter(Boolean);
-    onComplete(buildCognitiveResult({ type: 'digit-span', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [drill, onComplete]);
-
-  const finishEarly = useCallback(() => {
-    if (finishedRef.current || !onFinishEarly || benchmark) return;
-    const hasTrials = answersRef.current.some(Boolean);
-    if (!hasTrials && !hasCompletedDrills) return;
-    finishedRef.current = true;
-    timersRef.current.forEach(clearTimeout);
-    if (!hasTrials) {
-      onFinishEarly();
-      return;
-    }
-    const questions = sequences.map((seq, i) => (
+  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+    type: 'digit-span',
+    drill,
+    onComplete,
+    onFinishEarly,
+    hasCompletedDrills,
+    benchmark,
+    hasProgress: (seqIdx + (feedback ? 1 : 0)) > 0,
+    getQuestions: () => answersRef.current.filter(Boolean),
+    getEarlyQuestions: () => sequences.map((seq, i) => (
       answersRef.current[i]
       || scoreDigitSpanRecall({ digits: seq.digits || [], direction, index: i, answeredStr: '', responseMs: 0 }).question
-    ));
-    onFinishEarly(buildCognitiveResult({ type: 'digit-span', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, direction, drill, hasCompletedDrills, onFinishEarly, sequences]);
-
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
+    )),
+  });
 
   // Reveal the current sequence one digit at a time, then switch to recall.
   useEffect(() => {
-    if (seqIdx >= sequences.length) { finishRef.current(); return; }
+    if (seqIdx >= sequences.length) { finishRef.current(); return undefined; }
     setPhase('show');
     setInput('');
     setFeedback(null);
     setShownIdx(-1);
     const digits = sequences[seqIdx].digits || [];
     const gap = 200;
-    const timers = [];
     let t = 600;
     digits.forEach((_, di) => {
-      timers.push(setTimeout(() => { if (mountedRef.current) setShownIdx(di); }, t));
+      scheduleTimer(() => setShownIdx(di), t);
       t += showMs;
-      timers.push(setTimeout(() => { if (mountedRef.current) setShownIdx(-1); }, t));
+      scheduleTimer(() => setShownIdx(-1), t);
       t += gap;
     });
-    timers.push(setTimeout(() => {
-      if (!mountedRef.current) return;
+    scheduleTimer(() => {
       setPhase('recall');
       recallStartRef.current = Date.now();
-    }, t));
-    timersRef.current = timers;
-    return () => timers.forEach(clearTimeout);
-  }, [seqIdx]);
+    }, t);
+    return clearAllTimers;
+  }, [clearAllTimers, finishRef, scheduleTimer, seqIdx]);
 
   useEffect(() => { if (phase === 'recall') inputRef.current?.focus(); }, [phase]);
 
@@ -122,17 +101,19 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
 
   const digits = sequences[seqIdx]?.digits || [];
   const progressPct = sequences.length > 0 ? (seqIdx / sequences.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && ((seqIdx + (feedback ? 1 : 0)) > 0 || hasCompletedDrills);
+  const progressText = `Round ${Math.min(seqIdx + 1, sequences.length)} of ${sequences.length}`;
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader
-        type="digit-span"
-        isTraining={isTraining}
-        drillIndex={drillIndex}
-        drillCount={drillCount}
-        onFinishEarly={canFinishEarly ? finishEarly : null}
-      />
+    <DrillShell
+      type="digit-span"
+      isTraining={isTraining}
+      drillIndex={drillIndex}
+      drillCount={drillCount}
+      onFinishEarly={canFinishEarly ? finishEarly : null}
+      progressPct={progressPct}
+      progressText={progressText}
+      progressLabel="Digit span round progress"
+    >
 
       <p className="text-center text-sm text-gray-400">
         Memorize the digits, then type them{' '}
@@ -202,19 +183,6 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
         </button>
       )}
 
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500">
-          <span>Round {Math.min(seqIdx + 1, sequences.length)} of {sequences.length}</span>
-          <span>{Math.round(progressPct)}%</span>
-        </div>
-        <ProgressBar
-          percent={progressPct}
-          label="Digit span round progress"
-          valueText={`Round ${Math.min(seqIdx + 1, sequences.length)} of ${sequences.length}`}
-          tone="accent2"
-          track="border"
-        />
-      </div>
-    </div>
+    </DrillShell>
   );
 }

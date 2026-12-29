@@ -1,11 +1,10 @@
-import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import useMounted from '../../../../hooks/useMounted';
 import useKeyCapture from '../../../../hooks/useKeyCapture';
 import { isPressKey } from '../../../../lib/a11yKeyboard.js';
 import { clamp } from '../../../../lib/formatters';
-import { buildCognitiveResult, buildNBackQuestions } from '../cognitiveScoring';
-import DrillHeader from './DrillHeader';
+import { buildNBackQuestions } from '../cognitiveScoring';
+import DrillShell from './DrillShell';
+import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
 /**
  * Ink colors the n-back stimulus rotates through, as a REINFORCING onset cue on
@@ -74,38 +73,20 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   const inkRef = useRef(null);
   if (inkRef.current === null) inkRef.current = buildNBackInkSequence(seq.length);
   const stimStartRef = useRef(0);
-  const startedAtRef = useRef(Date.now());
-  const mountedRef = useMounted();
-  const timeoutRef = useRef(null);
-  const finishedRef = useRef(false);
-
-  const finish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    clearTimeout(timeoutRef.current);
-    const questions = buildNBackQuestions(seq, n, answersRef.current);
-    onComplete(buildCognitiveResult({ type: 'n-back', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [drill, seq, n, onComplete]);
-
   const decisionTotal = Math.max(0, seq.length - n);
   const decisionDone = pos >= n ? pos - n : 0;
 
-  const finishEarly = useCallback(() => {
-    if (finishedRef.current || !onFinishEarly || benchmark) return;
-    const hasTrials = decisionDone > 0 || pressed || answersRef.current.some(a => a.answered === 'match');
-    if (!hasTrials && !hasCompletedDrills) return;
-    finishedRef.current = true;
-    clearTimeout(timeoutRef.current);
-    if (!hasTrials) {
-      onFinishEarly();
-      return;
-    }
-    const questions = buildNBackQuestions(seq, n, answersRef.current);
-    onFinishEarly(buildCognitiveResult({ type: 'n-back', drill, questions, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, decisionDone, drill, hasCompletedDrills, n, onFinishEarly, pressed, seq]);
-
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
+  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+    type: 'n-back',
+    drill,
+    onComplete,
+    onFinishEarly,
+    hasCompletedDrills,
+    benchmark,
+    hasProgress: decisionDone > 0 || pressed,
+    hasEarlyEvidence: () => decisionDone > 0 || pressed || answersRef.current.some(a => a.answered === 'match'),
+    getQuestions: () => buildNBackQuestions(seq, n, answersRef.current),
+  });
 
   // Show the letter, blank the slot, then advance. The blank is the whole point:
   // without it the letter never leaves the screen, so a repeat ("A G T T")
@@ -118,21 +99,19 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   useEffect(() => {
     let i = 0;
     const step = () => {
-      if (!mountedRef.current) return;
       if (i >= seq.length) { finishRef.current(); return; }
       const cur = i;
       setPos(cur);
       setBlank(false);
       setPressed(false);
       stimStartRef.current = Date.now();
-      timeoutRef.current = setTimeout(() => {
-        if (!mountedRef.current) return;
+      scheduleTimer(() => {
         setBlank(true);
-        timeoutRef.current = setTimeout(() => { i = cur + 1; step(); }, isiMs);
+        scheduleTimer(() => { i = cur + 1; step(); }, isiMs);
       }, showMs);
     };
-    timeoutRef.current = setTimeout(step, 800);
-    return () => clearTimeout(timeoutRef.current);
+    scheduleTimer(step, 800);
+    return clearAllTimers;
   }, []);
 
   const registerMatch = useCallback(() => {
@@ -161,17 +140,19 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
 
   const progressPct = decisionTotal > 0 ? Math.min(100, (decisionDone / decisionTotal) * 100) : 0;
   const active = pos >= 0 && pos < seq.length;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (decisionDone > 0 || pressed || hasCompletedDrills);
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader
-        type="n-back"
-        isTraining={isTraining}
-        drillIndex={drillIndex}
-        drillCount={drillCount}
-        onFinishEarly={canFinishEarly ? finishEarly : null}
-      />
+    <DrillShell
+      type="n-back"
+      isTraining={isTraining}
+      drillIndex={drillIndex}
+      drillCount={drillCount}
+      onFinishEarly={canFinishEarly ? finishEarly : null}
+      progressPct={progressPct}
+      progressText={`${decisionDone} / ${decisionTotal} decisions`}
+      progressLabel="N-back decisions completed"
+      progressValueText={`${decisionDone} of ${decisionTotal} decisions`}
+    >
 
       <p className="text-center text-sm text-gray-400">
         Press <span className="text-white font-medium">Match</span> (or Space) when the letter matches the one{' '}
@@ -209,19 +190,6 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
         Match
       </button>
 
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500">
-          <span>{decisionDone} / {decisionTotal} decisions</span>
-          <span>{Math.round(progressPct)}%</span>
-        </div>
-        <ProgressBar
-          percent={progressPct}
-          label="N-back decisions completed"
-          valueText={`${decisionDone} of ${decisionTotal} decisions`}
-          tone="accent2"
-          track="border"
-        />
-      </div>
-    </div>
+    </DrillShell>
   );
 }
