@@ -202,6 +202,7 @@ export const APP_DETAIL_TABS = [
   { id: 'processes', label: 'Processes', navGroup: 'App' },
   { id: 'quality', label: 'Quality', navGroup: 'Code' },
   { id: 'references', label: 'References', navGroup: 'Resources' },
+  { id: 'stitch', label: 'Stitch', navGroup: 'Work' },
   // Only repos that declare submodules (a .gitmodules file) get the tab — most
   // managed apps have none, and an always-empty tab is just noise.
   { id: 'submodules', label: 'Submodules', navGroup: 'Code', visibleWhen: (app) => !!app?.hasSubmodules },

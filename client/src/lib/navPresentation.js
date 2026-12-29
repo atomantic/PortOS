@@ -128,6 +128,7 @@ export const NAV_PRESENTATION = {
   '/apps': { icon: Package, dynamic: 'apps' },
   '/apps/issues': { icon: CircleDot },
   '/apps/pull-requests': { icon: GitPullRequest },
+  '/apps/stitch': { icon: WorkflowIcon },
   '/brain/config': { icon: Settings },
   '/brain/daily-log': { icon: NotebookPen },
   '/brain/feeds': { icon: Rss },

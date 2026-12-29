@@ -16,6 +16,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.apps.create': { aliases: ['create-app', 'new-app'] },
   'nav.apps.issues': { aliases: ['app-issues', 'issues', 'open-issues', 'maintenance'], keywords: ['github', 'gitlab', 'forge', 'all apps', 'bugs'] },
   'nav.apps.pull-requests': { aliases: ['app-pull-requests', 'pull-requests', 'prs', 'merge-requests', 'mrs'], keywords: ['github', 'gitlab', 'forge', 'all apps', 'review', 'maintenance'] },
+  'nav.apps.stitch': { aliases: ['stitch', 'google-stitch', 'stitch-loops'], keywords: ['automation', 'loop', 'managed apps', 'connection', 'health', 'schedule'] },
   'nav.apps.submodules': { aliases: ['submodules', 'devtools-submodules', 'portos-submodules'], keywords: ['git', 'slashdo', 'vendored', 'update submodule'] },
   'nav.templates': { aliases: ['templates', 'app-templates'], keywords: ['app template', 'create app', 'pre-configured', 'starter'] },
   'nav.catalog': { aliases: ['catalog', 'ingredients', 'creative-catalog'], keywords: ['character', 'place', 'object', 'idea', 'scene', 'concept', 'inventory', 'reference', 'creative'] },

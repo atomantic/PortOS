@@ -1,0 +1,29 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { request } from './apiCore.js';
+import { discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from './apiStitchBrowser.js';
+
+vi.mock('./apiCore.js', () => ({ request: vi.fn() }));
+const state = { featureEnabled: false, browser: { connected: false }, entries: [], running: [] };
+
+describe('Stitch browser API', () => {
+  beforeEach(() => { vi.resetAllMocks(); request.mockResolvedValue(state); });
+  it('does not guess routes from unencoded ids, and defaults to dry run', async () => {
+    await runStitchBrowserLoop('app/a', 'loop?b');
+    expect(request).toHaveBeenCalledWith('/stitch-browser/apps/app%2Fa/loops/loop%3Fb/run', { method: 'POST', body: '{"dryRun":true}' });
+    await runStitchBrowserLoop('app/a', 'loop?b', false);
+    expect(request).toHaveBeenLastCalledWith('/stitch-browser/apps/app%2Fa/loops/loop%3Fb/run', { method: 'POST', body: '{"dryRun":false}' });
+    await saveStitchBrowserLoop('app/a', 'loop?b', { enabled: false });
+    expect(request).toHaveBeenLastCalledWith('/stitch-browser/apps/app%2Fa/loops/loop%3Fb', { method: 'PUT', body: '{"enabled":false}' });
+  });
+  it('requests explicit read-only discovery scoped to an app', async () => {
+    request.mockResolvedValue({ workspaces: [{ loops: [] }] });
+    expect(await discoverStitchBrowserLoops('app/a')).toEqual([{ loops: [] }]);
+    expect(request).toHaveBeenCalledWith('/stitch-browser/apps/app%2Fa/discover', { method: 'POST', body: '{}' });
+  });
+  it('rejects invalid status and discovery instead of treating them as empty', async () => {
+    request.mockResolvedValue({ entries: [] });
+    await expect(getStitchBrowser()).rejects.toThrow('incomplete status');
+    request.mockResolvedValue({ workspaces: [{}] });
+    await expect(discoverStitchBrowserLoops('app')).rejects.toThrow('incomplete loop discovery');
+  });
+});

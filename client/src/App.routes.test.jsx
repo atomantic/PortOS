@@ -55,6 +55,12 @@ describe('page shells', () => {
     expect(page.closest('main')?.dataset.shell).toBe(shell);
   });
 
+  it('opens the centralized Stitch page rather than treating stitch as an app id', async () => {
+    const page = await renderAt('/apps/stitch');
+    expect(page.dataset.page).toBe('AppsStitch');
+    expect(page.closest('main')?.dataset.shell).toBe('full');
+  });
+
   it('opens the browser call console in the full-width shell', async () => {
     const page = await renderAt('/voice/call');
     expect(page.dataset.page).toBe('VoiceCall');

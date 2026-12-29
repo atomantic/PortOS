@@ -88,6 +88,7 @@ const API_READS = {
   '/api/local-llm/tool-use-models': { models: [] },
   '/api/providers': { providers: [] },
   '/api/settings': {},
+  '/api/stitch-browser': { featureEnabled: false, browser: { connected: false }, cli: { signedIn: false }, entries: [], running: [] },
   '/api/settings/orchestration-profiles': { profiles: [] },
   '/api/update/auto': { enabled: false },
   '/api/update/browser': { updateAvailable: false },
@@ -151,6 +152,7 @@ const TAB_CONTENT = {
   processes: PROCESS_COPY.noProcessesFound,
   quality: 'Quality: not assessed',
   references: 'No reference repos configured.',
+  stitch: 'No loops registered for this app.',
   submodules: 'No git submodules found in this repository.',
   tasks: 'Recent Agent Tasks',
   update: 'Current Version',
@@ -697,6 +699,7 @@ describe('AppDetailView tabpanel and heading hierarchy', () => {
       tabs: [...group.querySelectorAll('option')].map(option => option.value),
     }));
     expect(groups.map(group => group.label)).toEqual(['App', 'Work', 'Resources', 'Code']);
+    expect(groups.find(group => group.label === 'Work').tabs).toContain('stitch');
     expect(groups.flatMap(group => group.tabs).sort()).toEqual(APP_DETAIL_TABS.map(tab => tab.id).sort());
     expect(within(nav).queryByRole('link', { name: 'Documents' })).toBeNull();
 

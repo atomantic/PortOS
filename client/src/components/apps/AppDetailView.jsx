@@ -5,7 +5,7 @@ import {
   ArrowLeft, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
   CircleDot, GitPullRequest, Ticket, Cpu, ShieldCheck, BookOpen, Boxes,
-  ListChecks, Clapperboard, Loader2,
+  ListChecks, Clapperboard, Loader2, Workflow,
 } from '../icons';
 import DeployControls from './DeployControls';
 import AddToThreadButton from '../threads/AddToThreadButton';
@@ -51,6 +51,7 @@ const JiraTab = lazyWithReload(() => import('./tabs/JiraTab'));
 const ProcessesTab = lazyWithReload(() => import('./tabs/ProcessesTab'));
 const QualityTab = lazyWithReload(() => import('./tabs/QualityTab'));
 const ReferencesTab = lazyWithReload(() => import('./tabs/ReferencesTab'));
+const StitchAutomation = lazyWithReload(() => import('./StitchAutomation'));
 const SubmodulesTab = lazyWithReload(() => import('./tabs/SubmodulesTab'));
 const DatadogTab = lazyWithReload(() => import('./tabs/DatadogTab'));
 const UpdateTab = lazyWithReload(() => import('./tabs/UpdateTab'));
@@ -71,6 +72,7 @@ export const APP_DETAIL_TAB_ICONS = {
   processes: Cpu,
   quality: ShieldCheck,
   references: BookOpen,
+  stitch: Workflow,
   submodules: Boxes,
   tasks: ListChecks,
   update: RefreshCw,
@@ -358,6 +360,8 @@ function AppDetail() {
         return <QualityTab app={app} />;
       case 'references':
         return <ReferencesTab appId={appId} appName={app.name} />;
+      case 'stitch':
+        return <StitchAutomation app={app} />;
       case 'submodules':
         return <SubmodulesTab repoPath={app.repoPath} />;
       case 'update':
