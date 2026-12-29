@@ -310,3 +310,27 @@ describe('substance event identity', () => {
     expect(request.mock.lastCall[0]).toBe(`/meatspace/${kind}/log/2024-06-01/1`);
   });
 });
+
+describe('getPostSessions summary option', () => {
+  it('appends summary=true to query params without forwarding summary in request options', async () => {
+    const { getPostSessions } = await import('./apiMeatspace.js');
+
+    await getPostSessions('2026-07-01', '2026-07-31', { silent: true, summary: true });
+    expect(request).toHaveBeenLastCalledWith(
+      '/meatspace/post/sessions?from=2026-07-01&to=2026-07-31&summary=true',
+      { silent: true },
+    );
+
+    await getPostSessions(undefined, undefined, { silent: true, summary: true });
+    expect(request).toHaveBeenLastCalledWith(
+      '/meatspace/post/sessions?summary=true',
+      { silent: true },
+    );
+
+    await getPostSessions('2026-07-01', undefined, { silent: true });
+    expect(request).toHaveBeenLastCalledWith(
+      '/meatspace/post/sessions?from=2026-07-01',
+      { silent: true },
+    );
+  });
+});

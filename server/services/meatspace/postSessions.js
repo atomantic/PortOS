@@ -9,16 +9,14 @@ import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCogni
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
 import { applySessionToMemoryItems, normalizeMemoryQuestionResults } from './meatspacePostMemory.js';
 import { userLocalToday as localToday } from '../userTimezone.js';
-import { saveStoredPostSession } from '../postRunStore.js';
+import { getStoredPostSession, saveStoredPostSession } from '../postRunStore.js';
 import { getPostBenchmarkForm, assertBenchmarkSession } from './postBenchmark.js';
 import { getPostConfig } from './postConfig.js';
-import { loadSessions } from './postSessionHistory.js';
 import { syncReviewScheduleForSession } from './postProgress.js';
 import { scoreDrill } from './postDrillGenerators.js';
 
 export async function submitPostSession(sessionData) {
   const config = await getPostConfig();
-  const data = await loadSessions();
   const nowDate = new Date();
   const now = nowDate.toISOString();
   // Stamp the session's day in the user's local timezone, so `completedToday`
@@ -131,9 +129,8 @@ export async function submitPostSession(sessionData) {
   // scored field is still recomputed server-side above. Absent id (legacy
   // clients / direct service callers) falls back to a fresh uuid.
   const sessionId = sessionData.id || randomUUID();
-  const existingIndex = data.sessions.findIndex(s => s.id === sessionId);
-  let isNewSession = existingIndex < 0;
-  const existing = isNewSession ? null : data.sessions[existingIndex];
+  const existing = sessionData.id ? await getStoredPostSession(sessionData.id) : null;
+  let isNewSession = !existing;
   const requestedStartedAtMs = Date.parse(sessionData.startedAt || '');
   const requestedStartedAt = Number.isFinite(requestedStartedAtMs)
     && requestedStartedAtMs <= nowDate.getTime()

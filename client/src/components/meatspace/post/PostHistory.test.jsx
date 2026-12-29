@@ -91,8 +91,31 @@ describe('PostHistory analytics dashboard', () => {
   it('reloads stats when the range selector changes', async () => {
     renderHistory();
     await waitFor(() => expect(getPostStats).toHaveBeenCalledWith(30, { silent: true }));
+    expect(getPostSessions).toHaveBeenCalledWith(expect.any(String), undefined, { silent: true, summary: true });
     fireEvent.click(screen.getByText('7d'));
     await waitFor(() => expect(getPostStats).toHaveBeenCalledWith(7, { silent: true }));
+    expect(getPostSessions).toHaveBeenLastCalledWith(expect.any(String), undefined, { silent: true, summary: true });
+  });
+
+  it('renders rows from compact summary payloads without questions, responses, or evaluations', async () => {
+    getPostSessions.mockResolvedValue([
+      {
+        id: 'sum-1',
+        date: '2026-07-18',
+        startedAt: '2026-07-18T10:00:00.000Z',
+        completedAt: '2026-07-18T10:05:00.000Z',
+        durationMs: 300000,
+        modules: ['mental-math', 'llm-drills'],
+        score: 91,
+        tasks: [{ type: 'multiplication', totalMs: 120000 }, { type: 'pun-wordplay', totalMs: 180000 }],
+      },
+    ]);
+    renderHistory();
+    const row = await screen.findByRole('button', { name: /Session 2026-07-18, score 91/ });
+    expect(row).toHaveTextContent('5m');
+    expect(row).toHaveTextContent('mental-math, llm-drills');
+    fireEvent.click(row);
+    expect(screen.getByTestId('loc')).toHaveTextContent('/post/session/sum-1');
   });
 
   it('shows an empty state when no sessions are in range', async () => {
