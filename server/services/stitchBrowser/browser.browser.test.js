@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
-import { withStitchBrowser } from './browser.js';
+import { findStitchWorkspaceUrl, withStitchBrowser } from './browser.js';
 
 const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('Stitch browser loop selector fixture', { Chrome: chrome });
@@ -41,6 +41,47 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     await context.newPage(); // existing tab: adapter must never close/navigate it
     return async () => ({ browser: { close: vi.fn(async () => {}) }, context });
   }
+  async function connectWorkspace({ duplicate = false, wrongRepo = false, wrongOrigin = false, wrongLoop = false } = {}) {
+    context = await fixture.browser.newContext({ serviceWorkers: 'block' });
+    const initial = '/loop/another-123/other-repo/loops';
+    const contextPath = overview.replace(/\/loops$/, '/context');
+    const workspaceMenu = `<header><button aria-haspopup="menu">Account Menu</button><button aria-haspopup="menu">Notifications</button><button aria-haspopup="menu" onclick="document.querySelector('[role=menu]').hidden=false">Other repo</button></header><div role="menu" hidden><a role="menuitem" data-slot="dropdown-menu-item" target="_top" href="${site}${overview}">Example repo</a>${duplicate ? `<a role="menuitem" data-slot="dropdown-menu-item" target="_top" href="${site}${overview}">Example repo</a>` : ''}</div>`;
+    const banner = `<header><button>Example repo</button></header><nav aria-label="Navigation"><a target="_top" href="${site}${overview}">Loops</a><a target="_top" href="${site}${contextPath}">Context</a></nav>`;
+    const pages = {
+      [initial]: workspaceMenu,
+      [overview]: `${banner}<h2>${wrongLoop ? 'Wrong loop' : entry.loopName}</h2>`,
+      [contextPath]: `${banner}<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/example/${wrongRepo ? 'other' : 'example-repo'}">Repository</a></div>`,
+    };
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin === site && url.pathname === '/loop/') return route.fulfill({ contentType: 'text/html', body: `<script>setTimeout(()=>location.replace('${site}${initial}'),20)</script>` });
+      const outerPath = url.origin === site ? url.pathname : `/loop${url.pathname}`;
+      if (!Object.hasOwn(pages, outerPath)) return route.abort();
+      const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
+      if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname.slice(5)}${url.search}" style="width:800px;height:500px"></iframe>` });
+      if (url.origin === frameOrigin) return route.fulfill({ contentType: 'text/html', body: pages[outerPath] });
+      return route.abort();
+    });
+    await context.newPage();
+    return async () => ({ browser: { close: vi.fn(async () => {}) }, context });
+  }
+  const workspace = { workspaceId: 'workspace-1', label: metadata.workspaceLabel, repoSlug: entry.repoSlug, repository: 'example/example-repo', loops: [{ loopName: entry.loopName }] };
+  it('finds an exact workspace Loops URL through visible switcher and Code repository without Start', async () => {
+    const connect = await connectWorkspace();
+    expect(await findStitchWorkspaceUrl(workspace, { connect, timeout: 1000 })).toEqual({ url: `${site}${overview}` });
+    expect(context.pages()).toHaveLength(1);
+    expect(context.pages()[0].url()).toBe('about:blank');
+  });
+  it.each([
+    [{ duplicate: true }, 'browser-workspace-unverified'],
+    [{ wrongRepo: true }, 'browser-workspace-unverified'],
+    [{ wrongOrigin: true }, 'browser-layout-unverified'],
+    [{ wrongLoop: true }, 'browser-loop-unverified'],
+  ])('refuses ambiguous or wrong workspace URL lookup %j', async (scenario, reason) => {
+    await expect(findStitchWorkspaceUrl(workspace, { connect: await connectWorkspace(scenario), timeout: 1000 })).rejects.toThrow(reason);
+    expect(context.pages()).toHaveLength(1);
+  });
+
   it('clicks only the verified rank-A card after authorization, and closes only its scratch tab', async () => {
     const connect = await connectFor();
     const prepare = vi.fn(async () => {});

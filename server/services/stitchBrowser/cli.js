@@ -1,4 +1,4 @@
-/** Read-only Stitch loop/recommendation verification through the supported, pinned Stitch CLI. */
+/** Stitch verification and one explicit Suggestions-only native mode change through the pinned CLI. */
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
 import { stitchCliEnv, resolveStitchAuth } from '../portosMetrics/stitchReporting.js';
@@ -176,7 +176,8 @@ const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: 
       const loops = parseSolutionList(await readForWorkspace(workspaceId, 'find', 'loops', '--limit', '1000', '--page-size', '100')).map(loop => {
         const loopId = resourceId(loop.name);
         if (!loopId || !exactResource(loop, `${root}/goals/${loopId}`) || typeof loop.title !== 'string' || !loop.title.trim() || loop.title.length > 160) throw problem('loop-unverified');
-        return { loopId, loopName: loop.title, nativeMode: validMode.has(loop.autonomyLevel) ? loop.autonomyLevel : null };
+        return { loopId, loopName: loop.title, nativeMode: validMode.has(loop.autonomyLevel) ? loop.autonomyLevel : null,
+          ...(typeof loop.updateTime === 'string' && Number.isFinite(Date.parse(loop.updateTime)) ? { nativeUpdatedAt: loop.updateTime } : {}) };
       });
       if (new Set(loops.map(loop => loop.loopId)).size !== loops.length) throw problem('loop-unverified');
       results.push({ workspaceId, label, ...(identity ?? { repository, repositories }), loops, observedAt: new Date().toISOString() });
@@ -194,3 +195,29 @@ const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: 
 
 export const discoverStitchLoops = (identity, deps) => readWorkspaceRoster(identity, deps);
 export const discoverStitchRoster = deps => readWorkspaceRoster(null, deps);
+
+/** The only remote configuration mutation allowed here. Require the exact
+ * current workspace, loop identity, native mode and revision observed by the
+ * operator. No retry or browser Start. Read the exact loop back after PATCH. */
+export const switchStitchNativeToSuggestions = (entry, { expectedMode, expectedUpdatedAt, dispatch, deps } = {}) => withStitchReader(entry, async read => {
+  if (!['CREATE_ASSETS', 'SUBMIT_ASSETS'].includes(expectedMode) || typeof expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(expectedUpdatedAt))
+    || typeof dispatch !== 'function') throw problem('native-mode-unverified');
+  const root = `workspaces/${entry.workspaceId}`;
+  const loopPath = `${root}/loops/${entry.loopId}`;
+  const workspace = await read('api', root);
+  if (!exactResource(workspace, root) || !Array.isArray(workspace.repositories) || workspace.repositories.length !== 1
+    || workspace.repositories[0]?.url?.toLowerCase() !== entry.repository.toLowerCase()
+    || workspace.repositories[0]?.owner?.toLowerCase() !== entry.repository.split('/')[0].toLowerCase()) throw problem('workspace-unverified');
+  const verifyLoop = loop => {
+    if (!exactResource(loop, `${root}/goals/${entry.loopId}`) || loop.title !== entry.loopName) throw problem('loop-unverified');
+    return parseLoopMode(loop);
+  };
+  const initial = await read('api', loopPath);
+  if (verifyLoop(initial) !== expectedMode || initial.updateTime !== expectedUpdatedAt) throw problem('native-mode-changed');
+  // The service owns the final local grant. This closure only dispatches the
+  // fixed one-way PATCH to the exact checked resource; no arbitrary fields.
+  await dispatch(() => read('api', loopPath, '-X', 'PATCH', '--json', '{"autonomyLevel":"CREATE_SUGGESTIONS"}', '--yes'));
+  const confirmed = await read('api', loopPath);
+  if (verifyLoop(confirmed) !== 'CREATE_SUGGESTIONS') throw problem('native-mode-unconfirmed');
+  return { nativeMode: 'CREATE_SUGGESTIONS', nativeUpdatedAt: typeof confirmed.updateTime === 'string' && Number.isFinite(Date.parse(confirmed.updateTime)) ? confirmed.updateTime : null };
+}, deps);

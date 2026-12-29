@@ -30,3 +30,11 @@ const discover = (path, options, allowPartial = false) => request(path, {
 
 export const discoverStitchBrowserLoops = (appId, options = {}) => discover(`/stitch-browser/apps/${encodeURIComponent(appId)}/discover`, options);
 export const discoverStitchBrowserRoster = (options = {}) => discover('/stitch-browser/discover', options, true);
+
+export const findStitchBrowserWorkspaceUrl = (appId, workspaceId, options = {}) => request(`/stitch-browser/apps/${encodeURIComponent(appId)}/workspaces/${encodeURIComponent(workspaceId)}/find-url`, {
+  ...options, method: 'POST', body: '{}',
+});
+
+export const switchStitchBrowserNativeMode = (appId, loopId, body, options = {}) => request(`${LOOP_PATH(appId, loopId)}/native-suggestions`, {
+  ...options, method: 'POST', body: JSON.stringify(body),
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { discoverStitchLoops, discoverStitchRoster, readStitchAttempt, readStitchMetadata, verifyStitchMetadata } from './cli.js';
+import { discoverStitchLoops, discoverStitchRoster, switchStitchNativeToSuggestions, readStitchAttempt, readStitchMetadata, verifyStitchMetadata } from './cli.js';
 
 const entry = { workspaceId: 'workspace-1', loopId: 'loop-1', loopName: 'Improve quality', repository: 'example/example-repo', repoSlug: 'example-repo' };
 const root = 'workspaces/workspace-1';
@@ -63,6 +63,45 @@ describe('official Stitch metadata', () => {
     expect(spawn.mock.calls[0][2].env).not.toHaveProperty('STITCH_WORKSPACE');
     expect(spawn.mock.calls[1][2].env.STITCH_WORKSPACE).toBe(entry.workspaceId);
   });
+  it('only switches an exact observed active native mode to Suggestions, then reads it back', async () => {
+    const at = '2026-01-01T00:01:00Z';
+    const active = { ...loop, autonomyLevel: 'CREATE_ASSETS', updateTime: at };
+    const data = [workspace, active, {}, { ...loop, updateTime: '2026-01-01T00:02:00Z' }];
+    const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const dispatch = vi.fn(fn => fn());
+    expect(await switchStitchNativeToSuggestions(entry, { expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: at, dispatch, deps })).toMatchObject({ nativeMode: 'CREATE_SUGGESTIONS' });
+    expect(spawn.mock.calls.map(call => call[1])).toEqual([
+      ['/fixture/stitch.js', 'api', root, '--no-cache', '--format', 'json'],
+      ['/fixture/stitch.js', 'api', `${root}/loops/loop-1`, '--no-cache', '--format', 'json'],
+      ['/fixture/stitch.js', 'api', `${root}/loops/loop-1`, '-X', 'PATCH', '--json', '{"autonomyLevel":"CREATE_SUGGESTIONS"}', '--yes', '--no-cache', '--format', 'json'],
+      ['/fixture/stitch.js', 'api', `${root}/loops/loop-1`, '--no-cache', '--format', 'json'],
+    ]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    [{ ...loop, autonomyLevel: 'CREATE_ASSETS', updateTime: '2026-01-01T00:02:00Z' }, 'native-mode-changed'],
+    [{ ...loop, autonomyLevel: 'SUBMIT_ASSETS', updateTime: '2026-01-01T00:01:00Z' }, 'native-mode-changed'],
+    [{ ...loop, name: `${root}/goals/other`, autonomyLevel: 'CREATE_ASSETS', updateTime: '2026-01-01T00:01:00Z' }, 'loop-unverified'],
+  ])('refuses changed mode/revision/identity without any PATCH', async (current, reason) => {
+    const data = [workspace, current];
+    const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const dispatch = vi.fn(fn => fn());
+    await expect(switchStitchNativeToSuggestions(entry, { expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: '2026-01-01T00:01:00Z', dispatch, deps })).rejects.toThrow(reason);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+  it('does not retry an unconfirmed native mutation', async () => {
+    const at = '2026-01-01T00:01:00Z';
+    const active = { ...loop, autonomyLevel: 'CREATE_ASSETS', updateTime: at };
+    const data = [workspace, active, {}, active];
+    const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    await expect(switchStitchNativeToSuggestions(entry, { expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: at, dispatch: fn => fn(), deps })).rejects.toThrow('native-mode-unconfirmed');
+    expect(spawn.mock.calls.filter(call => call[1].includes('PATCH'))).toHaveLength(1);
+  });
+
   it('reads the complete roster once, including unmatched and multi-repository workspaces without inferred binding', async () => {
     const secondRoot = 'workspaces/workspace-2';
     const thirdRoot = 'workspaces/workspace-3';

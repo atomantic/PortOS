@@ -58,6 +58,58 @@ describe('Stitch browser automation', () => {
     expect(discoverRoster).toHaveBeenCalledTimes(1);
   });
 
+  it('finds a URL only for a unique exact CLI workspace without saving or running', async () => {
+    const workspace = { workspaceId: base.workspaceId, ...identity, label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName }] };
+    const discover = vi.fn(async () => ({ workspaces: [workspace] }));
+    const resolveWorkspaceUrl = vi.fn(async (_workspace, { beforeOpen }) => { await beforeOpen(); return { url: 'https://stitch.google.com/loop/example/example-repo/loops' }; });
+    const lookup = createStitchBrowserAutomation({ store, feature, repo, discover, resolveWorkspaceUrl, browser });
+    expect(await lookup.findWorkspaceUrl({ appId: target.appId, workspaceId: base.workspaceId })).toHaveProperty('url');
+    expect(resolveWorkspaceUrl).toHaveBeenCalledTimes(1);
+    discover.mockResolvedValue({ workspaces: [workspace, { ...workspace, workspaceId: 'other' }] });
+    await expect(lookup.findWorkspaceUrl({ appId: target.appId, workspaceId: base.workspaceId })).rejects.toThrow(/uniquely/);
+    expect(resolveWorkspaceUrl).toHaveBeenCalledTimes(1);
+    expect((await store.read()).entries).toEqual([]);
+    expect(browser).not.toHaveBeenCalled();
+  });
+  it('one-way native mode switch checks local feature/identity and does not configure or start a loop', async () => {
+    const patch = vi.fn(async () => ({ nativeMode: 'CREATE_SUGGESTIONS' }));
+    const switchNative = vi.fn(async (_entry, { dispatch }) => dispatch(patch));
+    const nativeDispatch = vi.fn(async fn => ({ result: fn({ corrupt: false, settings: { instanceFeatures: { 'stitch-loop': { enabled: true } } } }) }));
+    const native = createStitchBrowserAutomation({ store, feature, repo, switchNative, nativeDispatch, notify: async () => {}, browser });
+    const config = { workspaceId: base.workspaceId, loopName: base.loopName, expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: '2026-01-01T00:01:00Z', confirmed: true };
+    expect(await native.switchNativeMode(target, config)).toEqual({ nativeMode: 'CREATE_SUGGESTIONS' });
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect((await store.read()).entries).toEqual([]);
+    await configure({ enabled: true, dryRun: false });
+    await expect(native.switchNativeMode(target, config)).rejects.toThrow(/Disable live automation/);
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(browser).not.toHaveBeenCalled();
+  });
+  it('refuses a native PATCH if the last serialized feature snapshot is disabled', async () => {
+    const patch = vi.fn();
+    const switchNative = vi.fn(async (_entry, { dispatch }) => dispatch(patch));
+    const nativeDispatch = async fn => ({ result: fn({ corrupt: false, settings: { instanceFeatures: { 'stitch-loop': { enabled: false } } } }) });
+    const native = createStitchBrowserAutomation({ store, feature, repo, switchNative, nativeDispatch, notify: async () => {} });
+    await expect(native.switchNativeMode(target, { workspaceId: base.workspaceId, loopName: base.loopName, expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: '2026-01-01T00:01:00Z', confirmed: true })).rejects.toThrow(/disabled before/);
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('prevents enabling live local automation while an explicit native change is in flight', async () => {
+    const gate = Promise.withResolvers();
+    const patch = vi.fn(async () => ({ nativeMode: 'CREATE_SUGGESTIONS' }));
+    const switchNative = vi.fn(async (_entry, { dispatch }) => { await gate.promise; return dispatch(patch); });
+    const nativeDispatch = vi.fn(async fn => ({ result: fn({ corrupt: false, settings: { instanceFeatures: { 'stitch-loop': { enabled: true } } } }) }));
+    const native = createStitchBrowserAutomation({ store, feature, repo, switchNative, nativeDispatch, instanceId: async () => 'fixture-install', health: async () => ({ connected: false }), runtimeReady: async () => false, cliAuth: async () => 'none', notify: async () => {} });
+    const switching = native.switchNativeMode(target, { workspaceId: base.workspaceId, loopName: base.loopName, expectedMode: 'CREATE_ASSETS', expectedUpdatedAt: '2026-01-01T00:01:00Z', confirmed: true });
+    await vi.waitFor(() => expect(switchNative).toHaveBeenCalled());
+    await expect(native.save(target, { ...base, enabled: true, dryRun: false })).rejects.toThrow(/Wait for the native mode change/);
+    expect((await store.read()).entries).toEqual([]);
+    gate.resolve();
+    await expect(switching).resolves.toMatchObject({ nativeMode: 'CREATE_SUGGESTIONS' });
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect((await store.read()).entries).toEqual([]);
+  });
+
   it('defaults disabled/dry-run and does no reads on an off scheduler', async () => {
     feature.mockResolvedValue(false);
     expect((await configure()).entries[0]).toMatchObject({ enabled: false, dryRun: true, lastAttemptAt: null, history: [] });

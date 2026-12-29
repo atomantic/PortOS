@@ -165,7 +165,7 @@ const TAB_CONTENT = {
   processes: PROCESS_COPY.noProcessesFound,
   quality: 'Quality: not assessed',
   references: 'No reference repos configured.',
-  stitch: 'No local automation registered for this app.',
+  stitch: 'No local automation configured.',
   submodules: 'No git submodules found in this repository.',
   tasks: 'Recent Agent Tasks',
   update: 'Current Version',
@@ -212,8 +212,8 @@ it('opens the app Stitch tab and automatically discovers an existing loop withou
   stitchStatus = { featureEnabled: true, browser: { connected: true }, cli: { signedIn: true, runtimeReady: true }, entries: [], running: [] };
   renderDetail('/apps/app-1/stitch');
   expect(await screen.findByText('Existing remote loop')).toBeInTheDocument();
-  expect(screen.getByText('Not registered')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Configure loop' })).toBeEnabled();
+  expect(screen.getByText('Automation off')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Configure automation' })).toBeEnabled();
   expect(stitchReads).toEqual([['POST', '/api/stitch-browser/apps/app-1/discover', '{}']]);
 });
 
