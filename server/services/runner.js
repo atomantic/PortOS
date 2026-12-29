@@ -651,14 +651,18 @@ async function executeAdmittedCliRun({
   // only after a stretch with no output and no process or workspace activity.
   const effectiveTimeout = timeout ?? provider.timeout ?? 300000;
   const stallMs = !(effectiveTimeout > 0) && Number(stallTimeoutMs) > 0 ? Number(stallTimeoutMs) : 0;
-  const stallProbeMs = stallMs > 0 ? Math.min(30_000, stallMs) : 0;
+  // Probe at most every 30s, or half of stallMs for shorter timeouts, so a silent phase after
+  // stream output can collect two comparable samples before stallMs elapses.
+  const stallProbeMs = stallMs > 0 ? Math.min(30_000, Math.max(1, Math.floor(stallMs / 2))) : 0;
   let lastProgressAt = Date.now();
+  let streamProgressSeq = 0;
   let clockStopped = false;
   let stallSample = null;
   let stallHandle = null;
   const noteProgress = () => { lastProgressAt = Date.now(); };
   const noteStreamProgress = () => {
     noteProgress();
+    streamProgressSeq += 1;
     stallSample = null;
   };
   const killForClock = (message) => {
@@ -681,22 +685,22 @@ async function executeAdmittedCliRun({
       if (clockStopped) return;
       const silentMs = Math.max(0, Date.now() - lastProgressAt);
       if (silentMs < stallProbeMs) {
-        stallSample = null;
         scheduleStallCheck(Math.max(1, stallProbeMs - silentMs));
         return;
       }
-      const probeStartedAt = Date.now();
+      const probeStreamSeq = streamProgressSeq;
       const pid = childProcess?.pid;
       void sampleCliActivity(pid, runCwd).then((sample) => {
-        if (clockStopped || lastProgressAt > probeStartedAt) return;
+        if (clockStopped || streamProgressSeq !== probeStreamSeq || !sample) return;
+        const hasComparableBaseline = Boolean(stallSample) && (stallSample.cpu != null || sample.cpu == null);
         if (activityAdvanced(stallSample, sample)) noteProgress();
         stallSample = sample;
-        if (Date.now() - lastProgressAt >= stallMs) {
+        if (hasComparableBaseline && Date.now() - lastProgressAt >= stallMs) {
           killForClock(`CLI run timed out after ${stallMs}ms with no output or process activity (stalled)`);
         }
       }).catch(() => { /* a failed probe is not a stall */ }).finally(() => {
         if (clockStopped) return;
-        const nextDelay = lastProgressAt > probeStartedAt
+        const nextDelay = streamProgressSeq !== probeStreamSeq
           ? Math.max(1, stallProbeMs - Math.max(0, Date.now() - lastProgressAt))
           : stallProbeMs;
         scheduleStallCheck(nextDelay);

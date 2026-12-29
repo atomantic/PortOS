@@ -1086,6 +1086,143 @@ describe('executeCliRun — no-progress deadline', () => {
       await flushMicrotasks();
     } finally { vi.useRealTimers(); }
   });
+
+  it('survives a 30s stall timeout across streaming and CPU/file-active silence, then stops on genuine stall', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    sampleCliActivity.mockClear();
+    // Streaming probes at 15s, 35s, 55s are superseded by output at 20s, 40s, 60s.
+    // Silent phase starts after 60s: 75s baseline -> 90s CPU advance -> 105s file advance -> 120s/135s flat stall.
+    sampleCliActivity
+      .mockResolvedValueOnce({ cpu: '1:00:01', files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:02', files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:03', files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:05', files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:06', files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:06', files: '2:200' })
+      .mockResolvedValue({ cpu: '1:00:06', files: '2:200' });
+    setAIToolkit(fakeToolkit({ analyzeError }), { dataDir: '/tmp/test-runner' });
+    const onComplete = vi.fn();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      await executeCliRun({
+        runId: 'run-short-30s-stall-regression', provider: { id: 'codex', command: 'codex', name: 'Fixture', args: [] },
+        prompt: 'test', workspacePath: TEST_WORKSPACE, timeout: 0, stallTimeoutMs: 30000, onComplete,
+      });
+
+      // Output at 20s, 40s, 60s.
+      for (const chunk of ['out-20s', 'out-40s', 'out-60s']) {
+        await vi.advanceTimersByTimeAsync(20000);
+        child.stdout.emit('data', Buffer.from(chunk));
+        expect(child.kill).not.toHaveBeenCalled();
+      }
+
+      // Active silent phase: 75s baseline, 90s CPU advance, 105s file advance.
+      await vi.advanceTimersByTimeAsync(45000);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      // Genuine stall: 120s (15s flat) still alive, 135s (30s flat) terminates.
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).toHaveBeenCalled();
+
+      child.emit('close', null, 'SIGTERM');
+      await flushMicrotasks();
+      expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({
+        success: false,
+        completionReason: 'timeout',
+        error: expect.stringContaining('timed out after 30000ms with no output or process activity (stalled)'),
+      }));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('conservatively delays stall decision when the first sample after output reset is slow', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    let resolveSlowBaseline;
+    sampleCliActivity.mockClear();
+    sampleCliActivity
+      .mockResolvedValueOnce({ cpu: '1:00:01', files: '1:100' })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSlowBaseline = resolve; }))
+      .mockResolvedValueOnce({ cpu: '1:00:06', files: '1:100' })
+      .mockResolvedValue({ cpu: '1:00:06', files: '1:100' });
+    setAIToolkit(fakeToolkit({ analyzeError }), { dataDir: '/tmp/test-runner' });
+    const onComplete = vi.fn();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      await executeCliRun({
+        runId: 'run-slow-first-sample', provider: { id: 'codex', command: 'codex', name: 'Fixture', args: [] },
+        prompt: 'test', workspacePath: TEST_WORKSPACE, timeout: 0, stallTimeoutMs: 30000, onComplete,
+      });
+
+      // Output at 20s resets baseline.
+      await vi.advanceTimersByTimeAsync(20000);
+      child.stdout.emit('data', Buffer.from('chunk'));
+
+      // First post-output probe starts at 35s and takes 20s (settling at 55s, 35s >= 30s after stdout).
+      await vi.advanceTimersByTimeAsync(35000);
+      resolveSlowBaseline({ cpu: '1:00:05', files: '1:100' });
+      await flushMicrotasks();
+      expect(child.kill).not.toHaveBeenCalled();
+
+      // Next probe at 70s shows CPU progress, keeping the active run alive.
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      // Two subsequent flat probes (85s, 100s) reach 30s without progress and stop the run.
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).toHaveBeenCalled();
+
+      child.emit('close', null, 'SIGTERM');
+      await flushMicrotasks();
+      expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({
+        success: false,
+        completionReason: 'timeout',
+        error: expect.stringContaining('timed out after 30000ms with no output or process activity (stalled)'),
+      }));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('requires a comparable CPU baseline when an initial probe returns cpu: null', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    sampleCliActivity.mockClear();
+    sampleCliActivity
+      .mockResolvedValueOnce({ cpu: null, files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:05', files: '1:100' })
+      .mockResolvedValueOnce({ cpu: '1:00:06', files: '1:100' })
+      .mockResolvedValue({ cpu: '1:00:06', files: '1:100' });
+    setAIToolkit(fakeToolkit({ analyzeError }), { dataDir: '/tmp/test-runner' });
+    const onComplete = vi.fn();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      await executeCliRun({
+        runId: 'run-null-cpu-baseline', provider: { id: 'codex', command: 'codex', name: 'Fixture', args: [] },
+        prompt: 'test', workspacePath: TEST_WORKSPACE, timeout: 0, stallTimeoutMs: 30000, onComplete,
+      });
+
+      // t=15s: { cpu: null, files: '1:100' } (not comparable on CPU).
+      // t=30s: { cpu: '1:00:05', files: '1:100' } (first usable CPU sample -> must not kill at 30s).
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      // t=45s: { cpu: '1:00:06', files: '1:100' } -> CPU advanced -> stays alive.
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      // t=60s (15s flat), t=75s (30s flat) -> stalls and terminates.
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(child.kill).toHaveBeenCalled();
+
+      child.emit('close', null, 'SIGTERM');
+      await flushMicrotasks();
+    } finally { vi.useRealTimers(); }
+  });
 });
 
 describe('executeCliRun — wall-clock timeout classification', () => {
