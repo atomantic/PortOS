@@ -179,7 +179,7 @@ const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: 
         return { loopId, loopName: loop.title, nativeMode: validMode.has(loop.autonomyLevel) ? loop.autonomyLevel : null };
       });
       if (new Set(loops.map(loop => loop.loopId)).size !== loops.length) throw problem('loop-unverified');
-      results.push({ workspaceId, label, ...(identity ?? { repository, repositories }), loops });
+      results.push({ workspaceId, label, ...(identity ?? { repository, repositories }), loops, observedAt: new Date().toISOString() });
     } catch (error) {
       // Never turn an inaccessible workspace into a verified empty loop list.
       // Stop issuing further remote calls on quota/network or credential failures.

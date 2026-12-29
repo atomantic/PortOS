@@ -59,7 +59,7 @@ describe('official Stitch metadata', () => {
     const data = [response([{ name: root }]), workspace, response([loop])];
     const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));
     const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
-    expect(await discoverStitchLoops({ repository: entry.repository, repoSlug: entry.repoSlug }, deps)).toEqual({ workspaces: [{ workspaceId: entry.workspaceId, label: 'Example repo', repository: entry.repository, repoSlug: entry.repoSlug, loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }] }] });
+    expect(await discoverStitchLoops({ repository: entry.repository, repoSlug: entry.repoSlug }, deps)).toEqual({ workspaces: [{ workspaceId: entry.workspaceId, label: 'Example repo', repository: entry.repository, repoSlug: entry.repoSlug, observedAt: expect.any(String), loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }] }] });
     expect(spawn.mock.calls[0][2].env).not.toHaveProperty('STITCH_WORKSPACE');
     expect(spawn.mock.calls[1][2].env.STITCH_WORKSPACE).toBe(entry.workspaceId);
   });

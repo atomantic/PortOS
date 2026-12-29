@@ -11,7 +11,7 @@ Loop feature in Settings → Features is off by default; each loop is separately
 schedule-off and dry-run by default. Enable a loop on only one installation:
 its Start authorization and attempt history are machine-local, not a distributed lock.
 
-Prepare the pinned official CLI through the existing Stitch Loop reporting setup
+Prepare the pinned official CLI through the existing Stitch setup
 (Sign in with Google or configure the supported Stitch credential); automation
 never installs extra software. Sign in to the official Stitch web site separately
 in PortOS Browser. CLI credentials are passed only to the CLI, not the web page.

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import StitchAutomation from './StitchAutomation';
+import socket from '../../services/socket';
 import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
 
 vi.mock('../../services/apiStitchBrowser.js', () => ({
@@ -116,6 +117,46 @@ describe('Stitch automation', () => {
     expect(discoverStitchBrowserLoops).toHaveBeenCalledTimes(1);
     expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('uses a newer dry-check result over the original discovery until a newer refresh observes the mode', async () => {
+    const live = { ...entry, enabled: true, dryRun: false };
+    const modeResult = { ...live, nativeMode: 'CREATE_ASSETS', lastResult: { at: '2026-01-01T00:02:00Z', outcome: 'held', message: 'Native autonomy is active' } };
+    const workspace = { workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, repoSlug: entry.repoSlug, observedAt: '2026-01-01T00:01:00Z',
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }] };
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [live] });
+    discoverStitchBrowserLoops.mockResolvedValueOnce([workspace]).mockResolvedValueOnce([{ ...workspace, observedAt: '2026-01-01T00:03:00Z' }]).mockRejectedValueOnce(new Error('Discovery unavailable'));
+    runStitchBrowserLoop.mockResolvedValue({ ...state, entries: [modeResult] });
+    show({ app });
+    const local = within(await card());
+    await local.findByText(/Discovery ·/);
+    expect(local.getByRole('button', { name: 'Run live' })).toBeEnabled();
+    fireEvent.click(local.getByRole('button', { name: 'Run dry check' }));
+    await local.findByText(/Last check ·/);
+    expect(local.getByText(/Native automation is active/)).toBeInTheDocument();
+    expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+    expect(discoverStitchBrowserLoops).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh discovered loops' }));
+    await waitFor(() => expect(local.getByRole('button', { name: 'Run live' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh discovered loops' }));
+    expect(await screen.findByText(/Discovery unavailable/)).toBeInTheDocument();
+    expect(local.getByText(/Last loaded discovery ·/)).toBeInTheDocument();
+    expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+  });
+
+  it('central roster applies newer socket result mode without refetching discovery', async () => {
+    const workspace = { workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, apps: [{ appId: app.id, appName: app.name, repository: entry.repository }], observedAt: '2026-01-01T00:01:00Z',
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }] };
+    discoverStitchBrowserRoster.mockResolvedValue([workspace]);
+    show({ apps: [app], appsLoaded: true });
+    expect(await screen.findByText('Native: Assets')).toBeInTheDocument();
+    expect(screen.getByText('Browser Start held')).toBeInTheDocument();
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [{ ...entry, nativeMode: 'CREATE_SUGGESTIONS', lastResult: { at: '2026-01-01T00:02:00Z', outcome: 'dry-run', message: 'Checked' } }] });
+    await act(async () => { socket.on.mock.calls.find(([event]) => event === 'stitch-browser:changed')[1]({}); });
+    expect(await screen.findByText('Native: Suggestions')).toBeInTheDocument();
+    expect(screen.queryByText('Browser Start held')).not.toBeInTheDocument();
+    expect(discoverStitchBrowserRoster).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Last check ·/)).toBeInTheDocument();
   });
 
   it('reports discovery errors instead of implying an empty roster, and offers retry', async () => {

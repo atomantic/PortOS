@@ -74,7 +74,7 @@ function Health({ state, onRefresh, stale, busy }) {
         <div className="rounded-lg border border-port-border p-3 space-y-1">
           <h3 className="text-sm font-medium text-port-text">Stitch CLI</h3>
           <Pill tone={signedIn === true ? 'success' : 'warning'}>{signedIn === true ? 'Credential configured' : signedIn === false ? 'No credential configured' : 'Unknown'}</Pill>
-          <p className="text-xs text-port-text-muted">{runtimeReady === true ? 'Runtime ready. ' : runtimeReady === false ? 'Runtime unavailable. ' : ''}<Link to="/settings/features" className="text-port-accent hover:underline">Stitch reporting setup</Link> contains Google sign-in and credential setup. A configured credential is not proof of reachability; discovery and runs verify access.</p>
+          <p className="text-xs text-port-text-muted">{runtimeReady === true ? 'Runtime ready. ' : runtimeReady === false ? 'Runtime unavailable. ' : ''}<Link to="/settings/features" className="text-port-accent hover:underline">Stitch setup</Link> contains Google sign-in and credential setup. A configured credential is not proof of reachability; discovery and runs verify access.</p>
         </div>
       </div>
       <p className="text-xs text-port-text-muted">Stitch browser actions are scoped to the configured repository and exact loop. An active or unverified native loop is held rather than started again.{' '}
@@ -106,7 +106,7 @@ function History({ entry }) {
   );
 }
 
-function LoopCard({ entry, discoveredMode, state, disabled, busy, onSave, onRun }) {
+function LoopCard({ entry, observation, state, disabled, busy, onSave, onRun }) {
   const id = useId();
   const saved = savedConfig(entry);
   const fingerprint = JSON.stringify(saved);
@@ -118,7 +118,7 @@ function LoopCard({ entry, discoveredMode, state, disabled, busy, onSave, onRun 
   const running = isRunning(state, entry);
   const busyRun = state.running.length > 0 || busy;
   const runBlocked = disabled || !state.featureEnabled || !state.browser.connected || state.cli?.signedIn !== true || state.cli?.runtimeReady !== true || busyRun || dirty || changedElsewhere;
-  const allowLive = saved.enabled && !saved.dryRun && (discoveredMode !== null && (entry.nativeMode == null || entry.nativeMode === 'CREATE_SUGGESTIONS'));
+  const allowLive = saved.enabled && !saved.dryRun && !observation?.held && (entry.nativeMode == null || entry.nativeMode === 'CREATE_SUGGESTIONS');
   const change = (key, value) => {
     setConfirmLive(false);
     setDraft(current => ({ base: current?.base ?? fingerprint, values: { ...(current?.values ?? saved), [key]: value } }));
@@ -149,7 +149,7 @@ function LoopCard({ entry, discoveredMode, state, disabled, busy, onSave, onRun 
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2 text-xs text-port-text-muted">
         <div className="min-w-0"><dt>Workspace ID</dt><dd className="text-port-text break-all">{entry.workspaceId}</dd></div>
         <div className="min-w-0"><dt>Loop ID</dt><dd className="text-port-text break-all">{entry.loopId}</dd></div>
-        <div className="min-w-0"><dt>Native mode</dt><dd className="text-port-text break-words">{MODES[entry.nativeMode] ?? 'Not verified yet'}</dd></div>
+        <div className="min-w-0"><dt>Native mode</dt><dd className="text-port-text break-words">{MODES[entry.nativeMode] ?? 'Not verified yet'}{observation?.at && <span className="block text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</span>}</dd></div>
       </dl>
       {running && <p className="text-xs text-port-text-muted">You can disable scheduled checks and save to stop further Starts; an already dispatched Start cannot be undone here.</p>}
       <form onSubmit={save} className="space-y-3">
@@ -195,7 +195,7 @@ function LoopCard({ entry, discoveredMode, state, disabled, busy, onSave, onRun 
         </div>
         {allowLive && entry.nativeMode == null && <p className="text-xs text-port-text-muted">Native mode is not yet verified. A dry check is recommended; Start also verifies mode before taking action.</p>}
         {blockedReason && <p className="text-xs text-port-text-muted">{blockedReason}</p>}
-        {discoveredMode === null ? <p className="text-xs text-port-warning">Native mode is unverified. Browser Start is held until verified.</p> : entry.nativeMode && entry.nativeMode !== 'CREATE_SUGGESTIONS' ? <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to suggestions.</p> : !allowLive && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off.</p>}
+        {observation?.held && (entry.nativeMode == null || observation.stale) ? <p className="text-xs text-port-warning">Native mode discovery is unverified or stale. Refresh or run a dry check before starting.</p> : entry.nativeMode && entry.nativeMode !== 'CREATE_SUGGESTIONS' ? <p className="text-xs text-port-warning">Native automation is active. Browser Start is held until native mode returns to suggestions.</p> : !allowLive && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off.</p>}
       </div>
       <History entry={entry} />
     </article>
@@ -237,6 +237,21 @@ function DiscoveryStatus({ state, discovery }) {
     {discovery.error && <p role="alert" className="text-sm text-port-error">{discovery.error.message || 'Unable to discover Stitch loops.'}{discovery.data && ' Showing the last loaded discovery.'}</p>}
   </>;
 }
+
+// A completed check can observe remote mode after an earlier page discovery.
+// Compare server timestamps, never client clock or response arrival order.
+const modeObservation = (entry, workspace, loop, stale) => {
+  const checkAt = entry?.lastResult?.at;
+  const observedAt = workspace?.observedAt;
+  if (!loop || (Number.isFinite(Date.parse(checkAt)) && (!Number.isFinite(Date.parse(observedAt))
+    || Date.parse(checkAt) >= Date.parse(observedAt)))) {
+    const unverified = ['error', 'uncertain'].includes(entry?.lastResult?.outcome);
+    return { mode: unverified ? null : entry?.nativeMode, at: checkAt, source: 'Last check',
+      held: unverified || entry?.nativeMode === null && Boolean(checkAt) };
+  }
+  return { mode: loop.nativeMode, at: observedAt, source: stale ? 'Last loaded discovery' : 'Discovery',
+    held: stale || loop.nativeMode == null, stale };
+};
 
 function AddLoop({ state, discovery, entries, disabled, busy, onSave }) {
   const id = useId();
@@ -365,6 +380,7 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
         {workspace.loops?.length === 0 && <p className="text-sm text-port-text-muted">No loops in this workspace.</p>}
         <ul className="divide-y divide-port-border">{workspace.loops?.map(loop => {
           const entry = findEntry(workspace, loop);
+          const observation = modeObservation(entry, workspace, loop, !!discovery.error || discovery.loading || !discoveryAvailable(state));
           return <li key={loop.loopId} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div className="min-w-0 flex-1 basis-48">
               <p className="text-sm text-port-text break-words">{loop.loopName}</p>
@@ -372,14 +388,14 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
               {workspace.apps?.map(app => <Link key={app.appId} to={appPath(app.appId)} className="text-xs text-port-accent hover:underline mr-2">{app.appName} settings</Link>)}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Pill tone={loop.nativeMode === 'CREATE_SUGGESTIONS' ? 'muted' : 'warning'}>Native: {MODES[loop.nativeMode] ?? 'Unverified'}</Pill>
+              <Pill tone={observation.mode === 'CREATE_SUGGESTIONS' && !observation.held ? 'muted' : 'warning'}>Native: {MODES[observation.mode] ?? 'Unverified'}</Pill>{observation.at && <span className="text-xs text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</span>}
               {entry ? <>
                 <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
                 <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>
                 {isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
                 <Outcome result={entry.lastResult} />
               </> : <Pill>Not registered</Pill>}
-              {(loop.nativeMode !== 'CREATE_SUGGESTIONS' || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state) || entry?.lastStart?.state === 'pending') && <Pill tone="warning">Browser Start held</Pill>}
+              {(observation.mode !== 'CREATE_SUGGESTIONS' || observation.held || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state) || entry?.lastStart?.state === 'pending') && <Pill tone="warning">Browser Start held</Pill>}
             </div>
           </li>;
         })}</ul>
@@ -398,6 +414,8 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
           {isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
           <Pill>{entry.enabled ? `Scheduled · ${entry.intervalMinutes} min` : 'Schedule off'}</Pill>
           <Pill tone={entry.dryRun ? 'accent' : 'warning'}>{entry.dryRun ? 'Dry run' : 'Live mode'}</Pill>
+          <Pill tone={entry.nativeMode === 'CREATE_SUGGESTIONS' ? 'muted' : 'warning'}>Native: {MODES[entry.nativeMode] ?? 'Unverified'}</Pill>
+          {entry.lastResult?.at && <span className="text-xs text-port-text-muted">Last check · {formatDateTime(entry.lastResult.at)}</span>}
           <Outcome result={entry.lastResult} />
         </div>
       </li>)}</ul> : null}
@@ -419,8 +437,8 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps }) {
 
 function AppOverview({ app, state, entries, disabled, busy, onSave, onRun }) {
   const discovery = useLoopDiscovery(state, app.id);
-  const freshMode = entry => discovery.data?.find(workspace => workspace.workspaceId === entry.workspaceId
-    && workspace.repository?.toLowerCase() === entry.repository?.toLowerCase())?.loops.find(loop => loop.loopId === entry.loopId)?.nativeMode;
+  const findWorkspace = entry => discovery.data?.find(workspace => workspace.workspaceId === entry.workspaceId
+    && workspace.repository?.toLowerCase() === entry.repository?.toLowerCase());
   return <>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold text-port-text">Loops for {app.name}</h2>
@@ -428,8 +446,10 @@ function AppOverview({ app, state, entries, disabled, busy, onSave, onRun }) {
     </div>
     {!entries.length && <p className="text-sm text-port-text-muted">No local automation registered for this app.</p>}
     {entries.map(entry => {
-      const mode = discovery.error ? undefined : freshMode(entry);
-      return <LoopCard key={loopKey(entry)} discoveredMode={mode} entry={mode === undefined ? entry : { ...entry, nativeMode: mode }} state={state} disabled={disabled} busy={busy} onSave={onSave} onRun={onRun} />;
+      const workspace = findWorkspace(entry);
+      const loop = workspace?.loops.find(loop => loop.loopId === entry.loopId);
+      const observation = modeObservation(entry, workspace, loop, !!discovery.error || discovery.loading || !discoveryAvailable(state));
+      return <LoopCard key={loopKey(entry)} observation={observation} entry={{ ...entry, nativeMode: observation.mode }} state={state} disabled={disabled} busy={busy} onSave={onSave} onRun={onRun} />;
     })}
     <AddLoop state={state} discovery={discovery} entries={entries} disabled={disabled} busy={busy || state.running.length > 0} onSave={onSave} />
   </>;
