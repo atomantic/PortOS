@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
+import SearchField from '../ui/SearchField';
+import TabPills, { TabPanel } from '../ui/TabPills';
+import { filterBySearchQuery } from '../../lib/listSearch.js';
 import PageSkeleton from '../ui/PageSkeleton';
 import ToggleSwitch from '../ToggleSwitch';
 import RiggingRuntimeCard from './RiggingRuntimeCard';
@@ -17,6 +20,12 @@ import {
   updateInstanceFeatureGroup,
   updateNavDomains,
 } from '../../services/apiSystem.js';
+
+const VIEWS = [
+  { id: 'instance', label: 'Instance features' },
+  { id: 'sidebar', label: 'Sidebar visibility' },
+];
+const searchFields = ({ label, description }) => [label, description];
 
 // How the current value was decided, so a user who never touched the toggle can
 // see that the install picked it up from a configured integration rather than
@@ -47,7 +56,7 @@ const SourceChoiceButton = ({ active, ariaLabel, children, disabled = false, onC
     aria-label={ariaLabel}
     disabled={disabled}
     onClick={onClick}
-    className={`min-h-[36px] px-3 py-1.5 text-xs rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
+    className={`min-h-[36px] pointer-coarse:min-h-[44px] px-3 py-1.5 text-xs rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
       ? 'bg-port-accent text-port-on-accent'
       : 'text-port-text-muted hover:text-port-text hover:bg-port-border/70'}`}
   >
@@ -57,6 +66,8 @@ const SourceChoiceButton = ({ active, ariaLabel, children, disabled = false, onC
 
 export function InstanceFeaturesTab() {
   const { features, groups, domains, error, reload } = useInstanceFeatures();
+  const [view, setView] = useState('instance');
+  const [query, setQuery] = useState('');
   const [savingId, setSavingId] = useState(null);
   const [eidoverseDrawerOpen, setEidoverseDrawerOpen] = useState(false);
   const [updatingEidoverseSource, setUpdatingEidoverseSource] = useState(false);
@@ -188,24 +199,28 @@ export function InstanceFeaturesTab() {
 
   if (features === null) return <PageSkeleton header="none" label="Loading instance features" cards={3} sidebar={false} />;
 
-  // Ungrouped features render unchanged, one card each. A grouped feature
-  // renders once, as part of its group's card, at the position of the first
-  // member the registry lists — so the overall order still follows the
-  // registry. When the group's own record isn't in `groups` (still loading,
-  // or a response that carries `features` but an empty/missing `groups`
-  // list), fall back to rendering each member as its own ungrouped card
-  // instead of a group row with nothing to key off — a feature must never
-  // vanish from the tab just because its group's metadata didn't load.
-  const groupsById = new Map((groups || []).map((group) => [group.id, group]));
-  const renderedGroupIds = new Set();
+  const hasDomains = Boolean(domains?.length);
+  const sidebar = hasDomains && view === 'sidebar';
+  const visibleDomains = filterBySearchQuery(domains || [], query, searchFields);
+  const groupsById = new Map((groups || []).map(group => [group.id, group]));
+  const visibleFeatures = filterBySearchQuery(features, query, feature => [
+    ...searchFields(feature), groupsById.get(feature.group)?.label,
+  ]);
+
+  // Keep registry order and render individual controls when group metadata is unavailable.
+  const groupRows = new Map();
   const rows = [];
-  for (const feature of features) {
-    if (feature.group && groupsById.has(feature.group)) {
-      if (renderedGroupIds.has(feature.group)) continue;
-      renderedGroupIds.add(feature.group);
-      rows.push({ kind: 'group', group: groupsById.get(feature.group), members: features.filter((f) => f.group === feature.group) });
+  for (const feature of visibleFeatures) {
+    const group = groupsById.get(feature.group);
+    if (group) {
+      if (!groupRows.has(group.id)) {
+        const row = { group, members: [] };
+        groupRows.set(group.id, row);
+        rows.push(row);
+      }
+      groupRows.get(group.id).members.push(feature);
     } else {
-      rows.push({ kind: 'feature', feature });
+      rows.push({ feature });
     }
   }
 
@@ -223,22 +238,53 @@ export function InstanceFeaturesTab() {
     return (
       <div
         key={feature.id}
-        className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 bg-port-card border border-port-border rounded-lg p-4"
+        className="flex flex-wrap items-center justify-between gap-x-3 px-3 py-2"
       >
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-port-text">{feature.label}</h3>
-          <p className="text-sm text-port-text-muted mt-1">{feature.description}</p>
-          <p className={`text-xs mt-2 ${feature.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
+        <div className="min-w-0 grow basis-32">
+          <details>
+            <summary className="cursor-pointer py-1 pointer-coarse:py-3 text-sm font-semibold text-port-text">{feature.label}</summary>
+            <p className="text-sm text-port-text-muted">{feature.description}</p>
+            {hint && !isRigging && <p className="text-xs text-port-text-muted">{hint}</p>}
+          </details>
+          <p className={`text-xs mt-0.5 ${feature.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
             {needsInstall
               ? (setup?.partial ? 'Installation needs to be resumed' : 'Not installed')
               : (feature.enabled
                 ? 'Active on this instance'
                 : (isEidoverse ? 'Installed but disabled on this instance' : 'Not used on this instance'))}
           </p>
-          {hint && !isRigging && <p className="text-xs text-port-text-muted mt-1">{hint}</p>}
-          {/* Rigging's own card states the runtime's status precisely; the
-              generic "no <label> instance is configured" hint would talk about
-              an integration this feature does not have. */}
+        </div>
+        {needsInstall ? (
+          <button
+            type="button"
+            onClick={() => setEidoverseDrawerOpen(true)}
+            disabled={savingId !== null}
+            className="port-btn port-btn-primary shrink-0 min-h-[44px]"
+          >
+            {setup?.partial ? 'Resume install' : 'Install & enable'}
+          </button>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {isEidoverse && (
+              <button
+                type="button"
+                onClick={() => setEidoverseDrawerOpen(true)}
+                disabled={savingId !== null}
+                className="port-btn port-btn-secondary shrink-0 min-h-[44px]"
+              >
+                Configure source
+              </button>
+            )}
+            <ToggleSwitch
+              enabled={feature.enabled}
+              onChange={() => handleToggle(feature)}
+              disabled={savingId !== null}
+              ariaLabel={`${feature.label} on this instance`}
+              className="mt-1"
+            />
+          </div>
+        )}
+        <div className="w-full min-w-0 empty:hidden">
           {isRigging && <RiggingRuntimeCard enabled={feature.enabled} />}
           {feature.id === 'docker-containment' && feature.enabled && <DockerContainmentCard />}
           {feature.id === 'stitch-loop' && feature.enabled && <StitchReportingCard />}
@@ -265,57 +311,18 @@ export function InstanceFeaturesTab() {
             </div>
           )}
         </div>
-        {needsInstall ? (
-          <button
-            type="button"
-            onClick={() => setEidoverseDrawerOpen(true)}
-            disabled={savingId !== null}
-            className="port-btn port-btn-primary shrink-0 min-h-[44px]"
-          >
-            {setup?.partial ? 'Resume install' : 'Install & enable'}
-          </button>
-        ) : (
-          <div className="flex items-center gap-3 shrink-0">
-            {isEidoverse && (
-              <button
-                type="button"
-                onClick={() => setEidoverseDrawerOpen(true)}
-                disabled={savingId !== null}
-                className="port-btn port-btn-secondary shrink-0 min-h-[44px]"
-              >
-                Configure source
-              </button>
-            )}
-            <ToggleSwitch
-              enabled={feature.enabled}
-              onChange={() => handleToggle(feature)}
-              disabled={savingId !== null}
-              ariaLabel={`${feature.label} on this instance`}
-              className="mt-1"
-            />
-          </div>
-        )}
       </div>
     );
   };
 
-  // Settings > Features renders groups (#40): a group row with its own toggle,
-  // member rows beneath it showing effective state and a three-way override
-  // control. `group` can be undefined for one render if `groups` hasn't loaded
-  // yet even though `features` has (they load together in practice) — render
-  // nothing rather than crash on a lookup miss.
   const renderGroupCard = (group, members) => {
-    if (!group) return null;
     return (
-      <div key={`group-${group.id}`} className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
+      <div key={`group-${group.id}`} className="px-3 py-2">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-port-text">{group.label}</h3>
-            <p className="text-sm text-port-text-muted mt-1">{group.description}</p>
-            <p className={`text-xs mt-2 ${group.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
-              {group.enabled
-                ? 'Group active — each member below follows its own state'
-                : 'Group off — members stay hidden unless individually overridden to On'}
+            <p className={`text-xs mt-0.5 ${group.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
+              {group.enabled ? 'Group active' : 'Group off'}
             </p>
           </div>
           <ToggleSwitch
@@ -326,55 +333,59 @@ export function InstanceFeaturesTab() {
             className="mt-1"
           />
         </div>
-        <div className="pl-4 border-l border-port-border space-y-3">
-          {members.map((feature) => {
-            const hint = sourceHint(feature);
-            const override = overrideOf(feature);
-            return (
-              <div key={feature.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="min-w-0">
-                  <h4 className="text-sm font-medium text-port-text">{feature.label}</h4>
-                  <p className="text-xs text-port-text-muted mt-0.5">{feature.description}</p>
-                  <p className={`text-xs mt-1 ${feature.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
-                    {feature.enabled ? 'Active on this instance' : 'Not used on this instance'}
-                    {feature.source === 'group-off' && ' — hidden by the group toggle above'}
-                  </p>
-                  {hint && <p className="text-xs text-port-text-muted mt-1">{hint}</p>}
+        <details open={query.trim() ? true : undefined} className="mt-1">
+          <summary className="cursor-pointer py-2 pointer-coarse:py-3 text-sm text-port-accent">{group.label} member overrides</summary>
+          <p className="text-sm text-port-text-muted">{group.description} Members inherit their default unless set to On or Off.</p>
+          <div className="pl-3 border-l border-port-border space-y-2 mt-2">
+            {members.map((feature) => {
+              const hint = sourceHint(feature);
+              const override = overrideOf(feature);
+              return (
+                <div key={feature.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-medium text-port-text">{feature.label}</h4>
+                    <p className="text-xs text-port-text-muted mt-0.5">{feature.description}</p>
+                    <p className={`text-xs mt-1 ${feature.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
+                      {feature.enabled ? 'Active on this instance' : 'Not used on this instance'}
+                      {feature.source === 'group-off' && ' — hidden by the group toggle above'}
+                    </p>
+                    {hint && <p className="text-xs text-port-text-muted mt-1">{hint}</p>}
+                  </div>
+                  <div
+                    role="group"
+                    aria-label={`${feature.label} override`}
+                    className="inline-flex gap-1 rounded-lg border border-port-border p-1 shrink-0"
+                  >
+                    <SourceChoiceButton
+                      active={override === 'inherit'}
+                      ariaLabel={`Inherit (${feature.label})`}
+                      disabled={savingId !== null}
+                      onClick={() => handleOverrideChange(feature, 'inherit')}
+                    >
+                      Inherit
+                    </SourceChoiceButton>
+                    <SourceChoiceButton
+                      active={override === 'on'}
+                      ariaLabel={`On (${feature.label})`}
+                      disabled={savingId !== null}
+                      onClick={() => handleOverrideChange(feature, 'on')}
+                    >
+                      On
+                    </SourceChoiceButton>
+                    <SourceChoiceButton
+                      active={override === 'off'}
+                      ariaLabel={`Off (${feature.label})`}
+                      disabled={savingId !== null}
+                      onClick={() => handleOverrideChange(feature, 'off')}
+                    >
+                      Off
+                    </SourceChoiceButton>
+                  </div>
                 </div>
-                <div
-                  role="group"
-                  aria-label={`${feature.label} override`}
-                  className="inline-flex gap-1 rounded-lg border border-port-border p-1 shrink-0"
-                >
-                  <SourceChoiceButton
-                    active={override === 'inherit'}
-                    ariaLabel={`Inherit (${feature.label})`}
-                    disabled={savingId !== null}
-                    onClick={() => handleOverrideChange(feature, 'inherit')}
-                  >
-                    Inherit
-                  </SourceChoiceButton>
-                  <SourceChoiceButton
-                    active={override === 'on'}
-                    ariaLabel={`On (${feature.label})`}
-                    disabled={savingId !== null}
-                    onClick={() => handleOverrideChange(feature, 'on')}
-                  >
-                    On
-                  </SourceChoiceButton>
-                  <SourceChoiceButton
-                    active={override === 'off'}
-                    ariaLabel={`Off (${feature.label})`}
-                    disabled={savingId !== null}
-                    onClick={() => handleOverrideChange(feature, 'off')}
-                  >
-                    Off
-                  </SourceChoiceButton>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </details>
       </div>
     );
   };
@@ -382,58 +393,60 @@ export function InstanceFeaturesTab() {
   const eidoverseFeature = features.find((feature) => feature.id === 'eidoverse') || null;
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      {Array.isArray(domains) && domains.length > 0 && (
-        <section aria-labelledby="sidebar-domains-heading" className="space-y-3">
-          <div>
-            <h2 id="sidebar-domains-heading" className="text-lg font-semibold text-port-text">Sidebar domains</h2>
-            <p className="text-sm text-port-text-muted mt-1">
-              Choose which optional domains appear in the sidebar and the ⌘K palette. Hiding a domain only changes navigation visibility — background sync, reminders, metrics, and direct links stay active.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {domains.map((domain) => (
-              <div
-                key={domain.id}
-                className="flex items-start justify-between gap-4 bg-port-card border border-port-border rounded-lg p-3.5"
-              >
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-port-text">{domain.label}</h3>
-                  <p className="text-xs text-port-text-muted mt-1">{domain.description}</p>
-                  <p className={`text-xs mt-1.5 ${domain.enabled ? 'text-port-success' : 'text-port-text-muted'}`}>
-                    {domain.enabled ? 'Shown in navigation' : 'Hidden from navigation'}
-                  </p>
-                </div>
-                <ToggleSwitch
-                  enabled={domain.enabled}
-                  onChange={() => handleDomainToggle(domain)}
-                  disabled={savingId !== null}
-                  ariaLabel={`Show ${domain.label} in navigation`}
-                  className="mt-1 shrink-0"
-                />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <div>
-        <h2 className="text-lg font-semibold text-port-text">Instance features</h2>
-        <p className="text-sm text-port-text-muted mt-1">
-          Choose which optional PortOS features this install actively uses. A disabled feature drops out of the sidebar and the ⌘K palette, and stops contributing passive metrics, reminders, and proactive prompts — its pages stay reachable by direct link.
+    <div className="max-w-3xl space-y-3">
+      {hasDomains ? (
+        <TabPills
+          tabs={VIEWS}
+          activeTab={view}
+          variant="pills"
+          ariaLabel="Feature settings"
+          controlsIdPrefix="feature-settings"
+          onChange={next => {
+            if (next !== view) {
+              setView(next);
+              setQuery('');
+            }
+          }}
+        />
+      ) : <h2 className="text-lg font-semibold text-port-text">Instance features</h2>}
+      <TabPanel prefix="feature-settings" tabId={hasDomains ? view : null} className="space-y-3">
+        <p className="text-sm text-port-text-muted">
+          {sidebar
+            ? 'Choose what appears in the sidebar and command palette. Background activity and direct links stay available.'
+            : 'Choose which features run on this instance. Disabling a feature removes its navigation, passive metrics, reminders and prompts. Direct links stay available.'}
         </p>
-      </div>
-
-      <div className="space-y-3">
-        {rows.map((row) => (
-          row.kind === 'group' ? renderGroupCard(row.group, row.members) : renderFeatureCard(row.feature)
-        ))}
-        {features.length === 0 && (
-          <div className="bg-port-card border border-port-border rounded-lg p-4 text-sm text-port-text-muted">
-            No optional features are registered for this version of PortOS.
-          </div>
-        )}
-      </div>
+        <SearchField
+          label={sidebar ? 'Search sidebar visibility' : 'Search instance features'}
+          placeholder={sidebar ? 'Search sidebar domains…' : 'Search instance features…'}
+          value={query}
+          onChange={setQuery}
+          results={sidebar ? visibleDomains.length : visibleFeatures.length}
+        />
+        <div className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
+          {sidebar ? visibleDomains.map(domain => (
+            <div key={domain.id} className="flex items-center justify-between gap-3 px-3 py-2">
+              <div className="min-w-0">
+                <details>
+                  <summary className="cursor-pointer py-1 pointer-coarse:py-3 text-sm font-semibold text-port-text">{domain.label}</summary>
+                  <p className="text-sm text-port-text-muted">{domain.description}</p>
+                </details>
+                <p className="text-xs text-port-text-muted">{domain.enabled ? 'Shown in navigation' : 'Hidden from navigation'}</p>
+              </div>
+              <ToggleSwitch
+                enabled={domain.enabled}
+                disabled={savingId !== null}
+                onChange={() => handleDomainToggle(domain)}
+                ariaLabel={`Show ${domain.label} in navigation`}
+              />
+            </div>
+          )) : rows.map(row => row.group ? renderGroupCard(row.group, row.members) : renderFeatureCard(row.feature))}
+          {(sidebar ? visibleDomains.length : rows.length) === 0 && (
+            <p className="p-3 text-sm text-port-text-muted">
+              {query.trim() ? 'No matches for this search.' : 'No optional features are registered for this version of PortOS.'}
+            </p>
+          )}
+        </div>
+      </TabPanel>
 
       <EidoverseSetupDrawer
         open={eidoverseDrawerOpen}
