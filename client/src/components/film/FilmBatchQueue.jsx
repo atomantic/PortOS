@@ -193,7 +193,7 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
  * `rendering` is the set of shots with a queued or running job, `waitingCount` how many of the jobs Cancel queued drops, `failed` the failed job of each shot a retry would re-queue, by shot id.
  * `practiceOffer` puts the one-minute drill link beside the strip, outside its live region.
  */
-export function BatchQueueStrip({ noun, rendering, waitingCount, failed, queue, practiceOffer = false }) {
+function BatchQueueStrip({ noun, rendering, waitingCount, failed, queue, practiceOffer = false }) {
   const failedCount = failed.size;
   if (rendering.size === 0 && failedCount === 0) return null;
   const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
@@ -221,7 +221,7 @@ export function BatchQueueStrip({ noun, rendering, waitingCount, failed, queue, 
 }
 
 /** `waiting` is the batch's queued jobs, front of the queue first. A running job is not listed: it cannot be moved. */
-export function BatchWaitingList({ noun, waiting, scenes }) {
+function BatchWaitingList({ noun, waiting, scenes }) {
   const { movingNext, runNext } = useRunMediaJobNext();
   if (waiting.length === 0) return null;
   return (
