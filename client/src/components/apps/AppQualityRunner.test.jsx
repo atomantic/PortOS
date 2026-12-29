@@ -38,11 +38,12 @@ it('launches missing checks with visible mode and effort, then exposes held runn
   render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
   const button = screen.getByRole('button', { name: 'Run 2 checks now' });
   await awaitEnabled(button);
+  expect(screen.getByLabelText('Audit depth')).toHaveValue('deep');
   fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'fix' } });
   fireEvent.click(screen.getByText('Use high effort'));
   fireEvent.click(button);
   await screen.findByRole('link', { name: 'Open runner settings' });
-  expect(startMaintenanceRun).toHaveBeenCalledWith({ appId: 'app-1', providerId: 'codex', model: 'gpt-5', effort: 'high', mode: 'fix', prCompletion: 'inherit', claimBetweenAudits: false, taskTypes: ['security', 'ux'] }, { silent: true });
+  expect(startMaintenanceRun).toHaveBeenCalledWith({ appId: 'app-1', providerId: 'codex', model: 'gpt-5', effort: 'high', mode: 'fix', auditDepth: 'deep', prCompletion: 'inherit', claimBetweenAudits: false, taskTypes: ['security', 'ux'] }, { silent: true });
   expect(button).toBeEnabled();
 });
 
@@ -102,7 +103,7 @@ it('allows one category and recovers from launch failure without reporting a run
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toHaveTextContent('Provider unavailable');
   expect(button).toBeEnabled();
-  expect(startMaintenanceRun.mock.calls[0][0]).toMatchObject({ mode: 'file-issues', taskTypes: ['performance'] });
+  expect(startMaintenanceRun.mock.calls[0][0]).toMatchObject({ mode: 'file-issues', auditDepth: 'deep', taskTypes: ['performance'] });
 });
 
 it('preserves run overrides when reopening the drawer for one category', async () => {
@@ -110,6 +111,7 @@ it('preserves run overrides when reopening the drawer for one category', async (
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   fireEvent.click(screen.getByRole('link', { name: 'Run checks' }));
   await findEnabledByRole('button', { name: 'Run 2 checks now' });
+  fireEvent.change(screen.getByLabelText('Audit depth'), { target: { value: 'quick' } });
   fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'fix' } });
   fireEvent.click(screen.getByText('Use high effort'));
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -118,9 +120,10 @@ it('preserves run overrides when reopening the drawer for one category', async (
   fireEvent.click(screen.getByRole('link', { name: 'Run Security check' }));
   expect(screen.getByLabelText('Checks')).toHaveValue('security');
   expect(screen.getByLabelText('Mode')).toHaveValue('fix');
+  expect(screen.getByLabelText('Audit depth')).toHaveValue('quick');
   fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
   await waitFor(() => expect(startMaintenanceRun).toHaveBeenCalledWith(
-    { appId: 'app-1', providerId: 'codex', model: 'gpt-5', effort: 'high', mode: 'fix', prCompletion: 'inherit', claimBetweenAudits: false, taskTypes: ['security'], explicitCheck: true },
+    { appId: 'app-1', providerId: 'codex', model: 'gpt-5', effort: 'high', mode: 'fix', auditDepth: 'quick', prCompletion: 'inherit', claimBetweenAudits: false, taskTypes: ['security'], explicitCheck: true },
     { silent: true }
   ));
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -396,7 +399,7 @@ it('explains extended Deep and preserves old evidence without offering legacy re
     deepAudits: { step: { discoveryComplete: false, reviewedUnits: 0, totalUnits: 8, satisfiedPasses: 8, requiredPasses: 32, blockedUnits: 1, pendingCandidates: 2, deliveryComplete: false } } };
   getMaintenanceRuns.mockResolvedValue({ runs: [run] });
   render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
-  fireEvent.change(screen.getByLabelText('Audit depth'), { target: { value: 'deep' } });
+  expect(screen.getByLabelText('Audit depth')).toHaveValue('deep');
   expect(await screen.findByText(/8\/32 pass requirements/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Resume Deep audit' })).not.toBeInTheDocument();
   expect(screen.getByText(/Historical exhaustive audit/)).toBeInTheDocument();

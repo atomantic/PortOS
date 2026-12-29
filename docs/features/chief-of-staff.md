@@ -88,7 +88,7 @@ The Persistent Mind is separately opt-in. Its decision journal stores typed, sou
 
 ### Maintenance runs
 
-A maintenance run walks a sequence of audits against one app, with the provider, model and effort you pick. Start one from the app's **Quality** tab (**Run now** or **Run N checks now**) or from **Chief of Staff → Schedule → Quality audit batch**, which can also run on a schedule. Each step starts when the one before it finishes. A run can file issues or fix what it finds. Neither place works on your issues: that is the separate **`claim-issue`** task on the Schedule page. A run skips the schedule's own on/off switches, but the master Improve switch still applies.
+A maintenance run walks a sequence of audits against one app, with the provider, model and effort you pick. Start one from the app's **Quality** tab (**Run now** or **Run N checks now**) or from **Chief of Staff → Schedule → Quality audit batch**, which can also run on a schedule. New Quality-tab runs and the Quality audit batch default to **Deep** (extended investigation); select **Quick** for a focused scan. Explicitly saved schedule depths are unchanged. Each step starts when the one before it finishes. A run can file issues or fix what it finds. Neither place works on your issues: that is the separate **`claim-issue`** task on the Schedule page. A run skips the schedule's own on/off switches, but the master Improve switch still applies.
 
 ### Disk space and performance
 
