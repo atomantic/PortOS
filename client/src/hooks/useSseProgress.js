@@ -25,14 +25,14 @@ const TERMINAL_TYPES = new Set(['complete', 'canceled', 'cancelled', 'error', 'p
 /** True when a frame is one of the stream-ending types this hook closes on. */
 export const isTerminalSseFrame = (frame) => TERMINAL_TYPES.has(frame?.type);
 
-export const DEFAULT_MAX_SSE_FRAMES = 200;
+const DEFAULT_MAX_SSE_FRAMES = 200;
 
 // One shared empty history so a `maxFrames: 0` consumer's `frames` keeps a
 // stable identity (every setFrames(EMPTY_FRAMES) bails out as a no-op).
 const EMPTY_FRAMES = Object.freeze([]);
 
 /** Append a frame, dropping the oldest ones so at most `max` are retained. */
-export const appendBoundedFrame = (frames, frame, max) => (
+const appendBoundedFrame = (frames, frame, max) => (
   frames.length < max ? [...frames, frame] : [...frames.slice(frames.length - max + 1), frame]
 );
 

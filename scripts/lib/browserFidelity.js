@@ -14,7 +14,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 
 // The gate has a scripts-only checkout. The exact tested tree binds renderer
 // source; this digest binds the canonical selection and its completeness rule.
-export function browserFidelityProfileDigest() {
+function browserFidelityProfileDigest() {
   const source = readFileSync(new URL('./browserTestProfiles.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
   return digest(JSON.stringify({ version: 1, manifest: BROWSER_FIDELITY_TESTS,
     args: browserTestProfileArgs('fidelity'), source }));

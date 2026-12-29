@@ -9,6 +9,7 @@ import { getPostProgress } from '../../../services/apiMeatspace.js';
 import useChartColors from '../../../hooks/useChartColors.js';
 import { formatDurationMin } from '../../../lib/formatters';
 import { DRILL_LABELS, DRILL_TO_DOMAIN, domainLabel } from './constants';
+import { describeRecovery } from './postRecovery';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import ListLoadError from '../../ui/ListLoadError';
 import StatCard from '../../ui/StatCard';
@@ -164,8 +165,42 @@ export default function PostProgress({ subtab, onBack }) {
 
   const streak = progress?.streak || { current: 0, longest: 0 };
   const totals = progress?.totals || { minutesTrained: 0, sessions: 0, practiceEntries: 0 };
-  const mastery = progress?.mastery || { multiplication: null, mathLadders: {}, cognitive: {}, memoryItems: [], reviews: undefined };
-  const mathLadderMastery = Object.values(mastery.mathLadders || {}).filter(Boolean);
+  const mastery = progress?.mastery || {
+    multiplication: null,
+    powers: null,
+    appliedNumeracy: null,
+    mathLadders: {},
+    cognitive: {},
+    memoryItems: [],
+    reviews: undefined,
+  };
+  const mathLadderMastery = [
+    mastery.multiplication && {
+      ...mastery.multiplication,
+      type: mastery.multiplication.type || 'multiplication',
+      label: mastery.multiplication.label || mastery.multiplication.description || '',
+      sampleUnit: mastery.multiplication.sampleUnit || 'questions',
+    },
+    mastery.powers && {
+      ...mastery.powers,
+      type: mastery.powers.type || 'powers',
+      label: mastery.powers.label || mastery.powers.description || '',
+      sampleUnit: mastery.powers.sampleUnit || 'questions',
+    },
+    ...Object.entries(mastery.mathLadders || {})
+      .filter(([, info]) => Boolean(info))
+      .map(([type, info]) => ({
+        ...info,
+        type: info.type || type,
+        sampleUnit: info.sampleUnit || 'runs',
+      })),
+    mastery.appliedNumeracy && {
+      ...mastery.appliedNumeracy,
+      type: mastery.appliedNumeracy.type || 'applied-numeracy',
+      label: mastery.appliedNumeracy.label || (mastery.appliedNumeracy.difficulty != null ? `Level ${mastery.appliedNumeracy.difficulty}` : ''),
+      sampleUnit: mastery.appliedNumeracy.sampleUnit || 'runs',
+    },
+  ].filter(Boolean);
   const cognitiveMastery = Object.values(mastery.cognitive || {}).filter(Boolean);
   const memoryUnavailable = progress?.mastery?.memoryItems === null;
   const memoryItems = Array.isArray(mastery.memoryItems) ? mastery.memoryItems : [];
@@ -380,19 +415,6 @@ export default function PostProgress({ subtab, onBack }) {
 
           {/* Mastery panel */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
-            {mastery.multiplication && (
-              <div className="bg-port-card border border-port-border rounded-lg p-4">
-                <h3 className="text-sm font-medium text-gray-400 mb-3">Multiplication Ladder</h3>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-mono font-bold text-white">L{mastery.multiplication.level}</span>
-                  <span className="text-sm text-gray-400">{mastery.multiplication.description}</span>
-                </div>
-                <div className="text-xs text-gray-500 mt-1">
-                  Earned floor: L{mastery.multiplication.floorLevel}
-                </div>
-              </div>
-            )}
-
             {mathLadderMastery.length > 0 && (
               <LadderGroupCard title="Math Ladders" ladders={mathLadderMastery} />
             )}
@@ -513,30 +535,40 @@ function LadderGroupCard({ title, ladders }) {
       <h3 className="text-sm font-medium text-port-text-muted mb-3">{title}</h3>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {ladders.map(info => {
-          const current = (info.levels || []).find(level => level.level === info.level) || {};
+          const levels = Array.isArray(info.levels) ? info.levels : [];
+          const current = levels.find(level => level.level === info.level) || {};
           const targetAccuracy = info.thresholds?.targetAccuracy ?? 0;
           const minSamples = info.thresholds?.minSamples ?? 0;
+          const sampleUnitLabel = info.sampleUnit === 'questions' ? 'answered questions' : 'exact-rung runs';
+          const label = info.label || info.description || '';
+          const recovery = describeRecovery(info);
           const action = info.decision?.action || (info.currentMastered ? 'mastered' : 'hold');
+          const badgeLabel = recovery ? recovery.badgeLabel : (action === 'promote' ? 'promoted' : action);
+          const badgeClass = recovery
+            ? (recovery.tone === 'accent'
+              ? 'bg-port-accent/15 text-port-accent'
+              : 'bg-port-warning/15 text-port-warning')
+            : (action === 'promote' || action === 'mastered'
+              ? 'bg-port-success/15 text-port-success'
+              : 'bg-port-warning/15 text-port-warning');
           return (
             <div key={info.type} className="rounded-lg border border-port-border/60 bg-port-bg/40 p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-sm text-port-text">{DRILL_LABELS[info.type] || info.type}</div>
                   <div className="text-xs text-port-text-muted">
-                    L{info.level} · Level {info.level + 1} of {info.levels?.length || 0} · {info.label}
+                    {levels.length > 0
+                      ? `L${info.level} · Level ${info.level + 1} of ${levels.length}${label ? ` · ${label}` : ''}`
+                      : `L${info.level}${label ? ` · ${label}` : ''}`}
                   </div>
                 </div>
-                <span className={`text-[0.65rem] uppercase tracking-wide px-2 py-0.5 rounded-full ${
-                  action === 'promote' || action === 'mastered'
-                    ? 'bg-port-success/15 text-port-success'
-                    : 'bg-port-warning/15 text-port-warning'
-                }`}>
-                  {action === 'promote' ? 'promoted' : action}
+                <span className={`shrink-0 text-[0.65rem] uppercase tracking-wide px-2 py-0.5 rounded-full ${badgeClass}`}>
+                  {badgeLabel}
                 </span>
               </div>
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-port-text-muted">
                 {info.floorLevel != null && <span>Earned floor: L{info.floorLevel}</span>}
-                <span>{current.samples || 0}/{minSamples} exact-rung runs</span>
+                <span>{current.samples || 0}/{minSamples} {sampleUnitLabel}</span>
                 <span>{Math.round((current.accuracy || 0) * 100)}% / {Math.round(targetAccuracy * 100)}% accuracy</span>
                 {info.thresholds?.minCompletion != null && (
                   <span>{Math.round((current.completion || 0) * 100)}% avg completion (≥{Math.round(info.thresholds.minCompletion * 100)}% qualifies)</span>
@@ -546,6 +578,11 @@ function LadderGroupCard({ title, ladders }) {
                   <span>{current.avgResponseMs > 0 ? `${(current.avgResponseMs / 1000).toFixed(1)}s` : '—'} / ≤{(current.targetMs / 1000).toFixed(1)}s</span>
                 )}
               </div>
+              {recovery && (
+                <p className={`mt-2 text-xs ${recovery.tone === 'accent' ? 'text-port-accent' : 'text-port-warning'}`}>
+                  {recovery.explanation}
+                </p>
+              )}
             </div>
           );
         })}

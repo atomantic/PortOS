@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { isCompositeActionFile } from './compositeActions.js';
 
 export const SHELL_FILE_RE = /\.sh$/;
-export const SHELLCHECK_TOOLING_FILES = Object.freeze([
+const SHELLCHECK_TOOLING_FILES = Object.freeze([
   'scripts/lib/shellcheck.js',
   'scripts/lib/compositeActions.js',
   'scripts/run-shellcheck.js',

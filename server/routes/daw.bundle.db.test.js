@@ -514,7 +514,7 @@ it.skipIf(!ready)('streams a large ZIP64 DAW import and resumes after an injecte
       browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
       page = await browser.newPage({ acceptDownloads: true });
       await page.goto(`${base}/fixture/${source.id}`);
-      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download').click()]);
       await download.saveAs(zip);
       await page.setInputFiles('#bundle', zip);
     } else {

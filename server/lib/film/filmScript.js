@@ -10,7 +10,7 @@ const creditsMarker = /^\[\[CREDITS (%[A-Z0-9][^[\]\r\n]*)\]\]$/i;
 const sound = /^\[\[SOUND\s+(.+?)\]\]$/i;
 // Script text may come from an import. A take can only name a gallery file.
 const take = /^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i;
-export const FILM_TAKE_REVIEWS = ['approved', 'rejected'];
+const FILM_TAKE_REVIEWS = ['approved', 'rejected'];
 // Why a take was rejected: reason tags at the end of its label. Not a field of their own, because an older
 // PortOS that syncs the script reads a fourth field as a broken note and refuses to render the film.
 const reasonTags = new RegExp(`(?:^|\\s+)#(?:${TAKE_REASONS.map(({ id }) => id).join('|')})(?=\\s|$)`, 'gi');

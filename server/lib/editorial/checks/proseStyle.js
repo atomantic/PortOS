@@ -34,6 +34,7 @@ import {
   readingLevelByScene,
   runDensityCheck,
   runManuscriptLlmCheck,
+  runSectionCheck,
   sceneReadingAnchor,
   sectionIssue,
   splitPhraseList,
@@ -284,35 +285,26 @@ export const proseStyleChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const allowPhrases = splitPhraseList(cfg.allowPhrases);
       const extraPhrases = splitPhraseList(cfg.extraPhrases);
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
       // One finding per distinct cliché (anchored to the first issue it appears
       // in) — a cliché repeated across the draft is one tic to fix, not many.
       const seenPhrases = new Set();
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const hits = findCliches(s?.content || '', { allowPhrases, extraPhrases });
-        for (const hit of hits) {
-          if (findings.length >= max) break;
-          const key = hit.phrase.toLowerCase();
-          if (seenPhrases.has(key)) continue;
-          seenPhrases.add(key);
-          const issueNumber = Number.isInteger(s?.number) ? s.number : null;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location: issueNumber != null ? `Issue ${issueNumber}` : 'Manuscript',
-            problem: `Cliché phrase "${hit.anchor}" — a stock simile/idiom that reads as filler and pulls readers out of the prose.`,
-            suggestion: 'Replace with fresh, specific phrasing true to this moment — or add it to this check\'s house-style allowlist if the cliché is intentional voice.',
-            anchorQuote: hit.anchor,
-            issueNumber,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          for (const hit of findCliches(text, { allowPhrases, extraPhrases })) {
+            const key = hit.phrase.toLowerCase();
+            if (seenPhrases.has(key)) continue;
+            seenPhrases.add(key);
+            if (!emit({
+              problem: `Cliché phrase "${hit.anchor}" — a stock simile/idiom that reads as filler and pulls readers out of the prose.`,
+              suggestion: 'Replace with fresh, specific phrasing true to this moment — or add it to this check\'s house-style allowlist if the cliché is intentional voice.',
+              anchorQuote: hit.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -347,30 +339,21 @@ export const proseStyleChecks = [
     ],
     gate: hasManuscript,
     run: (ctx) => {
-      const cfg = ctx.config || {};
-      const minStack = cfg.minStack ?? 3;
-      const max = cfg.maxFindings ?? 20;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const runs = findModifierStacking(s?.content || '', { minStack });
-        for (const run of runs) {
-          if (findings.length >= max) break;
-          const issueNumber = Number.isInteger(s?.number) ? s.number : null;
-          findings.push({
-            // A longer pile (5+) is more clearly overwriting — escalate above the low floor.
-            severity: escalateSeverity(ctx.severityDefault, run.count >= 5 ? 1 : 0),
-            category: 'style',
-            location: issueNumber != null ? `Issue ${issueNumber}` : 'Manuscript',
-            problem: `${run.count} modifiers stacked in a row ("${run.anchor}") — piling adjectives/adverbs dilutes each one and reads as overwriting.`,
-            suggestion: 'Cut to the one or two strongest, most specific modifiers (or replace the noun phrase with a stronger noun/verb).',
-            anchorQuote: run.anchor,
-            issueNumber,
-          });
-        }
-      }
-      return findings;
+      const minStack = ctx.config?.minStack ?? 3;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          for (const run of findModifierStacking(text, { minStack })) {
+            if (!emit({
+              // A longer pile (5+) is more clearly overwriting — escalate above the low floor.
+              severity: escalateSeverity(ctx.severityDefault, run.count >= 5 ? 1 : 0),
+              problem: `${run.count} modifiers stacked in a row ("${run.anchor}") — piling adjectives/adverbs dilutes each one and reads as overwriting.`,
+              suggestion: 'Cut to the one or two strongest, most specific modifiers (or replace the noun phrase with a stronger noun/verb).',
+              anchorQuote: run.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -506,7 +489,6 @@ export const proseStyleChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const density = cfg.densityPer1000 ?? 15;
       const allowWords = splitPhraseList(cfg.allowWords);
       const extraWords = splitPhraseList(cfg.extraWords);
@@ -515,52 +497,41 @@ export const proseStyleChecks = [
       // higher-severity tag signal (#1592). Opt back into the old flag-every-tag
       // behavior with `flagReportingTags`.
       const flagReportingTags = cfg.flagReportingTags === true;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const text = s?.content || '';
-        const words = tokenizeWords(text).length;
-        if (words === 0) continue;
-        const hits = findAdverbs(text, { allowWords, extraWords });
-        if (!hits.length) continue;
-        const rate = Math.round((hits.length / words) * 1000 * 10) / 10;
-        const tagHits = hits.filter((h) => h.dialogueTag && (flagReportingTags || h.tagAdverbKind === 'emotion'));
-        const { number, location } = sectionIssue(s);
-        // Emotion-telling dialogue-tag adverbs are flagged regardless of overall
-        // density (one "said angrily" is already a tell); the bulk -ly density is
-        // gated on rate. When `flagReportingTags` is on, the bucket also includes
-        // reporting tags ("said quietly"), so the wording stays neutral rather than
-        // claiming every match "names the feeling".
-        if (tagHits.length) {
-          const plural = tagHits.length === 1 ? '' : 's';
-          const problem = flagReportingTags
-            ? `${tagHits.length} adverb-laden dialogue tag${plural} (e.g. "${tagHits[0].anchor}") — a dialogue tag propped up by an adverb usually means the line itself should carry the tone.`
-            : `${tagHits.length} emotion-telling dialogue tag${plural} (e.g. "${tagHits[0].anchor}") — a dialogue tag that names the feeling usually means the line itself should carry the tone.`;
-          findings.push({
-            severity: escalateSeverity(ctx.severityDefault, 1),
-            category: 'style',
-            location,
-            problem,
-            suggestion: 'Cut the adverb and let the dialogue + action beat convey the tone ("she said angrily" → "she slammed the cup down. “Fine.”").',
-            anchorQuote: tagHits[0].anchor,
-            issueNumber: number,
-          });
-          if (findings.length >= max) break;
-        }
-        if (rate >= density) {
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `${hits.length} -ly adverbs (about ${rate}/1000 words) — adverb overuse, especially propping up weak verbs ("ran quickly").`,
-            suggestion: 'Replace verb+adverb pairs with one strong verb ("ran quickly" → "sprinted"); keep only the adverbs that change the meaning.',
-            anchorQuote: hits[0].anchor,
-            issueNumber: number,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          const words = tokenizeWords(text).length;
+          if (words === 0) return;
+          const hits = findAdverbs(text, { allowWords, extraWords });
+          if (!hits.length) return;
+          const rate = Math.round((hits.length / words) * 1000 * 10) / 10;
+          const tagHits = hits.filter((h) => h.dialogueTag && (flagReportingTags || h.tagAdverbKind === 'emotion'));
+          // Emotion-telling dialogue-tag adverbs are flagged regardless of overall
+          // density (one "said angrily" is already a tell); the bulk -ly density is
+          // gated on rate. When `flagReportingTags` is on, the bucket also includes
+          // reporting tags ("said quietly"), so the wording stays neutral rather than
+          // claiming every match "names the feeling".
+          if (tagHits.length) {
+            const plural = tagHits.length === 1 ? '' : 's';
+            const problem = flagReportingTags
+              ? `${tagHits.length} adverb-laden dialogue tag${plural} (e.g. "${tagHits[0].anchor}") — a dialogue tag propped up by an adverb usually means the line itself should carry the tone.`
+              : `${tagHits.length} emotion-telling dialogue tag${plural} (e.g. "${tagHits[0].anchor}") — a dialogue tag that names the feeling usually means the line itself should carry the tone.`;
+            if (!emit({
+              severity: escalateSeverity(ctx.severityDefault, 1),
+              problem,
+              suggestion: 'Cut the adverb and let the dialogue + action beat convey the tone ("she said angrily" → "she slammed the cup down. “Fine.”").',
+              anchorQuote: tagHits[0].anchor,
+            })) return;
+          }
+          if (rate >= density) {
+            emit({
+              problem: `${hits.length} -ly adverbs (about ${rate}/1000 words) — adverb overuse, especially propping up weak verbs ("ran quickly").`,
+              suggestion: 'Replace verb+adverb pairs with one strong verb ("ran quickly" → "sprinted"); keep only the adverbs that change the meaning.',
+              anchorQuote: hits[0].anchor,
+            });
+          }
+        },
+      });
     },
   },
   {
@@ -642,17 +613,17 @@ export const proseStyleChecks = [
       const findings = [];
       // Manuscript-wide gesture tally (an overused gesture is a whole-corpus tic,
       // not a per-issue one); track the first anchor + issue for each gesture.
-      const tally = new Map(); // base → { count, anchor, issueNumber }
+      const tally = new Map(); // base → { count, anchor, issueNumber, location }
       const bodyParts = [];
       for (const s of sections) {
         const { gestures, bodyParts: bp } = findGestures(s?.content || '', { allowWords, extraWords });
-        const { number } = sectionIssue(s);
+        const { number, location } = sectionIssue(s);
         for (const g of gestures) {
-          const cur = tally.get(g.base) || { count: 0, anchor: g.anchor, issueNumber: number };
+          const cur = tally.get(g.base) || { count: 0, anchor: g.anchor, issueNumber: number, location };
           cur.count += 1;
           tally.set(g.base, cur);
         }
-        for (const b of bp) bodyParts.push({ ...b, issueNumber: number });
+        for (const b of bp) bodyParts.push({ ...b, issueNumber: number, location });
       }
       // Overused-gesture findings (sorted by count, worst first).
       const overused = [...tally.entries()]
@@ -663,7 +634,7 @@ export const proseStyleChecks = [
         findings.push({
           severity: escalateSeverity(ctx.severityDefault, info.count >= maxPerGesture * 2 ? 1 : 0),
           category: 'style',
-          location: info.issueNumber != null ? `Issue ${info.issueNumber}` : 'Manuscript',
+          location: info.location,
           problem: `The gesture "${base}" appears about ${info.count} times across the manuscript — a repeated body-language tic readers notice.`,
           suggestion: 'Vary the beat or cut some entirely — let dialogue and context carry the emotion instead of a recurring nod/smile/shrug.',
           anchorQuote: info.anchor,
@@ -676,7 +647,7 @@ export const proseStyleChecks = [
         findings.push({
           severity: ctx.severityDefault,
           category: 'style',
-          location: b.issueNumber != null ? `Issue ${b.issueNumber}` : 'Manuscript',
+          location: b.location,
           problem: `Detached body part acting on its own ("${b.anchor}") — "body-part autonomy" reads oddly literal and is a common reader pet peeve.`,
           suggestion: 'Re-anchor the action to the character ("her eyes followed him" → "she watched him cross the room").',
           anchorQuote: b.anchor,
@@ -713,41 +684,27 @@ export const proseStyleChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const windowWords = cfg.windowWords ?? 50;
       const minRun = cfg.minOpenerRun ?? 3;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const text = s?.content || '';
-        const { number, location } = sectionIssue(s);
-        for (const echo of findWordEchoes(text, { windowWords })) {
-          if (findings.length >= max) break;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `The distinctive word "${echo.word}" repeats within ${echo.gap} words — a close echo readers notice.`,
-            suggestion: 'Vary the wording or move one instance further away (close repetition of an ordinary word is invisible; a distinctive one echoes).',
-            anchorQuote: echo.anchor,
-            issueNumber: number,
-          });
-        }
-        for (const run of findRepeatedOpeners(text, { minRun })) {
-          if (findings.length >= max) break;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location,
-            problem: `${run.count} sentences in a row open with "${run.word}" — monotonous sentence-start rhythm ("${run.word}… ${run.word}… ${run.word}…").`,
-            suggestion: 'Recast some openers — lead with a different subject, a subordinate clause, or merge sentences to break the pattern.',
-            anchorQuote: run.anchor,
-            issueNumber: number,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          for (const echo of findWordEchoes(text, { windowWords })) {
+            if (!emit({
+              problem: `The distinctive word "${echo.word}" repeats within ${echo.gap} words — a close echo readers notice.`,
+              suggestion: 'Vary the wording or move one instance further away (close repetition of an ordinary word is invisible; a distinctive one echoes).',
+              anchorQuote: echo.anchor,
+            })) return;
+          }
+          for (const run of findRepeatedOpeners(text, { minRun })) {
+            if (!emit({
+              problem: `${run.count} sentences in a row open with "${run.word}" — monotonous sentence-start rhythm ("${run.word}… ${run.word}… ${run.word}…").`,
+              suggestion: 'Recast some openers — lead with a different subject, a subordinate clause, or merge sentences to break the pattern.',
+              anchorQuote: run.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
   {
@@ -778,28 +735,21 @@ export const proseStyleChecks = [
     gate: hasManuscript,
     run: (ctx) => {
       const cfg = ctx.config || {};
-      const max = cfg.maxFindings ?? 20;
       const minVariation = cfg.minVariation ?? 0.35;
       const minSentences = cfg.minSentences ?? 8;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const r = measureSentenceRhythm(s?.content || '', { minSentences });
-        if (!r || r.cv > minVariation) continue;
-        const { number, location } = sectionIssue(s);
-        const meanRounded = Math.round(r.mean);
-        findings.push({
-          severity: ctx.severityDefault,
-          category: 'style',
-          location,
-          problem: `Monotonous sentence rhythm — ${r.count} sentences averaging ${meanRounded} words with little length variation (variation ${Math.round(r.cv * 100) / 100}). A uniform cadence reads flat.`,
-          suggestion: 'Vary sentence length deliberately — cut a long sentence with a short punchy one, or combine choppy sentences to build momentum.',
-          anchorQuote: '',
-          issueNumber: number,
-        });
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          const r = measureSentenceRhythm(text, { minSentences });
+          if (!r || r.cv > minVariation) return;
+          const meanRounded = Math.round(r.mean);
+          emit({
+            problem: `Monotonous sentence rhythm — ${r.count} sentences averaging ${meanRounded} words with little length variation (variation ${Math.round(r.cv * 100) / 100}). A uniform cadence reads flat.`,
+            suggestion: 'Vary sentence length deliberately — cut a long sentence with a short punchy one, or combine choppy sentences to build momentum.',
+            anchorQuote: '',
+          });
+        },
+      });
     },
   },
   {
@@ -1263,35 +1213,25 @@ export const proseStyleChecks = [
     ],
     gate: hasManuscript,
     run: (ctx) => {
-      const cfg = ctx.config || {};
-      const minWords = cfg.minWords ?? 4;
-      const max = cfg.maxFindings ?? 20;
-      const sections = Array.isArray(ctx.sections) ? ctx.sections : [];
-      const findings = [];
+      const minWords = ctx.config?.minWords ?? 4;
       // One finding per distinct thought run (anchored to the first issue it
       // appears in) — the same italicized thought repeated is one tic to fix.
       const seenRuns = new Set();
-      for (const s of sections) {
-        if (findings.length >= max) break;
-        const hits = findItalicThoughts(s?.content || '', { minWords });
-        for (const hit of hits) {
-          if (findings.length >= max) break;
-          const key = hit.inner.toLowerCase();
-          if (seenRuns.has(key)) continue;
-          seenRuns.add(key);
-          const issueNumber = Number.isInteger(s?.number) ? s.number : null;
-          findings.push({
-            severity: ctx.severityDefault,
-            category: 'style',
-            location: issueNumber != null ? `Issue ${issueNumber}` : 'Manuscript',
-            problem: `Italicized internal thought ("${hit.anchor}") — the prose is already in the character's perspective, so italicizing a thought is a tell that usually reads cleaner as plain narration.`,
-            suggestion: 'Drop the italics and let the thought stand as narration, or recast it as a beat of action/observation if it needs more grounding.',
-            anchorQuote: hit.anchor,
-            issueNumber,
-          });
-        }
-      }
-      return findings;
+      return runSectionCheck(ctx, {
+        category: 'style',
+        visit: (_s, emit, { text }) => {
+          for (const hit of findItalicThoughts(text, { minWords })) {
+            const key = hit.inner.toLowerCase();
+            if (seenRuns.has(key)) continue;
+            seenRuns.add(key);
+            if (!emit({
+              problem: `Italicized internal thought ("${hit.anchor}") — the prose is already in the character's perspective, so italicizing a thought is a tell that usually reads cleaner as plain narration.`,
+              suggestion: 'Drop the italics and let the thought stand as narration, or recast it as a beat of action/observation if it needs more grounding.',
+              anchorQuote: hit.anchor,
+            })) break;
+          }
+        },
+      });
     },
   },
 ];

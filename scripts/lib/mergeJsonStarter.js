@@ -76,7 +76,7 @@ export const mergeJsonStarter = ({ samplePath, dataPath, mergeKey, seededKeys, d
  * or unreadable ledger reads as empty, so every target bootstraps; a target
  * whose entry is not a string array likewise has no entry.
  */
-export const readSeedLedger = (ledgerPath, log = console.log) => {
+const readSeedLedger = (ledgerPath, log = console.log) => {
   if (!existsSync(ledgerPath)) return {};
   let parsed;
   try {

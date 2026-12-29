@@ -11,6 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { lstat, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite } from '../../lib/fileCore.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import {
   MUSIC_VIDEO_BLENDER_MOTION_REFERENCE_LIMITS as LIMITS, MUSIC_VIDEO_BLENDER_SHEET_LIMITS as SHEET_LIMITS,
   blenderMotionReferenceTimes, blenderShotFrameRange, normalizeBlenderMotionReferences, normalizeBlenderRecord, normalizeBlenderSheetOptions,
@@ -67,10 +68,15 @@ async function stripGrid(owner, shot, settings, sheetFile) {
  * `{ file, path, every, columns, tiles, sheet, current }`, or null before one was made.
  * `file` is the media-route path; `path` is where this machine keeps it.
  */
+const MOTION_REFERENCE_READ_CONCURRENCY = 8;
+
 async function readStrip(owner, shot, ref, source, settings) {
-  const meta = await readBlenderJson(stripMetaFile(owner, shot.id, ref.id), null);
   const absolute = stripFile(owner, shot.id, ref.id);
-  if (!meta?.grid || !(await statFile(absolute))) return null;
+  const [meta, stripInfo] = await Promise.all([
+    readBlenderJson(stripMetaFile(owner, shot.id, ref.id), null),
+    statFile(absolute),
+  ]);
+  if (!meta?.grid || !stripInfo) return null;
   return {
     file: blenderMediaPath(owner, absolute), path: absolute,
     every: meta.grid.every, columns: meta.grid.columns, tiles: meta.grid.tiles, sheet: meta.grid.sheet ?? null,
@@ -80,16 +86,16 @@ async function readStrip(owner, shot, ref, source, settings) {
 
 /** `{ [shotId]: [reference + { missing, strip }] }` for the shots of the synced film; shots without one are left out. */
 export async function readBlenderMotionReferences(owner, record, manifest) {
-  const result = {};
-  for (const shot of manifest?.shots || []) {
+  const shotsWithRefs = (manifest?.shots || []).filter((shot) => record.motionReferences[shot.id]?.length);
+  const entries = await mapWithConcurrency(shotsWithRefs, MOTION_REFERENCE_READ_CONCURRENCY, async (shot) => {
     const refs = record.motionReferences[shot.id];
-    if (!refs?.length) continue;
-    result[shot.id] = await Promise.all(refs.map(async (ref) => {
+    const resolved = await Promise.all(refs.map(async (ref) => {
       const source = await sourceStat(ref);
       return { ...ref, missing: source === null, strip: await readStrip(owner, shot, ref, source, record.settings) };
     }));
-  }
-  return result;
+    return [shot.id, resolved];
+  });
+  return Object.fromEntries(entries);
 }
 
 async function requireManifestShot(owner, shotId) {

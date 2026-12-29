@@ -237,6 +237,20 @@ describe('pollUntil', () => {
     await expect(run).rejects.toMatchObject({ status: 409, code: 'PUBLISH_STEP_TIMEOUT' });
     await expect(run).rejects.toThrow(/the upload did not finish/);
   });
+
+  it('passes the remaining timeout budget to each check invocation', async () => {
+    const budgets = [];
+    let calls = 0;
+    await pollUntil((remaining) => {
+      budgets.push(remaining);
+      calls += 1;
+      return calls >= 3;
+    }, { timeoutMs: 200, pollMs: 15 });
+    expect(budgets).toHaveLength(3);
+    expect(budgets[0]).toBeGreaterThan(0);
+    expect(budgets[0]).toBeLessThanOrEqual(200);
+    expect(budgets[2]).toBeLessThanOrEqual(budgets[0]);
+  });
 });
 
 describe('waitForPageReady', () => {

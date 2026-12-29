@@ -33,8 +33,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: runtime-image-security-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: runtime-image-security-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'schedule') || github.ref }}
+  # Cancel superseded PR runs, but let scheduled and manual default-branch runs
+  # finish because they are the only cache writers and upload 90-day SBOM
+  # artifacts. Isolating `schedule` keeps manual dispatches on `main` from
+  # colliding with or queueing behind the weekly scan.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:

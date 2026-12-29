@@ -56,9 +56,9 @@ const requireSuperColliderRuntime = () => {
 const REPO_ROOT = join(import.meta.dirname, '..');
 
 export const COMPOSE_PATH = 'docker-compose.yml';
-export const EIDOVERSE_RECIPE_PATH = 'docker/eidoverse-video/Dockerfile';
-export const UMBREL_RECIPE_PATH = 'docker/umbrel/Dockerfile';
-export const UMBREL_IMAGE = 'portos-umbrel-pilot:local';
+const EIDOVERSE_RECIPE_PATH = 'docker/eidoverse-video/Dockerfile';
+const UMBREL_RECIPE_PATH = 'docker/umbrel/Dockerfile';
+const UMBREL_IMAGE = 'portos-umbrel-pilot:local';
 /** Recipe and dependency inputs that determine the built Umbrel image inventory. */
 export const UMBREL_RECIPE_INPUTS = Object.freeze([
   UMBREL_RECIPE_PATH,
@@ -107,11 +107,11 @@ const UMBREL_TRIGGER_PATHS = new Set([
   ...SCANNER_TRIGGER_PATHS,
 ]);
 
-export function touchesSuperCollider(changedFiles) {
+function touchesSuperCollider(changedFiles) {
   return changedFiles.some((file) => file.startsWith('docker/supercollider/') || SUPERCOLLIDER_TRIGGER_PATHS.has(file));
 }
 
-export function touchesUmbrel(changedFiles) {
+function touchesUmbrel(changedFiles) {
   return changedFiles.some((file) => file.startsWith('docker/umbrel/') || UMBREL_TRIGGER_PATHS.has(file));
 }
 
@@ -155,7 +155,7 @@ const lineValue = (text, re, label, recipe) => {
  * CRLF normalized to LF, null-byte delimited).
  * @param {{name: string, content: string}[]} files
  */
-export function hashRecipeFiles(files) {
+function hashRecipeFiles(files) {
   const hash = createHash('sha256');
   for (const { name, content } of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
     hash.update(`${name}\0${String(content).replace(/\r\n?/g, '\n')}\0`);
@@ -336,7 +336,7 @@ export function loadTargets(root = REPO_ROOT) {
   });
 }
 
-export function buildUmbrelBuildArgs({ repoRoot = REPO_ROOT, recipeHash, cacheFrom, cacheTo } = {}) {
+function buildUmbrelBuildArgs({ repoRoot = REPO_ROOT, recipeHash, cacheFrom, cacheTo } = {}) {
   const build = cacheFrom || cacheTo
     ? [
       'buildx', 'build', '--load',

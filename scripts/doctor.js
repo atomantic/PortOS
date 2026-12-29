@@ -90,7 +90,7 @@ const PORT_BLOCK = { min: 5553, max: 5569 };
  * the port list" rather than taking the whole report down.
  * @returns {number[]} sorted, deduped ports inside the PortOS block
  */
-export function ecosystemPorts(root = ROOT) {
+function ecosystemPorts(root = ROOT) {
   const require = createRequire(import.meta.url);
   return require(join(root, 'ecosystem.config.cjs')).PORTS;
 }
