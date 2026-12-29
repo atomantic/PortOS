@@ -672,6 +672,41 @@ describe('publish drafts (#9282)', () => {
     await expect(preparePublishDraft(id, 'stackerNews', {}, deps)).resolves.toMatchObject({ target: 'stackerNews' });
   });
 
+  it('refuses an already queued second fill after the first leaves an ambiguous upload', async () => {
+    const id = await readyProject();
+    const { connect, pages } = fakeBrowser();
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const queued = Promise.withResolvers();
+    const partial = Object.assign(new Error('Upload might have begun'), { status: 409, code: 'PUBLISH_PARTIAL_FILL' });
+    const prepare = vi.fn(async () => { entered.resolve(); await release.promise; throw partial; });
+    const deps = { connect, adapters: { stackerNews: adapter({ prepare }) }, platforms };
+    const onDraft = (event) => { if (event.projectId === id && event.state === 'queued') queued.resolve(); };
+    musicVideoEvents.on('publish-draft', onDraft);
+    const first = preparePublishDraft(id, 'stackerNews', {}, deps);
+    const firstVerdict = first.catch(err => err);
+    let secondVerdict;
+    try {
+      await entered.promise;
+      secondVerdict = preparePublishDraft(id, 'stackerNews', {}, deps).catch(err => err);
+      await queued.promise;
+      release.resolve();
+      expect(await firstVerdict).toBe(partial);
+      expect(await secondVerdict).toMatchObject({ code: 'PUBLISH_PARTIAL_FILL', context: { retry: true } });
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(pages).toHaveLength(1);
+      expect(pages[0].closed).toBe(false);
+      prepare.mockImplementation(async () => ({}));
+      await expect(preparePublishDraft(id, 'stackerNews', { uploadAgain: true }, deps)).resolves.toMatchObject({ target: 'stackerNews' });
+      expect(prepare).toHaveBeenCalledTimes(2);
+    } finally {
+      release.resolve();
+      musicVideoEvents.off('publish-draft', onDraft);
+      await Promise.allSettled([firstVerdict, secondVerdict]);
+    }
+  });
+
   it('refuses a platform the director has not turned on, before opening a tab', async () => {
     const id = await readyProject();
     const { connect } = fakeBrowser();

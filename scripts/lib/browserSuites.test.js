@@ -60,6 +60,7 @@ const MEASURED_SECONDS = {
   'server/services/musicVideo/composition/documentTemplateParity.browser.test.js': ['parallel', 86.5],
   'server/services/musicVideo/composition/documentVignette.browser.test.js': ['capture', 7.8],
   'server/services/musicVideo/devArtifactPdf.browser.test.js': ['parallel', 1.8],
+  'server/services/musicVideo/publish/substack.browser.test.js': ['parallel', 1.1], // Local isolated Chromium estimate.
   'server/services/musicVideo/documentTemplates/layered/engine.controls.browser.test.js': ['capture', 8.7],
   'server/services/musicVideo/documentTemplates/layered/engine.overlay.browser.test.js': ['capture', 0.8],
   'server/services/musicVideo/documentTemplates/shared/lyricType.browser.test.js': ['capture', 0.5],

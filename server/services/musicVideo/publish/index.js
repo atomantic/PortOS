@@ -233,7 +233,10 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
   }
   // A fill that failed after the platform kept the upload (a YouTube Private draft) is not repeated
   // until the director says so: each retry would add another video to the channel.
-  if (uploadedFills.has(fillKey(projectId, target)) && options.uploadAgain !== true) throw uploadedRefusal(target);
+  const assertUploadAllowed = () => {
+    if (uploadedFills.has(fillKey(projectId, target)) && options.uploadAgain !== true) throw uploadedRefusal(target);
+  };
+  assertUploadAllowed();
   const resolved = await withSongPage(target, project, withPlatformDefaults(target, options, platforms), deps);
   let payload = await checkedPublishPayload(target, project, resolved, { resolveMedia: true });
   payload = await withAudio(target, payload, project, deps);
@@ -244,6 +247,9 @@ export async function preparePublishDraft(projectId, target, options = {}, deps 
   const progress = (state, message) => musicVideoEvents.emit('publish-draft', { projectId, target, state, message });
   return tabs.open({
     deps, label: adapter.label, stepLabel: adapter.label, opening: `Opening ${adapter.label} in the PortOS Browser`, progress, mediaDir: shared.mediaDir,
+    // Requests can pass the first check together while a previous browser fill
+    // is still running. Recheck inside the serialized lane before opening a tab.
+    beforeOpen: assertUploadAllowed,
     replaces: (previous) => previous.projectId === projectId && previous.target === target,
   }, async (page) => {
     const summary = await adapter.prepare(page, payload).catch((err) => {
