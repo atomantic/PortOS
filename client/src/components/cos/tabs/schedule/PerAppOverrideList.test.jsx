@@ -3,19 +3,28 @@ import { render, screen } from '@testing-library/react';
 
 import PerAppOverrideList from './PerAppOverrideList';
 
-describe('PerAppOverrideList heading level', () => {
-  it('labels the per-app list with an h3 so it nests under the drawer h2', () => {
-    render(
-      <PerAppOverrideList
-        taskType="feature-ideas"
-        config={{}}
-        apps={[{ id: 'app-1', name: 'Acme' }]}
-        providers={[]}
-        onUpdateOverride={vi.fn()}
-        onBulkToggleOverride={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole('heading', { level: 3, name: 'Per-App Options' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 4, name: 'Per-App Options' })).not.toBeInTheDocument();
+const renderList = (apps, appOverrides) => render(
+  <PerAppOverrideList
+    taskType="feature-ideas"
+    config={{ appOverrides }}
+    apps={apps}
+    providers={[]}
+    onUpdateOverride={vi.fn()}
+    onBulkToggleOverride={vi.fn()}
+  />,
+);
+
+describe('PerAppOverrideList', () => {
+  it('counts the apps the task is on for in an h3 so it nests under the drawer h2', () => {
+    renderList([{ id: 'app-1', name: 'Acme' }, { id: 'app-2', name: 'Birch' }, { id: 'app-3', name: 'Old', archived: true }], {
+      'app-2': { enabled: true },
+      'app-3': { enabled: true },
+    });
+    expect(screen.getByRole('heading', { level: 3, name: 'On for 1 of 2 apps' })).toBeInTheDocument();
+  });
+
+  it('lists the apps by name whatever their case or stored order', () => {
+    renderList([{ id: 'c', name: 'Cedar' }, { id: 'b', name: 'birch' }, { id: 'a', name: 'Acme' }], {});
+    expect(screen.getAllByRole('button', { expanded: false }).map((row) => row.textContent)).toEqual(['Acme', 'birch', 'Cedar']);
   });
 });

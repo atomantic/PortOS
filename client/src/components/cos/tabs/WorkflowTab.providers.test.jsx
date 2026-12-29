@@ -69,6 +69,7 @@ const renderTab = async (providers) => {
   });
   const expand = await screen.findByRole('button', { name: /show per-app options for ux/i });
   fireEvent.click(expand);
+  fireEvent.click(screen.getByRole('button', { name: /^Acme/ }));
 };
 
 describe('WorkflowTab per-app override rows', () => {
@@ -98,7 +99,7 @@ describe('WorkflowTab per-app override rows', () => {
     expect(pin).toHaveValue('claude-ollama-tui');
     expect(screen.getByRole('option', { name: 'Claude (ollama)' })).toBeInTheDocument();
     // …and the inherited task pin reads by name too.
-    expect(screen.getByRole('option', { name: 'Inherit (OpenCode (llama) / qwen-a)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Default (OpenCode (llama) / qwen-a)' })).toBeInTheDocument();
   });
 
   it('writes the pin from the Timeline tab through the shared override mutation', async () => {

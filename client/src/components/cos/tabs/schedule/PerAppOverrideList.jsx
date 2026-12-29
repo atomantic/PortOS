@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { providerModelLabel } from '../../../../lib/providers/providerAssignments';
+import { sortByLabel } from '../../../../lib/sortByLabel';
 import AppOverrideRow from './AppOverrideRow';
 
 export default function PerAppOverrideList({ taskType, config, apps, providers, providersLoaded = true, onUpdateOverride, onBulkToggleOverride }) {
   const [bulkUpdating, setBulkUpdating] = useState(false);
-  const activeApps = apps?.filter(app => !app.archived) || [];
+  const activeApps = sortByLabel(apps?.filter(app => !app.archived) || []);
   const appOverrides = config.appOverrides || {};
   // List-invariant, so it's resolved once here rather than per row: what an app
   // that pins nothing of its own actually runs on.
@@ -14,8 +15,8 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
 
   if (activeApps.length === 0) return null;
 
-  const allEnabled = activeApps.every(app => appOverrides[app.id]?.enabled === true);
-  const allDisabled = activeApps.every(app => appOverrides[app.id]?.enabled !== true);
+  const enabledCount = activeApps.filter(app => appOverrides[app.id]?.enabled === true).length;
+  const allEnabled = enabledCount === activeApps.length;
 
   const handleBulkToggle = async () => {
     setBulkUpdating(true);
@@ -28,34 +29,25 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
   };
 
   return (
-    <div>
-      <div className="flex items-start justify-between gap-3 mb-2">
+    <div className="@container/app-options">
+      <div className="mb-2 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-sm font-medium text-gray-400">Per-App Options</h3>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Each app&apos;s toggle turns <span className="font-mono text-gray-400">{taskType}</span> on or off for that app —
-            an app stays off until you switch it on here, whatever the rest of the row says. The other controls are
-            optional: leave one on <em>Inherit</em> and it follows the global defaults.
+          <h3 className="text-sm font-medium text-port-text">On for {enabledCount} of {activeApps.length} {activeApps.length === 1 ? 'app' : 'apps'}</h3>
+          <p className="mt-0.5 text-xs text-port-text-muted">
+            Open an app to change its settings. Anything left on Default follows the global defaults.
           </p>
         </div>
         <button
+          type="button"
           onClick={handleBulkToggle}
           disabled={bulkUpdating}
           title={`${allEnabled ? 'Stop' : 'Start'} running ${taskType} for every active app`}
-          className={`text-xs px-2 py-1 rounded transition-colors shrink-0 ${
-            bulkUpdating ? 'opacity-50 cursor-not-allowed' : ''
-          } ${
-            allEnabled
-              ? 'text-port-error hover:bg-port-error/10'
-              : allDisabled
-                ? 'text-port-success hover:bg-port-success/10'
-                : 'text-port-accent hover:bg-port-accent/10'
-          }`}
+          className="port-btn port-btn-secondary shrink-0"
         >
-          {allEnabled ? 'Disable for all apps' : 'Enable for all apps'}
+          {allEnabled ? 'Turn off for all' : 'Turn on for all'}
         </button>
       </div>
-      <div className="border border-port-border rounded-lg divide-y divide-port-border/50">
+      <div className="overflow-hidden rounded-lg border border-port-border divide-y divide-port-border/50">
         {activeApps.map(app => (
           <AppOverrideRow
             key={`${taskType}:${app.id}`}

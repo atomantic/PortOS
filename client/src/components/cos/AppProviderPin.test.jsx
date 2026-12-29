@@ -16,4 +16,11 @@ describe('AppProviderPin', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Task provider' }), { target: { value: 'my-combination' } });
     expect(onChange).toHaveBeenCalledWith({ providerId: 'my-combination', model: null });
   });
+
+  it('asks for a model only once the app pins a provider', () => {
+    const { rerender } = render(<AppProviderPin providers={PROVIDERS} providerId="" model="" onChange={vi.fn()} label="Task provider" />);
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    rerender(<AppProviderPin providers={PROVIDERS} providerId="claude-code" model="" onChange={vi.fn()} label="Task provider" />);
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('');
+  });
 });

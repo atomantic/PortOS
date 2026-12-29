@@ -18,6 +18,7 @@ function renderRow({
   inheritedProviderText,
   providers,
   managedAgentOptions,
+  open = true,
 } = {}) {
   render(
     <AppOverrideRow
@@ -30,10 +31,12 @@ function renderRow({
       onUpdate={onUpdate}
     />
   );
+  if (open) fireEvent.click(rowButton());
   return onUpdate;
 }
 
-const prSelect = () => screen.queryByLabelText('After opening PR for Acme');
+const rowButton = () => screen.getByRole('button', { name: /^Acme/ });
+const prSelect = () => screen.queryByLabelText('After opening a PR');
 
 afterEach(() => {
   cleanup();
@@ -49,36 +52,25 @@ describe('AppOverrideRow — task-managed private assessment', () => {
     app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true },
     override,
   });
-  const LOCKED = ['Worktree', 'Open PR', 'Run /simplify', 'File issues only'];
 
-  it('fixes every delivery switch off over a stored override of true, with the reason in the accessible description', () => {
+  it('offers no delivery switch over a stored override of true, and says why', () => {
     renderPrivate({ taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: true } });
-    for (const label of LOCKED) {
-      const name = `${label}: managed by task`;
-      const button = screen.getByRole('button', { name: new RegExp(`^${label}: managed by task$`) });
-      expect(button, name).toBeDisabled();
-      expect(button).toHaveAttribute('aria-pressed', 'false');
-      expect(button).toHaveAccessibleDescription(expect.stringContaining('This task only reads the app'));
+    for (const label of ['Worktree', 'Open PR', 'Run /simplify', 'File issues only']) {
+      expect(screen.queryByRole('switch', { name: new RegExp(`^${label}:`) }), label).not.toBeInTheDocument();
     }
     expect(screen.getByText('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.')).toBeInTheDocument();
+    expect(rowButton()).toHaveAccessibleName('Acme');
   });
 
-  it('does not write the stored override when a fixed switch is clicked', () => {
-    const onUpdate = renderPrivate({ taskMetadata: { useWorktree: true } });
-    fireEvent.click(screen.getByRole('button', { name: /^Worktree: managed by task$/ }));
-    expect(onUpdate).not.toHaveBeenCalled();
-  });
-
-  it('shows no reason for a managed task that is not read-only', () => {
+  it('leaves out the switches a claim decides itself, without a reason', () => {
     renderRow({
       taskType: 'claim-work',
       globalTaskMetadata: { useWorktree: false, openPR: false },
       managedAgentOptions: ['useWorktree', 'openPR', 'claimFlow'],
       app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true },
     });
-    const worktree = screen.getByRole('button', { name: /^Worktree: managed by task$/ });
-    expect(worktree).toBeDisabled();
-    expect(worktree).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('switch', { name: /^(Worktree|Open PR):/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /^Run \/simplify:/ })).toBeInTheDocument();
     expect(screen.queryByText(/only reads the app|always off|managed internally/)).not.toBeInTheDocument();
   });
 
@@ -102,18 +94,18 @@ describe('AppOverrideRow — After opening PR override', () => {
   it('appears when only the app default opens a PR, and the switches say so', () => {
     renderRow({ app: { ...APP, defaultUseWorktree: true, defaultOpenPR: true } });
     expect(prSelect()).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open PR: on (app default)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('switch', { name: 'Open PR: on (app default)' })).toBeChecked();
   });
 
-  it('names the inherited policy on the Inherit option', () => {
+  it('names the inherited policy on the Default option', () => {
     renderRow({ globalTaskMetadata: { openPR: true, prCompletion: 'merge-on-green' } });
     expect(prSelect()).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Inherit (Merge without review)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Default (Merge without review)' })).toBeInTheDocument();
   });
 
   it('falls back to "app default" when the global config pins nothing', () => {
     renderRow({ globalTaskMetadata: { openPR: true } });
-    expect(screen.getByRole('option', { name: 'Inherit (app default)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Default (app default)' })).toBeInTheDocument();
   });
 
   it('writes the override without disturbing the app\'s other overrides', async () => {
@@ -139,86 +131,61 @@ describe('AppOverrideRow — After opening PR override', () => {
 });
 
 describe('AppOverrideRow — issue exclude labels override', () => {
-  const excludeLabelsInput = () => screen.queryByLabelText('Labels to leave for humans for Acme');
+  const choice = () => screen.queryByLabelText('Labels to skip');
+  const ownList = () => screen.queryByLabelText('Own list of labels to skip');
+  const choose = (value) => act(async () => { fireEvent.change(choice(), { target: { value } }); });
+  const claim = (issueExcludeLabels, taskType = 'claim-issue') => renderRow({
+    taskType,
+    globalTaskMetadata: { issueExcludeLabels: ['good first issue'] },
+    override: issueExcludeLabels ? { taskMetadata: { issueExcludeLabels } } : null,
+  });
 
   it('is absent for a task type without the issue author filter', () => {
     renderRow({ taskType: 'feature-ideas' });
-    expect(excludeLabelsInput()).not.toBeInTheDocument();
+    expect(choice()).not.toBeInTheDocument();
+  });
+
+  it('names the global list while the app follows it', () => {
+    claim();
+    expect(choice()).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Default (good first issue)' })).toBeInTheDocument();
+    expect(ownList()).not.toBeInTheDocument();
   });
 
   it('seeds from an existing override and commits a parsed list on blur', async () => {
-    const onUpdate = renderRow({
-      taskType: 'claim-issue',
-      globalTaskMetadata: { issueExcludeLabels: [] },
-      override: { taskMetadata: { issueExcludeLabels: ['good first issue'] } },
-    });
-    expect(excludeLabelsInput()).toHaveValue('good first issue');
-
-    fireEvent.change(excludeLabelsInput(), { target: { value: 'good first issue, help wanted' } });
-    await act(async () => { fireEvent.blur(excludeLabelsInput()); });
-
+    const onUpdate = claim(['good first issue']);
+    expect(choice()).toHaveValue('custom');
+    expect(ownList()).toHaveValue('good first issue');
+    fireEvent.change(ownList(), { target: { value: 'good first issue, help wanted' } });
+    await act(async () => { fireEvent.blur(ownList()); });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-issue', {
       taskMetadata: { issueExcludeLabels: ['good first issue', 'help wanted'] },
     });
   });
 
-  it('clears the override back to inherit when the input is emptied', async () => {
-    const onUpdate = renderRow({
-      taskType: 'claim-work',
-      globalTaskMetadata: { issueExcludeLabels: ['good first issue'] },
-      override: { taskMetadata: { issueExcludeLabels: ['help wanted'] } },
-    });
-
-    fireEvent.change(excludeLabelsInput(), { target: { value: '' } });
-    await act(async () => { fireEvent.blur(excludeLabelsInput()); });
-
+  it('follows the global list again when the own list is emptied', async () => {
+    const onUpdate = claim(['help wanted'], 'claim-work');
+    fireEvent.change(ownList(), { target: { value: '' } });
+    await act(async () => { fireEvent.blur(ownList()); });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-work', { taskMetadata: null });
+    expect(choice()).toHaveValue('');
   });
 
-  describe('explicit-empty override ("None" checkbox)', () => {
-    const noneCheckbox = () => screen.getByLabelText('None');
+  it('saves nothing until an own list is typed', async () => {
+    const onUpdate = claim();
+    await choose('custom');
+    await act(async () => { fireEvent.blur(ownList()); });
+    await choose('');
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
 
-    it('is unchecked when there is no override, and when the override is a non-empty list', () => {
-      renderRow({ taskType: 'claim-issue', globalTaskMetadata: { issueExcludeLabels: ['good first issue'] } });
-      expect(noneCheckbox()).not.toBeChecked();
-    });
-
-    it('reflects an existing explicit-empty override distinctly from inherit — both render a blank text box', () => {
-      renderRow({
-        taskType: 'claim-issue',
-        globalTaskMetadata: { issueExcludeLabels: ['good first issue'] },
-        override: { taskMetadata: { issueExcludeLabels: [] } },
-      });
-      expect(excludeLabelsInput()).toHaveValue('');
-      expect(noneCheckbox()).toBeChecked();
-    });
-
-    it('checking it submits an explicit empty array override, letting this app opt out of every inherited exclusion', async () => {
-      const onUpdate = renderRow({
-        taskType: 'claim-issue',
-        globalTaskMetadata: { issueExcludeLabels: ['good first issue'] },
-      });
-      expect(noneCheckbox()).not.toBeChecked();
-
-      await act(async () => { fireEvent.click(noneCheckbox()); });
-
-      expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-issue', {
-        taskMetadata: { issueExcludeLabels: [] },
-      });
-    });
-
-    it('unchecking it clears the override back to inherit', async () => {
-      const onUpdate = renderRow({
-        taskType: 'claim-work',
-        globalTaskMetadata: { issueExcludeLabels: ['good first issue'] },
-        override: { taskMetadata: { issueExcludeLabels: [] } },
-      });
-      expect(noneCheckbox()).toBeChecked();
-
-      await act(async () => { fireEvent.click(noneCheckbox()); });
-
-      expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-work', { taskMetadata: null });
-    });
+  it('stores an explicit empty list for "No labels", apart from following the global list', async () => {
+    const onUpdate = claim();
+    await choose('none');
+    expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-issue', { taskMetadata: { issueExcludeLabels: [] } });
+    expect(choice()).toHaveValue('none');
+    await choose('');
+    expect(onUpdate).toHaveBeenLastCalledWith('app-1', 'claim-issue', { taskMetadata: null });
   });
 });
 
@@ -229,15 +196,16 @@ describe('AppOverrideRow — a press that leaves the labels field', () => {
     const onUpdate = vi.fn().mockResolvedValue(true)
       .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
     renderRow({ taskType: 'claim-issue', override: { enabled: true, taskMetadata: { issueAuthorFilter: 'any' } }, onUpdate });
-    const labels = screen.getByLabelText('Labels to leave for humans for Acme');
-    const simplify = screen.getByRole('button', { name: /^Run \/simplify/ });
+    fireEvent.change(screen.getByLabelText('Labels to skip'), { target: { value: 'custom' } });
+    const labels = screen.getByLabelText('Own list of labels to skip');
+    const simplify = screen.getByRole('switch', { name: /^Run \/simplify/ });
     fireEvent.change(labels, { target: { value: 'help wanted' } });
     await act(async () => { fireEvent.blur(labels); });
     expect(simplify).toBeEnabled();
     await act(async () => { fireEvent.click(simplify); });
     expect(onUpdate).toHaveBeenCalledTimes(1);
     expect(labels).toHaveValue('help wanted');
-    expect(simplify).toHaveAttribute('aria-pressed', 'true');
+    expect(simplify).toBeChecked();
     return { labels, sent: () => onUpdate.mock.calls.map(([, , patch]) => patch.taskMetadata), finish: (saved) => act(async () => { finishFirst(saved); }) };
   };
 
@@ -260,9 +228,9 @@ describe('AppOverrideRow — a press that leaves the labels field', () => {
 });
 
 describe('AppOverrideRow — file issues only', () => {
-  it('shows the Iss toggle for audit-capable tasks and hides it otherwise', () => {
+  it('shows the switch for audit-capable tasks and hides it otherwise', () => {
     renderRow({ taskType: 'feature-ideas' });
-    expect(screen.queryByRole('button', { name: /File issues only/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /File issues only/i })).not.toBeInTheDocument();
   });
 
   it('toggles fileIssues as a per-app override', async () => {
@@ -273,7 +241,7 @@ describe('AppOverrideRow — file issues only', () => {
       globalTaskMetadata: { fileIssues: false },
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /File issues only/i }));
+      fireEvent.click(screen.getByRole('switch', { name: /File issues only/i }));
     });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'security', {
       taskMetadata: { fileIssues: true, useWorktree: false, openPR: false, simplify: false },
@@ -289,7 +257,7 @@ describe('AppOverrideRow — file issues only', () => {
       globalTaskMetadata: { fileIssues: true, useWorktree: true, openPR: true },
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /File issues only/i }));
+      fireEvent.click(screen.getByRole('switch', { name: /File issues only/i }));
     });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'module-hygiene', { taskMetadata: { fileIssues: false } });
   });
@@ -302,7 +270,7 @@ describe('AppOverrideRow — branch-reconcile batch size', () => {
       globalTaskMetadata: { branchesPerAgent: 3 },
       override: { taskMetadata: { branchesPerAgent: 2 } }
     });
-    const select = screen.getByLabelText('Branches per agent for Acme');
+    const select = screen.getByLabelText('Branches per agent');
     expect(select).toHaveValue('2');
     await act(async () => { fireEvent.change(select, { target: { value: '' } }); });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'branch-reconcile', { taskMetadata: null });
@@ -316,9 +284,9 @@ describe('AppOverrideRow — dependency-freedom removal bar', () => {
       globalTaskMetadata: { depfreeMode: 'heavy' },
       override: { taskMetadata: { depfreeMode: 'extreme' } }
     });
-    const select = screen.getByLabelText('Removal bar for Acme');
+    const select = screen.getByLabelText('Removal bar');
     expect(select).toHaveValue('extreme');
-    expect(screen.getByRole('option', { name: /^Inherit \(Heavy/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /^Default \(Heavy/ })).toBeInTheDocument();
     await act(async () => { fireEvent.change(select, { target: { value: '' } }); });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'better-dependency-freedom', { taskMetadata: null });
   });
@@ -346,7 +314,7 @@ describe('AppOverrideRow — per-app provider pin', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('qwen-b');
   });
 
-  it('names the task pin on the Inherit option when the app pins nothing', () => {
+  it('names the task pin on the Default option when the app pins nothing', () => {
     renderRow({
       taskType: 'feature-ideas',
       inheritedProviderText: INHERITED,
@@ -354,7 +322,7 @@ describe('AppOverrideRow — per-app provider pin', () => {
       override: { enabled: true },
     });
     expect(pinSelect()).toHaveValue('');
-    expect(screen.getByRole('option', { name: `Inherit (${INHERITED})` })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: `Default (${INHERITED})` })).toBeInTheDocument();
   });
 
   it('clearing the provider sends explicit nulls so the app falls back to the task pin', async () => {
@@ -381,28 +349,21 @@ describe('AppOverrideRow — per-app provider pin', () => {
 });
 
 describe('AppOverrideRow — enabled toggle', () => {
-  // The switch is what turns the scheduled task on for the app; it is NOT an
-  // "apply my overrides" flag. It carries no visible on/off text, so the
-  // accessible name has to say which task, which app, and the current state.
-  // The row renders the switch twice (a mobile slot and a desktop one), so both
-  // are asserted rather than indexing into the list.
-  it('names the task, the app, and the current state on every slot', () => {
-    renderRow({ taskType: 'feature-ideas' });
-    const off = screen.getAllByRole('switch', { name: 'feature-ideas enabled for Acme: off' });
-    expect(off).toHaveLength(2);
-    off.forEach(sw => expect(sw).toHaveAttribute('aria-checked', 'false'));
-
+  // The switch turns the scheduled task on for the app; it is NOT an "apply my
+  // changes" flag. It carries no visible on/off text, so the accessible name has
+  // to say which task, which app, and the current state, also while the row is closed.
+  it('names the task, the app, and the current state', () => {
+    renderRow({ open: false });
+    expect(screen.getByRole('switch', { name: 'feature-ideas enabled for Acme: off' })).not.toBeChecked();
     cleanup();
-    renderRow({ taskType: 'feature-ideas', override: { enabled: true } });
-    const on = screen.getAllByRole('switch', { name: 'feature-ideas enabled for Acme: on' });
-    expect(on).toHaveLength(2);
-    on.forEach(sw => expect(sw).toHaveAttribute('aria-checked', 'true'));
+    renderRow({ open: false, override: { enabled: true } });
+    expect(screen.getByRole('switch', { name: 'feature-ideas enabled for Acme: on' })).toBeChecked();
   });
 
   it('enables the task for the app while preserving its interval override', async () => {
     const onUpdate = renderRow({ override: { enabled: false, interval: 'on-demand' } });
     await act(async () => {
-      fireEvent.click(screen.getAllByRole('switch', { name: 'feature-ideas enabled for Acme: off' })[0]);
+      fireEvent.click(screen.getByRole('switch', { name: 'feature-ideas enabled for Acme: off' }));
     });
     expect(onUpdate).toHaveBeenCalledWith('app-1', 'feature-ideas', { enabled: true, interval: 'on-demand' });
   });
@@ -422,35 +383,66 @@ it.each([
   [{ defaultPrCompletion: 'leave-open' }, 'Leave PR open'],
 ])('names the policy a claim on %o inherits', (app, label) => {
   renderRow({ taskType: 'claim-issue', app: { ...APP, ...app }, globalTaskMetadata: { claimFlow: true, openPR: false } });
-  expect(screen.getByRole('option', { name: `Inherit (${label})` })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: `Default (${label})` })).toBeInTheDocument();
 });
 
 it('allows an app to override the claim PR handoff policy', async () => {
    const onUpdate = renderRow({ taskType: 'claim-issue', globalTaskMetadata: { claimFlow: true, openPR: false, prCompletion: 'leave-open' } });
-   expect(screen.getByRole('option', { name: 'Inherit (Leave PR open)' })).toBeInTheDocument();
+   expect(screen.getByRole('option', { name: 'Default (Leave PR open)' })).toBeInTheDocument();
    await act(async () => { fireEvent.change(prSelect(), { target: { value: 'review-then-merge' } }); });
    expect(onUpdate).toHaveBeenCalledWith(APP.id, 'claim-issue', expect.objectContaining({ taskMetadata: { prCompletion: 'review-then-merge' } }));
 });
 
 it('inherits a twelve-worker swarm and saves an explicit per-app count', async () => {
   const onUpdate = renderRow({ taskType: 'claim-issue', globalTaskMetadata: { swarmCount: 12 } });
-  expect(screen.getByRole('option', { name: 'Inherit (12 in parallel)' })).toBeInTheDocument();
-  await act(async () => fireEvent.change(screen.getByLabelText('Swarm mode for Acme'), { target: { value: '12' } }));
+  expect(screen.getByRole('option', { name: 'Default (12 in parallel)' })).toBeInTheDocument();
+  await act(async () => fireEvent.change(screen.getByLabelText('Issues at once'), { target: { value: '12' } }));
   expect(onUpdate).toHaveBeenCalledWith('app-1', 'claim-issue', { taskMetadata: { swarmCount: 12 } });
 });
 
 describe('AppOverrideRow — cron schedule trigger', () => {
-  it('renders cron expression button with touch target classes and opens CronInput on click', async () => {
+  it('renders the schedule in words on a button with touch target classes and opens CronInput on click', async () => {
     renderRow({ override: { interval: '0 7 * * *' } });
-    const cronButton = screen.getByRole('button', { name: '0 7 * * *' });
+    const cronButton = screen.getByRole('button', { name: 'at 07:00' });
     expect(cronButton).toBeInTheDocument();
-    expect(cronButton).toHaveClass('min-h-[40px]', 'pointer-coarse:min-h-11', 'inline-flex', 'items-center');
+    expect(cronButton).toHaveClass('min-h-10', 'pointer-coarse:min-h-11', 'inline-flex', 'items-center');
 
     await act(async () => {
       fireEvent.click(cronButton);
     });
 
-    expect(screen.queryByRole('button', { name: '0 7 * * *' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'at 07:00' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save schedule' })).toBeInTheDocument();
   });
+});
+
+describe('AppOverrideRow — closed row', () => {
+  it('shows only the name for an app that follows the defaults, and no settings', () => {
+    renderRow({ taskType: 'claim-issue', open: false, override: { enabled: true, interval: null } });
+    expect(rowButton()).toHaveAccessibleName('Acme');
+    expect(rowButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('names every setting the app changes', () => {
+    renderRow({
+      taskType: 'claim-issue',
+      open: false,
+      providers: [{ id: 'example-cli', name: 'Example CLI', models: ['model-a'] }],
+      globalTaskMetadata: { swarmCount: 6, simplify: true },
+      override: {
+        enabled: true, interval: '*/15 * * * *', providerId: 'example-cli', model: 'model-a',
+        taskMetadata: { prCompletion: 'leave-open', issueAuthorFilter: 'any', swarmCount: 0, issueExcludeLabels: [], simplify: false },
+      },
+    });
+    expect(rowButton()).toHaveTextContent(
+      'every 15 min · Example CLI / model-a · Leave PR open · Any author · Off (one issue per run) · Skips no labels · Run /simplify off',
+    );
+  });
+});
+
+it('names the global schedule on the Default option', () => {
+  render(<AppOverrideRow app={APP} taskType="claim-issue" config={{ type: 'cron', cronExpression: '*/15 * * * *' }} onUpdate={vi.fn()} />);
+  fireEvent.click(rowButton());
+  expect(screen.getByLabelText('Schedule')).toHaveDisplayValue('Default (every 15 min)');
 });
