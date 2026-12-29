@@ -2,8 +2,8 @@
 #
 # A red push or scheduled run opens the issue at once with the failed tests,
 # which each job has already run twice. A failure outside the tests gets one
-# failed-job rerun first, and a runner-capacity failure up to two. A conclusive
-# green run closes the issue.
+# failed-job rerun first, and a runner-capacity failure dispatches up to two
+# delayed retries via ci-capacity-retry.yml. A conclusive green run closes the issue.
 #
 # This is a `workflow_run` consumer rather than a job in ci.yml because release.yml
 # calls ci.yml, and a called workflow's jobs cannot hold a permission the calling

@@ -272,16 +272,36 @@ describe('reportMainHealth', () => {
   ];
   const NEVER_ACQUIRED = { name: 'macOS native release-agent supervision', conclusion: 'cancelled', steps: [] };
 
-  it.each([[1, 'push'], [2, 'schedule']])('requests an inconclusive capacity rerun on attempt %i (%s)', async (attempt, event) => {
+  it.each([[1, 'push'], [2, 'schedule']])('dispatches a delayed capacity retry on attempt %i (%s)', async (attempt, event) => {
     const { fetchImpl, writes, calls } = stubFetch({ ...runsRoute([run({ run_attempt: attempt, event })]),
       [`/actions/runs/500/attempts/${attempt}/jobs`]: { jobs: [NEVER_ACQUIRED, ...GATES] },
       '/issues?': [OPEN_ISSUE] });
     const result = await reportMainHealth({ env: { ...ENV, CI_RUN_ATTEMPT: String(attempt), CI_RUN_EVENT: event },
       logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toEqual({ ran: false, inconclusive: true });
-    expect(writes().map(({ method, url }) => [method, new URL(url).pathname]))
-      .toEqual([['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs']]);
+    expect(writes().map(({ method, url, body }) => [method, new URL(url).pathname, body])).toEqual([[
+      'POST',
+      '/repos/example/repo/actions/workflows/ci-capacity-retry.yml/dispatches',
+      { ref: 'main', inputs: { run_id: '500', run_attempt: String(attempt), run_event: event } },
+    ]]);
     expect(calls.some(({ url }) => url.includes('/issues?'))).toBe(false);
+  });
+
+  it('reports syncFailed when dispatching the delayed capacity retry fails', async () => {
+    const { fetchImpl, writes } = stubFetch({
+      ...runsRoute([run({ run_attempt: 1, event: 'schedule' })]),
+      '/actions/runs/500/attempts/1/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] },
+    }, { writeStatus: 500 });
+    const result = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ATTEMPT: '1', CI_RUN_EVENT: 'schedule' },
+      logger,
+      writeSummary: vi.fn(),
+      fetchImpl,
+    });
+    expect(result).toEqual({ ran: false, inconclusive: true, syncFailed: true });
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname])).toEqual([
+      ['POST', '/repos/example/repo/actions/workflows/ci-capacity-retry.yml/dispatches'],
+    ]);
   });
 
   it.each([[[], 'created'], [[OPEN_ISSUE], 'updated']])('alerts on exhausted capacity with the runner name: %s', async (issues, action) => {

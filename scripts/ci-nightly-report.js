@@ -43,12 +43,13 @@ const MAX_ISSUE_PAGES = 5;
 const RUNS_PER_PAGE = 100;
 export const MAIN_RED_TITLE = 'main is red';
 const MAIN_RED_LABELS = ['bug', 'area:ci', 'model:medium', 'effort:medium'];
-const RED_CONCLUSIONS = new Set(['failure', 'timed_out']);
-const MAIN_EVENTS = new Set(['push', 'schedule']);
+export const RED_CONCLUSIONS = new Set(['failure', 'timed_out']);
+export const MAIN_EVENTS = new Set(['push', 'schedule']);
 const isMainRun = (run) => run?.head_branch === 'main' && MAIN_EVENTS.has(run.event);
 const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
-const CAPACITY_ATTEMPT_LIMIT = 3;
+export const CAPACITY_ATTEMPT_LIMIT = 3;
+export const CAPACITY_RETRY_WORKFLOW = 'ci-capacity-retry.yml';
 const RECOVERY_LINE_START = 'Green again at ';
 const FULL_CI_GATE_JOB = 'Full CI Gate';
 // The primary server suite runs on every non-scoped main push plan and is skipped by the generated-snapshot plan (#18457).
@@ -181,7 +182,7 @@ export function buildNightlyReport({ failedJobs, neverStarted = [], failedTests 
 
 
 /** Read the current attempts of recent main runs, newest original run first. */
-async function readMainRuns(target, fetchImpl, logger, { event } = {}) {
+export async function readMainRuns(target, fetchImpl, logger, { event } = {}) {
   const eventQuery = event ? `&event=${encodeURIComponent(event)}` : '';
   const url = `${target.repoPath}/actions/workflows/ci.yml/runs?branch=main&per_page=${RUNS_PER_PAGE}${eventQuery}`;
   const body = await githubJson(fetchImpl, url, target.token, { timeoutMs: API_TIMEOUT_MS, logger });
@@ -197,14 +198,14 @@ function isUsableRun(run) {
     && (run.status !== 'completed' || typeof run.conclusion === 'string');
 }
 
-async function readMainRun(target, fetchImpl, logger) {
+export async function readMainRun(target, fetchImpl, logger) {
   const url = `${target.repoPath}/actions/runs/${target.runId}`;
   const run = await githubJson(fetchImpl, url, target.token, { timeoutMs: API_TIMEOUT_MS, logger });
   const path = typeof run?.path === 'string' && run.path.split('@', 1)[0];
   return path === '.github/workflows/ci.yml' && isMainRun(run) && isUsableRun(run) ? run : null;
 }
 
-function readRedJobs(run, target, fetchImpl) {
+export function readRedJobs(run, target, fetchImpl) {
   return fetchRunJobOutcomes(fetchImpl, {
     ...target, runId: String(run.id), runAttempt: run.run_attempt, timeoutMs: API_TIMEOUT_MS, excludeGates: true,
   });
@@ -397,7 +398,39 @@ function followsRedRun(runs, current) {
   return previous !== undefined && previous.conclusion !== 'success';
 }
 
-async function writeGithub(fetchImpl, target, logger, method, path, payload) {
+/**
+ * Find the newest main CI run after `current` that has a conclusive verdict
+ * covering `current`'s tier, or `{ error }` when any candidate cannot be read.
+ */
+export async function findSupersedingRun({ runs, current, red, target, fetchImpl, logger }) {
+  const currentEventTier = runEventTier(current);
+  for (const run of runs) {
+    if (run.run_number <= current.run_number) break;
+    const coversCurrent = tierCovers(runEventTier(run), currentEventTier);
+    // A newer push run never supersedes a red schedule run.
+    if (red && !coversCurrent) continue;
+    const newer = await readNewerVerdict(run, target, fetchImpl, logger);
+    if (newer === null) return { error: `the verdict for newer CI run #${run.id} could not be read.` };
+    if (!newer) continue;
+    if (newer.verdict === 'green') {
+      // A newer green push run does not suppress a delayed green schedule run,
+      // because only the schedule run can satisfy a full-tier incident.
+      if (!coversCurrent) continue;
+      const coverageTier = await readRunCoverageTier(
+        { ...run, run_attempt: newer.runAttempt },
+        target,
+        fetchImpl,
+        { stopAtPush: currentEventTier === 'push' },
+      );
+      if (coverageTier === null) return { error: `the coverage for newer CI run #${run.id} could not be read.` };
+      if (!tierCovers(coverageTier, currentEventTier)) continue;
+    }
+    return { superseding: run };
+  }
+  return { superseding: null };
+}
+
+export async function writeGithub(fetchImpl, target, logger, method, path, payload) {
   try {
     const response = await githubRequest(fetchImpl, `${target.repoPath}${path}`, target.token, {
       method,
@@ -557,36 +590,27 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
     writeSummary(report);
   }
 
-  for (const run of runs) {
-    if (run.run_number <= current.run_number) break;
-    const coversCurrent = tierCovers(runEventTier(run), currentEventTier);
-    // A newer push run never supersedes a red schedule run.
-    if (red && !coversCurrent) continue;
-    const newer = await readNewerVerdict(run, target, fetchImpl, logger);
-    if (newer === null) return syncFailure(`the verdict for newer CI run #${run.id} could not be read.`);
-    if (!newer) continue;
-    if (newer.verdict === 'green') {
-      // A newer green push run does not suppress a delayed green schedule run,
-      // because only the schedule run can satisfy a full-tier incident.
-      if (!coversCurrent) continue;
-      const coverageTier = await readRunCoverageTier(
-        { ...run, run_attempt: newer.runAttempt },
-        target,
-        fetchImpl,
-        { stopAtPush: currentEventTier === 'push' },
-      );
-      if (coverageTier === null) return syncFailure(`the coverage for newer CI run #${run.id} could not be read.`);
-      if (!tierCovers(coverageTier, currentEventTier)) continue;
-    }
-    logger.log(`⏭️ Main health skipped: newer CI run #${run.id} supersedes run #${runId}.`);
+  const superseding = await findSupersedingRun({ runs, current, red, target, fetchImpl, logger });
+  if (superseding.error) return syncFailure(superseding.error);
+  if (superseding.superseding) {
+    logger.log(`⏭️ Main health skipped: newer CI run #${superseding.superseding.id} supersedes run #${runId}.`);
     return { ...noChange, report };
   }
   if (!listedRun) return syncFailure(`run #${runId} is outside the recent main CI run list, with no newer verdict found there.`);
   if (red) {
     if (!outcomes) return syncFailure(`jobs for CI run #${runId} attempt ${current.run_attempt} could not be read.`);
     if (capacityOnly && runAttempt < CAPACITY_ATTEMPT_LIMIT) {
-      const requested = await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`);
-      if (requested) logger.log(`🔁 Requested a failed-job rerun for CI run #${runId} after no runner was acquired for ${outcomes.neverStarted.join(', ')}.`);
+      const requested = await writeGithub(fetchImpl, target, logger, 'POST', `/actions/workflows/${CAPACITY_RETRY_WORKFLOW}/dispatches`, {
+        ref: 'main',
+        inputs: {
+          run_id: String(runId),
+          run_attempt: String(runAttempt),
+          run_event: current.event,
+        },
+      });
+      if (requested) {
+        logger.log(`⏳ Dispatched delayed capacity retry for CI run #${runId} (attempt ${runAttempt}) after no runner was acquired for ${outcomes.neverStarted.join(', ')}.`);
+      }
       return { ran: false, inconclusive: true, ...(!requested && { syncFailed: true }) };
     }
     existing = await findOpenMainRedIssue(target, fetchImpl, logger);
