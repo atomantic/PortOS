@@ -8,7 +8,7 @@ import { buildCiTestPlan } from './ci-test-plan.js';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
 import { MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES, githubPlanOutput } from './lib/ciPlanOutput.js';
 import {
-  DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS,
+  DB_SCHEMA_TEST_RE, FIXTURE_OWNERS, MACOS_NATIVE_TESTS, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS, getAlwaysRunTests,
 } from './lib/ciPlanRules.js';
 import { collectPathContractTests, collectPlanInputs } from './lib/ciPlanInputs.js';
 import { nearestTests } from './lib/nearestTests.js';
@@ -484,6 +484,63 @@ describe('the real repository', () => {
   ])('checks %s on every pull request', (_, check, runner) => {
     expect(trackedFiles).toContain(check);
     expect(buildCiTestPlan(['docs/README.md'], { trackedFiles }).server.files).toContain(runner);
+  });
+
+  it.each([
+    ['client/package.json', ['client/package.json']],
+    ['client/package.json + docs/DEPS.md', ['client/package.json', 'docs/DEPS.md']],
+    ['client/biome.jsonc', ['client/biome.jsonc']],
+    ['client/vite.config.js', ['client/vite.config.js']],
+  ])('runs all always-run server guards on one shard for client full-trigger PR (%s)', (_, changed) => {
+    const alwaysRun = getAlwaysRunTests(trackedFiles);
+    expect(alwaysRun).toHaveLength(8);
+    const plan = buildCiTestPlan(changed, { trackedFiles });
+    expect(plan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files', files: alwaysRun },
+      shards: { client: [1, 2, 3], server: [1] },
+      lint: { mode: 'full' },
+      build: true,
+      smoke: false,
+      slashdo: false,
+    });
+  });
+
+  it('includes matching server structural tests alongside always-run guards on client full-trigger PRs', () => {
+    const alwaysRun = getAlwaysRunTests(trackedFiles);
+    const plan = buildCiTestPlan(['client/package.json', 'client/package-lock.json', 'client/src/App.jsx'], { trackedFiles });
+    expect(plan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files' },
+      shards: { client: [1, 2, 3], server: [1] },
+      lint: { mode: 'full' },
+      build: true,
+      smoke: false,
+      slashdo: false,
+    });
+    expect(plan.server.files).toEqual([
+      ...alwaysRun,
+      'scripts/ensure-deps.test.js',
+      'server/lib/navManifest.test.js',
+      'server/lib/socketEventInventory.test.js',
+    ].sort());
+  });
+
+  it('keeps client skipped and build off for a server-only full-trigger PR', () => {
+    const plan = buildCiTestPlan(['server/package.json'], { trackedFiles });
+    expect(plan).toMatchObject({
+      full: false,
+      skipClientBrowser: true,
+      server: { mode: 'full', files: [] },
+      client: { mode: 'skip', files: [] },
+      lint: { mode: 'full' },
+      build: false,
+      smoke: true,
+    });
   });
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
