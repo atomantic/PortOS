@@ -251,7 +251,7 @@ export function CredentialsTab() {
                   <button type="button" aria-expanded={editing === credential.id}
                     aria-label={`${editing === credential.id ? 'Close' : configured ? 'Edit' : 'Set up'} ${credential.label} key`}
                     onClick={() => setEditing(editing === credential.id ? null : credential.id)}
-                    className="port-btn port-btn-secondary">
+                    className="port-btn port-btn-secondary min-h-[44px] min-w-[44px]">
                     {editing === credential.id ? 'Close editor' : configured ? 'Edit key' : 'Set up key'}
                   </button>
                 )}

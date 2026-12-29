@@ -147,6 +147,7 @@ describe('AvatarStudio + real Vivix catalog cache & Credentials round trip', () 
     expect(backend.voiceRequests).toBe(0);
 
     await click(credentialsLink);
+    await click(screen.getByRole('button', { name: 'Set up Vivix key' }));
     const input = screen.getByLabelText('New Vivix key');
     fireEvent.change(input, { target: { value: 'key-a' } });
     await click(screen.getByRole('button', { name: 'Save key for Vivix' }));
@@ -185,6 +186,7 @@ describe('AvatarStudio + real Vivix catalog cache & Credentials round trip', () 
     expect(backend.voiceRequests).toBe(1);
 
     await navigate(router, '/settings/credentials');
+    await click(screen.getByRole('button', { name: 'Edit Vivix key' }));
     await click(screen.getByRole('button', { name: 'Clear saved key for Vivix' }));
     const confirmGroup = screen.getByRole('group', { name: 'Clear the saved Vivix key?' });
     await click(within(confirmGroup).getByRole('button', { name: 'Clear key' }));
