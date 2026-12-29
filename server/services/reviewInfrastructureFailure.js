@@ -6,6 +6,7 @@
 import { createMutex } from '../lib/asyncMutex.js';
 import { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
 import { investigationFingerprint } from '../lib/investigationTasks.js';
+import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 
 const DIAGNOSES = Object.freeze({
   'public-review-provider-pin-unavailable': 'The selected PR review provider is missing, disabled, or cannot enforce a tool-free review.',
@@ -64,7 +65,7 @@ Inspect the installed Abuse Guard and PR review stage settings, provider routing
       type: WARNING_TYPE,
       priority: PRIORITY_LEVELS.HIGH,
       title: 'PR review infrastructure needs attention',
-      description: `${DIAGNOSES[code]} Review stopped without provider fallback. ${investigation ? 'An investigation is queued in CoS.' : 'The investigation could not be queued; check the CoS queue and retry.'}`,
+      description: `${DIAGNOSES[code]} Review stopped without provider fallback. ${investigation ? `An investigation is queued in ${WORKSPACES.chiefOfStaff.label}.` : `The investigation could not be queued; check the ${WORKSPACES.chiefOfStaff.label} queue and retry.`}`,
       link: '/cos',
       metadata: { [INCIDENT_FIELD]: incident, failureCode: code, appId },
     });

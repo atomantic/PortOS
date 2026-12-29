@@ -62,7 +62,9 @@ describe('queueTargetedPrReview', () => {
     failRead();
 
     await expect(queueTargetedPrReview(app, pr.number)).rejects.toMatchObject({
-      status: 503, code: 'AGENT_ACTION_UNAVAILABLE',
+      status: 503,
+      code: 'AGENT_ACTION_UNAVAILABLE',
+      message: expect.stringContaining('Chief of Staff actions'),
     });
     expect(triggerOnDemandTask).not.toHaveBeenCalled();
   });

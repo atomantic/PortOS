@@ -2,6 +2,7 @@ import { Router } from '../../lib/http/index.js'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
 import { validateRequest } from '../../lib/validateRequest.js'
 import { abortSignalFromResponse } from '../../lib/requestAbort.js'
+import { LOCAL_MODEL_ENGINES } from '../../lib/ui/copyGlossary.js'
 
 const router = Router()
 
@@ -27,7 +28,7 @@ router.post('/laya-mlx/install', asyncHandler(async (_req, res) => {
   if (result?.ok !== true) {
     const code = result?.code || 'laya-install-failed'
     const status = layaFailureStatuses.get(code) ?? 502
-    throw new ServerError('Laya-MLX could not start installation.', { status, code })
+    throw new ServerError(`${LOCAL_MODEL_ENGINES['laya-mlx'].name} could not start installation.`, { status, code })
   }
   res.status(202).json(result)
 }))
@@ -38,7 +39,7 @@ router.post('/laya-mlx/score', asyncHandler(async (req, res) => {
   if (!result?.ok) {
     const code = result?.code || 'laya-scoring-failed'
     const status = layaFailureStatuses.get(code) ?? 502
-    throw new ServerError('Laya-MLX could not score the request.', { status, code })
+    throw new ServerError(`${LOCAL_MODEL_ENGINES['laya-mlx'].name} could not score the request.`, { status, code })
   }
   res.json(result)
 }))

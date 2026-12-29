@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
+import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { query } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { xSavedExternalVideoSchema } from '../../lib/xValidation.js';
@@ -55,7 +56,7 @@ async function queuePostTask(accountId, remoteId, action, description, app, meta
     worktreeChangesExpected: false,
     metadata: { xSaved: { accountId, action, remoteIds: [remoteId], ...metadata } },
   }, 'user');
-  if (!task?.id) throw new ServerError('The CoS task could not be queued', { status: 500, code: 'TASK_NOT_QUEUED' });
+  if (!task?.id) throw new ServerError(`The ${WORKSPACES.chiefOfStaff.label} task could not be queued`, { status: 500, code: 'TASK_NOT_QUEUED' });
   return { taskId: task.id, duplicate: task.duplicate === true };
 }
 

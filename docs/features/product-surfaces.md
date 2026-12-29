@@ -16,7 +16,7 @@ machines, and sensitive identity records stay machine-local. See the
 [architecture guide](../ARCHITECTURE.md), [storage policy](../STORAGE.md), and
 [privacy guide](./privacy-center.md).
 
-## 1. Run and Manage Software (App Management & Dev Tools)
+## 1. Run and Manage Software (Apps & Dev Tools)
 
 Use **Apps** to manage repositories and processes, inspect logs and worktrees,
 and open issues and pull requests. **Dev Tools** groups process control,
@@ -85,7 +85,7 @@ For hosted video, see [Runway Creative workspace credits](../RUNWAY_MODELS.md#ru
 Use **Brain** to capture, file, and revisit notes and sources. The Activity
 Timeline, Tribe, and Calendar organize personal activity and relationships.
 Digital Twin models your profile and supports reflection and legacy exports.
-Privacy Center tracks sensitive records and exposure. MeatSpace tracks
+Privacy Center tracks sensitive records and exposure. **Health** tracks
 health and biomarkers and can export a clinician summary.
 
 - [Brain](./brain-system.md), [Digital Twin](./digital-twin.md), and [Privacy Center](./privacy-center.md)

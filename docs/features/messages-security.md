@@ -4,9 +4,9 @@ PortOS screens complete input before model analysis, bounds that analysis to the
 
 ## Configure an install
 
-Review **Models → Abuse Guard**, the selected analysis providers in CoS Schedule, and the source-specific settings for Messages or Stacker News. Install or repair the dedicated Prompt Guard classifier from its setup surface. Invalid configuration, unavailable required stages, and input the classifier cannot fully cover stop processing. Review the resulting notification or stage status before retrying.
+Review **Models → Abuse Guard**, the selected analysis providers in **Chief of Staff → Schedule**, and the source-specific settings for Messages or Stacker News. Install or repair the dedicated Prompt Guard classifier from its setup surface. Invalid configuration, unavailable required stages, and input the classifier cannot fully cover stop processing. Review the resulting notification or stage status before retrying.
 
-The optional [Jev decision service](../JEV_SETUP.md) handles certain closed-set decisions after screening. Start in shadow mode to compare outcomes without letting it decide. In **prefer** mode it can abstain and fall through to text analysis. In **only** mode an abstention skips the item and records a reason. Stacker News uses it for escalation, while routine handling still needs the configured text and vision stages.
+The optional [Local Classifier](../JEV_SETUP.md) decision service handles certain closed-set decisions after screening. Start in shadow mode to compare outcomes without letting it decide. In **prefer** mode it can abstain and fall through to text analysis. In **only** mode an abstention skips the item and records a reason. Stacker News uses it for escalation, while routine handling still needs the configured text and vision stages.
 
 ## Forge roles and actions
 
@@ -34,7 +34,7 @@ iMessage, Slack, and the WhatsApp and Discord export importers apply no such fil
 
 Earlier versions stored some of these messages from Signal Desktop, Telegram and WhatsApp history sync. The first Signal Desktop sync after upgrading deletes the Timeline events for flagged messages still in Signal's database, and retries on the next sync if that fails. Every later sync deletes the Timeline events of messages the sender deleted for everyone, which Signal Desktop keeps as erased rows, so a deleted message does not keep its Timeline copy. A Telegram sync deletes the cached row and Timeline event for each disappearing message it still finds in recent history. Messages that already expired at the source, or that fall outside that history, cannot be identified. Remove them with **Purge history** for a Signal conversation, or **Manage imported data** on the Timeline for a whole source. Deleting a Telegram account deletes its Messages cache.
 
-Stored WhatsApp copies carry no timer, so PortOS cannot find the disappearing ones for you. If you paired WhatsApp with an earlier version, use **Clear cache** on the account in **Messages → Config**, then delete the `whatsapp` source under **Manage imported data** on the Timeline. Both remove every WhatsApp message PortOS holds, including imported chat exports, which you can import again.
+Stored WhatsApp copies carry no timer, so PortOS cannot find the disappearing ones for you. If you paired WhatsApp with an earlier version, use **Clear cache** on the account in **Comms → Config**, then delete the `whatsapp` source under **Manage imported data** on the Timeline. Both remove every WhatsApp message PortOS holds, including imported chat exports, which you can import again.
 
 Existing database backups keep their copies.
 
@@ -51,17 +51,17 @@ Existing database backups keep their copies.
    ]
    ```
 
-5. In **Messages → Config**, add a Slack account. Enter the profile name and app-level token, then choose **Authorize workspace in Slack**. Use the same browser tab for the return to PortOS. Once paired, choose which channels to include and use **Messages → Sync** to load their recent history. DMs and group DMs are included automatically.
+5. In **Comms → Config**, add a Slack account. Enter the profile name and app-level token, then choose **Authorize workspace in Slack**. Use the same browser tab for the return to PortOS. Once paired, choose which channels to include and use **Comms → Sync** to load their recent history. DMs and group DMs are included automatically.
 
 PortOS stores both Slack tokens in the machine-local encrypted bridge session for the account. Backups exclude that session. Deleting the account removes the local login and attempts to revoke the user's token if the bridge is connected. Slack may require workspace administrator approval for app installation. PortOS fetches up to 20 direct or group DM conversations and the latest 20 messages in each synced conversation. Replies to a cached Slack message use its conversation and thread after the draft is approved.
 
 ## Connect Telegram
 
-In **Messages → Config**, add a Telegram account and follow the pairing flow to link the intended Telegram login. PortOS stores the linked session in the encrypted, machine-local bridge store at `data/messages/sessions/`; backups exclude these sessions. Replies use the normal draft review flow.
+In **Comms → Config**, add a Telegram account and follow the pairing flow to link the intended Telegram login. PortOS stores the linked session in the encrypted, machine-local bridge store at `data/messages/sessions/`; backups exclude these sessions. Replies use the normal draft review flow.
 
 ## Connect WhatsApp
 
-In **Messages → Config**, add a WhatsApp account and scan the pairing QR code with the intended WhatsApp account's **Linked devices** settings. The linked session is stored in the encrypted, machine-local bridge store at `data/messages/sessions/`, which backups exclude. WhatsApp is receive-only in Messages; it does not send replies.
+In **Comms → Config**, add a WhatsApp account and scan the pairing QR code with the intended WhatsApp account's **Linked devices** settings. The linked session is stored in the encrypted, machine-local bridge store at `data/messages/sessions/`, which backups exclude. WhatsApp is receive-only in Messages; it does not send replies.
 
 ## Optional chat bridge dependencies
 
@@ -69,7 +69,7 @@ Telegram and WhatsApp install their separately pinned SDKs when pairing or recon
 
 ## Link Signal
 
-In **Messages → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. The earliest linked-device pairing on this install sets the cutoff. With a bridge paired, its live messages feed the Timeline and Tribe, while **Messages → Signal** imports Signal Desktop history dated before the cutoff. The Signal tab shows the local pairing date. Signal's linked-device interface has no history lookup.
+In **Comms → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. The earliest linked-device pairing on this install sets the cutoff. With a bridge paired, its live messages feed the Timeline and Tribe, while **Comms → Signal** imports Signal Desktop history dated before the cutoff. The Signal tab shows the local pairing date. Signal's linked-device interface has no history lookup.
 
 The bridge runs on macOS and Linux. Existing Java installs can use Java 25 or newer. Without Java, start a local Docker engine and begin Signal pairing. PortOS verifies and installs the pinned Linux signal-cli native release, then runs it without a JVM or published port. On Apple Silicon or another ARM host, Docker must support linux/amd64 emulation. The container can reach Signal but mounts only its read-only binary and the bridge’s private data. RPC is passed through subprocess pipes and is not kept in Docker logs. PortOS does not install or start Docker.
 
@@ -79,12 +79,12 @@ Signal replies use the normal Messages draft approval flow. Unpairing unregister
 
 The local Signal Desktop history reader is separate from the linked-device bridge. It loads its pinned snapshot driver on the first read of a present local database, not when sync is off. Its read-only behavior, OS access requirements, and saved sync state are unchanged.
 
-In **Messages → Signal**, saving exclusions removes matching messages from Signal inbox caches and prevents the bridge and Desktop reader from importing blocked conversations. **Block and purge** also removes PortOS activity and automatic touchpoints for the conversation. **Purge history** removes cached and imported copies without creating an exclusion. These actions leave Signal itself untouched.
+In **Comms → Signal**, saving exclusions removes matching messages from Signal inbox caches and prevents the bridge and Desktop reader from importing blocked conversations. **Block and purge** also removes PortOS activity and automatic touchpoints for the conversation. **Purge history** removes cached and imported copies without creating an exclusion. These actions leave Signal itself untouched.
 
 ### iMessage on macOS
 
-Add iMessage under **Messages → Config** on a PortOS host running macOS. Each install can have one iMessage account, using the Apple ID currently signed in to Messages on that Mac. Grant the PortOS process Full Disk Access to read Messages and grant macOS Automation permission for Messages.app if prompted on the first send. PortOS stores no separate Apple login.
+Add iMessage under **Comms → Config** on a PortOS host running macOS. Each install can have one iMessage account, using the Apple ID currently signed in to Messages on that Mac. Grant the PortOS process Full Disk Access to read Messages and grant macOS Automation permission for Messages.app if prompted on the first send. PortOS stores no separate Apple login.
 
-**Messages → Sync** imports recent incoming iMessages into the machine-local inbox cache for drafting replies. The iMessage settings and scheduler still control Tribe and Timeline ingestion. Blocking a handle also removes matching messages from the PortOS inbox cache and prevents future imports. **Block and purge** additionally removes matching imported activity and automatic touchpoints. Purging a conversation clears its imported activity and cached inbox messages. These actions leave Apple Messages itself untouched.
+**Comms → Sync** imports recent incoming iMessages into the machine-local inbox cache for drafting replies. The iMessage settings and scheduler still control Tribe and Timeline ingestion. Blocking a handle also removes matching messages from the PortOS inbox cache and prevents future imports. **Block and purge** additionally removes matching imported activity and automatic touchpoints. Purging a conversation clears its imported activity and cached inbox messages. These actions leave Apple Messages itself untouched.
 
 Replies go to the existing direct or group conversation through the standard draft approval and Send actions. PortOS checks for a new sent row with the exact text in that conversation before marking the draft sent. If Messages.app reports an error or fails to record the send, check the conversation in Messages.app before reconciling the draft. Some macOS versions exhibit this behavior on group sends. [Messages.app group-send behavior](https://imsg.sh/groups.html#tahoe-ghost-row-failure)

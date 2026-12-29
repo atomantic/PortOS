@@ -109,15 +109,15 @@ describe('POST /api/local-llm/jev/install', () => {
   it.each([
     [
       'jev-python-unavailable',
-      'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh jev status.',
+      'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh Local Classifier status.',
     ],
     [
       'jev-runtime-install-failed',
-      'Scorer package installation failed. Check internet access and Python compatibility, then retry from Models > Decision Classifiers > Jev.',
+      'Scorer package installation failed. Check internet access and Python compatibility, then retry from Models → Decision Classifiers → Local Classifier.',
     ],
     [
       'jev-model-download-failed',
-      'The pinned jev model snapshot could not be downloaded. Check internet access and free disk space, then retry.',
+      'The pinned Local Classifier model snapshot could not be downloaded. Check internet access and free disk space, then retry.',
     ],
   ])('translates %s into an actionable 502 and emits operator error progress', async (code, expectedMessage) => {
     installJev.mockResolvedValueOnce({ ok: false, code });
@@ -146,7 +146,7 @@ describe('POST /api/local-llm/jev/install', () => {
       },
     });
 
-    const expectedMessage = 'The pinned jev model snapshot could not be downloaded. Check internet access and free disk space, then retry. Disk full. Free 2 GB and retry.';
+    const expectedMessage = 'The pinned Local Classifier model snapshot could not be downloaded. Check internet access and free disk space, then retry. Disk full. Free 2 GB and retry.';
     const { app, emit } = makeApp();
     const res = await request(app).post('/api/local-llm/jev/install');
 

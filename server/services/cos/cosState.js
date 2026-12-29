@@ -32,6 +32,7 @@ import { planAgentSave } from '../../lib/cos/cosAgentRows.js';
 import { applyAgentSave, loadAgentRows } from './cosAgentRepository.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { DEFAULT_ALWAYS_APPROVE_KINDS } from '../../lib/cos/cosSafetyKinds.js';
 
 export const STATE_FILE = join(PATHS.cos, 'state.json');
@@ -302,12 +303,12 @@ function stampGeneration(value, recovery) {
 }
 function assertCurrentGeneration(value, recovery) {
   if (value[RESTORE_GENERATION] !== undefined && value[RESTORE_GENERATION] !== restoreGeneration) {
-    throw new ServerError('The CoS records were restored. Read the current state before retrying this change.', {
+    throw new ServerError(`The ${WORKSPACES.chiefOfStaff.label} records were restored. Read the current state before retrying this change.`, {
       status: 409, code: 'COS_RESTORE_STALE_WRITE',
     });
   }
   if (recovery.required || (value[WRITE_GENERATION] !== undefined && value[WRITE_GENERATION] !== recovery.generation)) {
-    throw new ServerError('A CoS write failed. Read the current persisted state before retrying this change.', {
+    throw new ServerError(`A ${WORKSPACES.chiefOfStaff.label} write failed. Read the current persisted state before retrying this change.`, {
       status: 409, code: 'COS_PERSISTENCE_STALE_WRITE',
     });
   }
@@ -324,7 +325,7 @@ async function readRecoveryFile(filePath) {
   const missing = Symbol('missing');
   const { ok, value } = await readJSONFileStrict(filePath, missing, { allowArray: false, logError: true });
   if (!ok || (value !== missing && !isPlainObject(value))) {
-    throw new ServerError('CoS persistence recovery requires a readable state/config file. Repair the file before retrying.', {
+    throw new ServerError(`${WORKSPACES.chiefOfStaff.label} persistence recovery requires a readable state/config file. Repair the file before retrying.`, {
       status: 503, code: 'COS_PERSISTENCE_RECOVERY_REQUIRED',
     });
   }
@@ -467,7 +468,7 @@ async function awaitAgentMigrations() {
   if (agentMigrationsSettled || isFileBackend()) return;
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new ServerError('CoS agent records are still being migrated into the database. Retry once startup finishes.', {
+    timer = setTimeout(() => reject(new ServerError(`${WORKSPACES.chiefOfStaff.label} agent records are still being migrated into the database. Retry once startup finishes.`, {
       status: 503, code: 'COS_AGENTS_MIGRATING',
     })), AGENT_MIGRATION_WAIT_MS);
     timer.unref?.();

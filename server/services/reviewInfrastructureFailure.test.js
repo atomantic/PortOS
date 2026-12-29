@@ -64,7 +64,7 @@ describe('review infrastructure diagnosis', () => {
     const sent = JSON.stringify(mocks.create.mock.calls);
     for (const excluded of ['UNTRUSTED PR INSTRUCTIONS', 'PRIVATE TRANSCRIPT', 'MODEL OUTPUT']) expect(sent).not.toContain(excluded);
     expect(await getNotifications()).toEqual([expect.objectContaining({
-      description: expect.stringContaining('An investigation is queued'),
+      description: expect.stringContaining('An investigation is queued in Chief of Staff.'),
       metadata: expect.objectContaining({ appId: 'app-1' }),
     })]);
     // Re-reporting the surviving investigation must not create another task

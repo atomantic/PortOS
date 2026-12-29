@@ -6,6 +6,7 @@
  * an agent from the request's content directly.
  */
 import { ServerError } from '../lib/errorHandler.js';
+import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 import { getAllTasks } from './cos/cosTaskStore.js';
 import { listExternalOpenPullRequests } from './prReviewerSecurity.js';
 import { getOnDemandRequests, triggerOnDemandTask } from './taskSchedule.js';
@@ -125,7 +126,7 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
   // either as "no run in flight", so queueing anyway would spend a second
   // model-abuse scan and code review on a public PR already being reviewed.
   if (tasks === null || requests === null) {
-    throw new ServerError('Could not inspect existing CoS actions before queueing this review', {
+    throw new ServerError(`Could not inspect existing ${WORKSPACES.chiefOfStaff.label} actions before queueing this review`, {
       status: 503,
       code: 'AGENT_ACTION_UNAVAILABLE',
     });

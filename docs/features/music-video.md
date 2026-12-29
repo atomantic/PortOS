@@ -21,7 +21,7 @@ storyboard for this video** section, with link and create inside.
 
 ## Publishing a film or a combined cut
 
-Use **Publish** next to the current MP4 in Film or Timeline. **Media → Publish**
+Use **Publish** next to the current MP4 in Film or Timeline. **Media Gen → Publish**
 also lists finished cuts and saved releases. The preview shows the exact file
 used for YouTube and for the full-length social encode. When a cold open and
 a music video share a timeline, choose that timeline's render to include both.

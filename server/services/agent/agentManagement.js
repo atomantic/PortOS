@@ -11,6 +11,7 @@ import { isFalsyMeta, isTruthyMeta } from '../../lib/metadataFlags.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { releaseAgentReservation } from './agentMaintenanceReservations.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { emitLog } from '../cos/cosEvents.js';
 // The DEFINING module, not a barrel (#3450). This module is one
 // of the three `agentOrchestrator.js` imports, so it can never reach a transition
@@ -752,7 +753,7 @@ async function replacePausedTask({ agentId, agent, task, taskType, overrides }) 
     // Only this resume's own pending write is safe to adopt on a retry. Any other
     // duplicate would retire the paused run and discard the dialog's choices.
     if (created?.duplicate && (created.status !== 'pending' || created.metadata?.resumedFromAgentId !== agentId)) {
-      throw new ServerError(`Resume blocked: equivalent task ${created.id} is already ${created.status}. Resolve that task in the CoS queue, then retry.`, {
+      throw new ServerError(`Resume blocked: equivalent task ${created.id} is already ${created.status}. Resolve that task in the ${WORKSPACES.chiefOfStaff.label} queue, then retry.`, {
         status: 409, code: 'AGENT_RESUME_TASK_CONFLICT'
       });
     }

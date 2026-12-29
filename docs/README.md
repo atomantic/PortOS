@@ -54,7 +54,7 @@ Enable [Docker containment](CONTAINMENT.md) in **Settings → Features**. It sta
 - [Agent API keys](AGENT_API_KEY.md) and [ACP stdio adapter](ACP.md) cover terminal and editor agent integration.
 - [Instance features](INSTANCE_FEATURES.md) covers optional feature toggles. [Browser management](features/browser.md), [Remote Desktop](REMOTE_DESKTOP.md), [the `METRICS.md` convention](METRICS.md) for a managed app's success metrics, and [data maintenance](DATA_MAINTENANCE.md) covers removing retired LoRA training data. The browser and Remote Desktop guides cover managed Chrome and VNC setup.
 - [PM2 process management](PM2.md) covers starting, stopping and inspecting PortOS processes.
-- [Decision classifiers](JEV_SETUP.md) covers local decision scoring setup and recovery for Jev and Laya-MLX.
+- [Decision classifiers](JEV_SETUP.md) covers local decision scoring setup and recovery for **Local Classifier** (`jev`) and **Fast Local Model** (`laya-mlx`).
 - [Prompt Guard setup and recovery](PROMPT_GUARD_SETUP.md) covers Abuse Guard runtime checks. [SuperCollider](SUPERCOLLIDER.md) covers the Music Designer render runtime.
 - [Codex usage preview](CODEX_USAGE_PREVIEW.md) explains how to check subscription accounting without changing the usage ledger. [Harness backup usage preview](DATA_MAINTENANCE.md#preview-usage-in-a-harness-backup) compares extracted Claude Code or Codex backups with active logs and saved usage.
 - [Media operation controls](features/media-operation-control.md) covers status and cancellation for active media jobs, and retries after a busy hosted provider.
