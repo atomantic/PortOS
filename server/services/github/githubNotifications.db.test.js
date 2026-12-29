@@ -1414,11 +1414,23 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       thread('1502', { owner: 'acme', repo: 'app', reason: 'security_alert', type: 'RepositoryVulnerabilityAlert', url: null }),
       thread('1503', { owner: login, repo: 'side', reason: 'review_requested' }),
       thread('1504', { owner: login, repo: 'tool', reason: 'review_requested' }),
+      thread('1505', { owner: login, repo: 'tool', reason: 'review_requested' }),
+      thread('1506', { owner: login, repo: 'tool', reason: 'review_requested' }),
     ]), {
       [`repos/${login}/tool/pulls/1504`]: { author: 'teammate', association: 'COLLABORATOR', state: 'closed', merged: true },
       [`repos/${login}/side/pulls/1503`]: { author: 'stranger', association: 'NONE', state: 'open', merged: false },
       [`repos/${login}/side/collaborators/stranger/permission`]: { user: { login: 'stranger' }, permission: 'read' },
       [`repos/${login}/tool/pulls/1501`]: { author: 'teammate', association: 'COLLABORATOR', state: 'open', merged: false },
+      [`repos/${login}/tool/issues/1501/comments`]: '',
+      [`repos/${login}/tool/pulls/1501/comments`]: '',
+      [`repos/${login}/tool/pulls/1501/reviews`]: '',
+      [`repos/${login}/tool/pulls/1505`]: { author: 'teammate', state: 'open', merged: false },
+      [`repos/${login}/tool/issues/1505/comments`]: discussionActors(['visitor', 'User']),
+      [`repos/${login}/tool/pulls/1505/comments`]: '',
+      [`repos/${login}/tool/pulls/1505/reviews`]: '',
+      [`repos/${login}/tool/pulls/1506`]: { author: 'teammate', state: 'open', merged: false },
+      // The discussion for 1506 cannot be read.
+      [`repos/${login}/tool/collaborators/visitor/permission`]: { user: { login: 'visitor' }, permission: 'read' },
       [`repos/${login}/tool/collaborators/teammate/permission`]: { user: { login: 'teammate' }, permission: 'write' },
     });
 
@@ -1428,6 +1440,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       description: `Review PR #1501 for ${login}/tool`,
       slashdoCommand: 'review',
       slashdoArgs: `https://github.com/${login}/tool/pull/1501 --no-apply`,
+      metadata: { githubNotificationReview: { accountId: account.id, threadId: '1501', host: 'github.com', repo: `${login}/tool`, pullNumber: 1501 } },
       provider: 'example-provider', model: 'example-model', effort: 'high',
       noCodeOutput: true,
     });
@@ -1443,6 +1456,13 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     const outside = await getNotification(account.id, '1503');
     expect(outside).toMatchObject({ decision: 'suggest-untrusted-review' });
     expect(outside.evidence.handoff).toBeUndefined();
+    expect(addTask).toHaveBeenCalledTimes(1);
+    for (const id of ['1505', '1506']) {
+      const item = await getNotification(account.id, id);
+      expect(item.evidence.handoff).toMatchObject({ lane: 'do-review', skipped: 'outside-content' });
+      expect(item.decision).not.toBe('handed-off');
+      await expect(resolveWithAgent(account.id, id)).rejects.toMatchObject({ code: 'GITHUB_NOTIFICATION_HANDOFF_REFUSED' });
+    }
     expect(addTask).toHaveBeenCalledTimes(1);
     // A review request on a merged PR is finished: marked done, never reviewed.
     expect(await getNotification(account.id, '1504')).toMatchObject({ decision: 'suggest-mark-read', state: 'done' });

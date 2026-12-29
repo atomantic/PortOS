@@ -115,7 +115,10 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   if (publicReviewBlock) return context.blockAndBail(publicReviewBlock);
   // Inbox actions can target a different account and repository from this
   // checkout. Bind their credential before any workspace work or registration.
-  const inboxAccountTask = task.metadata?.githubNotificationAccount || task.metadata?.githubNotificationResolve || task.metadata?.githubSecurityFix || task.metadata?.githubAccount;
+  const metadata = task.metadata;
+  const inboxReview = metadata?.githubNotificationReview
+    || (metadata?.githubNotificationAccount && metadata.slashdoCommand === 'review');
+  const inboxAccountTask = inboxReview || metadata?.githubNotificationAccount || metadata?.githubNotificationResolve || metadata?.githubSecurityFix || metadata?.githubAccount;
   if (publicReview && inboxAccountTask) return context.blockAndBail({
     reason: 'An inbox account credential cannot be given to a public-content review stage.',
     category: 'github-inbox-account-unavailable',
@@ -129,7 +132,13 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
     reason: notificationAuth.error.message,
     category: 'github-inbox-account-unavailable',
   });
-  const notificationBrief = task.metadata?.githubNotificationResolve
+  if (inboxReview) {
+    const reason = await import('../github/githubNotificationTriage.js')
+      .then(({ notificationReviewBlockReason }) => notificationReviewBlockReason(metadata, notificationAuth))
+      .catch(() => 'Could not verify the GitHub notification discussion authors.');
+    if (reason) return context.blockAndBail({ category: 'github-inbox-outside-content', reason });
+  }
+  const notificationBrief = metadata?.githubNotificationResolve
     ? await import('../github/githubNotificationResolveTask.js')
       .then(({ prepareNotificationResolvePrompt }) => prepareNotificationResolvePrompt(task, notificationAuth))
       .catch(() => ({ block: {

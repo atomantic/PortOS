@@ -15,6 +15,8 @@ import { notificationDiscussionPaths, repoApiPath } from '../../lib/githubNotifi
 import { applyLearnedRule, computeThreadTrust, decideThread, matchWaitingRun, parseCiBranch, spamSignals, TRIAGE_RULES_VERSION, workflowRunEvidence } from '../../lib/githubNotificationTriage.js';
 import { parseGitRemoteUrl, readOriginRemoteUrl } from '../../lib/gitRemote.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
+import { notificationPullRequestTarget, notificationPullRequestView } from '../../lib/githubNotificationPullRequest.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { execGh } from './ghCli.js';
@@ -223,6 +225,26 @@ export async function checkThreadDiscussion(account, env, row) {
 /** Queue-time gate for inbox hand-offs that only need the verdict. */
 export async function threadDiscussionVouched(account, env, row) {
   return (await checkThreadDiscussion(account, env, row)).vouched;
+}
+
+/** Revalidate the exact inbox review target with the credential bound for launch. */
+export async function notificationReviewBlockReason(metadata, { account, env }) {
+  const target = metadata.githubNotificationReview;
+  if (!target) return 'This queued GitHub inbox review has no saved notification target. Queue it again from the inbox.';
+  if (!account || !env || account.id !== target.accountId || account.host !== target.host?.toLowerCase()
+    || !/^\d{1,20}$/.test(String(target.threadId || '')) || metadata.targetPullRequest !== target.pullNumber) {
+    return 'Could not verify the GitHub notification review target.';
+  }
+  const [row] = (await query('SELECT * FROM github_notifications WHERE account_id = $1 AND thread_id = $2', [account.id, target.threadId])).rows;
+  const pr = notificationPullRequestTarget(account, row);
+  const reviewUrl = metadata.slashdoArgs?.split(/\s+/, 1)[0];
+  if (!pr || pr.number !== target.pullNumber || pr.repo.toLowerCase() !== target.repo?.toLowerCase()
+    || reviewUrl?.toLowerCase() !== `https://${pr.repoSpec}/pull/${pr.number}`.toLowerCase()
+    || !notificationPullRequestView(account, row)?.doReviewEligible) {
+    return 'The GitHub notification is unavailable or changed since the review was queued.';
+  }
+  const discussion = await checkThreadDiscussion(account, { ...withoutServerSecretsEnv(), ...env }, row);
+  return discussion.vouched ? null : discussion.reason;
 }
 
 // GitHub uses the same notification reason for personal and group requests.
