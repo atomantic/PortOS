@@ -10,10 +10,12 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render as renderView, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
 import MediaModels from './MediaModels';
 import { formatBytes } from '../lib/formatters.js';
 import {
+  addMediaModelFromHf,
   setMediaModelEnabled,
   requestMediaModelSupport,
   listCachedModels,
@@ -269,10 +271,66 @@ describe('MediaModels catalog/cache join', () => {
     fireEvent.click(disable[0]);
     const enable = await screen.findByRole('button', { name: /^Enable / });
     expect(enable.className).toContain('text-port-warning');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Model' }));
+    fireEvent.click(screen.getByText('Request new model or method support'));
     fireEvent.change(screen.getByLabelText('Model or method, source links, and desired capabilities'), { target: { value: 'Example image model' } });
     fireEvent.click(screen.getByRole('button', { name: 'Investigate and open PR' }));
     await screen.findByText(/Request queued: task-support/);
     expect(requestMediaModelSupport).toHaveBeenCalledWith({ kind: 'image', request: 'Example image model' }, { silent: true });
+  });
+
+  it('filters a long catalog by name or repo without changing which weights belong to it', async () => {
+    const video = Array.from({ length: 60 }, (_, i) => ({ ...BUILT_IN, id: `video-${i}`, name: `Video ${i}`, repo: `example/video-${i}` }));
+    listMediaModelRegistry.mockResolvedValue({ video: [BUILT_IN, ...video], image: [CUSTOM], textEncoders: [H3_TEXT_ENCODER] });
+    render(<MediaModels />);
+    await screen.findByText('Video 59');
+    const nav = screen.getByRole('navigation', { name: 'Media model sections' });
+    for (const name of ['Catalog', 'Encoders', 'Other cached weights', 'LoRAs']) {
+      const link = within(nav).getByRole('link', { name });
+      expect(document.querySelector(link.hash)).toHaveRole('heading');
+    }
+    const filter = screen.getByRole('searchbox', { name: 'Filter by name or repository' });
+    fireEvent.change(filter, { target: { value: 'VIDEO 59' } });
+    expect(screen.getByText('Video 59')).toBeVisible();
+    expect(screen.queryByText('Video 58')).not.toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: 'EXAMPLE-ORG/MINE' } });
+    expect(screen.getByText(CUSTOM.name)).toBeVisible();
+    fireEvent.change(filter, { target: { value: 'missing' } });
+    expect(screen.getByText('No models match this filter.')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Other cached weights (1)' })).toBeVisible();
+    expect(screen.queryByText(CACHED_BUILT_IN.label)).not.toBeInTheDocument();
+    expect(screen.queryByText(CACHED_H3_TEXT_ENCODER.label)).not.toBeInTheDocument();
+  });
+
+  it('opens from the keyboard, explains a rejected repository, then adds a corrected model', async () => {
+    const user = userEvent.setup();
+    addMediaModelFromHf.mockRejectedValueOnce(new Error('Unsupported repository format'));
+    let finishAdd;
+    addMediaModelFromHf.mockReturnValueOnce(new Promise(resolve => { finishAdd = resolve; }));
+    render(<MediaModels />);
+    await screen.findByText(CUSTOM.name);
+    const trigger = screen.getByRole('button', { name: 'Add Model' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog', { name: 'Add a base model from Hugging Face' });
+    const repo = within(dialog).getByRole('textbox', { name: /Hugging Face repo/ });
+    expect(repo).toHaveFocus();
+    expect(repo).toHaveAccessibleDescription(/GGUF-only/);
+    await user.keyboard('example/unsupported{Enter}');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Unsupported repository format');
+    expect(repo).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(repo);
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    await user.keyboard('example/compatible{Enter}');
+    expect(within(dialog).getByRole('button', { name: 'Adding…' })).toBeDisabled();
+    await act(async () => finishAdd({ kind: 'image', entry: { id: 'new', name: 'New model', repo: 'example/compatible' } }));
+    expect(screen.getByText('New model')).toBeVisible();
+    expect(listMediaModelRegistry).toHaveBeenCalledTimes(1);
+    expect(addMediaModelFromHf).toHaveBeenLastCalledWith({ url: 'example/compatible', silent: true });
+    expect(trigger).toHaveFocus();
+    await user.keyboard('{Enter}{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('tells the user the actionable relative data/loras/ folder when no LoRAs are installed', async () => {
