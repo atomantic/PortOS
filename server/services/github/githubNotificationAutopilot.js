@@ -24,6 +24,7 @@
  */
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { WORKSPACES } from '../../lib/ui/copyGlossary.js';
 import { advisoryIdFromUrl } from '../../lib/githubNotificationParse.js';
 import {
   agentHandoff, agentRuleScope, agentRuleScopeSql as inScope, agentRunPin, APP_FREE_AGENT_LANES as APP_FREE_LANES, autopilotHandoff, FINISHED_DECISIONS, GENERIC_AGENT_LANE, GENERIC_RULE_KINDS, KIND_SQL, reasonRuledFilter,
@@ -81,7 +82,7 @@ async function queueAppLane(taskType, app, origin, pin) {
   const [tasks, requests] = await Promise.all([readActiveTasks(), readPendingOnDemandRequests()]);
   // Unreadable state is not "nothing queued": fail closed rather than queue a
   // second pass over the same work.
-  if (tasks === null || requests === null) return { error: 'Could not inspect existing CoS actions' };
+  if (tasks === null || requests === null) return { error: `Could not inspect existing ${WORKSPACES.chiefOfStaff.label} actions` };
   const running = tasks.find((task) => ACTIVE_TASK_STATUSES.has(task?.status)
     && task.metadata?.analysisType === taskType && task.metadata?.app === app.id && covers(task.metadata?.targetPullRequest));
   if (running) return { duplicate: true, taskId: running.id };

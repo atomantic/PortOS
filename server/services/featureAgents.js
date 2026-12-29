@@ -21,6 +21,7 @@ import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { REVIEWER_OVERRIDE_KEYS } from '../lib/reviewerVocabulary.js';
 import { resolveManualTaskRunShape } from '../lib/prDisposition.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { isInQuietHours, nextQuietHoursEnd, quietHoursCoverWeek } from '../lib/agent/featureAgentQuietHours.js';
 import { getAppById } from './apps.js';
@@ -561,7 +562,7 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
         || replacement.metadata?.resumedFromAgentId !== pausedRun.id
         || replacement.metadata?.featureAgentId !== featureAgentId
         || !isTruthyMeta(replacement.metadata?.featureAgentRun))) {
-        throw new ServerError('Resume blocked: an equivalent task already exists. Resolve that task in the CoS queue, then retry.', {
+        throw new ServerError(`Resume blocked: an equivalent task already exists. Resolve that task in the ${WORKSPACES.chiefOfStaff.label} queue, then retry.`, {
           status: 409, code: 'AGENT_RESUME_FEATURE_TASK_CONFLICT'
         });
       }

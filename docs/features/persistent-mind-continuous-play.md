@@ -78,8 +78,8 @@ An older baseline from the capped sample, which could include diagnostics
 on the source task itself, is replaced by the first comparable measurement.
 
 **Priority classifier → Local Classifier (compare only)** is an optional experiment. It sends
-bounded status observations to an already-running local Jev sidecar and records
-its suggestion or abstention alongside the wake. It does not start Jev, replace
+bounded status observations to an already-running Local Classifier sidecar and records
+its suggestion or abstention alongside the wake. It does not start the Local Classifier, replace
 the Mind's choice, or authorize an action.
 
 ## Provider usage on wake

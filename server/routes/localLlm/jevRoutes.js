@@ -10,6 +10,8 @@ import { jevHeadActionRequestSchema, jevHeadTrainRequestSchema } from '../../lib
 import { cancelJevInstall, decide, getJevStatus, installJev, stopJevSidecar } from '../../services/jev.js'
 import { readJevDecisionStats } from '../../services/jevRouter.js'
 import { requestHasHostControl } from '../../lib/requestOrigin.js'
+import { DECISION_CLASSIFIERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js'
+import { LOCAL_MODEL_ENGINES } from '../../lib/ui/copyGlossary.js'
 
 // The head store and the trainer are DEFERRED into their handlers, not
 // imported at module scope: `jevTraining.js` reaches the sidecar lifecycle, the
@@ -77,11 +79,11 @@ router.post('/jev/install', asyncHandler(async (req, res) => {
   if (!result?.ok) {
     const code = result?.code || 'jev-install-failed'
     const message = code === 'jev-python-unavailable'
-      ? 'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh jev status.'
+      ? `Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh ${LOCAL_MODEL_ENGINES.jev.name} status.`
       : code === 'jev-runtime-install-failed'
-        ? 'Scorer package installation failed. Check internet access and Python compatibility, then retry from Models > Decision Classifiers > Jev.'
+        ? `Scorer package installation failed. Check internet access and Python compatibility, then retry from ${DECISION_CLASSIFIERS_PAGE_BREADCRUMB} → ${LOCAL_MODEL_ENGINES.jev.name}.`
         : code === 'jev-model-download-failed'
-          ? 'The pinned jev model snapshot could not be downloaded. Check internet access and free disk space, then retry.'
+          ? `The pinned ${LOCAL_MODEL_ENGINES.jev.name} model snapshot could not be downloaded. Check internet access and free disk space, then retry.`
           : code
     const detail = result?.diagnostic
     const actionableMessage = detail ? `${message} ${detail.message} ${detail.action}` : message
@@ -113,7 +115,7 @@ router.post('/jev/score', asyncHandler(async (req, res) => {
   if (!result?.ok) {
     const code = result?.code || 'jev-response-invalid'
     const status = jevScoreFailureStatuses.get(code) ?? 502
-    throw new ServerError('Jev could not score the request.', { status, code })
+    throw new ServerError(`${LOCAL_MODEL_ENGINES.jev.name} could not score the request.`, { status, code })
   }
   res.json(result)
 }))
