@@ -46,7 +46,11 @@ export function parseShard(shard) {
 
 let deadlineExpired = false;
 // Suites that need the CI numpy venv (ci.yml `tool-selection` step) and fail rather than skip without it.
-const NUMPY_PYTHON_SUITES = ['scripts/ml/align_lyrics_ctc.test.js', 'scripts/ml/avatarforcing/avatarforcing.test.js'];
+const NUMPY_PYTHON_SUITES = [
+  'scripts/ml/align_lyrics_ctc.test.js',
+  'scripts/ml/avatarforcing/avatarforcing.test.js',
+  'scripts/ml/lora_effect_probe.test.js',
+];
 // Cheaper cases that get the venv on full runs only, so no scoped PR builds it for them (#24007, #25652).
 const FULL_RUN_NUMPY_SUITES = ['scripts/ml/_minimax_h3_mlx_history.test.js', 'scripts/ml/generate_wan22_cuda.test.js'];
 
