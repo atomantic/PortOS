@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   updateCosConfig: vi.fn(),
   getCosBudgetUsage: vi.fn(),
   getPersistentMind: vi.fn(),
+  getAutomationOptimizer: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const localLlm = vi.hoisted(() => ({
@@ -28,10 +29,9 @@ vi.mock('../../../services/apiAgents.js', () => ({
   updateCosConfig: api.updateCosConfig,
   getCosBudgetUsage: api.getCosBudgetUsage,
   getPersistentMind: api.getPersistentMind,
+  getAutomationOptimizer: api.getAutomationOptimizer,
 }));
 vi.mock('../../../services/apiLocalLlm', () => localLlm);
-// Covered by AutomationOptimizerSettings.test.jsx; it owns its own fetch.
-vi.mock('../AutomationOptimizerSettings', () => ({ default: () => null }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
 const ConfigTab = (await import('./ConfigTab')).default;
 
@@ -59,13 +59,74 @@ const configTree = (props = {}) => (
 );
 
 const renderConfig = (props) => render(configTree(props));
+const openGroup = (name) => fireEvent.click(screen.getByRole('heading', { name }).closest('summary'));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getAutomationOptimizer.mockResolvedValue(null);
   embeddingsApi.getEmbeddingConfig.mockResolvedValue({ source: 'legacy', provider: 'lmstudio', model: 'text-embedding-nomic-embed-text-v2-moe', endpoint: null, disabled: false });
   api.getCosBudgetUsage.mockResolvedValue({ usage: {} });
   localLlm.getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
   localLlm.getToolUseModels.mockResolvedValue({ models: [] });
+});
+
+describe('settings disclosures', () => {
+  it('opens Capacity directly and keeps an edit and its pending save across disclosures', async () => {
+    const save = Promise.withResolvers();
+    api.updateCosConfig.mockReturnValueOnce(save.promise);
+    const onEvaluate = vi.fn();
+    const { container, rerender } = renderConfig({ onEvaluate });
+    const summaries = [...container.querySelectorAll('section > details > summary')];
+    expect(summaries).toHaveLength(8);
+    expect(summaries.every(summary => !summary.parentElement.open)).toBe(true);
+    const capacity = summaries[0];
+    expect(capacity).toHaveTextContent('Capacity and health');
+    fireEvent.click(capacity);
+    const agents = screen.getByRole('spinbutton', { name: 'Concurrent agents' });
+    expect(agents).toBeVisible();
+    act(() => agents.focus());
+    fireEvent.change(agents, { target: { value: '7' } });
+    rerender(configTree({ config: { ...config, maxConcurrentAgents: 4 }, onEvaluate }));
+    expect(agents).toHaveValue(7);
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(agents, { key: 'Enter' });
+    expect(agents).toHaveFocus();
+    fireEvent.click(capacity);
+    fireEvent.click(summaries[1]);
+    const status = screen.getByTestId('config-save-status');
+    expect(status).toBeVisible();
+    expect(status).toHaveTextContent('Saving changes');
+    await act(async () => save.resolve({ ...config, maxConcurrentAgents: 7 }));
+    expect(status).toHaveTextContent('All changes saved');
+    fireEvent.click(capacity);
+    expect(agents).toBeVisible();
+    expect(agents).toHaveValue(7);
+    expect(api.updateCosConfig).toHaveBeenCalledTimes(1);
+    expect(onEvaluate).not.toHaveBeenCalled();
+  });
+
+  it('summarizes quotas with their domain and retries missing usage without reporting it as zero', async () => {
+    api.getCosBudgetUsage.mockRejectedValueOnce(new Error('Usage offline'))
+      .mockResolvedValueOnce({ usage: { brain: { actions: 4, ms: 300000 } } });
+    renderConfig({ config: { ...config, domainBudgets: { brain: { maxActionsPerDay: 12 } } } });
+    const section = screen.getByRole('heading', { name: 'Automation guardrails' }).closest('summary');
+    expect(await screen.findByText(/Daily usage could not be refreshed/)).toBeVisible();
+    fireEvent.click(section);
+    const brain = within(screen.getByRole('heading', { name: 'Brain auto-classify' }).closest('article'));
+    expect(brain.getByText('Usage unavailable')).toBeVisible();
+    expect(brain.queryByText(/0 actions/)).toBeNull();
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
+    expect(await brain.findByText('4 actions · 5 min today')).toBeVisible();
+    const budget = brain.getByText('Daily budget · 12 actions · Unlimited min');
+    expect(budget).toBeVisible();
+    expect(budget.parentElement.open).toBe(false);
+    fireEvent.click(budget);
+    const cap = brain.getByRole('spinbutton', { name: 'Actions/day' });
+    expect(cap).toBeVisible();
+    expect(cap).toHaveValue(12);
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
+  });
 });
 
 describe('ConfigTab autosave', () => {
@@ -78,10 +139,11 @@ describe('ConfigTab autosave', () => {
     expect(button).toBeEnabled();
   });
 
-  it('makes controls available immediately and saves checkbox changes as partial updates', async () => {
+  it('saves checkbox changes as partial updates', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, autonomousJobsEnabled: false });
     const onUpdate = vi.fn();
     renderConfig({ onUpdate });
+    openGroup('Work generation and scheduling');
 
     expect(screen.queryByRole('button', { name: /Edit settings/i })).not.toBeInTheDocument();
     const scheduledJobs = screen.getByRole('checkbox', { name: /Scheduled agent jobs/i });
@@ -100,6 +162,7 @@ describe('ConfigTab autosave', () => {
   it('keeps Codex chat archiving off until the operator enables it', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, archiveCompletedCodexChats: true });
     renderConfig();
+    openGroup('Capacity and health');
     const toggle = screen.getByRole('checkbox', { name: 'Archive completed Codex chats' });
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
@@ -110,6 +173,7 @@ describe('ConfigTab autosave', () => {
   it('commits numeric fields on blur and discards an incomplete value', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, maxTotalProcesses: 64 });
     renderConfig();
+    openGroup('Capacity and health');
 
     const processCount = screen.getByRole('spinbutton', { name: 'Process count alert' });
     fireEvent.change(processCount, { target: { value: '' } });
@@ -130,6 +194,7 @@ describe('ConfigTab autosave', () => {
   it('saves a number once on Enter and keeps focus in the field', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, maxTotalProcesses: 64 });
     renderConfig();
+    openGroup('Capacity and health');
     const processCount = screen.getByRole('spinbutton', { name: 'Process count alert' });
     act(() => processCount.focus());
     fireEvent.change(processCount, { target: { value: '64' } });
@@ -148,6 +213,7 @@ describe('ConfigTab autosave', () => {
   ])('saves %s as whole milliseconds for %s = %s minutes', async (label, field, minutes, milliseconds) => {
     api.updateCosConfig.mockResolvedValue({ ...config, [field]: milliseconds });
     renderConfig();
+    openGroup(label === 'App review cooldown' ? 'Work generation and scheduling' : 'Capacity and health');
 
     const input = screen.getByRole('spinbutton', { name: label });
     fireEvent.change(input, { target: { value: minutes } });
@@ -164,6 +230,7 @@ describe('ConfigTab autosave', () => {
   it('defaults stallNudgeIdleMinutes to 20, saves valid integers, and rejects out-of-range or fractional values', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, stallNudgeIdleMinutes: 45 });
     renderConfig();
+    openGroup('Capacity and health');
 
     const input = screen.getByRole('spinbutton', { name: 'Nudge a silent agent after (minutes)' });
     expect(input).toHaveValue(20);
@@ -190,6 +257,7 @@ describe('ConfigTab autosave', () => {
       .mockResolvedValue({ ...config, autonomousJobsEnabled: false });
     const onUpdate = vi.fn();
     renderConfig({ onUpdate });
+    openGroup('Work generation and scheduling');
 
     const scheduledJobs = screen.getByRole('checkbox', { name: /Scheduled agent jobs/i });
     fireEvent.click(scheduledJobs);
@@ -213,6 +281,7 @@ describe('ConfigTab autosave', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockResolvedValue({ ...config, autonomousJobsEnabled: true });
     renderConfig();
+    openGroup('Work generation and scheduling');
 
     const scheduledJobs = screen.getByRole('checkbox', { name: /Scheduled agent jobs/i });
     fireEvent.click(scheduledJobs);
@@ -255,6 +324,7 @@ describe('Force Evaluate button', () => {
   it('stays available alongside the editable settings', async () => {
     const onEvaluate = vi.fn();
     await act(async () => { renderConfig({ onEvaluate }); });
+    openGroup('Work generation and scheduling');
 
     expect(screen.getByRole('checkbox', { name: /Scheduled agent jobs/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Force Evaluate/i }));
@@ -263,9 +333,10 @@ describe('Force Evaluate button', () => {
 });
 
 describe('Default Avatar Style dropdown', () => {
-  it('is immediately editable and saves the selected avatar style', async () => {
+  it('saves the selected avatar style', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, avatarStyle: 'cyber' });
     renderConfig({ config: { ...config, avatarStyle: 'svg' } });
+    openGroup('Appearance');
 
     const select = screen.getByRole('combobox', { name: 'Default avatar' });
     expect(select).toBeEnabled();
@@ -302,6 +373,7 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
 
   it('offers verified animated records alongside the built-in styles', async () => {
     await act(async () => { renderConfig({ config: { ...config, avatarStyle: 'svg' }, riggedAvatars }); });
+    openGroup('Appearance');
 
     const select = screen.getByRole('combobox', { name: 'Default avatar' });
     const labels = [...select.options].map((option) => option.text);
@@ -312,6 +384,7 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
   it('shows the coverage note and saves a selected rigged record', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, avatarStyle: 'rigged-image3d-1' });
     renderConfig({ config: { ...config, avatarStyle: 'svg' }, riggedAvatars });
+    openGroup('Appearance');
 
     const select = screen.getByRole('combobox', { name: 'Default avatar' });
     fireEvent.change(select, { target: { value: 'rigged-image3d-1' } });
@@ -327,6 +400,7 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
 
   it('warns when the saved rigged record is no longer offered', async () => {
     await act(async () => { renderConfig({ config: { ...config, avatarStyle: 'rigged-image3d-gone' }, riggedAvatars }); });
+    openGroup('Appearance');
 
     expect(screen.getByText(/no longer available/)).toBeInTheDocument();
   });
@@ -342,6 +416,7 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
         onRetryRiggedAvatars,
       });
     });
+    openGroup('Appearance');
 
     const select = screen.getByRole('combobox', { name: 'Default avatar' });
     const labels = [...select.options].map((option) => option.text);
@@ -357,6 +432,7 @@ describe('Rigged avatar records in the Default Avatar dropdown', () => {
 describe('persistent mind status', () => {
   it('does not call the profile disabled when this device may not read it', async () => {
     await act(async () => { renderConfig(); });
+    openGroup('Persistent Mind');
 
     expect(screen.queryByText('AI profile disabled')).not.toBeInTheDocument();
     expect(screen.getByText(/^The AI profile needs an operator session/)).toBeInTheDocument();
@@ -368,6 +444,7 @@ describe('persistent mind status', () => {
         config: { ...config, persistentMindProfile: { enabled: true, providerId: 'example-provider', model: 'example-model' } },
       });
     });
+    openGroup('Persistent Mind');
 
     expect(screen.getByText('AI profile · example-provider / example-model')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Mind Settings' })).toHaveAttribute('href', '/cos/mind?panel=settings');
@@ -378,6 +455,7 @@ describe('persistent mind status', () => {
 
   it('does not expose the retired global autonomy presets', async () => {
     await act(async () => { renderConfig(); });
+    openGroup('Automation guardrails');
 
     expect(screen.queryByRole('button', { name: 'Standby' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'YOLO' })).not.toBeInTheDocument();
@@ -389,6 +467,7 @@ describe('domain guardrails and embeddings', () => {
   it('saves an autonomy mode change immediately', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, domainAutonomy: { cos: 'off' } });
     renderConfig();
+    openGroup('Automation guardrails');
 
     fireEvent.click(within(screen.getByRole('group', { name: 'Chief of Staff auto-run mode' })).getByRole('button', { name: 'Off' }));
 
@@ -404,6 +483,7 @@ describe('domain guardrails and embeddings', () => {
       .mockRejectedValueOnce(new Error('autonomy save failed'))
       .mockResolvedValue({ ...config, domainAutonomy: { cos: 'off' } });
     renderConfig({ config: savedConfig });
+    openGroup('Automation guardrails');
     const group = within(screen.getByRole('group', { name: 'Chief of Staff auto-run mode' }));
     const off = group.getByRole('button', { name: 'Off' });
     const dryRun = group.getByRole('button', { name: 'Dry-run' });
@@ -428,6 +508,7 @@ describe('domain guardrails and embeddings', () => {
     const newer = Promise.withResolvers();
     api.updateCosConfig.mockReturnValueOnce(first.promise).mockReturnValueOnce(newer.promise);
     renderConfig({ config: { ...config, domainAutonomy: { cos: 'execute' } } });
+    openGroup('Automation guardrails');
     const group = within(screen.getByRole('group', { name: 'Chief of Staff auto-run mode' }));
     const off = group.getByRole('button', { name: 'Off' });
     const dryRun = group.getByRole('button', { name: 'Dry-run' });
@@ -457,6 +538,7 @@ describe('domain guardrails and embeddings', () => {
     const { rerender } = renderConfig({
       config: { ...config, domainAutonomy: { cos: 'dry-run' } },
     });
+    openGroup('Automation guardrails');
 
     const group = screen.getByRole('group', { name: 'Creative orchestrator mode' });
     const inheritButton = within(group).getByRole('button', { name: 'Inherit Chief of Staff' });
@@ -485,6 +567,7 @@ describe('domain guardrails and embeddings', () => {
     localLlm.installLocalLlmModel.mockResolvedValue({ success: true });
     embeddingsApi.patchSettingsSlice.mockResolvedValue({ embeddings: { provider: 'ollama', model: 'nomic-embed-text' } });
     renderConfig();
+    openGroup('Memory embeddings');
 
     // The section shows the resolved backend and links to its one editor.
     expect(await screen.findByText(/legacy Chief of Staff embedding provider/)).toBeInTheDocument();
@@ -509,6 +592,7 @@ describe('domain guardrails and embeddings', () => {
   it.each(['nomic-embed-text', 'nomic-embed-text:latest'])('shows the saved recommendation (%s) without another setup action', async (model) => {
     embeddingsApi.getEmbeddingConfig.mockResolvedValue({ source: 'settings', provider: 'ollama', model, disabled: false });
     renderConfig();
+    openGroup('Memory embeddings');
 
     expect(await screen.findByText('In use for embeddings')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download nomic-embed-text' })).not.toBeInTheDocument();
@@ -524,6 +608,7 @@ describe('domain guardrails and embeddings', () => {
     localLlm.installLocalLlmModel.mockResolvedValue({ success: true });
     embeddingsApi.patchSettingsSlice.mockRejectedValue(new Error('Save unavailable'));
     renderConfig();
+    openGroup('Memory embeddings');
 
     await screen.findByText(/legacy Chief of Staff embedding provider/);
     fireEvent.click(screen.getByRole('button', { name: 'Download nomic-embed-text' }));
@@ -538,6 +623,8 @@ describe('domain guardrails and embeddings', () => {
   it('saves a budget cap when its number field loses focus', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, domainBudgets: { brain: { maxActionsPerDay: 5 } } });
     renderConfig();
+    openGroup('Automation guardrails');
+    fireEvent.click(screen.getAllByText(/^Daily budget ·/)[0]);
 
     const actionsPerDay = screen.getAllByRole('spinbutton', { name: 'Actions/day' })[0];
     fireEvent.change(actionsPerDay, { target: { value: '5' } });
@@ -555,6 +642,8 @@ describe('domain guardrails and embeddings', () => {
       .mockRejectedValueOnce(new Error('budget save failed'))
       .mockResolvedValue({ ...config, domainBudgets: { brain: { maxActionsPerDay: null } } });
     renderConfig({ config: savedConfig });
+    openGroup('Automation guardrails');
+    fireEvent.click(screen.getAllByText(/^Daily budget ·/)[0]);
     const actionsPerDay = () => screen.getAllByRole('spinbutton', { name: 'Actions/day' })[0];
 
     fireEvent.change(actionsPerDay(), { target: { value: '' } });
@@ -580,6 +669,7 @@ describe('approval gates', () => {
       ...config, safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message'] },
     });
     renderConfig();
+    openGroup('Automation guardrails');
     await screen.findByText('Approval gates');
 
     fireEvent.click(screen.getByRole('checkbox', { name: /^Media publication/ }));
@@ -593,6 +683,7 @@ describe('approval gates', () => {
     const pending = Promise.withResolvers();
     api.updateCosConfig.mockReturnValueOnce(pending.promise);
     const { rerender } = renderConfig({ config: { ...config, stallNudgeIdleMinutes: 40 } });
+    openGroup('Capacity and health');
     const minutes = screen.getByRole('spinbutton', { name: 'Nudge a silent agent after (minutes)' });
 
     fireEvent.change(minutes, { target: { value: '30' } });
@@ -607,6 +698,7 @@ describe('approval gates', () => {
 
   it('holds only public action by default', async () => {
     renderConfig();
+    openGroup('Automation guardrails');
     await screen.findByText('Approval gates');
 
     expect(screen.getByRole('checkbox', { name: /Hold for approval/ })).toBeChecked();
@@ -623,6 +715,7 @@ describe('approval gates', () => {
     const newer = Promise.withResolvers();
     api.updateCosConfig.mockReturnValueOnce(first.promise).mockReturnValueOnce(newer.promise);
     renderConfig();
+    openGroup('Automation guardrails');
     const publish = screen.getByRole('checkbox', { name: /^Media publication/ });
     const federation = screen.getByRole('checkbox', { name: /^Federation/ });
 
@@ -655,6 +748,7 @@ describe('approval gates', () => {
         safetyKindApproval: { enabled: false, alwaysApproveKinds: ['content'] },
       },
     });
+    openGroup('Automation guardrails');
     await screen.findByText('Approval gates');
     expect(screen.getByRole('checkbox', { name: /Hold for approval/ })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^Public posts/ })).toBeChecked();
@@ -667,6 +761,7 @@ describe('boot startup compatibility', () => {
   it('shows alwaysOn as the boot setting and clears the legacy alias when autosaving it off', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, alwaysOn: false, autoStart: false });
     renderConfig({ config: { ...config, alwaysOn: true, autoStart: true } });
+    openGroup('Capacity and health');
 
     const toggle = screen.getByRole('checkbox', { name: /Start on server boot/i });
     expect(toggle).toBeChecked();
@@ -682,6 +777,7 @@ describe('boot startup compatibility', () => {
 describe('heading hierarchy and section labels', () => {
   it('renders h2 -> h3 -> h4 with no skipped levels and labels each section by its h3', async () => {
     const { container } = renderConfig();
+    openGroup('Automation guardrails');
     await screen.findByRole('heading', { level: 2, name: 'Chief of Staff settings' });
     expect(container.querySelectorAll('h5, h6')).toHaveLength(0);
     expect(screen.getByRole('heading', { level: 4, name: 'Approval gates' })).toBeInTheDocument();
@@ -699,6 +795,7 @@ describe('heading hierarchy and section labels', () => {
 describe('active autonomy mode text contrast tokens', () => {
   it('uses the on-warning token for the active Dry-run mode', async () => {
     renderConfig({ config: { ...config, domainAutonomy: { cos: 'dry-run' } } });
+    openGroup('Automation guardrails');
     const dryRun = within(await screen.findByRole('group', { name: 'Chief of Staff auto-run mode' })).getByRole('button', { name: 'Dry-run' });
     expect(dryRun).toHaveAttribute('aria-pressed', 'true');
     expect(dryRun).toHaveClass('text-port-on-warning');
@@ -707,6 +804,7 @@ describe('active autonomy mode text contrast tokens', () => {
 
   it('uses the on-success token for the active Execute mode', async () => {
     renderConfig({ config: { ...config, domainAutonomy: { cos: 'execute' } } });
+    openGroup('Automation guardrails');
     const execute = within(await screen.findByRole('group', { name: 'Chief of Staff auto-run mode' })).getByRole('button', { name: 'Execute' });
     expect(execute).toHaveAttribute('aria-pressed', 'true');
     expect(execute).toHaveClass('text-port-on-success');
@@ -718,6 +816,7 @@ describe('disk space and performance settings', () => {
   it('defaults to one native claim coordinator and saves only the configured lane limit', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, resourceGuard: { maxNativeClaimCoordinators: 2 } });
     renderConfig();
+    openGroup('Disk space and performance');
     const input = screen.getByRole('spinbutton', { name: 'Native claim coordinators' });
     expect(input).toHaveValue(1);
     expect(input).toHaveAttribute('max', '4');
@@ -729,6 +828,7 @@ describe('disk space and performance settings', () => {
   it('leaves automatic clearing off until the user grants it, and saves only that field', async () => {
     api.updateCosConfig.mockResolvedValue({ ...config, resourceGuard: { enabled: true, minFreeGb: 20, performanceAlerts: true, autoClearCaches: true } });
     renderConfig();
+    openGroup('Disk space and performance');
     expect(screen.getByRole('checkbox', { name: 'Watch this machine' })).toBeChecked();
     const grant = screen.getByRole('checkbox', { name: 'Clear caches automatically' });
     expect(grant).not.toBeChecked();

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { TTS_ENGINE_REGISTRY } from '../../../../server/lib/voice/engines.js';
 import { Link } from '../../lib/router/index.js';
 import { Save, Mic, Play, Zap, Globe } from '../icons';
 import toast from '../ui/Toast';
@@ -42,7 +43,7 @@ const ServiceBadge = ({ label, probe }) => {
       <span aria-hidden="true" className={`w-2 h-2 rounded-full ${ok ? 'bg-port-success' : 'bg-port-error'}`} />
       <span className="sr-only">{ok ? 'Healthy:' : 'Failing:'}</span>
       <span className="font-medium">{label}</span>
-      <span className="text-xs text-gray-500">
+      <span className="text-xs text-port-text-muted">
         {ok ? `${probe.latencyMs ?? probe.state ?? '—'}` : probe.state || probe.error || 'down'}
         {ok && typeof probe.latencyMs === 'number' ? 'ms' : ''}
       </span>
@@ -50,7 +51,9 @@ const ServiceBadge = ({ label, probe }) => {
   );
 };
 
-const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
+const groupSummary = 'cursor-pointer py-3 text-sm font-medium text-port-text';
+
+const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent';
 
 // Structural path updates preserve draft changes made in the same event.
 function patchVoiceDraft(draft, [key, ...rest], value) {
@@ -142,7 +145,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   // The voice config has its own endpoint and answers a save with the reconciled config, so the hook
   // reads and writes through it. A failed config shows a retryable error row while the independent
   // startup probe is silent.
-  const { values: cfg, saved: savedConfig, set: patch, state, loadError: configError, retry: loadConfig, save, saving, discard, guard, markFieldsSaved } = useSettingsSlice({
+  const { values: cfg, saved: savedConfig, set: patch, isDirty, state, loadError: configError, retry: loadConfig, save, saving, discard, guard, markFieldsSaved } = useSettingsSlice({
     read: (config) => config,
     initial: null,
     load: () => {
@@ -252,6 +255,11 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
     !status?.binaries?.piper || !status?.models?.ttsVoice || savedTts?.engine !== 'piper'
     || shownCfg?.tts?.piper?.voicePath !== savedTts?.piper?.voicePath || shownCfg?.tts?.piper?.voice !== savedTts?.piper?.voice
   );
+  const ttsMeta = TTS_ENGINE_REGISTRY[ttsEngine];
+  const voiceName = shownCfg?.tts?.[ttsMeta?.configKey || ttsEngine]?.voice;
+  const testHint = saving ? 'Wait for Save & Reconcile to finish before testing the voice.'
+    : ttsDirty ? 'Save & Reconcile your text-to-speech changes before testing the voice.'
+    : testing ? 'Testing the saved voice…' : '';
   const patchShown = guided ? patchGuide : patch;
   const speech = <VoiceSpeechSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} onRegisterRetryVoices={registerRetryVoices} guided={guided} piperNeedsInstall={piperNeedsInstall} />;
   const brain = <VoiceLlmSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} traitsSyncRef={traitsSyncRef} guided={guided} disabled={saving} />;
@@ -289,121 +297,123 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
       {/* Mount background-fetching sections on initial mount in the same tree position
           so listVoiceEngines, getProviders, and nanoAvailability run in parallel with
           getVoiceConfig without remounting once cfg arrives. */}
-      <div className={ready ? 'bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-6' : undefined}>
-        {ready && (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-white">
-              <div className="flex items-center gap-2">
-                <Mic size={18} aria-hidden="true" />
-                <h2 className="text-lg font-semibold">Local Voice Chief-of-Staff</h2>
+      <div hidden={!ready} className="flex max-h-full min-h-0 flex-col rounded-xl border border-port-border bg-port-card">
+        <div className="min-h-0 overflow-y-auto overscroll-contain break-words px-3 pb-3 sm:px-5">
+          {ready && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 text-port-text">
+                <div className="flex items-center gap-2">
+                  <Mic size={18} aria-hidden="true" />
+                  <h2 className="text-lg font-semibold">Local Voice Chief-of-Staff</h2>
+                </div>
+                {showCallLink && <Link to="/voice/call" className="inline-flex min-h-11 items-center text-sm text-port-accent hover:underline">Open call console</Link>}
               </div>
-              {showCallLink && <Link to="/voice/call" className="inline-flex min-h-11 items-center text-sm text-port-accent hover:underline">Open call console</Link>}
-            </div>
-            <p className="text-xs text-gray-500 -mt-4">
-              Hands-free or push-to-talk voice. Whisper (STT) + local TTS + your chosen LLM
-              provider with tool calling for real actions (brain capture, goal updates, background app control, feed
-              digests, time, and more). Pick a local provider (LM Studio, Ollama) to keep everything on
-              this machine, or any OpenAI-compatible API.
-            </p>
+              <section aria-label="Service health" className="flex flex-wrap gap-x-4 gap-y-1">
+                {!status && <span className="text-xs text-port-text-muted">{refreshing ? 'Checking service health…' : 'Service status unavailable. Use Refresh to retry.'}</span>}
+                {status?.services && Object.entries(status.services).map(([k, probe]) => (
+                  <ServiceBadge key={k} label={SERVICE_LABELS[k] || k} probe={probe} />
+                ))}
+              </section>
 
-            <section aria-label="Voice setup" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-border bg-port-bg p-3">
-              <p className="text-sm text-port-text-muted">
-                {piperNeedsInstall ? 'Piper or its selected voice needs setup.' : 'Choose a brain and voice, and decide whether to use realtime audio or an avatar.'}
+              <p className="my-2 text-sm text-port-text-muted">
+                Input: {sttEngine} · Output: {ttsMeta?.label || ttsEngine}{voiceName && ` / ${voiceName}`} · Model: {cfg.llm.provider} / {cfg.llm.model || 'auto'}
               </p>
-              <button ref={guideRef} onClick={openGuide} disabled={saving} className="min-h-11 text-sm font-medium text-port-accent-text">{piperNeedsInstall ? 'Set up Piper' : 'Open guided setup'}</button>
-            </section>
+              <section aria-label="Voice setup" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-port-border bg-port-bg p-3">
+                <p className="text-sm text-port-text-muted">
+                  {piperNeedsInstall ? 'Piper or its selected voice needs setup.' : 'Choose a brain and voice, and decide whether to use realtime audio or an avatar.'}
+                </p>
+                <button ref={guideRef} onClick={openGuide} disabled={saving} className="min-h-11 text-sm font-medium text-port-accent-text">{piperNeedsInstall ? 'Set up Piper' : 'Open guided setup'}</button>
+              </section>
 
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={cfg.enabled} onChange={(e) => patch('enabled', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
-                <span className="text-sm text-white">Enable voice mode</span>
-                <span className="text-xs text-gray-500">(toggling on installs missing binaries + downloads selected models)</span>
-              </div>
-            </label>
+              <details>
+                <summary className={groupSummary}>Voice mode and browser preferences</summary>
+                <div className="space-y-3">
+                  <p className="text-xs text-port-text-muted">
+                    Hands-free or push-to-talk voice. Whisper (STT) + local TTS + your chosen LLM
+                    provider with tool calling for real actions (brain capture, goal updates, background app control, feed
+                    digests, time, and more). Pick a local provider (LM Studio, Ollama) to keep everything on
+                    this machine, or any OpenAI-compatible API.
+                  </p>
 
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={!widgetHidden} onChange={(e) => toggleWidgetHidden(!e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
-                <span className="text-sm text-white">Show floating voice widget</span>
-                <span className="text-xs text-gray-500">(per-browser preference; does not hide the Voice Call screen)</span>
-              </div>
-            </label>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" checked={cfg.enabled} onChange={(e) => patch('enabled', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                      <span className="text-sm text-port-text">Enable voice mode</span>
+                      <span className="text-xs text-port-text-muted">(toggling on installs missing binaries + downloads selected models)</span>
+                    </div>
+                  </label>
 
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={transceiverSfx} onChange={(e) => toggleTransceiverSfx(e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
-                <span className="text-sm text-white">Transceiver sound effects (SFX)</span>
-                <span className="text-xs text-gray-500">(radio squelch chirps, roger beeps, and key ticks; defaults on)</span>
-              </div>
-            </label>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" checked={!widgetHidden} onChange={(e) => toggleWidgetHidden(!e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                      <span className="text-sm text-port-text">Show floating voice widget</span>
+                      <span className="text-xs text-port-text-muted">(per-browser preference; does not hide the Voice Call screen)</span>
+                    </div>
+                  </label>
 
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={cfg.realtime?.enabled === true} onChange={(e) => patch('realtime.enabled', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
-                <span className="text-sm text-white">Enable realtime speech-to-speech calls</span>
-                <span className="text-xs text-gray-500">(requires Sophon, installed in the Realtime voice tab)</span>
-              </div>
-            </label>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" checked={transceiverSfx} onChange={(e) => toggleTransceiverSfx(e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                      <span className="text-sm text-port-text">Transceiver sound effects (SFX)</span>
+                      <span className="text-xs text-port-text-muted">(radio squelch chirps, roger beeps, and key ticks; defaults on)</span>
+                    </div>
+                  </label>
+                </div>
+              </details>
+              <details>
+                <summary className={groupSummary}>Calls, avatar and integrations</summary>
+                <div className="space-y-3">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" checked={cfg.realtime?.enabled === true} onChange={(e) => patch('realtime.enabled', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                      <span className="text-sm text-port-text">Enable realtime speech-to-speech calls</span>
+                      <span className="text-xs text-port-text-muted">(requires Sophon, installed in the Realtime voice tab)</span>
+                    </div>
+                  </label>
 
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" checked={cfg.avatar?.autoStart !== false} onChange={(e) => patch('avatar.autoStart', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
-                <span className="text-sm text-white">Start an installed avatar automatically</span>
-                <span className="text-xs text-gray-500">(optional AvatarForcing, installed in Video feed)</span>
-              </div>
-            </label>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" checked={cfg.avatar?.autoStart !== false} onChange={(e) => patch('avatar.autoStart', e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
+                      <span className="text-sm text-port-text">Start an installed avatar automatically</span>
+                      <span className="text-xs text-port-text-muted">(optional AvatarForcing, installed in Video feed)</span>
+                    </div>
+                  </label>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {status?.services && Object.entries(status.services).map(([k, probe]) => (
-                <ServiceBadge key={k} label={SERVICE_LABELS[k] || k} probe={probe} />
-              ))}
-            </div>
+                  {isFeatureEnabled('facetime') && (
+                    <VoiceFaceTimeSection facetime={cfg.facetime || {}} savedFacetime={savedFacetime} saving={saving} patch={patch} inputCls={inputCls} />
+                  )}
 
-            {isFeatureEnabled('facetime') && (
-              <VoiceFaceTimeSection facetime={cfg.facetime || {}} savedFacetime={savedFacetime} saving={saving} patch={patch} inputCls={inputCls} />
-            )}
+                  <div className="flex items-start gap-3 bg-port-bg border border-port-border rounded-lg p-3">
+                    <Globe size={16} className="text-port-accent mt-0.5 shrink-0" />
+                    <div className="text-xs text-port-text-muted min-w-0">
+                      <span className="text-port-text">Serve TTS as an API.</span>{' '}
+                      Expose <code className="text-port-accent">POST /api/voice/public/synthesize</code> so other
+                      machines on your tailnet can request audio (any engine/voice). Configure exposure and
+                      passwordless/auth gating under{' '}
+                      <Link to="/settings/api-access" className="text-port-accent hover:underline">Settings → API Access</Link>.
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </>
+          )}
 
-            <div className="flex items-start gap-3 bg-port-bg border border-port-border rounded-lg p-3">
-              <Globe size={16} className="text-port-accent mt-0.5 shrink-0" />
-              <div className="text-xs text-gray-400 min-w-0">
-                <span className="text-white">Serve TTS as an API.</span>{' '}
-                Expose <code className="text-port-accent">POST /api/voice/public/synthesize</code> so other
-                machines on your tailnet can request audio (any engine/voice). Configure exposure and
-                passwordless/auth gating under{' '}
-                <Link to="/settings/api-access" className="text-port-accent hover:underline">Settings → API Access</Link>.
-              </div>
-            </div>
-          </>
-        )}
+          <details>
+            <summary className={groupSummary}>Speech and hotkey</summary>
+            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">{speech}</div>
+          </details>
+          <details>
+            <summary className={groupSummary}>Models and behavior</summary>
+            <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">{brain}</div>
+          </details>
+          <details>
+            <summary className={groupSummary}>Fast resolution</summary>
+            <VoiceFastPathSection fastPathCfg={ready ? (cfg.llm.fastPath || {}) : null} sttEngine={sttEngine} patch={patch} inputCls={inputCls} />
+          </details>
 
-        <div className={ready ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : undefined}>
-          {speech}
-          {brain}
-          <VoiceFastPathSection fastPathCfg={ready ? (cfg.llm.fastPath || {}) : null} sttEngine={sttEngine} patch={patch} inputCls={inputCls} />
-        </div>
-
-        {ready && (
-          <>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-2">
-              <button onClick={() => saveVoice()} disabled={saving} className="port-btn port-btn-primary gap-2 min-h-[40px]">
-                {saving ? <BrailleSpinner /> : <Save size={14} />}
-                Save & Reconcile
-              </button>
-              <button onClick={handleTest} disabled={testing || saving || ttsDirty} aria-describedby={ttsDirty ? ttsHintId : undefined} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-border hover:bg-port-border/70 text-white text-sm rounded-lg transition-colors disabled:opacity-50" title="Synthesize a test phrase with the active TTS engine">
-                {testing ? <BrailleSpinner /> : <Play size={14} />}
-                Test voice
-              </button>
-              <button onClick={refreshStatus} disabled={refreshing} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-border hover:bg-port-border/70 text-white text-sm rounded-lg transition-colors disabled:opacity-50">
-                {refreshing ? <BrailleSpinner text="Refreshing…" /> : <><Zap size={14} /> Refresh</>}
-              </button>
-            </div>
-
-            {ttsDirty && (
-              <p id={ttsHintId} className="text-xs text-gray-400">Save &amp; Reconcile your text-to-speech changes before testing the voice.</p>
-            )}
-
-            <details className="text-xs text-gray-500">
-              <summary className="cursor-pointer">Binary + model paths</summary>
+          {ready && (
+            <details className="text-xs text-port-text-muted">
+              <summary className={groupSummary}>Binary + model paths</summary>
               <dl className="mt-2 space-y-1 font-mono">
                 {sttEngine === 'whisper' ? (
                   <>
@@ -426,7 +436,27 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
                 )}
               </dl>
             </details>
-          </>
+          )}
+        </div>
+
+        {ready && (
+          <section aria-label="Voice actions" className="shrink-0 rounded-b-xl border-t border-port-border p-2 sm:px-5">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+              <button onClick={() => saveVoice()} disabled={saving} className="port-btn port-btn-primary min-h-11">
+                {saving ? <BrailleSpinner /> : <Save size={14} aria-hidden="true" className="hidden sm:block" />} Save &amp; Reconcile
+              </button>
+              <button onClick={handleTest} disabled={Boolean(testHint)} aria-describedby={testHint ? ttsHintId : undefined} className="port-btn port-btn-secondary min-h-11">
+                {testing ? <BrailleSpinner /> : <Play size={14} aria-hidden="true" className="hidden sm:block" />} Test voice
+              </button>
+              <button onClick={refreshStatus} disabled={refreshing} className="port-btn port-btn-secondary min-h-11">
+                {refreshing ? <BrailleSpinner text="Refreshing…" /> : <><Zap size={14} aria-hidden="true" className="hidden sm:block" /> Refresh</>}
+              </button>
+            </div>
+            <p role="status" className="text-xs text-port-text-muted">
+              {isDirty && <span>Unsaved changes. </span>}
+              {testHint && <span id={ttsHintId}>{testHint}</span>}
+            </p>
+          </section>
         )}
       </div>
     </>

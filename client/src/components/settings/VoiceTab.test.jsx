@@ -276,6 +276,40 @@ describe('VoiceTab TTS engine registry', () => {
     ));
   });
 
+  it('summarizes the configured voice and keeps speech edits across independent disclosures', async () => {
+    voiceApi.getVoiceConfig.mockResolvedValueOnce({ ...structuredClone(config), enabled: true });
+    voiceApi.getVoiceStatus.mockResolvedValueOnce({ services: { llm: { ok: true, state: 'ready' } } });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const actions = within(await screen.findByRole('region', { name: 'Voice actions' }));
+    expect(screen.getByText(/Input: web-speech · Output: Qwen3-TTS \/ warm-narrator · Model: lmstudio \/ auto/)).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Service health' })).getByText('LLM provider')).toBeVisible();
+    const speech = screen.getByText('Speech and hotkey');
+    const models = screen.getByText('Models and behavior');
+    expect(speech.closest('details')).not.toHaveAttribute('open');
+    expect(models.closest('details')).not.toHaveAttribute('open');
+    expect(actions.getByRole('button', { name: 'Save & Reconcile' })).toBeVisible();
+    expect(actions.getByRole('button', { name: 'Refresh' })).toBeVisible();
+    const test = actions.getByRole('button', { name: 'Test voice' });
+    expect(test).toBeEnabled();
+
+    fireEvent.click(speech);
+    await screen.findByRole('option', { name: /Expressive Alto/ });
+    const voice = screen.getByRole('combobox', { name: 'Qwen3-TTS voice' });
+    fireEvent.change(voice, { target: { value: 'expressive-alto' } });
+    fireEvent.click(models);
+    expect(speech.closest('details')).toHaveAttribute('open');
+    fireEvent.click(speech);
+    expect(models.closest('details')).toHaveAttribute('open');
+    expect(actions.getByRole('status')).toHaveTextContent('Unsaved changes.');
+    expect(test).toBeDisabled();
+    expect(test).toHaveAccessibleDescription(/Save & Reconcile your text-to-speech changes/);
+    fireEvent.click(speech);
+    expect(voice).toHaveValue('expressive-alto');
+    expect(voiceApi.updateVoiceConfig).not.toHaveBeenCalled();
+    expect(voiceApi.testTts).not.toHaveBeenCalled();
+    expect(voiceApi.installQwen3Runtime).not.toHaveBeenCalled();
+  });
+
   it('tests only saved TTS settings and waits for reconciliation even when TTS is unchanged', async () => {
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
     const test = await screen.findByRole('button', { name: 'Test voice' });
@@ -296,6 +330,7 @@ describe('VoiceTab TTS engine registry', () => {
     voiceApi.updateVoiceConfig.mockReturnValueOnce(save.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Save & Reconcile' }));
     expect(test).toBeDisabled();
+    expect(test).toHaveAccessibleDescription(/Wait for Save & Reconcile to finish/);
     await act(async () => save.resolve({ config, reconciliation: {} }));
     expect(test).toBeEnabled();
 

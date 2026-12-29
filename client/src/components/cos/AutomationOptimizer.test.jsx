@@ -78,6 +78,10 @@ describe('automation optimizer UI', () => {
     renderIn(makeComponent());
     const toggle = await screen.findByRole('switch', { name: 'PortOS maintainer' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
+    if (_surface === 'CoS config') {
+      fireEvent.click(screen.getByRole('heading', { name: 'Automation optimizer' }).closest('summary'));
+      fireEvent.click(screen.getByRole('button', { name: 'Apps the optimizer tunes' }));
+    }
     const scopeToggle = screen.getByRole('switch', { name: scopeLabel });
     expect(scopeToggle.disabled).toBe(true);
     expect(toggle).toHaveClass('port-toggle-track-off');
@@ -148,7 +152,14 @@ describe('automation optimizer UI', () => {
   it('can still edit scope for other apps while PortOS maintainer is off', async () => {
     api.updateAutomationOptimizerSettings.mockImplementation(async (patch) => state({ settings: { ...state().settings, ...patch } }));
     renderIn(<AutomationOptimizerSettings />);
-    fireEvent.click(await screen.findByRole('switch', { name: 'Include Quiet App' }));
+    fireEvent.click(screen.getByRole('heading', { name: 'Automation optimizer' }).closest('summary'));
+    const scope = await screen.findByRole('button', { name: 'Apps the optimizer tunes' });
+    expect(scope).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('switch', { name: 'Include Quiet App' })).toBeNull();
+    fireEvent.click(scope);
+    expect(api.triggerCosJob).not.toHaveBeenCalled();
+    expect(api.updateAutomationOptimizerSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('switch', { name: 'Include Quiet App' }));
     await waitFor(() => expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ excludedAppIds: ['quiet'] }, { silent: true }));
   });
 });
