@@ -8,6 +8,7 @@ import { DONE_SENTINEL_NAME, doneSentinelName } from '../../lib/agent/agentSenti
 import { execGit } from '../../lib/execGit.js';
 import { isSafeGitRef } from '../../lib/gitArgs.js';
 import { redactRemoteUrlCredentials } from '../../lib/gitRemote.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { z } from '../../lib/schema/index.js';
 import { SEQUENCER_STATE } from '../git/checkoutMutation.js';
@@ -77,7 +78,7 @@ async function alignedCheckout(target, workspacePath, agentId) {
   // A local tracking ref can be stale. Query the live ref without fetching or
   // changing any shared refs, worktrees, or index entries.
   const remote = await git(repoPath, ['ls-remote', '--exit-code', '--refs', 'origin', ref], {
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...withoutServerSecretsEnv(), GIT_TERMINAL_PROMPT: '0' },
   });
   const [tip] = remote.split('\t');
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tip) || remote !== `${tip}\t${ref}`) return false;

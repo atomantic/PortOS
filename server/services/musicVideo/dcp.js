@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile, appendFile, rename, rm, s
 import { join, basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { safeUnder, runFfmpegProcess, findFfprobe } from '../../lib/ffmpeg.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -151,7 +152,7 @@ export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256
         if (before !== after || before !== copyHash || signal.aborted) throw new Error('The source changed or the export was cancelled while copying.');
         const temp = join(root, 'temp');
         await mkdir(temp);
-        const env = { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp };
+        const env = { ...withoutServerSecretsEnv(), TMPDIR: temp, TMP: temp, TEMP: temp };
         const config = join(root, 'config');
         const film = join(root, 'film');
         await mkdir(config);

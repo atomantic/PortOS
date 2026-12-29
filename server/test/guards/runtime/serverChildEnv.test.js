@@ -7,7 +7,7 @@ const CHILD_CALLS = new Set([
   'execFile', 'execFileSync', 'execFileAsync', 'safeChildProcessOptions',
   'bufferedSpawn', 'bufferedSpawnOrThrow', 'runStreamingCommand', 'runCliBounded',
   'spawnDetached', 'spawnDetachedWithReservation', 'startGit', 'execGit', 'execGitSafe',
-  'commandOutput', 'execGh', 'execGlab', 'runGitHubCli',
+  'commandOutput', 'execGh', 'execGlab', 'runGitHubCli', 'runFfmpegProcess',
 ]);
 
 const name = (node) => node?.name ?? node?.value ?? node?.property?.name;
