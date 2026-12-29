@@ -9,7 +9,7 @@ import Drawer from '../Drawer.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
-import { shotEffectCount } from '../../lib/musicVideoShotEffects.js';
+import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js';
 import { ChevronDown, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
@@ -18,6 +18,7 @@ import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
 import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
+import FilmSaveError from './FilmSaveError.jsx';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
@@ -83,9 +84,19 @@ const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) ===
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
-function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, repair = null, version = null }) {
+function TakeChoice({ take, current, first, busy, onChoose }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
+  const rejected = Boolean(take && !take.file && take.review === 'rejected');
+  return (
+    <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
+      title={rejected ? 'Clear the rejection first to use this take in the cut.' : undefined}
+      onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
+  );
+}
+
+function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, repair = null, version = null }) {
+  const selected = take && !take.file && take.src === current?.src;
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
   return (
     <>
@@ -100,9 +111,6 @@ function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onC
       )}
       <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
-      <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
-        title={rejected ? 'Clear the rejection first to use this take in the cut.' : undefined}
-        onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
       {take?.file && onKeep && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
@@ -148,7 +156,12 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
           <ClipTravelBadge advice={travel?.get(take.filename)} />
         </>
       )}
-      actions={take.previous ? null : <TakeActions take={take} {...actions} />}>
+      actions={take.previous ? null : (
+        <>
+          <TakeChoice take={take} {...actions} />
+          <TakeActions take={take} {...actions} />
+        </>
+      )}>
       <ComparePicture take={take} onDuration={onDuration} playback={playback} />
     </MediaComparePane>
   );
@@ -229,20 +242,25 @@ function continuityBlock({ stable }, dirty) {
   return dirty ? 'Save the draft to bind continuity: bindings follow the saved script.' : '';
 }
 
-function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, setOpen }) {
-  const count = shotEffectCount(shot);
+function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle }) {
+  const { start, mid, end } = shotEffects(shot);
+  const labels = [...start, ...mid, ...end].map(shotEffectLabel);
+  const summary = labels.length ? labels.join(' · ') : 'Transitions & in-shot effects';
   return (
-    <section className="space-y-2 rounded border border-port-border p-2">
-      <button type="button" className="flex min-h-7 w-full items-center gap-2 text-sm font-medium pointer-coarse:min-h-11"
-        onClick={() => setOpen(value => !value)} aria-expanded={open}>
-        <Zap size={14} aria-hidden="true" className="text-port-accent" /> Shot effects
-        <span className="text-xs text-port-text-muted">{count ? formatCount(count) : 'In · Mid · Out'}</span>
-        <ChevronDown size={14} aria-hidden="true" className={`ml-auto ${open ? 'rotate-180' : ''}`} />
+    <section className="min-w-0 space-y-2 rounded-lg border border-port-border p-2.5">
+      <button type="button" className="flex min-h-7 w-full items-center gap-2 text-left text-sm font-medium pointer-coarse:min-h-11"
+        onClick={onToggle} aria-expanded={open}>
+        <Zap size={14} aria-hidden="true" className="shrink-0 text-port-accent" />
+        <span className="shrink-0">Shot effects</span>
+        {labels.length > 0 && <span className="rounded bg-port-accent/10 px-1.5 text-xs text-port-accent">{formatCount(labels.length)}</span>}
+        {!open && <span className="truncate text-xs font-normal text-port-text-muted" title={summary}>{summary}</span>}
+        <ChevronDown size={14} aria-hidden="true" className={`ml-auto shrink-0 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="max-h-[36dvh] space-y-2 overflow-y-auto overscroll-contain @3xl:max-h-none @3xl:overflow-visible">
-          <p className="text-xs text-port-text-muted">Applies to all takes. Preview in-shot effects here in the cut window and transitions on Stage. Beat toggles are preview only.</p>
-          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} onPreviewGlitches={onPreviewGlitches} />
+        <div className="space-y-2 @max-3xl:max-h-[42dvh] @max-3xl:overflow-y-auto">
+          <p className="text-xs text-port-text-muted">Effects save automatically for all takes. Preview in-shot effects in the cut window.</p>
+          <ShotEffectFields scene={shot} isLast={isLast} onChange={onChange} onPreviewGlitches={onPreviewGlitches}
+            cutHint={shot.cutEffect?.enabled && shot.cutEffect.style === 'beat-toggle' ? 'Beat toggles play on Stage only.' : 'Preview on Stage'} />
         </div>
       )}
     </section>
@@ -251,7 +269,8 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, setOpen 
 
 export default function FilmShotEditor({
   workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, busy, frameAspect,
-  continuity = null, shotLength = null, initialEffectsOpen = false, projectFit,
+  continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
+  finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
@@ -266,7 +285,6 @@ export default function FilmShotEditor({
   const [clipDurations, setClipDurations] = useState({});
   const [playheadSec, setPlayheadSec] = useState(null);
   const [scrubStartSec, setScrubStartSec] = useState(null);
-  const [effectsOpen, setEffectsOpen] = useState(initialEffectsOpen);
   const [glitchDraft, setGlitchDraft] = useState(null);
   const previewGlitches = useCallback((glitches, index) => setGlitchDraft(glitches ? { glitches, index } : null), []);
   const playerVideoRef = useRef(null);
@@ -308,6 +326,8 @@ export default function FilmShotEditor({
   });
 
   const toggleCompare = () => {
+    // On phones both views share the drawer scroller. Start the new view at its transport.
+    groupRef.current?.scrollIntoView?.({ block: 'start' });
     if (!comparing) {
       setCandidate(left ? keyOf(left) : null);
       setOtherCandidate(nextChoice ? keyOf(nextChoice) : null);
@@ -349,22 +369,25 @@ export default function FilmShotEditor({
       <div className="flex flex-wrap items-center gap-1.5">
         {continuity && <ShotContinuityLedger kind="film" projectId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId}
           bindable={!continuityBlock(continuity, dirty)} unbindableReason={continuityBlock(continuity, dirty)} />}
-        <button type="button" className="port-btn port-btn-secondary" aria-pressed={comparing}
+        <button type="button" className="port-studio-btn" aria-pressed={comparing}
           disabled={compareChoices.length < 2} onClick={toggleCompare}>Compare</button>
-        <button type="button" className="port-btn port-btn-secondary" onClick={onClose}>Close</button>
+        <button type="button" className="port-studio-btn" onClick={onClose}>Close</button>
       </div>
     </header>
   );
 
   const footer = (
-    <div {...passPointerFocusProps} className="flex flex-wrap items-center gap-2">
-      {/* The buttons beside this act on the take on screen, so it is the one named while it differs from the cut. */}
-      <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
-        {isPreviewingAlternate && !comparing
-          ? `${dirty ? 'Unsaved draft changes · ' : ''}Previewing · ${preview.name}`
-          : `${dirty ? 'Unsaved draft changes' : 'In cut'} · ${current?.name || 'No linked take'}`}
-      </span>
-      {!comparing && <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />}
+    <div {...passPointerFocusProps} className="flex flex-wrap items-center justify-end gap-2">
+      <div className="mr-auto min-w-0 flex-1 text-xs text-port-text-muted max-sm:basis-full">
+        <p role="status" className="truncate">
+          {isPreviewingAlternate && !comparing
+            ? `${dirty ? 'Unsaved draft changes · ' : ''}Previewing · ${preview.name}`
+            : `${dirty ? 'Unsaved draft changes' : 'In cut'} · ${current?.name || 'No linked take'}`}
+        </p>
+        {finishingSaving && <p role="status">Saving shot settings…</p>}
+        <FilmSaveError label="Shot settings" error={finishingError} onRetry={onRetryFinishing} />
+      </div>
+      {!comparing && <TakeChoice take={preview} {...actions} />}
       <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
         onClick={() => onSave()}>{busy ? 'Saving…' : 'Save draft'}</button>
     </div>
@@ -374,23 +397,24 @@ export default function FilmShotEditor({
     <Drawer
       open
       onClose={onClose}
-      size="xl"
+      widthClass="sm:w-[72rem]"
       title="Shot editor"
       showHeader={false}
       beforeBody={header}
       footer={footer}
-      bodyClassName={`@container p-3 ${effectsOpen && !comparing ? 'max-lg:scroll-pt-[32dvh]' : ''}`}
+      bodyClassName="@container"
     >
-      <div ref={groupRef} role="group" aria-label="Shot preview and takes" {...passPointerFocusProps}>
+      <div ref={groupRef} role="group" aria-label="Shot preview and takes" {...passPointerFocusProps} className="scroll-mt-4 @3xl:h-full">
         {comparing ? (
           <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={compareChoices} shortfalls={shortfalls} travel={travel}
             onPickLeft={item => setCandidate(keyOf(item))} onPickRight={item => setOtherCandidate(keyOf(item))}
             frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} playRef={playRef} />
         ) : (
-          <div className="grid min-w-0 gap-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl:items-start">
-            <div className={effectsOpen ? 'min-w-0 space-y-3 @3xl:contents @3xl:space-y-0' : 'min-w-0 space-y-3'}>
+          <div className="grid min-w-0 gap-3 @3xl:h-full @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl:grid-rows-1">
+            {/* Each desktop column scrolls as a unit. Timing must always follow the picture in normal flow. */}
+            <div className="min-w-0 @max-3xl:contents @3xl:space-y-3 @3xl:overflow-y-auto @3xl:p-0.5">
               <ShotPreviewPlayer
-                pinPreview={effectsOpen}
+                compactPreview={effectsOpen}
                 take={preview}
                 aspect={frameRatio(frameAspect)}
                 crop={shot.crop}
@@ -418,13 +442,7 @@ export default function FilmShotEditor({
                 } : null}
               />
 
-              {onPatchFinishing && (
-                <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} open={effectsOpen} setOpen={setEffectsOpen}
-                  onPreviewGlitches={previewGlitches}
-                  onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
-              )}
-
-              <section className="min-w-0 space-y-3">
+              <section className="order-1 min-w-0 space-y-3">
                 {preview?.video && onPatchFinishing && (
                   <ShotClipTimingBar
                     idPrefix="film-studio-clip"
@@ -504,63 +522,78 @@ export default function FilmShotEditor({
               </section>
             </div>
 
-            <section className="min-w-0 space-y-3">
-              <ShotTakeBin
-                takes={normalizedTakes}
-                group={group}
-                onGroupChange={setGroup}
-                aspect={frameRatio(frameAspect)}
-                ariaLabel="Shot takes"
-                onPreview={(item) => { setScrubStartSec(null); setCandidate(keyOf(item.raw)); }}
-                onUse={(item) => onChoose(item.raw)}
-                isUseDisabled={(item) => busy || item.review === 'rejected' || (item.active && item.raw === choices[0])}
-                renderMeta={(item) => item.raw.filename && (
-                  <>
-                    <FilmTakeShortfall shortfall={shortfalls?.get(item.raw.filename)} className="px-0.5" />
-                    <ClipTravelBadge advice={travel?.get(item.raw.filename)} className="px-0.5" />
-                  </>
-                )}
-              />
+            <div className="min-w-0 @max-3xl:contents @3xl:space-y-3 @3xl:overflow-y-auto @3xl:p-0.5">
+              {onPatchFinishing && (
+                <ShotEffects shot={shot} isLast={scenes.at(-1)?.sceneId === shot.sceneId} open={effectsOpen} onToggle={onToggleEffects}
+                  onPreviewGlitches={previewGlitches}
+                  onChange={busy ? null : patch => onPatchFinishing(shot.sceneId, patch)} />
+              )}
 
-              <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
-                    onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
-                    Try local files
-                  </FilePickerButton>
-                  <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
-                  {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
-                  {startFromPrevious && (
-                    <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
-                      {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
-                    </button>
+              <section className="order-2 min-w-0 space-y-3">
+                <ShotTakeBin
+                  takes={normalizedTakes}
+                  group={group}
+                  onGroupChange={setGroup}
+                  aspect={frameRatio(frameAspect)}
+                  ariaLabel="Shot takes"
+                  onPreview={(item) => { setScrubStartSec(null); setCandidate(keyOf(item.raw)); }}
+                  onUse={(item) => onChoose(item.raw)}
+                  isUseDisabled={(item) => busy || item.review === 'rejected' || (item.active && item.raw === choices[0])}
+                  renderMeta={(item) => item.raw.filename && (
+                    <>
+                      <FilmTakeShortfall shortfall={shortfalls?.get(item.raw.filename)} className="px-0.5" />
+                      <ClipTravelBadge advice={travel?.get(item.raw.filename)} className="px-0.5" />
+                    </>
                   )}
-                  {workId && onStoryboardTake && <FilmStoryboardPicks key={shot.sceneId} workId={workId} onPick={onStoryboardTake} />}
-                  {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
-                </div>
-                {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
-                {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
-              </div>
-
-              {workId && inlineRender && (
-                <FilmShotInlineRender
-                  workId={workId}
-                  shot={shot}
-                  revision={inlineRender.revision}
-                  stable={inlineRender.stable}
-                  blocked={inlineRender.blocked}
-                  stillJobs={inlineRender.stillJobs}
-                  clipJobs={inlineRender.clipJobs}
                 />
-              )}
 
-              {onGenerate && promptContext && (
-                <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
-              )}
-              {(shot.notes?.length > 0 || onAddNote) && (
-                <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
-              )}
-            </section>
+                {preview && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
+                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />
+                  </div>
+                )}
+
+                <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
+                      onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
+                      Try local files
+                    </FilePickerButton>
+                    <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
+                    {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
+                    {startFromPrevious && (
+                      <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
+                        {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
+                      </button>
+                    )}
+                    {workId && onStoryboardTake && <FilmStoryboardPicks key={shot.sceneId} workId={workId} onPick={onStoryboardTake} />}
+                    {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
+                  </div>
+                  {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
+                  {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
+                </div>
+
+                {workId && inlineRender && (
+                  <FilmShotInlineRender
+                    workId={workId}
+                    shot={shot}
+                    revision={inlineRender.revision}
+                    stable={inlineRender.stable}
+                    blocked={inlineRender.blocked}
+                    stillJobs={inlineRender.stillJobs}
+                    clipJobs={inlineRender.clipJobs}
+                  />
+                )}
+
+                {onGenerate && promptContext && (
+                  <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
+                )}
+                {(shot.notes?.length > 0 || onAddNote) && (
+                  <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
+                )}
+              </section>
+            </div>
           </div>
         )}
       </div>

@@ -107,17 +107,30 @@ publishing. You can still download older renders.
 
 ### Shot effects
 
-In **Shots**, press the lightning bolt beside a shot, or expand **Shot effects**
-under its preview in the shot editor. Choose **Effect in** and **Effect out** at
-the cuts. **Add effect** starts halfway through the shot. Drag its time slider,
-pick a style and adjust length, strength and repeats. **Into next shot** sets
-the handoff. The last shot has **At the end** instead.
+In **Shots**, filter by **With active effects** to find treated shots. Choose
+the lightning bolt beside a shot or expand **Shot effects** in the editor.
+The editor keeps that section open when you step between shots. Its settings
+save automatically for all takes. If a save fails, choose **Retry** in the footer.
 
-These settings save automatically with the shot and stay when you switch takes.
-Preview them on **Stage** or fine-tune them in **Effects**. A wipe holds the
-outgoing shot's last frame while the incoming shot plays. **Sync roll** moves
-both pictures upward in steps with a dark bar between them. Beat toggles play
-only in the preview.
+- **Transitions** controls the cuts. Choose **Effect in** and **Effect out**,
+  then set **Into next shot** or **At the end** for the last shot. Watch the
+  handoff on **Stage**.
+- Under **In-shot effects**, **Add effect** places an effect halfway through
+  the shot. Choose its style, start time, length, repeats and strength. To
+  place it at the playhead instead, choose a tile in **Effects**.
+  **Manage effects** opens the controls for the shot at the playhead.
+- In **Cut window**, use **Jump to effect** to pause on a timed effect.
+  Clear **Preview effects** to compare the same frame without in-shot effects.
+  This keeps the framing, timing and saved settings. **Full source** shows
+  the original clip.
+
+A shot holds up to eight in-shot effects. Strength zero turns an effect off
+and keeps its slot. Use the × on its row to free the slot. Transitions have
+separate controls.
+
+A wipe holds the outgoing shot's last frame while the incoming shot plays.
+**Sync roll** moves both pictures upward in steps with a dark bar between
+them. Beat toggles play only in the preview.
 
 Cuts prepared when wipes were preview-only omit them even if the cut still
 looks current. In **Render & export**, choose **Prepare full-film cut** or a
@@ -143,7 +156,8 @@ rolls. Set it to zero in a shot's own look to let the picture fill the frame.
 Choose **Signal tuning** under **In-shot effects** to adjust the moving
 picture on Stage or in the shot editor's cut window. Drag a dial up or
 down, or use its arrow keys. Sliders preview as you drag and save on release.
-The shot keeps its source clip. Set strength to zero to compare the original.
+The shot keeps its source clip. Use **Preview effects** to compare the same
+frame with and without the effects.
 
 - Start with **Vertical weave**. **Intensity** bends columns up and down.
   **Ripple** controls the fine interference separately. **Density** sets

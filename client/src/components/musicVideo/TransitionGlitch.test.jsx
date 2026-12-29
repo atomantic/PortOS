@@ -78,6 +78,7 @@ describe('TransitionGlitch', () => {
       const { rerender } = render(stage(0.1));
       const canvas = screen.getByTestId('animatic-glitch');
       expect([canvas.width, canvas.height]).toEqual([540, 960]);
+      expect(context).toHaveBeenCalledWith('2d', { willReadFrequently: true });
       rerender(stage(0.105));
       expect(drawImage).toHaveBeenCalledTimes(1);
       clip.currentTime = 1;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { CaptionedVideo } from '../../media/CaptionedMedia.jsx';
@@ -59,26 +59,27 @@ export function useFilmCompareClock(shot, previous, next) {
 }
 
 export function FilmCompareTransport({ clock, sound, onSound }) {
+  const id = useId();
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Compare playback">
       <button type="button" className="port-btn port-btn-secondary" onClick={clock.toggle}>{clock.playing ? 'Pause' : 'Play'}</button>
       {clock.playing && clock.waiting && <span role="status" className="text-xs text-port-text-muted">Buffering clips…</span>}
-      <label className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+      <label htmlFor={id} className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-xs">
         Film time
-        <input type="range" min={clock.start} max={clock.end} step="any" aria-label="Film time" value={clock.time}
-          onChange={event => clock.seek(event.currentTarget.valueAsNumber)} className="min-w-0 flex-1" />
+        <input id={id} type="range" min={clock.start} max={clock.end} step="any" aria-label="Film time" value={clock.time}
+          onChange={event => clock.seek(event.currentTarget.valueAsNumber)} className="min-w-0 flex-1 pointer-coarse:h-11" />
         <span className="tabular-nums">{formatTimecode(clock.time)}</span>
       </label>
-      <label className="flex items-center gap-2 text-xs">
+      <label htmlFor={id + '-handles'} className="flex items-center gap-2 text-xs">
         Handles
-        <select className="rounded border border-port-border bg-port-bg p-1" value={clock.handles}
+        <select id={id + '-handles'} className="rounded border border-port-border bg-port-bg p-1 pointer-coarse:min-h-11" value={clock.handles}
           onChange={event => clock.changeHandles(Number(event.currentTarget.value))}>
           <option value={0}>Off</option><option value={0.75}>0.75 s</option><option value={1.5}>1.5 s</option>
         </select>
       </label>
-      <label className="flex items-center gap-2 text-xs">
+      <label htmlFor={id + '-sound'} className="flex items-center gap-2 text-xs">
         Sound
-        <select className="rounded border border-port-border bg-port-bg p-1" value={sound} onChange={event => onSound(event.currentTarget.value)}>
+        <select id={id + '-sound'} className="rounded border border-port-border bg-port-bg p-1 pointer-coarse:min-h-11" value={sound} onChange={event => onSound(event.currentTarget.value)}>
           <option value="off">Off</option><option value="Left">Left take</option><option value="Right">Right take</option>
         </select>
       </label>
@@ -93,7 +94,7 @@ function cutMessage(shot, clock) {
 }
 
 export function FilmCompareCutStatus({ shot, clock, message = cutMessage(shot, clock) }) {
-  return message && <div className="absolute inset-0 flex items-center justify-center bg-black p-2 text-center text-xs text-white">{message}</div>;
+  return message && <div className="port-media-overlay-strong absolute inset-0 flex items-center justify-center p-2 text-center text-xs">{message}</div>;
 }
 
 export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, sourceTime = null, ...props }) {
