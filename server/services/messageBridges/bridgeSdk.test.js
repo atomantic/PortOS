@@ -3,7 +3,7 @@ import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import { loadBridgeSdk } from './bridgeSdk.js';
-import { OPTIONAL_RUNTIME_NAMES, validateOptionalRuntimeLock } from '../optionalRuntimes/npmRuntime.js';
+import { loadReadyOptionalNpmRuntime, OPTIONAL_RUNTIME_NAMES, validateOptionalRuntimeLock } from '../optionalRuntimes/npmRuntime.js';
 
 const temp = await vi.hoisted(async () => (await import('../../lib/mockPathsDataRoot.js')).createTempDataRoot('portos-optional-sdk-'));
 vi.mock('../../lib/paths.js', async importOriginal => {
@@ -32,6 +32,23 @@ it('discovers every shipped runtime lock, matches registered runtimes, and refus
     expect(() => validateOptionalRuntimeLock(lock), `${type} unpinned tarball should fail`).toThrow('not pinned');
   }
   expect(() => validateOptionalRuntimeLock({ lockfileVersion: 3, packages: { '': {}, 'node_modules/linked': { link: true } } })).toThrow('not pinned');
+});
+
+it('loads only an existing ready runtime and never provisions a removed one', async () => {
+  expect(await loadReadyOptionalNpmRuntime('stitch')).toBeNull();
+  expect(launch).not.toHaveBeenCalled();
+  const { createHash } = await import('node:crypto');
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const files = await Promise.all(['package.json', 'package-lock.json', 'sdk.mjs.template', '.npmrc'].map(name => readFile(new URL(`../../runtimes/stitch/${name}`, import.meta.url), 'utf8')));
+  const digest = createHash('sha256').update(JSON.stringify(files)).digest('hex');
+  const dir = join(temp, 'tools', 'optional-runtimes', `stitch-${digest}`);
+  await mkdir(join(dir, 'node_modules'), { recursive: true });
+  await writeFile(join(dir, '.ready'), digest);
+  await writeFile(join(dir, 'sdk.mjs'), 'export const stitchCliPath = "/fixture/stitch.js";');
+  expect(await loadReadyOptionalNpmRuntime('stitch')).toMatchObject({ stitchCliPath: '/fixture/stitch.js' });
+  await rm(dir, { recursive: true, force: true });
+  expect(await loadReadyOptionalNpmRuntime('stitch')).toBeNull();
+  expect(launch).not.toHaveBeenCalled();
 });
 
 it('does no installation on import, coalesces pairing installs, and never publishes a failed install', async () => {

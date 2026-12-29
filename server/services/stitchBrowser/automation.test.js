@@ -1,0 +1,214 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStitchBrowserStore } from './store.js';
+import { createStitchBrowserAutomation } from './automation.js';
+import { stitchBrowserConfigSchema } from '../../lib/stitchBrowserValidation.js';
+
+const target = { appId: 'app-1', loopId: 'loop-1' };
+const base = stitchBrowserConfigSchema.parse({ workspaceId: 'workspace-1', workspaceSlug: 'owner-123', loopName: 'Improve quality' });
+const item = n => ({ itemId: `item-${n}`, insightId: `insight-${n}`, insightTitle: `Insight ${n}`, solutionTitle: `Solution ${n}`, active: true, taskCreated: false });
+let dir, store, service, feature, readMetadata, browser, now, candidates, click, confirm, mode;
+const identity = { repository: 'example/example-repo', repoSlug: 'example-repo' };
+const repo = vi.fn(async () => identity);
+const setup = () => createStitchBrowserAutomation({ store, feature, repo, readMetadata, readAttempt: async entry => candidates.some(i => i.itemId === entry.lastStart.itemId && i.insightId === entry.lastStart.insightId && i.taskCreated), browser, health: async () => ({ connected: true }), cliAuth: async () => 'cli',
+  runtimeReady: async () => true, instanceId: async () => 'fixture-install', notify: async () => {}, now: () => now, discover: async () => ({ workspaces: [] }) });
+const configure = (patch = {}) => service.save(target, { ...base, ...patch });
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'stitch-run-test-'));
+  store = createStitchBrowserStore(join(dir, 'state.json'));
+  now = Date.parse('2026-01-01T10:00:00Z');
+  mode = 'CREATE_SUGGESTIONS';
+  candidates = [item(1), item(2)];
+  feature = vi.fn(async () => true);
+  repo.mockResolvedValue(identity);
+  readMetadata = vi.fn(async () => ({ mode, workspaceLabel: 'Example repo', recommendations: structuredClone(candidates), pending: candidates.filter(i => !i.taskCreated).map(i => ({ ...i })), candidate: candidates.find(i => !i.taskCreated) ?? null }));
+  click = vi.fn();
+  confirm = true;
+  browser = vi.fn(async (_entry, metadata, fn) => fn({ start: admit => admit({ verify: async () => {}, click: async onDispatch => {
+    onDispatch();
+    const state = await store.read();
+    const current = state.entries[0];
+    expect(current.lastStart).toMatchObject({ itemId: metadata.candidate.itemId, state: 'pending' });
+    click(metadata.candidate.itemId);
+    if (confirm) candidates.find(i => i.itemId === metadata.candidate.itemId).taskCreated = true;
+  } }) }));
+  service = setup();
+});
+afterEach(async () => { service.stop(); await rm(dir, { recursive: true, force: true }); });
+
+describe('Stitch browser automation', () => {
+  it('defaults disabled/dry-run and does no reads on an off scheduler', async () => {
+    feature.mockResolvedValue(false);
+    expect((await configure()).entries[0]).toMatchObject({ enabled: false, dryRun: true, lastAttemptAt: null, history: [] });
+    await service.tick();
+    await expect(service.run(target)).rejects.toThrow(/Turn on/);
+    expect(readMetadata).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+  });
+  it('observes every current rank-one item in dry-run, never clicking', async () => {
+    await configure();
+    const status = await service.run(target);
+    expect(status.entries[0].history.map(e => e.outcome)).toEqual(['dry-run', 'dry-run']);
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+    expect(status.entries[0].startedIds).toEqual([]);
+  });
+  it('Starts each current recommendation once, with a persisted fence before every click', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const status = await service.run(target, { dryRun: false });
+    expect(click.mock.calls).toEqual([['item-1'], ['item-2']]);
+    expect(status.entries[0]).toMatchObject({ startedIds: ['item-1', 'item-2'], lastStart: { itemId: 'item-2', state: 'confirmed' }, history: [{ outcome: 'started', itemId: 'item-2' }, { outcome: 'started', itemId: 'item-1' }] });
+    service.stop(); service = setup();
+    await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(2);
+    // Even a stale remote answer cannot replay an already-attempted item.
+    candidates[0].taskCreated = false;
+    expect((await service.run(target, { dryRun: false })).entries[0].lastResult.outcome).toBe('held');
+    expect(click).toHaveBeenCalledTimes(2);
+  });
+  it('holds whole run on ambiguous click across restart; later exact task proof allows remaining candidate', async () => {
+    await configure({ enabled: true, dryRun: false });
+    confirm = false;
+    let status = await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(status.entries[0].lastResult.outcome).toBe('uncertain');
+    service.stop(); service = setup();
+    status = await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(status.entries[0].lastStart.state).toBe('pending');
+    candidates[0].taskCreated = true;
+    confirm = true;
+    status = await service.run(target, { dryRun: false });
+    expect(click.mock.calls).toEqual([['item-1'], ['item-2']]);
+    expect(status.entries[0].lastStart.state).toBe('confirmed');
+  });
+  it('blocks native asset creation mode and rechecks mode immediately before a Start', async () => {
+    await configure({ enabled: true, dryRun: false });
+    mode = 'CREATE_ASSETS';
+    expect((await service.run(target, { dryRun: false })).entries[0].nativeMode).toBe(mode);
+    expect(browser).not.toHaveBeenCalled();
+    mode = 'CREATE_SUGGESTIONS';
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { mode = 'SUBMIT_ASSETS'; return fn({ start: admit => admit({ verify: async () => {}, click: async () => {} }) }); });
+    const status = await service.run(target, { dryRun: false });
+    expect(status.entries[0].lastResult.outcome).toBe('held');
+    expect(status.entries[0].startedIds).toEqual([]);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('revalidates local saved config after browser preparation and refuses concurrent run', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: admit => admit({ verify: async () => {}, click: async () => {} }) }); });
+    const run = service.run(target, { dryRun: false });
+    await entered.promise;
+    await expect(service.run(target)).rejects.toThrow(/Another/);
+    await configure({ enabled: false, dryRun: true });
+    release.resolve();
+    expect((await run).entries[0].lastResult.outcome).toBe('held');
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('an ambiguous Start blocks a different loop of the same repo and copied install state cannot Start', async () => {
+    await configure({ enabled: true, dryRun: false });
+    confirm = false;
+    await service.run(target, { dryRun: false });
+    const other = { ...target, loopId: 'loop-2' };
+    await service.save(other, { ...base, loopName: 'Other loop', enabled: true, dryRun: false });
+    await service.run(other, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    service.stop();
+    service = createStitchBrowserAutomation({ store, feature, repo, readMetadata, browser, health: async () => ({ connected: true }), cliAuth: async () => 'cli',
+      runtimeReady: async () => true, instanceId: async () => 'different-install', notify: async () => {}, now: () => now });
+    expect((await service.run(target, { dryRun: false })).entries.find(e => e.loopId === target.loopId).lastResult.outcome).toBe('held');
+    await expect(service.save(target, { ...base, enabled: true, dryRun: false })).rejects.toThrow(/different PortOS installation/);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+  it('admits an HTTP run promptly and permits a saved disable while it is still checking', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    browser.mockImplementationOnce(async (_entry, _meta, fn) => { entered.resolve(); await release.promise; return fn({ start: admit => admit({ verify: async () => {}, click: async () => {} }) }); });
+    const queued = await service.queueRun(target, { dryRun: false });
+    expect(queued.running).toEqual([target]);
+    await entered.promise;
+    await expect(service.queueRun(target)).rejects.toThrow(/Another/);
+    await configure({ enabled: false, dryRun: true });
+    release.resolve();
+    await vi.waitFor(async () => expect((await service.status()).running).toEqual([]));
+    expect((await service.status()).entries[0].lastResult.outcome).toBe('held');
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('serializes a saved disable against final dispatch and never starts another item afterwards', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const order = [];
+    browser.mockImplementationOnce(async (_entry, metadata, fn) => fn({ start: admit => admit({
+      verify: (() => { let count = 0; return async () => { if (++count === 2) { entered.resolve(); await release.promise; } }; })(),
+      click: async onDispatch => { onDispatch(); order.push('click'); click(metadata.candidate.itemId); candidates[0].taskCreated = true; },
+    }) }));
+    const run = service.run(target, { dryRun: false });
+    await entered.promise;
+    const disable = configure({ enabled: false, dryRun: true }).then(() => order.push('disabled'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(order).toEqual([]);
+    release.resolve();
+    await Promise.all([run, disable]);
+    expect(order).toEqual(['click', 'disabled']);
+    expect(click.mock.calls).toEqual([['item-1']]);
+  });
+  it('settles a known undispatched reservation when the feature is disabled during final DOM verification', async () => {
+    await configure({ enabled: true, dryRun: false });
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: (() => { let count = 0; return async () => { if (++count === 2) feature.mockResolvedValue(false); }; })(),
+      click: async onDispatch => { onDispatch(); click('unexpected'); },
+    }) }));
+    await expect(service.run(target, { dryRun: false })).rejects.toThrow(/Feature/);
+    const entry = (await store.read()).entries[0];
+    expect(entry.lastStart).toBeNull();
+    expect(entry.startedIds).toEqual([]);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('releases a pending receipt only when the final browser dispatch callback proves no click', async () => {
+    await configure({ enabled: true, dryRun: false });
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: async () => {}, click: async () => { throw new Error('inner route drift before dispatch'); },
+    }) }));
+    const status = await service.run(target, { dryRun: false });
+    expect(status.entries[0].lastStart).toBeNull();
+    expect(status.entries[0].startedIds).toEqual([]);
+    expect(status.entries[0].lastResult.outcome).toBe('held');
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: async () => {}, click: async onDispatch => { onDispatch(); throw new Error('click response lost'); },
+    }) }));
+    const ambiguous = await service.run(target, { dryRun: false });
+    expect(ambiguous.entries[0].lastStart.state).toBe('pending');
+    expect(ambiguous.entries[0].startedIds).toEqual(['item-1']);
+    expect(ambiguous.entries[0].lastResult.outcome).toBe('uncertain');
+  });
+  it('honors interval and stops when disabled, even on a configured schedule', async () => {
+    await configure({ enabled: true });
+    await service.tick();
+    expect(browser).toHaveBeenCalledTimes(2);
+    now += 60 * 60 * 1000;
+    await service.tick();
+    expect(browser).toHaveBeenCalledTimes(2);
+    now += 60 * 60 * 1000;
+    await service.tick();
+    expect(browser).toHaveBeenCalledTimes(4);
+    await configure({ enabled: false });
+    now += 3 * 60 * 60 * 1000;
+    await service.tick();
+    expect(browser).toHaveBeenCalledTimes(4);
+  });
+  it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
+    await configure();
+    await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);
+    repo.mockResolvedValue({ repository: 'other/repo', repoSlug: 'repo' });
+    expect((await service.run(target)).entries[0].lastResult.outcome).toBe('held');
+    expect(browser).not.toHaveBeenCalled();
+    await writeFile(join(dir, 'state.json'), '{bad');
+    await expect(configure()).rejects.toThrow();
+    await expect(service.run(target)).rejects.toThrow();
+    expect(click).not.toHaveBeenCalled();
+  });
+});

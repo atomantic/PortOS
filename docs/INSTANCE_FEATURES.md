@@ -121,3 +121,9 @@ would keep pushing the next run away — serialize overlapping calls on one
 tail, and log transitions only, so an install that has never enabled the
 feature still narrates nothing. `reconcileDockerContainment` in
 `server/services/dockerContainment.js` is the worked example.
+
+## Stitch Loop
+
+The optional Stitch Loop feature enables aggregate Insights reporting and
+individually configured managed-app browser loops. Browser Starts remain opt-in
+on each app and dry-run by default. See [Stitch browser automation](features/stitch-browser.md).

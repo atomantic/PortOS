@@ -93,6 +93,9 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
   import('../portosMetrics/stitchReporting.js')
     .then(({ startStitchReportingSchedule }) => startStitchReportingSchedule())
     .catch(err => logBootstrapFailure('⚠️ Stitch Loop reporting schedule deferred', err));
+  import('../stitchBrowser/automation.js')
+    .then(({ startStitchBrowserSchedule }) => startStitchBrowserSchedule())
+    .catch(err => logBootstrapFailure('⚠️ Stitch browser schedule deferred', err));
 
   // Docker containment (#12844): sweep containers/volumes a crash or restart
   // left behind — only when the user turned the feature on, so a fresh install

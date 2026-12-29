@@ -1,0 +1,167 @@
+/** Read-only Stitch loop/recommendation verification through the supported, pinned Stitch CLI. */
+import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
+import { isVitestRunner } from '../../lib/runtimeEnv.js';
+import { stitchCliEnv, resolveStitchAuth } from '../portosMetrics/stitchReporting.js';
+
+const MAX_STDOUT = 16 * 1024 * 1024;
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const validMode = new Set(['CREATE_SUGGESTIONS', 'CREATE_ASSETS', 'SUBMIT_ASSETS']);
+export const isStitchRuntimeReady = async () => (await import('../optionalRuntimes/npmRuntime.js')).isOptionalNpmRuntimeReady('stitch');
+const loadCli = async () => {
+  const runtime = await (await import('../optionalRuntimes/npmRuntime.js')).loadReadyOptionalNpmRuntime('stitch');
+  if (!runtime?.stitchCliPath) throw problem('cli-runtime-required');
+  return runtime.stitchCliPath;
+};
+const problem = code => Object.assign(new Error(code), { stitchReason: code });
+
+export function parseStitchRead(result) {
+  let parsed;
+  if (typeof result?.stdout === 'string' && result.stdout.length < MAX_STDOUT) {
+    try { parsed = JSON.parse(result.stdout); } catch { /* Malformed output is not a verified read. */ }
+  }
+  const code = parsed?.error?.code;
+  if (code === 'NETWORK_ERROR' || result?.timedOut) throw problem('cli-network-error');
+  if (['RESOURCE_EXHAUSTED', 'RATE_LIMITED', 429].includes(code)
+    || (!result?.success && /(?:RESOURCE_EXHAUSTED|RATE_LIMITED|\b429\b)/i.test(result?.stderr ?? ''))) throw problem('cli-rate-limited');
+  if (!result?.success || parsed?.success === false) throw problem('cli-unavailable');
+  const body = parsed?.data ?? parsed;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw problem('cli-unverified');
+  return body;
+}
+
+export async function withStitchReader(entry, fn, deps = {}) {
+  if (isVitestRunner() && !deps.spawn) throw problem('cli-unavailable');
+  const { spawn = bufferedSpawn, resolveAuth = resolveStitchAuth, cli = loadCli } = deps;
+  const auth = await resolveAuth();
+  if (auth.source === 'none' || !auth.source) throw problem('cli-login-required');
+  const cliPath = await cli();
+  const readForWorkspace = async (workspaceId, ...args) => parseStitchRead(await spawn(process.execPath, [cliPath, ...args, '--no-cache', '--format', 'json'], {
+    env: stitchCliEnv(workspaceId, process.env, auth.apiKey), timeoutMs: 60_000, maxStdoutBytes: MAX_STDOUT, shell: false,
+  }));
+  return fn((...args) => readForWorkspace(entry.workspaceId, ...args), readForWorkspace);
+}
+
+// Exact structured fields (not prose) from Stitch's supported read commands.
+export function parseLoopMode(loop) {
+  if (!validMode.has(loop?.autonomyLevel)) throw problem('native-mode-unverified');
+  return loop.autonomyLevel;
+}
+
+export function parseSolutionList(body) {
+  if (!Array.isArray(body?.items) || body.isTruncated !== false || (body.returnedCount !== undefined && body.returnedCount !== body.items.length)) throw problem('recommendations-unverified');
+  return body.items;
+}
+
+export function resourceId(value) {
+  if (typeof value !== 'string') return null;
+  const id = value.split('/').at(-1);
+  return ID.test(id) ? id : null;
+}
+
+const exactResource = (item, expected) => item?.name === expected && (!item.id || item.id === resourceId(expected));
+
+/** Bind the CLI principal's workspace to the managed repo, and only accept
+ * current, ACTIVE insight-linked recommended (rank one) solutions. */
+export function verifyStitchMetadata(entry, workspace, loop, solutions, insights) {
+  const root = `workspaces/${entry.workspaceId}`;
+  const goalName = `${root}/goals/${entry.loopId}`;
+  if (!exactResource(workspace, root) || workspace.repositories?.length !== 1
+    || workspace.repositories[0]?.url?.toLowerCase() !== entry.repository.toLowerCase()
+    || workspace.repositories[0]?.owner?.toLowerCase() !== entry.repository.split('/')[0].toLowerCase()
+    || typeof workspace.displayName !== 'string' || !workspace.displayName.trim()) {
+    throw problem('workspace-unverified');
+  }
+  if (!exactResource(loop, goalName) || loop.title !== entry.loopName) throw problem('loop-unverified');
+  const mode = parseLoopMode(loop);
+  const allSolutions = parseSolutionList(solutions);
+  const allInsights = parseSolutionList(insights);
+  const recommendations = [];
+  const ids = new Set();
+  for (const item of allSolutions) {
+    if (item?.solutionSetInfo?.recommendedRank !== 1) continue;
+    const itemId = resourceId(item.name);
+    if (!itemId || !exactResource(item, `${root}/assessments/${itemId}`) || ids.has(itemId)
+      || !Array.isArray(item.insights) || item.insights.length !== 1
+      || typeof item.title !== 'string' || !item.title.trim() || item.title.length > 500
+      || ![undefined, false, true].includes(item.taskCreated)) throw problem('recommendations-unverified');
+    ids.add(itemId);
+    const insightId = resourceId(item.insights[0]);
+    if (!insightId || item.insights[0] !== `${root}/insights/${insightId}`) throw problem('recommendations-unverified');
+    const matching = allInsights.filter(insight => exactResource(insight, item.insights[0]));
+    if (matching.length !== 1 || !Array.isArray(matching[0].goals) || !matching[0].goals.includes(goalName)) throw problem('recommendations-unverified');
+    const insight = matching[0];
+    if (typeof insight.title !== 'string' || !insight.title.trim() || insight.title.length > 500) throw problem('recommendations-unverified');
+    recommendations.push({ itemId, insightId, solutionTitle: item.title, insightTitle: insight.title, active: insight.state === 'ACTIVE', taskCreated: item.taskCreated === true,
+      createdAt: item.createTime });
+  }
+  const active = recommendations.filter(item => item.active);
+  // Multiple recommendation generations for the same ACTIVE insight cannot be
+  // safely disambiguated by the visible rank-A label. Hold rather than guess.
+  if (new Set(active.map(item => item.insightId)).size !== active.length) throw problem('recommendations-unverified');
+  const pending = active.filter(item => !item.taskCreated);
+  if (pending.some(item => typeof item.createdAt !== 'string' || !Number.isFinite(Date.parse(item.createdAt)))) throw problem('recommendations-unverified');
+  pending.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.itemId.localeCompare(b.itemId));
+  return { mode, workspaceLabel: workspace.displayName, recommendations, pending, candidate: pending[0] ?? null };
+}
+
+/** Read only current active insight assessments in bounded batches, never
+ * silently truncate historical recommendations or rely on a CLI cache. */
+export const readStitchMetadata = (entry, { insightId, deps } = {}) => withStitchReader(entry, async read => {
+  const root = `workspaces/${entry.workspaceId}`;
+  const workspace = await read('api', root);
+  const response = await read('find', 'insights', '--loop', entry.loopId, '--filter', 'state="ACTIVE"', '--limit', '1000', '--page-size', '100');
+  const insights = parseSolutionList(response);
+  if (insights.some(insight => insight.state !== 'ACTIVE' || !exactResource(insight, `${root}/insights/${resourceId(insight.name)}`)
+    || !Array.isArray(insight.goals) || !insight.goals.includes(`${root}/goals/${entry.loopId}`))) throw problem('recommendations-unverified');
+  const selected = insightId ? insights.filter(insight => resourceId(insight.name) === insightId) : insights;
+  const ids = selected.map(insight => resourceId(insight.name));
+  if (new Set(ids).size !== ids.length) throw problem('recommendations-unverified');
+  const assessments = [];
+  for (let start = 0; start < ids.length; start += 20) {
+    const batch = ids.slice(start, start + 20);
+    const found = parseSolutionList(await read('find', 'solutions', '--insight', batch.join(','), '--limit', '1000', '--page-size', '100'));
+    if (found.some(item => !Array.isArray(item.insights) || item.insights.length !== 1 || !batch.includes(resourceId(item.insights[0])))) throw problem('recommendations-unverified');
+    assessments.push(...found);
+  }
+  // Read native mode last, especially at per-item admission, to minimize the
+  // time between that authoritative uncached read and the UI click.
+  const loop = await read('api', `${root}/loops/${entry.loopId}`);
+  return verifyStitchMetadata(entry, workspace, loop, { items: assessments, isTruncated: false }, { items: selected, isTruncated: false });
+}, deps);
+
+/** The previously verified assessment can resolve immediately after Start.
+ * A new ACTIVE-only scan is insufficient to positively confirm that attempt. */
+export const readStitchAttempt = (entry, deps) => withStitchReader(entry, async read => {
+  const attempt = entry.lastStart;
+  if (!attempt) return false;
+  const root = `workspaces/${entry.workspaceId}`;
+  const found = parseSolutionList(await read('find', 'solutions', '--insight', attempt.insightId, '--limit', '1000', '--page-size', '100'));
+  const matching = found.filter(item => exactResource(item, `${root}/assessments/${attempt.itemId}`));
+  return matching.length === 1 && matching[0].taskCreated === true && Array.isArray(matching[0].insights)
+    && matching[0].insights.length === 1 && matching[0].insights[0] === `${root}/insights/${attempt.insightId}`;
+}, deps);
+
+/** Discover only workspaces bound to this one managed repository. No inferred
+ * browser slug: the operator supplies the visible slug if the CLI omits it. */
+export const discoverStitchLoops = (identity, deps) => withStitchReader({ workspaceId: null }, async (read, readForWorkspace) => {
+  const list = await read('find', 'workspaces', '--limit', '1000', '--page-size', '100');
+  const workspaces = parseSolutionList(list);
+  const results = [];
+  for (const item of workspaces) {
+    const workspaceId = resourceId(item?.name ?? item?.id);
+    if (!workspaceId) throw problem('workspace-unverified');
+    const root = `workspaces/${workspaceId}`;
+    const workspace = await readForWorkspace(workspaceId, 'api', root);
+    if (!exactResource(workspace, root) || !Array.isArray(workspace.repositories)) throw problem('workspace-unverified');
+    if (workspace.repositories.length !== 1 || workspace.repositories[0]?.url?.toLowerCase() !== identity.repository.toLowerCase()
+      || workspace.repositories[0]?.owner?.toLowerCase() !== identity.repository.split('/')[0].toLowerCase()) continue;
+    const loops = parseSolutionList(await readForWorkspace(workspaceId, 'find', 'loops', '--limit', '1000', '--page-size', '100')).map(loop => {
+      const loopId = resourceId(loop.name);
+      if (!loopId || !exactResource(loop, `${root}/goals/${loopId}`) || typeof loop.title !== 'string' || !loop.title.trim() || loop.title.length > 160) throw problem('loop-unverified');
+      return { loopId, loopName: loop.title, nativeMode: parseLoopMode(loop) };
+    });
+    if (typeof workspace.displayName !== 'string' || !workspace.displayName.trim() || workspace.displayName.length > 160) throw problem('workspace-unverified');
+    results.push({ workspaceId, label: workspace.displayName, ...identity, loops });
+  }
+  return { workspaces: results };
+}, deps);

@@ -1,0 +1,282 @@
+/** Opt-in scheduled and manual Stitch browser Starts, with exact identity/mode checks and a durable single-attempt fence. */
+import { createMutex } from '../../lib/asyncMutex.js';
+import { ServerError } from '../../lib/http/serverError.js';
+import { getOriginInfo } from '../../lib/gitRemote.js';
+import { githubApiHost } from '../../lib/workTracker.js';
+import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
+import { settingsEvents } from '../settings.js';
+import { getAppById } from '../apps.js';
+import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { resolveStitchAuth, STITCH_FEATURE_ID } from '../portosMetrics/stitchReporting.js';
+import { getHealthStatus } from '../browserService.js';
+import { createStitchBrowserStore } from './store.js';
+import { discoverStitchLoops, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata } from './cli.js';
+import { withStitchBrowser } from './browser.js';
+
+const CHECK_MS = 60_000;
+const HISTORY_LIMIT = 24;
+const matches = (entry, { appId, loopId }) => entry.appId === appId && entry.loopId === loopId;
+const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCase();
+const problem = (message, code = 'STITCH_BROWSER_BLOCKED', status = 409) => new ServerError(message, { code, status });
+const reasons = {
+  'cli-unavailable': 'Stitch CLI could not read the workspace. Check the CLI sign-in and try again.',
+  'cli-runtime-required': 'Prepare the existing Stitch CLI from the Stitch Loop reporting card first.',
+  'cli-login-required': 'Configure a Stitch CLI sign-in or credential using the Stitch Loop reporting card first.',
+  'cli-network-error': 'Stitch CLI could not reach the official service. Check network connectivity and Stitch service status before retrying.',
+  'cli-rate-limited': 'Stitch rate-limited this check. Automatic checks wait until the next configured interval; do not retry repeatedly.',
+  'cli-unverified': 'Stitch CLI returned unrecognized metadata. No Start was attempted.',
+  'native-mode-unverified': 'Stitch did not return a recognized native autonomy mode.',
+  'workspace-unverified': 'Stitch workspace does not prove a single connected repository matching this managed app.',
+  'loop-unverified': 'Stitch loop identity or name does not match the saved configuration.',
+  'recommendations-unverified': 'Stitch recommendations were incomplete, mismatched, or ambiguous; no Start was attempted.',
+  'browser-layout-unverified': 'Stitch web layout not recognized. Inspect the official UI before retrying.',
+  'browser-login-or-redirect': 'Sign in to the official Stitch site in PortOS Browser; unexpected navigation was refused.',
+  'browser-workspace-unverified': 'Visible Stitch workspace/repository identity could not be verified.',
+  'browser-loop-unverified': 'Visible Stitch loop identity could not be verified.',
+  'browser-insight-unverified': 'Visible Stitch insight identity could not be verified.',
+  'browser-recommended-unverified': 'There was not exactly one visible rank-A recommended solution matching Stitch metadata.',
+  'browser-start-unavailable': 'The exact recommended solution Start control is unavailable.',
+  'browser-confirmation-unverified': 'An unexpected dialog was visible. Inspect Stitch manually; no additional control was clicked.',
+};
+const sameCandidate = (a, b) => a && b && ['itemId', 'insightId', 'insightTitle', 'solutionTitle'].every(k => a[k] === b[k]);
+const nowIso = now => new Date(now()).toISOString();
+const getFeature = () => isInstanceFeatureEnabled(STITCH_FEATURE_ID);
+const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) => emitToOperators('stitch-browser:changed', {}));
+
+async function resolveRepository(appId) {
+  const app = await getAppById(appId);
+  if (!app || app.archived || !app.repoPath) return null;
+  const origin = await getOriginInfo(app.repoPath);
+  if (githubApiHost(origin?.host) !== 'github.com' || !origin.fullName || !origin.repo) return null;
+  return { repository: origin.fullName, repoSlug: origin.repo.toLowerCase() };
+}
+
+// Dependency injection keeps tests at the real admission boundary without
+// using the operator's browser, CLI sign-in, or managed checkout.
+export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
+  readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
+  notify = defaultNotify, now = Date.now, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, instanceId = getInstanceId } = {}) {
+  let running = null;
+  let timer = null;
+  let checking = false;
+  const withGrant = createMutex();
+  const changed = () => Promise.resolve().then(notify).catch(() => {});
+  const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
+  const replace = (target, fn) => store.update(state => ({ ...state, entries: state.entries.map(entry => matches(entry, target) ? fn(entry) : entry) }));
+  async function status() {
+    const [state, featureEnabled, browserHealth, source, installed] = await Promise.all([
+      store.read(), feature(), health().catch(() => ({ connected: false })), cliAuth(), runtimeReady(),
+    ]);
+    return { featureEnabled, browser: { connected: browserHealth?.connected === true }, cli: { signedIn: source !== 'none', authSource: source, runtimeReady: installed }, entries: state.entries, running: running ? [running] : [] };
+  }
+  async function save(target, config) {
+    const identity = await repo(target.appId);
+    const ownerInstanceId = await instanceId();
+    if (!ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('This PortOS installation identity is not ready.');
+    if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
+    await withGrant(() => store.update(state => {
+      const prior = state.entries.find(entry => matches(entry, target));
+      if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug || !sameRepo(prior, identity))) {
+        throw problem('The existing loop identity is retained for Start deduplication. Configure another loop for a different workspace or repository.');
+      }
+      if (state.entries.some(entry => !matches(entry, target) && entry.workspaceId === config.workspaceId && entry.loopId === target.loopId)) {
+        throw problem('This Stitch workspace and loop are already configured on another app.');
+      }
+      if (prior && prior.ownerInstanceId !== ownerInstanceId && config.enabled) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before re-enabling.');
+      const next = { nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [], ...prior,
+        ...target, ...identity, ...config, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
+      return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next] };
+    }));
+    await changed();
+    await reconcile();
+    return status();
+  }
+  async function note(target, outcome, message, itemId, nativeMode) {
+    const event = { at: nowIso(now), outcome, message, ...(itemId ? { itemId } : {}) };
+    await replace(target, entry => ({ ...entry, lastResult: event, ...(nativeMode ? { nativeMode } : {}), history: [event, ...entry.history].slice(0, HISTORY_LIMIT) }));
+    await changed();
+  }
+  async function checkAuthority(initial, dryRun) {
+    const current = await getEntry(initial);
+    const identity = await repo(initial.appId);
+    const owner = await instanceId();
+    if (owner !== initial.ownerInstanceId || owner === UNKNOWN_INSTANCE_ID) throw problem('This loop belongs to another PortOS installation; Start was refused.');
+    if (!await feature() || !current || current.revision !== initial.revision || !identity || !sameRepo(identity, initial)
+      || (!dryRun && (!current.enabled || current.dryRun))) throw problem('Feature, app identity or saved loop settings changed; Start was refused.');
+    return current;
+  }
+  async function confirmAttempt(target, recordReconciliation = false) {
+    const current = await getEntry(target);
+    if (current?.lastStart?.state !== 'pending') return false;
+    if (!await readAttempt(current)) return false;
+    await replace(target, entry => ({ ...entry, lastStart: { ...entry.lastStart, state: 'confirmed' } }));
+    if (recordReconciliation) await note(target, 'started', 'Stitch now confirms the previously attempted task was created.', current.lastStart.itemId);
+    else await changed();
+    return true;
+  }
+  async function reserve(initial, candidate) {
+    const at = nowIso(now);
+    let previous;
+    await store.update(state => {
+      const current = state.entries.find(entry => matches(entry, initial));
+      if (!current || current.revision !== initial.revision || !current.enabled || current.dryRun) throw problem('Saved loop settings changed; Start was refused.');
+      const related = state.entries.filter(entry => sameRepo(entry, current));
+      if (related.some(entry => entry.lastStart?.state === 'pending')) throw problem('A prior Start is unconfirmed. Inspect it in Stitch before another Start.');
+      if (related.some(entry => entry.startedIds.includes(candidate.itemId))) throw problem('This recommendation was already attempted; it will not be started again.');
+      previous = current.lastStart;
+      return { ...state, entries: state.entries.map(entry => matches(entry, initial) ? { ...entry, startedIds: [...entry.startedIds, candidate.itemId], lastStart: { at, itemId: candidate.itemId, insightId: candidate.insightId, state: 'pending' } } : entry) };
+    });
+    return { at, previous };
+  }
+  async function releaseUndispatched(initial, candidate, receipt) {
+    await replace(initial, entry => entry.lastStart?.at === receipt.at && entry.lastStart.itemId === candidate.itemId && entry.lastStart.state === 'pending'
+      ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId) } : entry);
+  }
+  async function discoverApp({ appId }) {
+    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    const identity = await repo(appId);
+    if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
+    try { return await discover(identity); } catch (error) {
+      throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
+    }
+  }
+  async function run(target, { dryRun = true, scheduled = false } = {}) {
+    if (running) throw problem('Another Stitch loop check is running.');
+    running = { appId: target.appId, loopId: target.loopId };
+    await changed();
+    let initial;
+    let candidate;
+    let mode;
+    let reserved = false;
+    try {
+      initial = await getEntry(target);
+      if (!initial) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
+      if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+      await checkAuthority(initial, dryRun);
+      if ((!dryRun || scheduled) && (!initial.enabled || (!dryRun && initial.dryRun))) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
+      await replace(target, entry => ({ ...entry, lastAttemptAt: nowIso(now) }));
+      const metadata = await readMetadata(initial);
+      mode = metadata.mode;
+      candidate = metadata.candidate;
+      await confirmAttempt(target, true);
+      await checkAuthority(initial, dryRun);
+      if (mode !== 'CREATE_SUGGESTIONS') {
+        await note(target, 'held', `Native Stitch autonomy is ${mode}; switch to CREATE_SUGGESTIONS before using browser Starts.`, undefined, mode);
+      } else if (!candidate) {
+        await note(target, 'no-candidate', 'No current active rank-one pending recommendation found.', undefined, mode);
+      } else {
+        // Process each member of the initially observed cohort at most once.
+        // Newly appearing recommendations wait for the next scheduled check.
+        const cohort = [...metadata.pending];
+        for (const item of cohort) {
+          candidate = item;
+          reserved = false;
+          if (!metadata.pending.some(value => sameCandidate(value, candidate))) continue;
+          const current = await checkAuthority(initial, dryRun);
+          if (!dryRun && (current.lastStart?.state === 'pending' || current.startedIds.includes(candidate.itemId))) {
+            await note(target, 'held', 'A previous Start is awaiting confirmation or this recommendation was already attempted.', candidate.itemId, mode);
+            break;
+          }
+          const outcome = await browser(initial, { ...metadata, candidate }, async control => {
+            if (dryRun) {
+              await note(target, 'dry-run', 'Verified the exact recommended Start control. No Start was clicked.', candidate.itemId, mode);
+              return 'dry-run';
+            }
+            await control.start(async ({ verify, click }) => {
+              // Read remote authority outside the local grant lock, so a user
+              // can save a disable while the network or browser is preparing.
+              const fresh = await readMetadata(initial, { insightId: candidate.insightId });
+              mode = fresh.mode;
+              if (mode !== 'CREATE_SUGGESTIONS' || !fresh.pending.some(value => sameCandidate(candidate, value)) || fresh.workspaceLabel !== metadata.workspaceLabel) throw problem('Stitch native mode or recommendation changed; no Start was attempted.');
+              await withGrant(async () => {
+                await verify();
+                await checkAuthority(initial, false);
+                const receipt = await reserve(initial, candidate);
+                reserved = true;
+                let dispatched = false;
+                try {
+                  // A completed save cannot precede a stale Start. The last
+                  // local/feature check follows all browser awaits; only an
+                  // actual dispatch attempt can leave an ambiguous receipt.
+                  await verify();
+                  await checkAuthority(initial, false);
+                  await click(() => { dispatched = true; });
+                  if (!dispatched) throw problem('The verified browser Start was not dispatched.');
+                } catch (error) {
+                  if (!dispatched) {
+                    await releaseUndispatched(initial, candidate, receipt);
+                    reserved = false;
+                  }
+                  throw error;
+                }
+              });
+            });
+            const confirmed = await confirmAttempt(target);
+            await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
+            return confirmed ? 'started' : 'uncertain';
+          }, { beforeOpen: () => checkAuthority(initial, dryRun) });
+          if (outcome === 'uncertain') break;
+        }
+      }
+    } catch (error) {
+      if (!initial || !await feature() && !reserved) throw error;
+      const message = reserved ? 'A Start may have been dispatched. No retry; wait for Stitch to confirm the previously attempted recommendation.'
+        : reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Stitch check failed. Verify the browser and CLI sign-ins and try again.');
+      await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', message, candidate?.itemId, mode);
+    } finally {
+      running = null;
+      await changed();
+    }
+    return status();
+  }
+  async function queueRun(target, options = {}) {
+    const entry = await getEntry(target);
+    if (!entry) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
+    if (!await feature()) throw problem('Turn on Stitch Loop reporting in Settings > Features first.');
+    if (options.dryRun === false && (!entry.enabled || entry.dryRun)) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
+    if (running) throw problem('Another Stitch loop check is running.');
+    // The HTTP request admits the run, not the entire cohort. The owner can
+    // disable or change the saved loop while checks are in progress; every
+    // subsequent Start revalidates the revision and current feature grant.
+    run(target, options).catch(() => console.log('⚠️ Stitch browser operation ended; inspect recent activity.'));
+    return status();
+  }
+  async function tick() {
+    if (checking || running || !await feature()) return;
+    checking = true;
+    try {
+      const entries = (await store.read()).entries.filter(entry => entry.enabled && (!entry.lastAttemptAt || now() - Date.parse(entry.lastAttemptAt) >= entry.intervalMinutes * CHECK_MS));
+      entries.sort((a, b) => (a.lastAttemptAt || '').localeCompare(b.lastAttemptAt || ''));
+      const entry = entries[0];
+      if (entry) await run(entry, { dryRun: entry.dryRun, scheduled: true });
+    } finally { checking = false; }
+  }
+  async function reconcile() {
+    const enabled = await feature() && (await store.read()).entries.some(entry => entry.enabled);
+    if (enabled && !timer) {
+      timer = setInterval(() => tick().catch(() => console.log('⚠️ Stitch browser check deferred; inspect Stitch configuration.')), CHECK_MS);
+      timer.unref?.();
+    } else if (!enabled && timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+  const stop = () => { if (timer) clearInterval(timer); timer = null; };
+  return { status, save, run, queueRun, discoverApp, tick, reconcile, stop };
+}
+const automation = createStitchBrowserAutomation();
+export const getStitchBrowserStatus = automation.status;
+export const saveStitchBrowserLoop = automation.save;
+export const runStitchBrowserLoop = automation.queueRun;
+export const discoverStitchBrowserApp = automation.discoverApp;
+let subscribed = false;
+export function startStitchBrowserSchedule() {
+  if (!subscribed) {
+    subscribed = true;
+    settingsEvents.on('settings:updated', () => {
+      automation.reconcile().catch(() => console.log('⚠️ Stitch browser schedule deferred; inspect Stitch configuration.'));
+      defaultNotify().catch(() => {});
+    });
+  }
+  return automation.reconcile();
+}

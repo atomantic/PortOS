@@ -5,6 +5,7 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 const NotFound = lazyWithReload(() => import('../pages/NotFound'));
 const Apps = lazyWithReload(() => import('../pages/Apps'));
 const AppsMaintenance = lazyWithReload(() => import('../pages/AppsMaintenance'));
+const AppsStitch = lazyWithReload(() => import('../pages/AppsStitch'));
 const AppDetail = lazyWithReload(() => import('../pages/AppDetail'));
 const CreateApp = lazyWithReload(() => import('../pages/CreateApp'));
 
@@ -18,6 +19,7 @@ export default function AppsRoutes() {
         <Route index element={<Apps />} />
         <Route path="issues" element={<AppsMaintenance />} />
         <Route path="pull-requests" element={<AppsMaintenance />} />
+        <Route path="stitch" element={<AppsStitch />} />
         <Route path=":appId" element={<AppDetail />} />
         <Route path=":appId/:tab" element={<AppDetail />} />
       </Route>

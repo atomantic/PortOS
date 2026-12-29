@@ -1,0 +1,115 @@
+/** Synthetic, fully intercepted official-UI shape; no user's browser or network requests. */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chromium } from 'playwright-core';
+import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
+import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
+import { withStitchBrowser } from './browser.js';
+
+const chrome = resolveTestChrome();
+const canRun = browserSuiteCanRun('Stitch browser loop selector fixture', { Chrome: chrome });
+const site = 'https://stitch.google.com';
+const iframe = 'https://jules-web.uc.r.appspot.com';
+const overview = '/loop/example-123/example-repo/loops';
+const loop = `${overview}/improve-quality`;
+const insight = `${loop}/insights/insight-1`;
+const entry = { workspaceSlug: 'example-123', repoSlug: 'example-repo', loopId: 'loop-1', loopName: 'Improve quality' };
+const metadata = { workspaceLabel: 'Example repo', candidate: { insightId: 'insight-1', itemId: 'item-1', insightTitle: 'Reduce duplicate code', solutionTitle: 'Extract shared helper' } };
+const card = (rank, title, id) => `<div data-slot="clickable-card"><img alt="${rank}" src="data:image/svg+xml,%3Csvg/%3E"><button aria-label="View solution: ${title}">${title}</button><div data-slot="solution-row-actions"><button onclick="document.body.dataset.started='${id}'">Start</button></div></div>`;
+
+describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
+  let fixture, context;
+  beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
+  afterAll(() => fixture?.close());
+  afterEach(async () => { await context?.close(); context = null; });
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false } = {}) {
+    context = await fixture.browser.newContext({ serviceWorkers: 'block' });
+    const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
+    const banner = `<header><button>${workspaceLabel}</button></header><nav aria-label="Navigation"><a href="${site}${wrongRepo ? overview.replace('example-repo', 'other-repo') : overview}">Loops</a></nav>`;
+    const pages = {
+      [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
+      [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a></section>`,
+      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
+    };
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      const outerPath = url.origin === site ? url.pathname : `/loop${url.pathname}`;
+      if (!Object.hasOwn(pages, outerPath)) return route.abort();
+      if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname.slice(5)}" style="width:800px;height:500px"></iframe><iframe src="https://accounts.google.com/hfcr" style="display:none"></iframe>` });
+      if (url.origin === frameOrigin) return route.fulfill({ contentType: 'text/html', body: `${banner}${pages[outerPath]}` });
+      return route.abort();
+    });
+    await context.newPage(); // existing tab: adapter must never close/navigate it
+    return async () => ({ browser: { close: vi.fn(async () => {}) }, context });
+  }
+  it('clicks only the verified rank-A card after authorization, and closes only its scratch tab', async () => {
+    const connect = await connectFor();
+    const prepare = vi.fn(async () => {});
+    await withStitchBrowser(entry, metadata, async control => {
+      await control.start(async ({verify, click}) => { await verify(); await prepare(); await click(() => {}); });
+      const page = context.pages().find(p => p.url() !== 'about:blank');
+      const frame = page.frames().find(f => f.url().startsWith(iframe));
+      expect(await frame.locator('body').getAttribute('data-started')).toBe('A');
+    }, { connect, timeout: 2000 });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(context.pages()).toHaveLength(1);
+    expect(context.pages()[0].url()).toBe('about:blank');
+  });
+  it('dry-run inspects but never dispatches a click', async () => {
+    const connect = await connectFor();
+    await withStitchBrowser(entry, metadata, async () => {
+      const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+      expect(await frame.locator('body').getAttribute('data-started')).toBeNull();
+    }, { connect, timeout: 2000 });
+  });
+  it('refuses navigation inside the iframe after authorization, before Start', async () => {
+    const connect = await connectFor();
+    await expect(withStitchBrowser(entry, metadata, async control => {
+      await control.start(async ({verify, click}) => {
+        const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+        await frame.goto('about:blank');
+        await verify();
+        await click(() => {});
+      });
+    }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
+  });
+  it('refuses a same-origin inner route drift even with the original card still mounted', async () => {
+    const connect = await connectFor();
+    await expect(withStitchBrowser(entry, metadata, async control => {
+      await control.start(async ({ verify, click }) => {
+        const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+        await frame.evaluate(() => history.replaceState(null, '', '/other-repo/loops/other/insights/other'));
+        await verify();
+        await click(() => {});
+      });
+    }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
+  });
+  it('checks exact inner path synchronously at dispatch even after verify has passed', async () => {
+    const connect = await connectFor();
+    const dispatched = vi.fn();
+    await expect(withStitchBrowser(entry, metadata, async control => {
+      await control.start(async ({ verify, click }) => {
+        await verify();
+        const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+        await frame.evaluate(() => history.replaceState(null, '', '/other-repo/loops/other/insights/other'));
+        await click(dispatched);
+      });
+    }, { connect, timeout: 2000 })).rejects.toThrow('browser-start-unavailable');
+    expect(dispatched).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{ wrongOrigin: true }, 'browser-layout-unverified'],
+    [{ workspaceLabel: 'Wrong workspace' }, 'browser-workspace-unverified'],
+    [{ wrongRepo: true }, 'browser-workspace-unverified'],
+    [{ loopTitle: 'Wrong loop' }, 'browser-loop-unverified'],
+    [{ insightHref: `${site}${loop}/insights/other` }, 'browser-insight-unverified'],
+    [{ alternateOnly: true }, 'browser-recommended-unverified'],
+    [{ duplicate: true }, 'browser-recommended-unverified'],
+    [{ dialog: true }, 'browser-confirmation-unverified'],
+  ])('refuses unexpected UI %j before authorization or click', async (scenario, expected) => {
+    const connect = await connectFor(scenario);
+    const run = vi.fn();
+    await expect(withStitchBrowser(entry, metadata, run, { connect, timeout: 900 })).rejects.toThrow(expected);
+    expect(run).not.toHaveBeenCalled();
+    expect(context.pages()).toHaveLength(1);
+  });
+});
