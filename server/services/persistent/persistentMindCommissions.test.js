@@ -328,6 +328,20 @@ describe('persistentMindCommissions', () => {
     })).rejects.toMatchObject({ code: 'MIND_COMMISSION_BACKEND_DENIED', status: 403 });
   });
 
+  it('checks the separate designer and every reference renderer before unattended work', async () => {
+    const production = { openingFrame: true, references: { mode: 'local' }, castSheets: { mode: 'runway' },
+      subjects: [{ type: 'character', source: 'new', sheet: true }] };
+    const id = 'commission-analog-1';
+    mocks.getCommission.mockResolvedValueOnce(baseCommission({ brief: { production } }));
+    await expect(runMindCommission({ id })).rejects.toMatchObject({ code: 'MIND_COMMISSION_BACKEND_DENIED' });
+    await expect(updateMindCommission({ id, brief: { production } })).rejects.toMatchObject({ code: 'MIND_COMMISSION_BACKEND_DENIED' });
+    await expect(updateMindCommission({ id, assignment: { design: { providerId: 'hosted', model: 'other' } } }, {
+      capabilities: { taskModelAllowlist: [{ providerId: 'ollama', model: 'local' }] },
+    })).rejects.toMatchObject({ code: 'MIND_COMMISSION_ASSIGNMENT_DENIED' });
+    expect(mocks.runCommissionNow).not.toHaveBeenCalled();
+    expect(mocks.updateCommission).not.toHaveBeenCalled();
+  });
+
   it('runs a local commission via runCommissionNow and refuses unapproved effective backends', async () => {
     mocks.getCommission.mockResolvedValueOnce(baseCommission());
     mocks.runCommissionNow.mockResolvedValueOnce({

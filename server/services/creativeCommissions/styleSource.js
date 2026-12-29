@@ -70,8 +70,9 @@ function renderCommissionStyleSource({ universe = null, board = null, images = [
     lines.push(...universeStyleLines(universe));
     if (isNonBlankStr(universe.styleNotes)) lines.push(`Tone and staging notes: ${universe.styleNotes}`);
     const universeSection = lines.join('\n');
-    sections.push(universeSection);
-    remainingBudget = Math.max(0, remainingBudget - universeSection.length - 2);
+    const bounded = board ? clamp(universeSection, Math.floor(textBudget / 2)) : universeSection;
+    sections.push(bounded);
+    remainingBudget = Math.max(0, remainingBudget - bounded.length - 2);
   }
   const boardText = moodBoardSection(board, { maxChars: remainingBudget });
   if (boardText) sections.push(boardText);
@@ -113,13 +114,15 @@ export async function resolveCommissionStyleSource(commission, { lookOnly = fals
   const constraints = commission?.brief?.constraints || {};
   const universeId = isNonBlankStr(constraints.universeId) ? constraints.universeId : null;
   const slots = lookOnly ? 0 : COMMISSION_STYLE_REFERENCE_IMAGES_MAX;
+  const narrative = commission?.brief?.production?.fileInUniverse;
   const universe = universeId
-    ? await orSkipMissing(`universe ${universeId}`, resolveUniverseStyleSource(universeId, { imageSlots: slots }), null)
+    ? await orSkipMissing(`universe ${universeId}`, resolveUniverseStyleSource(universeId, { imageSlots: slots, ...(narrative ? { narrative: true } : {}) }), null)
     : null;
   const boardChoice = constraints.moodBoardId;
   const explicitBoard = isNonBlankStr(boardChoice) ? boardChoice : null;
   const moodBoardId = boardChoice == null ? universe?.moodBoardId || null : explicitBoard;
-  const universeImages = universe?.images || [];
+  // A universe with many style studies must leave room for the chosen board.
+  const universeImages = (universe?.images || []).slice(0, moodBoardId && slots ? slots - 1 : slots);
   const noBoard = { board: null, images: [] };
   const { board, images: boardImages } = moodBoardId
     ? await orSkipMissing(
@@ -131,13 +134,19 @@ export async function resolveCommissionStyleSource(commission, { lookOnly = fals
   const universeMissing = !!universeId && !universe;
   const missing = [...(universeMissing ? ['universe'] : []), ...(moodBoardId && !board ? ['mood board'] : [])];
   if (!universe && !board && !missing.length) return null;
-  const images = [...universeImages, ...boardImages];
+  const images = [...(boardImages.length ? universeImages : universe?.images || []), ...boardImages];
+  let canon;
+  if (narrative && universe) {
+    const { renderStoryCanonDigest } = await import('../../lib/universe/universePromptRenderers.js');
+    canon = [universe.logline, universe.premise, renderStoryCanonDigest(universe)].filter(Boolean).join('\n');
+  }
   const look = lookOnly && isNonBlankStr(board?.stylePrompt)
     ? { name: board.name, stylePrompt: board.stylePrompt, styleNegative: board.styleNegative } : board;
   const text = renderCommissionStyleSource({ universe, board: look, images });
   return {
     universeId: universe ? universeId : null,
     universeName: universe?.name || null,
+    ...(canon ? { canon } : {}),
     moodBoardId: board ? moodBoardId : null,
     moodBoardName: board?.name || null,
     universeMissing,

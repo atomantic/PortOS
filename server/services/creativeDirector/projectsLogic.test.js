@@ -413,6 +413,16 @@ describe('sanitizeProjectForSync', () => {
 });
 
 describe('mergeProjectRecord (LWW, tombstone-aware)', () => {
+  it('keeps production writes and native project links local even on a newer peer plan', () => {
+    const id = 'cd-1';
+    const local = { id, updatedAt: '2026-01-01T00:00:00.000Z', commissionProduction: { subjects: [] } };
+    const remote = { id, updatedAt: '2026-06-01T00:00:00.000Z', commissionProduction: { destination: 'film' }, commissionOutput: { id: 'bad' } };
+    expect(mergeProjectRecord(local, remote)).toMatchObject({ next: local, remoteWins: false, changed: false });
+    const { next } = mergeProjectRecord(null, remote);
+    expect(next).not.toHaveProperty('commissionProduction');
+    expect(next).not.toHaveProperty('commissionOutput');
+  });
+
   it('re-attaches the local commissionId when a remote wins — the wire never carries one', () => {
     // syncWire strips commissionId, so every inbound record lacks it. Without the
     // re-attach, a peer's edit winning the LWW would silently orphan the project
@@ -534,6 +544,11 @@ describe('applyPlan', () => {
     const project = { id: 'cd-1', status: 'planning', updatedAt: 'revision-a', runs: [{ kind: 'plan', runId: 'run-a', status: 'running' }] };
     const guard = { expectedPlanningRunId: 'run-a', expectedUpdatedAt: 'revision-a' };
     expect(applyPlan(project, VALID_PLAN, guard).status).toBe('rendering');
+    const production = { ...project, commissionProduction: { destination: 'film', subjects: [] } };
+    expect(() => applyPlan(production, VALID_PLAN)).toThrow(/builds its own/);
+    const designedSubjects = [{ name: 'Keeper', source: 'temporary', type: 'character' }];
+    const accepted = applyPlan(production, VALID_PLAN, { ...guard, designedSubjects, projectText: 'A ship sails.' });
+    expect(accepted.commissionProduction).toEqual({ destination: 'film', subjects: designedSubjects, projectText: 'A ship sails.' });
     for (const stale of [
       { ...project, status: 'paused' },
       { ...project, updatedAt: 'revision-b' },

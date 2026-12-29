@@ -116,7 +116,20 @@ const assertSketchSetBackendsAllowed = (mediaPolicy, sketchSet, { checkAllModes 
   }
 };
 
+// A video can also commission stills. Each used stage needs its own media authorization.
+function assertReferenceBackendsAllowed(mediaPolicy, production) {
+  if (!production) return;
+  const pins = new Set();
+  if (production.openingFrame) pins.add(production.references);
+  for (const subject of production.subjects) {
+    if (!subject.sheet) continue;
+    pins.add(subject.type === 'character' && production.castSheets ? production.castSheets : production.references);
+  }
+  for (const pin of pins) assertRenderBackendAllowed(mediaPolicy, 'image', pin?.mode || COMMISSION_RENDER_BACKEND_AUTO);
+}
+
 const assertPatchBackendsAllowed = (mediaPolicy, payload) => {
+  assertReferenceBackendsAllowed(mediaPolicy, payload.brief?.production);
   if (payload.generation?.imageMode !== undefined) {
     assertRenderBackendAllowed(mediaPolicy, 'image', payload.generation.imageMode);
   }
@@ -263,6 +276,7 @@ export async function createMindCommission(input, { capabilities: authorityCapab
   const validated = validateRequest(creativeCommissionCreateSchema, prepared);
   assertPatchBackendsAllowed(mediaPolicy, validated);
   await assertAssignmentAllowed(validated.assignment, capabilities);
+  await assertAssignmentAllowed(validated.assignment?.design, capabilities);
   const created = await createCommission(validated);
   return projectCommissionReceipt(created);
 }
@@ -279,16 +293,19 @@ export async function updateMindCommission({ id, ...patch }, { capabilities: aut
   const validated = validateRequest(creativeCommissionUpdateSchema, prepared);
   assertPatchBackendsAllowed(mediaPolicy, validated);
   await assertAssignmentAllowed(validated.assignment, capabilities);
+  await assertAssignmentAllowed(validated.assignment?.design, capabilities);
   const updated = await updateCommission(id, validated);
   return projectCommissionReceipt(updated);
 }
 
 export async function runMindCommission({ id }, { capabilities: authorityCapabilities } = {}) {
-  const [{ mediaPolicy }, commission, settings] = await Promise.all([
+  const [{ mediaPolicy, capabilities }, commission, settings] = await Promise.all([
     readLiveContext(authorityCapabilities),
     getCommission(id),
     getSettings().catch(() => ({})),
   ]);
+  assertReferenceBackendsAllowed(mediaPolicy, commission.brief?.production);
+  await assertAssignmentAllowed(commission.assignment?.design, capabilities);
   if (commission.sketchSet) {
     assertSketchSetBackendsAllowed(mediaPolicy, commission.sketchSet);
   } else {

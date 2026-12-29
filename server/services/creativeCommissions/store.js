@@ -53,6 +53,8 @@
  * scheduler graph.
  */
 
+import { productionIssue } from '../../lib/creative/commissionProduction.js';
+import { commissionProductionSchema } from '../../lib/creative/creativeCommissionValidation.js';
 import { canRemoveCommissionRun, normalizeSketchSet, sketchSetWireShape } from '../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'node:path';
@@ -270,6 +272,7 @@ export function sanitizeCommission(raw) {
       styleSpec: isStr(brief.styleSpec) ? brief.styleSpec : '',
       constraints: brief.constraints && typeof brief.constraints === 'object' ? brief.constraints : {},
       seedRefs: Array.isArray(brief.seedRefs) ? brief.seedRefs : [],
+      ...(brief.production != null ? { production: commissionProductionSchema.parse(brief.production) } : {}),
       ...(musicTaste ? { musicTaste } : {}),
     },
     schedule: {
@@ -291,6 +294,7 @@ export function sanitizeCommission(raw) {
     // Which AI provider/model processes this commission's CD cognitive stages.
     // `providerId: null` = inherit the install's default AI Assignment.
     assignment: {
+      ...(assignment.design?.providerId ? { design: assignment.design } : {}),
       providerId: assignmentProviderId,
       model: assignmentModel,
       ...(assignmentProviderId && EFFORT_LEVELS.includes(assignment.effort) ? { effort: assignment.effort } : {}),
@@ -340,6 +344,7 @@ export const COMMISSION_ID_RE = /^commission-[0-9a-z-]+$/i;
 export function sanitizeCommissionForSync(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   if (!isStr(raw.id) || !COMMISSION_ID_RE.test(raw.id)) return null;
+  if (raw.brief?.production != null && !commissionProductionSchema.safeParse(raw.brief.production).success) return null;
   return sanitizeCommission(raw);
 }
 
@@ -387,6 +392,9 @@ function preserveLegacyCommissionFields(remote, local, senderVersion) {
   // v4 — Digital Twin musicTaste config (#4347), persisted only when set.
   if (sender < 4 && !out.brief?.musicTaste && local.brief?.musicTaste) {
     out = { ...out, brief: { ...out.brief, musicTaste: local.brief.musicTaste } };
+  }
+  if (sender < 13 && !out.brief?.production && local.brief?.production) {
+    out = { ...out, brief: { ...out.brief, production: local.brief.production } };
   }
   return stampRestoredRecord('creativeCommission', out, remote, 'briefUpdatedAt');
 }
@@ -660,6 +668,11 @@ async function assertSketchWriter(assignment) {
   await resolveSketchWriter(assignment);
 }
 
+function assertProduction(record) {
+  const issue = productionIssue(record.brief.production, { ...record, universeId: record.brief.constraints.universeId });
+  if (issue) throw codedError(issue, ERR_VALIDATION);
+}
+
 export async function createCommission(input) {
   assertValidSchedule(input.schedule);
   if (input.sketchSet) await assertSketchWriter(input.assignment);
@@ -668,6 +681,7 @@ export async function createCommission(input) {
   // sanitizeCommission defaults runs/feedback to [] and the create schema carries
   // neither key, so no explicit empties are needed here.
   const record = sanitizeCommission({ ...input, id, createdAt: now, updatedAt: now });
+  assertProduction(record);
   await commissionStore().writeRaw(id, record);
   commissionEvents.emit('commission:changed', { id, action: 'create' });
   // Federate the commission BRIEF (#2686) so it exists on every peer and a synced
@@ -727,6 +741,7 @@ export async function updateCommission(id, patch) {
       createdAt: current.createdAt,
       updatedAt: nowIso,
     });
+    assertProduction(next);
     // Judge the merged result too: a commission synced from another machine has no
     // time, and a patch of only `enabled` would arm nothing.
     if (next.enabled && !commissionRunnable(next.schedule)) {

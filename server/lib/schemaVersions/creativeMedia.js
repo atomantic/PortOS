@@ -19,12 +19,12 @@ export const CREATIVE_MEDIA_SCHEMA_VERSIONS = Object.freeze({
   moodBoards: 2,
   // FableLoom story graph; v18 = Vivix video backend pins in `renderSettings`.
   fableLoom: 18,
-  // Creative Director projects; v10 = validated assembled cuts and retained cut history.
-  creativeDirectorProjects: 10,
+  // Creative Director projects; v11 = commission reference steps preceding the final renders.
+  creativeDirectorProjects: 11,
   // Creative Commission feedback reactions (body-less, tombstoned).
   commissionFeedback: 1,
-  // Creative Commission brief (schedule and runs stay machine-local); v12 = a sketch set's counts, sources and explore percent.
-  creativeCommissions: 12,
+  // Creative Commission brief (schedule and runs stay machine-local); v13 = visual production subjects, reference renders and universe filing.
+  creativeCommissions: 13,
 });
 
 // First wire version guaranteed to round-trip each persisted render mode. Agy

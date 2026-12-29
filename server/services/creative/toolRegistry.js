@@ -18,6 +18,7 @@
 // for autonomous creative work (the audit found only Series Autopilot and
 // Writers-Room live mode self-gate today).
 
+import { productionReferenceIds } from '../../lib/creative/commissionProduction.js';
 import { getCreativeAutonomyMode } from '../../lib/domainAutonomy.js';
 import { getToolMetadata, getToolSpecs as getVoiceToolSpecs } from '../voice/tools.js';
 import { loadState } from '../cos/cosState.js';
@@ -214,10 +215,17 @@ export function isToolAllowedForTargetAbility(toolName, targetAbility) {
  * still validate each step's args at dispatch; this guard locks the output lane
  * and requested artifact count before any autonomous work starts.
  */
-export function getCommissionPlanError(plan, directive) {
+export function getCommissionPlanError(plan, directive, production) {
   const targetAbility = directive?.constraints?.targetAbility;
   if (!targetAbility) return null;
-  const steps = Array.isArray(plan?.steps) ? plan.steps : [];
+  const all = Array.isArray(plan?.steps) ? plan.steps : [];
+  // Only the internal planner supplies a resolved production. No extra tool is exposed to the model or HTTP.
+  const ids = productionReferenceIds(production);
+  if (ids.some((id, i) => all[i]?.stepId !== id || all[i].toolName !== 'media_enqueueImageJob' || all[i].status === 'skipped')) {
+    return 'Missing a required commission reference image.';
+  }
+  const steps = all.slice(ids.length);
+  if (steps.some(step => ids.some(id => !step.dependsOn?.includes(id)))) return 'The final render must wait for every reference image.';
   const disallowed = steps.find((step) => !isToolAllowedForTargetAbility(step.toolName, targetAbility));
   if (disallowed) {
     return `Tool "${disallowed.toolName}" is not allowed for commission type ${targetAbility}`;

@@ -86,6 +86,12 @@ export function isMoodBoardPromptCaption(item) {
   );
 }
 
+// The commission preview and the subject designer must agree about which pin text is usable.
+export function subjectSampleWords(item) {
+  const text = collectBoardStyleContext({ items: [item] }).items[0];
+  return [text?.analyzedPrompt, text?.note, text?.caption, text?.prompt].filter(Boolean).join(' ').slice(0, 1200);
+}
+
 /**
  * Reduce a board to the style-relevant text fragments the LLM sees. An item
  * contributes only what it actually carries: a text note, a caption that did

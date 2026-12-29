@@ -416,6 +416,14 @@ describe('standalone Video treatment planning', () => {
 });
 
 describe('visual commission data-only prompts', () => {
+  it('asks for a screenplay draft and first frame grounded in the selected universe and cast', async () => {
+    const project = { ...baseProject, directive: { goal: 'A crossing', constraints: { targetAbility: 'video' } },
+      commissionProduction: { destination: 'film', openingFrame: true, subjects: [{ name: 'Keeper', type: 'character' }],
+        universeName: 'Islands', canon: 'Ships fly.' } };
+    const { prompt } = await buildVisualCommissionPlanPrompt(project, { toolName: 'media_enqueueVideoJob', remaining: 1, prior: [] });
+    for (const word of ['projectText', 'screenplay', 'openingPrompt', 'Ships fly.', 'Keeper']) expect(prompt).toContain(word);
+  });
+
   it('includes the locked model constraints and creative brief without HTTP, credentials, or agent instructions', async () => {
     const project = { ...baseProject, directive: { goal: 'A changing garden', constraints: { targetAbility: 'video', generation: { durationMode: 'manual' } } } };
     const { prompt, supportsNegativePrompt } = await buildVisualCommissionPlanPrompt(project, { toolName: 'media_enqueueVideoJob', remaining: 1, prior: [], videoBackend: 'gemini', videoModelId: null });

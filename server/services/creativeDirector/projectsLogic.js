@@ -300,6 +300,7 @@ export function buildProjectRecord(input, { id, now, collectionId }) {
     // the advance loop keys on (schema-version gated for federation; see
     // schemaVersions.js creativeDirectorProjects v2 + migration 175). Additive —
     // the whole record round-trips through the JSONB column verbatim.
+    ...(commissionId && input.commissionProduction ? { commissionProduction: input.commissionProduction } : {}),
     directive: directive && typeof directive === 'object' ? directive : null,
     plan: null,
     // Per-project provider/model pins for the treatment/plan/evaluation stages
@@ -352,6 +353,10 @@ export function startingImageFilename(startingImageFile) {
 export function mergeProjectRecord(local, remoteRaw) {
   const remote = sanitizeProjectForSync(remoteRaw);
   if (!remote) return { next: null, inserted: false, remoteWins: false, changed: false };
+  // A peer cannot choose the catalog writes or replace the plan driving a local production.
+  delete remote.commissionProduction;
+  delete remote.commissionOutput;
+  if (local?.commissionProduction) return { next: local, inserted: false, remoteWins: false, changed: false };
   if (!local) return { next: asPeerReplica(remote), inserted: true, remoteWins: true, changed: true };
   // Video owner records cannot acquire approvals or execution through a peer.
   if (local.workspace === 'video' && local.videoReplica !== true) return { next: local, inserted: false, remoteWins: false, changed: false };
@@ -661,7 +666,10 @@ function normalizePlanStep(step, prior, { isVideo, isInvalidated }) {
  * gate reads it. Flips a draft/planning project to `rendering` so the advance
  * loop starts executing; preserves paused/failed (a human parked it).
  */
-export function applyPlan(project, planInput, { expectedPlanningRunId, expectedUpdatedAt } = {}) {
+export function applyPlan(project, planInput, { expectedPlanningRunId, expectedUpdatedAt, designedSubjects, projectText } = {}) {
+  if (project.commissionProduction && !expectedPlanningRunId) {
+    throw new ServerError('This commission builds its own catalog and reference steps. Edit its configuration and run again.', { status: 409, code: 'COMMISSION_PRODUCTION_PLAN' });
+  }
   if (expectedPlanningRunId && (project.status !== 'planning' || project.updatedAt !== expectedUpdatedAt
       || project.runs?.findLast(run => run.kind === 'plan')?.runId !== expectedPlanningRunId
       || project.runs.find(run => run.runId === expectedPlanningRunId)?.status !== 'running')) {
@@ -711,6 +719,9 @@ export function applyPlan(project, planInput, { expectedPlanningRunId, expectedU
     ...project,
     ...(isVideo ? { ...invalidateVideoCuts(project), videoWorkRevision: videoRevision + 1 } : {}),
     plan,
+    ...(project.commissionProduction && (designedSubjects || projectText) ? { commissionProduction: {
+      ...project.commissionProduction, ...(designedSubjects ? { subjects: designedSubjects } : {}), ...(projectText ? { projectText } : {}),
+    } } : {}),
     status: nextStatus,
     updatedAt: now,
   };

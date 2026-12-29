@@ -192,6 +192,10 @@ const mockUpdateRun = vi.fn();
 const mockEnqueuePlanTask = vi.fn();
 const mockStructuredVisualPlanner = vi.fn();
 const mockDispatch = vi.fn();
+const mockFileRenders = vi.fn();
+const mockFinishDestination = vi.fn();
+registerLateBoundService('commissionProduction', async () => ({ fileCommissionRenders: mockFileRenders }));
+registerLateBoundService('commissionDestination', async () => ({ finishCommissionDestination: mockFinishDestination }));
 const mockListJobs = vi.fn();
 
 // Shared in-process autopilot bus + controls (CDO Phase 3, #2185). A minimal
@@ -379,6 +383,30 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     await vi.waitFor(() => expect(mockDispatch).toHaveBeenCalledOnce());
     expect(mockDispatch).toHaveBeenCalledWith(toolName, { params: { prompt: 'original test idea' } }, { projectId: 'cd-1', targetAbility: ability });
     await vi.waitFor(() => expect(read().status).toBe('complete'));
+  });
+
+  it('dispatches reference images before video and retries filing without rerendering', async () => {
+    const read = makeStore(planProject([
+      step('sheet-1', { toolName: 'media_enqueueImageJob' }),
+      step('opening-frame', { toolName: 'media_enqueueImageJob', dependsOn: ['sheet-1'] }),
+      step('render-1', { toolName: 'media_enqueueVideoJob', dependsOn: ['sheet-1', 'opening-frame'] }),
+    ], {
+      commissionId: 'c-1', directive: { goal: 'sail home', constraints: { targetAbility: 'video' } },
+      commissionProduction: { destination: 'film', subjects: [{ sheet: true }], openingFrame: true },
+    }));
+    mockDispatch.mockImplementation(async (_name, _args, ctx) => ({ ok: true, mode: 'execute', result: { jobId: ctx.commissionStepId } }));
+    mockFileRenders.mockResolvedValue([{ kind: 'video', ref: 'render-1' }]);
+    mockFinishDestination.mockRejectedValueOnce(new Error('Attachment failed'));
+    await advanceAfterPlanStepSettled('cd-1');
+    expect(mockDispatch.mock.calls.map(([, , ctx]) => [ctx.commissionStepId, ctx.targetAbility])).toEqual([
+      ['sheet-1', 'image'], ['opening-frame', 'image'], ['render-1', 'video'],
+    ]);
+    expect(read()).toMatchObject({ status: 'paused', failureReason: expect.stringContaining('Attachment failed') });
+    read().status = 'rendering';
+    await advanceAfterPlanStepSettled('cd-1');
+    expect(mockFinishDestination).toHaveBeenCalledTimes(2);
+    expect(mockDispatch).toHaveBeenCalledTimes(3);
+    expect(read().status).toBe('complete');
   });
 
   it('dispatches a synchronous step, marks it done, and advances to the next', async () => {

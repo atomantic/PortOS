@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import { commissionOutputLink } from '../../../../server/lib/creative/commissionProduction.js';
 import { Link } from '../../lib/router/index.js';
 import { ExternalLink, Film, Trash2 } from '../icons';
 import ProjectPreview from '../creative-director/ProjectPreview.jsx';
@@ -200,6 +201,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   const length = lengthNote(project);
+  const destination = commissionOutputLink(project?.commissionOutput);
   const series = preview.kind === 'none' ? seriesLink(project) : null;
   const reason = (launchProblem && (r.reason || r.error)) || (SAYS_WHY.includes(project?.status) && project.failureReason);
   const compact = !sketches && preview.kind === 'none';
@@ -243,6 +245,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
           {r.synthTrackId && (
             <Link to={`/music/daw/track/${encodeURIComponent(r.synthTrackId)}`} className="port-btn port-btn-secondary">Open Synth draft</Link>
           )}
+          {destination && <Link to={destination.to} className="port-btn port-btn-secondary">Open {destination.label}</Link>}
           {series && <Link to={series.to} className="port-btn port-btn-secondary">{series.label}</Link>}
         </div>
 

@@ -413,3 +413,17 @@ it('round-trips commission effort and drops it when the provider is cleared', ()
   form.assignment.providerId = '';
   expect(toPayload(form).assignment).toEqual({ providerId: null, model: null });
 });
+
+describe('production field projection', () => {
+  it('keeps legacy style-only choices inert and rejects blanks, excess subjects, or duplicate picks', () => {
+    const form = toForm({ name: 'Night', brief: { intent: 'A garden', constraints: { universeId: 'u-1' } } });
+    expect(toPayload(form).brief.production).toBeNull();
+    const existing = { type: 'place', source: 'existing', ingredientId: 'x' };
+    form.production.subjects = [existing, existing];
+    expect(validateForm(form)).toMatch(/only once/);
+    form.production.subjects = [existing, { type: 'place', source: 'temporary', count: '' }];
+    expect(validateForm(form)).toMatch(/whole number/);
+    form.production.subjects[1].count = '12';
+    expect(validateForm(form)).toMatch(/in total/);
+  });
+});

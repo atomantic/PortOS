@@ -50,6 +50,14 @@ it('puts each finished image of an image commission in the feed, and nothing for
   expect(f.insertFinishedSketches).toHaveBeenCalledTimes(1);
 });
 
+it('shows the finished artwork in Ideas without treating its reference sheets as separate outcomes', async () => {
+  f.getCommission.mockResolvedValue(commission('image'));
+  await fileFinishedCommissionProject({ id: 'cd-2', commissionId: 'commission-1', commissionProduction: { subjects: [{ sheet: true }] },
+    plan: { steps: [imageStep('ref', 'Model sheet', { stepId: 'sheet-1' }),
+      imageStep('final', 'Scene', { stepId: 'render-1', result: { jobId: 'final', filename: 'scene.webp' } })] } });
+  expect(made().map(item => item.mediaKey)).toEqual(['image:scene.webp']);
+});
+
 it('tells the user about a finished series, with a link to it, because it has no card in the feed', async () => {
   f.getCommission.mockResolvedValue(commission('series'));
   const plan = (result) => ({ steps: [

@@ -46,6 +46,12 @@ async function readCommission(id) {
   return raw ? sanitizeCommission(raw) : null;
 }
 
+export async function commissionDesignPin(commissionId) {
+  const raw = await commissionStore().readRaw(commissionId);
+  if (!raw) throw new Error('The commission is unavailable. Check its configuration.');
+  return raw.assignment?.design || null;
+}
+
 /**
  * The commission's live `{ providerId, model }` pin for its CD cognitive stages, or
  * `null` to inherit the install's AI Assignment. Resolved at DISPATCH, so an edit reaches
