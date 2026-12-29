@@ -465,6 +465,7 @@ describe('memoized static markup and per-frame patch helpers', () => {
     expect(base.filter).toContain('data-fl="dust-white"');
     expect(base.filter).toContain('data-fl="dust-dark"');
     expect(base.filter).toContain('data-fl="scratch-0"');
+    expect(base.filter).toContain('data-fl="scratch-sel-0"');
     expect(base.filter).toContain('data-fl="tape"');
     expect(base.filter).toContain('data-fl="tracking-noise"');
     expect(base.filter).toContain('data-fl="tracking-torn"');
@@ -477,9 +478,15 @@ describe('memoized static markup and per-frame patch helpers', () => {
     for (const frame of [0, 1, 7, 15, 29, 42, 100]) {
       const attrs = filmLookExactFrameAttributes(look, { frame, width: 1280, height: 720 });
       for (const [k, v] of Object.entries(attrs)) {
-        if (!k.startsWith('scratch-')) continue;
-        if (v.width === '0') sawInactiveScratch = true;
-        else sawActiveScratch = true;
+        if (!/^scratch-\d+$/.test(k)) continue;
+        const slot = k.slice('scratch-'.length);
+        if (v.width === '0') {
+          sawInactiveScratch = true;
+          expect(attrs[`scratch-sel-${slot}`]).toEqual({ k2: '0', k3: '1' });
+        } else {
+          sawActiveScratch = true;
+          expect(attrs[`scratch-sel-${slot}`]).toEqual({ k2: '1', k3: '0' });
+        }
       }
       const patched = patchAnnotatedFilter(base.filter, attrs);
       const fresh = filmLookFilterMarkup(look, { frame, width: 1280, height: 720, annotate: true }).filter;

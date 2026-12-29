@@ -846,19 +846,24 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
         sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * hash(f * 23 + s * 47)) * h))) : h;
         strength = Math.min(0.85, (0.28 + 0.52 * hash(f * 5 + s * 29)) * scratches);
       }
+      const prev = acc;
+      let blended;
       if (s % 2 === 0) {
         if (!blackBg) blackBg = emit(`<feFlood flood-color="#000000" x="0" y="0" width="${w}" height="${h}" result=""/>`);
         const hexL = activeSlot ? Math.round(255 * strength).toString(16).padStart(2, '0') : '00';
         const line = emit(`<feFlood${tag(`scratch-${s}`)} flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
         const flat = emit(`<feComposite in="${line}" in2="${blackBg}" operator="over" result=""/>`);
-        acc = emit(`<feBlend in="${flat}" in2="${acc}" mode="screen" result=""/>`);
+        blended = emit(`<feBlend in="${flat}" in2="${prev}" mode="screen" result=""/>`);
       } else {
         if (!whiteBg) whiteBg = emit(`<feFlood flood-color="#ffffff" x="0" y="0" width="${w}" height="${h}" result=""/>`);
         const hexL = activeSlot ? Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0') : 'ff';
         const line = emit(`<feFlood${tag(`scratch-${s}`)} flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
         const mask = emit(`<feComposite in="${line}" in2="${whiteBg}" operator="over" result=""/>`);
-        acc = emit(`<feBlend in="${acc}" in2="${mask}" mode="multiply" result=""/>`);
+        blended = emit(`<feBlend in="${prev}" in2="${mask}" mode="multiply" result=""/>`);
       }
+      acc = annotate
+        ? emit(`<feComposite${tag(`scratch-sel-${s}`)} in="${blended}" in2="${prev}" operator="arithmetic" k1="0" k2="${activeSlot ? 1 : 0}" k3="${activeSlot ? 0 : 1}" k4="0" result=""/>`)
+        : blended;
     }
   }
   const tape = v('tapeNoise');
@@ -1158,6 +1163,7 @@ export function filmLookExactFrameAttributes(look, { frame = 0, width = 1920, he
       const life = 7 + s * 4;
       const runId = Math.floor(f / life);
       const activeSlot = frameHash(runId * 97 + s * 313 + 7) <= 0.35 + 0.55 * scratches;
+      attrs[`scratch-sel-${s}`] = activeSlot ? { k2: '1', k3: '0' } : { k2: '0', k3: '1' };
       if (!activeSlot) {
         attrs[`scratch-${s}`] = {
           'flood-color': s % 2 === 0 ? '#000000' : '#ffffff',
