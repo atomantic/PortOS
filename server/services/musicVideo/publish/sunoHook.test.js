@@ -106,8 +106,8 @@ describe('pickSongRow', () => {
 // moves the window one second (dragging right moves it earlier). `stuckAt` stops the window there.
 const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const fmtMs = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(3).padStart(6, '0')}`;
-function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = false, delayedSongResults = false, failedSearch = false, searchStatus = 200, searchStatuses = [searchStatus], pageRetries = false, otherCall = null, songIdInRows = false, readoutBottom = 390, hoverTimes = false, hoverDelayMs = 0, cutSec = 26, nextDisabled = false, appliedAfterPoll = 1, ambiguousReadout = false, noWindowReadout = false, waveformKind = 'identified', ambiguousWaveform = false } = {}) {
-  const state = { windowAt, clicked: [], drags: 0, lyrics: true, songRows: [{ text: 'Night Drive 3:42', html: '' }], songPolls: 0, typed: 0, searches: 0, searchDue: false, appliedAt: null, paintedHoverX: null, pendingHover: null };
+function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = false, delayedSongResults = false, failedSearch = false, searchStatus = 200, searchStatuses = [searchStatus], pageRetries = false, otherCall = null, songIdInRows = false, readoutBottom = 390, hoverTimes = false, hoverDelayMs = 0, cutSec = 26, nextDisabled = false, appliedAfterPoll = 1, ambiguousReadout = false, noWindowReadout = false, waveformKind = 'identified', ambiguousWaveform = false, lyricsMode = 'normal' } = {}) {
+  const state = { windowAt, clicked: [], drags: 0, lyrics: true, lyricsPolls: 0, lyricsReadTimeouts: [], songRows: [{ text: 'Night Drive 3:42', html: '' }], songPolls: 0, typed: 0, searches: 0, searchDue: false, appliedAt: null, paintedHoverX: null, pendingHover: null };
   // A label is 26 px tall, like Suno's window pill.
   const rect = (bottom) => ({ left: 100, right: 200, top: bottom - 26, bottom });
   const leaf = (text, bottom, parentText = text) => ({ children: [], textContent: text,
@@ -172,7 +172,26 @@ function hookPage({ windowAt = 158, pxPerSec = 22.2, stuckAt = null, restored = 
     viewportSize: () => ({ width: 1280, height: 800 }),
     getByRole: () => ({ or: () => ({
       count: async () => 1,
-      evaluate: async fn => fn({ getAttribute: () => String(state.lyrics) }),
+      evaluate: async (fn, _arg, opts) => {
+        state.lyricsReadTimeouts.push(opts?.timeout);
+        if (lyricsMode !== 'normal' && state.clicked.includes('Show Lyrics')) {
+          state.lyricsPolls += 1;
+          if (!opts?.timeout || opts.timeout <= 0) throw new Error('unbounded evaluate timeout');
+          if (lyricsMode === 'disappeared') {
+            timerState.now += opts.timeout;
+            throw Object.assign(new Error(`locator.evaluate: Timeout ${opts.timeout}ms exceeded`), { name: 'TimeoutError' });
+          }
+          if (lyricsMode === 'ambiguous') {
+            throw new Error('locator.evaluate: Error: strict mode violation: resolved to 2 elements');
+          }
+          if (lyricsMode === 'replaced' && state.lyricsPolls === 1) {
+            // Transiently detached/replaced control still reports pre-click state on first read.
+            timerState.now += 120;
+            return fn({ getAttribute: () => String(!state.lyrics) });
+          }
+        }
+        return fn({ getAttribute: () => String(state.lyrics) });
+      },
       click: async () => { state.lyrics = !state.lyrics; state.clicked.push('Show Lyrics'); },
     }) }),
     waitForFunction: async (fn, arg) => {
@@ -393,5 +412,32 @@ describe('Suno Hook fill (#10860)', () => {
     await sunoHookAdapter.prepare(page, hookPayload());
     expect(page.state.songPolls).toBeGreaterThanOrEqual(6);
     expect(page.state.clicked).toContain('[role=dialog] button[0]');
+  });
+
+  it('recovers when the Show Lyrics control is transiently replaced and bounds every read timeout', async () => {
+    const page = hookPage({ windowAt: 20, lyricsMode: 'replaced' });
+    const summary = await sunoHookAdapter.prepare(page, hookPayload({ showLyrics: false }));
+    expect(summary.showLyrics).toBe(false);
+    expect(page.state.lyricsReadTimeouts).toEqual([60_000, 60_000, 59_630]);
+    expect(page.state.clicked).toContain('Show Lyrics');
+    expect(page.state.clicked).not.toContain('Post');
+  });
+
+  it('fails at the step timeout without posting when the Show Lyrics control disappears', async () => {
+    const page = hookPage({ windowAt: 20, lyricsMode: 'disappeared' });
+    const startedAt = timerState.now;
+    await expect(sunoHookAdapter.prepare(page, hookPayload({ showLyrics: false })))
+      .rejects.toMatchObject({ status: 409, code: 'PUBLISH_STEP_TIMEOUT' });
+    expect(timerState.now - startedAt).toBeLessThanOrEqual(60_000 + 5_000);
+    expect(page.state.lyricsReadTimeouts).toEqual([60_000, 60_000]);
+    expect(page.state.clicked).toContain('Show Lyrics');
+    expect(page.state.clicked).not.toContain('Post');
+  });
+
+  it('fails closed without posting when the Show Lyrics control becomes ambiguous during polling', async () => {
+    const page = hookPage({ windowAt: 20, lyricsMode: 'ambiguous' });
+    await expect(sunoHookAdapter.prepare(page, hookPayload({ showLyrics: false })))
+      .rejects.toThrow(/strict mode violation/);
+    expect(page.state.clicked).not.toContain('Post');
   });
 });

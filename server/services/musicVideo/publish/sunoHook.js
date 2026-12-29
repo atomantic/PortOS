@@ -445,14 +445,14 @@ async function setShowLyrics(page, wanted) {
     }
     if (await control.count() !== 1) throw new Error('no Show Lyrics switch');
   }
-  const read = () => control.evaluate(el => {
+  const read = (timeout = T) => control.evaluate(el => {
     const aria = el.getAttribute('aria-checked');
     return aria === 'true' ? true : aria === 'false' ? false : typeof el.checked === 'boolean' ? el.checked : null;
-  });
+  }, undefined, { timeout });
   const before = await read();
   if (before === null) throw new Error('cannot read Show Lyrics state');
   if (before !== wanted) await control.click({ timeout: T });
-  await pollUntil(async () => (await read()) === wanted, {
+  await pollUntil(async (remaining) => (await read(remaining)) === wanted, {
     timeoutMs: T,
     timeoutMessage: 'Show Lyrics state did not change',
   });

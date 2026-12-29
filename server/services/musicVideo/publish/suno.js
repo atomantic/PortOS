@@ -49,10 +49,10 @@ export const sunoAdapter = {
     if (payload.caption) {
       await step(label, 'write the caption', async () => {
         await page.locator('[role=dialog]').getByText('Edit caption, lyrics and styles').first().click({ timeout: T });
-        await page.locator("[role=dialog] textarea[placeholder='Add a caption']").fill(payload.caption);
         const caption = page.locator("[role=dialog] textarea[placeholder='Add a caption']");
+        await caption.fill(payload.caption, { timeout: T });
         const details = caption.locator('xpath=ancestor::*[@role="dialog"][1]');
-        await pollUntil(async () => (await caption.inputValue()) === payload.caption, {
+        await pollUntil(async (remaining) => (await caption.inputValue({ timeout: remaining })) === payload.caption, {
           timeoutMs: T,
           timeoutMessage: 'caption did not update',
         });
