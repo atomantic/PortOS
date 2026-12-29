@@ -78,27 +78,31 @@ function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedF
 function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = null }) {
   const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
   const database = databaseJob(changed, trackedSet);
+  const alwaysRun = getAlwaysRunTests([...trackedSet]);
+  // Vitest exits non-zero for a selector it cannot find, and a structural guard check runs only inside its runner (#16996).
+  const selectable = (paths, runner) => uniqueSorted(paths.map((path) => guardRunnerFor(path) ?? path))
+    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner && !BROWSER_SUITES.includes(path));
   const trigger = fullTriggerFor(changed);
   if (trigger) {
     const reason = `${trigger.reason}: ${trigger.path}`;
-    // A change to one workspace's manifests or test, build or lint configuration proves that workspace alone.
+    // A change to one workspace's manifests or test, build or lint configuration proves that workspace's full suite,
+    // while still running always-run guards and diff-matched structural tests on the other runner.
     // The client imports server/lib and root lib too, so such a file belongs to neither.
     const workspace = relevant.length > 0 && !relevant.some(isSharedClientDependency)
       && ['client', 'server'].find((name) => relevant.every((path) => path.startsWith(`${name}/`)));
     // `main` runs the real-Chromium client suites after the merge; here they would add minutes.
     const suites = { ...everySuite(reason), ...database, skipClientBrowser: true };
     if (!workspace) return suites;
+    const otherRunner = workspace === 'client' ? 'server' : 'client';
+    const otherSuite = testFiles(selectable([...alwaysRun, ...structuralTestsFor(changed, trackedSet)], otherRunner));
     return {
       ...suites,
       full: false,
-      ...(workspace === 'client' ? { server: skippedRunner(), smoke: false } : { client: skippedRunner(), build: false }),
+      [otherRunner]: otherSuite,
+      ...(workspace === 'client' ? { smoke: false } : { build: false }),
     };
   }
 
-  const alwaysRun = getAlwaysRunTests([...trackedSet]);
-  // Vitest exits non-zero for a selector it cannot find, and a structural guard check runs only inside its runner (#16996).
-  const selectable = (paths, runner) => uniqueSorted(paths.map((path) => guardRunnerFor(path) ?? path))
-    .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner && !BROWSER_SUITES.includes(path));
   if (relevant.length === 0) {
     if (changed.length > 0 && changed.every(isGeneratedData)) return { reason: 'generated data-only change' };
     return {
