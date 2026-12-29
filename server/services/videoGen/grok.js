@@ -160,7 +160,7 @@ function buildGrokVideoPrompt({
 // With first_frame set, reference_to_video numbers its `images` from <IMAGE_1>.
 // Sheet and guide labels append details after " — ", " - ", or " · ".
 const castName = (label) => String(label || '').split(/\s[—·-]\s/)[0].trim() || 'this person';
-export const grokCastNote = (castReferences) => {
+const grokCastNote = (castReferences) => {
   const visual = castReferences.some((ref) => ref.role && ref.role !== 'character');
   const people = castReferences.some((ref) => !ref.role || ref.role === 'character');
   return [
@@ -175,7 +175,7 @@ export const grokCastNote = (castReferences) => {
 };
 
 // Without first_frame, <IMAGE_1> is the scene image and the references follow it.
-export const grokLayoutCastNote = (castReferences) => {
+const grokLayoutCastNote = (castReferences) => {
   const people = castReferences.some((ref) => !ref.role || ref.role === 'character');
   return [
     '<IMAGE_1> sets the place, camera, framing, light and blocking of the opening.',
