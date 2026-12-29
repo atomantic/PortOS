@@ -193,5 +193,13 @@ describe('getProductEngagement — instance feature participation', () => {
       id: 'daily-post',
       benchmarkDue: false,
     });
+    expect(result).not.toHaveProperty('postConfig');
+
+    const withConfig = await getProductEngagement({
+      now: new Date('2026-08-24T12:00:00.000Z'),
+      includePostConfig: true,
+    });
+    expect(withConfig.postConfig).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(withConfig.post.benchmarkDue).toBe(false);
   });
 });

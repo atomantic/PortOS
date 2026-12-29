@@ -61,7 +61,7 @@ function daysSinceDate(lastDate, today) {
  * either benchmark topic (`math` or `cognitive`) is disabled.
  */
 export function isPostBenchmarkDue({ sessions = [], config = null, today, timezone }) {
-  if (typeof today !== 'string' || !today || !isObject(config)) return false;
+  if (typeof today !== 'string' || !today || !isObject(config) || config.status === 'unavailable') return false;
   if (!isTopicEnabled(config, 'math') || !isTopicEnabled(config, 'cognitive')) return false;
 
   let compatibleCount = 0;
@@ -276,7 +276,12 @@ export function toProductMetricsAggregate(metrics) {
  * so a failed read cannot masquerade as an empty history and trigger a false
  * user reminder or a misleading recommendation.
  */
-export async function getProductEngagement({ now = new Date(), timezone: configuredTimezone, includePostHistory = false } = {}) {
+export async function getProductEngagement({
+  now = new Date(),
+  timezone: configuredTimezone,
+  includePostHistory = false,
+  includePostConfig = false,
+} = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
   let timezoneReadFailed = false;
   const timezoneResult = configuredTimezone
@@ -293,15 +298,20 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
   const today = timezone ? todayInTimezone(timezone, nowDate) : null;
 
   let postHistory = null;
+  let postConfig = null;
   const postPromise = postEnabled && timezone && today
     ? Promise.all([
       getPostSessions(undefined, undefined, { strict: true }),
       getAllTrainingEntries({ strict: true }),
       // Config is only needed for optional benchmark eligibility; fail closed if unreadable.
-      getPostConfig().catch(() => null),
+      getPostConfig().catch((error) => {
+        console.log(`⚠️ PortOS metrics: POST config unavailable (${error?.message || error})`);
+        return { status: 'unavailable', reason: 'post-config-read-failed' };
+      }),
     ])
-      .then(async ([sessions, trainingEntries, postConfig]) => {
+      .then(async ([sessions, trainingEntries, loadedPostConfig]) => {
         postHistory = { sessions, training: trainingEntries };
+        postConfig = loadedPostConfig ?? null;
         const evidence = filterPostEvidenceHistory(postHistory);
         const activeDates = [...new Set([
           ...evidence.sessions.map((record) => dateKey(record, timezone)),
@@ -361,5 +371,6 @@ export async function getProductEngagement({ now = new Date(), timezone: configu
     checkedAt: nowDate.toISOString(),
     timezone: timezone || null,
     ...(includePostHistory && postData ? { postHistory } : {}),
+    ...(includePostConfig && postData ? { postConfig } : {}),
   };
 }

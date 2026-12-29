@@ -705,20 +705,22 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
 
 export async function getPortosMetricsReport({ now = new Date() } = {}) {
   const [engagement, outputs] = await Promise.all([
-    getProductEngagement({ now, includePostHistory: true }),
+    getProductEngagement({ now, includePostHistory: true, includePostConfig: true }),
     getOutputMetrics({ now }),
   ]);
-  const { postHistory, ...engagementReport } = engagement;
+  const { postHistory, postConfig: sharedPostConfig, ...engagementReport } = engagement;
   const postReadable = engagementReport.post?.status === 'ok';
   let postConfig;
   let progress = null;
   if (postReadable) {
-    postConfig = await import('../meatspace/postConfig.js')
-      .then(({ getPostConfig }) => getPostConfig())
-      .catch((error) => {
-        console.log(`⚠️ PortOS metrics: POST config unavailable (${error?.message || error})`);
-        return { status: 'unavailable', reason: 'post-config-read-failed' };
-      });
+    postConfig = sharedPostConfig !== undefined
+      ? sharedPostConfig
+      : await import('../meatspace/postConfig.js')
+        .then(({ getPostConfig }) => getPostConfig())
+        .catch((error) => {
+          console.log(`⚠️ PortOS metrics: POST config unavailable (${error?.message || error})`);
+          return { status: 'unavailable', reason: 'post-config-read-failed' };
+        });
     progress = await import('../meatspace/postProgress.js')
       .then(({ getPostProgress }) => getPostProgress({
         days: PORTOS_METRICS_SERIES_DAYS,
