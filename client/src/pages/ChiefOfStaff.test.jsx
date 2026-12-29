@@ -524,9 +524,12 @@ describe('Rigged avatar style', () => {
     });
     await renderSettledAt('tasks');
 
-    const avatar = await screen.findByTestId('rigged-avatar');
-    expect(avatar).toHaveAttribute('data-variant', 'rigged-image3d-1');
-    expect(avatar).toHaveAttribute('data-covered', 'ideating');
+    // The stage can render before the rigged avatar catalog loads.
+    await waitFor(() => {
+      const avatar = screen.getByTestId('rigged-avatar');
+      expect(avatar).toHaveAttribute('data-variant', 'rigged-image3d-1');
+      expect(avatar).toHaveAttribute('data-covered', 'ideating');
+    });
   });
 
   it('still renders the stage when the rigged record is gone', async () => {
