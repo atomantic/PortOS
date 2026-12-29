@@ -43,6 +43,7 @@ import {
 import {
   LEGACY_SHEET_VARIANT_ID, applySheetPointerToCharacter,
 } from '../lib/story/storyBible.js';
+import { PHOTOGRAPHIC_SHEET_VARIANT_LABELS } from '../lib/sheetPointers.js';
 import {
   claimPendingSheetSlot, releasePendingSheetSlot,
 } from './universeCharacterSheetSlot.js';
@@ -477,7 +478,7 @@ const SHEET_VARIANTS = Object.freeze({
     id: 'photographic',
     build: buildCharacterPhotographicSheetPrompt,
     filenameToken: 'photo',
-    label: 'Photographic turnaround',
+    label: PHOTOGRAPHIC_SHEET_VARIANT_LABELS.photographic,
     description: 'Studio photographs of a real person on a plain backdrop — front/3/4/side/back full-body views and a row of expression portraits. No default negatives. For photoreal universes.',
     collectionCategory: 'character-photo-sheet',
     defaultStyle: DEFAULT_PHOTOGRAPHIC_SHEET_STYLE,
@@ -495,7 +496,7 @@ const SHEET_VARIANTS = Object.freeze({
     id: 'face',
     build: buildCharacterFaceSheetPrompt,
     filenameToken: 'face',
-    label: 'Face sheet',
+    label: PHOTOGRAPHIC_SHEET_VARIANT_LABELS.face,
     description: 'Ten head-and-shoulders photographs of the same face: front, both 3/4 turns and both profiles, then five expressions. The close-up reference that keeps a face the same when a shot turns the head.',
     collectionCategory: 'character-face-sheet',
     defaultStyle: DEFAULT_PHOTOGRAPHIC_SHEET_STYLE,

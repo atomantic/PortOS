@@ -55,10 +55,14 @@ export function matchShotCast(shot, text, { characters = [], places = [] }) {
   return { characters: matched, place: matchScenePlace(shot.heading, buildPlaceByKey(places)) || matchPlacesInText(shot.heading, places)[0] || null };
 }
 
-const sheetFile = (character) => readSheetPointer(character, LEGACY_SHEET_VARIANT_ID) || listSheetPointers(character)[0]?.filename || null;
+/** The sheet the director or bible chose for a character, or null. */
+export const explicitSheetFile = (character) => readSheetPointer(character, LEGACY_SHEET_VARIANT_ID) || listSheetPointers(character)[0]?.filename || null;
+
+// `guideSheets` (from `loadWorkCast`) stands in only when there is exactly one; several wait for the director's choice.
+const sheetFile = (character) => explicitSheetFile(character) || (character.guideSheets?.length === 1 ? character.guideSheets[0].filename : null);
 
 /**
- * `{ prompt, additions, chips, referenceFiles, references, motion }` for one shot. `chips` lists every addition the cast, place,
+ * `{ prompt, additions, chips, referenceFiles, references, guideChoices, motion }` for one shot. `chips` lists every addition the cast, place,
  * style, the shot's effective camera setup (`filmShotCamera`, #25113) and its `screenTravel` (#25030) could make
  * (`{ id, label, text, dropped }`); an id in `dropped` is left out of `prompt` and the references. `prompt` is exactly
  * what is sent and `additions` the labelled parts of it.
@@ -81,6 +85,7 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
       chips: direction.map((addition) => ({ ...addition, dropped: out.has(addition.id) })),
       referenceFiles: [],
       references: [],
+      guideChoices: [],
       motion: true,
     };
   }
@@ -110,5 +115,7 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
     const filename = sheetFile(character);
     if (filename && !references.some((reference) => reference.filename === filename)) references.push({ name: character.name, filename });
   }
-  return { prompt, additions, chips, referenceFiles: references.map((reference) => reference.filename), references, motion: false };
+  const guideChoices = kept.filter((character) => !explicitSheetFile(character) && character.guideSheets?.length > 1)
+    .map((character) => ({ characterId: character.id, name: character.name, options: character.guideSheets }));
+  return { prompt, additions, chips, referenceFiles: references.map((reference) => reference.filename), references, guideChoices, motion: false };
 }

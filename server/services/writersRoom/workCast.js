@@ -7,7 +7,12 @@
  * same prompt and attach the same reference sheets.
  */
 
+import { rejectedReferenceKeys } from '../../lib/catalog/catalogMediaLibrary.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { explicitSheetFile } from '../../lib/film/filmShotPrompt.js';
 import { isEmptyScalar, isPlainObject } from '../../lib/objects.js';
+import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
+import { PHOTOGRAPHIC_SHEET_VARIANT_LABELS } from '../../lib/sheetPointers.js';
 import { normalizeBibleName } from '../../lib/story/storyBible.js';
 import { normalizeSlugline } from '../../lib/scenePrompt.js';
 import * as catalogDB from '../catalog/catalogDB.js';
@@ -57,10 +62,76 @@ export function mergeWorkCast({ characters = [], places = [], linked = [] }) {
   };
 }
 
-/** `{ characters, places }` for a work: its Writers Room bible plus the Catalog cast linked to it. */
+// A sheet of the canonical form only: `sheet:<variant>@<formId>` shows another age or look.
+const guideSheetVariant = (row) => {
+  const variant = /^sheet:([^@]+)$/.exec(row.role || '')?.[1];
+  return variant && Object.hasOwn(PHOTOGRAPHIC_SHEET_VARIANT_LABELS, variant) ? variant : null;
+};
+
+/** The photographic sheets a record currently marks as render guides, as choices to send. */
+function guideSheetsOf(ingredientId, media) {
+  const rejected = rejectedReferenceKeys(media);
+  return media.flatMap((row) => {
+    const variant = guideSheetVariant(row);
+    const eligible = variant && ['portrait', 'reference'].includes(row.kind) && row.library?.guide === true
+      && !row.library.variant?.formId && !rejected.has(row.mediaKey);
+    return eligible ? [{ ingredientId, filename: row.mediaKey, variant, label: PHOTOGRAPHIC_SHEET_VARIANT_LABELS[variant] }] : [];
+  });
+}
+
+const fileExists = ({ filename }) => Boolean(resolveGalleryImage(filename) || resolveImageInputPath(filename));
+
+/**
+ * Give each character without an explicit sheet its `guideSheets` from the linked Catalog records of the same
+ * name. Files gone from this machine are offered only when none is left, so the render reports them as missing.
+ */
+async function withGuideSheets(characters, ingredients) {
+  const linked = ingredients.filter((item) => item.type === 'character');
+  const idsFor = (character) => (explicitSheetFile(character) ? []
+    : [...new Set(linked.filter((item) => item.id === character.id || (characterKey(character) && characterKey(item) === characterKey(character))).map((item) => item.id))]);
+  const wanted = characters.map(idsFor);
+  const ids = [...new Set(wanted.flat())];
+  const media = ids.length ? await catalogDB.listMediaForIngredients(ids) : new Map();
+  return characters.map(({ guideSheets: _stored, ...character }, index) => {
+    const found = wanted[index].flatMap((id) => guideSheetsOf(id, media.get(id) ?? []));
+    const unique = found.filter((sheet, at) => found.findIndex((other) => other.filename === sheet.filename) === at);
+    const present = unique.filter(fileExists);
+    const guideSheets = present.length ? present : unique;
+    return guideSheets.length ? { ...character, guideSheets } : character;
+  });
+}
+
+/** `{ characters, places }` for a work: its Writers Room bible plus the Catalog cast linked to it. Reads only. */
 export async function loadWorkCast(workId) {
   const [characters, places, linked] = await Promise.all([
     listCharacters(workId), listPlaces(workId), catalogDB.listIngredientsForRef('work', workId),
   ]);
-  return mergeWorkCast({ characters, places, linked });
+  const cast = mergeWorkCast({ characters, places, linked });
+  return { ...cast, characters: await withGuideSheets(cast.characters, linked.map((row) => row?.ingredient).filter(Boolean)) };
+}
+
+/**
+ * Save the director's pick among a character's guide sheets as that Catalog record's explicit sheet pointer
+ * (removable in Casting's Sheets panel), and answer the fresh cast.
+ */
+export async function chooseWorkCastGuideSheet(workId, { ingredientId, filename }) {
+  const { characters } = await loadWorkCast(workId);
+  const option = characters.flatMap((character) => character.guideSheets ?? [])
+    .find((sheet) => sheet.ingredientId === ingredientId && sheet.filename === filename);
+  if (!option) throw new ServerError('That guide sheet is no longer a choice for this character. Reload the film.', { status: 409, code: 'CAST_GUIDE_CHANGED' });
+  const result = await catalogDB.updateIngredientPayloadKeys(ingredientId, (payload) => ({
+    referenceSheets: { ...(isPlainObject(payload.referenceSheets) ? payload.referenceSheets : {}), [option.variant]: filename },
+  }), {
+    guard: (current) => {
+      if (current.payload?.locked === true) throw new ServerError(`"${current.name}" is locked. Unlock it in Casting to choose a sheet.`, { status: 409, code: 'CANON_LOCKED' });
+    },
+  });
+  if (!result) throw new ServerError('Ingredient not found', { status: 404, code: 'NOT_FOUND' });
+  const [{ catalogEvents }, { projectToCanon }] = await Promise.all([
+    import('../catalog/catalogEvents.js'), import('../catalog/catalogCanonProjection.js'),
+  ]);
+  catalogEvents.emit('primitive-changed', { ingredientId: result.ingredient.id });
+  await projectToCanon(result.ingredient.id, result.ingredient);
+  console.log(`🎬 Film cast sheet chosen: ${filename} for ${result.ingredient.id}`);
+  return loadWorkCast(workId);
 }

@@ -252,3 +252,27 @@ describe('Motion from still (#25114)', () => {
     expect(onGenerate.mock.calls[0][1]).toBe(sent);
   });
 });
+
+describe('Guide-only cast sheets (#27729)', () => {
+  const speaking = { ...shot, action: 'Mara opens it.' };
+  const panel = (guideSheets, chooseGuide = vi.fn()) => {
+    render(<FilmTakesPromptPanel workId="w" shot={speaking} take={null} choices={[]} shortfalls={new Map()} changeTakes={vi.fn()} onTryFiles={vi.fn()}
+      onGenerate={vi.fn()} generateBlocked={false} promptContext={{ title: 'T', worldStyle: '', savedPrompt: null, onSavePrompt: vi.fn(),
+        cast: { characters: [{ id: 'c1', name: 'Mara', guideSheets }], places: [], chooseGuide } }} />);
+    fireEvent.click(screen.getByText('Prepare a frame or clip'));
+    return chooseGuide;
+  };
+  const option = (filename) => ({ ingredientId: 'cat-mara', filename, variant: 'photographic', label: 'Photographic turnaround' });
+
+  it('names the sheet the single guide loads', () => {
+    panel([option('one.png')]);
+    expect(screen.getByText(/reference sheet loaded: Mara \(one\.png\)/)).toBeInTheDocument();
+  });
+
+  it('offers a choice when several guides qualify and sends none', () => {
+    const choose = panel([option('one.png'), option('two.png')]);
+    expect(screen.queryByText(/reference sheet loaded/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /two\.png/ }));
+    expect(choose).toHaveBeenCalledWith(option('two.png'));
+  });
+});

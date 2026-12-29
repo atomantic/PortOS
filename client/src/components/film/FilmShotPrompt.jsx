@@ -113,14 +113,24 @@ export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, save
           />
           {frame.over && <OverLimit length={frame.text.length} />}
           <PromptChips chips={still.chips} note="Added to the prompt from your work. Click to leave one out." onToggle={(id) => setDropped((current) => toggled(current, id))} />
+          {still.guideChoices.map((choice) => (
+            <div key={choice.characterId} role="group" aria-label={`Guide sheet for ${choice.name}`} className="mb-1.5 flex flex-wrap items-center gap-1">
+              <p className="w-full text-[11px] text-port-warning">{choice.name} has {choice.options.length} guide sheets, so none is sent. Choose one:</p>
+              {choice.options.map((option) => (
+                <button key={option.filename} type="button" className="port-studio-btn min-w-0 max-w-full break-all text-[11px]" onClick={() => cast.chooseGuide?.(option)}>
+                  {option.label}: {option.filename}
+                </button>
+              ))}
+            </div>
+          ))}
           <label className="block text-[11px] text-port-text-muted" htmlFor={`${idPrefix}-prompt-sent`}>Sent to the generator</label>
           <textarea id={`${idPrefix}-prompt-sent`} readOnly rows={3} value={still.prompt}
             className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted" />
           {negativePrompt && <p className="mb-1.5 whitespace-pre-wrap break-words text-[11px] text-port-text-muted">Negative: {negativePrompt}</p>}
           {moving && <p className="mb-1.5 text-[11px] text-port-text-muted">Video Gen gets the Clip view&apos;s motion text, starting from the shot&apos;s still.</p>}
           {still.referenceFiles.length > 0 && (
-            <p className="mb-1.5 text-[11px] text-port-text-muted">
-              Image Gen opens with {plural(still.referenceFiles.length, 'reference sheet')} loaded.
+            <p className="mb-1.5 break-words text-[11px] text-port-text-muted">
+              Image Gen opens with {plural(still.referenceFiles.length, 'reference sheet')} loaded: {still.references.map((reference) => `${reference.name} (${reference.filename})`).join(', ')}.
             </p>
           )}
         </>
