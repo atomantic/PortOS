@@ -144,12 +144,13 @@ const RulerLabels = memo(function RulerLabels({ total, pxPerSec }) {
 });
 
 /** The time scale over the lanes: a press or drag moves the playhead, as do the arrow keys (a frame; a second with Shift), Home and End. */
-function TimeRuler({ total, pxPerSec, playheadSec, playheadRef, fps, seek, scrubRef }) {
+function TimeRuler({ total, pxPerSec, playheadSec, playheadRef, rulerRef, fps, seek, scrubRef }) {
   const seekTo = (seconds) => seek(clamp(seconds, 0, total));
   // The ruler starts where the lanes draw time 0, and its rectangle moves with their scrolling.
   const seekToPointer = (event) => seekTo((event.clientX - event.currentTarget.getBoundingClientRect().left) / pxPerSec);
   return (
     <div
+      ref={rulerRef}
       role="slider" tabIndex={0} aria-label="Timeline ruler" aria-valuemin={0} aria-valuemax={total}
       aria-valuenow={playheadSec} aria-valuetext={formatTimecode(playheadSec)}
       className="relative h-7 pointer-coarse:h-11 overflow-hidden cursor-pointer select-none touch-none border-b border-port-border bg-port-bg focus-visible:-outline-offset-2!"
@@ -230,7 +231,7 @@ function useLaneScroll({ laneRef, scrubRef, scrollFollowRef, playheadRef, total,
 
 const VideoTimelineTracks = memo(function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, patchLane, removeFromLane, moveSegment,
-  playheadRef, playheadLineRef, scrollFollowRef, scrubRef: externalScrubRef,
+  playheadRef, playheadLineRef, rulerRef, scrollFollowRef, scrubRef: externalScrubRef,
   metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
 }) {
   // Stable, so the overlay blocks do not re-render while the playhead moves.
@@ -274,7 +275,7 @@ const VideoTimelineTracks = memo(function VideoTimelineTracks({
            a video segment happened to be added. */
         <div className="relative min-w-60 space-y-1" style={{ width: `${total * pxPerSec}px` }}>
           {playSegments.length > 0 && (
-            <TimeRuler total={total} pxPerSec={pxPerSec} playheadSec={playheadSec} playheadRef={playheadRef} fps={fps} seek={seek} scrubRef={scrubRef} />
+            <TimeRuler total={total} pxPerSec={pxPerSec} playheadSec={playheadSec} playheadRef={playheadRef} rulerRef={rulerRef} fps={fps} seek={seek} scrubRef={scrubRef} />
           )}
           <LaneTitle>Video</LaneTitle>
           <div className="relative h-20">

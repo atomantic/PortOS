@@ -379,10 +379,15 @@ it('drives playhead, slider, timecode, fade scrim, overlay opacity, video volume
   const video = container.querySelector('video');
   const audio = container.querySelector('audio');
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
+  const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+  const splitBtn = screen.getByRole('button', { name: 'Split' });
   const caption = screen.getByTestId('overlay-preview');
 
   seekTo(2);
   fireEvent.loadedMetadata(video);
+  expect(splitBtn).toHaveAttribute('aria-disabled', 'true');
+  expect(ruler).toHaveAttribute('aria-valuenow', '2');
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:02.00');
 
   let now = 100;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -405,6 +410,10 @@ it('drives playhead, slider, timecode, fade scrim, overlay opacity, video volume
   expect(screen.getByTestId('playhead')).toHaveStyle({ transform: 'translateX(150px)' });
   expect(slider).toHaveValue('2.5');
   expect(screen.getByText('0:02.50')).toBeInTheDocument();
+  expect(ruler).toHaveAttribute('aria-valuenow', '2.5');
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:02.50');
+  expect(splitBtn).not.toHaveAttribute('aria-disabled');
+  expect(splitBtn).toHaveAttribute('title', 'Two clips that meet at this picture');
   expect(Number(screen.getByTestId('fade-scrim').style.opacity)).toBeCloseTo(0.5);
   expect(Number(caption.style.opacity)).toBeCloseTo(0.4);
   expect(video.volume).toBeCloseTo(0.2);
@@ -415,6 +424,8 @@ it('drives playhead, slider, timecode, fade scrim, overlay opacity, video volume
   expect(screen.getByTestId('playhead')).toHaveStyle({ transform: 'translateX(186px)' });
   expect(slider).toHaveValue('3.1');
   expect(screen.getByText('0:03.10')).toBeInTheDocument();
+  expect(ruler).toHaveAttribute('aria-valuenow', '3.1');
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:03.10');
   expect(Number(screen.getByTestId('fade-scrim').style.opacity)).toBeCloseTo(0);
   expect(Number(caption.style.opacity)).toBeCloseTo(0.8);
   expect(video.volume).toBeCloseTo(0.4);
@@ -502,7 +513,9 @@ it('evaluates cutClip against live playheadRef.current when clicking Split durin
     total: 4,
   };
   render(<VideoTimelineWorkspace {...props} />);
-  expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-disabled', 'true');
+  const splitBtn = screen.getByRole('button', { name: 'Split' });
+  expect(splitBtn).toHaveAttribute('aria-disabled', 'true');
+  expect(splitBtn).toHaveAttribute('title', expect.stringMatching(/past the start/));
 
   let now = 100;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -513,12 +526,150 @@ it('evaluates cutClip against live playheadRef.current when clicking Split durin
   now += 1500;
   act(() => requestFrame.mock.lastCall[0](now));
 
-  fireEvent.click(screen.getByRole('button', { name: 'Split' }));
+  expect(splitBtn).not.toHaveAttribute('aria-disabled');
+  expect(splitBtn).toHaveAttribute('title', 'Two clips that meet at this picture');
+
+  fireEvent.click(splitBtn);
   expect(props.cutSegment).toHaveBeenCalledOnce();
   const [key, parts, what] = props.cutSegment.mock.lastCall;
   expect([key, what, parts.map((part) => [part.inSec, part.outSec])]).toEqual(['clip', 'split', [[0, 1.5], [1.5, 4]]]);
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
   expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('1.5');
+});
+
+it('updates selected overlay visibility and pointer ownership when crossing in and out within a single clip', () => {
+  const longStill = { ...still, _key: 'long-still', durationSec: 10 };
+  const midOverlay = {
+    _key: 'overlay', type: 'image', assetKind: 'images', assetFile: 'caption.png',
+    startSec: 2, durationSec: 2, x: 0.1, y: 0.2, width: 0.3, opacity: 0.8,
+  };
+  const props = {
+    ...fixture(),
+    lanes: { segments: [longStill], overlays: [midOverlay], audio: { clipVolume: 1, tracks: [] } },
+    playSegments: [longStill],
+    playTracks: [],
+    total: 10,
+    selection: { lane: 'overlay', key: 'overlay' },
+    patchLane: vi.fn(),
+  };
+  const onRender = vi.fn();
+  render(
+    <Profiler id="workspace" onRender={onRender}>
+      <VideoTimelineWorkspace {...props} />
+    </Profiler>,
+  );
+  const caption = screen.getByTestId('overlay-preview');
+  vi.spyOn(caption.parentElement, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 300, height: 400 });
+
+  // Before overlay window: invisible and pointer-events-none.
+  expect(caption).toHaveStyle({ opacity: '0' });
+  expect(caption).toHaveClass('pointer-events-none');
+  fireEvent.pointerDown(caption, { pointerId: 1, button: 0, clientX: 50, clientY: 100 });
+  fireEvent.pointerMove(caption, { pointerId: 1, clientX: 110, clientY: 200 });
+  fireEvent.pointerUp(caption, { pointerId: 1 });
+  expect(props.patchLane).not.toHaveBeenCalled();
+
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  onRender.mockClear();
+
+  const step = (ms) => {
+    now += ms;
+    const tick = requestFrame.mock.lastCall[0];
+    act(() => tick(now));
+  };
+
+  // Still before overlay window (t = 1.0s): zero React renders.
+  step(1000);
+  expect(onRender).not.toHaveBeenCalled();
+  expect(caption).toHaveClass('pointer-events-none');
+
+  // Cross into overlay window (t = 2.5s): discrete React commit enables pointer drag.
+  step(1500);
+  expect(onRender).toHaveBeenCalled();
+  expect(Number(caption.style.opacity)).toBeCloseTo(0.8);
+  expect(caption).not.toHaveClass('pointer-events-none');
+  fireEvent.pointerDown(caption, { pointerId: 2, button: 0, clientX: 50, clientY: 100 });
+  fireEvent.pointerMove(caption, { pointerId: 2, clientX: 110, clientY: 200 });
+  fireEvent.pointerUp(caption, { pointerId: 2 });
+  expect(props.patchLane).toHaveBeenCalledExactlyOnceWith('overlay', 'overlay', expect.any(Function), 'position change');
+
+  // Remaining inside overlay window (t = 3.2s): zero React renders.
+  onRender.mockClear();
+  step(700);
+  expect(onRender).not.toHaveBeenCalled();
+  expect(caption).not.toHaveClass('pointer-events-none');
+
+  // Cross out of overlay window (t = 4.5s): discrete React commit restores pointer-events-none and stops intercepting drag.
+  props.patchLane.mockClear();
+  step(1300);
+  expect(onRender).toHaveBeenCalled();
+  expect(Number(caption.style.opacity)).toBe(0);
+  expect(caption).toHaveClass('pointer-events-none');
+  fireEvent.pointerDown(caption, { pointerId: 3, button: 0, clientX: 50, clientY: 100 });
+  fireEvent.pointerMove(caption, { pointerId: 3, clientX: 110, clientY: 200 });
+  fireEvent.pointerUp(caption, { pointerId: 3 });
+  expect(props.patchLane).not.toHaveBeenCalled();
+
+  // Remaining after overlay window (t = 6.0s): zero React renders.
+  onRender.mockClear();
+  step(1500);
+  expect(onRender).not.toHaveBeenCalled();
+});
+
+it('re-syncs video metadata and bed audio seeks on same-project reload while paused and during playback', () => {
+  const props = fixture();
+  const { container, rerender } = render(<VideoTimelineWorkspace {...props} />);
+
+  // Paused reload at t = 2.5s (clip source 3.5s, bed source 4.5s).
+  seekTo(2.5);
+  fireEvent.loadedMetadata(container.querySelector('video'));
+  expect(container.querySelector('video').currentTime).toBe(3.5);
+  expect(container.querySelector('audio').currentTime).toBe(4.5);
+
+  rerender(<VideoTimelineWorkspace {...props} visible={false} />);
+  expect(container.querySelector('video')).toBeNull();
+  expect(container.querySelector('audio')).toBeNull();
+
+  rerender(<VideoTimelineWorkspace {...props} visible />);
+  const reloadedVideo = container.querySelector('video');
+  const reloadedAudio = container.querySelector('audio');
+  expect(reloadedVideo).toHaveAttribute('src', '/data/videos/clip.mp4');
+  fireEvent.loadedMetadata(reloadedVideo);
+  expect(reloadedVideo.currentTime).toBe(3.5);
+  expect(reloadedVideo.volume).toBeCloseTo(0.2);
+  expect(reloadedAudio.currentTime).toBe(4.5);
+  expect(reloadedAudio.volume).toBeCloseTo(0.6);
+
+  // Live playback reload: start at t = 2.0s, advance via rAF to live 2.75s, then reload.
+  seekTo(2);
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  now += 750;
+  act(() => requestFrame.mock.lastCall[0](now));
+  expect(props.playheadRef.current).toBeCloseTo(2.75);
+
+  rerender(<VideoTimelineWorkspace {...props} visible={false} />);
+  HTMLMediaElement.prototype.play.mockClear();
+  rerender(<VideoTimelineWorkspace {...props} visible />);
+
+  const liveVideo = container.querySelector('video');
+  const liveAudio = container.querySelector('audio');
+  fireEvent.loadedMetadata(liveVideo);
+  expect(liveVideo.currentTime).toBeCloseTo(3.75);
+  expect(liveVideo.volume).toBeCloseTo(0.3);
+  expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(liveVideo);
+  expect(liveAudio.currentTime).toBeCloseTo(4.75);
+  expect(liveAudio.volume).toBeCloseTo(0.6);
+  expect(HTMLMediaElement.prototype.play.mock.contexts).toContain(liveAudio);
 });
 
 it('auto-scrolls lanes during rAF playback without React re-renders and cuts 600-frame renders by >= 95%', () => {

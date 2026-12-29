@@ -22,6 +22,19 @@ const CUT_EDITS = [
   { edit: 'end', label: 'End here', what: 'end change', title: 'The clip ends at this picture' },
 ];
 
+function evaluateCut(edit, segment, within, segmentCount, metaFor, fps) {
+  if (!segment) return { reason: 'Add a clip first.' };
+  if (edit === 'split' && segmentCount >= MAX_SEGMENTS) {
+    return { reason: `Video lane limit reached (${MAX_SEGMENTS}). Remove a clip first.` };
+  }
+  const meta = segment.type === 'clip' ? metaFor(segment.clipId) : null;
+  return cutClip(segment, within, edit, {
+    fps,
+    sourceDur: historySourceDuration(meta),
+    sourceFps: meta?.fps,
+  });
+}
+
 // An overlay's picture over the preview. Only the selected one takes the pointer: a drag moves it.
 const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, selected, onMove, overlayRefs }) {
   const imgRef = useRef(null);
@@ -68,20 +81,29 @@ export default function VideoTimelineWorkspace({
   const timecodeRef = useRef(null);
   const fadeScrimRef = useRef(null);
   const playheadLineRef = useRef(null);
+  const rulerRef = useRef(null);
   const scrollFollowRef = useRef(null);
   const scrubRef = useRef(null);
   const overlayRefs = useRef(new Map());
+  const cutButtonRefs = useRef(new Map());
   const onFrameRef = useRef(null);
+
+  const fps = useMemo(() => timelineFps(playSegments, metaFor), [playSegments, metaFor]);
+  const selectedOverlay = useMemo(
+    () => (selection?.lane === 'overlay' ? overlays.find((item) => item._key === selection.key) ?? null : null),
+    [selection, overlays],
+  );
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
     videoRef, bedRegistry, activeSegment, playable, activeWithin, activeStart,
   } = useTimelinePlayback({
-    playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible, onFrameRef,
+    playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay,
   });
 
-  // Update playhead line, range slider, timecode, fade scrim, overlay opacities, and lane auto-scroll
-  // directly through DOM refs during playback without triggering React re-renders.
+  // Update playhead line, range slider, timecode, ruler ARIA, cut buttons, fade scrim,
+  // overlay opacities, and lane auto-scroll directly through DOM refs during playback
+  // without triggering React re-renders.
   const syncFrameDom = useCallback((sec, segInfo, seg, autoScroll) => {
     const clampedSec = Math.min(sec, total);
     if (playheadLineRef.current) {
@@ -92,6 +114,22 @@ export default function VideoTimelineWorkspace({
     }
     if (timecodeRef.current) {
       timecodeRef.current.textContent = formatTimecode(sec);
+    }
+    if (rulerRef.current) {
+      rulerRef.current.setAttribute('aria-valuenow', String(clampedSec));
+      rulerRef.current.setAttribute('aria-valuetext', formatTimecode(clampedSec));
+    }
+    for (const entry of CUT_EDITS) {
+      const btn = cutButtonRefs.current.get(entry.edit);
+      if (!btn) continue;
+      const { reason } = evaluateCut(entry.edit, seg, segInfo.within, segments.length, metaFor, fps);
+      if (reason) {
+        if (btn.getAttribute('aria-disabled') !== 'true') btn.setAttribute('aria-disabled', 'true');
+      } else if (btn.hasAttribute('aria-disabled')) {
+        btn.removeAttribute('aria-disabled');
+      }
+      const nextTitle = reason || entry.title;
+      if (btn.title !== nextTitle) btn.title = nextTitle;
     }
     if (fadeScrimRef.current) {
       const scrim = seg
@@ -104,7 +142,7 @@ export default function VideoTimelineWorkspace({
       if (el) el.style.opacity = String(overlayOpacityAt(overlay, sec, total));
     }
     if (autoScroll) scrollFollowRef.current?.(clampedSec);
-  }, [total, pxPerSec, overlays]);
+  }, [total, pxPerSec, overlays, segments.length, metaFor, fps]);
 
   useLayoutEffect(() => {
     onFrameRef.current = (sec, segInfo, seg) => syncFrameDom(sec, segInfo, seg, true);
@@ -156,7 +194,6 @@ export default function VideoTimelineWorkspace({
     if (index >= 0) seek(segmentStarts(playSegments)[index]);
   }, [selection]);
 
-  const fps = useMemo(() => timelineFps(playSegments, metaFor), [playSegments, metaFor]);
   const handleOverlayMove = useCallback(
     (key, place) => patchLane('overlay', key, () => place, 'position change'),
     [patchLane],
@@ -182,36 +219,15 @@ export default function VideoTimelineWorkspace({
 
   const playheadSec = Math.min(t, total);
 
-  const activeMeta = activeSegment?.type === 'clip' ? metaFor(activeSegment.clipId) : null;
-  const cutSource = {
-    fps,
-    sourceDur: historySourceDuration(activeMeta),
-    sourceFps: activeMeta?.fps,
-  };
-  const cuts = CUT_EDITS.map((entry) => {
-    if (!activeSegment) return { ...entry, reason: 'Add a clip first.' };
-    if (entry.edit === 'split' && segments.length >= MAX_SEGMENTS) {
-      return { ...entry, reason: `Video lane limit reached (${MAX_SEGMENTS}). Remove a clip first.` };
-    }
-    return { ...entry, ...cutClip(activeSegment, activeWithin, entry.edit, cutSource) };
-  });
+  const cuts = CUT_EDITS.map((entry) => ({
+    ...entry,
+    ...evaluateCut(entry.edit, activeSegment, activeWithin, segments.length, metaFor, fps),
+  }));
   const applyCut = ({ edit, what }) => {
     const liveT = clamp(playheadRef.current, 0, total);
     const { index: liveIndex, within: liveWithin, startAtProj: liveStart } = findSegmentAt(playSegments, liveT);
     const liveSegment = liveIndex >= 0 ? playSegments[liveIndex] : null;
-    let liveCut;
-    if (!liveSegment) {
-      liveCut = { reason: 'Add a clip first.' };
-    } else if (edit === 'split' && segments.length >= MAX_SEGMENTS) {
-      liveCut = { reason: `Video lane limit reached (${MAX_SEGMENTS}). Remove a clip first.` };
-    } else {
-      const liveMeta = liveSegment.type === 'clip' ? metaFor(liveSegment.clipId) : null;
-      liveCut = cutClip(liveSegment, liveWithin, edit, {
-        fps,
-        sourceDur: historySourceDuration(liveMeta),
-        sourceFps: liveMeta?.fps,
-      });
-    }
+    const liveCut = evaluateCut(edit, liveSegment, liveWithin, segments.length, metaFor, fps);
     // A touch screen shows no tooltip, so a press says why the button is off.
     if (liveCut.reason) {
       toast(liveCut.reason);
@@ -328,6 +344,10 @@ export default function VideoTimelineWorkspace({
         {cuts.map((cut) => (
           <button
             key={cut.edit}
+            ref={(el) => {
+              if (el) cutButtonRefs.current.set(cut.edit, el);
+              else cutButtonRefs.current.delete(cut.edit);
+            }}
             type="button"
             onClick={() => applyCut(cut)}
             aria-disabled={cut.reason ? true : undefined}
@@ -377,6 +397,7 @@ export default function VideoTimelineWorkspace({
         patchLane={patchLane}
         playheadRef={playheadRef}
         playheadLineRef={playheadLineRef}
+        rulerRef={rulerRef}
         scrollFollowRef={scrollFollowRef}
         scrubRef={scrubRef}
         removeFromLane={removeFromLane}
