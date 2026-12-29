@@ -1,4 +1,5 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
+import { Globe, Palette } from '../icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
@@ -54,34 +55,44 @@ export function useStyleSourceLists() {
  */
 export default function UniverseMoodBoardPicker({
   lists, universeId, moodBoardChoice, onUniverseChange, onBoardChoiceChange,
-  idPrefix, labelClass, inputClass, universeLabel = 'Universe',
+  idPrefix, labelClass, inputClass, universeLabel = 'Universe', compact = false,
 }) {
   const { universes, universeStyles, boards, loaded, error, retry } = lists;
+  const field = compact ? `${inputClass} pl-8! text-xs!` : inputClass;
+  const icon = 'pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-port-accent-text';
   const activeStyle = universeId ? universeStyles[universeId] : null;
   const embrace = activeStyle?.influences?.embrace || [];
   const avoid = activeStyle?.influences?.avoid || [];
   // Keep a stored choice selectable before the lists load (or after the
   // record it names was deleted), so the select never shows another value.
   const universeKnown = !universeId || universes.some((u) => u.id === universeId);
+  const canEdit = universeId && loaded && universeKnown && !activeStyle;
   const boardKnown = moodBoardChoice === BOARD_FOLLOW_UNIVERSE || moodBoardChoice === BOARD_NONE
     || boards.some((b) => b.id === moodBoardChoice);
 
   return (
     <>
       {error && <ListLoadError what="universes and mood boards" error={error} onRetry={retry} />}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`${idPrefix}-universe`} className={labelClass}>{universeLabel}</label>
-          <select id={`${idPrefix}-universe`} value={universeId} onChange={(e) => onUniverseChange(e.target.value)} className={inputClass}>
+      <div className={compact ? 'grid gap-1.5 @min-[17rem]:grid-cols-2' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
+        <div className="relative min-w-0">
+          {compact && (canEdit
+            ? <Link aria-label="Edit its style guide" title="Edit universe style guide" to={`/universes/${encodeURIComponent(universeId)}`}
+                className="absolute inset-y-0 left-0 flex w-8 items-center justify-center rounded-l-md text-port-accent-text hover:bg-port-accent/15">
+                <Globe size={16} aria-hidden="true" />
+              </Link>
+            : <Globe size={16} aria-hidden="true" className={icon} />)}
+          <label htmlFor={`${idPrefix}-universe`} className={compact ? 'sr-only' : labelClass}>{universeLabel}</label>
+          <select id={`${idPrefix}-universe`} value={universeId} onChange={(e) => onUniverseChange(e.target.value)} className={field}>
             <option value="">No universe</option>
             {!universeKnown && <option value={universeId}>{loaded ? 'Universe not found' : universeId}</option>}
             {sortByLabel(universes).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </div>
-        <div>
-          <label htmlFor={`${idPrefix}-board`} className={labelClass}>Mood board</label>
-          <select id={`${idPrefix}-board`} value={moodBoardChoice} onChange={(e) => onBoardChoiceChange(e.target.value)} className={inputClass}>
-            <option value={BOARD_FOLLOW_UNIVERSE}>Universe&apos;s linked board</option>
+        <div className="relative min-w-0">
+          {compact && <Palette size={16} aria-hidden="true" className={icon} />}
+          <label htmlFor={`${idPrefix}-board`} className={compact ? 'sr-only' : labelClass}>Mood board</label>
+          <select id={`${idPrefix}-board`} value={moodBoardChoice} onChange={(e) => onBoardChoiceChange(e.target.value)} className={field}>
+            <option value={BOARD_FOLLOW_UNIVERSE}>{compact ? (universeId ? 'Linked board' : 'Mood board') : "Universe's linked board"}</option>
             <option value={BOARD_NONE}>No mood board</option>
             {!boardKnown && <option value={moodBoardChoice}>{loaded ? 'Mood board not found' : moodBoardChoice}</option>}
             {sortByLabel(boards).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -98,15 +109,15 @@ export default function UniverseMoodBoardPicker({
           ))}
         </div>
       )}
-      {universeId && loaded && universeKnown && !activeStyle && (
-        <p className="text-xs text-gray-500">
+      {!compact && canEdit && (
+        <p className="text-xs text-port-text-muted">
           This universe has no style tokens yet, so only its notes and style references will be used.{' '}
           <Link to={`/universes/${encodeURIComponent(universeId)}`} className="text-port-accent hover:underline">Edit its style guide</Link>
         </p>
       )}
       {loaded && boards.length === 0 && (
-        <p className="text-xs text-gray-500">
-          No mood boards yet. <Link to="/mood-boards" className="text-port-accent hover:underline">Create a mood board</Link> to collect style references.
+        <p className="text-xs text-port-text-muted">
+          {!compact && 'No mood boards yet. '}<Link to="/mood-boards" className="text-port-accent hover:underline">Create a mood board</Link>{!compact && ' to collect style references.'}
         </p>
       )}
     </>

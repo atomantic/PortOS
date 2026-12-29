@@ -17,7 +17,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import IngredientPicker from '../IngredientPicker';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
-import { Plus, X } from '../icons';
+import { BookOpen, CalendarClock, ChevronDown, Image, Images, PenLine, Pencil, Plus, ScanFace, SlidersHorizontal, Video, WandSparkles, X } from '../icons';
 import { getCatalogIngredientCards } from '../../services/apiCatalog.js';
 import { isProcessProvider } from '../../lib/providers/providerTypes';
 import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../../lib/providers/providerSelection.js';
@@ -31,9 +31,7 @@ import { FAL_VIDEO_MODELS } from '../../lib/falVideoModels.js';
 import { HIGGSFIELD_VIDEO_MODELS } from '../../lib/higgsfieldVideoModels.js';
 import { RUNWAY_VIDEO_MODELS, runwayModelTakesText } from '../../lib/runwayVideoModels.js';
 import { FAL_IMAGE_FAMILIES, GOOGLE_IMAGE_MODEL_OPTIONS, HIGGSFIELD_IMAGE_MODEL_OPTIONS, RUNWAY_IMAGE_MODELS } from '../../lib/imageGenModes.js';
-import { COMMISSION_RENDER_MODEL_MAX, HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
-import { destinationFor } from '../../../../server/lib/creative/commissionProduction.js';
-import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
+import { COMMISSION_RENDER_MODEL_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import CronSchedulePicker from '../CronSchedulePicker';
 import useListResource from '../../hooks/useListResource.js';
@@ -41,11 +39,11 @@ import { boardIdFromChoice } from '../../lib/styleSourceChoice.js';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
-  ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, qualityReach,
+  describeSchedule,
   renderFields, usesProduction, clipLengthLimit, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
-import CommissionBuilder from './CommissionBuilder.jsx';
+import CommissionBuilder, { CommissionBrief } from './CommissionBuilder.jsx';
 import ProductionSubjects, { BoardSamples, useProductionCards } from './ProductionSubjects.jsx';
 import SketchSetSection from './SketchSetSection.jsx';
 import useRenderBackends from './useRenderBackends.js';
@@ -54,14 +52,9 @@ import useCommissionMusicEngine from './useCommissionMusicEngine.js';
 // A limit without `seconds` only says something about the length.
 const isOverLimit = (value, limit) => !!limit?.seconds && Number(value) > limit.seconds;
 
-// Multi-line so the field reads as room for DIRECTION rather than a tagline.
-const INTENT_PLACEHOLDER = `something surreal, dreamlike, unsettlingly beautiful
-
-Describe the cause, not the effect: physics and emotion, not adjectives.
-One causal beat per shot, in order. Diegetic audio only, no music.`;
-
 export default function CommissionConfigForm({ form, patchForm, saving, onSave, onCancel, saveLabel = 'Save', showEnabled = false, saveRef, onValidationError }) {
   const userTimezone = useUserTimezone();
+  const [review, setReview] = useState(false);
   const { generation } = form;
   const lists = useStyleSourceLists();
   const selected = useProductionCards(form.production);
@@ -96,200 +89,124 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
   };
   // The route-exit dialog must use identical model-specific validation.
   useImperativeHandle(saveRef, () => ({ save }));
-  const schedule = (
-    <section className="space-y-3 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">Schedule</h3>
-      <CronSchedulePicker
-        value={form.schedule}
-        valueShape="commission"
-        timezone={form.schedule.timezone || userTimezone}
-        onChange={(next) => patchForm(['schedule'], next)}
-      />
-    </section>
-  );
-  // Who processes this commission.
   const visualPlanner = usesProduction(form);
-  const designs = visualPlanner && form.production.subjects.some(s => s.source !== 'existing');
-  const writer = (
-    <section id="commission-writer" tabIndex={-1} className="space-y-2 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">AI provider &amp; model</h3>
-      <p className="text-xs text-port-text-muted">
-        {form.sketchSet
-          ? 'Which AI writes the ideas. It gets the text of the starting points, your taste and your reactions, and answers once without tools, so only providers that can do that are listed. By default a local model writes them, so none of that leaves this machine.'
-          : visualPlanner
-            ? 'Which AI writes the render prompts and settings. PortOS runs the render queue from the validated response, without giving the model any tools. Default uses a local model.'
-            : 'Which AI writes the treatment and production plan each time this commission runs. Leave on the default to use your install’s configured Creative Director assignment.'}
-      </p>
-      {providers.error && <ListLoadError what="AI providers" error={providers.error} onRetry={providers.retry} />}
-      <AssignmentPicker
-        allProviders={providers.items}
-        toolFree={!!form.sketchSet || visualPlanner}
-        strictToolFree={visualPlanner}
-        assignment={form.assignment}
-        onChange={(next) => patchForm(['assignment'], next)}
-        onEffortChange={(effort) => patchForm(['assignment', 'effort'], effort)}
-      />
-      {(form.sketchSet || visualPlanner) && !form.assignment.providerId && <LocalWriterNote />}
-      {designs && (
-        <div id="commission-design" tabIndex={-1} className="space-y-2 border-t border-port-border pt-3">
-          <h4 className="text-sm font-medium text-port-text">Subject design</h4>
-          <p className="text-xs text-port-text-muted">One extra AI call designs all new subjects before the render prompts are written.</p>
-          <AssignmentPicker allProviders={providers.items} toolFree strictToolFree design assignment={form.design}
-            onChange={next => patchForm(['design'], next)} onEffortChange={effort => patchForm(['design', 'effort'], effort)} />
-        </div>
-      )}
-    </section>
-  );
-
+  const choices = useStageChoices(fields, form, visualPlanner, providers, models);
   return (
-    <div className="@container space-y-5">
-      {/* Identity */}
-      <section className="space-y-3">
-        <div>
-          <label className={labelCls} htmlFor="commission-name">Name</label>
-          <input
-            id="commission-name"
-            className={inputCls}
-            value={form.name}
-            maxLength={COMMISSION_NAME_MAX}
-            onChange={(e) => patchForm(['name'], e.target.value)}
-            placeholder="Nightly Surreal"
-          />
-        </div>
-        {/* A saved commission has Pause and Resume for this. */}
-        {showEnabled && (
-          <label className="flex items-center gap-2 text-sm text-port-text">
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => patchForm(['enabled'], e.target.checked)}
-            />
-            Enabled (fires on schedule)
-          </label>
-        )}
-      </section>
-
-      {/* Everything a set needs comes first; what follows is optional. */}
-      {form.sketchSet && <>
-        <SketchSetSection sketchSet={form.sketchSet} aspectRatio={form.generation.aspectRatio} patchForm={patchForm} />
-        {writer}
-        {schedule}
-      </>}
-
-      {!form.sketchSet && <CommissionBuilder chooseUniverse={chooseUniverse} form={form} patchForm={patchForm} lists={lists} models={models} cards={selected.cards} />}
-
-      {/* Brief */}
-      <section className="space-y-3 border-t border-port-border pt-4">
-        <h3 className="text-sm font-semibold text-port-text">Brief</h3>
-        <div>
-          <label className={labelCls} htmlFor="commission-intent">{form.sketchSet ? 'Direction (optional)' : 'Intent'}</label>
-          <LimitedTextarea
-            id="commission-intent"
-            className={`${inputCls} ${form.sketchSet ? 'min-h-[96px]' : 'min-h-[100px]'} leading-relaxed`}
-            value={form.brief.intent}
-            limit={COMMISSION_INTENT_MAX}
-            onChange={(e) => patchForm(['brief', 'intent'], e.target.value)}
-            placeholder={form.sketchSet ? 'Only things that could happen before breakfast' : INTENT_PLACEHOLDER}
-          />
-          <div className="flex items-start justify-between gap-3 mt-1">
-            <p className="text-xs text-port-text-muted">
-              {form.sketchSet
-                ? 'Every sketch follows this, whatever it starts from.'
-                : 'What to make, and the standing craft direction for how to make it.'}
-            </p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 @lg:grid-cols-2 gap-3">
-          <div>
-            <label className={labelCls} htmlFor="commission-genre">Genre (optional)</label>
-            <input
-              id="commission-genre"
-              className={inputCls}
-              value={form.brief.genre}
-              maxLength={COMMISSION_BRIEF_TAG_MAX}
-              onChange={(e) => patchForm(['brief', 'genre'], e.target.value)}
-              placeholder="surrealism"
-            />
-          </div>
-          <div>
-            <label className={labelCls} htmlFor="commission-style">Style notes (optional)</label>
-            <input
-              id="commission-style"
-              className={inputCls}
-              value={form.brief.styleSpec}
-              maxLength={COMMISSION_STYLE_SPEC_MAX}
-              onChange={(e) => patchForm(['brief', 'styleSpec'], e.target.value)}
-              placeholder="flat color, Magritte"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* Style source — a universe / mood board as the art-direction base */}
-      <StyleSourceSection chooseUniverse={chooseUniverse} lists={lists} production={visualPlanner ? form.production : null} styleSource={form.styleSource} sketchSet={!!form.sketchSet} tasteOn={tasteOn && !form.sketchSet} patchForm={patchForm} />
-
-
+    <div className="@container min-w-0 space-y-2.5 [&_input]:scroll-mb-20 [&_select]:scroll-mb-20 [&_textarea]:scroll-mb-20">
+      <div className="flex items-center gap-2">
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-port-text" htmlFor="commission-name">
+          <Pencil size={15} className="shrink-0 text-port-text-muted" aria-hidden="true" />
+          <span className="sr-only">Name</span>
+          <input id="commission-name" className="min-h-8 min-w-0 flex-1 rounded bg-transparent px-1 font-semibold hover:bg-port-bg focus:bg-port-bg pointer-coarse:min-h-11"
+            value={form.name} maxLength={COMMISSION_NAME_MAX} onChange={e => patchForm(['name'], e.target.value)} placeholder="Commission name" />
+        </label>
+        {!form.sketchSet && <button type="button" aria-expanded={review} onClick={() => setReview(!review)}
+          className="inline-flex min-h-8 shrink-0 items-center gap-1 text-xs font-medium text-port-accent-text hover:underline pointer-coarse:min-h-11">
+          <BookOpen size={15} aria-hidden="true" /> {review ? 'Hide brief' : 'Read brief'}
+        </button>}
+      </div>
+      {review && !form.sketchSet && <CommissionBrief form={form} lists={lists} cards={selected.cards} choices={choices} />}
+      {form.sketchSet
+        ? <SketchSetSection sketchSet={form.sketchSet} aspectRatio={generation.aspectRatio} patchForm={patchForm} />
+        : <CommissionBuilder form={form} patchForm={patchForm} limits={limits} warning={tasteOn ? null : music.warning} />}
+      <div>
+        <label className="sr-only" htmlFor="commission-intent">{form.sketchSet ? 'Direction (optional)' : 'Intent'}</label>
+        <LimitedTextarea id="commission-intent" rows={2} className={`${inputCls} block resize-y`}
+          value={form.brief.intent} limit={COMMISSION_INTENT_MAX}
+          onChange={e => patchForm(['brief', 'intent'], e.target.value)}
+          placeholder={form.sketchSet ? 'Direction for every sketch (optional)' : 'Describe the idea, action or feeling…'} />
+      </div>
+      <StyleSourceSection chooseUniverse={chooseUniverse} lists={lists} production={visualPlanner ? form.production : null}
+        styleSource={form.styleSource} tasteOn={tasteOn && !form.sketchSet} patchForm={patchForm} />
       {visualPlanner && <ProductionSubjects selected={selected} boards={lists.boards} production={form.production} video={form.targetAbility === 'video'}
         universeId={form.styleSource.universeId} patchForm={patchForm} />}
-      {!form.sketchSet && <details open={form.brief.seedRefs.length > 0 || !visualPlanner} className="space-y-3">
-        <summary className="cursor-pointer text-sm text-port-text-muted">Additional catalog inspiration</summary>
-        <SeedEntriesField
-          seedRefs={form.brief.seedRefs} universeId={form.styleSource.universeId}
-          onChange={next => patchForm(['brief', 'seedRefs'], next)}
-        />
-      </details>}
-
-      {/* Generation — fields adapt to the selected output type (#2769) */}
-      {!form.sketchSet && <GenerationSection single={destinationFor(form.production.destination)?.single} openingFrame={visualPlanner && form.production.openingFrame} ability={form.targetAbility} generation={generation} limits={limits} warning={tasteOn ? null : music.warning} patchForm={patchForm} />}
-
-      {form.targetAbility === 'music' && (
-        <MusicTasteSection musicTaste={form.musicTaste} music={music} patchForm={patchForm} />
-      )}
-
-      {/* Render backend — which image/video backend actually renders (#3135) */}
-      {!form.sketchSet && <RenderBackendSection fields={fields} form={form} models={models} patchForm={patchForm} />}
-
-      {!form.sketchSet && writer}
-      {!form.sketchSet && schedule}
-
-      {/* Feedback conditioning */}
-      <section className="space-y-2 border-t border-port-border pt-4">
-        <h3 className="text-sm font-semibold text-port-text">Feedback conditioning</h3>
-        <div className="flex items-center gap-3">
-          <label className={`${labelCls} mb-0`} htmlFor="commission-feedback-window">Recent reactions to steer by</label>
-          <input
-            id="commission-feedback-window"
-            type="number"
-            min={0}
-            max={50}
-            className={`${inputCls} w-20`}
-            value={form.feedbackWindow}
-            onChange={(e) => patchForm(['feedbackWindow'], e.target.value)}
-          />
-        </div>
-        <p className="text-xs text-port-text-muted">
-          The last N ratings + notes are folded into the next run&apos;s brief. 0 disables conditioning.
-        </p>
-      </section>
-
-
-      <div className="flex items-center gap-2 border-t border-port-border pt-4">
-        <button
-          onClick={save}
-          disabled={saving || isTextOverLimit(form.brief.intent, COMMISSION_INTENT_MAX)}
-          className="port-btn port-btn-primary"
-        >
+      {form.targetAbility === 'music' && <MusicTasteSection musicTaste={form.musicTaste} music={music} patchForm={patchForm} />}
+      <ModelStages choices={choices} form={form} visualPlanner={visualPlanner} providers={providers} models={models} patchForm={patchForm} />
+      <div className="divide-y divide-port-border border-t border-port-border">
+        <details onToggle={revealDetails} className="scroll-mb-20">
+          <summary className={summaryCls}>
+            <CalendarClock size={15} aria-hidden="true" /> Schedule
+            <span className="ml-auto truncate text-port-text-muted">{describeSchedule(form.schedule)}</span>
+            <ChevronDown className={arrowCls} size={14} aria-hidden="true" />
+          </summary>
+          <div className="pb-3">
+            <CronSchedulePicker value={form.schedule} valueShape="commission" timezone={form.schedule.timezone || userTimezone}
+              onChange={next => patchForm(['schedule'], next)} />
+          </div>
+        </details>
+        <details onToggle={revealDetails} className="scroll-mb-20" open={form.feedbackWindow === '' || form.feedbackWindow < 0 || form.feedbackWindow > 50}>
+          <summary className={summaryCls}>
+            <SlidersHorizontal size={15} aria-hidden="true" /> More options
+            <span className="ml-auto truncate text-port-text-muted">
+              {form.brief.seedRefs.length > 0 && !form.sketchSet
+                ? `${form.brief.seedRefs.length} catalog ${form.brief.seedRefs.length === 1 ? 'entry' : 'entries'}`
+                : form.brief.genre || 'Style, inspiration & feedback'}
+            </span>
+            <ChevronDown className={arrowCls} size={14} aria-hidden="true" />
+          </summary>
+          <div className="space-y-3 pb-2">
+            <div className="grid grid-cols-1 @min-[20rem]:grid-cols-2 gap-2">
+              <div>
+                <label className={labelCls} htmlFor="commission-genre">Genre (optional)</label>
+                <input
+                  id="commission-genre"
+                  className={inputCls}
+                  value={form.brief.genre}
+                  maxLength={COMMISSION_BRIEF_TAG_MAX}
+                  onChange={(e) => patchForm(['brief', 'genre'], e.target.value)}
+                  placeholder="surrealism"
+                />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="commission-style">Style notes (optional)</label>
+                <input
+                  id="commission-style"
+                  className={inputCls}
+                  value={form.brief.styleSpec}
+                  maxLength={COMMISSION_STYLE_SPEC_MAX}
+                  onChange={(e) => patchForm(['brief', 'styleSpec'], e.target.value)}
+                  placeholder="flat color, Magritte"
+                />
+              </div>
+            </div>
+            {!form.sketchSet && <SeedEntriesField seedRefs={form.brief.seedRefs} universeId={form.styleSource.universeId}
+              onChange={next => patchForm(['brief', 'seedRefs'], next)} />}
+            <label className="flex items-center gap-2 text-xs text-port-text" htmlFor="commission-feedback-window">
+              Recent reactions to steer by
+              <input id="commission-feedback-window" type="number" min={0} max={50} className={`${inputCls} max-w-18`}
+                value={form.feedbackWindow} onChange={e => patchForm(['feedbackWindow'], e.target.value)} />
+              <span className="text-port-text-muted">0 for none</span>
+            </label>
+          </div>
+        </details>
+      </div>
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-port-border bg-port-card py-2 after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-port-card">
+        {showEnabled && <label className="mr-auto flex min-h-8 items-center gap-2 text-xs text-port-text pointer-coarse:min-h-11">
+          <input type="checkbox" checked={form.enabled} onChange={e => patchForm(['enabled'], e.target.checked)} />
+          Run on schedule
+        </label>}
+        {onCancel && <button type="button" onClick={onCancel} className="port-btn port-btn-secondary">Cancel</button>}
+        <button type="button" onClick={save} disabled={saving || isTextOverLimit(form.brief.intent, COMMISSION_INTENT_MAX)}
+          className="port-btn port-btn-primary">
           {saving ? 'Saving…' : saveLabel}
         </button>
-        {onCancel && (
-          <button onClick={onCancel} className="text-port-text-muted hover:text-port-text px-4 py-2 text-sm">Cancel</button>
-        )}
       </div>
     </div>
   );
 }
 
-// The catalog entries (characters, places, objects) each run builds from.
+// Leave room for the pinned action bar when opening an editor near the bottom of the drawer.
+function reveal(el) {
+  el?.scrollIntoView?.({ block: 'nearest' });
+}
+
+function revealDetails({ currentTarget }) {
+  if (currentTarget.open) reveal(currentTarget);
+}
+
+const summaryCls = 'flex min-h-9 cursor-pointer list-none items-center gap-2 text-xs font-medium text-port-text pointer-coarse:min-h-11';
+const arrowCls = 'shrink-0 text-port-text-muted in-open:rotate-180';
+
 function SeedEntriesField({ seedRefs, universeId, onChange }) {
   const [picking, setPicking] = useState(false);
   // id → card, or null once the catalog answered without it (deleted). An absent id is not read yet.
@@ -367,18 +284,12 @@ function SeedEntriesField({ seedRefs, universeId, onChange }) {
 // pickers Code Animation offers. Each run resolves them fresh on the server
 // (services/creativeCommissions/styleSource.js): the universe's style tags,
 // notes, and style images plus the board's through-line and pins become the
-// art-direction base the Creative Director works from; the Style notes above
-// refine it.
-function StyleSourceSection({ chooseUniverse, lists, production, styleSource, sketchSet, tasteOn, patchForm }) {
+// art-direction base for each run.
+function StyleSourceSection({ chooseUniverse, lists, production, styleSource, tasteOn, patchForm }) {
   return (
-    <section className="space-y-3 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">{production ? 'Universe & mood board' : 'Style source'}</h3>
-      <p className="text-xs text-port-text-muted">
-        {sketchSet
-          ? 'Pick a universe or mood board and every image and clip takes its palette, light and materials, not its subjects. One that starts from another board keeps that board’s look.'
-          : 'A universe supplies the visual style. The mood board guides the subject’s look, lighting and feel.'}
-      </p>
+    <section className="space-y-1.5" aria-label="Style source">
       <UniverseMoodBoardPicker
+        compact
         lists={lists}
         idPrefix="commission"
         labelClass={labelCls}
@@ -388,15 +299,15 @@ function StyleSourceSection({ chooseUniverse, lists, production, styleSource, sk
         onUniverseChange={chooseUniverse}
         onBoardChoiceChange={(value) => patchForm(['styleSource', 'moodBoardChoice'], value)}
       />
-      {production && boardIdFromChoice(styleSource.moodBoardChoice) && (
-        <BoardSamples key={styleSource.moodBoardChoice} id={styleSource.moodBoardChoice} />
-      )}
-      {production && styleSource.universeId && (
-        <label htmlFor="commission-file-universe" className="flex items-start gap-2 text-sm text-port-text">
-          <input id="commission-file-universe" type="checkbox" checked={production.fileInUniverse} className="mt-1"
-            onChange={e => patchForm(['production', 'fileInUniverse'], e.target.checked)} />
-          Follow this universe’s canon and file new catalog entries and renders here
-        </label>
+      {production && (styleSource.universeId || boardIdFromChoice(styleSource.moodBoardChoice)) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
+          {styleSource.universeId && <label htmlFor="commission-file-universe" className="flex min-h-7 items-center gap-2 text-port-text pointer-coarse:min-h-11">
+            <input id="commission-file-universe" type="checkbox" checked={production.fileInUniverse}
+              onChange={e => patchForm(['production', 'fileInUniverse'], e.target.checked)} />
+            Follow canon and save here
+          </label>}
+          {boardIdFromChoice(styleSource.moodBoardChoice) && <BoardSamples key={styleSource.moodBoardChoice} id={styleSource.moodBoardChoice} />}
+        </div>
       )}
       {tasteOn && <MusicMoodNote universeId={styleSource.universeId} moodBoardId={boardIdFromChoice(styleSource.moodBoardChoice)} />}
     </section>
@@ -417,70 +328,6 @@ function MusicMoodNote({ universeId, moodBoardId }) {
   return mood
     ? <p className="text-xs text-port-text-muted break-words">The music prompt adds: “Mood: {mood}.”</p>
     : <p className="text-xs text-port-warning">This look has no text, so it has no effect on the music.</p>;
-}
-
-// Generation params for the selected output type (#2769). Renders the ability's
-// field descriptors (GENERATION_FIELDS_BY_ABILITY) generically so all five types
-// share one layout — a select for enum fields, a bounded number input otherwise.
-// The label names the type so it's clear which output these knobs drive.
-function GenerationSection({ single, openingFrame, ability, generation, limits, warning, patchForm }) {
-  // Backend pins (#3135) are rendered by RenderBackendSection — they need a
-  // conditional model picker and live availability data the generic grid has no
-  // room for, so they're excluded here rather than squeezed into a bare select.
-  const quality = qualityReach(ability, generation);
-  const fields = (GENERATION_FIELDS_BY_ABILITY[ability] || GENERATION_FIELDS_BY_ABILITY.video)
-    .filter((f) => f.type !== 'backend' && (!single || f.key !== 'imageCount') && (f.key !== 'quality' || quality.shown));
-  // Auto says nothing here: its backend is resolved at each run, which checks the shape itself.
-  const formatIssue = videoFormatIssue(generation.videoMode, generation.aspectRatio, { textOnly: !openingFrame, modelId: generation.videoModelId });
-  const abilityLabel = (ABILITY_OPTIONS.find((o) => o.id === ability) || ABILITY_OPTIONS[0]).label;
-  return (
-    <section className="space-y-3 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">Generation ({abilityLabel})</h3>
-      <div className={`grid grid-cols-1 gap-3 ${fields.length > 1 ? '@lg:grid-cols-3' : ''}`}>
-        {fields.map((field) => {
-          if (field.key === 'targetDurationSeconds' && generation?.durationMode === 'auto') return null;
-          const id = `commission-gen-${field.key}`;
-          const value = generation?.[field.key] ?? '';
-          const limit = limits[field.key];
-          const tooLong = isOverLimit(value, limit);
-          return (
-            <div key={field.key}>
-              <label className={labelCls} htmlFor={id}>{field.label}</label>
-              {field.type === 'select' ? (
-                <select
-                  id={id}
-                  className={inputCls}
-                  value={value}
-                  onChange={(e) => patchForm(['generation', field.key], e.target.value)}
-                >
-                  {field.options.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-                </select>
-              ) : (
-                <input
-                  id={id}
-                  type="number"
-                  min={field.min}
-                  max={limit?.seconds ?? field.max}
-                  aria-invalid={tooLong || undefined}
-                  aria-describedby={limit ? `${id}-limit` : undefined}
-                  className={inputCls}
-                  value={value}
-                  onChange={(e) => patchForm(['generation', field.key], e.target.value)}
-                />
-              )}
-              {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
-              {field.key === 'quality' && quality.partly && <p className="mt-1 text-xs text-port-text-muted">Cloud backends ignore Quality.</p>}
-              {field.key === 'aspectRatio' && formatIssue && <p role="status" className="mt-1 text-xs text-port-warning">{formatIssue}</p>}
-              {field.key === 'durationMode' && value === 'auto' && (
-                <p className="text-xs text-port-text-muted mt-1">The length fits the brief, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-      {warning && <p className="text-xs text-port-warning">{warning}</p>}
-    </section>
-  );
 }
 
 // A stored choice that is not in the list, so the select never shows the default in its place.
@@ -618,51 +465,79 @@ function useBackendModels(fields) {
   return { image: image.items, video: video.items, resources: { image, video } };
 }
 
-/**
- * Render-backend pin for the selected output type (#3135) — a mode selector plus
- * a conditional model picker, mirroring the UX already shipped for pipeline
- * visual stages (VisualGenSettings.jsx). Rendered only for abilities that
- * actually enqueue that kind of render (image / video / music-video); `music` and
- * `series` declare no backend fields, so the whole section disappears.
- *
- * 'Auto' is the default and a true no-op: the scheduled fire resolves the
- * install-wide default exactly as it did before pins existed.
- */
-function RenderBackendSection({ fields, form, models, patchForm }) {
-  const { generation, production } = form;
-  const pins = (kind) => fields.some(({ modelKind }) => modelKind === kind);
+const renderStages = {
+  references: ['References', Images], castSheets: ['Cast sheets', ScanFace],
+  videoMode: ['Video', Video], imageMode: ['Image', Image],
+};
+
+function useStageChoices(fields, form, visualPlanner, providers, models) {
+  const { generation, production, assignment, design } = form;
+  const toolFree = !!form.sketchSet || visualPlanner;
+  const designs = visualPlanner && production.subjects.some(s => s.source !== 'existing');
+  const pins = kind => fields.some(field => field.modelKind === kind);
   const { missingBackend } = useRenderBackends({ image: pins('image'), video: pins('video') });
+  const writerName = (choice, fallback) => choice.model || providers.items.find(p => p.id === choice.providerId)?.name || choice.providerId || fallback;
+  const stages = fields.map(field => {
+    const { stage, modelKind } = field;
+    const id = stage || field.key;
+    const mode = (stage ? production[stage].mode : generation[field.key]) || RENDER_BACKEND_AUTO;
+    const model = stage ? production[stage].modelId : generation[field.modelKey];
+    const local = mode === 'local';
+    const showModel = field.modelModes.includes(mode);
+    const list = local ? models[modelKind] : showModel
+      ? hostedModels(modelKind, mode, production.openingFrame).filter(m => m.id.length <= COMMISSION_RENDER_MODEL_MAX) : [];
+    const match = list.find(m => m.id === model);
+    const backend = mode === 'inherit' ? 'As references' : mode === RENDER_BACKEND_AUTO ? 'Auto' : field.options.find(([v]) => v === mode)?.[1] || mode;
+    const value = match?.name || match?.label || model || backend;
+    const unavailable = ![RENDER_BACKEND_AUTO, 'local', 'inherit'].includes(mode) && missingBackend(modelKind, mode);
+    const [label, icon] = renderStages[id];
+    return { field, id, mode, model, local, showModel, list, value, unavailable, label, icon };
+  });
+  return {
+    stages, toolFree,
+    writer: writerName(assignment, toolFree ? 'Local default' : 'Default'),
+    designer: designs ? writerName(design, 'As writer') : null,
+  };
+}
 
-  if (fields.length === 0) return null;
-
+function ModelStages({ choices, form, visualPlanner, providers, models, patchForm }) {
+  const [active, setActive] = useState(null);
+  const { assignment, design, production } = form;
+  const { writer, designer, stages, toolFree } = choices;
+  const configured = visualPlanner && (production.destination || production.fileInUniverse || production.subjects.length || production.openingFrame);
+  const button = (id, label, Icon, value) => (
+    <button type="button" key={id} aria-expanded={active === id} title={`${label} · ${value}`}
+      className={`min-w-0 flex-[1_0_6.5rem] space-y-1 rounded-lg border px-2 py-1.5 text-left text-xs hover:border-port-accent/60 ${active === id ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg/50'}`}
+      onClick={() => setActive(active === id ? null : id)}>
+      <span className="flex items-center gap-1 font-medium text-port-text"><Icon size={14} aria-hidden="true" className="shrink-0 text-port-accent-text" /> {label}</span>
+      <span className="block truncate text-port-text-muted">{value}</span>
+    </button>
+  );
   return (
-    <section className="space-y-3 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">Render backend</h3>
+    <section className="min-w-0 space-y-2 border-t border-port-border pt-2">
+      <h3 className="text-sm font-semibold text-port-text">Models</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {button('writer', 'Writer', PenLine, writer)}
+        {designer && button('design', 'Design', WandSparkles, designer)}
+        {stages.map(({ id, label, icon, value }) => button(id, label, icon, value))}
+      </div>
+      {providers.error && <ListLoadError what="AI providers" error={providers.error} onRetry={providers.retry} />}
       {Object.entries(models.resources).map(([kind, { error, retry }]) => error && (
         <ListLoadError key={kind} what={`local ${kind} models`} error={error} onRetry={retry} />
       ))}
-      <p className="text-xs text-port-text-muted">
-        Auto follows Media Gen Settings. Choose a backend to see its models. Hosted renders can incur charges
-        and receive the prompts and reference images for that step.
-      </p>
-      <div className="grid grid-cols-1 @lg:grid-cols-2 gap-3">
-        {fields.map((field) => {
-          const { stage } = field;
-          const modeId = `commission-gen-${stage || field.key}`;
-          const modelId = `commission-gen-${stage ? `${stage}-model` : field.modelKey}`;
-          const mode = (stage ? production[stage].mode : generation?.[field.key]) || RENDER_BACKEND_AUTO;
-          const model = stage ? production[stage].modelId : generation?.[field.modelKey];
-          const showModel = field.modelModes.includes(mode);
-          const local = mode === 'local';
-          const list = local ? models[field.modelKind] : (showModel ? hostedModels(field.modelKind, mode, production.openingFrame)
-            .filter(m => m.id.length <= COMMISSION_RENDER_MODEL_MAX) : []);
-          const modelLabel = local || stage ? field.modelLabel : field.modelKind === 'image' ? 'Image model' : 'Video model';
-          const configured = usesProduction(form) && (production.destination || production.fileInUniverse || production.subjects.length || production.openingFrame);
-          // Warn, never hide: a pin that stopped applying must stay visible and editable. `local` counts as
-          // missing only without a pythonPath, which the local-model picker below already makes obvious.
-          const unavailable = ![RENDER_BACKEND_AUTO, 'local', 'inherit'].includes(mode) && missingBackend(field.modelKind, mode);
-          return (
-            <div key={modeId} className="min-w-0 space-y-2">
+      <AssignmentPicker allProviders={providers.items} toolFree={toolFree} strictToolFree={visualPlanner} panel={active === 'writer' ? reveal : null}
+        assignment={assignment} onChange={next => patchForm(['assignment'], next)} onEffortChange={effort => patchForm(['assignment', 'effort'], effort)} />
+      {toolFree && !assignment.providerId && <LocalWriterNote expanded={active === 'writer'} />}
+      {designer && <AssignmentPicker allProviders={providers.items} toolFree strictToolFree design panel={active === 'design' ? reveal : null}
+        assignment={design} onChange={next => patchForm(['design'], next)} onEffortChange={effort => patchForm(['design', 'effort'], effort)} />}
+      {stages.map(({ field, id, mode, model, local, showModel, list, unavailable }) => {
+        const { stage } = field;
+        const modeId = `commission-gen-${id}`;
+        const modelId = `commission-gen-${stage ? `${stage}-model` : field.modelKey}`;
+        const modelLabel = local || stage ? field.modelLabel : field.modelKind === 'image' ? 'Image model' : 'Video model';
+        return (
+          <div key={id} hidden={active !== id && !unavailable}>
+            <div ref={active === id ? reveal : null} hidden={active !== id} className="grid scroll-mb-20 gap-2 @min-[22rem]:grid-cols-2">
               <div>
                 <label className={labelCls} htmlFor={modeId}>{field.label}</label>
                 <select
@@ -682,11 +557,6 @@ function RenderBackendSection({ fields, form, models, patchForm }) {
                 >
                   {field.options.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
                 </select>
-                {unavailable && (
-                  <p className="text-xs text-port-warning mt-1">
-                    This backend is not set up. {configured ? 'Production needs this backend. Enable it in ' : 'Runs use the default until you set it up in '}<Link to={MEDIA_SETTINGS_PATH} className="underline">Media Gen Settings</Link>.
-                  </p>
-                )}
               </div>
               {showModel && (
                 <div>
@@ -705,16 +575,22 @@ function RenderBackendSection({ fields, form, models, patchForm }) {
                   </select>
                 </div>
               )}
+              <p className="col-span-full text-xs text-port-text-muted">{local ? 'Uses a model on this machine.' : mode === 'inherit' ? 'Uses the reference image backend and model.' : 'Auto follows Media Gen Settings. Hosted renders send prompts and references to the provider and may incur charges.'}</p>
             </div>
-          );
-        })}
-      </div>
+            {unavailable && (
+              <p className="text-xs text-port-warning mt-1">
+                {field.label} · This backend is not set up. {configured ? 'Production needs this backend. Enable it in ' : 'Runs use the default until you set it up in '}<Link to={MEDIA_SETTINGS_PATH} className="underline">Media Gen Settings</Link>.
+              </p>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }
 
 // Which local model the default comes to on this install, or why there is none.
-function LocalWriterNote() {
+function LocalWriterNote({ expanded }) {
   const [writer, setWriter] = useState(null);
   useEffect(() => {
     let cancelled = false;
@@ -726,7 +602,7 @@ function LocalWriterNote() {
   if (!writer) return null;
   return writer.reason
     ? <p className="text-xs text-port-warning">{writer.reason}</p>
-    : <p className="text-xs text-port-text-muted">The default is now {writer.provider} with {writer.model}.</p>;
+    : <p hidden={!expanded} className="text-xs text-port-text-muted">The default is now {writer.provider} with {writer.model}.</p>;
 }
 
 // AI provider/model picker for the commission's CD cognitive stages (treatment +
@@ -742,7 +618,7 @@ function LocalWriterNote() {
 // so naming the registry's active provider here would misreport the processor on
 // installs that assign the CD stages separately. Label it neutrally; the section
 // helper text points the user at their Creative Director assignment.
-function AssignmentPicker({ allProviders, design, assignment, onChange, onEffortChange, toolFree = false, strictToolFree = false }) {
+function AssignmentPicker({ panel, allProviders, design, assignment, onChange, onEffortChange, toolFree = false, strictToolFree = false }) {
   const providers = useMemo(() => allProviders.filter(strictToolFree ? supportsStrictToolFreeOneShot : toolFree ? supportsToolFreeOneShot : isProcessProvider), [allProviders, toolFree, strictToolFree]);
 
   const availableModels = useMemo(() => {
@@ -761,23 +637,29 @@ function AssignmentPicker({ allProviders, design, assignment, onChange, onEffort
     {cannotRunWithoutTools && (
       <p className="text-xs text-port-warning">The saved provider cannot run this commission without tools. Choose a compatible provider or the local default.</p>
     )}
-    <ProviderModelSelector
-      providers={providers}
-      composeMethods={toolFree ? ['api'] : ['cli', 'tui']}
-      selectedProviderId={assignment.providerId || ''}
-      selectedModel={assignment.model || ''}
-      effort={assignment.effort || ''}
-      onEffortChange={onEffortChange}
-      availableModels={availableModels}
-      onProviderChange={(id) => onChange({ providerId: id || '', model: '', effort: '' })}
-      onModelChange={(model) => onChange({ ...assignment, model: model || '' })}
-      label={design ? 'Design provider' : 'Provider'}
-      modelLabel={design ? 'Design model' : 'Model'}
-      modelDisabled={availableModels.length === 0 && !isCompositeProviderId(assignment.providerId)}
-      alwaysShowModel
-      highlightToolUse={!toolFree}
-      emptyProviderOption={design ? 'Same as render prompt writer' : toolFree ? 'Default (a local model)' : 'Install default (Creative Director assignment)'}
-      emptyModelOption="Default model"
-    />
+    <div ref={panel} hidden={!panel} className="scroll-mb-20 space-y-1">
+      <p className="text-xs text-port-text-muted">
+        {design ? 'One extra call designs all new subjects.' : toolFree ? 'Writes prompts without tools. The default stays on this machine.' : 'Writes the treatment and production plan.'}
+      </p>
+      <ProviderModelSelector
+        dense
+        providers={providers}
+        composeMethods={toolFree ? ['api'] : ['cli', 'tui']}
+        selectedProviderId={assignment.providerId || ''}
+        selectedModel={assignment.model || ''}
+        effort={assignment.effort || ''}
+        onEffortChange={onEffortChange}
+        availableModels={availableModels}
+        onProviderChange={(id) => onChange({ providerId: id || '', model: '', effort: '' })}
+        onModelChange={(model) => onChange({ ...assignment, model: model || '' })}
+        label={design ? 'Design provider' : 'Provider'}
+        modelLabel={design ? 'Design model' : 'Model'}
+        modelDisabled={availableModels.length === 0 && !isCompositeProviderId(assignment.providerId)}
+        alwaysShowModel
+        highlightToolUse={!toolFree}
+        emptyProviderOption={design ? 'Same as render prompt writer' : toolFree ? 'Default (a local model)' : 'Install default (Creative Director assignment)'}
+        emptyModelOption="Default model"
+      />
+    </div>
   </>);
 }

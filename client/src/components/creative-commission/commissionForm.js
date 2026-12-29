@@ -54,7 +54,7 @@ export const commissionStopCopy = ({ sketchSet }) => {
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export const inputCls = 'min-w-0 max-w-full w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-port-text focus:outline-hidden focus:border-port-accent';
+export const inputCls = 'min-w-0 max-w-full w-full bg-port-bg border border-port-border rounded-md px-2 py-1.5 text-sm leading-5 pointer-coarse:min-h-11 text-port-text focus:outline-hidden focus:border-port-accent';
 export const labelCls = 'block text-xs font-medium text-port-text-muted mb-1';
 
 // Creative-output types the commission can produce (#2769). Mirrors the server
@@ -132,7 +132,7 @@ function buildGenerationField(key) {
 // member or a bound change needs no edit here. The per-ability KEY LIST and
 // its display ORDER stay hand-declared — `durationMode` before
 // `targetDurationSeconds` so "how the length is chosen" reads before "the
-// length itself" (GenerationSection hides the latter in auto mode) — and the
+// length itself" (CommissionBuilder hides the latter in auto mode) — and the
 // required parity test (creativeCommissionSpec.parity.test.js) fails if this
 // ever drops a key the server ability actually carries.
 export const GENERATION_FIELDS_BY_ABILITY = {

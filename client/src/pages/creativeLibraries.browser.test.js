@@ -118,15 +118,32 @@ describe.skipIf(!chrome)('creative project libraries in Chromium', () => {
     return page;
   }
 
-  it.each([390, 1280])('keeps the commission editor inside a narrow panel at %ipx', async (width) => {
+  it.each([[390, 340], [1280, 340], [1280, 640]])('fits the commission editor at %ipx in a %ipx panel', async (width, panelWidth) => {
     const page = await open('/commission', { viewport: { width, height: 844 }, hasTouch: width < 500 });
     try {
+      const panel = page.locator('#commission-panel');
+      await panel.evaluate((el, w) => { el.style.width = `${w}px`; }, panelWidth);
       await page.getByLabel('Creative output').selectOption('film');
-      await page.getByLabel('Clip length').selectOption('8');
-      await page.getByRole('button', { name: '2 new cast members' }).click();
+      await page.getByLabel('Video length').selectOption('8');
+      const height = await panel.evaluate(el => el.scrollHeight);
+      expect(height).toBeLessThanOrEqual(panelWidth === 640 ? 730 : 1040);
+      await panel.evaluate(el => Object.assign(el.style, { height: '640px', overflowY: 'auto' }));
+      const save = page.getByRole('button', { name: 'Save', exact: true });
+      const panelBox = await panel.boundingBox();
+      const saveBox = await save.boundingBox();
+      expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(panelBox.y + panelBox.height);
+      expect(await page.getByLabel('Cast sheet model', { exact: true }).isVisible()).toBe(false);
+      await page.getByRole('button', { name: /Two pilots/ }).click();
       expect(await page.locator('#commission-subject-0-direction').evaluate(el => document.activeElement === el)).toBe(true);
       expect(await page.locator('#commission-gen-targetDurationSeconds').inputValue()).toBe('8');
+      const done = page.getByRole('button', { name: 'Done', exact: true });
+      const doneBox = await done.boundingBox();
+      expect(doneBox.y + doneBox.height).toBeLessThanOrEqual((await save.boundingBox()).y);
+      await done.click();
+      await page.getByRole('button', { name: /^Cast sheets / }).click();
       await page.getByLabel('Cast sheet model', { exact: true }).waitFor();
+      await page.getByRole('button', { name: /^References / }).click();
+      expect(await page.getByLabel('Cast sheet model', { exact: true }).isVisible()).toBe(false);
       expect(await page.getByLabel('Reference image model', { exact: true }).isVisible()).toBe(true);
       const overflow = await page.locator('#commission-panel').evaluate(panel => {
         const edge = panel.getBoundingClientRect().right;

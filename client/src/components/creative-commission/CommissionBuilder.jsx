@@ -1,38 +1,36 @@
-/** Editable sentence projected directly from the commission form's saved choices. */
+/** Build the output phrase from the actual generation fields, including their validation and limits. */
 import { useCallback } from 'react';
 import CodeSongLibrary from '../music/studio/CodeSongLibrary.jsx';
 import { getTrack, searchTrackSummaries } from '../../services/apiTracks.js';
 import useListResource from '../../hooks/useListResource.js';
 import { COMMISSION_DESTINATIONS, destinationFor } from '../../../../server/lib/creative/commissionProduction.js';
-import { libraryForType } from '../../lib/creativeLibraries.js';
+import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
+import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import useImageTo3dTargets from '../../hooks/useImageTo3dTargets.js';
 import ListLoadError from '../ui/ListLoadError';
-import { ABILITY_OPTIONS, BOARD_FOLLOW_UNIVERSE, BOARD_NONE, GENERATION_FIELDS_BY_ABILITY, qualityReach, inputCls, labelCls, mergeGenerationForAbility, productionCounts, usesProduction } from './commissionForm.js';
-import { ChevronDown } from '../icons';
+import { libraryForType } from '../../lib/creativeLibraries.js';
+import { ABILITY_OPTIONS, BOARD_FOLLOW_UNIVERSE, BOARD_NONE, usesProduction, GENERATION_FIELDS_BY_ABILITY, qualityReach, inputCls, labelCls, mergeGenerationForAbility, productionCounts } from './commissionForm.js';
+import { BookOpen, Box, ChevronDown, Clapperboard, Clock, Image, Layers, Music, Palette, Sparkles, Video } from '../icons';
 
-const token = 'inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-port-accent/30 bg-port-accent/10 px-2 py-1 align-middle text-sm font-medium leading-5 text-port-accent hover:bg-port-accent/20 focus-within:ring-2 focus-within:ring-port-accent pointer-coarse:min-h-11';
+const icons = {
+  image: Image, video: Video, storyboard: Layers, music: Music, 'music-video': Music, series: Layers, film: Clapperboard,
+  'music-video-project': Music, 'image-to-3d': Box, 'blender-model': Box, 'mood-board': Palette, loom: BookOpen, story: BookOpen,
+};
+const isDuration = field => field.key === 'durationMode' || field.key === 'targetDurationSeconds';
+const neutral = 'border-port-border bg-port-bg text-port-text';
+const token = 'inline-flex min-w-0 max-w-full min-h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium focus-within:ring-2 focus-within:ring-port-accent pointer-coarse:min-h-11';
 
-function Choice({ label, value, display, onChange, children }) {
+function Choice({ label, value, display, onChange, children, icon: Icon, ratio, primary, joined }) {
   return (
-    <span className={`${token} relative`}>
-      <span aria-hidden="true" className="truncate">{display}</span>
-      <ChevronDown size={14} aria-hidden="true" className="shrink-0" />
-      <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
+    <span className={`${token} relative hover:border-port-accent/60 ${primary ? 'bg-port-accent/10 border-port-accent/40 text-port-accent-text' : neutral} ${joined ? 'rounded-r-none border-r-0' : ''}`}>
+      {Icon && <Icon size={15} aria-hidden="true" className="shrink-0" />}
+      {ratio && <span aria-hidden="true" className={`shrink-0 rounded-[2px] border border-current ${ratio === '1:1' ? 'size-3' : ratio === '9:16' ? 'h-4 w-2.5' : 'h-2.5 w-4'}`} />}
+      {display && <span aria-hidden="true" className="truncate">{display}</span>}
+      <ChevronDown size={12} aria-hidden="true" className="shrink-0" />
+      <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={label} title={display ? `${label} · ${display}` : label} value={value} onChange={e => onChange(e.target.value)}>
         {children}
       </select>
     </span>
-  );
-}
-
-function Edit({ field, children }) {
-  return (
-    <button type="button" className={token} onClick={() => {
-      const target = document.getElementById(field);
-      target?.scrollIntoView?.({ block: 'center' });
-      target?.focus({ preventScroll: true });
-    }}>
-      <span className="truncate">{children}</span>
-    </button>
   );
 }
 
@@ -77,20 +75,104 @@ function Model3dPicker({ production, patchForm }) {
   );
 }
 
-const displayName = (rows, id) => rows.find(row => row.id === id)?.name || id;
-const renderName = (pin, models) => pin?.modelId ? displayName(models, pin.modelId) : pin?.mode && pin.mode !== 'auto' ? pin.mode : 'default renderer';
+function GenerationField({ field, value, limit, change }) {
+  const { key, label, type, options } = field;
+  const id = `commission-gen-${key}`;
+  const duration = key === 'durationMode';
+  if (type === 'number') {
+    const units = { imageCount: 'image', episodeCount: 'episode' };
+    const unit = units[key];
+    return (
+      <label className={`${token} ${neutral} ${key === 'targetDurationSeconds' ? 'rounded-l-none pl-0' : ''}`} htmlFor={id}>
+        <input type="number" id={id} aria-label={label} title={label} className={`bg-transparent text-right tabular-nums focus:outline-hidden ${unit ? 'w-8' : 'w-12'}`}
+          min={field.min} max={limit?.seconds ?? field.max} value={value} onChange={e => change(key, e.target.value)}
+          aria-invalid={!!limit?.seconds && Number(value) > limit.seconds || undefined} aria-describedby={limit ? `${id}-limit` : undefined} />
+        <span className="text-port-text-muted">{unit ? unit + (Number(value) === 1 ? '' : 's') : 'sec'}</span>
+      </label>
+    );
+  }
+  return (
+    <Choice label={label} value={value} icon={duration ? Clock : key === 'quality' ? Sparkles : null}
+      ratio={key === 'aspectRatio' && value}
+      joined={duration && value !== 'auto'}
+      display={duration ? value === 'auto' ? 'Auto length' : '' : options.find(([id]) => id === value)?.[1]}
+      onChange={next => {
+        if (duration && Number(next)) {
+          change('durationMode', 'manual');
+          change('targetDurationSeconds', Number(next));
+        } else change(key, next);
+      }}>
+      {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      {duration && [5, 6, 8, 10, 15, 30, 60].map(n => <option key={n} value={n}>{n} sec</option>)}
+    </Choice>
+  );
+}
 
-export default function CommissionBuilder({ form, patchForm, chooseUniverse, lists, models, cards }) {
-  const { generation, production, targetAbility: ability, styleSource, assignment } = form;
-  const { subjects, destination } = production;
-  const output = destinationFor(destination);
-  const video = ability === 'video' || ability === 'music-video';
-  const fields = GENERATION_FIELDS_BY_ABILITY[ability];
-  const options = key => fields?.find(f => f.key === key)?.options || [];
-  const count = fields?.find(f => f.key === 'episodeCount' || (f.key === 'imageCount' && !output?.single));
+const outputLabel = (output, ability) => output?.label || (ability === 'music-video' ? 'Music video clip' : ABILITY_OPTIONS.find(o => o.id === ability)?.label);
+
+// A readable review of the selections only. The server builds the actual prompts at run time.
+export function CommissionBrief({ form, lists, cards, choices }) {
+  const { production, targetAbility, generation, styleSource, brief } = form;
   const visual = usesProduction(form);
-  const { sheets } = productionCounts(production);
   const { universeId, moodBoardChoice } = styleSource;
+  const universe = lists.universes.find(u => u.id === universeId)?.name || 'unavailable universe';
+  const board = id => lists.boards.find(b => b.id === id)?.name || 'unavailable board';
+  const style = moodBoardChoice === BOARD_FOLLOW_UNIVERSE ? universeId && 'the linked board' : moodBoardChoice !== BOARD_NONE && board(moodBoardChoice);
+  const format = [
+    outputLabel(destinationFor(production.destination), targetAbility),
+    generation.durationMode === 'auto' ? 'Auto length' : generation.targetDurationSeconds && `${generation.targetDurationSeconds} sec`,
+    generation.lengthSeconds && `${generation.lengthSeconds} sec`,
+    generation.episodeCount && `${generation.episodeCount} episode${Number(generation.episodeCount) === 1 ? '' : 's'}`,
+    generation.imageCount && `${generation.imageCount} image${Number(generation.imageCount) === 1 ? '' : 's'}`,
+    generation.aspectRatio, qualityReach(targetAbility, generation).shown && generation.quality,
+  ];
+  return (
+    <section aria-label="Brief preview" className="space-y-2 rounded-lg border border-port-accent/30 bg-port-accent/5 p-3 text-sm leading-5 wrap-anywhere text-port-text">
+      <h3 className="font-semibold">{format.filter(Boolean).join(' · ')}</h3>
+      <p className="whitespace-pre-wrap">{brief.intent}</p>
+      {(universeId || style || brief.genre || brief.styleSpec) && <p>
+        {universeId && <>{visual && production.fileInUniverse ? 'Follow canon and save new work in' : 'Use the style of'} <strong>{universe}</strong>. </>}
+        {style && <>Take {generation.durationMode ? 'cinematography' : 'style'} cues from <strong>{style}</strong>. </>}
+        {[brief.genre, brief.styleSpec].filter(Boolean).join(' · ')}
+      </p>}
+      {visual && production.subjects.map((subject, index) => {
+        const { singular, label } = libraryForType(subject.type);
+        return (
+          <p key={subject.ingredientId || index}>
+            {subject.source === 'existing' ? <>Use <strong>{cards[subject.ingredientId]?.name || singular}</strong></>
+              : <>Design <strong>{subject.count} new {singular}{Number(subject.count) !== 1 && 's'}</strong></>}
+            {subject.sampleBoardId && <> using one random pin each from <strong>{board(subject.sampleBoardId)}</strong></>}
+            {subject.source === 'new' && <> and save to {label}</>}{subject.source === 'temporary' && ' for this run only'}.
+            {subject.sheet && ' Render a sheet for each.'} {subject.direction}
+          </p>
+        );
+      })}
+      {visual && targetAbility === 'video' && production.openingFrame && <p>Start the video from a rendered opening frame.</p>}
+      <p className="text-xs text-port-text-muted">
+        Writer · {choices.writer}{choices.designer && <> / Design · {choices.designer}</>}
+        {choices.stages.map(stage => <span key={stage.id}> / {stage.label} · {stage.value}</span>)}
+      </p>
+    </section>
+  );
+}
+
+export default function CommissionBuilder({ form, patchForm, limits, warning }) {
+  const { generation, production, targetAbility: ability } = form;
+  const { destination } = production;
+  const output = destinationFor(destination);
+  const { sheets } = productionCounts(production);
+  const quality = qualityReach(ability, generation);
+  const fields = GENERATION_FIELDS_BY_ABILITY[ability].filter(field => field.type !== 'backend'
+    && (field.key !== 'quality' || quality.shown)
+    && (field.key !== 'imageCount' || !output?.single)
+    && (field.key !== 'targetDurationSeconds' || generation.durationMode !== 'auto'));
+  const control = field => (
+    <GenerationField key={field.key} field={field} value={generation[field.key] ?? ''} limit={limits[field.key]}
+      change={(key, v) => patchForm(['generation', key], v)} />
+  );
+  const formatIssue = generation.aspectRatio && videoFormatIssue(generation.videoMode, generation.aspectRatio, {
+    textOnly: ability !== 'video' || !production.openingFrame, modelId: generation.videoModelId,
+  });
   const selectOutput = value => {
     const project = destinationFor(value);
     const next = project?.ability || value;
@@ -101,17 +183,11 @@ export default function CommissionBuilder({ form, patchForm, chooseUniverse, lis
     if (next === 'video' && sheets) patchForm(['production', 'openingFrame'], true);
     patchForm(['targetAbility'], next);
   };
-  const label = output?.label || (ability === 'music-video' ? 'Music video clip' : ABILITY_OPTIONS.find(o => o.id === ability)?.label);
-  const board = moodBoardChoice === BOARD_NONE ? 'no board' : moodBoardChoice === BOARD_FOLLOW_UNIVERSE
-    ? universeId ? 'linked board' : 'choose a board' : displayName(lists.boards, moodBoardChoice);
-  const renderer = { mode: generation[ability + 'Mode'], modelId: generation[ability + 'ModelId'] };
-  const castSheets = subjects.some(s => s.type === 'character' && s.sheet);
-  const pin = production.castSheets.mode === 'inherit' ? production.references : production.castSheets;
   return (
-    <section aria-label="Commission builder" className="min-w-0 space-y-3 rounded-xl border border-port-accent/25 bg-port-card p-4">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">On each run</h3>
-      <div className="space-y-2 text-[15px] leading-10 text-port-text">
-        <p>Make {ability !== 'music' && destination !== 'playing' && 'a new '}<Choice label="Creative output" value={destination || ability} display={label} onChange={selectOutput}>
+    <section aria-label="Commission builder" className="min-w-0 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 text-sm text-port-text">
+        <span>Make</span>
+        <Choice primary icon={icons[destination || ability] || Layers} label="Creative output" value={destination || ability} display={outputLabel(output, ability)} onChange={selectOutput}>
           <optgroup label="Projects">
             {Object.entries(COMMISSION_DESTINATIONS).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}
             <option value="series">Series</option>
@@ -120,55 +196,23 @@ export default function CommissionBuilder({ form, patchForm, chooseUniverse, lis
             {ABILITY_OPTIONS.filter(o => o.id !== 'series').map(o => <option key={o.id} value={o.id}>{o.id === 'music-video' ? 'Music video clip' : o.label}</option>)}
           </optgroup>
         </Choice>
-        {video && <> lasting <Choice label="Clip length" value={generation.durationMode === 'auto' ? 'auto' : String(generation.targetDurationSeconds)}
-          display={generation.durationMode === 'auto' ? 'director’s choice' : `${generation.targetDurationSeconds} sec`}
-          onChange={seconds => {
-            patchForm(['generation', 'durationMode'], seconds === 'auto' ? 'auto' : 'manual');
-            if (seconds === 'custom') requestAnimationFrame(() => document.getElementById('commission-gen-targetDurationSeconds')?.focus());
-            else if (seconds !== 'auto') patchForm(['generation', 'targetDurationSeconds'], Number(seconds));
-          }}>
-          <option value="auto">Director’s choice</option>
-          {[...new Set([5, 6, 8, 10, 15, 30, 60, Number(generation.targetDurationSeconds)])].filter(n => n > 0).sort((a, b) => a - b).map(n => <option key={n} value={n}>{n} sec</option>)}
-          <option value="custom">Other length…</option>
-        </Choice></>}
-        {count && <> with <Choice label="Output count" display={`${generation[count.key]} ${ability === 'series' ? 'episode' : 'image'}${Number(generation[count.key]) === 1 ? '' : 's'}`}
-          value={generation[count.key]} onChange={v => patchForm(['generation', count.key], Number(v))}>
-          {Array.from({ length: count.max }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-        </Choice></>}
-        {visual && <> in <Choice label="Frame shape" display={generation.aspectRatio} value={generation.aspectRatio} onChange={v => patchForm(['generation', 'aspectRatio'], v)}>
-          {options('aspectRatio').map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </Choice></>}
-        {qualityReach(ability, generation).shown && <> at <Choice label="Render quality" value={generation.quality} display={`${generation.quality} quality`} onChange={v => patchForm(['generation', 'quality'], v)}>
-          {options('quality').map(([id, name]) => <option key={id} value={id}>{name} quality</option>)}
-        </Choice></>}
-        {' '}set in <Choice label="Setting" display={universeId ? displayName(lists.universes, universeId) : 'choose a universe'} value={universeId} onChange={chooseUniverse}>
-          <option value="">No universe</option>
-          {lists.universes.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
-        </Choice>.</p>
-        {visual && subjects.map((s, i) => {
-          const library = libraryForType(s.type);
-          const name = s.source === 'existing' ? cards[s.ingredientId]?.name || library.singular : `${s.count} new ${Number(s.count) === 1 ? library.singular : library.singular + 's'}`;
-          return <p key={s.ingredientId || i}>{s.source === 'existing' ? 'Use' : 'Design'} <Edit field={`commission-subject-${i}-direction`}>{name}</Edit>
-            {s.sampleBoardId && <> guided by {s.count > 1 ? 'one random pin each' : 'a random pin'} from <Edit field={`commission-subject-${i}-board`}>{displayName(lists.boards, s.sampleBoardId)}</Edit></>}
-            {s.source === 'new' && <> and save to {library.label}</>}{s.source === 'temporary' && ' for this run only'}.</p>;
-        })}
-        {visual && !subjects.length && <p><Edit field="commission-add-subject">Add cast, environments or objects</Edit></p>}
-        <p>Take {video ? 'cinematography' : 'style'} cues from <Choice label="Style board" display={board} value={moodBoardChoice} onChange={v => patchForm(['styleSource', 'moodBoardChoice'], v)}>
-          <option value={BOARD_FOLLOW_UNIVERSE}>Universe’s linked board</option>
-          <option value={BOARD_NONE}>No mood board</option>
-          {lists.boards.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
-        </Choice>.
-          {' '}Write with <Edit field="commission-writer">{assignment.model || assignment.providerId || 'default writer'}</Edit>.</p>
-        {visual && subjects.some(s => s.source !== 'existing') && <p>Design subjects with <Edit field="commission-design">{form.design.model || form.design.providerId || assignment.model || assignment.providerId || 'same writer'}</Edit>.</p>}
-        {visual && <p>
-          {castSheets && <>Cast sheets with <Edit field="commission-gen-castSheets">{renderName(pin, models.image)}</Edit>. </>}
-          {(production.openingFrame && video || subjects.some(s => s.sheet && s.type !== 'character')) && <>References with <Edit field="commission-gen-references">{renderName(production.references, models.image)}</Edit>. </>}
-          Render with <Edit field={`commission-gen-${ability}Mode`}>{renderName(renderer, models[ability])}</Edit>.
-        </p>}
+        {generation.durationMode && <span className="inline-flex">{fields.filter(isDuration).map(control)}</span>}
+        {fields.filter(f => !isDuration(f)).map(control)}
       </div>
-      {output && <p className="border-t border-port-border pt-3 text-xs text-port-text-muted">{output.outcome}</p>}
+      {output && <p className="text-xs text-port-text-muted">{output.outcome}</p>}
       {destination === 'music-video-project' && <SongPicker key={production.trackId} trackId={production.trackId} patchForm={patchForm} />}
       {destination === 'image-to-3d' && <Model3dPicker production={production} patchForm={patchForm} />}
+      {fields.map(({ key }) => limits[key] && (
+        <p key={key} id={`commission-gen-${key}-limit`} role="status" className={`text-xs ${limits[key].seconds && Number(generation[key]) > limits[key].seconds ? 'text-port-error' : 'text-port-text-muted'}`}>{limits[key].text}</p>
+      ))}
+      {formatIssue && <p role="status" className="text-xs text-port-warning">{formatIssue}</p>}
+      {warning && <p className="text-xs text-port-warning">{warning}</p>}
+      {((quality.shown && quality.partly) || generation.durationMode === 'auto') && (
+        <div className="flex flex-wrap gap-x-2 text-xs text-port-text-muted">
+          {quality.shown && quality.partly && <span>Cloud backends ignore Quality.</span>}
+          {generation.durationMode === 'auto' && <span>Auto length is at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</span>}
+        </div>
+      )}
     </section>
   );
 }

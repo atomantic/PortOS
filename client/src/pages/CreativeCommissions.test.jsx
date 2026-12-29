@@ -207,7 +207,7 @@ describe('New Commission preset flow', () => {
     fireEvent.click(starter);
 
     expect(drawer.getByLabelText('Name')).toHaveValue('Morning sketches');
-    expect(drawer.getByLabelText(/enabled/iu)).not.toBeChecked();
+    expect(drawer.getByLabelText('Run on schedule')).not.toBeChecked();
     expect(createCommission).not.toHaveBeenCalled();
     fireEvent.click(drawer.getByRole('button', { name: 'Create' }));
 
@@ -239,7 +239,8 @@ describe('New Commission preset flow', () => {
     change('Name', 'Harbor');
     change('Intent', 'A rider boards the ferry.');
     change('Creative output', 'film');
-    change('Clip length', '8');
+    change('Video length', '8');
+    fireEvent.click(screen.getByRole('button', { name: 'Add cast member' }));
     fireEvent.click(screen.getByRole('button', { name: 'Invent cast member' }));
     change('Save cast member 1', 'new');
     fireEvent.click(screen.getByLabelText('Render a sheet for each'));

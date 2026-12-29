@@ -331,6 +331,7 @@ describe('CommissionConfigForm video duration controls', () => {
 
     it('shows a chosen model that is gone from this machine, and not the default', async () => {
       render(<StoredHarness generation={{ videoModelId: 'example-removed' }} />);
+      fireEvent.click(screen.getByRole('button', { name: /^Video example-removed/ }));
       expect(await screen.findByRole('option', { name: 'example-removed (not on this machine)' })).toBeInTheDocument();
       expect(screen.getByLabelText('Local video model')).toHaveDisplayValue('example-removed (not on this machine)');
     });
@@ -370,6 +371,7 @@ describe('CommissionConfigForm video duration controls', () => {
 it('keeps a newly selected model when that selection clears unsupported effort', async () => {
   api.getProviders.mockResolvedValue({ providers: [{ id: 'agent', type: 'cli', enabled: true, name: 'Example agent', models: ['thinking', 'plain'], effortLevels: ['low', 'high'], effortLevelsByModel: { thinking: ['low', 'high'], plain: [] } }] });
   render(<Harness assignment={{ providerId: 'agent', model: 'thinking', effort: 'high' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Writer thinking' }));
   await waitFor(() => expect(screen.getByLabelText('Thinking effort')).toHaveValue('high'));
   const modelSelect = screen.getAllByRole('combobox').find(select => [...select.options].some(option => option.value === 'plain'));
   fireEvent.change(modelSelect, { target: { value: 'plain' } });
@@ -587,6 +589,7 @@ describe('CommissionConfigForm catalog entries', () => {
       return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
     }
     render(<SeedHarness />);
+    fireEvent.click(screen.getByText('7 catalog entries'));
     expect(await screen.findByText('Entry ing-1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Missing entry (gone)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add entries' }));
@@ -622,20 +625,22 @@ describe('visual production setup', () => {
     const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     const click = name => fireEvent.click(screen.getByRole('button', { name }));
     render(<Editor />);
-    await waitFor(() => expect(screen.getByLabelText('Setting')).toContainHTML('Island'));
+    await waitFor(() => expect(screen.getByLabelText('Universe')).toContainHTML('Island'));
     change('Creative output', 'film');
-    change('Clip length', '8');
-    change('Frame shape', '9:16');
-    change('Render quality', 'high');
-    change('Setting', 'u1');
-    change('Style board', 'b1');
+    change('Video length', '8');
+    change('Aspect ratio', '9:16');
+    change('Quality', 'high');
+    change('Universe', 'u1');
+    change('Mood board', 'b1');
     expect(screen.getByLabelText('Universe')).toHaveValue('u1');
     expect(screen.getByLabelText('Mood board')).toHaveValue('b1');
+    click('Add cast member');
     click('Choose cast member');
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Keeper' }));
     expect(api.listCatalogIngredients).toHaveBeenCalledWith(expect.objectContaining({ type: 'character' }));
     click('Add Selected');
     expect(await screen.findByRole('link', { name: 'Keeper' })).toHaveAttribute('href', '/casting/cat-chr-1');
+    click('Add cast member');
     click('Invent cast member');
     change('Save cast member 2', 'new');
     change('Number of new cast member 2', '2');
@@ -644,23 +649,42 @@ describe('visual production setup', () => {
       { id: 'pin-1', type: 'text', text: 'Copper buttons' },
       { id: 'pin-2', type: 'image', imageUrl: 'https://example.invalid/pin.png' },
     ] });
-    fireEvent.change(screen.getAllByLabelText('Sample one pin per subject')[1], { target: { value: 'b1' } });
+    fireEvent.change(screen.getByLabelText('Sample one pin per subject'), { target: { value: 'b1' } });
     click('Preview sample pins');
     expect(await screen.findByText('Copper buttons')).toBeInTheDocument();
     expect(screen.queryByAltText('Board pin')).toBeNull();
     fireEvent.click(screen.getByLabelText('Render a sheet for each'));
     expect(screen.getByLabelText(/Render an opening frame/)).toBeChecked();
+    click('Add environment');
     click('Invent environment');
+    click('Add object');
     click('Invent object');
     await waitFor(() => expect(screen.getByLabelText('Design provider')).toContainHTML('Design API'));
+    click(/^Design /);
+    expect(screen.getByLabelText('Design provider')).toBeVisible();
     change('Design provider', 'design');
     change('Design model', 'writer');
+    click(/^References /);
+    expect(screen.getByLabelText('Reference images')).toBeVisible();
     change('Reference images', 'local');
     change('Reference image model', 'wide');
+    click(/^Cast sheets /);
+    expect(screen.getByLabelText('Cast sheets')).toBeVisible();
     change('Cast sheets', 'local');
     change('Cast sheet model', 'portrait');
+    click(/^Video /);
+    expect(screen.getByLabelText('Video backend')).toBeVisible();
     change('Video backend', 'local');
     change('Local video model', 'motion');
+    expect(screen.queryByRole('region', { name: 'Brief preview' })).toBeNull();
+    click('Read brief');
+    const review = screen.getByRole('region', { name: 'Brief preview' });
+    expect(review).toHaveTextContent('Film project · 8 sec');
+    expect(review).toHaveTextContent('Take cinematography cues from Storm');
+    expect(review).toHaveTextContent('Design 2 new cast members using one random pin each from Storm and save to Casting');
+    expect(review).toHaveTextContent('Twin navigators');
+    expect(review).toHaveTextContent('References · Landscape / Cast sheets · Portrait / Video · Motion');
+    click('Hide brief');
     const payload = toPayload(latest);
     expect(validateForm(latest)).toBeNull();
     expect(payload.brief.constraints).toEqual({ universeId: 'u1', moodBoardId: 'b1' });

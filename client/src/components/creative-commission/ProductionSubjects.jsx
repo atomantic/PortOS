@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { subjectSampleWords } from '../../../../server/lib/moodBoardStyleContext.js';
 import { getMoodBoard } from '../../services/apiMoodBoard.js';
 import { moodBoardItemSrc } from '../../lib/moodBoardItemSrc.js';
@@ -10,7 +10,7 @@ import { Link } from '../../lib/router/index.js';
 import useCatalogCards from '../../hooks/useCatalogCards.js';
 import IngredientPicker from '../IngredientPicker.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
-import { Plus, X } from '../icons';
+import { Box, Check, Eye, Images, Mountain, Palette, Plus, Trash2, UserRound } from '../icons';
 import { inputCls, productionCounts } from './commissionForm.js';
 
 const EMPTY = [];
@@ -28,10 +28,15 @@ export function BoardSamples({ id, subject = false, sheet = false }) {
     });
   }, [id]);
   const { items, state, error, retry } = useListResource(load, { enabled: open });
+  const preview = useRef(null);
+  useEffect(() => {
+    if (open && state === 'ready') preview.current.scrollIntoView?.({ block: 'nearest' });
+  }, [open, state]);
   const pins = subject && !sheet ? items.filter(pin => pin.words) : items;
   return (
-    <div className="space-y-2 text-xs text-port-text-muted">
-      <button type="button" className="text-port-accent hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div ref={preview} className="min-w-0 scroll-mb-20 space-y-2 text-xs text-port-text-muted">
+      <button type="button" className="inline-flex min-h-7 items-center gap-1 text-port-accent-text hover:underline pointer-coarse:min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Eye size={14} aria-hidden="true" />
         {open ? 'Hide' : 'Preview'} {subject ? 'sample pins' : 'board'}
       </button>
       {open && state === 'loading' && <p>Loading pins…</p>}
@@ -47,20 +52,59 @@ export function BoardSamples({ id, subject = false, sheet = false }) {
               </li>
             ))}
           </ul>
-          {subject && <p>Each subject gets a random pin at run time. A sheet also uses its image when the model supports it.</p>}
+          {subject && <p>Each run picks a random pin per subject. Compatible sheet models also use the pin’s image.</p>}
         </>)}
     </div>
   );
 }
 
-function SubjectRow({ boards, index, subject, card, missing, change, remove }) {
+const types = {
+  character: { label: 'Cast', icon: UserRound, color: 'bg-port-accent/15 text-port-accent-text' },
+  place: { label: 'Set', icon: Mountain, color: 'bg-port-success/15 text-port-success-text' },
+  object: { label: 'Object', icon: Box, color: 'bg-port-warning/15 text-port-warning-text' },
+};
+
+function SubjectTile({ subject, card, missing, editing, onClick }) {
+  const { type, source, count, sheet, sampleBoardId } = subject;
+  const { icon: Icon, color } = types[type];
+  const { singular, label } = libraryForType(type);
+  const existing = source === 'existing';
+  const title = existing ? missing ? `Missing ${singular}` : card?.name || 'Loading…' : subject.direction || `New ${singular}`;
+  const status = existing ? 'Catalog' : source === 'new' ? `Save to ${label}` : 'This run only';
+  return (
+    <button type="button" title={title} aria-expanded={editing} onClick={onClick}
+      className={`flex min-w-0 flex-[1_0_8.5rem] items-center gap-2 rounded-lg border p-1.5 text-left text-xs hover:border-port-accent/60 ${editing ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg/50'}`}>
+      {card?.thumbnailKey && !missing
+        ? <img alt="" loading="lazy" src={`/data/images/${encodeURIComponent(card.thumbnailKey)}`} className="size-9 shrink-0 rounded-md object-cover" />
+        : <span className={`flex size-9 shrink-0 items-center justify-center rounded-md ${color}`}><Icon size={18} aria-hidden="true" /></span>}
+      <span className="min-w-0 flex-1">
+        <span className={`line-clamp-2 wrap-anywhere font-medium ${missing ? 'text-port-warning' : 'text-port-text'}`}>
+          {!existing && count > 1 && <strong>{count} × </strong>}{title}
+        </span>
+        <span className="flex items-center gap-1 text-port-text-muted">
+          <span className="truncate">{status}</span>
+          {sheet && <Images size={12} aria-label="Render sheet" className="shrink-0 text-port-accent-text" />}
+          {sampleBoardId && <Palette size={12} aria-label="Board sample" className="shrink-0 text-port-accent-text" />}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function SubjectRow({ boards, index, subject, card, missing, change, remove, close }) {
+  const direction = useRef(null);
+  const editor = useRef(null);
+  useEffect(() => {
+    direction.current.focus({ preventScroll: true });
+    editor.current.scrollIntoView?.({ block: 'nearest' });
+  }, []);
   const { type, source, ingredientId, sheet } = subject;
   const { singular, label } = libraryForType(type);
   const title = `${singular} ${index + 1}`;
   const id = `commission-subject-${index}`;
   const existing = source === 'existing';
   return (
-    <div className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-bg/50 p-3">
+    <div ref={editor} className="min-w-0 scroll-mb-20 space-y-2 rounded-lg border border-port-border bg-port-bg/50 p-2">
       <div className={`grid items-center gap-2 ${existing ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto_3.5rem_auto]'}`}>
         {existing ? (
           missing || (card && card.type !== type)
@@ -81,11 +125,11 @@ function SubjectRow({ boards, index, subject, card, missing, change, remove }) {
           </>
         )}
         <button type="button" aria-label={`Remove ${card?.name || title}`} onClick={remove}
-          className="flex size-9 shrink-0 items-center justify-center text-port-text-muted hover:text-port-text pointer-coarse:size-11">
-          <X size={16} aria-hidden="true" />
+          className="flex size-9 shrink-0 items-center justify-center text-port-text-muted hover:text-port-error pointer-coarse:size-11">
+          <Trash2 size={16} aria-hidden="true" />
         </button>
       </div>
-      <input id={`${id}-direction`} aria-label={`Direction for ${title}`} maxLength={PRODUCTION_DIRECTION_MAX} value={subject.direction} className={inputCls}
+      <input ref={direction} id={`${id}-direction`} aria-label={`Direction for ${title}`} maxLength={PRODUCTION_DIRECTION_MAX} value={subject.direction} className={inputCls}
         placeholder={placeholders[type]} onChange={e => change({ direction: e.target.value })} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
         <label htmlFor={`${id}-board`}>Sample one pin per subject</label>
@@ -97,10 +141,13 @@ function SubjectRow({ boards, index, subject, card, missing, change, remove }) {
         </select>
       </div>
       {subject.sampleBoardId && <BoardSamples key={subject.sampleBoardId} id={subject.sampleBoardId} subject sheet={sheet} />}
-      <label htmlFor={id} className="flex items-center gap-2 text-xs text-port-text">
-        <input id={id} type="checkbox" checked={sheet} onChange={e => change({ sheet: e.target.checked })} />
-        {existing ? 'Add a new sheet to this entry' : 'Render a sheet for each'}
-      </label>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="flex min-h-8 items-center gap-2 text-xs text-port-text pointer-coarse:min-h-11">
+          <input id={id} type="checkbox" checked={sheet} onChange={e => change({ sheet: e.target.checked })} />
+          {existing ? 'Add a new sheet to this entry' : 'Render a sheet for each'}
+        </label>
+        <button type="button" onClick={close} className="port-btn port-btn-secondary"><Check size={14} aria-hidden="true" />Done</button>
+      </div>
     </div>
   );
 }
@@ -113,56 +160,74 @@ export function useProductionCards(production) {
 export default function ProductionSubjects({ production, selected, boards, video, universeId, patchForm }) {
   const { subjects, openingFrame } = production;
   const [picking, setPicking] = useState(null);
+  const [adding, setAdding] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const subject = subjects[editing];
   const ids = subjects.map(s => s.ingredientId).filter(Boolean);
   const { cards, missing, error, retry } = selected;
   const { total, saves, sheets } = productionCounts(production);
   const room = Math.max(0, PRODUCTION_SUBJECT_MAX - total);
   const setSubjects = next => patchForm(['production', 'subjects'], next);
-  const add = entries => setSubjects([...subjects, ...entries.map(({ type, id }) => ({
+  const append = entries => {
+    if (!entries.length) return;
+    setAdding(null);
+    setEditing(subjects.length);
+    setSubjects([...subjects, ...entries]);
+  };
+  const add = entries => append(entries.map(({ type, id }) => ({
     type, source: 'existing', ingredientId: id, direction: '', sheet: false,
-  }))]);
+  })));
   const change = (index, patch) => {
     setSubjects(subjects.map((s, i) => i === index ? { ...s, ...patch } : s));
     if (video && patch.sheet) patchForm(['production', 'openingFrame'], true);
   };
 
+  const isMissing = s => missing.includes(s.ingredientId) || (!!cards[s.ingredientId] && cards[s.ingredientId].type !== s.type);
+  const close = () => setEditing(null);
   return (
-    <section className="min-w-0 space-y-3 border-t border-port-border pt-4">
-      <h3 className="text-sm font-semibold text-port-text">Cast, environments &amp; objects</h3>
-      <p className="text-xs text-port-text-muted">Mix catalog picks with new designs. Saved designs create fresh catalog entries on every run.</p>
-      {error && <ListLoadError what="the selected subjects" error={error} onRetry={retry} />}
-      {PRODUCTION_TYPES.map(type => {
-        const { label, singular } = libraryForType(type);
-        return (
-          <div className="space-y-2" key={type}>
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="mr-auto text-sm font-medium text-port-text">{label}</h4>
-              <button type="button" id={type === 'character' ? 'commission-add-subject' : undefined} className="port-btn port-btn-secondary" disabled={!room} aria-label={`Choose ${singular}`} onClick={() => setPicking(type)}>Choose</button>
-              <button type="button" className="port-btn port-btn-secondary" disabled={!room} aria-label={`Invent ${singular}`}
-                onClick={() => setSubjects([...subjects, { type, source: 'temporary', count: 1, direction: '', sheet: false }])}>
-                <Plus size={14} aria-hidden="true" /> Invent
-              </button>
-            </div>
-            {subjects.map((subject, index) => subject.type === type && (
-              <SubjectRow boards={boards} key={subject.ingredientId || `${type}-${index}`} index={index} subject={subject}
-                card={cards[subject.ingredientId]} missing={missing.includes(subject.ingredientId)}
-                change={patch => change(index, patch)} remove={() => setSubjects(subjects.filter((_, i) => i !== index))} />
-            ))}
-          </div>
-        );
-      })}
-      {total > PRODUCTION_SUBJECT_MAX && <p role="alert" className="text-xs text-port-warning">Reduce the total to {PRODUCTION_SUBJECT_MAX} subjects before saving.</p>}
-      {video && <label className="flex items-start gap-2 text-sm text-port-text" htmlFor="commission-opening-frame">
-        <input id="commission-opening-frame" type="checkbox" className="mt-1" checked={openingFrame} disabled={sheets > 0}
-          onChange={e => patchForm(['production', 'openingFrame'], e.target.checked)} />
-        Render an opening frame and use it to start the video
-      </label>}
-      {(total > 0 || (video && openingFrame)) && (
-        <div aria-live="polite" className="space-y-1 rounded-lg bg-port-card p-3 text-xs text-port-text">
-          <p>{formatCount(total)} of {PRODUCTION_SUBJECT_MAX} subjects · {formatCount(saves)} new catalog {saves === 1 ? 'entry' : 'entries'} · {formatCount(sheets)} {sheets === 1 ? 'sheet' : 'sheets'}{video && openingFrame ? ' · 1 opening frame' : ''} per run</p>
-          <p className="text-port-text-muted">Reference images guide the scene up to the image model’s input limit. The prompt describes every subject.</p>
+    <section className="min-w-0 space-y-2 border-t border-port-border pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-port-text">Subjects
+          <span className="text-xs font-normal text-port-text-muted">{formatCount(total)}/{PRODUCTION_SUBJECT_MAX}</span>
+        </h3>
+        <div className="flex gap-1">
+          {PRODUCTION_TYPES.map(type => (
+            <button type="button" key={type} aria-label={`Add ${libraryForType(type).singular}`} title={`Add ${libraryForType(type).singular}`} aria-expanded={adding === type} disabled={!room}
+              onClick={() => { close(); setAdding(adding === type ? null : type); }}
+              className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-port-accent-text hover:bg-port-accent/10 disabled:opacity-50 aria-expanded:bg-port-accent/15 pointer-coarse:min-h-11">
+              <Plus size={13} aria-hidden="true" />{types[type].label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {adding && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-port-bg/50 p-2">
+          <button type="button" className="port-btn port-btn-secondary" aria-label={`Choose ${libraryForType(adding).singular}`}
+            onClick={() => setPicking(adding)}>Choose from {libraryForType(adding).label}</button>
+          <button type="button" className="port-btn port-btn-secondary" aria-label={`Invent ${libraryForType(adding).singular}`}
+            onClick={() => append([{ type: adding, source: 'temporary', count: 1, direction: '', sheet: false }])}>Invent new</button>
         </div>
       )}
+      {error && <ListLoadError what="the selected subjects" error={error} onRetry={retry} />}
+      {subjects.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {subjects.map((entry, i) => (
+            <SubjectTile key={entry.ingredientId || `${entry.type}-${i}`} subject={entry} card={cards[entry.ingredientId]} missing={isMissing(entry)}
+              editing={editing === i} onClick={() => { setAdding(null); setEditing(editing === i ? null : i); }} />
+          ))}
+        </div>
+      )}
+      {subject && <SubjectRow key={editing} index={editing} subject={subject} boards={boards} card={cards[subject.ingredientId]} missing={isMissing(subject)}
+        change={patch => change(editing, patch)} close={close} remove={() => { setSubjects(subjects.filter((_, i) => i !== editing)); close(); }} />}
+      {total > PRODUCTION_SUBJECT_MAX && <p role="alert" className="text-xs text-port-warning">Reduce the total to {PRODUCTION_SUBJECT_MAX} subjects before saving.</p>}
+      {(video || total > 0) && <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-port-text-muted">
+        {video && <label className="flex min-h-7 items-center gap-2 text-port-text pointer-coarse:min-h-11" htmlFor="commission-opening-frame">
+          <input id="commission-opening-frame" aria-label="Render an opening frame" type="checkbox" checked={openingFrame} disabled={sheets > 0}
+            onChange={e => patchForm(['production', 'openingFrame'], e.target.checked)} />
+          Opening frame
+        </label>}
+        {total > 0 && <span aria-live="polite">{formatCount(saves)} {saves === 1 ? 'save' : 'saves'} · {formatCount(sheets)} {sheets === 1 ? 'sheet' : 'sheets'} per run</span>}
+      </div>}
       {picking && <IngredientPicker open type={picking} multi maxSelected={room} onSelect={add} onClose={() => setPicking(null)}
         excludeIds={ids.flatMap(id => [id, cards[id]?.canonicalId].filter(Boolean))} preferUniverseId={universeId || null} />}
     </section>
