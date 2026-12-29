@@ -169,6 +169,7 @@ describe('InstanceFeaturesTab', () => {
     mock.getInstanceFeatures.mockResolvedValue({ features: [JIRA_FEATURE] });
     render(<InstanceFeaturesTab />);
 
+    fireEvent.click(await screen.findByText('JIRA'));
     expect(await screen.findByText(/this install has JIRA configured/i)).toBeInTheDocument();
   });
 
@@ -178,6 +179,7 @@ describe('InstanceFeaturesTab', () => {
     });
     render(<InstanceFeaturesTab />);
 
+    fireEvent.click(await screen.findByText('JIRA'));
     expect(await screen.findByText(/no JIRA instance is configured yet/i)).toBeInTheDocument();
   });
 
@@ -186,6 +188,7 @@ describe('InstanceFeaturesTab', () => {
     render(<MemoryRouter><InstanceFeaturesTab /></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Instance features' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Sidebar visibility' })).toBeNull();
     expect(screen.queryByText('Audit priority')).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Worlds GitHub repository' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Install & enable' })).toBeInTheDocument();
@@ -469,6 +472,7 @@ describe('InstanceFeaturesTab', () => {
       const groupToggle = screen.getByRole('switch', { name: 'Comms feature group' });
       expect(groupToggle).toHaveAttribute('aria-checked', 'true');
 
+      fireEvent.click(screen.getByText('Comms member overrides'));
       // Every member gets a three-way override control instead of a switch.
       for (const label of ['iMessage', 'Signal', 'FaceTime Audio']) {
         const control = screen.getByRole('group', { name: `${label} override` });
@@ -503,6 +507,7 @@ describe('InstanceFeaturesTab', () => {
 
       await waitFor(() => expect(mock.updateInstanceFeatureGroup).toHaveBeenCalledWith('comms', false, { silent: true }));
       expect(await screen.findByRole('switch', { name: 'Comms feature group' })).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(screen.getByText('Comms member overrides'));
       // All three members are hidden by the off group with no override of their own.
       expect(screen.getAllByText('hidden by the group toggle above', { exact: false })).toHaveLength(3);
     });
@@ -514,6 +519,7 @@ describe('InstanceFeaturesTab', () => {
       });
       render(<InstanceFeaturesTab />);
 
+      fireEvent.click(await screen.findByText('Comms member overrides'));
       const control = await screen.findByRole('group', { name: 'FaceTime Audio override' });
       fireEvent.click(within(control).getByRole('button', { name: 'On (FaceTime Audio)' }));
 
@@ -528,6 +534,7 @@ describe('InstanceFeaturesTab', () => {
       });
       render(<InstanceFeaturesTab />);
 
+      fireEvent.click(await screen.findByText('Comms member overrides'));
       const control = await screen.findByRole('group', { name: 'iMessage override' });
       fireEvent.click(within(control).getByRole('button', { name: 'Off (iMessage)' }));
 
@@ -546,6 +553,7 @@ describe('InstanceFeaturesTab', () => {
       });
       render(<InstanceFeaturesTab />);
 
+      fireEvent.click(await screen.findByText('Comms member overrides'));
       const control = await screen.findByRole('group', { name: 'iMessage override' });
       expect(within(control).getByRole('button', { name: 'Off (iMessage)' })).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(within(control).getByRole('button', { name: 'Inherit (iMessage)' }));
@@ -576,26 +584,56 @@ describe('InstanceFeaturesTab', () => {
     });
   });
 
-  describe('sidebar domains', () => {
-    it('renders Sidebar domains separately from Instance features and toggles them via updateNavDomains', async () => {
-      mock.getInstanceFeatures.mockResolvedValue({
-        features: [POST_FEATURE],
-        domains: [
-          { id: 'brain-training', label: 'Brain Training', description: 'Brain Training navigation.', enabled: true },
-        ],
-      });
-      render(<InstanceFeaturesTab />);
+  it('filters group members, opens their controls and reports an empty search', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE, IMESSAGE_FEATURE, SIGNAL_FEATURE], groups: [COMMS_GROUP] });
+    render(<InstanceFeaturesTab />);
+    const search = await screen.findByRole('searchbox', { name: 'Search instance features' });
+    fireEvent.change(search, { target: { value: 'SIGNAL' } });
+    expect(screen.getByText('Comms member overrides').closest('details')).toHaveAttribute('open');
+    expect(screen.getByRole('group', { name: 'Signal override' })).toBeInTheDocument();
+    expect(screen.queryByText('iMessage')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'POST on this instance' })).toBeNull();
+    fireEvent.change(search, { target: { value: 'missing feature' } });
+    expect(screen.getByText('No matches for this search.')).toBeInTheDocument();
+    expect(mock.updateInstanceFeatureGroup).not.toHaveBeenCalled();
+    expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+  });
 
-      const domainToggle = await screen.findByRole('switch', { name: 'Show Brain Training in navigation' });
-      expect(screen.getByRole('heading', { name: 'Sidebar domains' })).toBeInTheDocument();
-      expect(screen.getByRole('switch', { name: 'POST on this instance' })).toBeInTheDocument();
+  it('switches between instance and navigation controls without saving and filters the selected view', async () => {
+    const user = userEvent.setup();
+    const domains = [
+      { id: 'brain-training', label: 'Brain Training', description: 'Practice', enabled: true },
+      { id: 'art', label: 'Art', description: 'Drawing', enabled: false },
+    ];
+    mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE, JIRA_FEATURE], domains });
+    render(<InstanceFeaturesTab />);
 
-      fireEvent.click(domainToggle);
-      await waitFor(() => {
-        expect(mock.updateNavDomains).toHaveBeenCalledWith({ 'brain-training': false }, { silent: true });
-      });
-      expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
-      expect(await screen.findByRole('switch', { name: 'Show Brain Training in navigation' })).toBeInTheDocument();
-    });
+    const instance = await screen.findByRole('tab', { name: 'Instance features', selected: true });
+    expect(screen.getByRole('switch', { name: 'POST on this instance' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /in navigation/ })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sprint' } });
+    expect(screen.getByRole('switch', { name: 'JIRA on this instance' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'POST on this instance' })).toBeNull();
+
+    instance.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Sidebar visibility', selected: true })).toHaveFocus();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    await user.type(screen.getByRole('searchbox'), 'practice');
+    const domain = screen.getByRole('switch', { name: 'Show Brain Training in navigation' });
+    expect(screen.queryByRole('switch', { name: 'Show Art in navigation' })).toBeNull();
+    expect(mock.updateNavDomains).not.toHaveBeenCalled();
+    expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+
+    mock.updateNavDomains.mockResolvedValue({ features: [POST_FEATURE, JIRA_FEATURE], domains: [{ ...domains[0], enabled: false }, domains[1]] });
+    await user.click(domain);
+    expect(mock.updateNavDomains).toHaveBeenCalledExactlyOnceWith({ 'brain-training': false }, { silent: true });
+    expect(domain).toHaveAttribute('aria-checked', 'false');
+    expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+
+    await user.click(instance);
+    await user.click(screen.getByRole('switch', { name: 'POST on this instance' }));
+    expect(mock.updateInstanceFeature).toHaveBeenCalledExactlyOnceWith('post', false, { silent: true });
+    expect(mock.updateNavDomains).toHaveBeenCalledTimes(1);
   });
 });
