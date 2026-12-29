@@ -113,6 +113,18 @@ describe.skipIf(!ffmpeg || !ffprobe)('animated GIF clip import', () => {
   });
 });
 
+it('stores an animated GIF as it is when the library upload asks for it', async () => {
+  const images = await Promise.all(['red', 'blue'].map((background) =>
+    sharp({ create: { width: 8, height: 8, channels: 3, background } }).png().toBuffer()));
+  const file = await sharp(images, { join: { animated: true } }).gif({ loop: 0 }).toBuffer();
+  const res = await multipart('/api/image-gen/upload', { file, name: 'loop.gif', fields: { keepAnimation: 'true' } });
+  expect(res.status, res.body.error).toBe(200);
+  expect(res.body.filename).toMatch(/\.gif$/);
+  expect(readFileSync(join(ROOT(), 'images', res.body.filename)).equals(file)).toBe(true);
+  const listed = await request(app).get('/api/image-gen/gallery');
+  expect(JSON.stringify(listed.body)).toContain(res.body.filename);
+});
+
 describe('upload with origin and target', () => {
   it('uploads a clip onto a Music Video shot and selects it with its prompt, model and sources', async () => {
     const target = await musicVideo();

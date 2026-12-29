@@ -77,7 +77,7 @@ import {
 import { enqueueLoggedImage, executeImageGenerate, queuedImageResponse, submitObservedImage } from '../services/imageGen/submitJob.js';
 import { originFields } from '../services/mediaPlacement/originFields.js';
 import { placeUpload } from '../services/mediaPlacement/placeUpload.js';
-import { mediaUploadFieldsSchema } from '../lib/mediaUploadValidation.js';
+import { imageUploadFieldsSchema } from '../lib/mediaUploadValidation.js';
 const router = Router();
 
 router.get('/runway-models', asyncHandler(async (_req, res) => {
@@ -312,17 +312,17 @@ const placeUploadedImage = (saved, target, originalName) => placeUpload(saved, t
 router.post('/upload', optionalUpload('file'), asyncHandler(async (req, res) => {
   if (req.file) {
     try {
-      const { origin, target } = validateRequest(mediaUploadFieldsSchema, req.body ?? {});
+      const { origin, target, keepAnimation } = validateRequest(imageUploadFieldsSchema, req.body ?? {});
       const originalName = basename(req.file.originalname || '').slice(0, 200);
-      const saved = await local.saveUploadedGalleryImage(null, req.file.path, undefined, { ...(originalName ? { originalName } : {}), ...originFields(origin) });
+      const saved = await local.saveUploadedGalleryImage(null, req.file.path, undefined, { ...(originalName ? { originalName } : {}), ...originFields(origin) }, { keepAnimation });
       return res.json(await placeUploadedImage(saved, target, originalName));
     } finally {
       await unlinkGuarded(req.file.path).catch(() => {});
     }
   }
-  const { data, origin, target } = validateRequest(uploadImageSchema, req.body);
-  const saved = origin
-    ? await local.saveUploadedGalleryImage(data, undefined, undefined, originFields(origin))
+  const { data, origin, target, keepAnimation } = validateRequest(uploadImageSchema, req.body);
+  const saved = origin || keepAnimation
+    ? await local.saveUploadedGalleryImage(data, undefined, undefined, originFields(origin), { keepAnimation })
     : await local.saveUploadedGalleryImage(data);
   res.json(await placeUploadedImage(saved, target));
 }));

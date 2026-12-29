@@ -137,7 +137,7 @@ it('uploads images to the gallery from the Recent renders header and refreshes',
   const input = container.querySelector('input[type="file"]');
   const file = new File(['png'], 'cast.png', { type: 'image/png' });
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
-  expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true });
+  expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true, keepAnimation: true });
   expect(refreshGallery).toHaveBeenCalledTimes(1);
   expect(toast.success).toHaveBeenCalledWith('Uploaded image to gallery');
 });

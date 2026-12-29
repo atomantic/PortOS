@@ -1,9 +1,9 @@
-import { open, rename } from 'node:fs/promises';
+import { open, rename, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { trashFiles } from '../../lib/trashFiles.js';
-import { atomicWrite, assertSafeFilename, ensureDir, listDirectoryByExtension, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
+import { atomicWrite, assertSafeFilename, copyFileGuarded, ensureDir, listDirectoryByExtension, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { extractPngGenerationMetadata, extractPngGenerationMetadataFile } from '../../lib/pngMetadata.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -42,21 +42,23 @@ export const MAX_GALLERY_UPLOAD_PIXELS = 96 * 1000 * 1000;
  * (a record pointing at `/data/images/<f>` ships its bytes to peers; a
  * `/api/uploads/<f>` path does not). The payload is sniffed by magic bytes —
  * the client-supplied name/extension is not trusted — and a non-image is
- * rejected with a 400, then re-encoded to **PNG** so the saved file is a
- * first-class gallery citizen: it lists in `/image-gen/gallery` and deletes via
- * `deleteImage`. Returns the bare gallery
+ * rejected with a 400, then re-encoded to **PNG**. With `keepAnimation`, a GIF of
+ * two or more frames is stored byte for byte as `.gif` instead; callers that need
+ * a still (reference images, shot frames) leave it off. Returns the bare gallery
  * filename and its `/data/images/` mount path for the caller to store.
  *
  * @param {string|null} base64Data - Legacy raw base64 image bytes
  * @param {string} [tempPath] - Server-staged multipart file, preferred over base64
  * @param {string} [generationPrompt] - Original prompt from the generation service
+ * @param {object} [generation] - Provider import's model and inputs, see below
+ * @param {{ keepAnimation?: boolean }} [options]
  * @returns {Promise<{ filename: string, path: string, metadata: object }>}
  */
 /**
  * `generation` records a provider import's model and inputs in the sidecar along with
  * the saved pixel size; plain uploads omit it and keep their metadata as before.
  */
-export async function saveUploadedGalleryImage(base64Data, tempPath, generationPrompt, generation) {
+export async function saveUploadedGalleryImage(base64Data, tempPath, generationPrompt, generation, { keepAnimation = false } = {}) {
   const input = tempPath || Buffer.from(base64Data, 'base64');
   let header = input;
   if (tempPath) {
@@ -78,21 +80,22 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
     ? await extractPngGenerationMetadataFile(tempPath)
     : extractPngGenerationMetadata(input));
   if (generationPrompt) Object.assign(metadata, { prompt: generationPrompt, sentPrompt: generationPrompt });
-  // Normalize to PNG so the gallery's PNG-only list/delete paths manage it.
-  // `.rotate()` with no args bakes in EXIF orientation before the metadata is
-  // dropped, so a camera-JPEG portrait isn't saved sideways/upside-down.
-  const filename = `upload-${randomUUID().slice(0, 8)}.png`;
+  const { default: sharp } = await import('sharp');
+  const readable = (work) => work.catch(() => {
+    throw new ServerError('That file could not be read as an image', { status: 400, code: 'UNSUPPORTED_IMAGE' });
+  });
+  const image = sharp(input, { limitInputPixels: MAX_GALLERY_UPLOAD_PIXELS });
+  const source = keepAnimation && detected.format === 'gif' ? await readable(image.metadata()) : null;
+  const animated = source?.pages > 1;
+  const filename = `upload-${randomUUID().slice(0, 8)}${animated ? '.gif' : '.png'}`;
   await ensureDir(PATHS.images);
   const output = join(PATHS.images, filename);
   const staging = `${output}.tmp`;
   try {
-    const { default: sharp } = await import('sharp');
-    let size;
-    try {
-      size = await sharp(input, { limitInputPixels: MAX_GALLERY_UPLOAD_PIXELS }).rotate().png().toFile(staging);
-    } catch {
-      throw new ServerError('That file could not be read as an image', { status: 400, code: 'UNSUPPORTED_IMAGE' });
-    }
+    // `.rotate()` with no args bakes in EXIF orientation before the metadata is
+    // dropped, so a camera-JPEG portrait isn't saved sideways/upside-down.
+    const size = animated ? source : await readable(image.rotate().png().toFile(staging));
+    if (animated) await (tempPath ? copyFileGuarded(tempPath, staging) : writeFile(staging, input));
     if (generation) Object.assign(metadata, generation, { width: size.width, height: size.height });
     // Encoding stays outside admission. Publish the final file, metadata, and
     // derived database row together so a backup cannot split those writes.
@@ -101,7 +104,7 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
       // PNG normalization strips source text chunks; keep their bounded
       // projection in the gallery sidecar for listings and later attachments.
       if (Object.keys(metadata).length > 0) {
-        await atomicWrite(join(PATHS.images, filename.replace('.png', '.metadata.json')), metadata);
+        await atomicWrite(sidecarPathForImage(filename), metadata);
       }
       await refreshImageIndex(filename);
       import('../imageVerifier.js').then(async ({ getVerifierSettings, verifyImageAsync }) => {
@@ -110,7 +113,7 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
           verifyImageAsync(filename, { isImport: true, prompt: metadata?.prompt || '' });
         }
       }).catch(() => {});
-      console.log(`📥 Saved uploaded gallery image: ${filename} (PNG from ${detected.mime})`);
+      console.log(`📥 Saved uploaded gallery image: ${filename} (${animated ? `${source.pages} frames` : `PNG from ${detected.mime}`})`);
       return { filename, path: `/data/images/${filename}`, metadata, width: size.width, height: size.height };
     });
   } finally {
