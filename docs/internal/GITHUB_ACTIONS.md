@@ -168,10 +168,15 @@ CLI/TUI launch and exact prompt submission, cmd and PowerShell quoting, process
 settlement and native path semantics. The real ConPTY regression uses local
 stand-ins. Broad functional coverage stays on the primary jobs.
 
-macOS runs `MACOS_NATIVE_TESTS` on `macos-latest` and first probes a real
-launchd job with `darwinAgentSupervisor.py --probe`. For a local reproduction
-on macOS, `npm run pregate -- --tests` runs the same live probe and test file
-when a supervision source changed.
+macOS runs `MACOS_NATIVE_TESTS` on `macos-15-intel` and first probes a real
+launchd job with `darwinAgentSupervisor.py --probe`. Switching from
+`macos-latest` (macOS 26 arm64) avoids recurring hosted arm64 runner-acquisition
+cancellations while preserving Darwin OS, launchd, and supervisor contract
+coverage. **Tradeoff**: hosted CI no longer collects Apple Silicon (`arm64`)
+macOS evidence for this job; arm64-specific macOS behavior relies on local Apple
+Silicon runs (`npm run pregate -- --tests` runs the same live probe and test
+file when a supervision source changed) until hosted macOS arm64 capacity
+stabilizes or before `macos-15-intel` retires on November 29, 2027.
 Linux containment uses real bubblewrap. Docker containment and SuperCollider
 use native Docker engines, with SuperCollider on amd64 and arm64. Node minimum
 coverage installs the workspaces on the oldest supported Node.
@@ -283,9 +288,18 @@ smallest change that turns `main` green, and for other faults in a second pull r
 - Tests that passed only in the second run are filed as `Flaky on main: <file>`.
 
 When the only blocking jobs were cancelled before GitHub assigned a runner,
-CI Gate names those jobs and remains red. `main-health.yml` requests a
-failed-job rerun on attempts 1 and 2 without changing the alert. On attempt 3
-it opens or updates the alert with the runner-capacity reason. When a run has
+CI Gate names those jobs and remains red. `main-health.yml` dispatches
+`ci-capacity-retry.yml` on attempts 1 and 2 without changing the alert or
+blocking subsequent `main-health` reports; `scripts/ci-capacity-retry.js` waits
+a bounded backoff window (10 minutes after attempt 1, 20 minutes after attempt
+2), verifies no newer covering `main` run superseded the failed run, and then
+requests `rerun-failed-jobs` (restricted to `refs/heads/main`). If the delayed
+retry workflow itself fails, times out, or is cancelled (including failing to
+acquire a runner or an API rejection), `main-health.yml` receives its
+`workflow_run` completion inside the same single-writer `main-health`
+concurrency group and opens or updates `main is red` when the original CI run
+remains red and unsuperseded. On attempt 3 `main-health.yml` opens or updates
+the alert with the runner-capacity reason. When a run has
 both genuine failed jobs and unacquired runner cancellations, `main-health.yml`
 still opens or updates `main is red` immediately for the genuine failures,
 lists the unacquired runner cancellations separately in both the job summary

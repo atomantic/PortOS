@@ -607,7 +607,7 @@ describe('ci.yml', () => {
     // These suites skip themselves without the variable or off macOS, and a skipped suite is green.
     expect(jobs['linux-containment']).toContain("PORTOS_REQUIRE_LINUX_CONTAINMENT: '1'");
     expect(jobs['docker-containment-live']).toContain("PORTOS_DOCKER_CONTAINMENT_LIVE: '1'");
-    expect(jobs['macos-native']).toContain('runs-on: macos-latest');
+    expect(jobs['macos-native']).toContain('runs-on: macos-15-intel');
   });
 
   // Vitest takes a path as a filter: it stays green while one path of several still matches a file.

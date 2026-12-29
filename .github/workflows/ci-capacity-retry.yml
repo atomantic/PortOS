@@ -1,0 +1,63 @@
+# Delays capacity-only failed-job reruns for `main` CI runs so transient hosted
+# runner shortages can clear before the next attempt instead of exhausting all
+# 3 attempts back-to-back inside one congested window.
+#
+# Dispatched by scripts/ci-nightly-report.js (from main-health.yml) on attempts
+# 1 and 2 so main-health.yml's single-writer concurrency group never sleeps or
+# blocks subsequent main CI reports.
+name: Delayed CI capacity retry
+
+run-name: Delayed capacity retry for CI run ${{ inputs.run_id }} (attempt ${{ inputs.run_attempt }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Numeric CI workflow run ID to retry
+        required: true
+        type: string
+      run_attempt:
+        description: Failed run attempt number (1 or 2)
+        required: true
+        type: string
+      run_event:
+        description: Triggering CI event (push or schedule)
+        required: true
+        type: choice
+        options:
+          - push
+          - schedule
+
+permissions:
+  contents: read
+
+# One delayed retry per CI run ID; never blocks other runs or main-health.yml.
+concurrency:
+  group: ci-capacity-retry-${{ inputs.run_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Wait and retry unacquired CI jobs
+    # Restrict the manually dispatchable write-token job to main so dispatches
+    # against feature branches never run with actions: write.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Max backoff is 20 minutes (attempt 2) plus checkout and API checks.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Wait for runner capacity backoff and rerun failed jobs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_RUN_ID: ${{ inputs.run_id }}
+          CI_RUN_ATTEMPT: ${{ inputs.run_attempt }}
+          CI_RUN_EVENT: ${{ inputs.run_event }}
+        run: node scripts/ci-capacity-retry.js
