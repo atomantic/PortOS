@@ -234,7 +234,7 @@ describe('ci.yml shard wiring', () => {
     expect(CI_JOBS.client).toContain("if: fromJSON(needs.impact.outputs.plan).client_mode != 'skip'\n");
     for (const [id, body] of runners) expect(body, id).not.toContain('npm run build --prefix client');
     expect(lint).toContain('needs: impact\n');
-    expect(lint).toContain("if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build\n");
+    expect(lint).toContain("if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build || fromJSON(needs.impact.outputs.plan).hygiene\n");
     expect(lint).not.toMatch(/strategy:|matrix\.shard/);
     expect(lint).toMatch(/uses: \.\/\.github\/actions\/setup-client\n[\s\S]*- name: Build client\n {8}if: fromJSON\(needs\.impact\.outputs\.plan\)\.build\n {8}run: npm run build --prefix client\n/);
     expect(CI_JOBS.gate).toMatch(/needs: \[[^\]]*\blint\b/);

@@ -27,20 +27,21 @@ describe('repository hygiene stage', () => {
     expect(slotOf({})).toBe(false);
   });
 
-  it.each([
-    [['docs/a.md', '.github/workflows/ci.yml', 'package.json'], []],
-    [['server/lib/a.test.js', 'client/src/x/b.spec.jsx', 'server/test/guards/c.js'], ['server/lib/a.test.js', 'client/src/x/b.spec.jsx', 'server/test/guards/c.js']],
-  ])('ignores docs, workflows and surviving tests: %j', (changed, present) => {
-    expect(hygieneAffected(changed, present)).toBe(false);
+  it('ignores docs, workflows, root manifests and generated snapshots', () => {
+    expect(hygieneAffected(['docs/a.md', '.github/workflows/ci.yml', 'package.json', '.quality.json'])).toBe(false);
   });
 
   it.each([
-    ['a changed module', ['server/lib/a.js'], ['server/lib/a.js']],
-    ['a loader that is not a module', ['server/services/x/index.html'], ['server/services/x/index.html']],
-    ['a deleted test', ['server/lib/a.test.js'], []],
-    ['a test-support fixture', ['server/lib/a.test.fixture.js'], ['server/lib/a.test.fixture.js']],
-  ])('runs for %s', (_label, changed, present) => {
-    expect(hygieneAffected(changed, present)).toBe(true);
+    ['a changed module', ['server/lib/a.js']],
+    ['a loader that is not a module', ['server/services/x/index.html']],
+    ['a client root loader', ['client/vite.config.js']],
+    ['a client postcss config loader', ['client/postcss.config.js']],
+    ['an edited existing server test', ['server/lib/a.test.js']],
+    ['an edited existing client test', ['client/src/x/b.spec.jsx']],
+    ['an edited guard file under server/test/', ['server/test/guards/c.js']],
+    ['a test-support fixture', ['server/lib/a.test.fixture.js']],
+  ])('runs for %s', (_label, changed) => {
+    expect(hygieneAffected(changed)).toBe(true);
   });
 });
 

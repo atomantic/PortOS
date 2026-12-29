@@ -473,7 +473,7 @@ jobs:
     # queue wait on every PR and push.
     name: Lint & build
     needs: impact
-    if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build
+    if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build || fromJSON(needs.impact.outputs.plan).hygiene
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -511,7 +511,13 @@ jobs:
           path: .git
           key: git-seed-v1-${{ runner.os }}-${{ steps.git-seed-day.outputs.day }}
 
-      - uses: ./.github/actions/setup-client
+      - name: Check repository hygiene
+        if: fromJSON(needs.impact.outputs.plan).hygiene
+        run: node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced
+
+      - name: Set up client workspace
+        if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build
+        uses: ./.github/actions/setup-client
 
       - name: Lint client
         if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip'
@@ -1138,7 +1144,12 @@ jobs:
     needs: impact
     # These suites skip on every other platform (#14781).
     if: fromJSON(needs.impact.outputs.plan).native
-    runs-on: macos-latest
+    # macos-latest maps to macOS 26 arm64 where hosted capacity constraints
+    # caused 15-minute acquisition cancellations. macos-15-intel preserves
+    # Darwin launchd/supervisor contracts but drops hosted arm64 macOS evidence
+    # (covered locally via Apple Silicon pregate); supported until Nov 29, 2027
+    # (actions/runner-images#15456) — migrate before then.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     permissions:
       contents: read

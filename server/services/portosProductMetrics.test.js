@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { computeUnifiedStreak, hasPostActivityOnDay } from '../lib/post/postStreak.js';
 import {
   summarizePostEngagement,
+  isPostBenchmarkDue,
   summarizeCreativeFeedback,
   buildProductActions,
   toProductMetricsAggregate,
 } from './portosProductMetrics.js';
+import { POST_BENCHMARK_PROTOCOL } from './meatspace/postBenchmark.js';
 
 const timezone = 'UTC';
 const today = '2026-08-24';
@@ -208,12 +210,59 @@ describe('summarizeCreativeFeedback', () => {
 
 });
 
+describe('isPostBenchmarkDue', () => {
+  const compatibleBenchmark = {
+    protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+    protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+    scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+    formId: 'a',
+  };
+
+  it('returns true when no compatible benchmark exists and both topics are enabled', () => {
+    expect(isPostBenchmarkDue({
+      sessions: [{ date: '2026-08-23', startedAt: '2026-08-23T12:00:00.000Z', score: 80 }],
+      config: {},
+      today,
+      timezone,
+    })).toBe(true);
+  });
+
+  it('returns false when a compatible benchmark ran within the 14-day cadence and true once 14 days pass', () => {
+    expect(isPostBenchmarkDue({
+      sessions: [{ date: '2026-08-24', startedAt: '2026-08-24T09:00:00.000Z', benchmark: compatibleBenchmark }],
+      config: {},
+      today,
+      timezone,
+    })).toBe(false);
+
+    expect(isPostBenchmarkDue({
+      sessions: [{ date: '2026-08-11', startedAt: '2026-08-11T09:00:00.000Z', benchmark: compatibleBenchmark }],
+      config: {},
+      today,
+      timezone,
+    })).toBe(false);
+
+    expect(isPostBenchmarkDue({
+      sessions: [{ date: '2026-08-10', startedAt: '2026-08-10T09:00:00.000Z', benchmark: compatibleBenchmark }],
+      config: {},
+      today,
+      timezone,
+    })).toBe(true);
+  });
+
+  it('fails closed when config is unavailable or required benchmark topics are disabled', () => {
+    expect(isPostBenchmarkDue({ sessions: [], config: null, today, timezone })).toBe(false);
+    expect(isPostBenchmarkDue({ sessions: [], config: { topics: { math: { enabled: false } } }, today, timezone })).toBe(false);
+    expect(isPostBenchmarkDue({ sessions: [], config: { topics: { cognitive: { enabled: false } } }, today, timezone })).toBe(false);
+  });
+});
+
 describe('buildProductActions', () => {
   it('offers the daily POST, and nothing for unrated creative work', () => {
     const actions = buildProductActions({
       post: {
         status: 'ok', completedToday: false, daysSinceActivity: 30,
-        activeDaysLast7: 2, currentStreak: 1, today,
+        activeDaysLast7: 2, currentStreak: 1, today, benchmarkDue: true,
       },
       creativeCommissions: {
         status: 'ok', unreviewedRenders: 1, oldestUnreviewedAgeDays: 4, feedbackCoveragePercent: 0,
@@ -230,7 +279,24 @@ describe('buildProductActions', () => {
       featureLabel: 'POST',
       required: false,
       isRecommendation: true,
+      benchmarkDue: true,
       occurrence: today,
+      metadata: expect.objectContaining({ benchmarkDue: true }),
+    });
+  });
+
+  it('defaults benchmarkDue to false when absent or false on post metrics', () => {
+    const actions = buildProductActions({
+      post: {
+        status: 'ok', completedToday: false, daysSinceActivity: 1,
+        activeDaysLast7: 2, currentStreak: 1, today,
+      },
+    });
+
+    expect(actions[0]).toMatchObject({
+      id: 'daily-post',
+      benchmarkDue: false,
+      metadata: expect.objectContaining({ benchmarkDue: false }),
     });
   });
 

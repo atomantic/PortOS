@@ -487,12 +487,69 @@ describe('reviewQueue.buildQueue', () => {
         occurrence: '2026-09-20',
         drillTo: '/post/launcher?start=one&from=review',
         drillLabel: 'One drill, about a minute',
+        benchmarkDue: false,
         triageOperations: [
           { id: 'snooze', label: 'Snooze', available: true },
           { id: 'dismiss', label: 'Dismiss', available: true },
         ],
       }),
     ]));
+  });
+
+  it('forwards benchmarkDue on product:daily-post while keeping the primary one-drill link unchanged', async () => {
+    productMetrics.getProductEngagement.mockResolvedValue({
+      actions: [
+        {
+          id: 'daily-post',
+          type: 'post_engagement',
+          severity: 'normal',
+          title: 'Daily POST',
+          detail: 'A short brain exercise.',
+          link: '/post/launcher',
+          occurrence: '2026-09-20',
+          benchmarkDue: true,
+          metadata: { benchmarkDue: true },
+        },
+      ],
+      post: { status: 'ok', benchmarkDue: true },
+      creativeCommissions: { status: 'ok' },
+    });
+
+    const dueQueue = await buildQueue();
+    const dueRow = dueQueue.items.find((item) => item.id === 'product:daily-post');
+    expect(dueRow).toMatchObject({
+      id: 'product:daily-post',
+      drillTo: '/post/launcher?start=one&from=review',
+      drillLabel: 'One drill, about a minute',
+      benchmarkDue: true,
+    });
+
+    productMetrics.getProductEngagement.mockResolvedValue({
+      actions: [
+        {
+          id: 'daily-post',
+          type: 'post_engagement',
+          severity: 'normal',
+          title: 'Daily POST',
+          detail: 'A short brain exercise.',
+          link: '/post/launcher',
+          occurrence: '2026-09-20',
+          benchmarkDue: false,
+          metadata: { benchmarkDue: false },
+        },
+      ],
+      post: { status: 'ok', benchmarkDue: false },
+      creativeCommissions: { status: 'ok' },
+    });
+
+    const nonDueQueue = await buildQueue();
+    const nonDueRow = nonDueQueue.items.find((item) => item.id === 'product:daily-post');
+    expect(nonDueRow).toMatchObject({
+      id: 'product:daily-post',
+      drillTo: '/post/launcher?start=one&from=review',
+      drillLabel: 'One drill, about a minute',
+      benchmarkDue: false,
+    });
   });
 
   it('reports product-source truncation instead of claiming every recommendation was read', async () => {

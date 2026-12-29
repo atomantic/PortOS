@@ -339,6 +339,36 @@ describe('PostDrillRunner mid-drill finish early', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish and save' }));
     expect(finishEarly).toHaveBeenCalledTimes(1);
   });
+
+  it('shows Finish and save at prompt 0 when prior drills are completed and invokes finishEarly', () => {
+    const finishEarly = vi.fn();
+    render(<PostDrillRunner session={makeSession({
+      currentQuestionIndex: 0,
+      currentDrillIndex: 1,
+      drillCount: 2,
+      answers: [],
+      drillResults: [{ type: 'powers', score: 90 }],
+      finishEarly,
+    })} />);
+
+    const btn = screen.getByRole('button', { name: 'Finish and save' });
+    expect(btn).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(finishEarly).toHaveBeenCalledTimes(1);
+  });
+
+  it('never shows Finish and save on drill 2+ during fixed benchmark runs', () => {
+    render(<PostDrillRunner session={makeSession({
+      currentQuestionIndex: 0,
+      currentDrillIndex: 1,
+      drillCount: 2,
+      answers: [],
+      drillResults: [{ type: 'powers', score: 90 }],
+      benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, scorerVersion: 'v1', formId: 'a' },
+    })} />);
+
+    expect(screen.queryByRole('button', { name: 'Finish and save' })).toBeNull();
+  });
 });
 
 describe('PostDrillRunner memory-sequence scaffolding', () => {

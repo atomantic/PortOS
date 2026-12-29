@@ -8,6 +8,7 @@ import { getDueReviews } from './meatspacePostReview.js';
 import { dayRotationIndex } from '../../lib/post/postRotation.js';
 import { filterPostEvidenceHistory, normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getPostConfig } from './postConfig.js';
+import { BENCHMARK_CADENCE_DAYS } from './postBenchmark.js';
 
 function resolveAppliedNumeracyReviewDifficulty(entry) {
   for (const candidate of [entry?.config?.difficulty, entry?.difficulty]) {
@@ -108,7 +109,7 @@ export async function getPostReviewReps(now = new Date(), limit = 2) {
 // an "Up next" panel without becoming a wall of tasks.
 export const RECOMMENDATION_LIMIT = 5;
 // Periodic check-in interval in local calendar days for the fixed benchmark battery.
-export const BENCHMARK_CADENCE_DAYS = 14;
+export { BENCHMARK_CADENCE_DAYS };
 // Coarse module → domain routing for weak-skill recommendations. Only the
 // domains a weak-skill rec can name are needed here; the full map lives on the
 // client (constants.js DRILL_TO_DOMAIN). Prettify falls back to the drill type.
@@ -540,9 +541,32 @@ export function orderDueRecallItems(memoryRecs = [], learnRecs = [], dayKey = nu
   return [...memoryRecs, ...learnRecs];
 }
 
+export function buildLearnDueRec(dueLearnCards) {
+  return {
+    id: 'learn-due',
+    kind: 'learn-due',
+    title: 'Practice your Learn cards',
+    detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
+    deepLink: '/post/launcher',
+    drillType: 'learn-cards',
+  };
+}
+
+export function buildLearnNewRec(newRemainingToday) {
+  return {
+    id: 'daily:learn-new',
+    kind: 'daily-mix',
+    title: 'Introduce new Learn cards',
+    detail: `Introduce up to ${newRemainingToday} new card${newRemainingToday === 1 ? '' : 's'} today`,
+    deepLink: '/post/learn',
+    drillType: 'learn-cards',
+  };
+}
+
 export function composePostRecommendations({
   dueMemoryItems = [],
   dueLearnCards = 0,
+  newLearnRemainingToday = 0,
   dueReviews = [],
   benchmark = null,
   weakestSkill = null,
@@ -569,16 +593,7 @@ export function composePostRecommendations({
     memoryItemId: item.id,
   }));
 
-  const learnDueRecs = dueLearnCards > 0
-    ? [{
-      id: 'learn-due',
-      kind: 'learn-due',
-      title: 'Practice your Learn cards',
-      detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
-      deepLink: '/post/launcher',
-      drillType: 'learn-cards',
-    }]
-    : [];
+  const learnDueRecs = dueLearnCards > 0 ? [buildLearnDueRec(dueLearnCards)] : [];
 
   recs.push(...orderDueRecallItems(memoryDueRecs, learnDueRecs, dayKey));
 
@@ -642,6 +657,10 @@ export function composePostRecommendations({
       deepLink: stall.deepLink,
       drillType: stall.drillType,
     });
+  }
+
+  if (dueLearnCards === 0 && newLearnRemainingToday > 0) {
+    recs.push(buildLearnNewRec(newLearnRemainingToday));
   }
 
   if (recs.length === 0) {

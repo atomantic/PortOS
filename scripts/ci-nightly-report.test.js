@@ -272,16 +272,190 @@ describe('reportMainHealth', () => {
   ];
   const NEVER_ACQUIRED = { name: 'macOS native release-agent supervision', conclusion: 'cancelled', steps: [] };
 
-  it.each([[1, 'push'], [2, 'schedule']])('requests an inconclusive capacity rerun on attempt %i (%s)', async (attempt, event) => {
+  it.each([[1, 'push'], [2, 'schedule']])('dispatches a delayed capacity retry on attempt %i (%s)', async (attempt, event) => {
     const { fetchImpl, writes, calls } = stubFetch({ ...runsRoute([run({ run_attempt: attempt, event })]),
       [`/actions/runs/500/attempts/${attempt}/jobs`]: { jobs: [NEVER_ACQUIRED, ...GATES] },
       '/issues?': [OPEN_ISSUE] });
     const result = await reportMainHealth({ env: { ...ENV, CI_RUN_ATTEMPT: String(attempt), CI_RUN_EVENT: event },
       logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toEqual({ ran: false, inconclusive: true });
-    expect(writes().map(({ method, url }) => [method, new URL(url).pathname]))
-      .toEqual([['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs']]);
+    expect(writes().map(({ method, url, body }) => [method, new URL(url).pathname, body])).toEqual([[
+      'POST',
+      '/repos/example/repo/actions/workflows/ci-capacity-retry.yml/dispatches',
+      { ref: 'main', inputs: { run_id: '500', run_attempt: String(attempt), run_event: event } },
+    ]]);
     expect(calls.some(({ url }) => url.includes('/issues?'))).toBe(false);
+  });
+
+  it('reports syncFailed when dispatching the delayed capacity retry fails', async () => {
+    const { fetchImpl, writes } = stubFetch({
+      ...runsRoute([run({ run_attempt: 1, event: 'schedule' })]),
+      '/actions/runs/500/attempts/1/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] },
+    }, { writeStatus: 500 });
+    const result = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ATTEMPT: '1', CI_RUN_EVENT: 'schedule' },
+      logger,
+      writeSummary: vi.fn(),
+      fetchImpl,
+    });
+    expect(result).toEqual({ ran: false, inconclusive: true, syncFailed: true });
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname])).toEqual([
+      ['POST', '/repos/example/repo/actions/workflows/ci-capacity-retry.yml/dispatches'],
+    ]);
+  });
+
+  describe('delayed capacity retry failure reporting', () => {
+    const RETRY_ENV = {
+      ...ENV,
+      CI_WORKFLOW_NAME: 'Delayed CI capacity retry',
+      CI_WORKFLOW_TITLE: 'Delayed capacity retry for CI run 500 (attempt 1)',
+      CI_RUN_ID: '900',
+      CI_RUN_ATTEMPT: '1',
+      CI_RUN_EVENT: 'workflow_dispatch',
+      CI_RUN_CONCLUSION: 'failure',
+    };
+    const retryRun = (overrides = {}) => ({
+      id: 900,
+      run_number: 42,
+      run_attempt: 1,
+      head_sha: HEAD,
+      head_branch: 'main',
+      event: 'workflow_dispatch',
+      path: '.github/workflows/ci-capacity-retry.yml@refs/heads/main',
+      display_title: 'Delayed capacity retry for CI run 500 (attempt 1)',
+      status: 'completed',
+      conclusion: 'failure',
+      ...overrides,
+    });
+
+    it.each([
+      ['failure', 'schedule', [], 'created', 'full'],
+      ['timed_out', 'push', [], 'created', 'push'],
+      ['cancelled', 'schedule', [OPEN_ISSUE], 'updated', 'full'],
+    ])('alerts via main-health when delayed retry ends in %s (%s, %s)', async (conclusion, event, issues, action, expectedTier) => {
+      const writeSummary = vi.fn();
+      const { fetchImpl, writes } = stubFetch({
+        '/actions/runs/900': retryRun({ conclusion }),
+        ...runsRoute([run({ run_attempt: 1, event })]),
+        '/actions/runs/500/attempts/1/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] },
+        '/issues?': issues,
+      });
+
+      const result = await reportMainHealth({
+        env: { ...RETRY_ENV, CI_RUN_CONCLUSION: conclusion },
+        logger,
+        writeSummary,
+        fetchImpl,
+      });
+
+      expect(result).toMatchObject({ ran: true, action, syncFailed: false });
+      expect(writes()[0].body.body).toContain(`ended with \`${conclusion}\``);
+      expect(writes()[0].body.body).toContain('/actions/runs/500');
+      expect(writes()[0].body.body).toContain('/actions/runs/900');
+      expect(writes()[0].body.body).toContain('No runner was acquired for: macOS native release-agent supervision.');
+      expect(writes()[0].body.body).toContain(`Required recovery tier: ${expectedTier}`);
+      expect(writeSummary).toHaveBeenCalledWith(expect.stringContaining(`ended with \`${conclusion}\``));
+    });
+
+    it('preserves sticky full recovery tier when a push delayed retry fails while a full-tier issue is open', async () => {
+      const fullIssue = { number: 77, title: 'main is red', body: 'Full CI failed\n\nRequired recovery tier: full' };
+      const { fetchImpl, writes } = stubFetch({
+        '/actions/runs/900': retryRun({ conclusion: 'cancelled' }),
+        ...runsRoute([run({ run_attempt: 1, event: 'push' })]),
+        '/actions/runs/500/attempts/1/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] },
+        '/issues?': [fullIssue],
+      });
+
+      const result = await reportMainHealth({
+        env: { ...RETRY_ENV, CI_RUN_CONCLUSION: 'cancelled' },
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl,
+      });
+
+      expect(result).toMatchObject({ ran: true, action: 'updated', syncFailed: false });
+      expect(writes()[0].body.body).toContain('Required recovery tier: full');
+      expect(writes()[0].body.body).toContain('### Latest push CI failure');
+      expect(writes()[0].body.body).toContain('/actions/runs/900');
+    });
+
+    it('skips cleanly when the original CI run already advanced or was superseded by a newer covering run', async () => {
+      const advanced = stubFetch({
+        '/actions/runs/900': retryRun({ conclusion: 'cancelled' }),
+        ...runsRoute([run({ run_attempt: 2, status: 'in_progress', conclusion: null })]),
+      });
+      expect(await reportMainHealth({
+        env: { ...RETRY_ENV, CI_RUN_CONCLUSION: 'cancelled' },
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl: advanced.fetchImpl,
+      })).toEqual({ ran: true, action: 'none', syncFailed: false });
+      expect(advanced.writes()).toEqual([]);
+
+      const newerSchedule = run({ id: 501, run_number: 11, head_sha: BASE, event: 'schedule', conclusion: 'success' });
+      const superseded = stubFetch({
+        '/actions/runs/900': retryRun({ conclusion: 'failure' }),
+        ...runsRoute([newerSchedule, run({ run_attempt: 1, event: 'schedule' })]),
+        '/actions/runs/501/attempts/1/jobs': { jobs: [{ name: 'Full CI Gate', conclusion: 'success', steps: [] }] },
+      });
+      expect(await reportMainHealth({
+        env: RETRY_ENV,
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl: superseded.fetchImpl,
+      })).toEqual({ ran: true, action: 'none', syncFailed: false });
+      expect(superseded.writes()).toEqual([]);
+    });
+
+    it('ignores successful or non-main delayed retry completions', async () => {
+      const { fetchImpl } = stubFetch({});
+      expect(await reportMainHealth({
+        env: { ...RETRY_ENV, CI_RUN_CONCLUSION: 'success' },
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl,
+      })).toEqual({ ran: false });
+      expect(await reportMainHealth({
+        env: { ...RETRY_ENV, CI_RUN_BRANCH: 'feature/test' },
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl,
+      })).toEqual({ ran: false });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it('reports syncFailed when retry metadata is unreadable, title is unparseable, or issue write fails', async () => {
+      const unreadableRetry = stubFetch({ '/actions/runs/900': null });
+      expect(await reportMainHealth({
+        env: RETRY_ENV,
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl: unreadableRetry.fetchImpl,
+      })).toMatchObject({ ran: true, action: 'none', syncFailed: true });
+
+      const unparseableTitle = stubFetch({
+        '/actions/runs/900': retryRun({ display_title: 'Delayed CI capacity retry', conclusion: 'startup_failure' }),
+      });
+      expect(await reportMainHealth({
+        env: { ...RETRY_ENV, CI_RUN_CONCLUSION: 'startup_failure' },
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl: unparseableTitle.fetchImpl,
+      })).toMatchObject({ ran: true, action: 'none', syncFailed: true });
+
+      const writeFailed = stubFetch({
+        '/actions/runs/900': retryRun({ conclusion: 'failure' }),
+        ...runsRoute([run({ run_attempt: 1, event: 'schedule' })]),
+        '/actions/runs/500/attempts/1/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] },
+        '/issues?': [],
+      }, { writeStatus: 500 });
+      expect(await reportMainHealth({
+        env: RETRY_ENV,
+        logger,
+        writeSummary: vi.fn(),
+        fetchImpl: writeFailed.fetchImpl,
+      })).toMatchObject({ ran: true, action: 'created', syncFailed: true });
+    });
   });
 
   it.each([[[], 'created'], [[OPEN_ISSUE], 'updated']])('alerts on exhausted capacity with the runner name: %s', async (issues, action) => {

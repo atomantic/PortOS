@@ -4,10 +4,11 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostSession: vi.fn(),
+  getPostRecommendations: vi.fn(),
 }));
 
 import PostSessionDetail from './PostSessionDetail';
-import { getPostSession } from '../../../services/apiMeatspace.js';
+import { getPostSession, getPostRecommendations } from '../../../services/apiMeatspace.js';
 
 const SESSION = {
   id: 'c', date: '2026-06-03', score: 70, durationMs: 60000, modules: ['mental-math'],
@@ -23,7 +24,10 @@ const SESSION = {
   ],
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: false } });
+});
 
 describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
   it('renders the saved session score and drill breakdown', async () => {
@@ -227,5 +231,80 @@ describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
     );
     await screen.findByText('Multiplication');
     expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+  });
+
+  it('shows optional Start Foundation Benchmark CTA when justCompleted, not a benchmark session, and benchmark.due is true', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      benchmark: { due: true },
+    });
+    render(
+      <MemoryRouter>
+        <PostSessionDetail
+          id="c"
+          onBack={() => {}}
+          returnPath="/"
+          justCompleted
+          onContinue={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    const benchmarkLink = await screen.findByRole('link', { name: 'Start Foundation Benchmark' });
+    expect(benchmarkLink).toHaveAttribute('href', '/post/launcher?start=benchmark');
+    expect(getPostRecommendations).toHaveBeenCalledWith(1, { silent: true });
+    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
+  });
+
+  it('hides the benchmark CTA when benchmark.due is false, recommendation fetch fails, viewing history, or session is already a benchmark', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: false } });
+    const { rerender } = render(
+      <MemoryRouter>
+        <PostSessionDetail id="c" onBack={() => {}} justCompleted onContinue={vi.fn()} />
+      </MemoryRouter>
+    );
+    await screen.findByRole('button', { name: "Continue Today's Routine" });
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Fails closed when recommendations reject
+    getPostRecommendations.mockRejectedValueOnce(new Error('network error'));
+    rerender(
+      <MemoryRouter>
+        <PostSessionDetail id="c2" onBack={() => {}} justCompleted onContinue={vi.fn()} />
+      </MemoryRouter>
+    );
+    await screen.findByRole('button', { name: "Continue Today's Routine" });
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when viewing a saved session from history (justCompleted=false)
+    getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: true } });
+    rerender(
+      <MemoryRouter>
+        <PostSessionDetail id="c3" onBack={() => {}} onContinue={vi.fn()} />
+      </MemoryRouter>
+    );
+    await screen.findByText('Multiplication');
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when the just-completed session is already a benchmark
+    getPostSession.mockResolvedValue({
+      ...SESSION,
+      id: 'bench-1',
+      benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, formId: 'a', scorerVersion: 'post-deterministic-v2' },
+    });
+    rerender(
+      <MemoryRouter>
+        <PostSessionDetail id="bench-1" onBack={() => {}} justCompleted onContinue={vi.fn()} />
+      </MemoryRouter>
+    );
+    await screen.findByRole('button', { name: "Continue Today's Routine" });
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
   });
 });

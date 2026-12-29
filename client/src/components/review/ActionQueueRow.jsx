@@ -17,8 +17,10 @@ import {
   History as HistoryIcon,
   ExternalLink,
   Film,
-  CalendarClock
+  CalendarClock,
+  Target,
 } from '../icons';
+import { Link } from '../../lib/router/index.js';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import SuperColliderRebuildControl from './SuperColliderRebuildControl';
@@ -485,6 +487,15 @@ export default function ActionQueueRow({
           >
             <ArrowRight size={16} /> {item.drillLabel || 'Open source'}
           </button>
+        )}
+        {item.id === 'product:daily-post' && item.benchmarkDue === true && (
+          <Link
+            to="/post/launcher?start=benchmark"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded px-2 text-xs font-medium text-port-text-muted hover:text-port-text hover:underline"
+          >
+            <Target size={13} aria-hidden="true" />
+            Benchmark due
+          </Link>
         )}
         {item.id === 'product:daily-post' && <PostMoreOptionsLink from="review" returnTo={returnTo} />}
       </div>

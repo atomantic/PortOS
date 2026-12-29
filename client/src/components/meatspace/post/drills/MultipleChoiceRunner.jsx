@@ -28,7 +28,7 @@ function ShapeGrid({ cells, size = 4, cellPx = 14 }) {
   );
 }
 
-export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const isStroop = type === 'stroop';
   const trials = drill.trials || EMPTY;
   const stroopOptions = drill.options || EMPTY;
@@ -46,6 +46,7 @@ export default function MultipleChoiceRunner({ type, drill, drillIndex, drillCou
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: (trialIdx + (feedback ? 1 : 0)) > 0,
     getQuestions: () => answersRef.current.filter(Boolean),

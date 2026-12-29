@@ -138,7 +138,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   describeBrowserSelection(plan.browser.files, clientBrowser).forEach((line) => { console.log(line); });
 
   // Focused runs skip hygiene when the diff touches nothing it scans; --full always runs it.
-  const hygiene = !downgraded || hygieneAffected(changedFiles, presentFiles);
+  const hygiene = !downgraded || hygieneAffected(changedFiles);
   return { plan, guardPlan, downgraded, hygiene };
 }
 

@@ -61,6 +61,7 @@ const PRE_INSTALL_ENTRYPOINTS = [
 const BARE_CHECKOUT_SCRIPTS = [
   'scripts/ci-gate-report.js',
   'scripts/ci-nightly-report.js',
+  'scripts/ci-capacity-retry.js',
   'scripts/doctor.js',
   'scripts/checkGitVersion.js',
   'scripts/setup.js',
@@ -76,6 +77,8 @@ const BARE_CHECKOUT_SCRIPTS = [
   'scripts/portos-acp.js',
   // The impact planner loads this only when it needs to count cold candidates.
   'scripts/lib/testMemoRunner.js',
+  // Runs in the CI lint job before setup-client so hygiene-only runs skip npm ci.
+  'scripts/repo-health-audit.js',
 ];
 
 const BUILTINS = new Set(builtinModules);
@@ -170,19 +173,24 @@ describe('scripts that run from a sparse checkout of scripts/', () => {
   const SPARSE_CHECKOUT_SCRIPTS = [
     'scripts/ci-gate-report.js',
     'scripts/ci-nightly-report.js',
+    'scripts/ci-capacity-retry.js',
   ];
 
   it('the sparse jobs are exactly the ones claiming a sparse checkout', () => {
-    // Discovery floor: a THIRD sparse job added without a row above would
+    // Discovery floor: a sparse job added without a row above would
     // never be held to the cone contract below.
-    const workflows = ['.github/workflows/ci.yml', '.github/workflows/main-health.yml']
+    const workflows = [
+      '.github/workflows/ci.yml',
+      '.github/workflows/main-health.yml',
+      '.github/workflows/ci-capacity-retry.yml',
+    ]
       .map((rel) => readFileSync(join(REPO_ROOT, rel), 'utf8'))
       .join('\n');
     // The `with:` key at the start of a line, not the literal anywhere: a
     // comment mentioning it must neither inflate the count nor evade it.
     const sparseJobs = (workflows.match(/^ +sparse-checkout: scripts$/gm) || []).length;
-    // CI's two gate jobs and the main-health reporter use scripts.
-    expect(sparseJobs).toBe(3);
+    // CI's two gate jobs, the main-health reporter, and the delayed capacity retry use scripts.
+    expect(sparseJobs).toBe(4);
     for (const entry of SPARSE_CHECKOUT_SCRIPTS) {
       expect(workflows, entry).toContain(`node ${entry}`);
     }

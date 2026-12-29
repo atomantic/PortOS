@@ -49,7 +49,7 @@ export function buildNBackInkSequence(length, random = Math.random) {
   return out;
 }
 
-export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
+export default function NBackRunner({ drill, drillIndex, drillCount, onComplete, onFinishEarly = null, hasCompletedDrills = false, benchmark = null, isTraining }) {
   const seq = drill.sequence || [];
   const n = drill.config?.n ?? 2;
   const stimulusMs = drill.config?.stimulusMs || 2500;
@@ -81,8 +81,10 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
     drill,
     onComplete,
     onFinishEarly,
+    hasCompletedDrills,
     benchmark,
     hasProgress: decisionDone > 0 || pressed,
+    hasEarlyEvidence: () => decisionDone > 0 || pressed || answersRef.current.some(a => a.answered === 'match'),
     getQuestions: () => buildNBackQuestions(seq, n, answersRef.current),
   });
 

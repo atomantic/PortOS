@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import sharp from 'sharp';
 import { browserSuiteCanRun, resolveTestChrome } from '../browserSuiteGate.js';
-import { filmLookFilterMarkup, filmLookPreset, filmLookRuntimeSource } from './filmLook.js';
+import { filmLookExactFrameAttributes, filmLookFilterMarkup, filmLookPreset, filmLookRuntimeSource, normalizeFilmLook } from './filmLook.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../mockPathsDataRoot.js';
 
 vi.mock('../paths.js', async (original) => makePathsProxy(await original(), {
@@ -222,4 +222,54 @@ describe.skipIf(!canRun)('film look runtime in Chrome', () => {
       expect(errors).toEqual([]);
     } finally { await page.close(); }
   });
+
+  it('matches unannotated exact-mode pixels byte-for-byte when patching annotated filters across active/inactive scratches, weave and transparency', async () => {
+    const w = 1280;
+    const h = 720;
+    const look = normalizeFilmLook({ scratches: 0.4, weave: 1 });
+    const frames = [14, 0, 7, 11, 14];
+    const fixtures = [
+      '<div id="box" style="position:fixed;inset:0;background:linear-gradient(35deg,#261349,#e8bf43)"></div>',
+      '<div id="box" style="position:fixed;inset:0"><div style="position:absolute;left:120px;top:80px;width:480px;height:360px;background:rgba(220,90,40,0.5);border-radius:40px"></div><div style="position:absolute;left:500px;top:240px;width:520px;height:340px;background:linear-gradient(90deg,rgba(40,180,220,0),rgba(40,180,220,1))"></div></div>',
+    ];
+    const pageDoc = (body, svg) => `<!doctype html><html><head><style>html,body{margin:0;width:100%;height:100%;background:transparent}</style></head><body>${body}${svg}</body></html>`;
+    const patchedPage = await browser.newPage({ viewport: { width: w, height: h } });
+    const referencePage = await browser.newPage({ viewport: { width: w, height: h } });
+    try {
+      for (const fixture of fixtures) {
+        const base = filmLookFilterMarkup(look, { frame: 0, width: w, height: h, annotate: true });
+        await patchedPage.setContent(pageDoc(fixture, base.svg));
+        await patchedPage.evaluate((css) => {
+          document.getElementById('box').style.filter = css;
+          window.__mountedFilter = document.querySelector('filter');
+        }, base.css);
+
+        for (const frame of frames) {
+          const attrs = filmLookExactFrameAttributes(look, { frame, width: w, height: h });
+          const sameFilterNode = await patchedPage.evaluate((nextAttrs) => {
+            for (const [key, values] of Object.entries(nextAttrs)) {
+              const el = document.querySelector(`[data-fl="${key}"]`);
+              if (!el) continue;
+              for (const [attr, value] of Object.entries(values)) el.setAttribute(attr, value);
+            }
+            return document.querySelector('filter') === window.__mountedFilter;
+          }, attrs);
+          expect(sameFilterNode).toBe(true);
+
+          const unannotated = filmLookFilterMarkup(look, { frame, width: w, height: h });
+          await referencePage.setContent(pageDoc(fixture, unannotated.svg));
+          await referencePage.evaluate((css) => { document.getElementById('box').style.filter = css; }, unannotated.css);
+
+          const [patchedRaw, referenceRaw] = await Promise.all([
+            sharp(await patchedPage.screenshot({ omitBackground: true })).ensureAlpha().raw().toBuffer(),
+            sharp(await referencePage.screenshot({ omitBackground: true })).ensureAlpha().raw().toBuffer(),
+          ]);
+          expect(Buffer.compare(patchedRaw, referenceRaw)).toBe(0);
+        }
+      }
+    } finally {
+      await patchedPage.close();
+      await referencePage.close();
+    }
+  }, 60000);
 });
