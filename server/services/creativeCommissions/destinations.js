@@ -1,5 +1,6 @@
 /** Create native, editable projects from completed commission renders and the saved, validated draft. */
 
+import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { destinationFor, productionReferenceIds } from '../../lib/creative/commissionProduction.js';
 import { newStoryboardEntityId } from '../../lib/storyboard/storyboardVocabulary.js';
@@ -109,10 +110,23 @@ function firstDuration(project) {
 // Attachment calls can fail after the native record exists. Save its id first
 // so Resume repairs that project and never creates a second project for the run.
 async function attachAssets({ kind, id }, project, renders, finals) {
+  // Film's Cast tab and the storyboard library read their own associations.
+  // Temporary subjects stay in the prompt even when the project has saved cast.
+  const refKind = kind === 'film' || kind === 'story' ? 'work' : kind === 'storyboard' ? 'storyboard' : null;
+  if (refKind) {
+    const links = project.commissionProduction.subjects.filter(s => s.ingredientId).map(({ ingredientId, type }) => ({
+      ingredientId, refKind, refId: id, role: catalogReferenceRole(type, refKind),
+    }));
+    if (links.length) {
+      const { linkIngredientsToRefsBatch } = await import('../catalogDB/refs.js');
+      await linkIngredientsToRefsBatch(links);
+    }
+  }
   switch (kind) {
     case 'film':
     case 'story': {
-      const { updateWork } = await import('../writersRoom/local.js');
+      const { updateWork, linkToCreativeDirector } = await import('../writersRoom/local.js');
+      await linkToCreativeDirector(id, { projectId: project.id });
       const { moodBoardId } = project.commissionProduction;
       const posterFile = kind === 'story' ? finals[0].assetId : renders.find(r => r.stepId === 'opening-frame')?.assetId;
       if (posterFile || moodBoardId) await updateWork(id, { ...(posterFile && { posterFile }), ...(moodBoardId && { moodBoardId }) });
@@ -159,7 +173,8 @@ export function finishCommissionDestination(projectId) {
     const kind = project?.commissionProduction?.destination;
     if (!project?.commissionId || !kind || project.status !== 'rendering' || project.commissionOutput?.ready) return;
     const renders = assets(project);
-    const finals = renders.filter(r => !r.reference);
+    // Re-planning keeps completed steps at the front. Restore the slot order for panels and cards.
+    const finals = renders.filter(r => !r.reference).sort((a, b) => Number(a.stepId.slice(7)) - Number(b.stepId.slice(7)));
     if (!finals.length || finals.some(r => r.kind !== destinationFor(kind)?.ability)) throw new Error('A required render is missing.');
     let output = project.commissionOutput;
     if (!output) {

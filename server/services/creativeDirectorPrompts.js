@@ -27,7 +27,7 @@ import {
 import { GROK_VIDEO_DURATIONS } from '../lib/grokVideoClip.js';
 import { REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS, REACTOR_MAX_PROMPT_LENGTH, REACTOR_ASPECTS } from '../lib/reactorVideoClip.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../lib/geminiWebVideo.js';
-import { needsOpeningPrompt, projectDraftInstruction, subjectContext } from './creativeCommissions/productionPlan.js';
+import { deckInstructions, needsOpeningPrompt, projectDraftInstruction, subjectContext } from './creativeCommissions/productionPlan.js';
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { buildPrompt } from './promptService.js';
 import { sceneRetryLimit } from './creativeDirector/sceneRetryPolicy.js';
@@ -264,6 +264,7 @@ export async function buildVisualCommissionPlanPrompt(project, { toolName, remai
     `Saved constraints (read only): ${view.directive.constraintsJson}`,
     ...(project.commissionProduction ? [subjectContext(project.commissionProduction), 'Describe each requested subject explicitly in the finished scene. Use the sheets for identity only. Keep sheet layouts and labels out of the scene.'] : []),
     ...(projectDraftInstruction(project) ? [`Include projectText for the editable project. ${projectDraftInstruction(project)} Use plain prose under 8000 characters, without double square brackets. Make the render fit the text.`] : []),
+    ...await deckInstructions(project),
     ...(needsOpeningPrompt(project) ? ['Include openingPrompt for one still showing the first instant of this clip. Match the subjects, framing, lighting and initial pose to the action that follows.'] : []),
     `Art direction: ${project.styleSpec || '(from the brief)'}`,
     `Render settings (locked by PortOS): ${JSON.stringify(render)}`,

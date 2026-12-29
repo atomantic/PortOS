@@ -58,6 +58,17 @@ export function parseDesigns(text, production) {
   });
 }
 
+export async function deckInstructions(project) {
+  const kind = project.commissionProduction?.destination;
+  if (kind !== 'playing' && kind !== 'tarot') return [];
+  const { deckCardRoster, deckCardIdentityPrompt } = await import('../../lib/deckTemplates.js');
+  const count = project.directive.constraints.generation?.imageCount || 1;
+  const done = new Set(project.plan?.steps.filter(s => s.status === 'done').map(s => s.stepId));
+  const cards = deckCardRoster(kind).slice(0, count).filter((_, i) => !done.has(`render-${i + 1}`));
+  return ['Make one complete card face per render in this order. Keep all edges and corner marks visible.',
+    ...cards.map(card => [card.name, card.motif, deckCardIdentityPrompt({ kind }, card)].filter(Boolean).join(' '))];
+}
+
 export const projectDraftInstruction = project => !project.commissionProduction?.projectText && destinationFor(project.commissionProduction?.destination)?.draft;
 
 export const needsOpeningPrompt = project => project.commissionProduction?.openingFrame

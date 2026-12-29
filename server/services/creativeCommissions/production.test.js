@@ -49,6 +49,7 @@ describe('commission catalog production', () => {
   it('stops before planning if the chosen destination or a subject disappeared, changed type or merged', async () => {
     const input = commission({ subjects: [existing], fileInUniverse: true });
     await expect(resolveCommissionProduction(input, {})).rejects.toThrow(/universe/);
+    await expect(resolveCommissionProduction(commission({ destination: 'film' }, { moodBoardId: 'gone' }), {})).rejects.toThrow(/style board/);
     io.cards.mockResolvedValueOnce([]);
     await expect(resolveCommissionProduction(input, universe)).rejects.toThrow(/missing/);
     io.cards.mockResolvedValueOnce([{ ...keeper, type: 'place', id: existing.ingredientId }]);

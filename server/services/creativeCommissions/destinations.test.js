@@ -4,12 +4,13 @@ import { filmScript } from '../../lib/film/filmScript.js';
 import { sanitizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
 import { finishCommissionDestination } from './destinations.js';
 
-const io = vi.hoisted(() => ({ project: null, create: vi.fn(), attach: vi.fn() }));
+const io = vi.hoisted(() => ({ project: null, create: vi.fn(), attach: vi.fn(), link: vi.fn(), director: vi.fn() }));
 vi.mock('../creativeDirector/local.js', () => ({
   getProject: async () => structuredClone(io.project),
   updateProject: async (_id, patch) => Object.assign(io.project, patch),
 }));
-vi.mock('../writersRoom/local.js', () => ({ createWork: io.create, updateWork: io.attach }));
+vi.mock('../catalogDB/refs.js', () => ({ linkIngredientsToRefsBatch: io.link }));
+vi.mock('../writersRoom/local.js', () => ({ createWork: io.create, updateWork: io.attach, linkToCreativeDirector: io.director }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ createProject: io.create }));
 vi.mock('../musicVideo/mediaPool.js', () => ({ addLibraryMediaToPool: io.attach }));
 vi.mock('../storyboards/index.js', () => ({ createStoryboard: io.create }));
@@ -60,6 +61,8 @@ describe('commission projects', () => {
     switch (kind) {
       case 'film': {
         expect(input).toMatchObject({ kind: 'screenplay', universeId: 'u-1' });
+        expect(io.director).toHaveBeenCalledWith('native-1', { projectId: 'cd-1' });
+        expect(io.link).toHaveBeenCalledWith([{ ingredientId: 'cat-chr-fixed', refKind: 'work', refId: 'native-1', role: 'reference' }]);
         const film = filmScript(input.body);
         expect(film.issues).toEqual([]);
         expect(film.scenes).toMatchObject([{ action: 'The ship sails.', endSec: 7.625, takes: [{ filename: 'clip.mp4' }] }]);
@@ -75,6 +78,7 @@ describe('commission projects', () => {
         expect(io.attach.mock.calls[0][1]).toEqual([{ kind: 'image', assetId: 'sheet.webp' }, { kind: 'image', assetId: 'opening.webp' }, { kind: 'video', assetId: 'clip' }]);
         break;
       case 'storyboard': {
+        expect(io.link).toHaveBeenCalledWith([{ ingredientId: 'cat-chr-fixed', refKind: 'storyboard', refId: 'native-1', role: 'cast' }]);
         const board = sanitizeStoryboard({ id: 'sb-1', ...input, ...extra });
         expect(board.beats[0].panels).toMatchObject([{ takes: [{ image: 'finished.webp' }], castIds: ['cat-chr-fixed'] }]);
         break;
@@ -101,6 +105,14 @@ describe('commission projects', () => {
         expect(input.premise).toBe('The ship sails.');
         break;
     }
+  });
+
+  it('files panels in the requested order when a retry rendered the first panel last', async () => {
+    io.project = project('storyboard');
+    const { steps } = io.project.plan;
+    steps.unshift({ ...steps[1], stepId: 'render-2', result: { jobId: 'next', filename: 'next.png' } });
+    await finishCommissionDestination('cd-1');
+    expect(io.create.mock.calls[0][1].beats[0].panels.map(p => p.takes[0].image)).toEqual(['finished.webp', 'next.png']);
   });
 
   it('resumes the same native project after its attachment fails', async () => {

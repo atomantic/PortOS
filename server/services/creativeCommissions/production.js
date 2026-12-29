@@ -40,6 +40,7 @@ export async function resolveCommissionProduction(commission, styleSource) {
   const issue = productionIssue(production, { ...commission, universeId: constraints?.universeId });
   if (issue) refuse(issue);
   if (production.fileInUniverse && !styleSource?.universeId) refuse('The destination universe is missing. Choose another universe in the commission.');
+  if (constraints?.moodBoardId && !styleSource?.moodBoardId) refuse('The selected style board is missing. Choose another board in the commission.');
   if (production.trackId) {
     const { getTrack } = await import('../tracks/index.js');
     const track = await getTrack(production.trackId);

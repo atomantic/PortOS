@@ -416,6 +416,14 @@ describe('standalone Video treatment planning', () => {
 });
 
 describe('visual commission data-only prompts', () => {
+  it('names the exact deck cards that still need art', async () => {
+    const project = { ...baseProject, directive: { goal: 'Nautical', constraints: { targetAbility: 'image', generation: { imageCount: 2 } } },
+      commissionProduction: { destination: 'playing', subjects: [] }, plan: { steps: [{ stepId: 'render-1', status: 'done' }] } };
+    const { prompt } = await buildVisualCommissionPlanPrompt(project, { toolName: 'media_enqueueImageJob', remaining: 1, prior: [] });
+    expect(prompt).toContain('Two of Spades');
+    expect(prompt).not.toContain('Ace of Spades');
+  });
+
   it('asks for a screenplay draft and first frame grounded in the selected universe and cast', async () => {
     const project = { ...baseProject, directive: { goal: 'A crossing', constraints: { targetAbility: 'video' } },
       commissionProduction: { destination: 'film', openingFrame: true, subjects: [{ name: 'Keeper', type: 'character' }],
