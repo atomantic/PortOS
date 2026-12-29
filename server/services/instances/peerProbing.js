@@ -142,7 +142,75 @@ function isFirstOnlineSighting(peerId) {
   return true;
 }
 
-export async function probePeer(peer) {
+let nextProbeSeq = 0;
+const lastCommittedProbeSeqByPeerId = new Map();
+
+function normalizePeerAuthSnapshot(auth) {
+  if (!auth || typeof auth !== 'object' || Array.isArray(auth)) return null;
+  const username = typeof auth.username === 'string' ? auth.username : '';
+  const password = typeof auth.password === 'string' ? auth.password : '';
+  if (!username && !password) return null;
+  return { username, password };
+}
+
+function samePeerAuth(a, b) {
+  const normA = normalizePeerAuthSnapshot(a);
+  const normB = normalizePeerAuthSnapshot(b);
+  if (!normA && !normB) return true;
+  if (!normA || !normB) return false;
+  return normA.username === normB.username && normA.password === normB.password;
+}
+
+function capturePeerProbeSnapshot(peer) {
+  return {
+    id: peer.id,
+    enabled: peer.enabled !== false,
+    transport: peer.transport ?? null,
+    protocol: peer.protocol ?? null,
+    address: peer.address ?? null,
+    host: peer.host ?? null,
+    port: peer.port ?? null,
+    auth: normalizePeerAuthSnapshot(peer.auth),
+    syncSecret: peer.syncSecret ?? null,
+    instanceId: peer.instanceId ?? null,
+    lastProbeAt: peer.lastProbe?.at ?? null,
+  };
+}
+
+function hasSamePeerEndpoint(entry, snapshot) {
+  return (entry.transport ?? null) === snapshot.transport
+    && (entry.protocol ?? null) === snapshot.protocol
+    && (entry.address ?? null) === snapshot.address
+    && (entry.host ?? null) === snapshot.host
+    && (entry.port ?? null) === snapshot.port;
+}
+
+function isProbeOutcomeCurrent(entry, outcome, { requireEnabled = false } = {}) {
+  const { snapshot, probeSeq, probeStartedAt } = outcome;
+  const entryEnabled = entry.enabled !== false;
+  if (requireEnabled && !entryEnabled) return false;
+  if (entryEnabled !== snapshot.enabled) return false;
+  if (!hasSamePeerEndpoint(entry, snapshot)) return false;
+  if (!samePeerAuth(entry.auth, snapshot.auth)) return false;
+  if ((entry.syncSecret ?? null) !== snapshot.syncSecret) return false;
+  if ((entry.instanceId ?? null) !== snapshot.instanceId) return false;
+
+  const lastCommittedSeq = lastCommittedProbeSeqByPeerId.get(entry.id) ?? 0;
+  if (probeSeq <= lastCommittedSeq) return false;
+
+  const entryLastProbeAt = entry.lastProbe?.at ?? null;
+  if (entryLastProbeAt && entryLastProbeAt !== snapshot.lastProbeAt) {
+    const entryProbeMs = Date.parse(entryLastProbeAt);
+    if (!Number.isNaN(entryProbeMs) && entryProbeMs >= probeStartedAt) return false;
+  }
+
+  return true;
+}
+
+async function executePeerProbe(peer, { ourInstanceId } = {}) {
+  const probeSeq = ++nextProbeSeq;
+  const probeStartedAt = Date.now();
+  const snapshot = capturePeerProbeSnapshot(peer);
   const baseUrl = peerBaseUrl(peer);
 
   const previousStatus = peer.status;
@@ -153,7 +221,6 @@ export async function probePeer(peer) {
   // credential instead of showing a generic offline state.
   let authRequired = false;
   let probeFailure = null;
-  const probeStartedAt = Date.now();
   // For tailcat peers, read the live forward's tunnelError up front so a probe
   // that times out / resets can be classified as tunnel dial vs local refuse vs
   // PortOS health/details failure — the three operator-visible cases.
@@ -168,9 +235,11 @@ export async function probePeer(peer) {
     // into our data (`cursorForYou`) — our push-frontier toward it. Best-effort:
     // an unresolved/unknown id just omits the param and we get the inbound-only
     // shape (push count renders "unknown" client-side, never a misleading 0).
-    const ourInstanceId = await getInstanceId().catch(() => null);
-    const forPeerQs = typeof ourInstanceId === 'string' && ourInstanceId && ourInstanceId !== UNKNOWN_INSTANCE_ID
-      ? `?forPeer=${encodeURIComponent(ourInstanceId)}`
+    const resolvedInstanceId = ourInstanceId !== undefined
+      ? ourInstanceId
+      : await getInstanceId().catch(() => null);
+    const forPeerQs = typeof resolvedInstanceId === 'string' && resolvedInstanceId && resolvedInstanceId !== UNKNOWN_INSTANCE_ID
+      ? `?forPeer=${encodeURIComponent(resolvedInstanceId)}`
       : '';
     // Fetch health details, the PM2-backed app probe projection, sync status, and opted-in media capacity in
     // parallel under the same bounded probe budget. The first three paths are
@@ -247,77 +316,131 @@ export async function probePeer(peer) {
     console.log(`⚠️ Probe failed for ${peerLogLabel()}: ${classifyProbeError(probeFailure, peer, tunnelError)} ${formatProbeDiagnosticLog(lastProbe)}`);
   }
 
-  const stored = await withData(async (data) => {
-    const entry = data.peers.find(p => p.id === peer.id);
-    if (!entry) return null;
-    entry.status = status;
+  return {
+    snapshot,
+    probeSeq,
+    probeStartedAt,
+    previousStatus,
+    status,
+    lastHealth,
+    lastSeen,
+    lastProbe,
+    authRequired,
+    remoteInstanceId,
+    remoteVersion,
+    remoteApps,
+    remoteSyncSeqs,
+    remoteMediaProviderStatus,
+  };
+}
+
+function applyProbeOutcome(entry, outcome) {
+  const {
+    status,
+    lastHealth,
+    lastSeen,
+    lastProbe,
+    authRequired,
+    remoteInstanceId,
+    remoteVersion,
+    remoteApps,
+    remoteSyncSeqs,
+    remoteMediaProviderStatus,
+  } = outcome;
+
+  entry.status = status;
+  if (status === 'online') {
     entry.lastSeen = lastSeen;
     entry.lastHealth = lastHealth;
-    entry.lastProbe = lastProbe;
-    // Surface "reachable but needs a credential" distinctly from plain offline.
-    // Cleared on any successful probe (including after the user adds the password).
-    entry.authRequired = authRequired;
-    // Peer credential handshake (#8356). Latch on the receiver's confirmation
-    // that this probe's pair token verified; after that peerFetch stops sending
-    // the stored Basic password. A 401/403 unlatches, so a receiver that loses
-    // its side of the pairing (or is downgraded) gets Basic again next probe.
-    // Other failures (timeouts, offline) keep the last answer.
-    if (status === 'online') entry.peerAuthAccepted = lastHealth?.peerAuth?.accepted === true;
-    else if (authRequired) entry.peerAuthAccepted = false;
-    entry.lastApps = remoteApps ?? entry.lastApps ?? null;
-    entry.remoteSyncSeqs = remoteSyncSeqs ?? entry.remoteSyncSeqs ?? null;
-    if (normalizePeerMediaProviderConfig(entry).enabled) {
-      if (remoteMediaProviderStatus) entry.mediaProviderStatus = remoteMediaProviderStatus;
-    } else {
-      delete entry.mediaProviderStatus;
-    }
-    if (remoteInstanceId && (!entry.syncSecret || !entry.instanceId)) entry.instanceId = remoteInstanceId;
-    if (status === 'online') entry.version = remoteVersion;
-    // Auto-update name from hostname if current name is just an IP address
-    const remoteHostname = validName(lastHealth?.hostname, null);
-    if (remoteHostname && isIPAddress(entry.name)) {
-      entry.name = remoteHostname;
-    }
-
-    // Backoff tracking for failed probes
-    if (status === 'online') {
-      if (entry.consecutiveFailures > 0) {
-        console.log(`🌐 ${peerLogLabel()} recovered after ${entry.consecutiveFailures} consecutive failures`);
-      }
-      entry.consecutiveFailures = 0;
-      entry.nextProbeAt = null;
-    } else {
-      entry.consecutiveFailures = (entry.consecutiveFailures ?? 0) + 1;
-      const tier = Math.min(entry.consecutiveFailures - 1, BACKOFF_TIERS_MS.length - 1);
-      const backoffMs = BACKOFF_TIERS_MS[tier];
-      entry.nextProbeAt = new Date(Date.now() + backoffMs).toISOString();
-      console.log(`⏳ ${peerLogLabel()} backoff tier ${tier} (${backoffMs / 1000}s), failures: ${entry.consecutiveFailures}`);
-    }
-
-    return entry;
-  });
-
-  // Manage peer socket relay based on status
-  if (status === 'online') {
-    connectToPeer(peer);
   } else {
-    disconnectFromPeer(peer.id);
+    entry.lastSeen = entry.lastSeen ?? lastSeen;
+    entry.lastHealth = entry.lastHealth ?? lastHealth;
+  }
+  entry.lastProbe = lastProbe;
+  // Surface "reachable but needs a credential" distinctly from plain offline.
+  // Cleared on any successful probe (including after the user adds the password).
+  entry.authRequired = authRequired;
+  // Peer credential handshake (#8356). Latch on the receiver's confirmation
+  // that this probe's pair token verified; after that peerFetch stops sending
+  // the stored Basic password. A 401/403 unlatches, so a receiver that loses
+  // its side of the pairing (or is downgraded) gets Basic again next probe.
+  // Other failures (timeouts, offline) keep the last answer.
+  if (status === 'online') entry.peerAuthAccepted = lastHealth?.peerAuth?.accepted === true;
+  else if (authRequired) entry.peerAuthAccepted = false;
+  entry.lastApps = remoteApps ?? entry.lastApps ?? null;
+  entry.remoteSyncSeqs = remoteSyncSeqs ?? entry.remoteSyncSeqs ?? null;
+  if (normalizePeerMediaProviderConfig(entry).enabled) {
+    if (remoteMediaProviderStatus) entry.mediaProviderStatus = remoteMediaProviderStatus;
+  } else {
+    delete entry.mediaProviderStatus;
+  }
+  if (remoteInstanceId && (!entry.syncSecret || !entry.instanceId)) entry.instanceId = remoteInstanceId;
+  if (status === 'online') entry.version = remoteVersion;
+  // Auto-update name from hostname if current name is just an IP address
+  const remoteHostname = validName(lastHealth?.hostname, null);
+  if (remoteHostname && isIPAddress(entry.name)) {
+    entry.name = remoteHostname;
+  }
+
+  // Backoff tracking for failed probes
+  if (status === 'online') {
+    if (entry.consecutiveFailures > 0) {
+      console.log(`🌐 ${peerLogLabel()} recovered after ${entry.consecutiveFailures} consecutive failures`);
+    }
+    entry.consecutiveFailures = 0;
+    entry.nextProbeAt = null;
+  } else {
+    entry.consecutiveFailures = (entry.consecutiveFailures ?? 0) + 1;
+    const tier = Math.min(entry.consecutiveFailures - 1, BACKOFF_TIERS_MS.length - 1);
+    const backoffMs = BACKOFF_TIERS_MS[tier];
+    entry.nextProbeAt = new Date(Date.now() + backoffMs).toISOString();
+    console.log(`⏳ ${peerLogLabel()} backoff tier ${tier} (${backoffMs / 1000}s), failures: ${entry.consecutiveFailures}`);
+  }
+
+  return entry;
+}
+
+function runProbeSideEffects(outcome, stored, previousStatus = outcome.previousStatus) {
+  if (!stored) return;
+  const { status } = outcome;
+  // Manage peer socket relay based on status using the current committed record
+  if (status === 'online') {
+    if (stored.enabled !== false) connectToPeer(stored);
+  } else {
+    disconnectFromPeer(stored.id);
   }
 
   // Announce ourselves only when peer transitions to online (not every poll cycle)
-  if (status === 'online') {
-    const firstSighting = isFirstOnlineSighting(peer.id);
+  if (status === 'online' && stored.enabled !== false) {
+    const firstSighting = isFirstOnlineSighting(stored.id);
     const transitioned = previousStatus !== 'online';
-    if (stored) {
-      if (transitioned) void announceSelf(stored);
-      if (transitioned || firstSighting) instanceEvents.emit('peer:online', stored);
-    }
+    if (transitioned) void announceSelf(stored);
+    if (transitioned || firstSighting) instanceEvents.emit('peer:online', stored);
   }
-
-  return stored;
 }
 
-export async function probeAllPeers() {
+export async function probePeer(peer) {
+  const outcome = await executePeerProbe(peer);
+  const commit = await withData(async (data) => {
+    const entry = data.peers.find(p => p.id === peer.id);
+    if (!entry) return { entry: null, committed: false, previousStatus: outcome.previousStatus };
+    if (!isProbeOutcomeCurrent(entry, outcome)) {
+      return { entry, committed: false, previousStatus: entry.status };
+    }
+    const previousStatus = entry.status;
+    const stored = applyProbeOutcome(entry, outcome);
+    lastCommittedProbeSeqByPeerId.set(entry.id, outcome.probeSeq);
+    return { entry: stored, committed: true, previousStatus };
+  });
+  if (commit.committed) {
+    runProbeSideEffects(outcome, commit.entry, commit.previousStatus);
+  }
+  return commit.entry;
+}
+
+let probeAllInFlight = null;
+
+async function runProbeAllPeers() {
   const data = await loadData();
   const now = Date.now();
   const enabled = data.peers.filter(p => {
@@ -328,11 +451,42 @@ export async function probeAllPeers() {
   });
   if (enabled.length === 0) return;
 
-  await Promise.allSettled(enabled.map(p => probePeer(p)));
+  const ourInstanceId = data.self?.instanceId ?? UNKNOWN_INSTANCE_ID;
+  const settled = await Promise.allSettled(enabled.map(p => executePeerProbe(p, { ourInstanceId })));
+  const outcomes = settled
+    .filter(r => r.status === 'fulfilled')
+    .map(r => r.value);
+  if (outcomes.length === 0) return;
 
-  // Re-read to get updated state and emit
-  const updated = await loadData();
-  instanceEvents.emit('peers:updated', updated.peers);
+  const committed = await withData(async (current, afterCommit) => {
+    const updated = [];
+    for (const outcome of outcomes) {
+      const entry = current.peers.find(p => p.id === outcome.snapshot.id);
+      if (!entry) continue;
+      if (!isProbeOutcomeCurrent(entry, outcome, { requireEnabled: true })) continue;
+      const previousStatus = entry.status;
+      const stored = applyProbeOutcome(entry, outcome);
+      lastCommittedProbeSeqByPeerId.set(entry.id, outcome.probeSeq);
+      updated.push({ outcome, stored, previousStatus });
+    }
+    if (updated.length > 0) {
+      afterCommit(() => instanceEvents.emit('peers:updated', current.peers));
+    }
+    return updated;
+  });
+
+  for (const { outcome, stored, previousStatus } of committed) {
+    runProbeSideEffects(outcome, stored, previousStatus);
+  }
+}
+
+export function probeAllPeers() {
+  if (probeAllInFlight) return probeAllInFlight;
+  const sweep = runProbeAllPeers().finally(() => {
+    if (probeAllInFlight === sweep) probeAllInFlight = null;
+  });
+  probeAllInFlight = sweep;
+  return sweep;
 }
 
 // --- Announce (Bidirectional Registration) ---

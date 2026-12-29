@@ -34,6 +34,7 @@ const relayedAgent = (data) => {
  * Connect to a peer's Socket.IO server and subscribe to agent events
  */
 export function connectToPeer(peer) {
+  if (!peer || peer.enabled === false) return;
   // peerSocketOptionsFor injects the same credential headers peerFetch sends
   // (the pair token, and Basic until the receiver confirms the token).
   const socketOptions = peerSocketOptionsFor(peer);
