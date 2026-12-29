@@ -589,4 +589,89 @@ describe('submitTrainingRun — memory-sequence generated long-line round-trip',
     expect(reviewStore.skills['multiplication:L7'].verificationPasses).toBe(1);
     expect(reviewStore.skills['multiplication:L7'].reviewsTaken).toBe(1);
   });
+
+  it('requires exact-rung item evidence before settling a due Powers review on training runs', async () => {
+    let trainingStore = { entries: [] };
+    let reviewStore = {
+      skills: {
+        'powers:L3': {
+          skillId: 'powers:L3',
+          kind: 'powers',
+          label: 'Powers Use 5^n = 10^n / 2^n',
+          drillType: 'powers',
+          level: 3,
+          config: { technique: 'halve-shift' },
+          masteredAt: '2026-07-01T00:00:00.000Z',
+          lastPracticedAt: '2026-07-01T00:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      },
+    };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      if (p.includes('post-review-schedule')) return Promise.resolve(structuredClone(reviewStore));
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) trainingStore = data;
+      if (p.includes('post-review-schedule')) reviewStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    // Summary-only Powers training run with no per-question evidence leaves due powers:L3 due.
+    await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777773',
+      startedAt: '2026-07-08T00:00:00.000Z',
+      completedAt: '2026-07-08T00:01:00.000Z',
+      attempts: [{
+        id: 'train-powers-no-questions',
+        module: 'mental-math',
+        drillType: 'powers',
+        difficulty: { level: 3, technique: 'halve-shift' },
+        questionCount: 5,
+        correctCount: 5,
+        completion: 1,
+        latencyMs: 5000,
+      }],
+    });
+    expect(reviewStore.skills['powers:L3'].status).toBe('fresh');
+    expect(reviewStore.skills['powers:L3'].nextReviewAt).toBe('2026-07-08T00:00:00.000Z');
+    expect(reviewStore.skills['powers:L3'].reviewsTaken).toBe(0);
+
+    // Mixed-pool training run (4 easier right + 1 exact-L3 wrong) flags needs-refresh.
+    await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777774',
+      startedAt: '2026-07-08T01:00:00.000Z',
+      completedAt: '2026-07-08T01:01:00.000Z',
+      attempts: [{
+        id: 'train-powers-mixed-wrong',
+        module: 'mental-math',
+        drillType: 'powers',
+        difficulty: { level: 3, technique: 'halve-shift' },
+        questionCount: 5,
+        correctCount: 4,
+        completion: 1,
+        latencyMs: 5000,
+        questions: [
+          { prompt: '2^3', answered: 8, correct: true },
+          { prompt: '2^5', answered: 32, correct: true },
+          { prompt: '3^3', answered: 27, correct: true },
+          { prompt: '2^12', answered: 4096, correct: true },
+          { prompt: '5^6', answered: 15000, correct: false },
+        ],
+      }],
+    });
+    expect(reviewStore.skills['powers:L3'].status).toBe('needs-refresh');
+    expect(reviewStore.skills['powers:L3'].reviewsTaken).toBe(1);
+    expect(reviewStore.skills['powers:L3'].reviewsPassed).toBe(0);
+  });
 });

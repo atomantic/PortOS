@@ -465,31 +465,86 @@ function didTaskPassReview(task) {
     && (completion == null || completion >= MIN_REVIEW_COMPLETION);
 }
 
-function taskPracticedSkillIds(task) {
-  const cfg = task.config || {};
-  if (task.type === 'multiplication' && Number.isInteger(cfg.level)) {
-    return [`multiplication:L${cfg.level}`];
+function powersQuestionLevel(question, fallbackLevel = null) {
+  const match = typeof question?.prompt === 'string' ? question.prompt.match(/^(\d+)\^(\d+)$/) : null;
+  if (match) {
+    const pair = powersTechniqueForPair(Number(match[1]), Number(match[2]));
+    return pair ? pair.level : null;
   }
-  if (task.type === 'powers' && Number.isInteger(cfg.level)) {
-    return [`powers:L${cfg.level}`];
+  if (Number.isInteger(question?.techniqueLevel)) return question.techniqueLevel;
+  return fallbackLevel;
+}
+
+function didQuestionsPassReview(questions) {
+  if (!Array.isArray(questions) || !questions.length) return false;
+  const answered = questions.filter(q => q?.answered != null);
+  if (!answered.length) return false;
+  const acc = answered.filter(q => q?.correct).length / answered.length;
+  const completion = answered.length / questions.length;
+  return acc >= MASTERY_TARGET_ACCURACY && completion >= MIN_REVIEW_COMPLETION;
+}
+
+function taskPracticeOutcomes(task) {
+  const cfg = task.config || {};
+  if (task.type === 'powers') {
+    if (!Number.isInteger(cfg.level)) return [];
+    const qs = Array.isArray(task.questions) ? task.questions : [];
+    if (!qs.length) return [];
+    // Progressive Powers pools are cumulative, so each question belongs to the
+    // technique rung that actually covers its base^exponent pair (matching
+    // getPowersLevelStats). Lower-rung recall items cannot certify a higher
+    // rung, and a rung with no relevant questions in the drill is left due.
+    const byLevel = new Map();
+    for (const q of qs) {
+      const sampleLevel = powersQuestionLevel(q, cfg.level);
+      if (!Number.isInteger(sampleLevel)) continue;
+      let bucket = byLevel.get(sampleLevel);
+      if (!bucket) {
+        bucket = [];
+        byLevel.set(sampleLevel, bucket);
+      }
+      bucket.push(q);
+    }
+    return Array.from(byLevel, ([sampleLevel, levelQuestions]) => ({
+      skillId: `powers:L${sampleLevel}`,
+      passed: didQuestionsPassReview(levelQuestions),
+    }));
+  }
+  if (task.memoryItemId) {
+    const byChunk = new Map();
+    for (const q of task.questions || []) {
+      if (!q?.chunkId) continue;
+      let bucket = byChunk.get(q.chunkId);
+      if (!bucket) {
+        bucket = [];
+        byChunk.set(q.chunkId, bucket);
+      }
+      bucket.push(q);
+    }
+    return Array.from(byChunk, ([chunkId, chunkQuestions]) => ({
+      skillId: `memory:${task.memoryItemId}:${chunkId}`,
+      passed: didTaskPassReview({
+        ...task,
+        questions: chunkQuestions,
+        accuracy: undefined,
+        completion: undefined,
+      }),
+    }));
+  }
+  const passed = didTaskPassReview(task);
+  if (task.type === 'multiplication' && Number.isInteger(cfg.level)) {
+    return [{ skillId: `multiplication:L${cfg.level}`, passed }];
   }
   if (isMathLadderType(task.type)) {
     const level = mathLadderLevelForConfig(task.type, cfg);
-    return level != null ? [`math:${task.type}:L${level}`] : [];
+    return level != null ? [{ skillId: `math:${task.type}:L${level}`, passed }] : [];
   }
   if (cognitiveLadder(task.type) && Number.isInteger(cfg.level)) {
-    return [`cognitive:${task.type}:L${cfg.level}`];
+    return [{ skillId: `cognitive:${task.type}:L${cfg.level}`, passed }];
   }
   if (task.type === APPLIED_NUMERACY_DRILL_TYPE) {
     const difficulty = APPLIED_NUMERACY_DIFFICULTIES.includes(cfg.difficulty) ? cfg.difficulty : 1;
-    return [`applied-numeracy:D${difficulty}`];
-  }
-  if (task.memoryItemId) {
-    const ids = [];
-    for (const q of task.questions || []) {
-      if (q?.chunkId) ids.push(`memory:${task.memoryItemId}:${q.chunkId}`);
-    }
-    return ids;
+    return [{ skillId: `applied-numeracy:D${difficulty}`, passed }];
   }
   return [];
 }
@@ -499,7 +554,8 @@ function taskPracticedSkillIds(task) {
  *   - `reviewResults`: maintenance-review reps (tasks whose config carries a
  *     `reviewSkillId`), pass/fail decided by accuracy + completion gates.
  *   - `practiceResults`: non-review tasks on tracked skills with their gated
- *     pass/fail outcome (first attempt per skill in the session), used to
+ *     pass/fail outcome (first attempt per skill in the session), computed from
+ *     per-skill item evidence where pools are cumulative (e.g. Powers), used to
  *     update `lastPracticedAt` pre-due and settle overdue reviews when due.
  *   - `practicedSkillIds`: unique skill IDs exercised by normal tasks.
  */
@@ -510,12 +566,11 @@ export function getSessionSkillContext(session) {
   const reviewResults = [];
   for (const task of session?.tasks || []) {
     const cfg = task.config || {};
-    const passed = didTaskPassReview(task);
     if (cfg.reviewSkillId) {
-      reviewResults.push({ skillId: cfg.reviewSkillId, passed });
+      reviewResults.push({ skillId: cfg.reviewSkillId, passed: didTaskPassReview(task) });
       continue;
     }
-    for (const skillId of taskPracticedSkillIds(task)) {
+    for (const { skillId, passed } of taskPracticeOutcomes(task)) {
       practicedSkillIds.add(skillId);
       if (!practiceResultsBySkill.has(skillId)) {
         practiceResultsBySkill.set(skillId, passed);
