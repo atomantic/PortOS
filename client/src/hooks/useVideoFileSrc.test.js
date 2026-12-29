@@ -143,4 +143,64 @@ describe('useVideoFileSrc', () => {
     expect(getVideoHistoryItem).toHaveBeenCalledTimes(1);
     expect(getVideoHistoryItem.mock.calls[0][0]).toBe('scene-1');
   });
+
+  it('retries retryable 429 VIDEO_GEOMETRY_BUSY responses for concurrent four-pane compares and resolves src + fps', async () => {
+    const busy = () => Object.assign(new Error('Video geometry probe busy'), {
+      status: 429,
+      code: 'VIDEO_GEOMETRY_BUSY',
+      context: { retryAfterMs: 10 },
+    });
+    const attempts = new Map();
+    getVideoHistoryItem.mockImplementation(async (id, opts) => {
+      const count = (attempts.get(id) ?? 0) + 1;
+      attempts.set(id, count);
+      if (opts?.geometry && (id === 'prev-1' || id === 'next-1') && count === 1) {
+        throw busy();
+      }
+      return { id, filename: `${id}.mp4`, fps: 24 };
+    });
+
+    const paneA = renderHook(() => useVideoFileSrc('take-a', { geometry: true }));
+    const paneB = renderHook(() => useVideoFileSrc('take-b', { geometry: true }));
+    const panePrev = renderHook(() => useVideoFileSrc('prev-1', { geometry: true }));
+    const paneNext = renderHook(() => useVideoFileSrc('next-1', { geometry: true }));
+
+    await waitFor(() => {
+      expect(paneA.result.current.resolving).toBe(false);
+      expect(paneB.result.current.resolving).toBe(false);
+      expect(panePrev.result.current.resolving).toBe(false);
+      expect(paneNext.result.current.resolving).toBe(false);
+    });
+
+    expect(paneA.result.current).toMatchObject({ src: '/data/videos/take-a.mp4', fps: 24 });
+    expect(paneB.result.current).toMatchObject({ src: '/data/videos/take-b.mp4', fps: 24 });
+    expect(panePrev.result.current).toMatchObject({ src: '/data/videos/prev-1.mp4', fps: 24 });
+    expect(paneNext.result.current).toMatchObject({ src: '/data/videos/next-1.mp4', fps: 24 });
+    expect(attempts.get('prev-1')).toBe(2);
+    expect(attempts.get('next-1')).toBe(2);
+  });
+
+  it('falls back to plain filename playback with unknown fps when busy retries are exhausted or window-capped', async () => {
+    const windowBusy = () => Object.assign(new Error('Video geometry probe busy'), {
+      status: 429,
+      code: 'VIDEO_GEOMETRY_BUSY',
+      context: { retryAfterMs: 30_000 },
+    });
+    getVideoHistoryItem.mockImplementation(async (id, opts) => {
+      if (opts?.geometry) throw windowBusy();
+      return HISTORY[id];
+    });
+
+    const { result } = renderHook(() => useVideoFileSrc('final-1', { geometry: true }));
+    await waitFor(() => expect(result.current.resolving).toBe(false));
+    expect(result.current).toMatchObject({
+      src: '/data/videos/timeline-abcd1234-1700000000000.mp4',
+      fps: null,
+      songStartSec: 2.125,
+      songDurationSec: 10,
+    });
+    expect(getVideoHistoryItem).toHaveBeenCalledTimes(2);
+    expect(getVideoHistoryItem).toHaveBeenNthCalledWith(1, 'final-1', { silent: true, geometry: true });
+    expect(getVideoHistoryItem).toHaveBeenNthCalledWith(2, 'final-1', { silent: true });
+  });
 });

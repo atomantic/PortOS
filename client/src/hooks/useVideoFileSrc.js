@@ -16,6 +16,21 @@ import { getVideoHistoryItem } from '../services/apiImageVideo.js';
  * autoplays a nonexistent path; an idle `preload="none"` player can ignore it. `geometry: true` asks the read to measure missing source geometry; `fps` is null until a finite cadence is known.
  * `enabled` keeps this lazy: the list grid must not fetch history for N cards, so a card resolves only once the user presses play.
  */
+const MAX_BUSY_RETRIES = 3;
+const DEFAULT_BUSY_RETRY_DELAY_MS = 250;
+const MAX_BUSY_RETRY_DELAY_MS = 2_000;
+
+const isGeometryBusyError = (err) => err?.status === 429 || err?.code === 'VIDEO_GEOMETRY_BUSY';
+
+const resolveEntryState = (jobId, attempt, geometry, entry) => {
+  const filename = typeof entry?.filename === 'string' ? entry.filename.trim() : '';
+  return {
+    jobId, attempt, geometry, src: filename ? `/data/videos/${filename}` : null, fps: entry?.fps,
+    modelId: entry?.modelId, ltxVideoDecoder: entry?.ltxVideoDecoder,
+    songStartSec: entry?.songStartSec, songDurationSec: entry?.songDurationSec,
+  };
+};
+
 export function useVideoFileSrc(jobId, { enabled = true, geometry = false } = {}) {
   // Keyed by the id + attempt it was resolved FOR, so `resolving` is derived synchronously: an effect-set flag would still be false for the first render after `enabled` flips true, long enough for an
   // autoplay-gating caller to mount a player against the unresolved fallback path and flash "media missing".
@@ -28,19 +43,49 @@ export function useVideoFileSrc(jobId, { enabled = true, geometry = false } = {}
   useEffect(() => {
     if (!active || settled) return undefined;
     let cancelled = false;
-    // Silent: a 404 or transient failure is covered by ScenePreview's reconstruction fallback and its own missing-media UI, so a toast would be noise. Both paths settle on THIS jobId+attempt so `resolving` can't latch on.
-    getVideoHistoryItem(jobId, { silent: true, ...(geometry ? { geometry: true } : {}) })
-      .then((entry) => {
-        if (cancelled) return;
-        const filename = typeof entry?.filename === 'string' ? entry.filename.trim() : '';
-        setResolved({
-          jobId, attempt, geometry, src: filename ? `/data/videos/${filename}` : null, fps: entry?.fps,
-          modelId: entry?.modelId, ltxVideoDecoder: entry?.ltxVideoDecoder,
-          songStartSec: entry?.songStartSec, songDurationSec: entry?.songDurationSec,
+    let retryTimer = null;
+
+    const settle = (entry) => {
+      if (!cancelled) setResolved(resolveEntryState(jobId, attempt, geometry, entry));
+    };
+    const settleFailure = () => {
+      if (!cancelled) setResolved({ jobId, attempt, geometry, src: null });
+    };
+
+    const load = (busyRetries) => {
+      // Silent: a 404 or transient failure is covered by ScenePreview's reconstruction fallback and its own missing-media UI, so a toast would be noise. Both paths settle on THIS jobId+attempt so `resolving` can't latch on.
+      getVideoHistoryItem(jobId, { silent: true, ...(geometry ? { geometry: true } : {}) })
+        .then(settle)
+        .catch((err) => {
+          if (cancelled) return;
+          if (geometry && isGeometryBusyError(err)) {
+            const rawDelay = Number(err?.context?.retryAfterMs);
+            const hasLongWindowDelay = Number.isFinite(rawDelay) && rawDelay > MAX_BUSY_RETRY_DELAY_MS;
+            if (busyRetries < MAX_BUSY_RETRIES && !hasLongWindowDelay) {
+              // Local-only bounded backoff for concurrent cold-probe admission (max 3 retries, never polling).
+              const delayMs = Number.isFinite(rawDelay) && rawDelay > 0
+                ? Math.min(MAX_BUSY_RETRY_DELAY_MS, rawDelay)
+                : DEFAULT_BUSY_RETRY_DELAY_MS;
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                if (!cancelled) load(busyRetries + 1);
+              }, delayMs);
+              return;
+            }
+            // Bounded retries exhausted or admission window saturated: fall back to the plain record
+            // (0 ffprobe spawns) so playback uses the real filename with unknown geometry (`fps: null`).
+            getVideoHistoryItem(jobId, { silent: true }).then(settle).catch(settleFailure);
+            return;
+          }
+          settleFailure();
         });
-      })
-      .catch(() => { if (!cancelled) setResolved({ jobId, attempt, geometry, src: null }); });
-    return () => { cancelled = true; };
+    };
+
+    load(0);
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
+    };
   }, [jobId, active, settled, attempt, geometry]);
 
   // Redo a settled lookup: a transient 5xx would otherwise strand a timeline final (`src` null, fallback to a `<jobId>.mp4` that cannot exist, ScenePreview's Retry re-requesting that same URL). Wire it to
