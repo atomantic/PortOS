@@ -64,12 +64,14 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `htmlComposition/` | HTML composition rendering, browser process ownership, and motion effects. |
 | `htmlPages/` | HTML page files and persistent page records. |
 | `humanActivity/` | Human activity timeline internals: event recording and alias repair, plus listing, paging, deletion and day summaries. |
+| `humanoidAvatars/` | Humanoid avatar orchestration, MetaHuman FBX conversion, and MPFB2 runtime workers. |
 | `imageTo3d/` | Image-to-3D backends, materials, installation state, and persistence. |
 | `importer/` | Import analysis, comic splitting, session state, and commit. |
 | `instances/` | Peer records, pairing, reachability checks, and reciprocal sync. |
 | `lmStudio/` | LM Studio HTTP access, model storage, and local process control. |
 | `localLlm/` | Checkpoint transfers, progress, cancellation, and removal for local language models. |
 | `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |
+| `mediaPublish/` | Ownership and release helpers for publishing media. |
 | `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
 | `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
 | `mediaJobRetry/` | Shared retry planning and target validation for preview and submission. |
