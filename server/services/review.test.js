@@ -807,5 +807,59 @@ describe('review service', () => {
       const todosAgain = await getItems({ type: 'todo', limit: 1, snapshot });
       expect(todosAgain.items[0].metadata.tag).toBe('live');
     });
+
+    it('reads live before archive so concurrent archive-first retention cannot omit a durably archived item', async () => {
+      const archivedItem = {
+        id: 'c-retained',
+        type: 'todo',
+        status: 'completed',
+        title: 'Moved by retention',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        metadata: {},
+      };
+      let liveState = [archivedItem];
+      let archiveState = [];
+      const readOrder = [];
+
+      let signalLiveReadStarted;
+      const liveReadStarted = new Promise((resolve) => {
+        signalLiveReadStarted = resolve;
+      });
+      let releaseLiveRead;
+      const liveReadBarrier = new Promise((resolve) => {
+        releaseLiveRead = resolve;
+      });
+
+      readFile.mockImplementation(async (path) => {
+        const isArchive = String(path).endsWith('archive.json');
+        readOrder.push(isArchive ? 'archive.json' : 'items.json');
+        if (!isArchive) {
+          signalLiveReadStarted();
+          await liveReadBarrier;
+          return JSON.stringify(liveState);
+        }
+        return JSON.stringify(archiveState);
+      });
+
+      const snapshotPromise = getHistorySnapshot();
+      await liveReadStarted;
+      // Flush microtasks: archive.json must not be read until items.json finishes.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(readOrder).toEqual(['items.json']);
+
+      // Simulate applyRetention committing archive-first, then trimming live items.
+      archiveState = [archivedItem];
+      liveState = [];
+      releaseLiveRead();
+
+      const snapshot = await snapshotPromise;
+      expect(readOrder).toEqual(['items.json', 'archive.json']);
+
+      const page = await getItems({ status: 'completed', limit: 10, snapshot });
+      expect(page.total).toBe(1);
+      expect(page.items.map(i => i.id)).toEqual(['c-retained']);
+    });
   });
 });

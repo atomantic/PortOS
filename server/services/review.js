@@ -280,10 +280,12 @@ async function loadArchiveOrEmpty(context) {
 }
 
 async function loadMergedSnapshot(context) {
-  const [live, archived] = await Promise.all([
-    loadItemsSnapshotData(),
-    loadArchiveOrEmpty(context),
-  ]);
+  // Read live BEFORE archive to match `applyRetention`'s archive-first write
+  // order: if retention runs concurrently, a reader may see an item in both
+  // files (deduped below, live winning) but can never observe old archive +
+  // trimmed live and omit a durably archived item.
+  const live = await loadItemsSnapshotData();
+  const archived = await loadArchiveOrEmpty(context);
   if (archived.entries.length === 0) return live;
   if (live.entries.length === 0) return archived;
 
