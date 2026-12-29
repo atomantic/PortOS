@@ -8,18 +8,49 @@ import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.j
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 
 const MAX_GEOMETRY_CACHE_ENTRIES = 256;
-// Bounded stat-keyed cache and in-flight dedup so repeated or concurrent
-// `?geometry=true` reads spawn ffprobe at most once per file revision.
+const MAX_CONCURRENT_GEOMETRY_PROBES = 2;
+const MAX_GEOMETRY_PROBES_PER_WINDOW = 16;
+const GEOMETRY_PROBE_WINDOW_MS = 60_000;
+const UNAVAILABLE_COOLDOWN_MS = 10_000;
+
+// Bounded stat-keyed cache, in-flight dedup, and global cold-probe admission
+// so repeated, concurrent, or LRU-rotating `?geometry=true` reads cannot spawn
+// unbounded ffprobe processes while preserving ordinary playback and recovery
+// after transient probe failures.
 const geometryCache = new Map();
 const geometryInFlight = new Map();
+const recentProbeStarts = [];
 
-const setCachedGeometry = (key, value) => {
+const setCachedGeometry = (key, entry) => {
   if (geometryCache.has(key)) geometryCache.delete(key);
   else if (geometryCache.size >= MAX_GEOMETRY_CACHE_ENTRIES) {
     geometryCache.delete(geometryCache.keys().next().value);
   }
-  geometryCache.set(key, value);
+  geometryCache.set(key, entry);
 };
+
+const pruneRecentProbeStarts = (now) => {
+  const cutoff = now - GEOMETRY_PROBE_WINDOW_MS;
+  let expired = 0;
+  while (expired < recentProbeStarts.length && recentProbeStarts[expired] <= cutoff) {
+    expired += 1;
+  }
+  if (expired > 0) recentProbeStarts.splice(0, expired);
+};
+
+const admitColdProbe = (now) => {
+  if (geometryInFlight.size >= MAX_CONCURRENT_GEOMETRY_PROBES) return false;
+  pruneRecentProbeStarts(now);
+  if (recentProbeStarts.length >= MAX_GEOMETRY_PROBES_PER_WINDOW) return false;
+  recentProbeStarts.push(now);
+  return true;
+};
+
+export function resetVideoGeometryProbeCache() {
+  geometryCache.clear();
+  geometryInFlight.clear();
+  recentProbeStarts.length = 0;
+}
 
 async function readVideoGeometry(path, req) {
   const info = await stat(path).catch(() => null);
@@ -32,18 +63,39 @@ async function readVideoGeometry(path, req) {
     return probeVideoGeometry(path);
   }
   const key = `${path}\0${info.size}\0${info.mtimeMs}`;
-  if (geometryCache.has(key)) {
-    const cached = geometryCache.get(key);
-    setCachedGeometry(key, cached);
-    return cached;
+  const now = Date.now();
+  const cached = geometryCache.get(key);
+  if (cached) {
+    if (cached.status === 'ok') {
+      setCachedGeometry(key, cached);
+      return cached.geometry;
+    }
+    if (cached.status === 'invalid') {
+      setCachedGeometry(key, cached);
+      return null;
+    }
+    if (now < cached.retryAfter) {
+      setCachedGeometry(key, cached);
+      return null;
+    }
+    geometryCache.delete(key);
   }
   const pending = geometryInFlight.get(key);
   if (pending) return pending;
+  if (!admitColdProbe(now)) return null;
   const run = (async () => {
-    const { probeVideoGeometry } = await import('../lib/ffmpeg.js');
-    const geometry = await probeVideoGeometry(path);
-    setCachedGeometry(key, geometry ?? null);
-    return geometry ?? null;
+    const { probeVideoGeometryResult } = await import('../lib/ffmpeg.js');
+    const result = await probeVideoGeometryResult(path);
+    if (result?.status === 'ok' && result.geometry) {
+      setCachedGeometry(key, { status: 'ok', geometry: result.geometry });
+      return result.geometry;
+    }
+    if (result?.status === 'invalid') {
+      setCachedGeometry(key, { status: 'invalid', geometry: null });
+      return null;
+    }
+    setCachedGeometry(key, { status: 'unavailable', retryAfter: Date.now() + UNAVAILABLE_COOLDOWN_MS });
+    return null;
   })().finally(() => {
     if (geometryInFlight.get(key) === run) geometryInFlight.delete(key);
   });

@@ -1,6 +1,6 @@
 import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { Router } from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -18,10 +18,11 @@ vi.mock('../services/auth.js', async (importOriginal) => ({
   isAuthEnabled: vi.fn(async () => auth.enabled),
 }));
 
-const probeVideoGeometry = vi.hoisted(() => vi.fn());
+const probeVideoGeometryResult = vi.hoisted(() => vi.fn());
 vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
   ...await importOriginal(),
-  probeVideoGeometry,
+  probeVideoGeometryResult,
+  probeVideoGeometry: vi.fn(async (...args) => (await probeVideoGeometryResult(...args))?.geometry ?? null),
 }));
 
 const publishKitEffects = vi.hoisted(() => ({
@@ -38,7 +39,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
 import { authGate, hostControlRouteGate, publicActionRouteGate } from '../services/authGate.js';
 import musicVideoPublishRouter from './musicVideoPublish.js';
-import { createVideoHistoryItemRead } from './videoHistoryRead.js';
+import { createVideoHistoryItemRead, resetVideoGeometryProbeCache } from './videoHistoryRead.js';
 
 const REMOTE_IP = '198.51.100.10';
 
@@ -59,7 +60,12 @@ const buildRemoteApp = (getHistoryItem) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetVideoGeometryProbeCache();
   auth.enabled = false;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('remote unauthenticated probe protection on publish-kit and video history geometry', () => {
@@ -87,14 +93,14 @@ describe('remote unauthenticated probe protection on publish-kit and video histo
     const app = buildRemoteApp(async (id) => (id === entry.id ? entry : null));
 
     let resolveProbe;
-    probeVideoGeometry.mockImplementationOnce(() => new Promise((resolve) => { resolveProbe = resolve; }));
+    probeVideoGeometryResult.mockImplementationOnce(() => new Promise((resolve) => { resolveProbe = resolve; }));
 
     const [concurrent1, concurrent2] = await Promise.all([
       request(app).get('/api/video-gen/history/vid-test-1?geometry=true').set('X-Forwarded-For', REMOTE_IP),
       (async () => {
-        await expect.poll(() => probeVideoGeometry.mock.calls.length).toBe(1);
+        await expect.poll(() => probeVideoGeometryResult.mock.calls.length).toBe(1);
         const pending = request(app).get('/api/video-gen/history/vid-test-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
-        resolveProbe({ width: 1280, height: 720, fps: 24, numFrames: 48, durationSec: 2 });
+        resolveProbe({ status: 'ok', geometry: { width: 1280, height: 720, fps: 24, numFrames: 48, durationSec: 2 } });
         return pending;
       })(),
     ]);
@@ -102,47 +108,176 @@ describe('remote unauthenticated probe protection on publish-kit and video histo
     expect(concurrent2.status).toBe(200);
     expect(concurrent1.body).toMatchObject({ id: 'vid-test-1', width: 1280, height: 720, fps: 24, numFrames: 48 });
     expect(concurrent2.body).toMatchObject({ id: 'vid-test-1', width: 1280, height: 720, fps: 24, numFrames: 48 });
-    expect(probeVideoGeometry).toHaveBeenCalledTimes(1);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(1);
 
     // Consecutive read hits the stat-keyed cache with zero additional probes.
     const pass2 = await request(app).get('/api/video-gen/history/vid-test-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
     expect(pass2.status).toBe(200);
     expect(pass2.body).toMatchObject({ id: 'vid-test-1', width: 1280, height: 720, fps: 24, numFrames: 48 });
-    expect(probeVideoGeometry).toHaveBeenCalledTimes(1);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(1);
 
     // Replacing the file updates size/mtime and invalidates the cached geometry.
     await writeFile(filePath, 'revision-2-longer');
     const future = new Date(Date.now() + 5000);
     await utimes(filePath, future, future);
-    probeVideoGeometry.mockResolvedValueOnce({ width: 1920, height: 1080, fps: 30, numFrames: 90, durationSec: 3 });
+    probeVideoGeometryResult.mockResolvedValueOnce({ status: 'ok', geometry: { width: 1920, height: 1080, fps: 30, numFrames: 90, durationSec: 3 } });
 
     const afterReplace = await request(app).get('/api/video-gen/history/vid-test-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
     expect(afterReplace.status).toBe(200);
     expect(afterReplace.body).toMatchObject({ id: 'vid-test-1', width: 1920, height: 1080, fps: 30, numFrames: 90 });
-    expect(probeVideoGeometry).toHaveBeenCalledTimes(2);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(2);
   });
 
-  it('caches null geometry for unreadable files and refuses missing files without probing for remote callers', async () => {
+  it('caps concurrent cold probes across distinct files without poisoning rejected entries', async () => {
     await mkdir(PATHS.videos, { recursive: true });
+    const records = new Map();
+    for (let i = 1; i <= 4; i += 1) {
+      const filename = `distinct-concurrent-${i}.mp4`;
+      await writeFile(join(PATHS.videos, filename), `payload-${i}`);
+      records.set(`cold-${i}`, { id: `cold-${i}`, filename });
+    }
+    const app = buildRemoteApp(async (id) => records.get(id) ?? null);
+
+    let active = 0;
+    let peakActive = 0;
+    const resolvers = [];
+    probeVideoGeometryResult.mockImplementation(() => {
+      active += 1;
+      peakActive = Math.max(peakActive, active);
+      return new Promise((resolve) => {
+        resolvers.push((result) => {
+          active -= 1;
+          resolve(result);
+        });
+      });
+    });
+
+    const firstTwo = Promise.all([
+      request(app).get('/api/video-gen/history/cold-1?geometry=true').set('X-Forwarded-For', REMOTE_IP),
+      request(app).get('/api/video-gen/history/cold-2?geometry=true').set('X-Forwarded-For', REMOTE_IP),
+    ]);
+    await expect.poll(() => probeVideoGeometryResult.mock.calls.length).toBe(2);
+
+    // Distinct cold files beyond the global concurrency cap are shed without spawning ffprobe.
+    const [shed3, shed4] = await Promise.all([
+      request(app).get('/api/video-gen/history/cold-3?geometry=true').set('X-Forwarded-For', REMOTE_IP),
+      request(app).get('/api/video-gen/history/cold-4?geometry=true').set('X-Forwarded-For', REMOTE_IP),
+    ]);
+    expect([shed3.status, shed3.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
+    expect([shed4.status, shed4.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
+    expect(peakActive).toBe(2);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(2);
+
+    const geometry = { width: 1280, height: 720, fps: 24, numFrames: 48, durationSec: 2 };
+    for (const resolve of resolvers) resolve({ status: 'ok', geometry });
+    const [res1, res2] = await firstTwo;
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+
+    // A shed file was not poisoned in the cache and probes normally once capacity frees up.
+    probeVideoGeometryResult.mockResolvedValueOnce({ status: 'ok', geometry });
+    const retry3 = await request(app).get('/api/video-gen/history/cold-3?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect(retry3.status).toBe(200);
+    expect(retry3.body).toMatchObject({ id: 'cold-3', width: 1280, height: 720 });
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds cold probes across many distinct files within a window while preserving cached playback and post-cooldown admission', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    let fakeNow = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    const records = new Map();
+    for (let i = 0; i < 18; i += 1) {
+      const filename = `distinct-window-${i}.mp4`;
+      await writeFile(join(PATHS.videos, filename), `window-payload-${i}`);
+      records.set(`win-${i}`, { id: `win-${i}`, filename });
+    }
+    const app = buildRemoteApp(async (id) => records.get(id) ?? null);
+    const geometry = { width: 1280, height: 720, fps: 24, numFrames: 48, durationSec: 2 };
+    probeVideoGeometryResult.mockResolvedValue({ status: 'ok', geometry });
+
+    for (let i = 0; i < 16; i += 1) {
+      const res = await request(app).get(`/api/video-gen/history/win-${i}?geometry=true`).set('X-Forwarded-For', REMOTE_IP);
+      expect(res.status, `win-${i}`).toBe(200);
+    }
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(16);
+
+    // Further distinct cold files within the window are refused without spawning ffprobe.
+    const capped16 = await request(app).get('/api/video-gen/history/win-16?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    const capped17 = await request(app).get('/api/video-gen/history/win-17?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect([capped16.status, capped16.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
+    expect([capped17.status, capped17.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(16);
+
+    // Already-cached clips keep serving ordinary playback with zero additional probes.
+    const cachedHit = await request(app).get('/api/video-gen/history/win-0?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect(cachedHit.status).toBe(200);
+    expect(cachedHit.body).toMatchObject({ id: 'win-0', width: 1280, height: 720 });
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(16);
+
+    // After the admission window elapses, cold probing resumes.
+    fakeNow += 60_001;
+    const recovered = await request(app).get('/api/video-gen/history/win-16?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect(recovered.status).toBe(200);
+    expect(recovered.body).toMatchObject({ id: 'win-16', width: 1280, height: 720 });
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(17);
+  });
+
+  it('caches stable invalid results per revision, retries transient unavailable results after cooldown on an unchanged file, and refuses missing files without probing', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    let fakeNow = 1_700_000_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
     await writeFile(join(PATHS.videos, 'corrupt.mp4'), 'not-a-video');
+    await writeFile(join(PATHS.videos, 'transient.mp4'), 'valid-video-bytes');
     const records = new Map([
       ['corrupt-1', { id: 'corrupt-1', filename: 'corrupt.mp4' }],
+      ['transient-1', { id: 'transient-1', filename: 'transient.mp4' }],
       ['missing-1', { id: 'missing-1', filename: 'missing.mp4' }],
     ]);
     const app = buildRemoteApp(async (id) => records.get(id) ?? null);
 
-    // Unreadable file probes once, then serves cached unavailability on pass 2.
-    probeVideoGeometry.mockResolvedValue(null);
+    // Stable invalid file probes once and stays cached even after cooldown time passes.
+    probeVideoGeometryResult.mockResolvedValueOnce({ status: 'invalid' });
     const bad1 = await request(app).get('/api/video-gen/history/corrupt-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    fakeNow += 30_000;
     const bad2 = await request(app).get('/api/video-gen/history/corrupt-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
     expect([bad1.status, bad1.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
     expect([bad2.status, bad2.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
-    expect(probeVideoGeometry).toHaveBeenCalledTimes(1);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(1);
+
+    // Transient ffprobe unavailability (timeout, EMFILE, missing binary) is held only for bounded cooldown,
+    // then recovers on the exact same unchanged file once ffprobe succeeds.
+    probeVideoGeometryResult.mockResolvedValueOnce({ status: 'unavailable' });
+    const fail1 = await request(app).get('/api/video-gen/history/transient-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect([fail1.status, fail1.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(2);
+
+    fakeNow += 1000;
+    const duringCooldown = await request(app).get('/api/video-gen/history/transient-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect([duringCooldown.status, duringCooldown.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(2);
+
+    fakeNow += 10_000;
+    probeVideoGeometryResult.mockResolvedValueOnce({
+      status: 'ok',
+      geometry: { width: 1920, height: 1080, fps: 24, numFrames: 72, durationSec: 3 },
+    });
+    const recovered = await request(app).get('/api/video-gen/history/transient-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect(recovered.status).toBe(200);
+    expect(recovered.body).toMatchObject({ id: 'transient-1', width: 1920, height: 1080, fps: 24, numFrames: 72 });
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(3);
+
+    // Once recovered, the positive geometry is cached per revision.
+    const cachedAfterRecovery = await request(app).get('/api/video-gen/history/transient-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
+    expect(cachedAfterRecovery.status).toBe(200);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(3);
 
     // Missing file on disk never spawns ffprobe for a remote caller.
     const missing = await request(app).get('/api/video-gen/history/missing-1?geometry=true').set('X-Forwarded-For', REMOTE_IP);
     expect([missing.status, missing.body.code]).toEqual([422, 'VIDEO_GEOMETRY_UNAVAILABLE']);
-    expect(probeVideoGeometry).toHaveBeenCalledTimes(1);
+    expect(probeVideoGeometryResult).toHaveBeenCalledTimes(3);
 
     // Plain read without ?geometry=true remains open to remote callers.
     const plain = await request(app).get('/api/video-gen/history/missing-1').set('X-Forwarded-For', REMOTE_IP);
