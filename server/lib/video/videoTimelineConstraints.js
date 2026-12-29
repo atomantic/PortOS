@@ -33,7 +33,7 @@ export const MAX_SEGMENTS = 200;
 
 export const MAX_OVERLAYS = 50;
 
-export const DEFAULT_VIDEO_AUDIO_TRACK_LIMIT = 300;
+const DEFAULT_VIDEO_AUDIO_TRACK_LIMIT = 300;
 
 export function videoAudioTrackLimit(settings) {
   const limit = settings?.videoAudioTrackLimit;
