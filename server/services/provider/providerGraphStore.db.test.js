@@ -14,8 +14,9 @@
  * when no database is reachable.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
@@ -380,6 +381,246 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
       await store.saveConnectionSettings({ ...conn, label: 'Only the label' });
       [read] = (await store.readGraph()).connections;
       expect(read).toMatchObject({ label: 'Only the label', enabled: false, credentialVia: 'cli-login', plan: 'local' });
+    });
+  });
+
+  describe('batched SQL writes', () => {
+    const countQueries = async (fn) => {
+      const spy = vi.spyOn(pg.Client.prototype, 'query');
+      try {
+        const result = await fn();
+        return { result, count: spy.mock.calls.length };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    it('batches multi-row writeGraph in constant queries and deduplicates duplicate keys', async () => {
+      const connections = Array.from({ length: 4 }, (_, i) => connection({
+        label: `Conn ${i}`,
+        slug: `conn-${i}`,
+        definitionId: 'ollama',
+        plan: 'local',
+        enabled: i % 2 === 0,
+        credentialVia: 'env',
+      }));
+      const bindings = connections.flatMap((conn, i) => [
+        binding(conn.id, { variantKey: `v-${i}-a`, label: `Bind ${i}a` }),
+        binding(conn.id, { variantKey: `v-${i}-b`, label: `Bind ${i}b` }),
+      ]);
+      const routes = bindings.flatMap((bind, i) => [
+        route(bind.id, `route-${i}-cli`, { mode: 'cli', pending: null }),
+        route(bind.id, `route-${i}-tui`, { mode: 'tui', pending: { fields: {}, envVars: { K: `p-${i}` }, hasEnvVars: true }, pendingRevision: 1 }),
+      ]);
+
+      const first = await countQueries(() => store.writeGraph({ connections, bindings, routes }));
+      expect(first.result).toEqual({ connections: 4, bindings: 8, routes: 16 });
+      // BEGIN + upsertConnections + upsertBindings + upsertRoutes + COMMIT
+      expect(first.count).toBe(5);
+
+      // Re-upsert a mix of existing (with duplicate id and omitted service columns) + new connection
+      const { slug, definitionId, plan, enabled, credentialVia, ...bareConn0 } = connections[0];
+      expect(slug).toBe('conn-0');
+      const freshConn = connection({ label: 'Fresh', slug: 'conn-fresh', definitionId: 'ollama', plan: 'free' });
+      const second = await countQueries(() => store.writeGraph({
+        connections: [
+          { ...bareConn0, label: 'Stale duplicate' },
+          { ...bareConn0, label: 'Final duplicate' },
+          freshConn,
+        ],
+        bindings: [
+          { ...bindings[0], label: 'First bind' },
+          { ...bindings[0], label: 'Last bind' },
+        ],
+        routes: [
+          { ...routes[0], projected: { fields: {}, envVars: { K: 'stale' }, hasEnvVars: true } },
+          { ...routes[0], projected: { fields: {}, envVars: { K: 'final' }, hasEnvVars: true } },
+        ],
+      }));
+      expect(second.count).toBe(5);
+
+      const read = await store.readGraph();
+      expect(read.connections).toHaveLength(5);
+      expect(read.connections.find((c) => c.id === connections[0].id)).toMatchObject({
+        label: 'Final duplicate',
+        revision: 2,
+        slug: 'conn-0',
+        definitionId: 'ollama',
+        plan: 'local',
+        enabled: true,
+        credentialVia: 'env',
+      });
+      expect(read.connections.find((c) => c.id === freshConn.id)).toMatchObject({
+        label: 'Fresh',
+        slug: 'conn-fresh',
+        plan: 'free',
+        revision: 1,
+      });
+      expect(read.bindings.find((b) => b.id === bindings[0].id)).toMatchObject({ label: 'Last bind', revision: 2 });
+      expect(read.routes.find((r) => r.providerId === routes[0].providerId).projected).toEqual({
+        fields: {}, envVars: { K: 'final' }, hasEnvVars: true,
+      });
+      expect(read.routes.find((r) => r.providerId === routes[1].providerId).pending).toEqual({
+        fields: {}, envVars: { K: 'p-0' }, hasEnvVars: true,
+      });
+    });
+
+    it('batches multi-row applyReconciliation across removals, regroups, snapshots, acknowledgements and imports', async () => {
+      const conn = connection({ slug: 'base', definitionId: 'ollama', plan: 'local' });
+      const bindA = binding(conn.id, { variantKey: 'a' });
+      const bindB = binding(conn.id, { variantKey: 'b' });
+      const bindC = binding(conn.id, { variantKey: 'c' });
+      const ackPending1 = { fields: {}, envVars: { K: 'ack-1' }, hasEnvVars: true };
+      const ackPending2 = { fields: {}, envVars: { K: 'ack-2' }, hasEnvVars: true };
+      await store.writeGraph({
+        connections: [conn],
+        bindings: [bindA, bindB, bindC],
+        routes: [
+          route(bindA.id, 'rm-1', { mode: 'cli' }),
+          route(bindA.id, 'rm-2', { mode: 'tui' }),
+          route(bindB.id, 'split-1', { mode: 'cli' }),
+          route(bindB.id, 'split-2', { mode: 'tui' }),
+          route(bindC.id, 'ack-1', { mode: 'cli', pending: ackPending1, pendingRevision: 2 }),
+          route(bindC.id, 'ack-2', { mode: 'tui', pending: ackPending2, pendingRevision: 2 }),
+        ],
+      });
+
+      const splitConn = connection({ slug: 'split-conn', definitionId: 'ollama', plan: 'local' });
+      const splitBind = binding(splitConn.id, { variantKey: 'split-v' });
+      const cloneConnA = connection({ slug: 'clone-a', definitionId: 'ollama', plan: 'local' });
+      const cloneConnC = connection({ slug: 'clone-c', definitionId: 'ollama', plan: 'local' });
+      const impConn1 = connection({ slug: 'imp-1', definitionId: 'ollama', plan: 'paid' });
+      const impConn2 = connection({ slug: 'imp-2', definitionId: 'ollama', plan: 'paid' });
+      const impBind1 = binding(impConn1.id, { variantKey: 'imp-1' });
+      const impBind2 = binding(impConn2.id, { variantKey: 'imp-2' });
+      const snap1 = { fields: {}, envVars: { K: 'snap-1' }, hasEnvVars: true };
+      const snap2 = { fields: {}, envVars: { K: 'snap-2' }, hasEnvVars: true };
+
+      const { count } = await countQueries(() => store.applyReconciliation({
+        removals: ['rm-1', 'rm-2'],
+        regroups: [
+          { routeIds: ['split-1', 'split-2'], bindingId: splitBind.id, binding: splitBind, connectionAction: 'create', connection: splitConn },
+          { routeIds: [], bindingId: bindA.id, binding: null, connectionAction: 'clone', connection: cloneConnA },
+          { routeIds: [], bindingId: bindC.id, binding: null, connectionAction: 'clone', connection: cloneConnC },
+        ],
+        snapshots: [
+          { providerId: 'split-1', owned: snap1 },
+          { providerId: 'split-2', owned: snap2 },
+        ],
+        acknowledgements: [{ providerId: 'ack-1' }, { providerId: 'ack-2' }],
+        conflicts: [],
+        imports: {
+          connections: [impConn1, impConn2],
+          bindings: [impBind1, impBind2],
+          routes: [route(impBind1.id, 'imp-r1'), route(impBind2.id, 'imp-r2')],
+        },
+      }));
+
+      // BEGIN + removals + regroup(conns, binds, routeReassign, cloneMoves) + snapshots + acks + imports(conns, binds, routes) + COMMIT
+      expect(count).toBe(12);
+
+      const read = await store.readGraph();
+      expect(read.routes.map((r) => r.providerId).sort()).toEqual(['ack-1', 'ack-2', 'imp-r1', 'imp-r2', 'split-1', 'split-2']);
+      expect(read.routes.find((r) => r.providerId === 'split-1')).toMatchObject({ bindingId: splitBind.id, projected: snap1 });
+      expect(read.routes.find((r) => r.providerId === 'split-2')).toMatchObject({ bindingId: splitBind.id, projected: snap2 });
+      expect(read.bindings.find((b) => b.id === bindA.id)).toMatchObject({ connectionId: cloneConnA.id, revision: 2 });
+      expect(read.bindings.find((b) => b.id === bindC.id)).toMatchObject({ connectionId: cloneConnC.id, revision: 2 });
+      expect(read.routes.find((r) => r.providerId === 'ack-1')).toMatchObject({ projected: ackPending1, pending: null, pendingRevision: null });
+      expect(read.routes.find((r) => r.providerId === 'ack-2')).toMatchObject({ projected: ackPending2, pending: null, pendingRevision: null });
+    });
+
+    it('batches multi-row stageProjections in two SQL statements and bumps each binding revision once', async () => {
+      const conn = connection({ slug: 'staged', definitionId: 'ollama', plan: 'local' });
+      const bindings = [
+        binding(conn.id, { variantKey: 'v1' }),
+        binding(conn.id, { variantKey: 'v2' }),
+        binding(conn.id, { variantKey: 'v3' }),
+      ];
+      const routes = bindings.flatMap((bind, i) => [
+        route(bind.id, `stage-${i}-cli`, { mode: 'cli' }),
+        route(bind.id, `stage-${i}-tui`, { mode: 'tui' }),
+      ]);
+      await store.writeGraph({ connections: [conn], bindings, routes });
+
+      const projections = [
+        ...routes.map((r, i) => ({ providerId: r.providerId, owned: { fields: {}, envVars: { K: `v-${i}` }, hasEnvVars: true } })),
+        { providerId: 'non-existent-route', owned: { fields: {}, envVars: { K: 'missing' }, hasEnvVars: true } },
+      ];
+
+      const { count } = await countQueries(() => store.saveConnectionSettings({ ...conn, label: 'Batch Staged' }, projections));
+      // BEGIN + UPDATE ai_connections + UPDATE pending + CTE(bump bindings + pending_revision) + COMMIT
+      expect(count).toBe(5);
+
+      const read = await store.readGraph();
+      for (const bind of bindings) {
+        expect(read.bindings.find((b) => b.id === bind.id).revision).toBe(2);
+      }
+      for (let i = 0; i < routes.length; i++) {
+        expect(read.routes.find((r) => r.providerId === routes[i].providerId)).toMatchObject({
+          pending: { fields: {}, envVars: { K: `v-${i}` }, hasEnvVars: true },
+          pendingRevision: 2,
+        });
+      }
+    });
+
+    it('batches multi-row mergeServiceInstances in constant queries', async () => {
+      const keeper = connection({ slug: 'keeper', definitionId: 'ollama', plan: 'local' });
+      const absorbed = Array.from({ length: 3 }, (_, i) => connection({ slug: `dup-${i}`, definitionId: 'ollama', plan: 'local' }));
+      const keptBind = binding(keeper.id, { variantKey: 'default' });
+      const movedBinds = absorbed.map((c, i) => binding(c.id, { variantKey: `orig-${i}` }));
+      await store.writeGraph({
+        connections: [keeper, ...absorbed],
+        bindings: [keptBind, ...movedBinds],
+        routes: [],
+      });
+
+      const { count } = await countQueries(() => store.mergeServiceInstances({
+        keeper: { ...keeper, label: 'Merged Keeper' },
+        absorbedIds: absorbed.map((c) => c.id),
+        bindingMoves: movedBinds.map((b, i) => ({ bindingId: b.id, variantKey: `variant:${i}` })),
+      }));
+      // BEGIN + upsertConnections(keeper) + batched bindingMoves + DELETE absorbed + COMMIT
+      expect(count).toBe(5);
+
+      const read = await store.readGraph();
+      expect(read.connections.map((c) => c.id)).toEqual([keeper.id]);
+      expect(read.connections[0]).toMatchObject({ label: 'Merged Keeper', revision: 2 });
+      for (let i = 0; i < movedBinds.length; i++) {
+        expect(read.bindings.find((b) => b.id === movedBinds[i].id)).toMatchObject({
+          connectionId: keeper.id,
+          variantKey: `variant:${i}`,
+          revision: 2,
+        });
+      }
+    });
+
+    it('batches multi-row applyServiceColumnBackfill in one UPDATE without bumping revisions', async () => {
+      const unnamed = Array.from({ length: 4 }, (_, i) => connection({ label: `Unnamed ${i}` }));
+      const named = connection({ label: 'Already named', slug: 'existing-slug', definitionId: 'ollama', plan: 'local' });
+      await store.writeGraph({ connections: [...unnamed, named], bindings: [], routes: [] });
+
+      const { count } = await countQueries(() => store.applyServiceColumnBackfill([
+        ...unnamed.map((c, i) => ({ id: c.id, slug: `backfill-${i}`, definitionId: 'ollama', plan: 'local' })),
+        { id: named.id, slug: 'must-not-overwrite', definitionId: 'other', plan: 'free' },
+      ]));
+      // BEGIN + single UPDATE FROM unnest + COMMIT
+      expect(count).toBe(3);
+
+      const read = await store.readGraph();
+      for (let i = 0; i < unnamed.length; i++) {
+        expect(read.connections.find((c) => c.id === unnamed[i].id)).toMatchObject({
+          slug: `backfill-${i}`,
+          definitionId: 'ollama',
+          plan: 'local',
+          revision: 1,
+        });
+      }
+      expect(read.connections.find((c) => c.id === named.id)).toMatchObject({
+        slug: 'existing-slug',
+        definitionId: 'ollama',
+        plan: 'local',
+        revision: 1,
+      });
     });
   });
 });

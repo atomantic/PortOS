@@ -76,68 +76,140 @@ export async function readGraph() {
   };
 }
 
+// Keep the last entry per primary key so a single-statement `unnest(...)`
+// upsert/update never fails with PostgreSQL's duplicate-target error (21000).
+const dedupeByKey = (items, keyFn) => {
+  if (items.length <= 1) return items;
+  const seen = new Map();
+  for (const item of items) seen.set(keyFn(item), item);
+  return [...seen.values()];
+};
+
 // The service columns (#7563) are PRESERVED on conflict when the caller did not
 // name them: a reconciliation regroup rebuilds a connection from its routes and
 // knows nothing about the slug a human addresses it by, and `plan` / `enabled`
-// / `credential_via` are NOT NULL, so the insert half substitutes the column
-// default rather than a NULL the constraint would refuse before the conflict
-// clause could run.
-const upsertConnection = (client, connection) => client.query(
-  `INSERT INTO ai_connections
-     (id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, trusted_endpoint_origin, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, 'paid'), COALESCE($11, true), COALESCE($12, 'stored'), $13, NOW())
-   ON CONFLICT (id) DO UPDATE SET
-     revision = ai_connections.revision + 1,
-     kind = EXCLUDED.kind, label = EXCLUDED.label,
-     transports = EXCLUDED.transports, credentials = EXCLUDED.credentials,
-     catalog = EXCLUDED.catalog,
-     slug = COALESCE($8, ai_connections.slug),
-     definition_id = COALESCE($9, ai_connections.definition_id),
-     plan = COALESCE($10, ai_connections.plan),
-     enabled = COALESCE($11, ai_connections.enabled),
-     credential_via = COALESCE($12, ai_connections.credential_via),
-     trusted_endpoint_origin = EXCLUDED.trusted_endpoint_origin,
-     updated_at = NOW()`,
-  [connection.id, connection.revision ?? 1, connection.kind, connection.label ?? '',
-    toPgJson(connection.transports || {}), toPgJson(connection.credentials || {}),
-    toPgJson(connection.catalog || { state: 'unknown', models: [] }),
-    connection.slug ?? null, connection.definitionId ?? null, connection.plan ?? null,
-    typeof connection.enabled === 'boolean' ? connection.enabled : null, connection.credentialVia ?? null, connection.trustedEndpointOrigin ?? null],
-);
+// / `credential_via` are NOT NULL, so the CTE updates existing rows with
+// `COALESCE(i.<col>, c.<col>)` and inserts missing rows with column defaults.
+const upsertConnections = async (client, connections) => {
+  if (connections.length === 0) return;
+  const rows = dedupeByKey(connections, (c) => c.id);
+  await client.query(
+    `WITH incoming AS (
+       SELECT * FROM unnest(
+         $1::uuid[], $2::integer[], $3::text[], $4::text[],
+         $5::jsonb[], $6::jsonb[], $7::jsonb[],
+         $8::text[], $9::text[], $10::text[], $11::boolean[], $12::text[], $13::text[]
+       ) AS v(id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, trusted_endpoint_origin)
+     ),
+     updated AS (
+       UPDATE ai_connections AS c
+          SET revision = c.revision + 1,
+              kind = i.kind,
+              label = i.label,
+              transports = i.transports,
+              credentials = i.credentials,
+              catalog = i.catalog,
+              slug = COALESCE(i.slug, c.slug),
+              definition_id = COALESCE(i.definition_id, c.definition_id),
+              plan = COALESCE(i.plan, c.plan),
+              enabled = COALESCE(i.enabled, c.enabled),
+              credential_via = COALESCE(i.credential_via, c.credential_via),
+              trusted_endpoint_origin = i.trusted_endpoint_origin,
+              updated_at = NOW()
+         FROM incoming AS i
+        WHERE c.id = i.id
+       RETURNING c.id
+     )
+     INSERT INTO ai_connections
+       (id, revision, kind, label, transports, credentials, catalog, slug, definition_id, plan, enabled, credential_via, trusted_endpoint_origin, updated_at)
+     SELECT
+       i.id, i.revision, i.kind, i.label, i.transports, i.credentials, i.catalog,
+       i.slug, i.definition_id,
+       COALESCE(i.plan, 'paid'), COALESCE(i.enabled, true), COALESCE(i.credential_via, 'stored'),
+       i.trusted_endpoint_origin, NOW()
+       FROM incoming AS i
+      WHERE NOT EXISTS (SELECT 1 FROM updated AS u WHERE u.id = i.id)`,
+    [
+      rows.map((c) => c.id),
+      rows.map((c) => c.revision ?? 1),
+      rows.map((c) => c.kind),
+      rows.map((c) => c.label ?? ''),
+      rows.map((c) => toPgJson(c.transports || {})),
+      rows.map((c) => toPgJson(c.credentials || {})),
+      rows.map((c) => toPgJson(c.catalog || { state: 'unknown', models: [] })),
+      rows.map((c) => c.slug ?? null),
+      rows.map((c) => c.definitionId ?? null),
+      rows.map((c) => c.plan ?? null),
+      rows.map((c) => (typeof c.enabled === 'boolean' ? c.enabled : null)),
+      rows.map((c) => c.credentialVia ?? null),
+      rows.map((c) => c.trustedEndpointOrigin ?? null),
+    ],
+  );
+};
 
-const upsertBinding = (client, binding) => client.query(
-  `INSERT INTO ai_harness_bindings
-     (id, revision, connection_id, harness_id, variant_key, label, enabled, selected_models, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-   ON CONFLICT (id) DO UPDATE SET
-     revision = ai_harness_bindings.revision + 1,
-     connection_id = EXCLUDED.connection_id, harness_id = EXCLUDED.harness_id,
-     variant_key = EXCLUDED.variant_key, label = EXCLUDED.label,
-     enabled = EXCLUDED.enabled, selected_models = EXCLUDED.selected_models, updated_at = NOW()`,
-  [binding.id, binding.revision ?? 1, binding.connectionId, binding.harnessId ?? null,
-    binding.variantKey, binding.label ?? '', binding.enabled === true,
-    toPgJson(binding.selectedModels || [])],
-);
+const upsertBindings = async (client, bindings) => {
+  if (bindings.length === 0) return;
+  const rows = dedupeByKey(bindings, (b) => b.id);
+  await client.query(
+    `INSERT INTO ai_harness_bindings
+       (id, revision, connection_id, harness_id, variant_key, label, enabled, selected_models, updated_at)
+     SELECT
+       v.id, v.revision, v.connection_id, v.harness_id, v.variant_key, v.label, v.enabled, v.selected_models, NOW()
+       FROM unnest(
+         $1::uuid[], $2::integer[], $3::uuid[], $4::text[],
+         $5::text[], $6::text[], $7::boolean[], $8::jsonb[]
+       ) AS v(id, revision, connection_id, harness_id, variant_key, label, enabled, selected_models)
+     ON CONFLICT (id) DO UPDATE SET
+       revision = ai_harness_bindings.revision + 1,
+       connection_id = EXCLUDED.connection_id, harness_id = EXCLUDED.harness_id,
+       variant_key = EXCLUDED.variant_key, label = EXCLUDED.label,
+       enabled = EXCLUDED.enabled, selected_models = EXCLUDED.selected_models, updated_at = NOW()`,
+    [
+      rows.map((b) => b.id),
+      rows.map((b) => b.revision ?? 1),
+      rows.map((b) => b.connectionId),
+      rows.map((b) => b.harnessId ?? null),
+      rows.map((b) => b.variantKey),
+      rows.map((b) => b.label ?? ''),
+      rows.map((b) => b.enabled === true),
+      rows.map((b) => toPgJson(b.selectedModels || [])),
+    ],
+  );
+};
 
 // `model_alias_overrides` is set on INSERT and deliberately absent from the
 // conflict update: an import, a reconciliation re-import and a binding split
 // all carry no overrides, so updating the column from EXCLUDED would delete a
 // human's hand-authored aliases as a side effect of an unrelated repair. No code
 // writes it now; values saved while the alias editor existed are preserved.
-const upsertRoute = (client, route) => client.query(
-  `INSERT INTO ai_route_bindings
-     (provider_id, binding_id, mode, model_map, model_alias_overrides, projected, pending, pending_revision, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-   ON CONFLICT (provider_id) DO UPDATE SET
-     binding_id = EXCLUDED.binding_id, mode = EXCLUDED.mode, model_map = EXCLUDED.model_map,
-     projected = EXCLUDED.projected, pending = EXCLUDED.pending,
-     pending_revision = EXCLUDED.pending_revision, updated_at = NOW()`,
-  [route.providerId, route.bindingId, route.mode, toPgJson(route.modelMap || {}),
-    toPgJson(route.modelAliasOverrides || {}),
-    toPgJson(route.projected || {}),
-    route.pending == null ? null : toPgJson(route.pending),
-    route.pendingRevision ?? null],
-);
+const upsertRoutes = async (client, routes) => {
+  if (routes.length === 0) return;
+  const rows = dedupeByKey(routes, (r) => r.providerId);
+  await client.query(
+    `INSERT INTO ai_route_bindings
+       (provider_id, binding_id, mode, model_map, model_alias_overrides, projected, pending, pending_revision, updated_at)
+     SELECT
+       v.provider_id, v.binding_id, v.mode, v.model_map, v.model_alias_overrides, v.projected, v.pending, v.pending_revision, NOW()
+       FROM unnest(
+         $1::text[], $2::uuid[], $3::text[], $4::jsonb[],
+         $5::jsonb[], $6::jsonb[], $7::jsonb[], $8::integer[]
+       ) AS v(provider_id, binding_id, mode, model_map, model_alias_overrides, projected, pending, pending_revision)
+     ON CONFLICT (provider_id) DO UPDATE SET
+       binding_id = EXCLUDED.binding_id, mode = EXCLUDED.mode, model_map = EXCLUDED.model_map,
+       projected = EXCLUDED.projected, pending = EXCLUDED.pending,
+       pending_revision = EXCLUDED.pending_revision, updated_at = NOW()`,
+    [
+      rows.map((r) => r.providerId),
+      rows.map((r) => r.bindingId),
+      rows.map((r) => r.mode),
+      rows.map((r) => toPgJson(r.modelMap || {})),
+      rows.map((r) => toPgJson(r.modelAliasOverrides || {})),
+      rows.map((r) => toPgJson(r.projected || {})),
+      rows.map((r) => (r.pending == null ? null : toPgJson(r.pending))),
+      rows.map((r) => r.pendingRevision ?? null),
+    ],
+  );
+};
 
 /**
  * Insert a freshly built graph in one transaction.
@@ -148,9 +220,9 @@ const upsertRoute = (client, route) => client.query(
  */
 export async function writeGraph({ connections, bindings, routes }) {
   await withTransaction(async (client) => {
-    for (const connection of connections) await upsertConnection(client, connection);
-    for (const binding of bindings) await upsertBinding(client, binding);
-    for (const route of routes) await upsertRoute(client, route);
+    await upsertConnections(client, connections);
+    await upsertBindings(client, bindings);
+    await upsertRoutes(client, routes);
   });
   return { connections: connections.length, bindings: bindings.length, routes: routes.length };
 }
@@ -173,42 +245,69 @@ export async function applyReconciliation(plan) {
       await client.query('DELETE FROM ai_route_bindings WHERE provider_id = ANY($1::text[])', [plan.removals]);
     }
 
+    const regroupConnections = [];
+    const regroupBindings = [];
+    const routeReassignments = [];
+    const clonedBindingMoves = [];
     for (const regroup of plan.regroups) {
-      if (regroup.connectionAction !== 'unchanged') await upsertConnection(client, regroup.connection);
+      if (regroup.connectionAction !== 'unchanged') regroupConnections.push(regroup.connection);
       const bindingId = regroup.binding?.id ?? regroup.bindingId;
       if (regroup.binding) {
-        await upsertBinding(client, { ...regroup.binding, connectionId: regroup.connection.id });
-        await client.query(
-          'UPDATE ai_route_bindings SET binding_id = $1, updated_at = NOW() WHERE provider_id = ANY($2::text[])',
-          [bindingId, regroup.routeIds],
-        );
+        regroupBindings.push({ ...regroup.binding, connectionId: regroup.connection.id });
+        for (const providerId of regroup.routeIds) routeReassignments.push({ providerId, bindingId });
       } else if (regroup.connectionAction === 'clone') {
-        await client.query(
-          'UPDATE ai_harness_bindings SET connection_id = $1, revision = revision + 1, updated_at = NOW() WHERE id = $2',
-          [regroup.connection.id, bindingId],
-        );
+        clonedBindingMoves.push({ bindingId, connectionId: regroup.connection.id });
       }
     }
 
-    for (const { providerId, owned } of plan.snapshots) {
+    await upsertConnections(client, regroupConnections);
+    await upsertBindings(client, regroupBindings);
+
+    if (routeReassignments.length > 0) {
+      const moves = dedupeByKey(routeReassignments, (m) => m.providerId);
       await client.query(
-        'UPDATE ai_route_bindings SET projected = $1, updated_at = NOW() WHERE provider_id = $2',
-        [toPgJson(owned), providerId],
+        `UPDATE ai_route_bindings AS r
+            SET binding_id = v.binding_id, updated_at = NOW()
+           FROM unnest($1::text[], $2::uuid[]) AS v(provider_id, binding_id)
+          WHERE r.provider_id = v.provider_id`,
+        [moves.map((m) => m.providerId), moves.map((m) => m.bindingId)],
       );
     }
 
-    for (const { providerId } of plan.acknowledgements) {
+    if (clonedBindingMoves.length > 0) {
+      const moves = dedupeByKey(clonedBindingMoves, (m) => m.bindingId);
+      await client.query(
+        `UPDATE ai_harness_bindings AS b
+            SET connection_id = v.connection_id, revision = b.revision + 1, updated_at = NOW()
+           FROM unnest($1::uuid[], $2::uuid[]) AS v(id, connection_id)
+          WHERE b.id = v.id`,
+        [moves.map((m) => m.bindingId), moves.map((m) => m.connectionId)],
+      );
+    }
+
+    if (plan.snapshots.length > 0) {
+      const snapshots = dedupeByKey(plan.snapshots, (s) => s.providerId);
+      await client.query(
+        `UPDATE ai_route_bindings AS r
+            SET projected = v.projected, updated_at = NOW()
+           FROM unnest($1::text[], $2::jsonb[]) AS v(provider_id, projected)
+          WHERE r.provider_id = v.provider_id`,
+        [snapshots.map((s) => s.providerId), snapshots.map((s) => toPgJson(s.owned))],
+      );
+    }
+
+    if (plan.acknowledgements.length > 0) {
       await client.query(
         `UPDATE ai_route_bindings
             SET projected = pending, pending = NULL, pending_revision = NULL, updated_at = NOW()
-          WHERE provider_id = $1`,
-        [providerId],
+          WHERE provider_id = ANY($1::text[])`,
+        [plan.acknowledgements.map((ack) => ack.providerId)],
       );
     }
 
-    for (const connection of plan.imports.connections) await upsertConnection(client, connection);
-    for (const binding of plan.imports.bindings) await upsertBinding(client, binding);
-    for (const route of plan.imports.routes) await upsertRoute(client, route);
+    await upsertConnections(client, plan.imports.connections);
+    await upsertBindings(client, plan.imports.bindings);
+    await upsertRoutes(client, plan.imports.routes);
   });
 }
 
@@ -218,20 +317,42 @@ export async function applyReconciliation(plan) {
  * transaction commits; {@link acknowledgeProjection} closes the loop.
  */
 async function stageProjections(client, projections) {
-  for (const { providerId, owned } of projections) {
-    const { rows } = await client.query(
-      `UPDATE ai_route_bindings SET pending = $1, updated_at = NOW() WHERE provider_id = $2
-         RETURNING binding_id`,
-      [toPgJson(owned), providerId],
-    );
-    if (rows.length === 0) continue;
-    const { rows: bumped } = await client.query(
-      'UPDATE ai_harness_bindings SET revision = revision + 1, updated_at = NOW() WHERE id = $1 RETURNING revision',
-      [rows[0].binding_id],
-    );
-    await client.query('UPDATE ai_route_bindings SET pending_revision = $1 WHERE provider_id = $2',
-      [bumped[0]?.revision ?? null, providerId]);
-  }
+  if (projections.length === 0) return;
+  // Serialize every payload before issuing SQL so an unserializable value
+  // (e.g. BigInt) throws inside the transaction and rolls back the whole edit.
+  const serialized = projections.map(({ providerId, owned }) => ({ providerId, ownedJson: toPgJson(owned) }));
+  const rows = dedupeByKey(serialized, (p) => p.providerId);
+
+  // Two statements rather than one CTE: PostgreSQL applies a single snapshot
+  // per statement, so updating `ai_route_bindings` twice in one CTE would lose
+  // the `pending` write.
+  const { rows: matched } = await client.query(
+    `UPDATE ai_route_bindings AS r
+        SET pending = v.pending, updated_at = NOW()
+       FROM unnest($1::text[], $2::jsonb[]) AS v(provider_id, pending)
+      WHERE r.provider_id = v.provider_id
+     RETURNING r.provider_id, r.binding_id`,
+    [rows.map((p) => p.providerId), rows.map((p) => p.ownedJson)],
+  );
+  if (matched.length === 0) return;
+
+  await client.query(
+    `WITH matched AS (
+       SELECT * FROM unnest($1::text[], $2::uuid[]) AS m(provider_id, binding_id)
+     ),
+     bumped AS (
+       UPDATE ai_harness_bindings AS b
+          SET revision = b.revision + 1, updated_at = NOW()
+        WHERE b.id IN (SELECT DISTINCT binding_id FROM matched)
+       RETURNING b.id, b.revision
+     )
+     UPDATE ai_route_bindings AS r
+        SET pending_revision = b.revision
+       FROM matched AS m
+       JOIN bumped AS b ON b.id = m.binding_id
+      WHERE r.provider_id = m.provider_id`,
+    [matched.map((r) => r.provider_id), matched.map((r) => r.binding_id)],
+  );
 }
 
 /** Promote every named route's pending snapshot to `projected`. */
@@ -254,19 +375,24 @@ export async function acknowledgeProjection(providerIds) {
  */
 export async function mergeServiceInstances({ keeper, absorbedIds, bindingMoves }) {
   await withTransaction(async (client) => {
-    await upsertConnection(client, keeper);
-    for (const { bindingId, variantKey } of bindingMoves) {
+    await upsertConnections(client, [keeper]);
+    if (bindingMoves.length > 0) {
+      const moves = dedupeByKey(bindingMoves, (m) => m.bindingId);
       await client.query(
-        `UPDATE ai_harness_bindings SET connection_id = $1, variant_key = $2, revision = revision + 1, updated_at = NOW()
-          WHERE id = $3`,
-        [keeper.id, variantKey, bindingId],
+        `UPDATE ai_harness_bindings AS b
+            SET connection_id = $1, variant_key = v.variant_key, revision = b.revision + 1, updated_at = NOW()
+           FROM unnest($2::uuid[], $3::text[]) AS v(id, variant_key)
+          WHERE b.id = v.id`,
+        [keeper.id, moves.map((m) => m.bindingId), moves.map((m) => m.variantKey)],
       );
     }
-    await client.query(
-      `DELETE FROM ai_connections WHERE id = ANY($1::uuid[])
-          AND NOT EXISTS (SELECT 1 FROM ai_harness_bindings WHERE connection_id = ai_connections.id)`,
-      [absorbedIds],
-    );
+    if (absorbedIds.length > 0) {
+      await client.query(
+        `DELETE FROM ai_connections WHERE id = ANY($1::uuid[])
+            AND NOT EXISTS (SELECT 1 FROM ai_harness_bindings WHERE connection_id = ai_connections.id)`,
+        [absorbedIds],
+      );
+    }
   });
 }
 
@@ -329,13 +455,19 @@ export async function saveConnectionSettings(
  */
 export async function applyServiceColumnBackfill(entries) {
   if (entries.length === 0) return;
+  const rows = dedupeByKey(entries, (e) => e.id);
   await withTransaction(async (client) => {
-    for (const { id, slug, definitionId, plan } of entries) {
-      await client.query(
-        `UPDATE ai_connections SET slug = $2, definition_id = $3, plan = $4, updated_at = NOW()
-          WHERE id = $1 AND slug IS NULL`,
-        [id, slug, definitionId, plan],
-      );
-    }
+    await client.query(
+      `UPDATE ai_connections AS c
+          SET slug = v.slug, definition_id = v.definition_id, plan = v.plan, updated_at = NOW()
+         FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) AS v(id, slug, definition_id, plan)
+        WHERE c.id = v.id AND c.slug IS NULL`,
+      [
+        rows.map((e) => e.id),
+        rows.map((e) => e.slug),
+        rows.map((e) => e.definitionId),
+        rows.map((e) => e.plan),
+      ],
+    );
   });
 }
