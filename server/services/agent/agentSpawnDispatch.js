@@ -122,13 +122,22 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   });
   const notificationAuth = inboxAccountTask
     ? await import('../github/githubNotificationAgentAuth.js')
-      .then(({ resolveNotificationAgentEnv }) => resolveNotificationAgentEnv(task))
-      .then(env => ({ env }), error => ({ error }))
+      .then(({ resolveNotificationAgentAuthorization }) => resolveNotificationAgentAuthorization(task))
+      .catch(error => ({ error }))
     : { env: null };
   if (notificationAuth.error) return context.blockAndBail({
     reason: notificationAuth.error.message,
     category: 'github-inbox-account-unavailable',
   });
+  const notificationBrief = task.metadata?.githubNotificationResolve
+    ? await import('../github/githubNotificationResolveTask.js')
+      .then(({ prepareNotificationResolvePrompt }) => prepareNotificationResolvePrompt(task, notificationAuth))
+      .catch(() => ({ block: {
+        category: 'github-inbox-outside-content',
+        reason: 'Could not verify the GitHub notification discussion authors.',
+      } }))
+    : null;
+  if (notificationBrief?.block) return context.blockAndBail(notificationBrief.block);
   const dispatchUseRunner = (publicReview || hasCredentialBootstrap(provider)) ? false : useRunner;
   // Workspace preparation may consume a reviewed-head pin in memory. The CAS
   // must compare the original persisted snapshot, not that intended patch.
@@ -138,7 +147,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   const dispatch = {
     context, config, provider, modelSelection, providerNote, privateSecurity, executionProfile,
     publicReviewPosture, publicReview, publicReviewActions, publicReviewNoTools,
-    isTui, spawnHeadless, notificationAuth, dispatchUseRunner, instanceId,
+    isTui, spawnHeadless, notificationAuth, notificationBrief, dispatchUseRunner, instanceId,
     expectedDispatchMetadata, expectedDispatchStatus, spawnViaRunner,
   };
 
@@ -175,7 +184,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
 // the local prompt budget. Returns the (possibly option-adjusted) selectedModel
 // explicitly instead of mutating the caller's binding.
 async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
-  const { context, config, provider, modelSelection, privateSecurity, publicReview, publicReviewActions, publicReviewNoTools, isTui, notificationAuth } = d;
+  const { context, config, provider, modelSelection, privateSecurity, publicReview, publicReviewActions, publicReviewNoTools, isTui, notificationAuth, notificationBrief } = d;
   const { task, agentId } = context;
   const { workspacePath, worktreeInfo, claimCheckout } = prep;
   let { selectedModel } = resolution;
@@ -206,7 +215,8 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     ? await import('../privateSecurityAssessment.js').then(({ preparePrivateSecurityAssessment }) => preparePrivateSecurityAssessment(task, provider, selectedModel))
     : null;
   const promptTrace = {};
-  const promptResult = privateSecurity ? privatePrompt : await buildAgentPrompt(task, config, workspacePath, worktreeInfo, {
+  const promptTask = notificationBrief?.promptTask || task;
+  const promptResult = privateSecurity ? privatePrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
     promptTrace,
     claimDependencies: claimCheckout?.dependencies,
     providerType: provider.type,

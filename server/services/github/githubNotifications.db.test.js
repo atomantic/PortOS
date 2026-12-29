@@ -111,6 +111,8 @@ function githubListing(args, threads) {
   return listing(listed, { 'Last-Modified': new Date(newest).toUTCString() });
 }
 
+const discussionActors = (...actors) => actors.map(([login, type]) => JSON.stringify({ login, type })).join('\n');
+
 // Routes gh calls: token lookup, the listing (via `respond`), thread actions,
 // and triage's read-only metadata lookups (via `forge`, keyed by API path).
 function mockGh(respond, forge = {}) {
@@ -1192,12 +1194,12 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       // The tap re-reads every commenter's login (never a body) on the thread.
       [`repos/${login}/tool/issues/1505/comments`]: '',
       [`repos/${login}/tool/pulls/1505/comments`]: '',
-      [`repos/${login}/tool/pulls/1505/reviews`]: `${login}\n`,
+      [`repos/${login}/tool/pulls/1505/reviews`]: discussionActors([login, 'User']),
       // Latest comment by a collaborator, an older one by an outside visitor.
       [`repos/${login}/tool/pulls/1506`]: { author: login, association: 'OWNER', state: 'open', merged: false },
       [`repos/${login}/tool/issues/comments/88`]: { author: 'teammate', association: 'MEMBER', mentions: 0 },
       [`repos/${login}/tool/collaborators/teammate/permission`]: { user: { login: 'teammate' }, permission: 'write' },
-      [`repos/${login}/tool/issues/1506/comments`]: 'visitor\nteammate\n',
+      [`repos/${login}/tool/issues/1506/comments`]: discussionActors(['visitor', 'User'], ['teammate', 'User']),
       [`repos/${login}/tool/pulls/1506/comments`]: '',
       [`repos/${login}/tool/pulls/1506/reviews`]: '',
     });
@@ -1266,8 +1268,8 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       'repos/example-org/project/issues/comments/91': { author: 'maint', authorType: 'User', association: 'MEMBER', mentions: 0 },
       // A public member of the org that owns the repo.
       'orgs/example-org/members/maint': '',
-      'repos/example-org/project/issues/1701/comments': `maint\tUser\n${login}\tUser\n`,
-      'repos/example-org/project/pulls/1701/comments': 'maint\tUser\n',
+      'repos/example-org/project/issues/1701/comments': discussionActors(['maint', 'User'], [login, 'User']),
+      'repos/example-org/project/pulls/1701/comments': discussionActors(['maint', 'User']),
       'repos/example-org/project/pulls/1701/reviews': '',
     };
     mockGh(() => listing([thread('1701', { owner: 'example-org', repo: 'project', reason: 'comment',
@@ -1294,10 +1296,10 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     forge['repos/example-org/project/pulls/1701'] = { ...pr, mergeableState: 'dirty' };
 
     // Anyone else in the discussion keeps the agent out, checked at the tap.
-    forge['repos/example-org/project/pulls/1701/comments'] = 'maint\tUser\ndrive-by\tUser\n';
+    forge['repos/example-org/project/pulls/1701/comments'] = discussionActors(['maint', 'User'], ['drive-by', 'User']);
     await expect(resolveWithAgent(account.id, '1701')).rejects.toMatchObject({ code: 'GITHUB_NOTIFICATION_HANDOFF_REFUSED' });
     expect(addTask).not.toHaveBeenCalled();
-    forge['repos/example-org/project/pulls/1701/comments'] = 'maint\tUser\n';
+    forge['repos/example-org/project/pulls/1701/comments'] = discussionActors(['maint', 'User']);
     row = await resolveWithAgent(account.id, '1701');
     expect(row.decision).toBe('handed-off');
     const [task] = vi.mocked(addTask).mock.calls[0];
@@ -1315,10 +1317,10 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
       thread('1602', { owner: login, repo: 'tool', reason: 'author' }),
     ]), {
       ...ownPr('1601'), ...ownPr('1602'),
-      [`repos/${login}/tool/issues/1601/comments`]: 'dependabot[bot]\tBot\n',
+      [`repos/${login}/tool/issues/1601/comments`]: discussionActors(['dependabot[bot]', 'Bot']),
       [`repos/${login}/tool/pulls/1601/comments`]: '',
       [`repos/${login}/tool/pulls/1601/reviews`]: '',
-      [`repos/${login}/tool/issues/1602/comments`]: 'dependabot[bot]\tUser\n',
+      [`repos/${login}/tool/issues/1602/comments`]: discussionActors(['dependabot[bot]', 'User']),
       [`repos/${login}/tool/pulls/1602/comments`]: '',
       [`repos/${login}/tool/pulls/1602/reviews`]: '',
     });
