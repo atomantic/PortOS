@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const bufferedSpawn = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/bufferedSpawn.js', async (importOriginal) => ({ ...await importOriginal(), bufferedSpawn }));
 
 const { detectGrokCatalog, grokCatalogFromVersionOutput, GROK_CATALOGS, _resetGrokCatalogCacheForTests } = await import('./grokCatalog.js');
+
+afterEach(() => vi.unstubAllEnvs());
 
 const version = (stdout, extra = {}) => ({ code: 0, stdout, stderr: '', ...extra });
 
@@ -36,6 +38,8 @@ describe('grokCatalogFromVersionOutput', () => {
 
 describe('detectGrokCatalog', () => {
   it('probes --version once per process and reuses the answer', async () => {
+    vi.stubEnv('XAI_API_KEY', 'example-grok-key');
+    vi.stubEnv('PGPASSWORD', 'example-db-password');
     bufferedSpawn.mockResolvedValue(version('grok 2.0.9 [unified]\n'));
     const first = await detectGrokCatalog({});
     const second = await detectGrokCatalog({});
@@ -43,6 +47,8 @@ describe('detectGrokCatalog', () => {
     expect(second).toBe(first);
     expect(bufferedSpawn).toHaveBeenCalledTimes(1);
     expect(bufferedSpawn.mock.calls[0][1]).toEqual(['--version']);
+    expect(bufferedSpawn.mock.calls[0][2].env.XAI_API_KEY).toBe('example-grok-key');
+    expect(bufferedSpawn.mock.calls[0][2].env.PGPASSWORD).toBeUndefined();
   });
 
   it('probes each configured binary separately', async () => {

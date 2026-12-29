@@ -1,6 +1,7 @@
 /** Fresh GitHub facts about a merged pull request. Read-only: no fetch, policy
  * write or retirement authority follows from either answer.
  */
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { execGit } from '../lib/execGit.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { parsePullRequestUrl } from '../lib/gitForge.js';
@@ -80,7 +81,7 @@ async function readDeliveryRefs(repoPath, branch, targetBranch, prHead) {
   const targetRef = `refs/heads/${targetBranch}`;
   const requested = [...new Set(['HEAD', targetRef, claimRef])];
   const advertisement = await execGit(['ls-remote', '--symref', '--', 'origin', ...requested], repoPath,
-    { env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } })
+    { env: { ...withoutServerSecretsEnv(), GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } })
     .catch(() => null);
   if (advertisement?.exitCode !== 0 || typeof advertisement.stdout !== 'string') throw new Error('merged-pr-remote-ref-unreadable');
   let defaultBranch = null;

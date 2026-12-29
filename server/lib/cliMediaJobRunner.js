@@ -14,6 +14,7 @@
  * cancels from reaching that job: from then on the exited child's output is committed.
  */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { open, stat } from 'node:fs/promises';
 import { isAbsolute, resolve, sep } from 'node:path';
 import { killProcessTree, prepareCliSpawn } from './bufferedSpawn.js';
@@ -134,7 +135,7 @@ export function createCliMediaJobRunner({
     const resolvedBin = !isAbsolute(bin) && (bin.includes('/') || bin.includes(sep)) ? resolve(bin) : bin;
     const prepared = prepareCliSpawn(resolvedBin, args);
     const proc = spawn(prepared.command, prepared.args, {
-      cwd, env: withSpawnCwdEnv(env ?? process.env, cwd), shell: false,
+      cwd, env: withSpawnCwdEnv(env ?? withoutServerSecretsEnv(), cwd), shell: false,
       stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     });
     activeProcs.set(jobId, proc);

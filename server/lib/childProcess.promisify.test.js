@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { promisify } from 'node:util';
 import { exec, execFile, execFileSync, spawn } from './childProcess.js';
+import { bufferedSpawn } from './bufferedSpawn.js';
 
 // Unmocked, against the real child_process, because the thing under test is the
 // `promisify.custom` delegation — which only exists on node's own exec/execFile.
@@ -10,6 +11,27 @@ import { exec, execFile, execFileSync, spawn } from './childProcess.js';
 // `process.execPath -e` is the one command guaranteed present on every platform
 // CI runs on.
 const NODE = process.execPath;
+
+afterEach(() => vi.unstubAllEnvs());
+
+const assertAmbientEnv = [
+  "const assert = require('node:assert/strict');",
+  "for (const key of ['PGPASSWORD', 'PRIVACY_VAULT_KEY', 'OPENAI_API_KEY', 'PORTOS_API_TOKEN']) assert.equal(Object.hasOwn(process.env, key), false);",
+  "assert.equal(process.env.HOME, 'example-home');",
+  "assert.ok(process.env.PATH || process.env.Path);",
+  "assert.equal(process.env.GH_TOKEN, 'example-forge-token');",
+].join(' ');
+
+it('scrubs ambient secrets for real children and keeps runtime and forge settings', async () => {
+  vi.stubEnv('HOME', 'example-home');
+  vi.stubEnv('GH_TOKEN', 'example-forge-token');
+  for (const key of ['PGPASSWORD', 'PRIVACY_VAULT_KEY', 'OPENAI_API_KEY', 'PORTOS_API_TOKEN']) {
+    vi.stubEnv(key, 'example-unused-value');
+  }
+  const args = ['-e', assertAmbientEnv];
+  await expect(promisify(execFile)(NODE, args)).resolves.toEqual({ stdout: '', stderr: '' });
+  await expect(bufferedSpawn(NODE, args)).resolves.toMatchObject({ success: true, stderr: '' });
+});
 
 describe('childProcess promisify fidelity', () => {
   it('resolves promisify(execFile) to { stdout, stderr }', async () => {
@@ -29,8 +51,8 @@ describe('childProcess promisify fidelity', () => {
 
   it('forwards options through the promisified path', async () => {
     const execFileAsync = promisify(execFile);
-    const { stdout } = await execFileAsync(NODE, ['-e', 'process.stdout.write(process.env.PORTOS_PROBE)'], {
-      env: { ...process.env, PORTOS_PROBE: 'forwarded' },
+    const { stdout } = await execFileAsync(NODE, ['-e', 'process.stdout.write(process.env.PORTOS_API_TOKEN)'], {
+      env: { PORTOS_API_TOKEN: 'forwarded' },
     });
     expect(stdout).toBe('forwarded');
   });

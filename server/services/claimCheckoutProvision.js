@@ -15,6 +15,7 @@
  * until then git's branch uniqueness and the dispatching mark hold the tree.
  */
 
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { existsSync } from 'node:fs';
 import { lstat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -105,7 +106,7 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, wor
   if (localCollision) return { refused: `${localCollision} already exists locally` };
 
   const remoteRefs = await execGit(['ls-remote', '--heads', 'origin'], sourceWorkspace,
-    { ignoreExitCode: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).catch(() => null);
+    { ignoreExitCode: true, env: { ...withoutServerSecretsEnv(), GIT_TERMINAL_PROMPT: '0' } }).catch(() => null);
   if (remoteRefs?.exitCode !== 0) return { refused: `origin's ${branch} ref could not be read`, transient: true };
   const remoteCollision = String(remoteRefs.stdout || '').split('\n')
     .map(line => line.split('\t')[1]?.trim().replace(/^refs\/heads\//, '') || '')

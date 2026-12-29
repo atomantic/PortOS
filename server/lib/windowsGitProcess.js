@@ -12,6 +12,7 @@
  * owned work within five seconds before removing resources. Missing proof remains held.
  */
 
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync, renameSync, rmSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
@@ -334,7 +335,7 @@ async function ensureBroker(state, executable, directory) {
 export function startGit(args, options, wire) {
   if (process.platform !== 'win32') { wire(spawn('git', args, options)); return; }
   const commandArgs = [...args];
-  const childOptions = { ...options, cwd: resolvePath(options.cwd), env: { ...(options.env ?? process.env) } };
+  const childOptions = { ...options, cwd: resolvePath(options.cwd), env: { ...(options.env ?? withoutServerSecretsEnv()) } };
   const selectedEnv = {};
   const seen = new Set();
   for (const key of Object.keys(childOptions.env).sort()) {

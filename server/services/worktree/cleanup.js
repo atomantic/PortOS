@@ -1,5 +1,6 @@
 /** Orphan cleanup and merged worktree reaping. */
 
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { existsSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -277,7 +278,7 @@ async function cleanupExternalRepoWorktrees(readActiveIds, alreadyHandled, readO
     if (!entry.isDirectory() || alreadyHandled.has(entry.name)) continue;
     const worktreePath = join(WORKTREES_DIR, entry.name);
     // Looking must not refresh the index: that would read as activity here (#26389).
-    const readStatus = () => execGit(['status', '--porcelain'], worktreePath, { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).then(r => r.stdout, () => null);
+    const readStatus = () => execGit(['status', '--porcelain'], worktreePath, { env: { ...withoutServerSecretsEnv(), GIT_OPTIONAL_LOCKS: '0' } }).then(r => r.stdout, () => null);
     let target;
     // One liveness snapshot for the scan: an agent dispatched while it inspects
     // the tree is for the ownership section's fresh read to catch (#11858).

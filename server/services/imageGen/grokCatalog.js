@@ -15,6 +15,7 @@
  */
 
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { cliProbeEnv } from '../../lib/processEnv.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { GROK_ASPECT_RATIOS, GROK_UNIFIED_ASPECT_RATIOS } from '../../lib/image/imageGenCapabilities.js';
 
@@ -53,8 +54,9 @@ const unidentifiable = (why) => new ServerError(
 );
 
 async function probe(bin) {
-  const { command, args } = prepareCliSpawn(bin, ['--version']);
-  const result = await bufferedSpawn(command, args, { timeoutMs: 15_000, shell: false });
+  const env = cliProbeEnv({ command: DEFAULT_BIN });
+  const { command, args } = prepareCliSpawn(bin, ['--version'], env);
+  const result = await bufferedSpawn(command, args, { env, timeoutMs: 15_000, shell: false });
   if (result.error) throw unidentifiable(`CLI not found: ${result.error?.message || String(result.error)}`);
   if (result.timedOut) throw unidentifiable('--version timed out');
   if (result.code !== 0) throw unidentifiable(`--version exited ${result.code}`);

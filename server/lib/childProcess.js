@@ -1,9 +1,7 @@
 /**
- * Drop-in `child_process` replacement that defaults every spawn to `windowsHide: true`
- * (`CREATE_NO_WINDOW`), so a console-less PM2 fork never makes Windows allocate a visible console for
- * a child.
+ * Drop-in `child_process` replacement that filters ambient secrets and hides child consoles on Windows.
  *
- * An explicit `windowsHide: false` is always respected — the default only fills the gap.
+ * Explicit child environments and `windowsHide: false` are preserved.
  *
  * Server runtime code must import from here rather than `child_process`;
  * `server/test/guards/runtime/childProcess.test.js` enforces that. Why a wrapper instead of another
@@ -26,16 +24,12 @@ import {
   spawnSync as nodeSpawnSync,
 } from 'node:child_process';
 import { promisify } from 'node:util';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 export { ChildProcess };
 
-/**
- * Fill in `windowsHide: true` unless the caller stated an opinion.
- * @param {object} [options]
- */
-function withHide(options) {
-  if (options && Object.hasOwn(options, 'windowsHide')) return options;
-  return { ...options, windowsHide: true };
+function withDefaults(options) {
+  return { windowsHide: true, ...options, env: options?.env || withoutServerSecretsEnv() };
 }
 
 /**
@@ -53,7 +47,7 @@ function normalize(rest) {
     else if (typeof value === 'function') callback = value;
     else if (value && typeof value === 'object') options = value;
   }
-  return [...(args ? [args] : []), withHide(options), ...(callback ? [callback] : [])];
+  return [...(args ? [args] : []), withDefaults(options), ...(callback ? [callback] : [])];
 }
 
 /** `child_process.spawn` with `windowsHide` defaulted on. */
@@ -66,7 +60,7 @@ export const spawnSync = (command, ...rest) => nodeSpawnSync(command, ...normali
 export const fork = (modulePath, ...rest) => nodeFork(modulePath, ...normalize(rest));
 
 /** `child_process.execSync` with `windowsHide` defaulted on. */
-export const execSync = (command, options) => nodeExecSync(command, withHide(options));
+export const execSync = (command, options) => nodeExecSync(command, withDefaults(options));
 
 /** `child_process.execFileSync` with `windowsHide` defaulted on. */
 export const execFileSync = (file, ...rest) => nodeExecFileSync(file, ...normalize(rest));
@@ -82,7 +76,7 @@ export const exec = Object.assign(
   function exec(command, ...rest) {
     return nodeExec(command, ...normalize(rest));
   },
-  { [promisify.custom]: (command, options) => promisify(nodeExec)(command, withHide(options)) }
+  { [promisify.custom]: (command, options) => promisify(nodeExec)(command, withDefaults(options)) }
 );
 
 /** `child_process.execFile` with `windowsHide` defaulted on; same `promisify.custom` delegation as `exec`. */

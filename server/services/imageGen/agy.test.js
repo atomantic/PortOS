@@ -115,6 +115,8 @@ describe('agy image provider', () => {
   });
 
   it('spawns listModels with safeChildProcessOptions, an unrefed timeout timer, and 1 MiB stdout/stderr caps', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'example-agy-key');
+    vi.stubEnv('PGPASSWORD', 'example-db-password');
     const prevMalloc = process.env.MallocStackLogging;
     process.env.MallocStackLogging = '1';
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
@@ -124,6 +126,8 @@ describe('agy image provider', () => {
       expect(options.windowsHide).toBe(true);
       expect(options.env).toBeDefined();
       expect(options.env.MallocStackLogging).toBeUndefined();
+      expect(options.env.GEMINI_API_KEY).toBe('example-agy-key');
+      expect(options.env.PGPASSWORD).toBeUndefined();
 
       const timer = setTimeoutSpy.mock.results.at(-1)?.value;
       expect(timer?.hasRef?.()).toBe(false);
@@ -150,6 +154,7 @@ describe('agy image provider', () => {
       expect(errResult.error.endsWith('MORE')).toBe(false);
     } finally {
       setTimeoutSpy.mockRestore();
+      vi.unstubAllEnvs();
       if (prevMalloc === undefined) delete process.env.MallocStackLogging;
       else process.env.MallocStackLogging = prevMalloc;
     }

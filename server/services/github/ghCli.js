@@ -1,5 +1,6 @@
 /** Execute GitHub CLI calls with credential-scoped quota backoff and caller accounting. */
 
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { spawn } from '../../lib/childProcess.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { createHash } from 'node:crypto';
@@ -326,7 +327,7 @@ function armGhRateLimit(stderr, env, context) {
 export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal, coalesceRead = false, interactive = false } = {}) {
   if (signal?.aborted) return Promise.reject(new DOMException('gh command cancelled', 'AbortError'));
   const now = Date.now();
-  const baseEnv = env || process.env;
+  const baseEnv = env && env !== process.env ? env : withoutServerSecretsEnv();
   const context = ghQuotaContext(args, baseEnv);
   const until = ghQuotaFor(context, now);
   if (until > now && !isGhRateLimitProbe(args) && !isLocalGhCommand(args)) {
@@ -366,7 +367,7 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
     const operation = 'gh command';
     const child = spawn('gh', args, {
       shell: false,
-      ...(cwd ? { cwd, env: withSpawnCwdEnv(baseEnv, cwd) } : (env ? { env } : {}))
+      ...(cwd ? { cwd, env: withSpawnCwdEnv(baseEnv, cwd) } : (env ? { env: baseEnv } : {}))
     });
     let stdout = '';
     let stderr = '';

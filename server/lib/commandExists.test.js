@@ -154,17 +154,19 @@ describe('commandExists', () => {
       expect(seenEnv).toMatchObject(env)
     })
 
-    it('falls back to process.env when the caller passes no child env', async () => {
+    it('keeps ambient runtime variables and filters secrets when child env is omitted', async () => {
       let seenEnv = null
       prepareMock.impl = (cmd, args, env) => { seenEnv = env; return { command: cmd, args } }
+      vi.stubEnv('PORTOS_API_TOKEN', 'synthetic-portos-token')
+      try {
+        await commandExists('codex')
 
-      await commandExists('codex')
-
-      // Every process.env var rides along except TMPDIR/TMP/TEMP, which are
-      // pinned to the isolated per-probe scratch dir instead.
-      const { TMPDIR: _t, TMP: _tm, TEMP: _te, ...restOfProcessEnv } = process.env
-      expect(seenEnv).toMatchObject(restOfProcessEnv)
-      expect(seenEnv.TMPDIR).toMatch(/portos-cli-probe-/)
+        expect(seenEnv.PATH).toBe(process.env.PATH)
+        expect(seenEnv).not.toHaveProperty('PORTOS_API_TOKEN')
+        expect(seenEnv.TMPDIR).toMatch(/portos-cli-probe-/)
+      } finally {
+        vi.unstubAllEnvs()
+      }
     })
   })
 })

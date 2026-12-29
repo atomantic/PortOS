@@ -6,6 +6,7 @@
  * directory helpers, `parseFilesystemStats(stats)` → canonical/byte-alias metrics or `null`, bounded
  * tail reads/watchers), time/format helpers, directory sizing, and SHA-256 helpers.
  */
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { access, appendFile, chmod, copyFile, lstat, mkdir, open, readFile, readdir, stat, utimes, writeFile, rename, unlink, rm } from 'node:fs/promises';
 import { createReadStream, createWriteStream, existsSync, statSync, watch as watchFileSystem } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -680,7 +681,7 @@ export async function dirSize(path, { strict = false } = {}) {
     const result = await execFileAsync('powershell', [
       '-NoProfile', '-Command',
       '(Get-ChildItem -Recurse -File $Env:DIRSIZE_TARGET | Measure-Object -Property Length -Sum).Sum',
-    ], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, DIRSIZE_TARGET: path } }).catch((err) => ({ error: err }));
+    ], { encoding: 'utf8', timeout: 60_000, env: { ...withoutServerSecretsEnv(), DIRSIZE_TARGET: path } }).catch((err) => ({ error: err }));
     if (result.error) {
       if (strict) throw result.error;
       console.log(`⚠️ dirSize(${path}) failed: ${result.error.message}`);

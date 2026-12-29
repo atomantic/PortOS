@@ -1,5 +1,6 @@
 /** A local investigation can join one verified owner without inventing success,
  * resetting a retry budget, or creating another investigation. */
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { z } from '../lib/schema/index.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
@@ -62,7 +63,7 @@ async function delivered(owner, task, wait) {
   const proof = await readMergedPrDelivery(wait.repoPath, capture.branch, wait.prUrl, { exactDeliveredHead: capture.head });
   if (proof.prHead !== capture.head || proof.scopeProof !== 'exact-delivered-head') return null;
   const included = await execGit(['merge-base', '--is-ancestor', proof.mergeCommit, proof.targetHead ?? proof.defaultHead],
-    wait.repoPath, { ignoreExitCode: true, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } });
+    wait.repoPath, { ignoreExitCode: true, env: { ...withoutServerSecretsEnv(), GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' } });
   return included.exitCode === 0 ? { head: capture.head, mergeCommit: proof.mergeCommit } : null;
 }
 

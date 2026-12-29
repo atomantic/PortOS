@@ -9,6 +9,7 @@
  * before the push, and the push carries `--force-with-lease` on the exact head
  * the caller observed: it succeeds only where that ref still holds that commit.
  */
+import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { execGit } from '../../lib/execGit.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
 
@@ -21,7 +22,7 @@ export const REMOTE_DELETE_FAILED = 'remote branch deletion failed or is unverif
 
 function originGit(repo, { timeout, env, config = [] }) {
   const prefix = config.flatMap(entry => ['-c', entry]);
-  const options = { ignoreExitCode: true, timeout, env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' } };
+  const options = { ignoreExitCode: true, timeout, env: { ...withoutServerSecretsEnv(), ...env, GIT_TERMINAL_PROMPT: '0' } };
   return args => execGit([...prefix, ...args], repo, options).catch(() => null);
 }
 
