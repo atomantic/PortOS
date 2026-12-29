@@ -22,6 +22,8 @@ import {
   isRecDrillRunnable,
   isRecDrillProgressive,
   orderDueRecallItems,
+  buildLearnDueRec,
+  buildLearnNewRec,
   practicedTodayFromActivity,
   memoryPracticeDeepLink,
   memoryDrillType,
@@ -217,7 +219,13 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const learnEnabled = isRecDrillRunnable(config, 'learn', 'learn-cards');
   const learnInSession = !Array.isArray(config?.sessionModules) || config.sessionModules.includes('learn');
   const dueLearnCards = learnEnabled && learnDecksLoaded
-    ? learnDecks.reduce((sum, deck) => sum + deck.dueCount, 0)
+    ? learnDecks.reduce((sum, deck) => sum + (deck.dueCount || 0), 0)
+    : 0;
+  const newLearnCards = learnEnabled && learnDecksLoaded
+    ? learnDecks.reduce((sum, deck) => sum + (deck.newCount || 0), 0)
+    : 0;
+  const newLearnRemainingToday = learnEnabled && learnDecksLoaded && learnDecks.length > 0
+    ? Math.min(newLearnCards, learnDecks[0].newRemainingToday ?? 0)
     : 0;
   const showLearnSetup = learnEnabled && learnInSession && learnDecksLoaded && learnDecks.length === 0;
   const cognitiveInSession = !Array.isArray(config?.sessionModules) || config.sessionModules.includes('cognitive');
@@ -248,12 +256,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
 
   const reservedLearn = dueLearnCards > 0
     ? [{
-      id: 'learn-due',
-      kind: 'learn-due',
-      title: 'Practice your Learn cards',
-      detail: `${dueLearnCards} card${dueLearnCards === 1 ? '' : 's'} due for recall`,
-      drillType: 'learn-cards',
-      deepLink: '/post/launcher',
+      ...buildLearnDueRec(dueLearnCards),
       practicedToday: practicedToday.drillTypes.has('learn-cards'),
     }]
     : [];
@@ -322,6 +325,12 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       deepLink: topic.id === 'morse' ? `/post/morse/${type.replace('morse-', '')}` : '/post/launcher',
       practicedToday: practicedToday.drillTypes.has(type),
     })));
+  if (dueLearnCards === 0 && newLearnRemainingToday > 0) {
+    dailyPool.push({
+      ...buildLearnNewRec(newLearnRemainingToday),
+      practicedToday: practicedToday.drillTypes.has('learn-cards'),
+    });
+  }
 
   const effectiveLimit = Math.max(1, limit);
   const windowLimit = effectiveLimit === 1 ? RECOMMENDATION_LIMIT : effectiveLimit;

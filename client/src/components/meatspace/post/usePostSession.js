@@ -564,6 +564,9 @@ export function usePostSession() {
       // the server can map this review back to it and advance its
       // spaced-repetition schedule (mirrors the MemoryBuilder practice flow).
       ...(isMemoryDrill && drill.memoryItemId ? { memoryItemId: drill.memoryItemId } : {}),
+      // Learn drills: carry extraPractice through so a delayed or post-midnight
+      // save never consumes due reviews or introduces new cards.
+      ...(isLearnDrill && drill.extraPractice === true ? { extraPractice: true } : {}),
       score,
       totalMs
     };
@@ -943,6 +946,7 @@ export function usePostSession() {
           module: r.module,
           drillType: r.type,
           ...(r.memoryItemId ? { memoryItemId: r.memoryItemId } : {}),
+          ...(r.extraPractice === true ? { extraPractice: true } : {}),
           difficulty: r.config || null,
           configVersion: r.configVersion || null,
           questionCount,

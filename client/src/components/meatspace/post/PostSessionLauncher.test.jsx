@@ -42,7 +42,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
 import toast from '../../ui/Toast';
-import { buildOneDrill, buildFullSessionDrills, collectLauncherDrills } from './postLauncherBuilders';
+import { buildOneDrill, buildFullSessionDrills, buildLauncherQuickPlan, collectLauncherDrills } from './postLauncherBuilders';
 import {
   getPostRecommendations,
   getMorseProgress,
@@ -2126,5 +2126,52 @@ describe('learn-due direct launcher routing', () => {
     );
 
     await waitFor(() => expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy());
+  });
+
+  it('excludes Learn from composed Quick and Full sessions when only unintroduced new cards exist, and prioritizes it when dueCount > 0', () => {
+    const configWithLearn = {
+      ...learnEnabledConfig,
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true, length: 20 } } },
+    };
+
+    const unintroducedCatalog = collectLauncherDrills(
+      configWithLearn,
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94 },
+    );
+    expect(unintroducedCatalog.enabledLearnDrills).toEqual([]);
+    expect(unintroducedCatalog.sessionEnabledDomains.learn).toBeUndefined();
+    expect(buildFullSessionDrills(unintroducedCatalog).some(d => d.type === 'learn-cards')).toBe(false);
+    const unintroducedQuick = buildLauncherQuickPlan(unintroducedCatalog, {
+      recommendations: [],
+      quickDurationMin: 3,
+      recentSessions: [],
+      recentPractice: null,
+    });
+    expect(unintroducedQuick.selected.some(c => c.type === 'learn-cards')).toBe(false);
+
+    const dueCatalog = collectLauncherDrills(
+      configWithLearn,
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 2, newCount: 92 },
+    );
+    expect(dueCatalog.enabledLearnDrills).toEqual([['learn-cards', expect.objectContaining({ count: 2 })]]);
+    expect(buildFullSessionDrills(dueCatalog)).toContainEqual(expect.objectContaining({
+      type: 'learn-cards',
+      domain: 'learn',
+      config: { count: 2 },
+    }));
+    const dueQuick = buildLauncherQuickPlan(dueCatalog, {
+      recommendations: [{ kind: 'weak-skill', drillType: 'multiplication' }],
+      quickDurationMin: 3,
+      recentSessions: [],
+      recentPractice: null,
+    });
+    expect(dueQuick.selected[0].type).toBe('multiplication');
+    expect(dueQuick.selected[1].type).toBe('learn-cards');
+    expect(dueQuick.selected[1].quickConfig).toEqual({ count: 2 });
   });
 });

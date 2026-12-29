@@ -311,7 +311,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go to learn' }));
     await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/learn'));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice 2 cards/i });
+    const practiceBtn = await screen.findByRole('button', { name: /Review 2 due cards/i });
     fireEvent.click(practiceBtn);
 
     // Lands on launcher with overwrite confirmation banner pre-populated for the Learn Cards run.

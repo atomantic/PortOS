@@ -53,6 +53,7 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
     module: normalized.module,
     drillType: normalized.drillType,
     ...(normalized.memoryItemId ? { memoryItemId: normalized.memoryItemId } : {}),
+    ...(normalized.extraPractice === true ? { extraPractice: true } : {}),
     questionCount,
     correctCount,
     totalMs: normalized.latencyMs ?? normalized.totalMs ?? 0,

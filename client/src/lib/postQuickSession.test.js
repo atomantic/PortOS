@@ -532,6 +532,30 @@ describe('postQuickSession', () => {
       }).selected.find(candidate => candidate.domain === "memory");
       expect(picked.type).toBe("memory-fill-blank");
     });
+
+    it("does not treat learn as a due spaced-repetition domain when dueCount is 0", () => {
+      const domainEntries = [
+        { domain: "math", drills: [{ type: "multiplication", source: "math", cfg: { count: 5, steps: 2 } }] },
+        { domain: "verbal", drills: [{ type: "wit-comeback", source: "llm", cfg: { count: 3 } }] },
+        { domain: "cognitive", drills: [{ type: "n-back", source: "cognitive", cfg: { length: 20 } }] },
+        { domain: "learn", dueCount: 0, drills: [{ type: "learn-cards", source: "learn", cfg: { count: 5 } }] },
+      ];
+      const noDue = composeQuickSession({
+        durationMinutes: 3,
+        domainEntries,
+        recommendation: { kind: "weak-skill", drillType: "multiplication" },
+      });
+      expect(noDue.selected[0].type).toBe("multiplication");
+      expect(noDue.selected[1].type).toBe("wit-comeback");
+
+      const withDue = composeQuickSession({
+        durationMinutes: 3,
+        domainEntries: domainEntries.map(entry => (entry.domain === "learn" ? { ...entry, dueCount: 2 } : entry)),
+        recommendation: { kind: "weak-skill", drillType: "multiplication" },
+      });
+      expect(withDue.selected[0].type).toBe("multiplication");
+      expect(withDue.selected[1].type).toBe("learn-cards");
+    });
   });
 });
 // @vitest-environment node
