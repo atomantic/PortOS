@@ -1,9 +1,8 @@
-import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import useMounted from '../../../../hooks/useMounted';
 import { shouldIgnoreGlobalKey } from '../../../../lib/a11yKeyboard.js';
-import { buildCognitiveResult, scoreFlankerTrial, scoreTaskSwitchTrial } from '../cognitiveScoring';
-import DrillHeader from './DrillHeader';
+import { scoreFlankerTrial, scoreTaskSwitchTrial } from '../cognitiveScoring';
+import DrillShell from './DrillShell';
+import useCognitiveDrillLifecycle from './useCognitiveDrillLifecycle';
 
 export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount, onComplete, onFinishEarly = null, benchmark = null, isTraining }) {
   const trials = drill.trials || [];
@@ -14,36 +13,24 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
   const [feedback, setFeedback] = useState(null);
   const questionsRef = useRef([]);
   const stimulusStartRef = useRef(0);
-  const startedAtRef = useRef(Date.now());
   const acceptingRef = useRef(false);
-  const cueTimerRef = useRef(null);
   const deadlineTimerRef = useRef(null);
-  const advanceTimerRef = useRef(null);
-  const finishedRef = useRef(false);
-  const mountedRef = useMounted();
 
-  const finish = useCallback(() => {
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    onComplete(buildCognitiveResult({ type, drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
-  }, [type, drill, onComplete]);
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
-
-  const finishEarly = useCallback(() => {
-    if (finishedRef.current || !onFinishEarly || benchmark) return;
-    finishedRef.current = true;
-    acceptingRef.current = false;
-    clearTimeout(cueTimerRef.current);
-    clearTimeout(deadlineTimerRef.current);
-    clearTimeout(advanceTimerRef.current);
-    onFinishEarly(buildCognitiveResult({ type, drill, questions: questionsRef.current, totalMs: Date.now() - startedAtRef.current }));
-  }, [benchmark, drill, onFinishEarly, type]);
+  const { finishRef, finishEarly, canFinishEarly, scheduleTimer, clearTimer, clearAllTimers } = useCognitiveDrillLifecycle({
+    type,
+    drill,
+    onComplete,
+    onFinishEarly,
+    benchmark,
+    hasProgress: (trialIdx + (phase === 'feedback' ? 1 : 0)) > 0,
+    getQuestions: () => questionsRef.current,
+    onBeforeFinishEarly: () => { acceptingRef.current = false; },
+  });
 
   const recordAnswer = useCallback((answer) => {
     if (!acceptingRef.current) return;
     acceptingRef.current = false;
-    clearTimeout(deadlineTimerRef.current);
+    clearTimer(deadlineTimerRef.current);
     const trial = trials[trialIdx];
     const responseMs = stimulusStartRef.current ? Date.now() - stimulusStartRef.current : deadlineMs;
     const question = type === 'task-switching'
@@ -53,11 +40,10 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
     setFeedback(question.correct ? 'Correct' : answer == null ? 'Too slow' : `Center answer: ${question.expected}`);
     setPhase('feedback');
     const isLast = trialIdx + 1 >= trials.length;
-    advanceTimerRef.current = setTimeout(() => {
-      if (!mountedRef.current) return;
+    scheduleTimer(() => {
       if (isLast) finishRef.current(); else setTrialIdx(index => index + 1);
     }, isTraining ? 700 : 250);
-  }, [deadlineMs, isTraining, trialIdx, trials, type]);
+  }, [clearTimer, deadlineMs, finishRef, isTraining, scheduleTimer, trialIdx, trials, type]);
   const recordRef = useRef(recordAnswer);
   recordRef.current = recordAnswer;
 
@@ -67,21 +53,18 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
     setFeedback(null);
     setPhase(cueDelayMs ? 'cue' : 'stimulus');
     const reveal = () => {
-      if (!mountedRef.current) return;
       stimulusStartRef.current = Date.now();
       acceptingRef.current = true;
       setPhase('stimulus');
-      deadlineTimerRef.current = setTimeout(() => recordRef.current(null), deadlineMs);
+      deadlineTimerRef.current = scheduleTimer(() => recordRef.current(null), deadlineMs);
     };
-    if (cueDelayMs) cueTimerRef.current = setTimeout(reveal, cueDelayMs);
+    if (cueDelayMs) scheduleTimer(reveal, cueDelayMs);
     else reveal();
     return () => {
       acceptingRef.current = false;
-      clearTimeout(cueTimerRef.current);
-      clearTimeout(deadlineTimerRef.current);
-      clearTimeout(advanceTimerRef.current);
+      clearAllTimers();
     };
-  }, [cueDelayMs, deadlineMs, trialIdx, trials]);
+  }, [clearAllTimers, cueDelayMs, deadlineMs, finishRef, scheduleTimer, trialIdx, trials]);
 
   useEffect(() => {
     const onKey = (event) => {
@@ -108,17 +91,19 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
   const flankerCount = Math.max(1, drill.config?.flankerStrength || 2);
   const arrow = direction => direction === 'left' ? '←' : '→';
   const progressPct = trials.length ? (trialIdx / trials.length) * 100 : 0;
-  const canFinishEarly = Boolean(onFinishEarly) && !benchmark && (trialIdx + (phase === 'feedback' ? 1 : 0)) > 0;
+  const progressText = `Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`;
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      <DrillHeader
-        type={type}
-        isTraining={isTraining}
-        drillIndex={drillIndex}
-        drillCount={drillCount}
-        onFinishEarly={canFinishEarly ? finishEarly : null}
-      />
+    <DrillShell
+      type={type}
+      isTraining={isTraining}
+      drillIndex={drillIndex}
+      drillCount={drillCount}
+      onFinishEarly={canFinishEarly ? finishEarly : null}
+      progressPct={progressPct}
+      progressText={progressText}
+      progressLabel="Binary choice trial progress"
+    >
       <p className="text-center text-sm text-gray-400">
         {type === 'task-switching'
           ? <>Use the <span className="text-white font-medium">cued rule</span>; ignore the other attributes.</>
@@ -166,16 +151,6 @@ export default function BinaryChoiceRunner({ type, drill, drillIndex, drillCount
         </button>
       </div>
 
-      <div className="space-y-1">
-        <div className="flex justify-between text-xs text-gray-500"><span>Trial {Math.min(trialIdx + 1, trials.length)} of {trials.length}</span><span>{Math.round(progressPct)}%</span></div>
-        <ProgressBar
-          percent={progressPct}
-          label="Binary choice trial progress"
-          valueText={`Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`}
-          tone="accent2"
-          track="border"
-        />
-      </div>
-    </div>
+    </DrillShell>
   );
 }
