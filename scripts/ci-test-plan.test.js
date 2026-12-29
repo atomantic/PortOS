@@ -160,7 +160,7 @@ describe('planner CLI', () => {
   it('plans a push from what changed since the last green run of main, and runs the database tests when nobody knows', () => {
     const { write, commit, plan } = createRepo();
     const push = (green, firstParent = '') => plan({ CI_EVENT_TIER: 'push', CI_GATED_BASE_SHA: green, CI_PREDECESSOR_GREEN_SHA: firstParent });
-    const everySuite = { full: true, native: false, server_mode: 'full', client_mode: 'full', lint_mode: 'full', build: true, smoke: true };
+    const everySuite = { full: true, native: false, server_mode: 'full', client_mode: 'full', lint_mode: 'full', build: true, smoke: true, hygiene: true };
     write('client/src/pages/Example.jsx', 'export const value = 1;\n');
     const green = commit();
     write('client/src/pages/Example.jsx', 'export const value = 2;\n');
@@ -176,7 +176,7 @@ describe('planner CLI', () => {
     // The quality snapshot that a scheduled run commits on top of a green main.
     write('.quality.json', '{}\n');
     commit();
-    expect(push(parent, parent)).toMatchObject({ full: false, native: false, server_mode: 'skip', client_mode: 'skip', lint_mode: 'skip', db: false });
+    expect(push(parent, parent)).toMatchObject({ full: false, native: false, server_mode: 'skip', client_mode: 'skip', lint_mode: 'skip', db: false, hygiene: false });
     expect(push(parent)).toMatchObject(everySuite);
   });
 });
@@ -329,7 +329,7 @@ describe('generated snapshot push', () => {
     const plan = push(['.quality.json']);
     expect(plan.reason).toBe('generated snapshot push: only .quality.json changed since the green first parent aaaaaaaaa');
     expect(plan).toMatchObject({
-      full: false, native: false, server: { mode: 'skip' }, client: { mode: 'skip' }, lint: { mode: 'skip' }, db: false, build: false, smoke: false,
+      full: false, native: false, server: { mode: 'skip' }, client: { mode: 'skip' }, lint: { mode: 'skip' }, db: false, build: false, smoke: false, hygiene: false,
     });
   });
 
@@ -351,9 +351,32 @@ describe('the real repository', () => {
 
   it('gives the nightly run every registered browser and Windows suite', () => {
     const plan = buildCiTestPlan([], { ciTier: 'full', trackedFiles });
-    expect(plan).toMatchObject({ full: true, native: true, db: true, dbLiveRestore: true });
+    expect(plan).toMatchObject({ full: true, native: true, db: true, dbLiveRestore: true, hygiene: true });
+    expect(githubPlanOutput(plan).hygiene).toBe(true);
     expect(plan.browserFiles).toEqual([...BROWSER_SUITES].sort());
     expect(plan.windowsFiles).toEqual([...WINDOWS_CONTRACT_TESTS].sort());
+  });
+
+  it('selects repository hygiene on PRs only when scanned workspaces are affected, and always on full and non-snapshot pushes', () => {
+    const pr = (changed, tracked = changed) => githubPlanOutput(buildCiTestPlan(changed, { ciTier: 'pr', trackedFiles: tracked }));
+    expect(pr(['docs/README.md']).hygiene).toBe(false);
+    expect(pr(['.quality.json']).hygiene).toBe(false);
+    expect(pr(['.github/workflows/ci.yml']).hygiene).toBe(false);
+    expect(pr(['server/lib/bufferedSpawn.test.js']).hygiene).toBe(false);
+    // Deleted test under a scanned workspace can leave a module unreferenced.
+    expect(pr(['server/lib/removed.test.js'], []).hygiene).toBe(true);
+    for (const path of [
+      'server/services/auth.js',
+      'client/src/pages/Weather.jsx',
+      'scripts/repo-health-audit.js',
+      'autofixer/index.js',
+      'browser/index.js',
+      'lib/ports.js',
+    ]) {
+      expect(pr([path]).hygiene, path).toBe(true);
+    }
+    expect(githubPlanOutput(buildCiTestPlan([], { ciTier: 'push', trackedFiles })).hygiene).toBe(true);
+    expect(githubPlanOutput(buildCiTestPlan([], { ciTier: 'full', trackedFiles })).hygiene).toBe(true);
   });
 
   it('has a file for every fixture owner and for the schema test rule', () => {
@@ -541,6 +564,15 @@ describe('ci.yml', () => {
     const decision = (path) => githubPlanOutput(buildCiTestPlan([path], { trackedFiles: [path] }))[key];
     expect([linted, other, 'package.json'].map(decision)).toEqual([true, false, true]);
     for (const name of steps) expect(jobs.lint).toContain(`- name: ${name}\n        if: fromJSON(needs.impact.outputs.plan).${key}`);
+  });
+
+  it('gates repository hygiene in the lint job before setup-client and skips setup-client on hygiene-only runs', () => {
+    expect(jobs.lint).toContain(
+      "if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build || fromJSON(needs.impact.outputs.plan).hygiene",
+    );
+    expect(jobs.lint).toMatch(
+      /- name: Check repository hygiene\n {8}if: fromJSON\(needs\.impact\.outputs\.plan\)\.hygiene\n {8}run: node scripts\/repo-health-audit\.js --section hygiene --fail-on unreferenced\n[\s\S]*if: fromJSON\(needs\.impact\.outputs\.plan\)\.lint_mode != 'skip' \|\| fromJSON\(needs\.impact\.outputs\.plan\)\.build\n {8}uses: \.\/\.github\/actions\/setup-client\n/,
+    );
   });
 
   it('hands the tier of the run to the test jobs', () => {

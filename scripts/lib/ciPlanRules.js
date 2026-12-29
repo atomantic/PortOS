@@ -228,6 +228,21 @@ export const isGeneratedData = (path) => GENERATED_DATA_RULES.some((rule) => rul
 export const isServerRunnerFile = (path) => RUNNER_ROOTS.server.some((root) => path.startsWith(root));
 const isClientRunnerFile = (path) => RUNNER_ROOTS.client.some((root) => path.startsWith(root));
 
+// Repository hygiene reads these workspaces' sources and the loaders that name
+// them; a diff elsewhere cannot change its verdict.
+const HYGIENE_ROOT = /^(?:server|client\/src|scripts|autofixer|browser|lib)\//;
+const HYGIENE_TEST_PATH = /(?:^|\/)(?:__tests__|__mocks__|test|tests)(?:\/|$)|\.(?:test|spec)\.[^.]+$/;
+
+/**
+ * Whether a focused diff can change the hygiene verdict: any changed file under
+ * a scanned workspace other than a test that still exists. A deleted test can
+ * leave its module unreferenced, so it counts.
+ */
+export function hygieneAffected(changedFiles, presentFiles) {
+  const present = new Set(presentFiles);
+  return changedFiles.some((path) => HYGIENE_ROOT.test(path) && (!HYGIENE_TEST_PATH.test(path) || !present.has(path)));
+}
+
 // Model-capability fixtures ship deliberately broken `*.test.mjs` sandboxes that
 // a model is asked to repair. They are data, not suites: no runner collects them,
 // and a lookup by name must not hand one to vitest as a target.

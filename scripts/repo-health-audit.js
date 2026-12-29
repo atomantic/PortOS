@@ -137,16 +137,22 @@ function indexReferenceTargets(sources) {
 // loaders that spell a path outside an import still count as references.
 function addLiteralReferences(source, path, referencedPaths, production) {
   const references = new Set();
+  const dir = posix.dirname(path);
+  const addReference = (reference) => {
+    references.add(reference);
+    if (!reference.includes('/')) {
+      references.add(posix.basename(reference));
+    } else if (reference.startsWith('./') || reference.startsWith('../')) {
+      const resolved = posix.join(dir, reference);
+      if (resolved !== '..' && !resolved.startsWith('../')) references.add(resolved);
+    }
+  };
   for (const [, doubleQuoted, singleQuoted] of source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)) {
-    const literal = doubleQuoted ?? singleQuoted;
-    references.add(literal);
-    if (!literal.includes('/')) references.add(posix.basename(literal));
+    addReference(doubleQuoted ?? singleQuoted);
   }
   for (const [, text] of source.matchAll(/`([^`]+)`/g)) {
     for (const [rawReference] of text.matchAll(/[\w./-]+\.(?:[cm]?js|jsx|tsx?)[,;)]?/g)) {
-      const reference = rawReference.replace(/[,;)]$/, '');
-      references.add(reference);
-      if (!reference.includes('/')) references.add(posix.basename(reference));
+      addReference(rawReference.replace(/[,;)]$/, ''));
     }
   }
   for (const reference of references) {

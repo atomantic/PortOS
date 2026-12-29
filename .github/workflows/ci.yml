@@ -460,7 +460,7 @@ jobs:
     # queue wait on every PR and push.
     name: Lint & build
     needs: impact
-    if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build
+    if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build || fromJSON(needs.impact.outputs.plan).hygiene
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -498,7 +498,13 @@ jobs:
           path: .git
           key: git-seed-v1-${{ runner.os }}-${{ steps.git-seed-day.outputs.day }}
 
-      - uses: ./.github/actions/setup-client
+      - name: Check repository hygiene
+        if: fromJSON(needs.impact.outputs.plan).hygiene
+        run: node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced
+
+      - name: Set up client workspace
+        if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip' || fromJSON(needs.impact.outputs.plan).build
+        uses: ./.github/actions/setup-client
 
       - name: Lint client
         if: fromJSON(needs.impact.outputs.plan).lint_mode != 'skip'

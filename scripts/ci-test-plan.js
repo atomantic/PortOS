@@ -13,7 +13,7 @@ import { BROWSER_SUITES, FULL_BROWSER_SHARD_COUNT } from './lib/browserSuites.js
 import { guardRunnerFor } from './lib/guardScanners.js';
 import {
   DB_RISK_RULES, DB_SCHEMA_TEST_RE, SLASHDO_CONTRACT_TEST_FILES, WINDOWS_CONTRACT_TESTS, fixtureOwnerFor, fullTriggerFor,
-  getAlwaysRunTests, isDocumentationOnly, isExecutable, isGeneratedData, isKnownByName, isLintSurface, isRootLibPath, isServerRunnerFile,
+  getAlwaysRunTests, hygieneAffected, isDocumentationOnly, isExecutable, isGeneratedData, isKnownByName, isLintSurface, isRootLibPath, isServerRunnerFile,
   isServerSeed, isSharedClientDependency, isTestFile, runnerForTest, serverSeedTestsFor, structuralTestsFor, uniqueSorted,
 } from './lib/ciPlanRules.js';
 import {
@@ -31,9 +31,9 @@ const skippedRunner = () => ({ mode: 'skip', files: [] });
 const wholeSuite = () => ({ mode: 'full', files: [] });
 const testFiles = (files) => (files.length > 0 ? { mode: 'files', files } : skippedRunner());
 
-/** Lint, build, smoke boot and both complete test suites. */
+/** Lint, build, smoke boot, repository hygiene and both complete test suites. */
 const everySuite = (reason) => ({
-  full: true, reason, server: wholeSuite(), client: wholeSuite(), lint: { mode: 'full', files: [] }, shellLint: true, build: true, smoke: true,
+  full: true, reason, server: wholeSuite(), client: wholeSuite(), lint: { mode: 'full', files: [] }, shellLint: true, build: true, smoke: true, hygiene: true,
 });
 
 const isDatabaseRisk = (path) => DB_RISK_RULES.some((rule) => rule.test(path));
@@ -78,6 +78,7 @@ function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedF
 function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = null }) {
   const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
   const database = databaseJob(changed, trackedSet);
+  const hygiene = hygieneAffected(changed, trackedSet);
   const trigger = fullTriggerFor(changed);
   if (trigger) {
     const reason = `${trigger.reason}: ${trigger.path}`;
@@ -86,7 +87,7 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     const workspace = relevant.length > 0 && !relevant.some(isSharedClientDependency)
       && ['client', 'server'].find((name) => relevant.every((path) => path.startsWith(`${name}/`)));
     // `main` runs the real-Chromium client suites after the merge; here they would add minutes.
-    const suites = { ...everySuite(reason), ...database, skipClientBrowser: true };
+    const suites = { ...everySuite(reason), ...database, hygiene, skipClientBrowser: true };
     if (!workspace) return suites;
     return {
       ...suites,
@@ -103,6 +104,7 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     if (changed.length > 0 && changed.every(isGeneratedData)) return { reason: 'generated data-only change' };
     return {
       ...database,
+      hygiene,
       reason: changed.length > 0 ? 'documentation-only change' : 'no changed files',
       server: testFiles(selectable(alwaysRun, 'server')),
       client: testFiles(selectable(alwaysRun, 'client')),
@@ -130,6 +132,7 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
   const lintFiles = changed.filter((path) => isLintSurface(path, { shellFiles: shellSet }) && trackedSet.has(path));
   return {
     ...database,
+    hygiene,
     reason: 'pull request check: edited tests, guards and the nearest tests',
     server: testFiles(select('server')),
     client: testFiles(select('client')),
@@ -167,6 +170,7 @@ export function buildCiTestPlan(changedFiles, options = {}) {
     shellLint: false,
     build: false,
     smoke: false,
+    hygiene: false,
     ...selected,
   };
   const shards = {
