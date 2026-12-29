@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { draft, fullCutButton, openFilm, openPanel, panel, projectSummary, savedWork } from '../test/filmPageMocks.jsx';
+import { draft, fullCutButton, openFilm, openPanel, openPromptTools, panel, projectSummary, savedWork, stillsButton } from '../test/filmPageMocks.jsx';
 import { listFilmCuts, saveWritersRoomFinishing, updateFilmCut } from '../services/apiFilm.js';
 
 const projectFrame = size => screen.getByRole('button', { name: `Project frame ${size}` });
@@ -41,6 +41,26 @@ it('edits the active version from the header, serializes changes and keeps Film 
   await act(async () => openPanel('look'));
   expect(panel('look').getByLabelText('Aspect')).toHaveValue('4:3');
   expect(panel('look').getByLabelText('Height')).toHaveValue('720');
+});
+
+it('waits for a new frame to save before offering generation and passes that size and the original still to Video Gen', async () => {
+  const saving = Promise.withResolvers();
+  saveWritersRoomFinishing.mockReturnValueOnce(saving.promise);
+  await openFilm(savedWork({ contentHash: 'script' }), '/film/example/shot/pier');
+  openPromptTools();
+  const video = screen.getByRole('button', { name: 'Open Video Gen' });
+  const clips = panel('shots').getByRole('button', { name: /Clips for shots with a still/ });
+  fireEvent.click(projectFrame('16:9 · 1920×1080'));
+  fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '4:3' } });
+  expect(stillsButton(1)).toBeDisabled();
+  expect(clips).toBeDisabled();
+  expect(video).toBeDisabled();
+  await act(async () => saving.resolve({ revision: 'saved', frame: { aspect: '4:3', height: 1080 } }));
+  expect(stillsButton(1)).toBeEnabled();
+  expect(clips).toBeEnabled();
+  expect(video).toBeEnabled();
+  fireEvent.click(video);
+  expect(await screen.findByText(/^\/media\/video\?width=1440&height=1080&.*sourceImageFile=pier.png/)).toBeInTheDocument();
 });
 
 it('retries the complete frame shown after a height edit arrives during a failed aspect save', async () => {

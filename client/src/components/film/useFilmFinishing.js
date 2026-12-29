@@ -142,11 +142,13 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   const shots = useMemo(() => applyShotPatches(shownShots, liveShots), [shownShots, liveShots]);
 
+  const frame = normalizeFrame(pending ? pending.frame : serverFrame);
   return {
     filmLook: activeLook,
     shots,
     cameras: pending ? pending.cameras : serverCameras,
-    frame: normalizeFrame(pending ? pending.frame : serverFrame),
+    frame,
+    framePending: frame.aspect !== serverFrame.aspect || frame.height !== serverFrame.height,
     available: Boolean(draftId),
     // The saved slot's revision: Develop look refuses a plan previewed against an older one.
     revision: stored?.revision ?? null,
