@@ -57,6 +57,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       initGoalDateAlerts: vi.fn(async () => {}),
       startHostedSessions: vi.fn(),
       startFileDescriptorMonitor: vi.fn(asyncNoop),
+      startStitchBrowserSchedule: vi.fn(asyncNoop),
       stopHostedSessions: vi.fn(),
       stopHarnessRecovery: vi.fn(),
       stopUpdateRecovery: vi.fn(),
@@ -261,7 +262,8 @@ vi.mock('./modelRecovery.js', () => ({
   recoverInterruptedBlenderModels: asyncNoop, recoverInterruptedImageTo3dModels: asyncNoop, recoverInterruptedThreejsModels: asyncNoop,
 }));
 vi.mock('./instances.js', () => ({ startPolling: steps.startPolling, getPeers: async () => [] }));
-vi.mock('./instanceIdentity.js', () => ({ ensureSelf: steps.ensureSelf }));
+vi.mock('./instanceIdentity.js', () => ({ ensureSelf: steps.ensureSelf, getInstanceId: async () => 'fixture-instance', UNKNOWN_INSTANCE_ID: 'unknown' }));
+vi.mock('./stitchBrowser/automation.js', () => ({ startStitchBrowserSchedule: steps.startStitchBrowserSchedule }));
 vi.mock('./brain/brainSyncLog.js', () => ({ initSyncLog: steps.initSyncLog }));
 vi.mock('./brain/brainStorage.js', () => ({ backfillOriginInstanceId: steps.backfillOrigin, brainCollectionStores: () => [] }));
 vi.mock('./brain/brainReconcile.js', () => ({ relayUnloggedRecords: steps.relayBrain }));
@@ -510,7 +512,7 @@ describe('boot wiring', () => {
     const gated = [
       steps.initLocalProvider, steps.initAutoFixer, steps.initSpawner, steps.initCos, steps.startHostedSessions,
       steps.initImageQuotaHook, steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
-      steps.fillConversationText, steps.initGoalDateAlerts, steps.startFileDescriptorMonitor,
+      steps.fillConversationText, steps.initGoalDateAlerts, steps.startFileDescriptorMonitor, steps.startStitchBrowserSchedule,
     ];
     if (smokeBoot) {
       for (const step of gated) expect(step).not.toHaveBeenCalled();

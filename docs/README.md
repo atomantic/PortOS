@@ -46,6 +46,7 @@ Enable [Docker containment](CONTAINMENT.md) in **Settings → Features**. It sta
 - [Self-update](SELF_UPDATE.md) explains updates for upstream and forked installs.
 - [Storage](STORAGE.md) and [port assignments](PORTS.md) describe the local deployment.
 - [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, including Slotstream, Splash, mkserve, oMLX, and Claude Ollama. See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
+- [Stitch loop browser automation](features/stitch-browser.md) covers opt-in managed-app recommendations, connection health, native autonomy guards, and local attempt history.
 - [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access.
 - [Agent Tools (MCP)](features/agent-context.md) covers context access.
 - [Self-improvement audits](features/self-improvement-audits.md) explains scheduled checks and Deep mode. The [development watchdog](features/development-watchdog.md), [Autofixer](features/autofixer.md), and [autonomous job reliability](features/autonomous-job-reliability.md) cover maintainer scans, crash recovery, and durable jobs.
