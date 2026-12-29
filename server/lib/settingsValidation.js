@@ -124,8 +124,10 @@ export const seriesAutopilotSettingsSchema = z.object({
 }).strict();
 
 export const featureProviderConfigSchema = z.object({
-  providerId: z.preprocess(emptyToUndefined, providerRefSchema.optional()),
-  model: z.preprocess(emptyToUndefined, z.string().optional()),
+  // Assignment clients use null for their "default / unset" selection. Treat
+  // it the same as a blank pin so legacy nulls also pass merged-slice saves.
+  providerId: z.preprocess((value) => (value === '' || value === null ? undefined : value), providerRefSchema.optional()),
+  model: z.preprocess((value) => (value === '' || value === null ? undefined : value), z.string().optional()),
 });
 
 // Autofixer settings extend the shared provider assignment with its isolation
