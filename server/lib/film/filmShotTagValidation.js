@@ -14,6 +14,8 @@ const filmShotTagSchema = z.object({
   // false leaves the owner's house rules out of this render (#25770).
   houseRules: z.boolean().optional(),
   // What the job was queued for: its `promptHash` (a clip's from #25114), and a clip's planned `seconds` and start `still`. "Retry failed" skips a job whose shot no longer matches.
+  // A hand-picked start frame stays valid for collection while it is still usable on this shot.
+  pinnedStill: z.boolean().optional(),
   expected: z.object({
     promptHash: z.string().max(100).optional(),
     seconds: z.number().positive().optional(),

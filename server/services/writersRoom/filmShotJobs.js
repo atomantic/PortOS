@@ -110,7 +110,7 @@ async function loadShotMatch(workId, currentExpectation) {
   const lineage = new Set(draftLineage(manifest.drafts || [], manifest.activeDraftVersionId));
   const cast = await loadWorkCast(workId);
   const isInLineage = job => lineage.has(job.params.filmShot.draftId);
-  const isChanged = ({ params: { filmShot } }) => expectationChanged(filmShot.expected, currentExpectation(shots.get(filmShot.shotId), { work: manifest, active, ...cast }));
+  const isChanged = ({ params: { filmShot } }) => expectationChanged(filmShot.expected, currentExpectation(shots.get(filmShot.shotId), { work: manifest, active, ...cast, filmShot }));
   return { shots, isInLineage, isChanged, matches: job => shots.has(job.params.filmShot.shotId) && isInLineage(job) && !isChanged(job) };
 }
 

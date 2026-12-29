@@ -39,13 +39,29 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
               const takes = [clip, { ...clip, filename: 'two.webm', name: 'Alternate motion', src: src + '#t=0.2' }];
               const shot = { sceneId: 'opening', startSec: 0, endSec: 1, takes,
                 glitches: [{ atSec: 0, style: 'signal-tune', wholeShot: true }] };
-              createRoot(document.getElementById('root')).render(React.createElement(FilmShotEditor, {
-                shot, scenes: [shot], choices: takes, frameAspect: '4:3', effectsOpen: true,
-                shotLength: { scope: 'film', filmSec: 1, minSec: 0.1, maxSec: 5, onChange: noop },
-                onPatchFinishing: noop, onPreviewFinishing: noop, onTrimTake: noop,
-                onReview: noop, onRemove: noop, onDelete: noop, onRefine: noop,
-                continuity: { stable: true }, onClose: noop,
-              }));
+              function Editor() {
+                const [still, setStill] = React.useState(null);
+                const [dirty, setDirty] = React.useState(false);
+                const choices = still ? [...takes, still] : takes;
+                const render = location.search === '?render';
+                const renderProps = render ? {
+                  workId: 'example', dirty, onSave: () => setDirty(false),
+                  inlineRender: { stable: true, blocked: dirty ? 'Save draft' : null, revision: { id: 'd1', contentHash: 'example' } },
+                  onKeep: async item => {
+                    setStill({ src: item.file, filename: 'captured.png', name: item.name });
+                    setDirty(true);
+                    return 'captured.png';
+                  },
+                } : {};
+                return React.createElement(FilmShotEditor, {
+                  ...renderProps, shot: { ...shot, takes: choices }, scenes: [shot], choices, frameAspect: '4:3', effectsOpen: !render,
+                  shotLength: { scope: 'film', filmSec: 1, minSec: 0.1, maxSec: 5, onChange: noop },
+                  onPatchFinishing: noop, onPreviewFinishing: noop, onTrimTake: noop,
+                  onReview: noop, onRemove: noop, onDelete: noop, onRefine: noop,
+                  continuity: { stable: true }, onClose: noop,
+                });
+              }
+              createRoot(document.getElementById('root')).render(React.createElement(Editor));
             `;
           },
           configureServer(server) {
@@ -59,6 +75,37 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(async () => { await fixture?.close(); });
+
+  it('grabs a clip frame for the chosen renderer and fits the quote on a phone', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 840 } });
+    try {
+      await page.route('**/api/video-gen/model-context', route => route.fulfill({ json: { usableBackends: ['local', 'grok', 'gemini'], models: [] } }));
+      await page.route('**/film/clips/preview', route => route.fulfill({ json: {
+        lane: 'grok', estimateUsd: null, shots: [{ clipSec: 6, still: route.request().postDataJSON().startStill, prompt: 'Move slowly.' }],
+      } }));
+      await page.goto(`${fixture.origin}shot-test?render`, { waitUntil: 'domcontentloaded' });
+      const panel = page.getByRole('region', { name: 'Render a take for this shot' });
+      const renderer = panel.getByLabel('Render on');
+      await renderer.selectOption('grok');
+      await page.getByLabel('Motion', { exact: true }).evaluate(async video => {
+        if (video.readyState < 2) await new Promise(resolve => video.addEventListener('loadeddata', resolve, { once: true }));
+      });
+      await panel.getByRole('button', { name: 'Use current frame' }).click();
+      await panel.getByRole('button', { name: 'Save draft to preview' }).click();
+      await panel.getByText(/Queue 6 s clip/).waitFor();
+      expect(await panel.getByLabel('Start frame').inputValue()).toBe('captured.png');
+      await panel.locator('img').evaluate(img => img.decode());
+      expect(await panel.locator('img').evaluate(img => img.naturalWidth)).toBe(await page.getByLabel('Motion', { exact: true }).evaluate(video => video.videoWidth));
+      expect(await renderer.inputValue()).toBe('grok');
+      await page.setViewportSize({ width: 320, height: 640 });
+      await panel.scrollIntoViewIfNeeded();
+      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      const queue = await panel.getByRole('button', { name: 'Queue clip' }).boundingBox();
+      expect(queue.x + queue.width).toBeLessThanOrEqual(320);
+    } finally {
+      await page.close();
+    }
+  });
 
   it('keeps the whole cut clear of timing controls while scrolling long effect settings and takes', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 800 } });

@@ -530,6 +530,11 @@ export default function FilmShotEditor({
               )}
 
               <section className="order-2 min-w-0 space-y-3">
+                {workId && inlineRender && (
+                  <FilmShotInlineRender {...inlineRender} workId={workId} shot={shot} take={preview}
+                    videoRef={playerVideoRef} onKeep={busy ? null : onKeep} onSave={dirty && !busy ? onSave : null}
+                    savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
+                )}
                 <ShotTakeBin
                   takes={normalizedTakes}
                   group={group}
@@ -573,18 +578,6 @@ export default function FilmShotEditor({
                   {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
                   {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
                 </div>
-
-                {workId && inlineRender && (
-                  <FilmShotInlineRender
-                    workId={workId}
-                    shot={shot}
-                    revision={inlineRender.revision}
-                    stable={inlineRender.stable}
-                    blocked={inlineRender.blocked}
-                    stillJobs={inlineRender.stillJobs}
-                    clipJobs={inlineRender.clipJobs}
-                  />
-                )}
 
                 {onGenerate && promptContext && (
                   <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />

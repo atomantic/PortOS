@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import FilmShotInlineRender from './FilmShotInlineRender.jsx';
 import { FFMPEG_MISSING_MESSAGE } from '../../../../../server/lib/ffmpeg/missing.js';
@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
   queueFilmStills: vi.fn(),
   previewFilmClips: vi.fn(),
   queueFilmClips: vi.fn(),
-  listVideoModels: vi.fn(),
+  getVideoGenModelContext: vi.fn(async () => ({
+    usableBackends: ['grok', 'gemini', 'local', 'fal', 'reactor', 'google'],
+    models: [{ id: 'text', name: 'Text only', supportedModes: ['text'] }, { id: 'local-video', name: 'Local clip', supportedModes: ['image'] }],
+  })),
   toastSuccess: vi.fn(),
 }));
 
@@ -22,7 +25,7 @@ vi.mock('../../../services/apiFilm', () => ({
 const collectPaidMediaJob = vi.hoisted(() => vi.fn(async (jobId) => ({ jobId })));
 vi.mock('../../../services/apiMediaJobs.js', () => ({ collectPaidMediaJob }));
 vi.mock('../../../services/apiImageVideo', () => ({
-  listVideoModels: mocks.listVideoModels,
+  getVideoGenModelContext: mocks.getVideoGenModelContext,
 }));
 vi.mock('../../imageGen/RecordRenderPinRow', () => ({
   default: ({ onChange }) => (
@@ -43,6 +46,11 @@ const SHOT = {
   ],
 };
 const REVISION = { id: 'wr-draft-1', contentHash: 'a'.repeat(64) };
+
+async function chooseRenderer(lane) {
+  await screen.findByRole('option', { name: 'Grok' });
+  await act(async () => { fireEvent.change(screen.getByLabelText('Render on'), { target: { value: lane } }); });
+}
 
 describe('FilmShotInlineRender', () => {
   beforeEach(() => {
@@ -116,10 +124,10 @@ describe('FilmShotInlineRender', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
-    expect(screen.getByText(/Starts from still:/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Start frame')).toHaveValue('shot18.png');
     expect(mocks.previewFilmClips).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'fal' } });
+    await chooseRenderer('fal');
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'fal-ai/minimax/hailuo-02/standard/image-to-video' } });
 
     await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledWith(
@@ -135,16 +143,101 @@ describe('FilmShotInlineRender', () => {
     expect(addClip).toHaveBeenCalledWith([{ jobId: 'clip-1', shotId: 'shot-18' }]);
   });
 
-  it('links a clip that failed for lack of ffmpeg to Settings → Software', () => {
+  it('lists only usable providers and local start-frame models, recovering from an unavailable catalog', async () => {
+    mocks.getVideoGenModelContext.mockRejectedValueOnce(new Error('Catalog offline'));
+    render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Catalog offline');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await chooseRenderer('local');
+    expect(screen.getByRole('option', { name: /Gemini Omni/ })).toHaveValue('gemini');
+    expect(screen.getByRole('option', { name: 'Google Veo' })).toHaveValue('google');
+    expect(screen.queryByRole('option', { name: /Runway|Reactor|Text only/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'local-video' } });
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledWith('wr-1',
+      expect.objectContaining({ lane: 'local', model: 'local-video', startStill: 'shot18.png' }), { silent: true }));
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
+  });
+
+  it('starts with the selected frame and invalidates the price acceptance on frame or renderer changes', async () => {
+    const alternate = { filename: 'second.png', name: 'Alternate', src: '/data/images/second.png' };
+    const shot = { ...SHOT, takes: [...SHOT.takes, alternate, { filename: 'bad.png', name: 'Bad', review: 'rejected' }] };
+    mocks.previewFilmClips.mockImplementation(async (_work, { lane, startStill }) => ({
+      lane, estimateUsd: null, shots: [{ shotId: 'shot-18', still: startStill, clipSec: lane === 'gemini' ? 10 : 6, prompt: 'Light', promptAdditions: [] }],
+    }));
+    render(<FilmShotInlineRender workId="wr-1" shot={shot} revision={REVISION} stable take={alternate} />);
+    await chooseRenderer('grok');
+    expect(screen.getByLabelText('Start frame')).toHaveValue('second.png');
+    expect(screen.queryByRole('option', { name: 'Bad' })).toBeNull();
+    const queue = screen.getByRole('button', { name: 'Queue clip' });
+    const accept = () => screen.findByRole('checkbox', { name: /without a price estimate/ });
+    fireEvent.click(await accept());
+    expect(queue).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Start frame'), { target: { value: 'shot18.png' } });
+    expect(queue).toBeDisabled();
+    expect(await accept()).not.toBeChecked();
+    fireEvent.click(await accept());
+    await chooseRenderer('gemini');
+    expect(await screen.findByText(/Queue 10 s clip on Gemini/)).toBeInTheDocument();
+    expect(queue).toBeDisabled();
+    fireEvent.click(await accept());
+    fireEvent.click(queue);
+    await waitFor(() => expect(mocks.queueFilmClips).toHaveBeenCalledExactlyOnceWith('wr-1', {
+      ...mocks.previewFilmClips.mock.calls.at(-1)[1], lane: 'gemini', startStill: 'shot18.png', acceptUnpriced: true,
+    }, { silent: true }));
+  });
+
+  it('edits motion for a second frame in place and waits for the saved finishing before re-quoting', async () => {
+    const frame = { filename: 'other.png', name: 'Second frame', src: '/data/images/other.png' };
+    const shot = { ...SHOT, takes: [...SHOT.takes, frame] };
+    const save = vi.fn();
+    const view = (revision, blocked) => <FilmShotInlineRender workId="wr-1" shot={shot} stable take={frame}
+      revision={{ ...REVISION, finishing: { revision } }} blocked={blocked}
+      savedMotion={{ motionPrompt: 'Open the door' }} onSaveMotion={save} />;
+    const { rerender } = render(view('one'));
+    await chooseRenderer('grok');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit motion' }));
+    const motion = screen.getByRole('textbox', { name: 'Motion from this frame' });
+    expect(motion).toHaveValue('Open the door');
+    fireEvent.change(motion, { target: { value: 'x'.repeat(4001) } });
+    expect(screen.getByRole('button', { name: 'Save motion' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
+    fireEvent.change(motion, { target: { value: 'The door closes.' } });
+    save.mockImplementationOnce(() => rerender(view('one', 'Saving shot settings…')));
+    fireEvent.click(screen.getByRole('button', { name: 'Save motion' }));
+    expect(save).toHaveBeenCalledExactlyOnceWith({ motionMode: true, motionPrompt: 'The door closes.' });
+    expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1);
+    rerender(view('two'));
+    await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenLastCalledWith('wr-1',
+      expect.objectContaining({ startStill: 'other.png', lane: 'grok', expectedFinishingRevision: 'two' }), { silent: true }));
+    expect(mocks.queueFilmClips).not.toHaveBeenCalled();
+  });
+
+  it('never silently starts from a different take when looking at a local image or after a failed capture', async () => {
+    const view = take => <FilmShotInlineRender workId="wr-1" shot={SHOT} stable revision={REVISION}
+      take={take} videoRef={{ current: null }} onKeep={vi.fn()} />;
+    const { rerender } = render(view({ file: new File([], 'local.png'), video: false }));
+    await chooseRenderer('grok');
+    expect(screen.getByLabelText('Start frame')).toHaveValue('');
+    expect(mocks.previewFilmClips).not.toHaveBeenCalled();
+    rerender(view(SHOT.takes[1]));
+    const queue = screen.getByRole('button', { name: 'Queue clip' });
+    await waitFor(() => expect(queue).toBeEnabled());
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use current frame' })); });
+    expect(screen.getByLabelText('Start frame')).toHaveValue('');
+    expect(queue).toBeDisabled();
+  });
+
+  it('links a clip that failed for lack of ffmpeg to Settings → Software', async () => {
     const failed = new Map([['shot-18', { status: 'failed', error: FFMPEG_MISSING_MESSAGE }]]);
     render(
       <FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable clipJobs={{ rendering: new Set(), failed, add: vi.fn() }} />,
       { wrapper: MemoryRouter },
     );
+    await screen.findByRole('option', { name: 'Grok' });
     expect(screen.getByRole('link', { name: 'Open Settings → Software' })).toHaveAttribute('href', '/settings/software');
   });
 
-  it('blocks rendering when the draft has unsaved changes or the shot lacks a still for clips', () => {
+  it('blocks rendering when the draft has unsaved changes or the shot lacks a still for clips', async () => {
     const { rerender } = render(
       <FilmShotInlineRender
         workId="wr-1"
@@ -154,8 +247,12 @@ describe('FilmShotInlineRender', () => {
         blocked="Save the script before rendering takes."
       />,
     );
+    await screen.findByRole('option', { name: 'Grok' });
     expect(screen.getByRole('button', { name: 'Render new still' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Render new clip' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    expect(screen.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
+    expect(mocks.previewFilmClips).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     rerender(
       <FilmShotInlineRender
@@ -178,7 +275,7 @@ describe('FilmShotInlineRender retimed shot', () => {
     });
     render(<FilmShotInlineRender workId="wr-1" shot={SHOT} revision={REVISION} stable />);
     fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
-    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    await chooseRenderer('grok');
     expect(await screen.findByText(/Queue 10 s clip, because this shot plays at 2x, on/)).toBeInTheDocument();
   });
 });
@@ -189,7 +286,7 @@ describe('FilmShotInlineRender after a finishing save', () => {
     const view = (finishing) => <FilmShotInlineRender workId="wr-1" shot={SHOT} revision={{ ...REVISION, finishing }} stable />;
     const { rerender } = render(view({ revision: 1 }));
     fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
-    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    await chooseRenderer('grok');
     await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1));
     rerender(view({ revision: 2 }));
     await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(2));

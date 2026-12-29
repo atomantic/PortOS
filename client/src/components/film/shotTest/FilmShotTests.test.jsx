@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import FilmShotTests from './FilmShotTests.jsx';
 import { previewFilmShotTest } from '../../../services/apiFilm';
 
-vi.mock('../../../services/apiImageVideo', () => ({ listVideoModels: vi.fn(async () => []) }));
+vi.mock('../../../services/apiImageVideo', () => ({ getVideoGenModelContext: vi.fn(async () => ({ usableBackends: ['local', 'grok', 'gemini'], models: [{ id: 'local-1', supportedModes: ['image'] }] })) }));
 vi.mock('../../../services/apiFilm', () => ({
   listFilmShotTests: vi.fn(async () => ({ tests: [] })), suggestFilmShotTest: vi.fn(), recordFilmShotTest: vi.fn(), submitFilmShotTest: vi.fn(),
   previewFilmShotTest: vi.fn(async () => ({

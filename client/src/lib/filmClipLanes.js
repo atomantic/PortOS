@@ -6,6 +6,7 @@
  * must take an image start frame.
  */
 import { FILM_CLIP_LANES, FILM_CLIPS_MAX_BATCH } from '../../../server/lib/film/filmClipLanes.js';
+import { GEMINI_OMNI_WEB_MODEL } from '../../../server/lib/geminiWebVideo.js';
 import { FAL_IMAGE_VIDEO_MODELS } from './falVideoModels.js';
 import { GOOGLE_VIDEO_MODELS } from './googleVideoModels.js';
 import { HIGGSFIELD_VIDEO_MODELS } from './higgsfieldVideoModels.js';
@@ -15,11 +16,12 @@ import { modeLabel } from './imageGenModes.js';
 
 export { FILM_CLIPS_MAX_BATCH };
 
-export const filmClipLaneOptions = () => FILM_CLIP_LANES.map((id) => ({ id, label: modeLabel(id) }));
+const videoLabels = { gemini: GEMINI_OMNI_WEB_MODEL.label, google: 'Google Veo' };
+export const filmClipLaneOptions = () => FILM_CLIP_LANES.map((id) => ({ id, label: videoLabels[id] ?? modeLabel(id) }));
 
 const labelled = (models) => models.map((model) => ({ id: model.id, label: model.label || model.id }));
 
-/** `[{ id, label }]` the lane's model picker offers; `null` for a lane with no model choice (Grok). `localModels` is the install's video catalog. */
+/** `[{ id, label }]` the lane's model picker offers; `null` for a lane with no model choice (Grok or Gemini). `localModels` is the install's video catalog. */
 export function filmClipModelOptions(lane, localModels = []) {
   switch (lane) {
     case 'local': return localModels.filter((model) => model.supportedModes?.includes('image')).map((model) => ({ id: model.id, label: model.name || model.id }));

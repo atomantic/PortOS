@@ -433,6 +433,7 @@ export default function FilmWorkspace({
       entry === item ? { name: item.name, video: item.video, src: `/data/${item.video ? 'videos' : 'images'}/${saved.filename}` } : entry
     )) }));
     toast.success('Take added to the script. Save script to keep it.');
+    return saved.filename;
   };
   // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default, an unsaved script edit like Keep this take.
   const trimTake = async (item, range) => {
@@ -1255,7 +1256,9 @@ export default function FilmWorkspace({
           inlineRender={{
             revision: stillsRevision,
             stable: stableIds.has(shot.sceneId),
-            blocked: renderBlock('rendering takes'),
+            blocked: renderBlock('rendering takes') ?? (finishing.busy
+              ? (finishing.error ? 'Retry the shot settings save before rendering.' : 'Saving shot settings…')
+              : null),
             stillJobs,
             clipJobs,
           }} />
