@@ -127,11 +127,10 @@ describe('WalkWorkflow loop preview', () => {
   // for a known-missing strip, but a preload probe is the client-side backstop:
   // a strip that fails to load shows an explicit placeholder instead of a gap.
   it('shows a "strip missing" placeholder when the strip fails to load', async () => {
-    const OriginalImage = global.Image;
     // Simulate the strip 404ing: fire onerror as soon as src is assigned.
-    global.Image = class {
+    vi.stubGlobal('Image', class {
       set src(_v) { if (this.onerror) queueMicrotask(() => this.onerror()); }
-    };
+    });
     try {
       render(
         <MemoryRouter>
@@ -155,7 +154,7 @@ describe('WalkWorkflow loop preview', () => {
       // The animated loop is NOT rendered in the failed state.
       expect(screen.queryByRole('img', { name: 'walk loop preview' })).toBeNull();
     } finally {
-      global.Image = OriginalImage;
+      vi.unstubAllGlobals();
     }
   });
 

@@ -130,7 +130,7 @@ export const getGuardTests = () => (guardTests ??= guardTestFiles(REPO_ROOT));
 const isClientGuard = (path) => path.startsWith('client/src/');
 
 /** Client source, test, and stylesheet paths checked by client structural guard runners. */
-export const CLIENT_GUARD_INPUT_RE = /^client\/src\/.*\.(?:jsx?|css)$/;
+const CLIENT_GUARD_INPUT_RE = /^client\/src\/.*\.(?:jsx?|css)$/;
 export const isClientGuardInput = (path) => CLIENT_GUARD_INPUT_RE.test(path);
 
 let alwaysRun;

@@ -1221,7 +1221,7 @@ describe('StoryBuilder — detail stepper', () => {
   it('a generate started on one step survives rail navigation and still toasts on completion', async () => {
     const { fireEvent } = await import('@testing-library/react');
     MockEventSource.reset();
-    global.EventSource = MockEventSource;
+    vi.stubGlobal('EventSource', MockEventSource);
     api.generateStoryStep.mockResolvedValue({ runId: 'run-1' });
     api.getPipelineSeries.mockResolvedValue({ id: 's1', arc: { logline: 'AL', summary: 'AS', readerMap: null } });
     api.getStorySession.mockResolvedValue({
@@ -1242,7 +1242,7 @@ describe('StoryBuilder — detail stepper', () => {
 
     await act(async () => { lastEventSource().emit({ runId: 'run-1', type: 'complete' }); });
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith('Generated'));
-    delete global.EventSource;
+    vi.unstubAllGlobals();
   });
 
   // #10065 — a full reload / second tab starts with an empty provider, but the
@@ -1255,10 +1255,10 @@ describe('StoryBuilder — detail stepper', () => {
       steps: mkSteps({ idea: { locked: true }, universeAesthetic: { locked: true }, plotArc: { locked: true } }),
       staleSteps: [], llm: { provider: '', model: '' }, activeSteps,
     });
-    beforeEach(() => { MockEventSource.reset(); global.EventSource = MockEventSource; });
+    beforeEach(() => { MockEventSource.reset(); vi.stubGlobal('EventSource', MockEventSource); });
     // afterEach hooks run in reverse registration order, so RTL's auto-cleanup would fire AFTER this
     // hook; unmount first so a late useSseProgress effect never sees EventSource gone.
-    afterEach(() => { cleanup(); delete global.EventSource; });
+    afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
     it('attaches to the surviving run, shows it, disables the kickoff and reloads once on completion', async () => {
       api.getStorySession.mockResolvedValue(liveSession([

@@ -153,11 +153,11 @@ describe.skipIf(!canRun)('Autofixer UI accessibility', () => {
     await page.keyboard.press('Shift+Tab');
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('loginSubmit');
 
-    await page.fill('#loginPassword', 'wrong-password');
+    await page.locator('#loginPassword').fill('wrong-password');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('#loginError').textContent()).toContain('Invalid password');
 
-    await page.fill('#loginPassword', 'example-password');
+    await page.locator('#loginPassword').fill('example-password');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('#loginOverlay').isHidden()).toBe(true);
     expect(await page.evaluate(() => ({

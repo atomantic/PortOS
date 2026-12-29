@@ -12,11 +12,11 @@ describe('ci.yml shard wiring', () => {
 
   const runners = Object.entries(CI_JOBS).filter(([, body]) => /(?:run|watch)-ci-tests\.js/.test(body));
 
-  it('uses one shard selection and only restores the CTC NumPy cache on pull requests', () => {
+  it('uses one shard selection, keys the CTC NumPy cache on host Python version, and rebuilds on broken cache hits', () => {
     const steps = workflowJobs(WORKFLOW).server.split(/^ {6}- name: /m).slice(1);
-    const ctc = steps.filter(step => /^(Check tool-gated test selection|(?:Restore|Cache) CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
-    expect(ctc).toHaveLength(4);
-    const [select, restore, cache, install] = ctc;
+    const ctc = steps.filter(step => /^(Check tool-gated test selection|Detect host Python version for CTC virtualenv|(?:Restore|Save) CTC numpy virtualenv|Provide numpy for the CTC Viterbi tests)\n/.test(step));
+    expect(ctc).toHaveLength(5);
+    const [select, pyVersion, restore, install, save] = ctc;
     expect(select).toContain('id: tool-selection\n');
     expect(select).toContain('run: node scripts/run-ci-tests.js server --check-tools');
     // The check plans against the restored memo under the test step's keyed environment.
@@ -28,7 +28,12 @@ describe('ci.yml shard wiring', () => {
       expect(line, name).toBeTruthy();
       expect(select).toContain(line);
     }
-    for (const step of [restore, cache, install]) expect(step).toContain("if: steps.tool-selection.outputs.numpy == 'true'");
+    for (const step of [pyVersion, restore, install, save]) expect(step).toContain("if: steps.tool-selection.outputs.numpy == 'true'");
+    expect(names.indexOf('Check tool-gated test selection')).toBeLessThan(names.indexOf('Detect host Python version for CTC virtualenv'));
+    expect(names.indexOf('Detect host Python version for CTC virtualenv')).toBeLessThan(names.indexOf('Restore CTC numpy virtualenv'));
+    expect(names.indexOf('Restore CTC numpy virtualenv')).toBeLessThan(names.indexOf('Provide numpy for the CTC Viterbi tests'));
+    expect(names.indexOf('Provide numpy for the CTC Viterbi tests')).toBeLessThan(names.indexOf('Save CTC numpy virtualenv'));
+    expect(names.indexOf('Save CTC numpy virtualenv')).toBeLessThan(names.indexOf('Run server tests'));
     // ffmpeg installs only where the selection reaches a suite that needs it, and before that suite runs.
     const ffmpeg = steps.find(step => step.startsWith('Install audio verification tools\n'));
     expect(ffmpeg).toContain("if: steps.tool-selection.outputs.ffmpeg == 'true'");
@@ -38,15 +43,25 @@ describe('ci.yml shard wiring', () => {
     expect(names.indexOf('Install audio verification tools')).toBeLessThan(names.indexOf('Run server tests'));
     expect(testStep).toContain("CI_EXPECT_FFMPEG: 'true'");
     expect(workflowJobs(WORKFLOW).database).toContain("CI_EXPECT_FFMPEG: 'true'");
-    expect(restore).toContain("&& (github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch))");
+    expect(pyVersion).toContain('id: ctc-python\n');
+    expect(pyVersion).toContain('sys.version_info.major');
+    expect(pyVersion).toContain('sys.version_info.minor');
+    expect(pyVersion).toContain('"$GITHUB_OUTPUT"');
+    expect(restore).toContain('id: ctc-venv-restore\n');
+    expect(restore).toContain("if: steps.tool-selection.outputs.numpy == 'true'\n");
     expect(restore).toContain('uses: actions/cache/restore@');
-    expect(cache).toContain("&& github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
-    expect(cache).toContain('uses: actions/cache@');
-    expect(restore.split('with:\n')[1].trim()).toBe(cache.split('with:\n')[1].trim());
-    expect(cache).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt')");
-    expect(cache).not.toContain('requirements-acestep-mlx.txt');
-    expect(install).toContain('steps.ctc-venv-restore.outputs.cache-hit || steps.ctc-venv-cache.outputs.cache-hit');
-    expect(install).toContain("-I -c 'import numpy, PIL'");
+    expect(restore).toContain('-py${{ steps.ctc-python.outputs.version }}-');
+    expect(save).toContain("&& steps.ctc-venv-restore.outputs.cache-hit != 'true'");
+    expect(save).toContain("&& github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
+    expect(save).toContain('continue-on-error: true\n');
+    expect(save).toContain('uses: actions/cache/save@');
+    expect(restore.split('with:\n')[1].trim()).toBe(save.split('with:\n')[1].trim());
+    expect(save).toContain('-py${{ steps.ctc-python.outputs.version }}-');
+    expect(save).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt', 'scripts/ml/requirements/requirements-wan22-cuda-linux.lock.txt')");
+    expect(save).not.toContain('requirements-acestep-mlx.txt');
+    expect(install).toContain('CTC_VENV_CACHE_HIT: ${{ steps.ctc-venv-restore.outputs.cache-hit }}');
+    expect(install.match(/-I -c 'import numpy, PIL'/g)).toHaveLength(2);
+    expect(install).toContain('rm -rf "$RUNNER_TEMP/ctc-venv"');
     expect(install).toContain('CI_EXPECT_NUMPY_PYTHON=true');
     // Both packages install from hashed lock stanzas, never a bare name or pin.
     expect(install).toContain('stanza numpy scripts/ml/requirements/requirements-lyric-align.lock.txt');

@@ -52,7 +52,13 @@ import {
   selectElementFlashCandidates,
   selectMasteryWeighted,
 } from './meatspacePostMemory/drills.js';
-import { collectDelayedRecallResults, pushRecent, unhintedRecallCredit } from './meatspacePostMemory/mastery.js';
+import {
+  collectDelayedRecallResults,
+  pushRecent,
+  resolveElementOutcomes,
+  unhintedRecallCredit,
+} from './meatspacePostMemory/mastery.js';
+import * as postRunStore from '../postRunStore.js';
 
 // =============================================================================
 // ELEMENTS SONG BUILT-IN
@@ -3366,5 +3372,292 @@ describe('deleteMemoryItem scrubs stored history and legacy review schedule (#27
     expect(serialized).not.toContain('Line one secret');
     expect(serialized).not.toContain('Line two secret');
     expect(serialized).not.toContain('wrong-secret');
+  });
+});
+
+// =============================================================================
+// STANDALONE PRACTICE — FIRST-ATTEMPT UNHINTED SCORING & RETRY EXCLUSION
+// =============================================================================
+
+describe('standalone practice first-attempt unhinted scoring', () => {
+  const makePoem = (overrides = {}) => ({
+    id: 'standalone-poem',
+    title: 'Standalone Poem',
+    type: 'poem',
+    builtin: false,
+    content: {
+      lines: [
+        { text: 'First line of stanza' },
+        { text: 'Second line of stanza' },
+      ],
+      chunks: [{ id: 'verse-1', label: 'Verse 1', lineRange: [0, 1] }],
+    },
+    mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+    schedule: {
+      ease: DEFAULT_EASE,
+      intervalDays: 0,
+      nextReview: '2026-12-28T00:00:00.000Z',
+      lastReviewed: null,
+    },
+    createdAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('gives zero recall credit for hinted spaced runs, keeps intervalDays at 0, and logs score 0', async () => {
+    const saveRunSpy = vi.spyOn(postRunStore, 'saveStoredTrainingRun');
+    const item = makePoem();
+    readJSONFile
+      .mockResolvedValueOnce({ items: [item] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    try {
+      const result = await submitPractice('standalone-poem', {
+        mode: 'spaced',
+        chunkId: 'verse-1',
+        results: [
+          { correct: true, hintUsed: true, chunkId: 'verse-1' },
+          { correct: true, hintUsed: true, chunkId: 'verse-1' },
+        ],
+        totalMs: 4000,
+      });
+
+      expect(result.schedule.intervalDays).toBe(0);
+      expect(result.mastery.chunks['verse-1']).toMatchObject({
+        attempts: 2,
+        correct: 0,
+        recent: [0, 0],
+      });
+      expect(result.mastery.chunks['verse-1'].masteredAt).toBeUndefined();
+
+      expect(saveRunSpy).toHaveBeenCalledTimes(1);
+      const savedRun = saveRunSpy.mock.calls[0][0];
+      expect(savedRun.attempts[0]).toMatchObject({
+        correct: false,
+        score: 0,
+        hintUsed: true,
+        data: { correct: 0, total: 2 },
+      });
+    } finally {
+      saveRunSpy.mockRestore();
+    }
+  });
+
+  it('fails a due spot check when spaced answers use hints even if marked correct', async () => {
+    const item = makePoem({
+      mastery: {
+        overallPct: 100,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            masteredAt: '2026-11-01T00:00:00.000Z',
+            masterySource: 'verified',
+          },
+        },
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt: '2026-11-01T00:00:00.000Z',
+          spotCheckAt: '2026-12-01T00:00:00.000Z',
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      schedule: {
+        ease: DEFAULT_EASE,
+        intervalDays: 30,
+        nextReview: '2026-12-01T00:00:00.000Z',
+        lastReviewed: '2026-11-01T00:00:00.000Z',
+      },
+    });
+    readJSONFile
+      .mockResolvedValueOnce({ items: [item] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    const result = await submitPractice('standalone-poem', {
+      mode: 'spaced',
+      chunkId: 'verse-1',
+      results: [
+        { correct: true, hintUsed: true, chunkId: 'verse-1' },
+        { correct: true, hintUsed: true, chunkId: 'verse-1' },
+      ],
+      totalMs: 3000,
+    });
+
+    expect(result.mastery.retention.status).toBe('lapsed');
+    expect(result.mastery.retention.spotCheckCompletedAt).toBeNull();
+    expect(result.schedule.intervalDays).toBe(0);
+    expect(result.mastery.recallChecks).toEqual([
+      { at: expect.any(String), correct: 0, total: 2 },
+    ]);
+  });
+
+  it('gates spot-check pass via meetsAccuracyThreshold on first-attempt unhinted recall credit', async () => {
+    const item = makePoem({
+      mastery: {
+        overallPct: 100,
+        chunks: {
+          'verse-1': {
+            correct: 3,
+            attempts: 3,
+            recent: [1, 1, 1],
+            masteredAt: '2026-11-01T00:00:00.000Z',
+            masterySource: 'verified',
+          },
+        },
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt: '2026-11-01T00:00:00.000Z',
+          spotCheckAt: '2026-12-01T00:00:00.000Z',
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      schedule: {
+        ease: DEFAULT_EASE,
+        intervalDays: 30,
+        nextReview: '2026-12-01T00:00:00.000Z',
+        lastReviewed: '2026-11-01T00:00:00.000Z',
+      },
+    });
+    readJSONFile
+      .mockResolvedValueOnce({ items: [item] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    // (0.7 + 0.8 + 0.9) / 3 === 0.7999999999999999 in IEEE 754; meetsAccuracyThreshold passes 0.8.
+    const result = await submitPractice('standalone-poem', {
+      mode: 'spaced',
+      chunkId: 'verse-1',
+      results: [
+        { correct: false, wordCredit: 0.7, chunkId: 'verse-1' },
+        { correct: true, wordCredit: 0.8, chunkId: 'verse-1' },
+        { correct: true, wordCredit: 0.9, chunkId: 'verse-1' },
+      ],
+      totalMs: 4500,
+    });
+
+    expect(result.mastery.retention.status).toBe('mastered');
+    expect(result.mastery.retention.spotCheckCompletedAt).toEqual(expect.any(String));
+    expect(result.schedule.intervalDays).toBeGreaterThan(30);
+  });
+
+  it('excludes retry: true passes in Element Flash from element mastery, schedule, and training scores', async () => {
+    const saveRunSpy = vi.spyOn(postRunStore, 'saveStoredTrainingRun');
+    const song = {
+      ...structuredClone(ELEMENTS_SONG),
+      mastery: { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } },
+      schedule: {
+        ease: DEFAULT_EASE,
+        intervalDays: 0,
+        nextReview: '2026-12-28T00:00:00.000Z',
+        lastReviewed: null,
+      },
+    };
+    readJSONFile
+      .mockResolvedValueOnce({ items: [song] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    try {
+      const result = await submitPractice('elements-song', {
+        mode: 'element-flash',
+        chunkId: null,
+        results: [
+          { correct: false, element: 'H', expected: 'Hydrogen', answered: 'Helium' },
+          { correct: true, element: 'H', expected: 'Hydrogen', answered: 'Hydrogen', retry: true },
+          { correct: true, element: 'H', expected: 'Hydrogen', answered: 'Hydrogen', retry: true },
+        ],
+        totalMs: 6000,
+      });
+
+      expect(result.mastery.elements.H).toMatchObject({
+        attempts: 1,
+        correct: 0,
+        recent: [0],
+      });
+      expect(result.mastery.elements.H.masteredAt).toBeUndefined();
+      expect(result.schedule.intervalDays).toBe(0);
+
+      expect(saveRunSpy).toHaveBeenCalledTimes(1);
+      const savedRun = saveRunSpy.mock.calls[0][0];
+      expect(savedRun.attempts[0]).toMatchObject({
+        correct: false,
+        score: 0,
+        data: { correct: 0, total: 1 },
+      });
+    } finally {
+      saveRunSpy.mockRestore();
+    }
+  });
+
+  it('leaves chunk mastery, element mastery, and schedule unchanged when all results have retry: true', async () => {
+    const saveRunSpy = vi.spyOn(postRunStore, 'saveStoredTrainingRun');
+    const initialSchedule = {
+      ease: DEFAULT_EASE,
+      intervalDays: 4,
+      nextReview: '2026-12-28T00:00:00.000Z',
+      lastReviewed: '2026-12-24T00:00:00.000Z',
+    };
+    const song = {
+      ...structuredClone(ELEMENTS_SONG),
+      mastery: {
+        overallPct: 0,
+        chunks: { 'verse-1': { correct: 1, attempts: 2, recent: [1, 0], lastPracticed: '2026-12-24T00:00:00.000Z' } },
+        elements: { H: { correct: 1, attempts: 2, recent: [1, 0], lastPracticed: '2026-12-24T00:00:00.000Z' } },
+        retention: { status: 'learning' },
+      },
+      schedule: { ...initialSchedule },
+    };
+    readJSONFile
+      .mockResolvedValueOnce({ items: [song] })
+      .mockResolvedValueOnce({ entries: [] });
+
+    try {
+      const result = await submitPractice('elements-song', {
+        mode: 'element-flash',
+        chunkId: 'verse-1',
+        results: [
+          { correct: true, element: 'H', chunkId: 'verse-1', retry: true },
+          { correct: true, element: 'He', chunkId: 'verse-1', retry: true },
+        ],
+        totalMs: 2000,
+      });
+
+      expect(result.mastery.chunks['verse-1']).toEqual({
+        correct: 1,
+        attempts: 2,
+        recent: [1, 0],
+        lastPracticed: '2026-12-24T00:00:00.000Z',
+      });
+      expect(result.mastery.elements).toEqual({
+        H: { correct: 1, attempts: 2, recent: [1, 0], lastPracticed: '2026-12-24T00:00:00.000Z' },
+      });
+      expect(result.schedule).toEqual(initialSchedule);
+      expect(atomicWrite.mock.calls.some(([p]) => String(p).includes('post-memory-items'))).toBe(false);
+
+      expect(saveRunSpy).toHaveBeenCalledTimes(1);
+      const savedRun = saveRunSpy.mock.calls[0][0];
+      expect(savedRun.attempts[0]).toMatchObject({
+        correct: null,
+        score: null,
+        completion: null,
+        data: { correct: 0, total: 0 },
+      });
+    } finally {
+      saveRunSpy.mockRestore();
+    }
+  });
+
+  it('resolveElementOutcomes excludes retry: true results for all callers', () => {
+    expect(resolveElementOutcomes(ELEMENTS_SONG, { element: 'H', correct: true, retry: true })).toEqual([]);
+    expect(resolveElementOutcomes(ELEMENTS_SONG, { element: 'H', correct: true, retry: true }, { includeHinted: true })).toEqual([]);
+    expect(resolveElementOutcomes(ELEMENTS_SONG, { elements: ['H', 'He'], answered: 'Hydrogen Helium', correct: true, retry: true })).toEqual([]);
+    expect(resolveElementOutcomes(ELEMENTS_SONG, { element: 'H', correct: true })).toEqual([['H', true]]);
   });
 });

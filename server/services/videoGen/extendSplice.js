@@ -29,7 +29,7 @@ import { extendMasterPath } from './extendMaster.js';
 import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 /** Linear crossfade at the source/generated audio seam (~one 25 Hz audio token). */
-export const SEAM_CROSSFADE_SEC = 0.04;
+const SEAM_CROSSFADE_SEC = 0.04;
 
 const partPath = (path) => path.replace(/\.flac$/i, '.part.flac');
 

@@ -95,8 +95,8 @@ export function formatDownloadMessage(rawText, byteInfo) {
  * prefix — `STAGE:encode-prompt-done` starts with `STAGE:encode-prompt`, so a
  * `startsWith` test would read the end of the encode as its beginning.
  */
-export const PROMPT_ENCODE_BEGIN_MARKER = 'STAGE:encode-prompt';
-export const PROMPT_ENCODE_END_MARKER = 'STAGE:encode-prompt-done';
+const PROMPT_ENCODE_BEGIN_MARKER = 'STAGE:encode-prompt';
+const PROMPT_ENCODE_END_MARKER = 'STAGE:encode-prompt-done';
 
 /**
  * A render status line goes out on BOTH wires, always: the videoGen job's own SSE stream, and
@@ -110,7 +110,7 @@ function publishRenderStatus(job, jobId, frame) {
 }
 
 /** Structured two-stage sampler progress (scripts/ml/generate_ltx2.py emit_sampler_pass). */
-export const SAMPLER_PASS_LINE_PREFIX = 'SAMPLERPASS:';
+const SAMPLER_PASS_LINE_PREFIX = 'SAMPLERPASS:';
 
 const positiveInt = (value) => Number.isInteger(value) && value > 0;
 
@@ -120,7 +120,7 @@ const positiveInt = (value) => Number.isInteger(value) && value > 0;
  * `overall` (the whole-render sampler fraction) is null whenever any pass total is unknown —
  * never coerced to 0, which would read as the render starting over.
  */
-export function parseSamplerPassLine(line) {
+function parseSamplerPassLine(line) {
   let raw;
   try {
     raw = JSON.parse(line.slice(SAMPLER_PASS_LINE_PREFIX.length));
@@ -144,7 +144,7 @@ export function parseSamplerPassLine(line) {
 }
 
 /** "Refinement pass 2/2 · step 1/3" (or "· step 1" when the pass total is unknown). */
-export function formatSamplerPassMessage({ pass, passes, label, step, steps }) {
+function formatSamplerPassMessage({ pass, passes, label, step, steps }) {
   return `${label} ${pass}/${passes} · step ${steps ? `${Math.min(step, steps)}/${steps}` : step}`;
 }
 

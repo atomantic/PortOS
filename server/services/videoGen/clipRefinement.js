@@ -24,7 +24,7 @@ import { isVideoModeUsable } from './modes.js';
 const round4 = (value) => Math.round(value * 1e4) / 1e4;
 
 // `outputAudio`: whether the result can keep the source sound (`optional`), is silent (`none`) or is the provider's choice.
-export function clipRefinementModels(settings) {
+function clipRefinementModels(settings) {
   const kling = getFalVideoModel(FAL_KLING_O3_EDIT_MODEL);
   const fal = getFalVideoModel(FAL_CLIP_REFINEMENT_MODEL);
   const falEnabled = isVideoModeUsable(settings, 'fal');

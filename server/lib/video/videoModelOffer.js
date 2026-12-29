@@ -12,7 +12,7 @@
  * would freeze today's list where no later correction could reach it.
  */
 
-export const INSTALLED_ONLY_VIDEO_MODELS = Object.freeze({
+const INSTALLED_ONLY_VIDEO_MODELS = Object.freeze({
   ltx23_unified: 'notapalindrome/ltx23-mlx-av',
   ltx23_distilled_q4: 'notapalindrome/ltx23-mlx-av-q4',
   ltx23_dgrauet_q4: 'dgrauet/ltx-2.3-mlx-q4',

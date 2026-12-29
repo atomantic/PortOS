@@ -29,7 +29,7 @@ const RUN_ID_FLOOR = 100_000_000;
 const USAGE = 'Usage: npm run ci:why -- <run id | pull request number | run or pull request URL>';
 
 /** A one-line reason the report could not be produced. */
-export class CiWhyError extends Error {}
+class CiWhyError extends Error {}
 
 export function parseTarget(argument) {
   const text = String(argument ?? '').trim();
@@ -71,7 +71,7 @@ const cleanLine = (line) => sanitizeLogText(
 );
 
 /** The last lines the first failing step printed before GitHub reported its exit code. */
-export function failedStepTail(log) {
+function failedStepTail(log) {
   const lines = String(log || '').split('\n');
   const exit = lines.findIndex((line) => line.includes('##[error]Process completed with exit code'));
   const end = exit >= 0 ? exit : lines.findLastIndex((line) => line.includes('##[error]')) + 1 || lines.length;
@@ -191,7 +191,7 @@ const namedRuns = (runs, label) => {
   return `${shown.join(', ')}${runs.length > shown.length ? `, +${runs.length - shown.length}` : ''}`;
 };
 
-export function sharedLine(runs, comparison) {
+function sharedLine(runs, comparison) {
   if (!comparison) return 'other branches: could not be checked';
   const main = runs.filter(isMain);
   const byBranch = new Map();

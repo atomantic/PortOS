@@ -32,7 +32,7 @@ export const isDefaultVideoStreamingMode = (mode) => (
   mode == null || mode === '' || mode === DEFAULT_VIDEO_STREAMING_MODE
 );
 
-export const isKnownVideoStreamingMode = (mode) => VIDEO_STREAMING_MODES.includes(mode);
+const isKnownVideoStreamingMode = (mode) => VIDEO_STREAMING_MODES.includes(mode);
 
 // Read a mode out of a persisted record (history entry, resumed job params): history records only a NON-default mode (generateVideo.js), so a missing/unknown field means Auto and must CLEAR a leftover selection rather than carry it into a render the user asked to reproduce.
 export const videoStreamingModeFromRecord = (value) => (

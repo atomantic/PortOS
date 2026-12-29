@@ -6,10 +6,10 @@ import { useThemeContext } from '../ThemeContext';
 import { daemonStatusLabel } from './StatusIndicator';
 import { useCosEventLogs } from './cosLiveStore';
 
-const TERM_TEXT = 'text-[var(--port-terminal-text)]';
-const TERM_TEXT_DIM = 'text-[var(--port-terminal-text)]/75';
-const TERM_TEXT_MUTED = 'text-[var(--port-terminal-text)]/55';
-const TERM_TEXT_FAINT = 'text-[var(--port-terminal-text)]/40';
+const TERM_TEXT = 'text-(--port-terminal-text)';
+const TERM_TEXT_DIM = 'text-(--port-terminal-text)/75';
+const TERM_TEXT_MUTED = 'text-(--port-terminal-text)/55';
+const TERM_TEXT_FAINT = 'text-(--port-terminal-text)/40';
 
 const LEVEL_COLORS = {
   info: 'text-port-accent',
@@ -32,7 +32,7 @@ function TerminalEventLogList({ eventLogs: eventLogsProp }) {
   return (
     <div className="hidden cos-wide:flex flex-1 min-w-0 mb-4 flex-col min-h-0">
       <div className={`${TERM_TEXT_MUTED} text-xs mb-1`}>// event_log</div>
-      <div className="flex-1 min-w-0 bg-[var(--port-terminal-text)]/5 rounded p-2 overflow-y-auto scrollbar-hide">
+      <div className="flex-1 min-w-0 bg-(--port-terminal-text)/5 rounded p-2 overflow-y-auto scrollbar-hide">
         {(!eventLogs || eventLogs.length === 0) ? (
           <div className={`${TERM_TEXT_FAINT} text-xs`}>waiting for events...</div>
         ) : (
@@ -141,7 +141,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
     // --port-terminal-bg/--port-terminal-text tokens (tuned per-theme in
     // portosThemes.js) so the panel stays readable in light day themes
     // instead of rendering light-on-light. See #1909.
-    <div className={`relative flex flex-col p-3 cos-wide:p-4 font-mono text-sm bg-[var(--port-terminal-bg)] ${termText} border-b cos-wide:border-b-0 cos-wide:border-r border-port-border shrink-0 cos-wide:h-full overflow-hidden cos-wide:overflow-y-auto scrollbar-hide max-h-[50vh] cos-wide:max-h-none`}>
+    <div className={`relative flex flex-col p-3 cos-wide:p-4 font-mono text-sm bg-(--port-terminal-bg) ${termText} border-b cos-wide:border-b-0 cos-wide:border-r border-port-border shrink-0 cos-wide:h-full overflow-hidden cos-wide:overflow-y-auto scrollbar-hide max-h-[50vh] cos-wide:max-h-none`}>
       {/* Scanline effect */}
       <div
         className="absolute inset-0 pointer-events-none opacity-[0.02]"
@@ -160,7 +160,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
         <span className={`${termTextMuted} text-xs`}>cos-terminal</span>
         {/* Mobile-only status indicator */}
         <div className="flex items-center gap-2 ml-auto cos-wide:hidden">
-          <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success animate-pulse' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
+          <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success animate-pulse' : 'bg-(--port-terminal-text)/30'}`}></span>
           <span className={`text-xs ${isPaused ? 'text-port-warning' : running ? 'text-port-success' : termTextMuted}`}>
             {isPaused ? pausedLabel.toUpperCase() : running ? 'ACTIVE' : 'IDLE'}
           </span>
@@ -237,7 +237,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
 
       {/* Status line - desktop only */}
       <div className="hidden cos-wide:flex items-center gap-2 mb-3 text-xs">
-        <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success animate-pulse' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
+        <span className={`w-2 h-2 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success animate-pulse' : 'bg-(--port-terminal-text)/30'}`}></span>
         <span className={isPaused ? 'text-port-warning' : running ? 'text-port-success' : termTextMuted}>
           {isPaused ? pausedLabel.toUpperCase() : running ? 'ACTIVE' : 'IDLE'}
         </span>
@@ -246,7 +246,7 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
       </div>
 
       {/* Message bubble as terminal output - compact two-line layout */}
-      <div className="mb-1 cos-wide:mb-2 px-2 py-1 bg-[var(--port-terminal-text)]/10 rounded border-l-2 border-port-accent/50 text-xs">
+      <div className="mb-1 cos-wide:mb-2 px-2 py-1 bg-(--port-terminal-text)/10 rounded border-l-2 border-port-accent/50 text-xs">
         <div className="flex items-center gap-1">
           <span className="text-port-accent">$</span>
           <span className={`${termTextDim} truncate`}>{statusMessage}</span>
@@ -315,9 +315,9 @@ export default function TerminalCoSPanel({ state, speaking, statusMessage, event
             </button>
           )}
           <div className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs ${
-            isPaused ? 'text-port-warning bg-port-warning/20' : running ? 'text-port-success bg-port-success/20' : `${termTextMuted} bg-[var(--port-terminal-text)]/10`
+            isPaused ? 'text-port-warning bg-port-warning/20' : running ? 'text-port-success bg-port-success/20' : `${termTextMuted} bg-(--port-terminal-text)/10`
           }`}>
-            <span className={`w-1.5 h-1.5 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success' : 'bg-[var(--port-terminal-text)]/30'}`}></span>
+            <span className={`w-1.5 h-1.5 rounded-full ${isPaused ? 'bg-port-warning' : running ? 'bg-port-success' : 'bg-(--port-terminal-text)/30'}`}></span>
             {pausedLabel}
           </div>
         </div>

@@ -26,7 +26,7 @@ import {
 } from './lib/serverShardRebalance.js';
 import { listWorkspaceTests, toRepoPath } from './lib/workspaceTests.js';
 
-export const MANIFEST_RELATIVE_PATHS = Object.freeze({
+const MANIFEST_RELATIVE_PATHS = Object.freeze({
   server: 'scripts/lib/serverShardOwners.generated.json',
   client: 'scripts/lib/clientShardOwners.generated.json',
 });

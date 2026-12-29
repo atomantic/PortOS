@@ -5,6 +5,7 @@ import { DRILL_LABELS, DRILL_DESCRIPTIONS } from './constants';
 import { COGNITIVE_PAIR_CONSTRAINTS, dependentMin } from '../../../../../server/lib/post/postCognitiveConfig.js';
 import { CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 import { describeAdaptive } from './PostDrillConfigMeta';
+import { describeRecovery } from './postRecovery';
 
 function AdaptiveBadge({ info }) {
   const status = describeAdaptive(info);
@@ -45,14 +46,26 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
     gateParts.push(`${current.avgResponseMs > 0 ? `${(current.avgResponseMs / 1000).toFixed(1)}s` : '—'}/${(current.targetMs / 1000).toFixed(1)}s speed`);
   }
   const hasSpeedGate = speedGated || current.targetMs != null;
+  const recovery = describeRecovery(info);
   return (
     <div className="mt-3 space-y-1.5">
-      <div className="flex items-center gap-1.5 text-xs text-port-accent">
-        <TrendingUp size={12} className="shrink-0" />
-        <span>
-          Level {info.level + 1} of {info.levels.length} · {info.label}
-          {info.atHardest && info.currentMastered ? ' (mastered)' : ''}
-        </span>
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1.5 text-port-accent">
+          <TrendingUp size={12} className="shrink-0" />
+          <span>
+            Level {info.level + 1} of {info.levels.length} · {info.label}
+            {info.atHardest && info.currentMastered ? ' (mastered)' : ''}
+          </span>
+        </div>
+        {recovery && (
+          <span className={`shrink-0 text-[0.65rem] uppercase tracking-wide px-2 py-0.5 rounded-full ${
+            recovery.tone === 'accent'
+              ? 'bg-port-accent/15 text-port-accent'
+              : 'bg-port-warning/15 text-port-warning'
+          }`}>
+            {recovery.badgeLabel}
+          </span>
+        )}
       </div>
       <div className="flex items-center gap-1" aria-hidden="true">
         {info.levels.map(l => (
@@ -65,6 +78,11 @@ export function ProgressiveBadge({ info, speedGated = false, managedLabel = 'Man
           />
         ))}
       </div>
+      {recovery && (
+        <p className={`text-xs ${recovery.tone === 'accent' ? 'text-port-accent' : 'text-port-warning'}`}>
+          {recovery.explanation}
+        </p>
+      )}
       <p className="text-xs text-port-text-muted">
         {gateParts.join(' · ')}. Advances after {hasSpeedGate ? `≥${pct}% accuracy and the speed target` : `sustained ≥${pct}% accuracy`} at this exact rung. {managedLabel} {managedVerb(managedLabel)} ignored while progressive is on.
       </p>
