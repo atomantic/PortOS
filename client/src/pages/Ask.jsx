@@ -412,6 +412,11 @@ const Turn = memo(function Turn({ turn, sources, context, conversationId, goals,
             Google Calendar was not searched. Google Workspace AI access requires a separate Google-approved connector; open Calendar to check those events.
           </InlineStatus>
         )}
+        {!isUser && turnContext?.externalSourcesExcludedForTools && (
+          <InlineStatus icon={AlertTriangle} spin={false} className="mt-2 text-xs text-port-warning">
+            Calendar events and Activity Digests were not searched. They can contain text from other people, and this provider can use tools on this computer. Choose an API provider to include them.
+          </InlineStatus>
+        )}
         {!isUser && turnSources.length > 0 && (
           <div className="mt-3 pt-3 border-t border-port-border flex flex-wrap gap-1.5">
             {turnSources.map((s, i) => <SourceChip key={s.id} source={s} index={i} />)}

@@ -54,6 +54,33 @@ describe('syncOutlookCalendarApi — malformed-body masquerade guard', () => {
     expect(result.events).toHaveLength(1);
     expect(result.events[0].title).toBe('Standup');
   });
+
+  it('follows an Outlook next link and blocks redirects on every page', async () => {
+    const nextLink = 'https://outlook.office.com/api/v2.0/me/calendarview?$skip=1';
+    fetchWithTimeout
+      .mockResolvedValueOnce(mockJsonResponse({ value: [{ Id: 'evt-1' }], '@odata.nextLink': nextLink }))
+      .mockResolvedValueOnce(mockJsonResponse({ value: [{ Id: 'evt-2' }] }));
+    const result = await syncOutlookCalendarApi(ACCOUNT, { events: [] }, null);
+    expect(result.status).toBe('success');
+    expect(result.events).toHaveLength(2);
+    expect(fetchWithTimeout.mock.calls[1][0]).toBe(nextLink);
+    expect(fetchWithTimeout.mock.calls.map(([, init]) => init.redirect)).toEqual(['error', 'error']);
+  });
+
+  // The next request carries the bearer token. A partial list must not report
+  // success either, because success prunes the cached events it leaves out.
+  it.each([
+    'http://outlook.office.com/api/v2.0/me/calendarview',
+    'https://attacker.example/steal-token',
+    'https://outlook.office.com.attacker.example/api/v2.0/me/calendarview',
+    'https://127.0.0.1/api/v2.0/me/calendarview',
+    '',
+  ])('refuses the next link "%s" without a second fetch', async (nextLink) => {
+    fetchWithTimeout.mockResolvedValueOnce(mockJsonResponse({ value: [{ Id: 'evt-1' }], '@odata.nextLink': nextLink }));
+    const result = await syncOutlookCalendarApi(ACCOUNT, { events: [] }, null);
+    expect(result).toEqual({ events: [], status: 'api-error' });
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(1);
+  });
 });
 
 // #14157: the log stream is forwarded to logs:line subscribers, so the account

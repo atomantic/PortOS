@@ -2,9 +2,11 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import crypto from 'node:crypto';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
+import { matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
 import { getToken, clearTokenCache } from './messageTokenExtractor.js';
 
 const GRAPH_API_TIMEOUT_MS = 30000;
+const OUTLOOK_API_HOST = 'outlook.office.com';
 
 function makeExternalId(id) {
   const hash = crypto.createHash('md5').update(id).digest('hex').slice(0, 12);
@@ -69,7 +71,7 @@ export async function syncOutlookCalendarApi(account, _cache, io, options = {}) 
 
   const select = '$select=Subject,Start,End,Location,Organizer,Attendees,IsAllDay,Importance,Categories,IsCancelled,Recurrence,ResponseStatus,Body,ShowAs';
   const orderBy = '$orderby=Start/DateTime asc';
-  const baseUrl = `https://outlook.office.com/api/v2.0/me/calendarview?startDateTime=${encodeURIComponent(startDateTime)}&endDateTime=${encodeURIComponent(endDateTime)}&${select}&${orderBy}&$top=200`;
+  const baseUrl = `https://${OUTLOOK_API_HOST}/api/v2.0/me/calendarview?startDateTime=${encodeURIComponent(startDateTime)}&endDateTime=${encodeURIComponent(endDateTime)}&${select}&${orderBy}&$top=200`;
 
   const events = [];
   const syncedAt = new Date().toISOString();
@@ -79,7 +81,8 @@ export async function syncOutlookCalendarApi(account, _cache, io, options = {}) 
   while (url) {
     page++;
     const response = await fetchWithTimeout(url, {
-      headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="Text"' }
+      headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="Text"' },
+      redirect: 'error'
     }, GRAPH_API_TIMEOUT_MS);
 
     if (!response.ok) {
@@ -139,7 +142,14 @@ export async function syncOutlookCalendarApi(account, _cache, io, options = {}) 
       events.push(event);
     }
 
-    url = data['@odata.nextLink'] || null;
+    // The next request carries the bearer token, so the link must stay on Outlook.
+    // An incomplete list must not report success, which prunes the cache.
+    const nextLink = data['@odata.nextLink'] ?? null;
+    if (nextLink !== null && !matchesHttpsOriginHost(nextLink, OUTLOOK_API_HOST)) {
+      console.log(`📅 Calendar API sync refused invalid @odata.nextLink on page ${page} for account ${account.id}`);
+      return { events: [], status: 'api-error' };
+    }
+    url = nextLink;
   }
 
   // Declined/cancelled filtering handled universally by calendarSync.filterDeclinedAndCancelled at read time

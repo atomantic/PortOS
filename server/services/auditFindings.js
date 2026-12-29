@@ -11,6 +11,7 @@ import { auditFindingsSchema, auditFindingsCheckpointPath, auditFindingsInstruct
 import { doneSentinelPath, parseSentinelPayload } from '../lib/agent/agentSentinel.js';
 import { safeJSONParse, tryReadFile } from '../lib/jsonIo.js';
 import { execGit } from '../lib/execGit.js';
+import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 
 async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
   if (finding.classification === 'dismissed') return finding.disposition.kind === 'not-actionable';
@@ -18,7 +19,7 @@ async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
   if (finding.disposition.kind === 'fixed') {
     const git = deps.execGit || execGit;
     // Replace refs could make an unrelated commit look reachable or path-changing.
-    const options = { env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' } };
+    const options = { env: { ...withoutServerSecretsEnv(), GIT_NO_REPLACE_OBJECTS: '1' } };
     const reachableFrom = (ref, cwd) => git(['merge-base', '--is-ancestor', finding.disposition.commit, ref], cwd, options)
       .then(() => true, () => false);
     // A fix merged through a separate PR is on the default branch, not this
