@@ -245,7 +245,11 @@ const modeObservation = (entry, workspace, loop, stale) => {
   const observedAt = workspace?.observedAt;
   if (!loop || (Number.isFinite(Date.parse(checkAt)) && (!Number.isFinite(Date.parse(observedAt))
     || Date.parse(checkAt) >= Date.parse(observedAt)))) {
-    const unverified = ['error', 'uncertain'].includes(entry?.lastResult?.outcome);
+    // A held check can fail before mode is read, leaving the old saved
+    // Suggestions value unchanged. Without a verified mode receipt, do not
+    // represent that as fresh Start readiness; known native-active stays held.
+    const unverified = ['error', 'uncertain'].includes(entry?.lastResult?.outcome)
+      || (entry?.lastResult?.outcome === 'held' && (!entry.nativeMode || entry.nativeMode === 'CREATE_SUGGESTIONS'));
     return { mode: unverified ? null : entry?.nativeMode, at: checkAt, source: 'Last check',
       held: unverified || entry?.nativeMode === null && Boolean(checkAt) };
   }

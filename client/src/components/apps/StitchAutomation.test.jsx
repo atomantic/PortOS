@@ -144,6 +144,27 @@ describe('Stitch automation', () => {
     expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
   });
 
+  it('holds Start after a newer failed mode verification preserves a previous Suggestions value', async () => {
+    const live = { ...entry, enabled: true, dryRun: false };
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [live] });
+    discoverStitchBrowserLoops.mockResolvedValue([{
+      workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, observedAt: '2026-01-01T00:01:00Z',
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }],
+    }]);
+    runStitchBrowserLoop.mockResolvedValue({ ...state, entries: [{ ...live, lastResult: {
+      at: '2026-01-01T00:02:00Z', outcome: 'held', message: 'Stitch did not return a recognized native autonomy mode.',
+    } }] });
+    show({ app });
+    const local = within(await card());
+    await local.findByText(/Discovery ·/);
+    expect(local.getByRole('button', { name: 'Run live' })).toBeEnabled();
+    fireEvent.click(local.getByRole('button', { name: 'Run dry check' }));
+    await local.findByText(/Last check ·/);
+    expect(local.getByText('Not verified yet')).toBeInTheDocument();
+    expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+    expect(local.getByRole('button', { name: 'Run dry check' })).toBeEnabled();
+  });
+
   it('central roster applies newer socket result mode without refetching discovery', async () => {
     const workspace = { workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, apps: [{ appId: app.id, appName: app.name, repository: entry.repository }], observedAt: '2026-01-01T00:01:00Z',
       loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }] };
