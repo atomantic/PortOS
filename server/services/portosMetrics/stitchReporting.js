@@ -199,21 +199,22 @@ const cliFailure = (result) => {
   return (text || `The Stitch CLI exited with code ${result.code ?? 'unknown'}.`).slice(0, ERROR_MAX_CHARS);
 };
 
-/** Workspace ids and names from `find workspaces` JSON; anything unrecognized is skipped. */
-export function parseStitchWorkspaces(stdout) {
+/** Preserve recognized workspace entries for the picker; completeness requires explicit evidence. */
+function parseStitchWorkspaceResponse(stdout) {
   let parsed;
   try {
     parsed = JSON.parse(String(stdout || '').trim());
   } catch {
     return null;
   }
+  if (parsed?.success === false) return null;
   const body = isPlainObject(parsed) && 'data' in parsed ? parsed.data : parsed;
   const list = Array.isArray(body) ? body
     : Array.isArray(body?.workspaces) ? body.workspaces
       : Array.isArray(body?.items) ? body.items : null;
   if (!list) return null;
   const seen = new Set();
-  return list.flatMap((item) => {
+  const workspaces = list.flatMap((item) => {
     if (!isPlainObject(item)) return [];
     const id = typeof item.id === 'string' ? item.id
       : typeof item.name === 'string' && item.name.startsWith('workspaces/') ? item.name.slice('workspaces/'.length) : null;
@@ -222,6 +223,14 @@ export function parseStitchWorkspaces(stdout) {
     const named = [item.displayName, item.title].find((value) => typeof value === 'string' && value.trim());
     return [{ id, label: (named || id).trim().slice(0, WORKSPACE_LABEL_MAX) }];
   });
+  const complete = body?.isTruncated === false && workspaces.length === list.length
+    && (body.returnedCount === undefined || body.returnedCount === list.length)
+    && !body.nextPageToken && !parsed?.nextPageToken && parsed?.isTruncated !== true;
+  return { workspaces, complete };
+}
+
+export function parseStitchWorkspaces(stdout) {
+  return parseStitchWorkspaceResponse(stdout)?.workspaces ?? null;
 }
 
 async function runStitch(cliPath, args, workspaceId, apiKey, spawn) {
@@ -252,11 +261,11 @@ export async function listStitchWorkspaces({ deps = {} } = {}) {
   if (source === 'none') {
     throw new ServerError('Sign in to Stitch first.', { status: 409, code: 'STITCH_SIGN_IN_REQUIRED' });
   }
-  const result = await runStitch(await loadCli(), ['find', 'workspaces'], null, apiKey, spawn);
+  const result = await runStitch(await loadCli(), ['find', 'workspaces', '--no-cache'], null, apiKey, spawn);
   if (!result.success) throw new ServerError(cliFailure(result), { status: 502, code: 'STITCH_LIST_FAILED' });
-  const workspaces = parseStitchWorkspaces(result.stdout);
-  if (!workspaces) throw new ServerError('Stitch returned workspaces in a shape PortOS does not recognize.', { status: 502, code: 'STITCH_LIST_FAILED' });
-  return { workspaces };
+  const response = parseStitchWorkspaceResponse(result.stdout);
+  if (!response) throw new ServerError('Stitch returned workspaces in a shape PortOS does not recognize.', { status: 502, code: 'STITCH_LIST_FAILED' });
+  return response;
 }
 
 let loginChild = null;

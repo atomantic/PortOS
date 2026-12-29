@@ -135,12 +135,12 @@ it('turns reporting off without removing auth or the selected destination', asyn
 
 it('prepares and verifies generic Stitch only on explicit request, without enabling or sending metrics', async () => {
   getStitchReporting.mockResolvedValue(status({ auth: { source: 'settings' } }));
-  getStitchWorkspaces.mockResolvedValue({ workspaces: [{ id: 'existing', label: 'Example' }] });
+  getStitchWorkspaces.mockResolvedValue({ workspaces: [{ id: 'existing', label: 'Example' }], complete: true });
   renderCard();
   const check = await screen.findByRole('button', { name: 'Prepare / check Stitch connection' });
   expect(getStitchWorkspaces).not.toHaveBeenCalled();
   fireEvent.click(check);
-  expect(await screen.findByRole('status')).toHaveTextContent('Connection verified. 1 accessible workspace');
+  expect(await screen.findByRole('status')).toHaveTextContent('Workspace request succeeded. Use loop discovery to verify access to an individual app.');
   expect(getStitchWorkspaces).toHaveBeenCalledExactlyOnceWith({ silent: true });
   expect(screen.queryByLabelText('Stitch Loop workspace')).toBeNull();
   expect(saveStitchWorkspace).not.toHaveBeenCalled();
@@ -160,7 +160,7 @@ it('shows connection errors and permits retry without changing reporting or cred
   expect(screen.queryByRole('status')).toBeNull();
   await waitFor(() => expect(check).not.toBeDisabled());
   fireEvent.click(check);
-  expect(await screen.findByRole('status')).toHaveTextContent('Connection verified. 0 accessible workspaces');
+  expect(await screen.findByRole('status')).toHaveTextContent('Workspace request succeeded. Workspace list may be incomplete');
   expect(saveStitchWorkspace).not.toHaveBeenCalled();
   expect(saveStitchReportingEnabled).not.toHaveBeenCalled();
   expect(sendStitchReport).not.toHaveBeenCalled();

@@ -231,13 +231,32 @@ describe('workspaces and Google sign-in', () => {
     const signedOut = { ...deps(spawn), resolveAuth: vi.fn(async () => ({ source: 'none', apiKey: null })) };
     await expect(listStitchWorkspaces({ deps: signedOut })).rejects.toMatchObject({ code: 'STITCH_SIGN_IN_REQUIRED' });
     expect(spawn).not.toHaveBeenCalled();
-    expect(await listStitchWorkspaces({ deps: deps(spawn) })).toEqual({ workspaces: [{ id: 'ws-1', label: 'PortOS' }, { id: 'ws-2', label: 'ws-2' }] });
+    expect(await listStitchWorkspaces({ deps: deps(spawn) })).toEqual({ workspaces: [{ id: 'ws-1', label: 'PortOS' }, { id: 'ws-2', label: 'ws-2' }], complete: false });
     const [, args, options] = spawn.mock.calls[0];
-    expect(args.slice(1, 3)).toEqual(['find', 'workspaces']);
+    expect(args.slice(1, 4)).toEqual(['find', 'workspaces', '--no-cache']);
     expect(options.env.STITCH_YOLO).toBe('loop');
     expect(options.env).not.toHaveProperty('STITCH_WORKSPACE');
     state.enabled = false;
     await expect(listStitchWorkspaces({ deps: deps(spawn) })).rejects.toMatchObject({ code: 'STITCH_REPORTING_DISABLED' });
+  });
+
+  it.each([
+    [{ success: true, data: { items: [{ id: 'ws' }], isTruncated: false, returnedCount: 1 } }, true],
+    [{ success: true, data: { items: [{ id: 'ws' }], isTruncated: true } }, false],
+    [{ success: true, data: { items: [{ id: 'ws' }, { id: 'bad/id' }], isTruncated: false } }, false],
+    [{ success: true, data: { items: [{ id: 'ws' }], isTruncated: false, returnedCount: 2 } }, false],
+    [{ success: true, data: [{ id: 'ws' }] }, false],
+  ])('distinguishes complete and partial workspace response %j', async (response, complete) => {
+    state.enabled = true;
+    const spawn = vi.fn(async () => ok(JSON.stringify(response)));
+    await expect(listStitchWorkspaces({ deps: deps(spawn) })).resolves.toEqual({ workspaces: [{ id: 'ws', label: 'ws' }], complete });
+    expect(spawn.mock.calls[0][1]).toContain('--no-cache');
+  });
+
+  it.each(['{"success":false,"data":[]}', '{"success":true,"data":{"items":', '{"success":true,"data":{"unexpected":[]}}'])('refuses malformed or unsuccessful workspace reads', async (stdout) => {
+    state.enabled = true;
+    const spawn = vi.fn(async () => ok(stdout));
+    await expect(listStitchWorkspaces({ deps: deps(spawn) })).rejects.toMatchObject({ code: 'STITCH_LIST_FAILED' });
   });
 
   it('starts the CLI sign-in without opening a browser on the server and returns the Google link', async () => {

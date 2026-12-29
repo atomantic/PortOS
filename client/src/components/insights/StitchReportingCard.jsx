@@ -90,9 +90,9 @@ export default function StitchReportingCard() {
 
   const checkConnection = () => {
     setConnectionCheck(null);
-    return run('connection', () => getStitchWorkspaces({ silent: true }).then(({ workspaces: list }) => {
+    return run('connection', () => getStitchWorkspaces({ silent: true }).then(({ workspaces: list, complete }) => {
       if (!Array.isArray(list)) throw new Error('Stitch returned an incomplete workspace list. Try again.');
-      setConnectionCheck({ authSource: status.auth.source, workspaceCount: list.length });
+      setConnectionCheck({ authSource: status.auth.source, complete: complete === true });
       return null;
     }).catch(err => {
       setConnectionCheck({ authSource: status.auth.source, error: err?.message || 'Could not verify Stitch connection.' });
@@ -145,7 +145,7 @@ export default function StitchReportingCard() {
           {busy === 'connection' ? 'Checking Stitch connection…' : 'Prepare / check Stitch connection'}
         </button>
         <p className="text-xs text-port-text-muted">Prepare the pinned optional Stitch CLI if needed, then verify access by listing workspaces. This does not send metrics or select a reporting workspace.</p>
-        {connectionCheck?.authSource === status.auth.source && (connectionCheck.error ? <p role="alert" className="text-xs text-port-warning">{connectionCheck.error}</p> : <p role="status" className="text-xs text-port-success">Connection verified. {connectionCheck.workspaceCount} accessible {connectionCheck.workspaceCount === 1 ? 'workspace' : 'workspaces'} at the last check.</p>)}
+        {connectionCheck?.authSource === status.auth.source && (connectionCheck.error ? <p role="alert" className="text-xs text-port-warning">{connectionCheck.error}</p> : <p role="status" className="text-xs text-port-success">Workspace request succeeded. {connectionCheck.complete ? 'Use loop discovery to verify access to an individual app.' : 'Workspace list may be incomplete; verify app access with loop discovery.'}</p>)}
       </div>}
       <p className="text-xs text-port-text-muted">Use this connection for app loop discovery and automation. <Link to="/apps/stitch" className="text-port-accent hover:underline">Stitch configuration and health</Link></p>
       <div className="border-t border-port-border pt-3 space-y-2">
