@@ -333,6 +333,17 @@ describe('Ask', () => {
     expect(await screen.findByText(/Google Calendar was not searched/)).toBeInTheDocument();
   });
 
+  it('says calendar events and digests were not searched for a provider with tools', async () => {
+    getAskConversation.mockResolvedValue({
+      conversation: { id, turns: [
+        { id: 'a1', role: 'assistant', content: 'Answer', context: { turnsSent: 0, turnsOmitted: 0, externalSourcesExcludedForTools: true } },
+      ] },
+    });
+    showAsk(`/ask/${id}`);
+    expect(await screen.findByText(/Calendar events and Activity Digests were not searched/)).toBeInTheDocument();
+    expect(screen.queryByText(/Google Calendar was not searched/)).not.toBeInTheDocument();
+  });
+
   it('collapses the empty sidebar on mobile, shows active mode helper text, and hides desktop shortcut hint on touch/small screens', async () => {
     showAsk();
     const user = userEvent.setup();
