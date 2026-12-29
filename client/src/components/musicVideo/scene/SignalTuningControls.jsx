@@ -33,7 +33,7 @@ function BandGuide({ tuning: { axis, position, width, travel, amount, waves, pha
 }
 
 // Keep a native range under each dial for keyboard steps, Home/End and assistive technology.
-function Dial({ control, readout, change, label }) {
+function Dial({ control, readout, change, label, name }) {
   const drag = useRef(null);
   const { min, max, value, step } = control;
   const ratio = (value - min) / (max - min);
@@ -63,7 +63,7 @@ function Dial({ control, readout, change, label }) {
           <path d="M28 8V13" transform={`rotate(${ratio * 270 - 135} 28 28)`} className="stroke-port-accent" strokeWidth="3" />
         </svg>
         <span className="relative text-[11px] font-medium tabular-nums" aria-hidden="true">{readout}</span>
-        <input {...control} type="range" title="Drag up or down, or use the arrow keys"
+        <input {...control} type="range" aria-label={name} title="Drag up or down, or use the arrow keys"
           className="absolute inset-0 h-full w-full cursor-ns-resize touch-none opacity-0 disabled:cursor-not-allowed"
           onPointerDown={start} onPointerMove={move}
           onLostPointerCapture={() => { drag.current = null; control.onPointerUp(); }} />
@@ -79,15 +79,16 @@ function TuningRange({ field, label, prefix, value, preview, finish, cancel, hin
   const formatted = formatCount(value, { maximumFractionDigits: 2 });
   const readout = formatted + (UNITS[field] ?? '%');
   const change = next => preview(field, next);
+  const name = `${prefix} ${label}`;
   const control = {
-    id, min, max, value, step: STEPS[field] ?? 1, 'aria-label': `${prefix} ${label}`, 'aria-valuetext': readout,
+    id, min, max, value, step: STEPS[field] ?? 1, 'aria-valuetext': readout,
     onChange: e => change(Number(e.target.value)), onPointerUp: finish, onPointerCancel: cancel, onKeyUp: finish, onBlur: finish,
   };
-  if (STEPS[field]) return <Dial control={control} label={label} readout={formatted} change={change} />;
+  if (STEPS[field]) return <Dial control={control} name={name} label={label} readout={formatted} change={change} />;
   return (
     <div className="grid min-h-7 grid-cols-[4.5rem_minmax(0,1fr)_3rem] items-center gap-1" title={hint}>
       <label htmlFor={id} className="text-port-text-muted">{label}</label>
-      <input {...control} type="range" className="h-6 w-full min-w-0 accent-port-accent scheme-dark [[data-port-theme-mode=day]_&]:scheme-light pointer-coarse:h-11" />
+      <input {...control} type="range" aria-label={name} className="h-6 w-full min-w-0 accent-port-accent scheme-dark [[data-port-theme-mode=day]_&]:scheme-light pointer-coarse:h-11" />
       <span className="text-right tabular-nums">{readout}</span>
     </div>
   );
