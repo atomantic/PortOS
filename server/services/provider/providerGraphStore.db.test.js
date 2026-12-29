@@ -395,7 +395,7 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
       }
     };
 
-    it('batches multi-row writeGraph in constant queries and deduplicates duplicate keys', async () => {
+    it('batches multi-row writeGraph in constant queries and preserves service columns on conflict', async () => {
       const connections = Array.from({ length: 4 }, (_, i) => connection({
         label: `Conn ${i}`,
         slug: `conn-${i}`,
@@ -418,23 +418,24 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
       // BEGIN + upsertConnections + upsertBindings + upsertRoutes + COMMIT
       expect(first.count).toBe(5);
 
-      // Re-upsert a mix of existing (with duplicate id and omitted service columns) + new connection
+      // Re-upsert a mix of existing (with omitted service columns) + new rows with unique keys
       const { slug, definitionId, plan, enabled, credentialVia, ...bareConn0 } = connections[0];
       expect(slug).toBe('conn-0');
       const freshConn = connection({ label: 'Fresh', slug: 'conn-fresh', definitionId: 'ollama', plan: 'free' });
+      const freshBind = binding(freshConn.id, { variantKey: 'fresh-v', label: 'Fresh bind' });
+      const freshRoute = route(freshBind.id, 'route-fresh-cli', { mode: 'cli' });
       const second = await countQueries(() => store.writeGraph({
         connections: [
-          { ...bareConn0, label: 'Stale duplicate' },
-          { ...bareConn0, label: 'Final duplicate' },
+          { ...bareConn0, label: 'Updated existing' },
           freshConn,
         ],
         bindings: [
-          { ...bindings[0], label: 'First bind' },
-          { ...bindings[0], label: 'Last bind' },
+          { ...bindings[0], label: 'Updated bind' },
+          freshBind,
         ],
         routes: [
-          { ...routes[0], projected: { fields: {}, envVars: { K: 'stale' }, hasEnvVars: true } },
-          { ...routes[0], projected: { fields: {}, envVars: { K: 'final' }, hasEnvVars: true } },
+          { ...routes[0], projected: { fields: {}, envVars: { K: 'updated' }, hasEnvVars: true } },
+          freshRoute,
         ],
       }));
       expect(second.count).toBe(5);
@@ -442,7 +443,7 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
       const read = await store.readGraph();
       expect(read.connections).toHaveLength(5);
       expect(read.connections.find((c) => c.id === connections[0].id)).toMatchObject({
-        label: 'Final duplicate',
+        label: 'Updated existing',
         revision: 2,
         slug: 'conn-0',
         definitionId: 'ollama',
@@ -456,12 +457,137 @@ describe.skipIf(!runDb)('ai_* connection graph store', () => {
         plan: 'free',
         revision: 1,
       });
-      expect(read.bindings.find((b) => b.id === bindings[0].id)).toMatchObject({ label: 'Last bind', revision: 2 });
+      expect(read.bindings.find((b) => b.id === bindings[0].id)).toMatchObject({ label: 'Updated bind', revision: 2 });
       expect(read.routes.find((r) => r.providerId === routes[0].providerId).projected).toEqual({
-        fields: {}, envVars: { K: 'final' }, hasEnvVars: true,
+        fields: {}, envVars: { K: 'updated' }, hasEnvVars: true,
       });
       expect(read.routes.find((r) => r.providerId === routes[1].providerId).pending).toEqual({
         fields: {}, envVars: { K: 'p-0' }, hasEnvVars: true,
+      });
+    });
+
+    it('preserves sequential partial-field, alias-override, and revision semantics on duplicate keys in writeGraph', async () => {
+      // Seed an existing connection with default/null service columns (revision 1)
+      const existingConn = connection({ label: 'Initial' });
+      const existingBind = binding(existingConn.id, { variantKey: 'v-dup', label: 'Initial bind' });
+      await store.writeGraph({ connections: [existingConn], bindings: [existingBind], routes: [] });
+
+      // Fresh connection and fresh route that do not exist in DB yet
+      const freshConn = connection({ label: 'Fresh first', slug: 'fresh-chosen', definitionId: 'ollama', plan: 'local', enabled: false, credentialVia: 'env' });
+      const { slug: _fs, definitionId: _fd, plan: _fp, enabled: _fe, credentialVia: _fc, ...bareFreshConn } = freshConn;
+      const { slug: _es, definitionId: _ed, plan: _ep, enabled: _ee, credentialVia: _ec, ...bareExistingConn } = existingConn;
+      const freshBind = binding(freshConn.id, { variantKey: 'v-fresh', label: 'Fresh bind' });
+
+      await store.writeGraph({
+        connections: [
+          // Earlier upsert sets slug/plan/enabled/credentialVia; later upsert omits them
+          { ...bareExistingConn, label: 'First update', slug: 'chosen-slug', definitionId: 'ollama', plan: 'local', enabled: false, credentialVia: 'env' },
+          { ...bareExistingConn, label: 'Second update' },
+          freshConn,
+          { ...bareFreshConn, label: 'Fresh second' },
+        ],
+        bindings: [
+          { ...existingBind, label: 'Bind pass 1' },
+          { ...existingBind, label: 'Bind pass 2' },
+          freshBind,
+        ],
+        routes: [
+          // First insert carries modelAliasOverrides; second duplicate omits them
+          route(freshBind.id, 'dup-route', {
+            modelAliasOverrides: { 'hand-written': 'example-model' },
+            projected: { fields: {}, envVars: { K: 'first' }, hasEnvVars: true },
+          }),
+          route(freshBind.id, 'dup-route', {
+            projected: { fields: {}, envVars: { K: 'second' }, hasEnvVars: true },
+          }),
+        ],
+      });
+
+      const read = await store.readGraph();
+      // Existing row preserves earlier upsert's service columns and bumps revision twice (1 -> 2 -> 3)
+      expect(read.connections.find((c) => c.id === existingConn.id)).toMatchObject({
+        label: 'Second update',
+        slug: 'chosen-slug',
+        definitionId: 'ollama',
+        plan: 'local',
+        enabled: false,
+        credentialVia: 'env',
+        revision: 3,
+      });
+      // Fresh row keeps first insert's service columns and bumps revision once on second upsert (1 -> 2)
+      expect(read.connections.find((c) => c.id === freshConn.id)).toMatchObject({
+        label: 'Fresh second',
+        slug: 'fresh-chosen',
+        definitionId: 'ollama',
+        plan: 'local',
+        enabled: false,
+        credentialVia: 'env',
+        revision: 2,
+      });
+      // Existing binding bumps revision once per duplicate occurrence (1 -> 2 -> 3)
+      expect(read.bindings.find((b) => b.id === existingBind.id)).toMatchObject({
+        label: 'Bind pass 2',
+        revision: 3,
+      });
+      // Fresh route keeps modelAliasOverrides from the first INSERT while taking projected from the second UPDATE
+      expect(read.routes.find((r) => r.providerId === 'dup-route')).toMatchObject({
+        modelAliasOverrides: { 'hand-written': 'example-model' },
+        projected: { fields: {}, envVars: { K: 'second' }, hasEnvVars: true },
+      });
+    });
+
+    it('preserves first-nonnull-wins semantics on duplicate ids in applyServiceColumnBackfill', async () => {
+      const unnamed = connection({ label: 'Unnamed dup target' });
+      await store.writeGraph({ connections: [unnamed], bindings: [], routes: [] });
+
+      await store.applyServiceColumnBackfill([
+        { id: unnamed.id, slug: null, definitionId: 'ignored', plan: 'free' },
+        { id: unnamed.id, slug: 'first-nonnull', definitionId: 'ollama', plan: 'local' },
+        { id: unnamed.id, slug: 'second-nonnull', definitionId: 'other', plan: 'paid' },
+      ]);
+
+      const [read] = (await store.readGraph()).connections;
+      expect(read).toMatchObject({
+        slug: 'first-nonnull',
+        definitionId: 'ollama',
+        plan: 'local',
+        revision: 1,
+      });
+    });
+
+    it('preserves sequential revision increments on duplicate keys in mergeServiceInstances and stageProjections', async () => {
+      const keeper = connection({ slug: 'keeper-dup', definitionId: 'ollama', plan: 'local' });
+      const absorbed = connection({ slug: 'absorbed-dup', definitionId: 'ollama', plan: 'local' });
+      const bind = binding(absorbed.id, { variantKey: 'orig' });
+      const rt = route(bind.id, 'dup-stage-route', { mode: 'cli' });
+      await store.writeGraph({ connections: [keeper, absorbed], bindings: [bind], routes: [rt] });
+
+      await store.mergeServiceInstances({
+        keeper,
+        absorbedIds: [absorbed.id],
+        bindingMoves: [
+          { bindingId: bind.id, variantKey: 'variant:step-1' },
+          { bindingId: bind.id, variantKey: 'variant:step-2' },
+        ],
+      });
+
+      let read = await store.readGraph();
+      expect(read.bindings.find((b) => b.id === bind.id)).toMatchObject({
+        connectionId: keeper.id,
+        variantKey: 'variant:step-2',
+        revision: 3, // 1 -> 2 -> 3
+      });
+
+      await store.saveConnectionSettings({ ...keeper, label: 'Dup staged' }, [
+        { providerId: rt.providerId, owned: { fields: {}, envVars: { K: 'stage-1' }, hasEnvVars: true } },
+        { providerId: rt.providerId, owned: { fields: {}, envVars: { K: 'stage-2' }, hasEnvVars: true } },
+      ]);
+
+      read = await store.readGraph();
+      expect(read.bindings.find((b) => b.id === bind.id).revision).toBe(5); // 3 -> 4 -> 5
+      expect(read.routes.find((r) => r.providerId === rt.providerId)).toMatchObject({
+        pending: { fields: {}, envVars: { K: 'stage-2' }, hasEnvVars: true },
+        pendingRevision: 5,
       });
     });
 
