@@ -141,27 +141,56 @@ export const readStitchAttempt = (entry, deps) => withStitchReader(entry, async 
     && matching[0].insights.length === 1 && matching[0].insights[0] === `${root}/insights/${attempt.insightId}`;
 }, deps);
 
-/** Discover only workspaces bound to this one managed repository. No inferred
- * browser slug: the operator supplies the visible slug if the CLI omits it. */
-export const discoverStitchLoops = (identity, deps) => withStitchReader({ workspaceId: null }, async (read, readForWorkspace) => {
+/** Discover the accessible workspace roster using one roster read and one
+ * scoped loop listing per workspace. No inferred browser slug or authority. */
+const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: null }, async (read, readForWorkspace) => {
   const list = await read('find', 'workspaces', '--limit', '1000', '--page-size', '100');
   const workspaces = parseSolutionList(list);
   const results = [];
+  const seen = new Set();
+  let stopReason = null;
   for (const item of workspaces) {
     const workspaceId = resourceId(item?.name ?? item?.id);
-    if (!workspaceId) throw problem('workspace-unverified');
+    if (!workspaceId || seen.has(workspaceId)) throw problem('workspace-unverified');
+    seen.add(workspaceId);
     const root = `workspaces/${workspaceId}`;
-    const workspace = await readForWorkspace(workspaceId, 'api', root);
-    if (!exactResource(workspace, root) || !Array.isArray(workspace.repositories)) throw problem('workspace-unverified');
-    if (workspace.repositories.length !== 1 || workspace.repositories[0]?.url?.toLowerCase() !== identity.repository.toLowerCase()
-      || workspace.repositories[0]?.owner?.toLowerCase() !== identity.repository.split('/')[0].toLowerCase()) continue;
-    const loops = parseSolutionList(await readForWorkspace(workspaceId, 'find', 'loops', '--limit', '1000', '--page-size', '100')).map(loop => {
-      const loopId = resourceId(loop.name);
-      if (!loopId || !exactResource(loop, `${root}/goals/${loopId}`) || typeof loop.title !== 'string' || !loop.title.trim() || loop.title.length > 160) throw problem('loop-unverified');
-      return { loopId, loopName: loop.title, nativeMode: parseLoopMode(loop) };
-    });
-    if (typeof workspace.displayName !== 'string' || !workspace.displayName.trim() || workspace.displayName.length > 160) throw problem('workspace-unverified');
-    results.push({ workspaceId, label: workspace.displayName, ...identity, loops });
+    let label = typeof item.displayName === 'string' && item.displayName.trim() && item.displayName.length <= 160 ? item.displayName : workspaceId;
+    let repository = null;
+    let repositories = [];
+    try {
+      if (stopReason) throw problem(stopReason);
+      const workspace = await readForWorkspace(workspaceId, 'api', root);
+      if (!exactResource(workspace, root) || !Array.isArray(workspace.repositories)) throw problem('workspace-unverified');
+      // Only an exact single owner/repo binding can be associated with a managed app.
+      const connections = workspace.repositories.map(repo => {
+        const url = repo?.url;
+        if (typeof url !== 'string' || !/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(url)
+          || typeof repo?.owner !== 'string' || repo.owner.toLowerCase() !== url.split('/')[0].toLowerCase()) return null;
+        return url;
+      });
+      repository = connections.length === 1 ? connections[0] : null;
+      repositories = connections.filter(Boolean);
+      if (typeof workspace.displayName !== 'string' || !workspace.displayName.trim() || workspace.displayName.length > 160) throw problem('workspace-unverified');
+      label = workspace.displayName;
+      if (identity && repository?.toLowerCase() !== identity.repository.toLowerCase()) continue;
+      const loops = parseSolutionList(await readForWorkspace(workspaceId, 'find', 'loops', '--limit', '1000', '--page-size', '100')).map(loop => {
+        const loopId = resourceId(loop.name);
+        if (!loopId || !exactResource(loop, `${root}/goals/${loopId}`) || typeof loop.title !== 'string' || !loop.title.trim() || loop.title.length > 160) throw problem('loop-unverified');
+        return { loopId, loopName: loop.title, nativeMode: validMode.has(loop.autonomyLevel) ? loop.autonomyLevel : null };
+      });
+      if (new Set(loops.map(loop => loop.loopId)).size !== loops.length) throw problem('loop-unverified');
+      results.push({ workspaceId, label, ...(identity ?? { repository, repositories }), loops, observedAt: new Date().toISOString() });
+    } catch (error) {
+      // Never turn an inaccessible workspace into a verified empty loop list.
+      // Stop issuing further remote calls on quota/network or credential failures.
+      if (identity) throw error;
+      const reason = error?.stitchReason || 'cli-unavailable';
+      if (['cli-rate-limited', 'cli-network-error', 'cli-unavailable'].includes(reason)) stopReason = reason;
+      results.push({ workspaceId, label, repository, repositories, loops: null, error: reason });
+    }
   }
   return { workspaces: results };
 }, deps);
+
+export const discoverStitchLoops = (identity, deps) => readWorkspaceRoster(identity, deps);
+export const discoverStitchRoster = deps => readWorkspaceRoster(null, deps);
