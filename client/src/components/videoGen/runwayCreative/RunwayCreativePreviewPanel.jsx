@@ -25,7 +25,7 @@ export default function RunwayCreativePreviewPanel({ preview, disabled, onPrevie
           )}
           {typeof preview.credits === 'number'
             ? <p>Runway estimates {preview.credits} workspace credits for this request.</p>
-            : <p className="text-port-text-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.</p>}
+            : <p className="text-port-text-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.{preview.creditsReason ? ` ${preview.creditsReason}` : ''}</p>}
         </div>
       )}
     </div>

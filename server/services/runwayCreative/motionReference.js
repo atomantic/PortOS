@@ -9,8 +9,8 @@
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import {
   IMAGE_PLACEHOLDER, UNSUPPORTED_DETAIL, UNSUPPORTED_DETAIL_REASON, VIDEO_PLACEHOLDER, audioField, canUploadFile, catalogState,
-  eligible, estimateToolCredits, findEstimateCall, generationArgs, incompatible, isString, listModels, loadReadyModelRow,
-  maxUploadBytes, numeric, propertyOf, readModelDetail, referenceImageLimits, requireTool, supportsCall, videoControls,
+  eligible, findEstimateCall, generationArgs, incompatible, isString, listModels, loadReadyModelRow,
+  maxUploadBytes, numeric, propertyOf, quoteToolCredits, readModelDetail, referenceImageLimits, requireTool, supportsCall, videoControls,
 } from './catalog.js';
 import { creativeError } from './client.js';
 import { withRunwayReason } from './failureReason.js';
@@ -67,7 +67,7 @@ function motionShape(tools, model) {
   for (const count of [Math.max(1, images.min), images.max]) {
     const args = motionArgs(shape, probe, { url: VIDEO_PLACEHOLDER, durationSeconds: Math.max(video.min, 1) }, sample(count));
     if (!supportsCall(tool, args)) return { reason: 'Runway’s video tool does not accept a motion reference and images together.' };
-    if (!findEstimateCall(tools, args)) return { reason: 'Runway cannot quote a motion reference with images, so PortOS does not offer it.' };
+    if (!findEstimateCall(tools, TOOL, args)) return { reason: 'Runway cannot quote a motion reference with images, so PortOS does not offer it.' };
   }
   return shape;
 }
@@ -149,7 +149,8 @@ export function previewMotionReference(request) {
     const { tools, shape, model } = await verifiedShape(client, request);
     const args = motionArgs(shape, { ...request, prompt: QUOTE_PROMPT }, { url: VIDEO_PLACEHOLDER, durationSeconds: request.video.durationSeconds },
       request.images.map(({ tag }) => ({ url: IMAGE_PLACEHOLDER, tag })));
-    return { credits: await estimateToolCredits(client, tools, args), label: model.name, tagged: shape.images.tagged };
+    const { credits } = await quoteToolCredits(client, tools, TOOL, args);
+    return { credits, label: model.name, tagged: shape.images.tagged };
   });
 }
 
@@ -165,7 +166,7 @@ export function submitMotionReference(request, { expectedCredits, beforeCharge, 
     const urls = await uploadCreativeImages(client, request.images, payload);
     const args = motionArgs(shape, { ...request, prompt: promptFor(shape, request) }, video, request.images.map(({ tag }, index) => ({ url: urls[index], tag })));
     if (!supportsCall(shape.tool, args)) throw creativeError('Runway did not accept the uploaded reference shape. No generation was started.');
-    const credits = await estimateToolCredits(client, tools, args);
+    const { credits } = await quoteToolCredits(client, tools, TOOL, args);
     if (credits !== expectedCredits) {
       throw creativeError(credits === null ? 'Runway did not quote this exact request. No generation was started.'
         : `Runway now quotes ${credits} credits instead of ${expectedCredits}. No generation was started; preview again.`, 'RUNWAY_CREATIVE_QUOTE_CHANGED', 409);

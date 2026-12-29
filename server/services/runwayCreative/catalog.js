@@ -6,6 +6,7 @@ import {
 } from '../../lib/runwayCreativeValidation.js';
 import { z } from '../../lib/schema/index.js';
 import { CREATIVE_AUDIO_TOOLS, CREATIVE_ESTIMATE_TOOLS, creativeError } from './client.js';
+import { withRunwayReason } from './failureReason.js';
 import { extractMcpJson } from './mcpJson.js';
 
 const generationTools = { image: 'generate_image', video: 'generate_video', audio: CREATIVE_AUDIO_TOOLS.speech };
@@ -576,7 +577,7 @@ export async function verifyCreativeSubmission(client, request) {
     acceptsArgs: value => supportsCall(tool, value),
     estimateCredits: () => {
       const { startFrame, endFrame, referenceImages: stills, ...priced } = args;
-      return estimateToolCredits(client, tools, priced);
+      return quoteToolCredits(client, tools, row.tool, priced);
     },
   };
 }
@@ -585,25 +586,52 @@ export async function verifyCreativeSubmission(client, request) {
 const ESTIMATE_TOOLS = new Set(CREATIVE_ESTIMATE_TOOLS);
 const estimateSchema = z.object({ credits: z.number().min(0).finite() });
 
-/** Include rationale only if the estimator declares it. */
-export function findEstimateCall(tools, args) {
+/**
+ * Body for an estimator that wraps the request as `{ tool, arguments }`, or null when it does not accept this one.
+ * `arguments` may be a free-form object; declared properties are checked like any tool schema.
+ */
+function wrappedEstimateBody(schema, toolName, args, priced) {
+  const { arguments: inner, ...outer } = schema.properties;
+  const { required = [] } = schema;
+  if (schema.type !== 'object' || inner?.type !== 'object' || !Array.isArray(required)) return null;
+  const declared = Object.keys(inner.properties ?? {});
+  const request = declared.includes('rationale') ? args : priced;
+  if (declared.length ? !supportsCall({ inputSchema: inner }, request) : inner.additionalProperties === false) return null;
+  const fields = { tool: toolName, ...(Object.hasOwn(outer, 'rationale') ? { rationale: args.rationale } : {}) };
+  const envelope = { type: 'object', properties: outer, required: required.filter(key => key !== 'arguments') };
+  return supportsCall({ inputSchema: envelope }, fields) ? { ...fields, arguments: request } : null;
+}
+
+/** `toolName` is the verified generation tool. Rationale is sent only where the estimator declares it. */
+export function findEstimateCall(tools, toolName, args) {
   const { rationale: _rationale, ...priced } = args;
   for (const tool of tools) {
     if (!ESTIMATE_TOOLS.has(tool.name)) continue;
-    const body = Object.hasOwn(tool.inputSchema?.properties ?? {}, 'rationale') ? args : priced;
+    const properties = tool.inputSchema?.properties ?? {};
+    if (Object.hasOwn(properties, 'tool') && Object.hasOwn(properties, 'arguments')) {
+      const body = wrappedEstimateBody(tool.inputSchema, toolName, args, priced);
+      if (body) return { name: tool.name, body };
+      continue;
+    }
+    const body = Object.hasOwn(properties, 'rationale') ? args : priced;
     if (supportsCall(tool, body)) return { name: tool.name, body };
   }
   return null;
 }
 
-export async function estimateToolCredits(client, tools, args) {
-  const call = findEstimateCall(tools, args);
-  if (!call) return null;
+/** `{ credits }` for a confirmed workspace quote, otherwise `{ credits: null, reason }`. */
+export async function quoteToolCredits(client, tools, toolName, args) {
+  const unknown = reason => ({ credits: null, reason });
+  const call = findEstimateCall(tools, toolName, args);
+  if (!call) return unknown('Runway did not advertise a credit estimator that accepts this request.');
   try {
-    const parsed = readStructured(await client.call(call.name, call.body), estimateSchema);
-    return parsed.success ? parsed.data.credits : null;
+    const reply = await client.call(call.name, call.body);
+    const parsed = readStructured(reply, estimateSchema);
+    return parsed.success ? { credits: parsed.data.credits }
+      : unknown(withRunwayReason('Runway replied without a confirmed workspace-credit quote.', reply));
   } catch (error) {
     if (error?.code === 'RUNWAY_CREATIVE_RECONNECT') throw error;
-    return null;
+    // Only a definite refusal carries Runway's answer; transport errors talk about resubmitting a generation.
+    return unknown(error?.refused ? error.message : 'Runway’s credit estimate did not complete.');
   }
 }
