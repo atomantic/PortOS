@@ -72,11 +72,12 @@ export async function readLocalBranchHeads(repoPath) {
 
 /** Return a head, false for proven absence, or null for unreadable refs. */
 export async function readInventoryBranchHead(repoPath, branch, snapshot) {
+  if (!isSafeGitRef(branch)) return null;
   if (snapshot) {
     const head = snapshot.heads.get(branch);
     if (head !== undefined) return head;
     // check-ref-format also rejects empty, dot-prefixed and .lock components.
-    if (isSafeGitRef(branch) && branch.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))) {
+    if (branch.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))) {
       const occupied = await readCheckoutPathPresence(join(snapshot.commonDir, BRANCH_REF_PREFIX, branch));
       if (occupied === false) return false;
     }

@@ -20,7 +20,6 @@ const RAW_ENV_EXCEPTIONS = new Map([
   ['lib/detachedLauncher.js: { ...process.env, PORTOS_DATA_ROOT: PATHS.installRoot }', 'Start the fixed PortOS database transfer coordinator with its server configuration.'],
   ['services/autonomousJobs/execution.js: childEnv', 'Honor user-configured shell jobs that can invoke local tools and AI CLIs with ambient credentials.'],
   ['services/databaseMaintenanceCutover.js: env', 'Evaluate the local ecosystem with the same configuration as the replacement PortOS process.'],
-  ['services/repoCleanupObservation.js: env', 'Tracked by #27648, which updates both Git observation environments.'],
 ]);
 
 function rawChildEnvs(source) {

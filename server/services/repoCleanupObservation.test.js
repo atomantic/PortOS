@@ -123,10 +123,11 @@ describe('batched local inventory observation (real Git)', () => {
   });
 
   it('keeps unsafe refs even when their loose paths have no entries', async () => {
-    const rows = ['../bad', 'claim//invalid', 'claim/.hidden', 'claim.lock/nested'].map(held);
+    const invalidRefs = ['claim//invalid', 'claim/.hidden', 'claim.lock/nested'];
+    const rows = ['../bad', '-unsafe', ...invalidRefs].map(held);
     execGit.mockClear();
 
     expect(await reconcileInventoryRows(root, rows)).toEqual(rows);
-    expect(gitCommands()).toEqual(['for-each-ref', 'rev-parse', ...rows.map(() => 'check-ref-format')]);
+    expect(gitCommands()).toEqual(['for-each-ref', 'rev-parse', ...invalidRefs.map(() => 'check-ref-format')]);
   });
 });
