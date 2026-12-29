@@ -10,7 +10,7 @@ import { cameraFieldLabel, effectiveShotCamera, FILM_CAMERA_FIELD_KEYS, FILM_CAM
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** The field keys whose effective values differ between two effective cameras. */
-export const changedCameraFields = (a, b) => FILM_CAMERA_FIELD_KEYS.filter((key) => !same(a?.fields?.[key], b?.fields?.[key]));
+const changedCameraFields = (a, b) => FILM_CAMERA_FIELD_KEYS.filter((key) => !same(a?.fields?.[key], b?.fields?.[key]));
 
 /** True when the draft has setups or any shot names one, so the camera row and checks apply. */
 const filmCamerasInUse = (cameras, shots) => Boolean(cameras?.setups?.length)

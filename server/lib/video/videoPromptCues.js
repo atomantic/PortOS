@@ -29,7 +29,7 @@ export const VIDEO_CUE_GROUPS = Object.freeze({
 
 export const VIDEO_CUE_GROUP_IDS = Object.freeze(Object.keys(VIDEO_CUE_GROUPS));
 
-export const getVideoCue = (group, id) => VIDEO_CUE_GROUPS[group]?.cues.find((cue) => cue.id === id) || null;
+const getVideoCue = (group, id) => VIDEO_CUE_GROUPS[group]?.cues.find((cue) => cue.id === id) || null;
 
 /** A fresh editable pick for a cue id, or null for none / unknown. */
 export const pickVideoCue = (group, id) => {
