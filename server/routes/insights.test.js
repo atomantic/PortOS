@@ -10,6 +10,7 @@ import insightsRoutes from './insights.js';
 
 vi.mock('../services/portosMetrics/stitchReporting.js', () => ({
   getStitchReportingStatus: vi.fn(async () => ({ enabled: false, workspaceId: null })),
+  saveStitchReportingEnabled: vi.fn(async (reportingEnabled) => ({ enabled: true, reportingEnabled })),
   saveStitchWorkspace: vi.fn(async (workspaceId) => ({ enabled: true, workspaceId })),
   sendStitchReport: vi.fn(async () => ({ enabled: true, workspaceId: 'w' })),
   startStitchLogin: vi.fn(async () => ({ url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' })),
@@ -97,6 +98,14 @@ it('validates Stitch workspace ids and send options before calling the service',
   const saved = await request(app).put('/api/insights/portos-metrics/stitch').send({ workspaceId: ' abc-123 ' });
   expect(saved.status).toBe(200);
   expect(stitchReporting.saveStitchWorkspace).toHaveBeenCalledWith('abc-123');
+  expect((await request(app).put('/api/insights/portos-metrics/stitch').send({ reportingEnabled: 'true' })).status).toBe(400);
+  expect((await request(app).put('/api/insights/portos-metrics/stitch').send({ reportingEnabled: true, workspaceId: 'abc-123' })).status).toBe(400);
+  expect(stitchReporting.saveStitchReportingEnabled).not.toHaveBeenCalled();
+  expect((await request(app).put('/api/insights/portos-metrics/stitch').send({ reportingEnabled: false })).body.reportingEnabled).toBe(false);
+  expect(stitchReporting.saveStitchReportingEnabled).toHaveBeenCalledWith(false, undefined);
+  expect((await request(app).put('/api/insights/portos-metrics/stitch').send({ reportingEnabled: true })).status).toBe(400);
+  expect((await request(app).put('/api/insights/portos-metrics/stitch').send({ reportingEnabled: true, expectedWorkspaceId: 'abc-123' })).body.reportingEnabled).toBe(true);
+  expect(stitchReporting.saveStitchReportingEnabled).toHaveBeenCalledWith(true, 'abc-123');
 
   expect((await request(app).post('/api/insights/portos-metrics/stitch/send').send({ dryRun: 'yes' })).status).toBe(400);
   expect((await request(app).post('/api/insights/portos-metrics/stitch/send').send({ dryRun: true })).status).toBe(200);

@@ -46,3 +46,16 @@ IDs are preserved in the local protected store; they are not synced to peers or
 restored to another install. An unknown or changed installation identity cannot
 start work. Cross-install or out-of-band manual browser Starts are not coordinated,
 so do not run multiple independent automations for the same Stitch loop.
+
+## Optional PortOS Metrics reporting
+
+The generic Stitch feature enables authentication and loop discovery without
+sending metrics. Daily reporting is a separate machine-local opt-in under
+**Settings → Features → Stitch → Daily PortOS Metrics reporting**. Save the
+reporting workspace, then explicitly enable reporting. Changing the workspace
+turns reporting off until the new destination is authorized. Disabling reporting
+preserves the destination, credential, rolling context and last-send history;
+Stitch automation remains available. Manual Send now is also gated by the
+reporting opt-in. Enabling reporting schedules the next daily check rather than
+sending immediately. Existing installations that previously enabled Stitch and
+saved a reporting workspace retain their reporting configuration during upgrade.

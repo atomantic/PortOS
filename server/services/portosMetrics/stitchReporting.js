@@ -2,9 +2,9 @@
  * Optional outbound reporting of the PortOS Metrics report to a Google Stitch
  * Loop workspace, so Stitch's improvement loops can measure PortOS use.
  *
- * Off unless BOTH the `stitch-loop` instance feature is on for this install
- * (default off) AND a workspace id is saved. While off, nothing is installed,
- * spawned or sent. The Stitch CLI is an optional npm runtime
+ * Reports require the generic `stitch-loop` feature, explicit reporting opt-in
+ * and a saved workspace. Generic Stitch authentication and discovery remain
+ * available without reporting; no metrics are prepared or sent while opted out. The Stitch CLI is an optional npm runtime
  * (`server/runtimes/stitch`) provisioned on the first send.
  *
  * What leaves the machine is exactly the aggregate report from `./report.js`
@@ -63,6 +63,7 @@ export function normalizeStitchSettings(raw) {
   const text = (field, pattern) => (typeof value[field] === 'string' && pattern.test(value[field]) ? value[field] : null);
   const at = (field) => (typeof value[field] === 'string' && Number.isFinite(Date.parse(value[field])) ? value[field] : null);
   return {
+    reportingEnabled: value.reportingEnabled === true,
     workspaceId: text('workspaceId', STITCH_WORKSPACE_ID_PATTERN),
     contextId: text('contextId', STITCH_CONTEXT_ID_PATTERN),
     lastSentAt: at('lastSentAt'),
@@ -83,14 +84,6 @@ const withSlice = (current, next) => ({
   [STITCH_SETTINGS_KEY]: { ...(isPlainObject(current?.[STITCH_SETTINGS_KEY]) ? current[STITCH_SETTINGS_KEY] : {}), ...next },
 });
 
-async function writeStitchSettings(patch, actor = 'system') {
-  let next;
-  await updateSettingsWith((current) => {
-    next = normalizeStitchSettings({ ...normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]), ...patch });
-    return withSlice(current, next);
-  }, { actor });
-  return next;
-}
 
 const savedApiKey = (settings) => {
   const value = settings?.[STITCH_SETTINGS_KEY]?.apiKey;
@@ -127,11 +120,30 @@ export async function getStitchReportingStatus() {
 
 /** Save (or clear, with null) the workspace. A new workspace starts a new context. */
 export async function saveStitchWorkspace(workspaceId) {
-  const current = await readStitchSettings();
-  const changed = current.workspaceId !== workspaceId;
-  await writeStitchSettings(changed
-    ? { workspaceId, contextId: null, lastSentAt: null, lastAttemptAt: null, lastError: null }
-    : { workspaceId }, 'user');
+  await assertFeatureOn();
+  await updateSettingsWith(current => {
+    const stored = normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]);
+    const next = stored.workspaceId !== workspaceId
+      ? { ...stored, workspaceId, reportingEnabled: false, contextId: null, lastSentAt: null, lastAttemptAt: null, lastError: null }
+      : stored;
+    return withSlice(current, next);
+  }, { actor: 'user' });
+  return getStitchReportingStatus();
+}
+
+/** Explicit opt-in is separate from selecting a reporting destination or authenticating. */
+export async function saveStitchReportingEnabled(reportingEnabled, expectedWorkspaceId) {
+  await assertFeatureOn();
+  await updateSettingsWith(current => {
+    const stored = normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]);
+    if (reportingEnabled && !stored.workspaceId) {
+      throw new ServerError('Save a Stitch Loop workspace id first.', { status: 409, code: 'STITCH_WORKSPACE_MISSING' });
+    }
+    if (reportingEnabled && stored.workspaceId !== expectedWorkspaceId) {
+      throw new ServerError('The reporting workspace changed. Refresh before enabling metrics reporting.', { status: 409, code: 'STITCH_CONFIGURATION_CHANGED' });
+    }
+    return withSlice(current, { ...stored, reportingEnabled: reportingEnabled === true });
+  }, { actor: 'user' });
   return getStitchReportingStatus();
 }
 
@@ -181,7 +193,7 @@ const cliFailure = (result) => {
   const text = scrubHomePath(`${result.stderr || ''} ${result.stdout || ''}`).replace(/\s+/g, ' ').trim();
   if (result.timedOut) return 'The Stitch CLI timed out.';
   if (/NEEDS_LOOP_AUTH|NEEDS_STITCH_AUTH|AUTH_FAILED|AUTH_REQUIRED|not signed in|unauthenticated|401/i.test(text)) {
-    return 'Stitch did not accept the sign-in. Press Sign in with Google on the Stitch Loop reporting card, then retry.';
+    return 'Stitch did not accept the sign-in. Press Sign in with Google on the Stitch setup card, then retry.';
   }
   return (text || `The Stitch CLI exited with code ${result.code ?? 'unknown'}.`).slice(0, ERROR_MAX_CHARS);
 };
@@ -227,7 +239,7 @@ async function loadStitchCli() {
 /** Refuse Stitch work while the feature is off, so an off install never installs or spawns the CLI. */
 async function assertFeatureOn() {
   if (!(await isInstanceFeatureEnabled(STITCH_FEATURE_ID))) {
-    throw new ServerError('Stitch Loop reporting is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
+    throw new ServerError('Stitch is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
   }
 }
 
@@ -308,13 +320,14 @@ export async function sendStitchReport({ dryRun = false, reason = 'manual', deps
     // first CLI download can take a while; if the owner turns reporting off or
     // changes the workspace meanwhile, nothing more is spawned and no late
     // result is written over the new configuration.
-    const authorized = { workspaceId: status.workspaceId, contextId: status.contextId };
+    const authorized = { workspaceId: status.workspaceId, contextId: status.contextId, reportingEnabled: true };
     const payload = JSON.stringify(buildStitchContextPayload(await readReport()));
     const cliPath = await loadCli();
     const attemptAt = new Date().toISOString();
     const run = async (args) => {
       await assertStillAuthorized(authorized);
       const { apiKey } = await resolveAuth();
+      await assertStillAuthorized(authorized);
       return runStitch(cliPath, [...args, '--json', payload, ...(dryRun ? ['--dry-run'] : [])], authorized.workspaceId, apiKey, spawn);
     };
     let result;
@@ -348,15 +361,18 @@ export async function sendStitchReport({ dryRun = false, reason = 'manual', deps
 
 function assertSendable(status) {
   if (!status.enabled) {
-    throw new ServerError('Stitch Loop reporting is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
+    throw new ServerError('Stitch is off for this install. Turn it on in Settings > Features first.', { status: 409, code: 'STITCH_REPORTING_DISABLED' });
   }
   if (!status.workspaceId) {
     throw new ServerError('Save a Stitch Loop workspace id first.', { status: 409, code: 'STITCH_WORKSPACE_MISSING' });
   }
+  if (!status.reportingEnabled) {
+    throw new ServerError('Enable daily PortOS Metrics reporting before sending a report.', { status: 409, code: 'STITCH_REPORTING_OPT_IN_REQUIRED' });
+  }
 }
 
 const sameConfiguration = (settings, authorized) => settings.workspaceId === authorized.workspaceId
-  && settings.contextId === authorized.contextId;
+  && settings.contextId === authorized.contextId && settings.reportingEnabled === authorized.reportingEnabled;
 
 async function assertStillAuthorized(authorized) {
   const status = await getStitchReportingStatus();
@@ -369,6 +385,7 @@ async function assertStillAuthorized(authorized) {
 /** Record a send's outcome only if the configuration that authorized it is still the saved one. */
 async function writeSendResult(authorized, patch) {
   let applied = false;
+  if (!(await isInstanceFeatureEnabled(STITCH_FEATURE_ID))) return false;
   await updateSettingsWith((current) => {
     const stored = normalizeStitchSettings(current?.[STITCH_SETTINGS_KEY]);
     if (!sameConfiguration(stored, authorized)) return current;
@@ -381,7 +398,7 @@ async function writeSendResult(authorized, patch) {
 
 /** Whether the daily send is due. A failed attempt waits a full check interval before retrying. */
 export function isStitchReportDue(settings, now = Date.now()) {
-  if (!settings.workspaceId) return false;
+  if (!settings.reportingEnabled || !settings.workspaceId) return false;
   const lastSent = settings.lastSentAt ? Date.parse(settings.lastSentAt) : null;
   const lastAttempt = settings.lastAttemptAt ? Date.parse(settings.lastAttemptAt) : null;
   if (lastAttempt && now - lastAttempt < CHECK_INTERVAL_MS) return false;
@@ -392,7 +409,7 @@ let timer = null;
 
 async function tick() {
   const status = await getStitchReportingStatus();
-  if (!status.enabled) {
+  if (!status.enabled || !status.reportingEnabled || !status.workspaceId) {
     stopStitchReportingSchedule();
     return;
   }
@@ -408,17 +425,18 @@ export function stopStitchReportingSchedule() {
   timer = null;
 }
 
-/** Start or stop the daily schedule to match the feature flag. Off means no timer at all. */
-export async function reconcileStitchReportingSchedule() {
+/** Start or stop the opt-in daily schedule. Settings changes never send immediately. */
+export async function reconcileStitchReportingSchedule({ runImmediately = false } = {}) {
   const enabled = await isInstanceFeatureEnabled(STITCH_FEATURE_ID);
-  if (!enabled) {
+  const settings = await readStitchSettings();
+  if (!enabled || !settings.reportingEnabled || !settings.workspaceId) {
     stopStitchReportingSchedule();
     return false;
   }
   if (!timer) {
     timer = setInterval(runTick, CHECK_INTERVAL_MS);
     timer.unref?.();
-    runTick();
+    if (runImmediately) runTick();
   }
   return true;
 }
@@ -432,5 +450,5 @@ export function startStitchReportingSchedule() {
       reconcileStitchReportingSchedule().catch((error) => console.log(`⚠️ Stitch Loop schedule reconcile skipped: ${error?.message || error}`));
     });
   }
-  return reconcileStitchReportingSchedule();
+  return reconcileStitchReportingSchedule({ runImmediately: true });
 }

@@ -60,8 +60,9 @@ router.get('/portos-metrics/stitch', asyncHandler(async (req, res) => {
 
 router.put('/portos-metrics/stitch', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const { workspaceId } = validateRequest(stitchWorkspaceSchema, req.body ?? {});
-  res.json(await (await stitchReporting()).saveStitchWorkspace(workspaceId));
+  const input = validateRequest(stitchWorkspaceSchema, req.body ?? {});
+  const service = await stitchReporting();
+  res.json(await ('reportingEnabled' in input ? service.saveStitchReportingEnabled(input.reportingEnabled, input.expectedWorkspaceId) : service.saveStitchWorkspace(input.workspaceId)));
 }));
 
 router.post('/portos-metrics/stitch/send', asyncHandler(async (req, res) => {

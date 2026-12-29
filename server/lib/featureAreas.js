@@ -67,7 +67,7 @@ export const FEATURE_AREAS = Object.freeze([
     ],
   }),
   area({
-    id: 'stitch-loop', label: 'Stitch Loop reporting', instanceFeatureId: 'stitch-loop',
+    id: 'stitch-loop', label: 'Stitch', instanceFeatureId: 'stitch-loop',
     codeGlobs: [
       'server/services/portosMetrics/stitchReporting*',
       'server/services/stitchBrowser/**',
