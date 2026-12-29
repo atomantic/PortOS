@@ -3,7 +3,9 @@
 # A red push or scheduled run opens the issue at once with the failed tests,
 # which each job has already run twice. A failure outside the tests gets one
 # failed-job rerun first, and a runner-capacity failure dispatches up to two
-# delayed retries via ci-capacity-retry.yml. A conclusive green run closes the issue.
+# delayed retries via ci-capacity-retry.yml (non-success delayed retry runs
+# feed back here so failures, timeouts, or cancellations still alert on main).
+# A conclusive green run closes the issue.
 #
 # This is a `workflow_run` consumer rather than a job in ci.yml because release.yml
 # calls ci.yml, and a called workflow's jobs cannot hold a permission the calling
@@ -12,19 +14,19 @@
 # SECURITY: `workflow_run` runs this workflow's default-branch copy with a writable
 # token, so it never builds or executes the run under test. Its only inputs from
 # that run are metadata passed as environment variables, validated in
-# scripts/ci-nightly-report.js as a branch name, an event name, a conclusion, a
-# numeric run id and attempt, and a hex SHA.
+# scripts/ci-nightly-report.js as a workflow name, branch name, event name,
+# conclusion, numeric run id and attempt, and hex SHA.
 name: Main health
 
 # Names the CI run this report covers. `workflow_run` workflows run on the default
 # branch's latest commit, not the triggering run's, so the run's head_sha cannot
-# bind a report to its CI run; server/services/mainHealthClosure.js reads this
-# title instead (#18093).
-run-name: Main health for CI run ${{ github.event.workflow_run.id }}
+# bind a report to its CI run; server/services/mainHealthClosure.js reads the
+# `Main health for CI run <id>` title instead (#18093).
+run-name: ${{ github.event.workflow_run.name == 'CI' && format('Main health for CI run {0}', github.event.workflow_run.id) || format('Main health for delayed retry run {0}', github.event.workflow_run.id) }}
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Delayed CI capacity retry]
     types: [completed]
     branches: [main]
 
@@ -40,8 +42,15 @@ jobs:
   report:
     name: Update the main-is-red issue
     if: >-
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
-      && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+      (
+        github.event.workflow_run.name == 'CI'
+        && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
+        && (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+      ) || (
+        github.event.workflow_run.name == 'Delayed CI capacity retry'
+        && github.event.workflow_run.event == 'workflow_dispatch'
+        && github.event.workflow_run.conclusion != 'success'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `issues: write` creates, updates and closes the one issue; `actions: write`
@@ -60,6 +69,8 @@ jobs:
       - name: Report the main CI verdict
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          CI_WORKFLOW_TITLE: ${{ github.event.workflow_run.display_title }}
           CI_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           CI_RUN_ID: ${{ github.event.workflow_run.id }}
           CI_RUN_SHA: ${{ github.event.workflow_run.head_sha }}

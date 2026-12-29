@@ -39,6 +39,9 @@ concurrency:
 jobs:
   retry:
     name: Wait and retry unacquired CI jobs
+    # Restrict the manually dispatchable write-token job to main so dispatches
+    # against feature branches never run with actions: write.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Max backoff is 20 minutes (attempt 2) plus checkout and API checks.
     timeout-minutes: 30

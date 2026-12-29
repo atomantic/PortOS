@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { backoffMinutesForAttempt, runDelayedCapacityRetry } from './ci-capacity-retry.js';
+
+const REPO_ROOT = join(import.meta.dirname, '..');
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -237,5 +241,36 @@ describe('runDelayedCapacityRetry', () => {
     expect(result).toEqual({ ran: false, action: 'skipped', reason: 'invalid-input', syncFailed: false });
     expect(sleepImpl).not.toHaveBeenCalled();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('skips without sleeping when GITHUB_REF is not refs/heads/main', async () => {
+    const sleepImpl = vi.fn(async () => {});
+    const { fetchImpl } = stubFetch({});
+    const result = await runDelayedCapacityRetry({
+      env: { ...ENV, GITHUB_REF: 'refs/heads/feature/manual-dispatch' },
+      logger,
+      writeSummary: vi.fn(),
+      fetchImpl,
+      sleepImpl,
+    });
+    expect(result).toEqual({ ran: false, action: 'skipped', reason: 'non-main-ref', syncFailed: false });
+    expect(sleepImpl).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('delayed capacity retry workflow contracts', () => {
+  it('restricts the write-token job in ci-capacity-retry.yml to refs/heads/main', () => {
+    const workflow = readFileSync(join(REPO_ROOT, '.github/workflows/ci-capacity-retry.yml'), 'utf8');
+    expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
+  });
+
+  it('wires non-success Delayed CI capacity retry completions back into main-health.yml', () => {
+    const mainHealth = readFileSync(join(REPO_ROOT, '.github/workflows/main-health.yml'), 'utf8');
+    expect(mainHealth).toContain('workflows: [CI, Delayed CI capacity retry]');
+    expect(mainHealth).toContain("github.event.workflow_run.name == 'Delayed CI capacity retry'");
+    expect(mainHealth).toContain("github.event.workflow_run.conclusion != 'success'");
+    expect(mainHealth).toContain('CI_WORKFLOW_NAME: ${{ github.event.workflow_run.name }}');
+    expect(mainHealth).toContain("format('Main health for CI run {0}', github.event.workflow_run.id)");
   });
 });

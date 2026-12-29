@@ -50,6 +50,8 @@ const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 export const CAPACITY_ATTEMPT_LIMIT = 3;
 export const CAPACITY_RETRY_WORKFLOW = 'ci-capacity-retry.yml';
+export const CAPACITY_RETRY_WORKFLOW_NAME = 'Delayed CI capacity retry';
+const DELAYED_RETRY_TITLE_RE = /^Delayed capacity retry for CI run ([1-9]\d{0,19}) \(attempt ([1-9]\d{0,5})\)$/;
 const RECOVERY_LINE_START = 'Green again at ';
 const FULL_CI_GATE_JOB = 'Full CI Gate';
 // The primary server suite runs on every non-scoped main push plan and is skipped by the generated-snapshot plan (#18457).
@@ -203,6 +205,18 @@ export async function readMainRun(target, fetchImpl, logger) {
   const run = await githubJson(fetchImpl, url, target.token, { timeoutMs: API_TIMEOUT_MS, logger });
   const path = typeof run?.path === 'string' && run.path.split('@', 1)[0];
   return path === '.github/workflows/ci.yml' && isMainRun(run) && isUsableRun(run) ? run : null;
+}
+
+async function readRetryRun(target, fetchImpl, logger) {
+  const url = `${target.repoPath}/actions/runs/${target.runId}`;
+  const run = await githubJson(fetchImpl, url, target.token, { timeoutMs: API_TIMEOUT_MS, logger });
+  const path = typeof run?.path === 'string' && run.path.split('@', 1)[0];
+  return path === `.github/workflows/${CAPACITY_RETRY_WORKFLOW}`
+    && run?.head_branch === 'main'
+    && run?.event === 'workflow_dispatch'
+    && isUsableRun(run)
+    ? run
+    : null;
 }
 
 export function readRedJobs(run, target, fetchImpl) {
@@ -488,11 +502,15 @@ export async function reportMainHealth({
   writeSummary = writeStepSummary,
   fetchImpl = globalThis.fetch,
 } = {}) {
+  const workflowName = String(env.CI_WORKFLOW_NAME || '').trim();
   const conclusion = String(env.CI_RUN_CONCLUSION || '').trim();
   const head = String(env.CI_RUN_SHA || '').trim();
   const runId = String(env.CI_RUN_ID || '').trim();
   const runAttempt = Number(env.CI_RUN_ATTEMPT);
   const target = currentRunTargetFromEnv({ ...env, GITHUB_RUN_ID: runId });
+  if (workflowName === CAPACITY_RETRY_WORKFLOW_NAME) {
+    return reportDelayedRetryFailure({ env, logger, writeSummary, fetchImpl, target, conclusion, runId, runAttempt });
+  }
   const red = RED_CONCLUSIONS.has(conclusion);
   if (env.CI_RUN_BRANCH !== 'main' || !MAIN_EVENTS.has(env.CI_RUN_EVENT) || (!red && conclusion !== 'success')) {
     logger.log(`⏭️ Main health skipped: ${env.CI_RUN_EVENT || 'unknown'} run on ${env.CI_RUN_BRANCH || 'unknown'} concluded ${conclusion || 'unknown'}.`);
@@ -510,6 +528,99 @@ export async function reportMainHealth({
   if (flaky.summary) writeSummary(flaky.summary);
   const alert = await updateAlert({ env, logger, writeSummary, fetchImpl, target, red, conclusion, head, runId, runAttempt, repoUrl, runUrl });
   return flaky.ok ? alert : { ...alert, syncFailed: true };
+}
+
+/**
+ * Handle a non-success completion of `ci-capacity-retry.yml` on `main`.
+ *
+ * When a delayed capacity retry cannot acquire a runner, times out, is
+ * cancelled, or fails to read/rerun the original CI run, `main-health.yml`
+ * receives its `workflow_run` completion inside the single-writer concurrency
+ * group so the original red `main` CI run never silently loses alerting.
+ */
+async function reportDelayedRetryFailure({ env, logger, writeSummary, fetchImpl, target, conclusion, runId, runAttempt }) {
+  if (env.CI_RUN_BRANCH !== 'main' || env.CI_RUN_EVENT !== 'workflow_dispatch' || !conclusion || conclusion === 'success') {
+    logger.log(`⏭️ Main health skipped: delayed retry ${env.CI_RUN_EVENT || 'unknown'} run on ${env.CI_RUN_BRANCH || 'unknown'} concluded ${conclusion || 'unknown'}.`);
+    return { ran: false };
+  }
+  if (!target || !positiveInteger(runAttempt)) {
+    logger.log('⏭️ Main health skipped: no usable delayed retry run environment.');
+    return { ran: false };
+  }
+  const serverUrl = /^https:\/\/[a-z0-9.-]+$/i.test(env.GITHUB_SERVER_URL || '') ? env.GITHUB_SERVER_URL : 'https://github.com';
+  const repoUrl = `${serverUrl}/${env.GITHUB_REPOSITORY}`;
+  const retryRunUrl = `${repoUrl}/actions/runs/${runId}`;
+  let report;
+  const noChange = { ran: true, action: 'none', syncFailed: false };
+  const syncFailure = (message) => {
+    logger.error?.(`⚠️ Main health could not sync delayed retry failure: ${message}`);
+    return { ran: true, report, action: 'none', syncFailed: true };
+  };
+
+  const retryRun = await readRetryRun(target, fetchImpl, logger);
+  if (!retryRun || String(retryRun.id) !== runId) {
+    return syncFailure(`delayed retry run #${runId} could not be verified against ${CAPACITY_RETRY_WORKFLOW}.`);
+  }
+  if (retryRun.run_attempt !== runAttempt || retryRun.status !== 'completed' || retryRun.conclusion !== conclusion) {
+    logger.log(`⏭️ Main health skipped: delayed retry run #${runId} no longer matches its failed attempt.`);
+    return noChange;
+  }
+  const titleMatch = DELAYED_RETRY_TITLE_RE.exec(String(retryRun.display_title || '').trim());
+  if (!titleMatch) {
+    return syncFailure(`delayed retry run #${runId} ended with ${conclusion} without a parseable CI run target.`);
+  }
+  const ciRunId = titleMatch[1];
+  const failedAttempt = Number(titleMatch[2]);
+
+  const runs = await readMainRuns(target, fetchImpl, logger);
+  if (!runs) return syncFailure('recent main CI runs could not be read.');
+  const listedRun = runs.find((run) => String(run.id) === ciRunId);
+  const current = listedRun ?? await readMainRun({ ...target, runId: ciRunId }, fetchImpl, logger);
+  if (!current || String(current.id) !== ciRunId) {
+    return syncFailure(`original CI run #${ciRunId} could not be verified against main CI.`);
+  }
+  if (current.run_attempt !== failedAttempt || current.status !== 'completed' || !RED_CONCLUSIONS.has(current.conclusion)) {
+    logger.log(`⏭️ Main health skipped: CI run #${ciRunId} is no longer on failed attempt ${failedAttempt}.`);
+    return noChange;
+  }
+
+  const superseding = await findSupersedingRun({ runs, current, red: true, target, fetchImpl, logger });
+  if (superseding.error) return syncFailure(superseding.error);
+  if (superseding.superseding) {
+    logger.log(`⏭️ Main health skipped: newer CI run #${superseding.superseding.id} supersedes run #${ciRunId}.`);
+    return noChange;
+  }
+  if (!listedRun) {
+    return syncFailure(`CI run #${ciRunId} is outside the recent main CI run list, with no newer verdict found there.`);
+  }
+
+  const outcomes = await readRedJobs(current, target, fetchImpl);
+  if (!outcomes) return syncFailure(`jobs for CI run #${ciRunId} attempt ${failedAttempt} could not be read.`);
+  if (!isCapacityOnly(outcomes)) {
+    logger.log(`⏭️ Main health skipped: CI run #${ciRunId} attempt ${failedAttempt} is not a capacity-only failure.`);
+    return noChange;
+  }
+
+  const existing = await findOpenMainRedIssue(target, fetchImpl, logger);
+  if (existing === undefined) return syncFailure('the open issue list could not be read.');
+  const currentEventTier = runEventTier(current);
+  const existingTier = existing === null ? null : (parseRequiredRecoveryTier(existing.body) ?? 'full');
+  const requiredTier = existingTier === 'full' || currentEventTier === 'full' ? 'full' : 'push';
+  const preserveFullBody = existing !== null && existingTier === 'full' && currentEventTier === 'push';
+  const ciRunUrl = `${repoUrl}/actions/runs/${ciRunId}`;
+  report = `Delayed capacity retry for CI run #${ciRunId} (attempt ${failedAttempt}) ended with \`${conclusion}\` (${retryRunUrl}). No runner was acquired for: ${outcomes.neverStarted.join(', ')}.`;
+  const capacityDetail = `${report}\n\nRun: ${ciRunUrl}\nRetry run: ${retryRunUrl}\nTested commit: \`${current.head_sha.slice(0, 9)}\``;
+  const fallbackBody = `${capacityDetail}\nRequired recovery tier: ${requiredTier}\n\nThe next green ${requiredTier === 'push' ? 'push or full' : 'full'} CI run closes this issue.`;
+  const issueBody = preserveFullBody ? mergePushFailureIntoFullBody(existing.body, capacityDetail, fallbackBody) : fallbackBody;
+  logger.log(report);
+  writeSummary(report);
+
+  const { action, ok } = await syncMainRedIssue({
+    existing, red: true, target, fetchImpl, logger, body: issueBody, runUrl: ciRunUrl, head: current.head_sha,
+  });
+  const log = ok ? logger.log : logger.error;
+  log.call(logger, `${ok ? '📋' : '⚠️'} main-is-red issue: ${action}${ok ? '' : ' (failed)'}`);
+  return { ran: true, report, action, syncFailed: !ok };
 }
 
 /** Open, update or close the alert for one verified run environment. */

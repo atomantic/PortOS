@@ -62,6 +62,12 @@ export async function runDelayedCapacityRetry({
   fetchImpl = globalThis.fetch,
   sleepImpl = delay,
 } = {}) {
+  const githubRef = String(env.GITHUB_REF || '').trim();
+  if (githubRef && githubRef !== 'refs/heads/main') {
+    logger.log(`⏭️ Delayed capacity retry skipped: ref ${githubRef} is not refs/heads/main.`);
+    return { ran: false, action: 'skipped', reason: 'non-main-ref', syncFailed: false };
+  }
+
   const runId = String(env.CI_RUN_ID || '').trim();
   const runAttempt = Number(env.CI_RUN_ATTEMPT);
   const runEvent = String(env.CI_RUN_EVENT || '').trim();
