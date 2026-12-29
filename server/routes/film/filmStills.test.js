@@ -15,7 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
-const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [] }));
+const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [], media: {} }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
@@ -25,7 +25,14 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 // The Film Cast tab's links live in Postgres; a test names them directly.
 vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
   ...await original(), listIngredientsForRef: async () => state.linked,
+  listMediaForIngredients: async (ids) => new Map(ids.map((id) => [id, state.media[id] ?? []])),
+  updateIngredientPayloadKeys: async (id, update) => {
+    const { ingredient } = state.linked.find((row) => row.ingredient.id === id);
+    Object.assign(ingredient.payload, update(ingredient.payload));
+    return { ingredient };
+  },
 }));
+vi.mock('../../services/catalog/catalogCanonProjection.js', () => ({ projectToCanon: vi.fn(async () => ({ written: 0 })) }));
 vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
 // Character sheets are rendered into the store by the sheet pipeline; the test names them directly.
 vi.mock('../../services/writersRoom/characters.js', async (original) => {
@@ -86,6 +93,7 @@ beforeEach(() => {
   state.settings = CODEX;
   state.sheets = {};
   state.linked = [];
+  state.media = {};
   let next = 0;
   state.enqueue.mockImplementation(async () => ({ jobId: `still-job-${++next}`, position: next }));
 });
@@ -517,5 +525,63 @@ describe('Film stills batch', () => {
       expect(res.body).toMatchObject({ retried: 0, skipped: 1, changed: [] });
       expect(state.enqueue).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('Film stills and a cast member\'s guide-only photographic sheet (#27729)', () => {
+  const sheet = (mediaKey, over = {}) => ({ mediaKey, kind: 'reference', role: 'sheet:photographic', library: { guide: true }, ...over });
+  const cast = async (media, files = media.map((row) => row.mediaKey)) => {
+    state.linked = [{ role: 'character', ingredient: { id: 'cat-mara', type: 'character', name: 'MARA', payload: {} } }];
+    state.media = { 'cat-mara': media };
+    await mkdir(PATHS.images, { recursive: true });
+    await Promise.all(files.map((file) => writeFile(join(PATHS.images, file), 'png')));
+    const film = await screenplay();
+    const base = `/api/writers-room/works/${film.workId}`;
+    const preview = async () => (await request(app).post(`${base}/film/stills/preview`).send({ ...film.snapshot, shotIds: ['A2', 'A4'] })).body.shots;
+    return { ...film, base, preview };
+  };
+
+  it('names the one guide in the preview, sends it once, and leaves a shot without the character alone', async () => {
+    const { base, snapshot, preview } = await cast([
+      sheet('guide-one.png'),
+      // None of these may stand in: unmarked, illustrated, another form, rated bad, or not a sheet.
+      sheet('unmarked.png', { library: {} }), sheet('drawn.png', { role: 'sheet:standard' }),
+      sheet('older.png', { role: 'sheet:photographic@form-old' }), sheet('bad.png', { library: { guide: true, review: { status: 'bad' } } }),
+      sheet('pose.png', { role: null }),
+    ]);
+    const [keeper, rain] = await preview();
+    expect(keeper.referenceFiles).toEqual(['guide-one.png']);
+    expect(keeper.promptAdditions).toContainEqual(expect.objectContaining({ label: 'Reference sheet: Mara', referenceImages: ['guide-one.png'] }));
+    expect(keeper.skippedReferences).toEqual([]);
+    expect(rain.referenceFiles).toEqual([]);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.linked[0].ingredient.payload).toEqual({});
+    await request(app).post(`${base}/film/stills`).send({ ...snapshot, shotIds: ['A2'] });
+    expect(state.enqueue.mock.calls[0][0].params.referenceImagePaths).toEqual([expect.stringContaining('guide-one.png')]);
+
+    // Removing the guide mark removes the fallback.
+    state.media['cat-mara'] = [sheet('guide-one.png', { library: { guide: false } })];
+    expect((await preview())[0].referenceFiles).toEqual([]);
+  });
+
+  it('waits for a choice between several guides, then sends the chosen one', async () => {
+    const { base, preview } = await cast([sheet('front.png'), sheet('face.png', { role: 'sheet:face' })]);
+    const [waiting] = await preview();
+    expect(waiting.referenceFiles).toEqual([]);
+    expect(waiting.skippedReferences).toEqual([expect.objectContaining({ name: 'Mara', reason: 'ambiguous' })]);
+    const stale = await request(app).put(`${base}/cast/guide-sheet`).send({ ingredientId: 'cat-mara', filename: 'other.png' });
+    expect(stale.status).toBe(409);
+    const chosen = await request(app).put(`${base}/cast/guide-sheet`).send({ ingredientId: 'cat-mara', filename: 'face.png' });
+    expect(chosen.status, JSON.stringify(chosen.body)).toBe(200);
+    expect(state.linked[0].ingredient.payload).toEqual({ referenceSheets: { face: 'face.png' } });
+    expect((await preview())[0].referenceFiles).toEqual(['face.png']);
+  });
+
+  it('reports a guide whose file is gone instead of sending it', async () => {
+    const { preview } = await cast([sheet('gone.png')], []);
+    const [keeper] = await preview();
+    expect(keeper.skippedReferences).toEqual([expect.objectContaining({ filename: 'gone.png', reason: 'missing' })]);
+    expect(keeper).not.toHaveProperty('referenceImageFiles');
+    expect(keeper.promptAdditions.filter(({ label }) => label.startsWith('Reference sheet'))).toEqual([]);
   });
 });

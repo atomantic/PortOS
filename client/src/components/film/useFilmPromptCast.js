@@ -1,10 +1,15 @@
 // The work's cast (its Writers Room bible merged with the Catalog cast linked in Film) as flat records for composing a shot's visual prompt.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import useCatalogRefsChanged from '../../hooks/useCatalogRefsChanged.js';
-import { getWorkCast } from '../../services/apiWritersRoom.js';
+import { chooseWorkCastGuideSheet, getWorkCast } from '../../services/apiWritersRoom.js';
 
 const NONE = Object.freeze([]);
+
+const castOf = (data) => ({
+  characters: Array.isArray(data?.characters) ? data.characters : NONE,
+  places: Array.isArray(data?.places) ? data.places : NONE,
+});
 
 /**
  * Read when `enabled`, and again when the Cast tab links or unlinks something (`castRevision` for own edits,
@@ -22,14 +27,14 @@ export default function useFilmPromptCast(workId, enabled, castRevision = 0) {
     getWorkCast(workId, { silent: true })
       .then((data) => {
         if (!active) return;
-        setCast({
-          characters: Array.isArray(data?.characters) ? data.characters : NONE,
-          places: Array.isArray(data?.places) ? data.places : NONE,
-        });
+        setCast(castOf(data));
         setStatus('ready');
       })
       .catch(() => { if (active) setStatus('error'); });
     return () => { active = false; };
   }, [workId, enabled, castRevision, pushed]);
-  return useMemo(() => ({ status, characters: cast?.characters ?? NONE, places: cast?.places ?? NONE }), [status, cast]);
+  // `request` toasts a refused pick; the cast shown stays as it was.
+  const chooseGuide = useCallback(({ ingredientId, filename }) => chooseWorkCastGuideSheet(workId, { ingredientId, filename })
+    .then((data) => setCast(castOf(data)), () => {}), [workId]);
+  return useMemo(() => ({ status, characters: cast?.characters ?? NONE, places: cast?.places ?? NONE, chooseGuide }), [status, cast, chooseGuide]);
 }

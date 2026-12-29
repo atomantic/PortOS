@@ -17,7 +17,7 @@ import {
 import { failedStillShots } from './filmTakes.js';
 
 const NO_PIN = { imageMode: null, imageModelId: null };
-const SKIPPED_WHY = { missing: 'the file is not in the gallery', unsupported: 'this renderer takes no more reference images' };
+const SKIPPED_WHY = { missing: 'the file is not in the gallery', unsupported: 'this renderer takes no more reference images', ambiguous: 'several guide sheets qualify; choose one in the shot\'s prompt panel' };
 
 /**
  * `scenes` are the plan's shots, `stableIds` the ones with their own SHOT note (a take can only be

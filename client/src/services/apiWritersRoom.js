@@ -10,6 +10,7 @@ export const importFilmBundle = (file, options = {}) => request('/writers-room/w
 
 // The work's bible merged with its linked Catalog cast: `{ characters, places }` as Film composes prompts from them.
 export const getWorkCast = (id, options = {}) => request(`/writers-room/works/${enc(id)}/cast`, options);
+export const chooseWorkCastGuideSheet = (id, body, options = {}) => request(`/writers-room/works/${enc(id)}/cast/guide-sheet`, { method: 'PUT', body: JSON.stringify(body), ...options });
 
 // Folders
 export const listWritersRoomFolders = (options = {}) => request('/writers-room/folders', options);

@@ -13,7 +13,7 @@ import {
   writersRoomDraftSaveSchema, writersRoomSnapshotSchema, writersRoomExerciseCreateSchema,
   writersRoomExerciseFinishSchema, writersRoomAnalysisCreateSchema, writersRoomPolishStartSchema,
   writersRoomPolishRevertSchema, writersRoomLiveSuggestSchema, writersRoomLiveRenderPreviewSchema,
-  writersRoomCdBridgeSuggestSchema, writersRoomCdBridgeSendSchema, writersRoomCharacterCreateSchema,
+  writersRoomCdBridgeSuggestSchema, writersRoomCdBridgeSendSchema, writersRoomCharacterCreateSchema, writersRoomCastGuideSheetSchema,
   writersRoomCharacterUpdateSchema, writersRoomPlaceCreateSchema, writersRoomPlaceUpdateSchema,
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
   writersRoomSceneImageBodySchema } from '../lib/pipeline/pipelineValidation.js';
@@ -310,6 +310,13 @@ router.get('/works/:id/synced-review', asyncHandler(async (req, res) => {
 router.get('/works/:id/cast', asyncHandler(async (req, res) => {
   const { loadWorkCast } = await import('../services/writersRoom/workCast.js');
   res.json(await loadWorkCast(req.params.id));
+}));
+
+// The director's pick among a cast member's photographic guide sheets; answers the fresh cast.
+router.put('/works/:id/cast/guide-sheet', asyncHandler(async (req, res) => {
+  const data = validateRequest(writersRoomCastGuideSheetSchema, req.body || {});
+  const { chooseWorkCastGuideSheet } = await import('../services/writersRoom/workCast.js');
+  res.json(await chooseWorkCastGuideSheet(req.params.id, data));
 }));
 
 router.get('/works/:id/characters', asyncHandler(async (req, res) => {

@@ -527,6 +527,11 @@ const wrCharacterFields = Object.freeze({
   relationshipLinks: wrRelationshipLinksField.optional(),
   ...wrCharFrameworkFields,
 });
+export const writersRoomCastGuideSheetSchema = z.object({
+  ingredientId: z.string().trim().min(1).max(80),
+  filename: z.string().trim().min(1).max(512),
+}).strict();
+
 export const writersRoomCharacterCreateSchema = z.object({
   name: z.string().trim().min(1).max(200),
   ...wrCharacterFields,

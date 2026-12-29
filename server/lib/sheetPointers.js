@@ -8,6 +8,10 @@ import { isPlainObject } from './objects.js';
 
 // Standard sheets retain their legacy field; other variants use map slots.
 export const LEGACY_SHEET_VARIANT_ID = 'standard';
+// The character sheet variants that are photographs of a person (universeCharacterSheet.js SHEET_VARIANTS), by label.
+export const PHOTOGRAPHIC_SHEET_VARIANT_LABELS = Object.freeze({
+  photographic: 'Photographic turnaround', single: 'Standard sheet', face: 'Face sheet',
+});
 
 /** Read the persisted reference-sheet filename for a variant. Returns the
  *  string filename or null. The single read-side helper every consumer

@@ -65,7 +65,7 @@ export function checkedFilmScript(work, body, input) {
 export function composeFilmShot(work, active, shot, { characters, places, clip = false }) {
   const finishing = active.finishing?.shots?.[shot.sceneId];
   const visual = shotVisual(shot, finishing?.prompt);
-  const { prompt, additions, referenceFiles, references, motion } = composeShotPrompt({
+  const { prompt, additions, referenceFiles, references, guideChoices, motion } = composeShotPrompt({
     title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
     // The panel's own inputs: Mirror asks for screen travel the other way, and the shot's effective camera setup.
     mirrored: finishing?.mirror === true, camera: filmShotCamera(active.finishing, shot.sceneId),
@@ -73,7 +73,7 @@ export function composeFilmShot(work, active, shot, { characters, places, clip =
   });
   return {
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,
-    hasTake: hasUsableFilmPicture(shot), composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references,
+    hasTake: hasUsableFilmPicture(shot), composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references, guideChoices,
   };
 }
 
@@ -204,7 +204,12 @@ export async function previewFilmStills(workId, input) {
   const { plan, target } = await loadStillsInput(workId, input);
   const { previewImagePrompt } = await import('../imageGen/promptPreview.js');
   const shots = await mapWithConcurrency(plan.shots, 4, async shot => ({
-    ...shot, skippedReferences: splitReferences(shot, target).skipped, ...(await previewImagePrompt(stillBody(workId, plan, shot, target))),
+    ...shot,
+    skippedReferences: [
+      ...splitReferences(shot, target).skipped,
+      ...shot.guideChoices.map(({ characterId, name }) => ({ name, filename: characterId, reason: 'ambiguous' })),
+    ],
+    ...(await previewImagePrompt(stillBody(workId, plan, shot, target))),
   }));
   const usd = perImageUsd(target);
   return {

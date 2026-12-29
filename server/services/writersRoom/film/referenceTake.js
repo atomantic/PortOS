@@ -38,7 +38,7 @@ const fail = (message, status = 422, code = 'FILM_REFERENCE_TAKE') => new Server
 const stale = (message) => fail(message, 409, 'FILM_REFERENCE_STALE');
 const checkRun = createKeyCachedQueue();
 const isMp4 = (filename) => extname(filename).toLowerCase() === '.mp4';
-const guideFiles = (entry) => [...new Set([...listSheetPointers(entry).map((sheet) => sheet.filename), entry.primaryImageRef, ...(entry.imageRefs ?? [])].filter(Boolean))];
+const guideFiles = (entry) => [...new Set([...listSheetPointers(entry).map((sheet) => sheet.filename), ...(entry.guideSheets ?? []).map((sheet) => sheet.filename), entry.primaryImageRef, ...(entry.imageRefs ?? [])].filter(Boolean))];
 
 const locate = (filename) => {
   const gallery = resolveGalleryImage(filename);
