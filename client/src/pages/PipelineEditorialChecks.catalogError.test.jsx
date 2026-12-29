@@ -72,6 +72,17 @@ describe('PipelineEditorialChecks — failed catalog read', () => {
     getEditorialHealth.mockResolvedValue(null);
   });
 
+  it('distinguishes a malformed catalog response from a successfully loaded empty registry', async () => {
+    getEditorialChecks.mockResolvedValueOnce({}).mockResolvedValueOnce({ checks: [] });
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid editorial check catalog');
+    expect(screen.queryByText('No checks match these filters.')).toBeNull();
+    expect(screen.queryByText('No editorial checks are registered.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No editorial checks are registered.')).toBeVisible();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
   it('shows a load error with Retry instead of "No editorial checks are registered", then loads the catalog', async () => {
     getEditorialChecks.mockRejectedValueOnce(new Error('Server unavailable'));
     renderPage();

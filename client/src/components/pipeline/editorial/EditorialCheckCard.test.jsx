@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import EditorialCheckCard from './EditorialCheckCard';
 
 const check = {
@@ -16,7 +17,27 @@ const check = {
   ],
 };
 
+const openDetails = () => fireEvent.click(screen.getByRole('button', { name: /details for/i }));
+
 describe('EditorialCheckCard', () => {
+  it('opens with the keyboard and returns focus to the disclosure on Escape', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(<EditorialCheckCard check={check} onToggle={onToggle} onConfigSave={vi.fn()} onSeveritySave={vi.fn()} />);
+    const details = screen.getByRole('button', { name: `Details for ${check.label}` });
+    expect(details).toHaveAccessibleDescription(/rule.*low/i);
+    expect(screen.queryByText(check.description)).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    details.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText(check.description)).toBeVisible();
+    screen.getByRole('combobox').focus();
+    await user.keyboard('{Escape}');
+    expect(details).toHaveFocus();
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
   it('toggles enable through onToggle with the negated value', () => {
     const onToggle = vi.fn();
     render(<EditorialCheckCard check={check} onToggle={onToggle} onConfigSave={vi.fn()} />);
@@ -29,13 +50,13 @@ describe('EditorialCheckCard', () => {
     const { container } = render(
       <EditorialCheckCard check={check} idScope="issue" onToggle={vi.fn()} onConfigSave={vi.fn()} onSeveritySave={onSeveritySave} />,
     );
+    openDetails();
     // The severity control's id folds in the section scope; the label still pairs.
     const select = screen.getByRole('combobox', { name: /severity for/i });
     expect(select.id).toBe('sev-issue-naming.dissimilar-names');
     expect(container.querySelector('label[for="sev-issue-naming.dissimilar-names"]')).not.toBeNull();
     // The config input id is scoped too.
-    fireEvent.click(screen.getByRole('button', { name: /configure/i }));
-    expect(screen.getByLabelText('Minimum shared signals to flag').id)
+    expect(screen.getByLabelText(/^Minimum shared signals to flag for /).id)
       .toBe('cfg-issue-naming.dissimilar-names-minSharedSignals');
     // The API callback still uses the bare check id, not the scoped DOM id.
     fireEvent.change(select, { target: { value: 'high' } });
@@ -45,8 +66,8 @@ describe('EditorialCheckCard', () => {
   it('commits a clamped config value on blur, merged onto the existing config', () => {
     const onConfigSave = vi.fn();
     render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={onConfigSave} />);
-    fireEvent.click(screen.getByRole('button', { name: /configure/i }));
-    const input = screen.getByLabelText('Minimum shared signals to flag');
+    openDetails();
+    const input = screen.getByLabelText(/^Minimum shared signals to flag for /);
     fireEvent.change(input, { target: { value: '9' } }); // above max 5
     fireEvent.blur(input);
     expect(onConfigSave).toHaveBeenCalledWith('naming.dissimilar-names', { minSharedSignals: 5 });
@@ -55,8 +76,8 @@ describe('EditorialCheckCard', () => {
   it('keeps the value being typed when the saved one changes, and otherwise shows the saved one', () => {
     const card = (minSharedSignals) => <EditorialCheckCard check={{ ...check, config: { minSharedSignals } }} onToggle={vi.fn()} onConfigSave={vi.fn()} />;
     const { rerender } = render(card(2));
-    fireEvent.click(screen.getByRole('button', { name: /configure/i }));
-    const input = screen.getByLabelText('Minimum shared signals to flag');
+    openDetails();
+    const input = screen.getByLabelText(/^Minimum shared signals to flag for /);
     rerender(card(3));
     expect(input.value).toBe('3');
     fireEvent.change(input, { target: { value: '9' } });
@@ -72,8 +93,8 @@ describe('EditorialCheckCard', () => {
   it('does not save when the committed value is unchanged', () => {
     const onConfigSave = vi.fn();
     render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={onConfigSave} />);
-    fireEvent.click(screen.getByRole('button', { name: /configure/i }));
-    const input = screen.getByLabelText('Minimum shared signals to flag');
+    openDetails();
+    const input = screen.getByLabelText(/^Minimum shared signals to flag for /);
     fireEvent.blur(input); // still 2
     expect(onConfigSave).not.toHaveBeenCalled();
   });
@@ -81,12 +102,14 @@ describe('EditorialCheckCard', () => {
   describe('per-check severity override (#1596)', () => {
     it('does not render the severity selector when onSeveritySave is absent', () => {
       render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={vi.fn()} />);
+      openDetails();
       expect(screen.queryByRole('combobox', { name: /severity for/i })).toBeNull();
     });
 
     it('defaults the selector to "Default" and commits a chosen level via onSeveritySave', () => {
       const onSeveritySave = vi.fn();
       render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={vi.fn()} onSeveritySave={onSeveritySave} />);
+      openDetails();
       const select = screen.getByRole('combobox', { name: /severity for/i });
       expect(select.value).toBe(''); // no stored override → "Default"
       fireEvent.change(select, { target: { value: 'high' } });
@@ -97,6 +120,7 @@ describe('EditorialCheckCard', () => {
       const onSeveritySave = vi.fn();
       const overridden = { ...check, severity: 'high', severityOverride: 'high' };
       render(<EditorialCheckCard check={overridden} onToggle={vi.fn()} onConfigSave={vi.fn()} onSeveritySave={onSeveritySave} />);
+      openDetails();
       const select = screen.getByRole('combobox', { name: /severity for/i });
       expect(select.value).toBe('high'); // seeded from the override
       fireEvent.change(select, { target: { value: '' } });
@@ -107,6 +131,7 @@ describe('EditorialCheckCard', () => {
   describe('per-series override (#1591)', () => {
     it('hides the override panel when no series is selected', () => {
       render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={vi.fn()} onSeriesConfigSave={vi.fn()} />);
+      openDetails();
       expect(screen.queryByRole('button', { name: /override for this series/i })).toBeNull();
     });
 
@@ -122,8 +147,9 @@ describe('EditorialCheckCard', () => {
           onSeriesConfigSave={onSeriesConfigSave}
         />,
       );
+      openDetails();
       fireEvent.click(screen.getByRole('button', { name: /override for this series/i }));
-      const input = screen.getByLabelText('Minimum shared signals to flag');
+      const input = screen.getByLabelText(/Minimum shared signals to flag .*this series/);
       expect(input.value).toBe('2'); // seeded from the global config
       fireEvent.change(input, { target: { value: '4' } });
       fireEvent.blur(input);
@@ -142,8 +168,9 @@ describe('EditorialCheckCard', () => {
           onSeriesConfigSave={vi.fn()}
         />,
       );
+      openDetails();
       fireEvent.click(screen.getByRole('button', { name: /override for this series/i }));
-      const input = screen.getByLabelText('Minimum shared signals to flag');
+      const input = screen.getByLabelText(/Minimum shared signals to flag .*this series/);
       fireEvent.change(input, { target: { value: '4' } }); // typed, not yet persisted
       expect(input.value).toBe('4');
       // A failed save bumps the nonce; the draft must revert to the persisted (global) value.
@@ -158,7 +185,7 @@ describe('EditorialCheckCard', () => {
           onSeriesConfigSave={vi.fn()}
         />,
       );
-      expect(screen.getByLabelText('Minimum shared signals to flag').value).toBe('2');
+      expect(screen.getByLabelText(/Minimum shared signals to flag .*this series/).value).toBe('2');
     });
 
     it('sends ONLY the changed field as a partial (so the page can compose multi-field edits)', () => {
@@ -181,8 +208,9 @@ describe('EditorialCheckCard', () => {
           onSeriesConfigSave={onSeriesConfigSave}
         />,
       );
+      openDetails();
       fireEvent.click(screen.getByRole('button', { name: /override for this series/i }));
-      const input = screen.getByLabelText('Minimum shared signals to flag');
+      const input = screen.getByLabelText(/Minimum shared signals to flag .*this series/);
       fireEvent.change(input, { target: { value: '4' } });
       fireEvent.blur(input);
       // The card sends ONLY the edited key — NOT a full snapshot that would carry a
@@ -202,6 +230,7 @@ describe('EditorialCheckCard', () => {
           onSeriesConfigSave={onSeriesConfigSave}
         />,
       );
+      openDetails();
       const overrideBtn = screen.getByRole('button', { name: /override for this series/i });
       expect(overrideBtn.textContent).toMatch(/active/i);
       fireEvent.click(overrideBtn);
@@ -213,12 +242,14 @@ describe('EditorialCheckCard', () => {
   describe('per-check maturity / quality strip (#1629)', () => {
     it('hides the strip when no series is selected (findings are per-series)', () => {
       render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={vi.fn()} stats={{ total: 10, dismissed: 5, falsePositive: 5 }} />);
+      openDetails();
       expect(screen.queryByText(/finding/i)).toBeNull();
       expect(screen.queryByText(/untested|reliable|noisy|unproven/i)).toBeNull();
     });
 
     it('shows "untested" with a series but no findings for this check', () => {
       render(<EditorialCheckCard check={check} onToggle={vi.fn()} onConfigSave={vi.fn()} seriesId="ser-1" stats={null} />);
+      openDetails();
       expect(screen.getByText(/untested/i)).toBeInTheDocument();
       expect(screen.getByText(/no findings yet for this series/i)).toBeInTheDocument();
     });
@@ -233,6 +264,7 @@ describe('EditorialCheckCard', () => {
           stats={{ total: 10, dismissed: 6, falsePositive: 5 }}
         />,
       );
+      openDetails();
       expect(screen.getByText(/noisy/i)).toBeInTheDocument();
       expect(screen.getByText(/10 findings/i)).toBeInTheDocument();
       expect(screen.getByText(/60% dismissed/i)).toBeInTheDocument();
@@ -252,6 +284,7 @@ describe('EditorialCheckCard', () => {
           stats={{ total: 10, dismissed: 6, falsePositive: 5 }}
         />,
       );
+      openDetails();
       expect(screen.getByText(/loading findings/i)).toBeInTheDocument();
       expect(screen.queryByText(/noisy/i)).toBeNull();
       expect(screen.queryByText(/10 findings/i)).toBeNull();
@@ -273,6 +306,7 @@ describe('EditorialCheckCard', () => {
         />,
       );
 
+      openDetails();
       fireEvent.click(screen.getByRole('button', { name: /delete/i }));
       const group = screen.getByRole('group', { name: `Confirm delete ${customCheck.label}` });
       expect(group).toBeInTheDocument();
@@ -284,7 +318,7 @@ describe('EditorialCheckCard', () => {
       expect(screen.getByRole('button', { name: /delete/i })).toHaveFocus();
 
       fireEvent.click(screen.getByRole('button', { name: /delete/i }));
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(screen.getByRole('button', { name: `Delete ${customCheck.label}` }));
       expect(onDelete).toHaveBeenCalledWith(customCheck.id);
     });
   });
