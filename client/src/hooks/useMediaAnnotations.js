@@ -11,8 +11,17 @@ import { useSocketEvent } from './useSocketEvent';
 import { useSocketResource } from './useSocketResource';
 import toast from '../components/ui/Toast';
 import { sameJsonShape } from '../lib/sameJsonShape';
-import { useMediaHolders } from './useMediaHolders';
-import { noteMediaUsageKey, useMediaUsages } from './useMediaUsages';
+import { retainMediaHolderKey, useMediaHolders } from './useMediaHolders';
+import { retainMediaUsageKey, useMediaUsages } from './useMediaUsages';
+
+function retainCardLookups(key) {
+  const releaseHolders = retainMediaHolderKey(key);
+  const releaseUsages = retainMediaUsageKey(key);
+  return () => {
+    releaseHolders?.();
+    releaseUsages?.();
+  };
+}
 
 // Per-entry: `own`/`others` from the server, plus back-compat aliases
 // (`starred`/`rating`/`note`/`updatedAt` = local author) and `anyNote` for the
@@ -248,14 +257,13 @@ export function useMediaAnnotations() {
   // holds the file too, so the card can show where it lives and offer Make primary.
   // `usages` lists the records using the file (useMediaUsages).
   const getCardProps = useCallback((key) => {
-    // Only cards actually rendered ask the server about their usages.
-    noteMediaUsageKey(key);
     return {
+      retainLookups: retainCardLookups,
       starred: !!annotations[key]?.starred,
       rating: annotations[key]?.rating ?? null,
       hasNote: !!annotations[key]?.anyNote,
       onToggleStar: toggleStar,
-      hosts: holders.byCardKey[key] ?? null,
+      hosts: holders[key] ?? null,
       usages: usages[key] ?? null,
     };
   }, [annotations, toggleStar, holders, usages]);

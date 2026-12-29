@@ -84,7 +84,7 @@ const isRelease = (e) => isPlainObject(e) && KINDS.includes(e.kind) && validName
 const isImageLibraryScope = (kind, scope) => kind === 'image' && scope === 'imageLibrary';
 const isReport = (r) => isPlainObject(r) && isPlainObject(r.mtimes) && Array.isArray(r.checked) && Number.isFinite(Date.parse(r.at));
 
-async function readStore() {
+async function readStore(fileKeys) {
   const raw = await readJSONFile(STORE_FILE(), null, { strict: true });
   const reports = {};
   for (const [instanceId, kinds] of Object.entries(isPlainObject(raw?.reports) ? raw.reports : {})) {
@@ -99,19 +99,27 @@ async function readStore() {
       if (Object.keys(scopes).length > 0) reports[instanceId] = { ...reports[instanceId], [kind]: scopes };
     }
   }
+  const requestedNames = fileKeys && Object.fromEntries(KINDS.map((kind) => [
+    kind, [...fileKeys].filter((key) => key.startsWith(`${kind}:`)).map((key) => key.slice(kind.length + 1)),
+  ]));
   const holdings = {};
   for (const [instanceId, kinds] of Object.entries(isPlainObject(raw?.holdings) ? raw.holdings : {})) {
     if (!isNonBlankStr(instanceId) || !isPlainObject(kinds)) continue;
     holdings[instanceId] = {};
     for (const kind of KINDS) {
-      if (isPlainObject(kinds[kind])) holdings[instanceId][kind] = Object.fromEntries(Object.entries(kinds[kind]).filter(([name]) => validName(name)));
+      const files = kinds[kind];
+      if (!isPlainObject(files)) continue;
+      const names = requestedNames?.[kind] ?? Object.keys(files);
+      holdings[instanceId][kind] = Object.fromEntries(names
+        .filter((name) => Object.hasOwn(files, name) && validName(name))
+        .map((name) => [name, files[name]]));
     }
   }
   const releases = (Array.isArray(raw?.releases) ? raw.releases : []).filter(isRelease)
     .map(({ peerId, kind, filename, primaryInstanceId, primaryAt, queuedAt, sha256 }) => ({ peerId, kind, filename, primaryInstanceId, primaryAt, queuedAt, sha256 }));
   return { holdings, reports, releases };
 }
-const readStoreOrEmpty = () => readStore().catch(() => ({ holdings: {}, reports: {}, releases: [] }));
+const readStoreOrEmpty = (fileKeys) => readStore(fileKeys).catch(() => ({ holdings: {}, reports: {}, releases: [] }));
 
 /** Each peer's last inventory reports with file times: `{ instanceId: { kind: { scope: { at, mtimes, checked, complete?, extensions? } } } }`. */
 export async function readPeerReports() {
@@ -340,12 +348,12 @@ async function sendReleaseCommand(peer, { kind, filename, primaryInstanceId, pri
 }
 
 /** Holder instance ids per `<kind>:<filename>` with at least one other machine, plus this machine's id. */
-async function collectHolders({ strict = false } = {}) {
+async function collectHolders({ strict = false, fileKeys } = {}) {
   const { getPeers } = await import('./instances.js');
   const { listHostedEntries } = await import('./peer/peerHostedMedia.js');
   const peersRead = getPeers();
   const [self, peers, store, hosted] = await Promise.all([
-    localInstanceId(), strict ? peersRead : peersRead.catch(() => []), strict ? readStore() : readStoreOrEmpty(), listHostedEntries(),
+    localInstanceId(), strict ? peersRead : peersRead.catch(() => []), strict ? readStore() : readStoreOrEmpty(fileKeys), listHostedEntries(),
   ]);
   const registered = new Map(peers.filter((p) => isNonBlankStr(p?.instanceId)).map((p) => [p.instanceId, p]));
   const remote = new Map();
@@ -355,7 +363,9 @@ async function collectHolders({ strict = false } = {}) {
     if (!remote.has(key)) remote.set(key, new Set());
     remote.get(key).add(instanceId);
   };
-  for (const [key, entry] of Object.entries(hosted)) {
+  const hostedKeys = fileKeys ? [...fileKeys].filter((key) => Object.hasOwn(hosted, key)) : Object.keys(hosted);
+  for (const key of hostedKeys) {
+    const entry = hosted[key];
     const kind = key.slice(0, key.indexOf(':'));
     const hosts = Array.isArray(entry?.hosts) ? entry.hosts : [entry];
     for (const host of hosts) add(kind, key.slice(kind.length + 1), host?.peerId);
@@ -377,9 +387,25 @@ async function localFilenames(dir) {
  * Every item another machine holds, keyed `<kind>:<filename>`: `{ kind,
  * filename, cardKeys, primaryInstanceId, holders: [{ instanceId, name, self, primary, releasePending }] }`.
  * Items held only here are left out. `self` is this machine's instance id.
+ * If card keys are supplied, select those files before reading primary metadata.
  */
-export async function listMediaHolders() {
-  const { self, registered, remote, releases } = await collectHolders();
+export async function listMediaHolders(cardKeys) {
+  let fileKeys;
+  let history;
+  if (cardKeys) {
+    const requested = new Set(cardKeys);
+    fileKeys = new Set(cardKeys.filter((key) => key.startsWith('image:') && validName(key.slice('image:'.length))));
+    if (cardKeys.some((key) => key.startsWith('video:'))) {
+      history = await loadHistory().catch(() => []);
+      for (const row of Array.isArray(history) ? history : []) {
+        if (isNonBlankStr(row?.id) && validName(row.filename) && requested.has(fileKey('video', row.id))) {
+          fileKeys.add(fileKey('video', row.filename));
+        }
+      }
+    }
+    if (!fileKeys.size) return { self: await localInstanceId(), items: {} };
+  }
+  const { self, registered, remote, releases } = await collectHolders({ fileKeys });
   if (!remote.size) return { self, items: {} };
   const imageKeys = [];
   let hasVideos = false;
@@ -387,10 +413,10 @@ export async function listMediaHolders() {
     if (key.startsWith('image:')) imageKeys.push(key);
     else hasVideos = true;
   }
-  const [imageFiles, videoFiles, history] = await Promise.all([
+  const [imageFiles, videoFiles, videoHistory] = await Promise.all([
     imageKeys.length ? localFilenames(PATHS.images) : null,
     hasVideos ? localFilenames(PATHS.videos) : null,
-    hasVideos ? loadHistory().catch(() => []) : [],
+    hasVideos ? history ?? loadHistory().catch(() => []) : [],
   ]);
   const imagePrimaryEntries = await mapWithConcurrency(imageKeys, IMAGE_PRIMARY_READ_CONCURRENCY, async (key) => {
     const primary = await readImagePrimary(key.slice('image:'.length), imageFiles);
@@ -399,8 +425,8 @@ export async function listMediaHolders() {
   const imagePrimary = new Map(imagePrimaryEntries);
   const videoPrimary = new Map();
   const videoIds = new Map();
-  for (const r of Array.isArray(history) ? history : []) {
-    if (!isNonBlankStr(r?.filename) || !isNonBlankStr(r?.id)) continue;
+  for (const r of Array.isArray(videoHistory) ? videoHistory : []) {
+    if (!isNonBlankStr(r?.id) || !isNonBlankStr(r.filename) || !remote.has(fileKey('video', r.filename))) continue;
     if (isNonBlankStr(r.primaryInstanceId)) videoPrimary.set(r.filename, r.primaryInstanceId);
     videoIds.set(r.filename, [...(videoIds.get(r.filename) ?? []), r.id]);
   }
@@ -410,6 +436,7 @@ export async function listMediaHolders() {
     const peer = byRegistryId.get(entry.peerId);
     if (!peer) continue;
     const key = fileKey(entry.kind, entry.filename);
+    if (!remote.has(key)) continue;
     if (!pendingByKey.has(key)) pendingByKey.set(key, new Set());
     pendingByKey.get(key).add(peer.instanceId);
   }

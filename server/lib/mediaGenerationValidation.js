@@ -53,10 +53,10 @@ export const mediaMakePrimarySchema = z.object({
   instanceId: z.string().min(1).max(128),
 }).strict();
 
-// POST /api/media/usages/lookup — the usage entries for just the visible cards' keys.
-export const MEDIA_USAGE_LOOKUP_MAX = 500;
-export const mediaUsageLookupSchema = z.object({
-  keys: z.array(z.string().min(1).max(512)).max(MEDIA_USAGE_LOOKUP_MAX),
+// POST /api/media/{usages,holders}/lookup — metadata for just the visible cards.
+const MEDIA_KEY_LOOKUP_MAX = 500;
+export const mediaKeyLookupSchema = z.object({
+  keys: z.array(z.string().min(1).max(512)).max(MEDIA_KEY_LOOKUP_MAX),
 }).strict();
 
 // `<source>:<id>` of a usage record (services/mediaUsage.js), such as `music-video:<id>`.
