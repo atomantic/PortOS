@@ -76,6 +76,78 @@ describe('CredentialsTab', () => {
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Hugging Face', 'JIRA']);
   });
 
+  it('combines local search and status, clears filters and distinguishes unavailable and empty results', async () => {
+    const unknown = { id: 'zeta', label: 'Zeta', verification: 'unavailable', source: 'none' };
+    mock.getCredentialInventory.mockResolvedValue({ credentials: [...PAYLOAD.credentials, unknown] });
+    render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
+    const search = await screen.findByRole('searchbox');
+    const status = screen.getByLabelText('Status');
+    const headings = () => screen.queryAllByRole('heading', { level: 3 }).map(row => row.textContent);
+    for (const [filter, expected] of [['configured', 'Hugging Face'], ['missing', 'JIRA'], ['unverified', 'Zeta']]) {
+      fireEvent.change(status, { target: { value: filter } });
+      expect(headings()).toEqual([expected]);
+    }
+    fireEvent.change(search, { target: { value: ' jira ' } });
+    expect(screen.getByText('No integrations match these filters.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search).toHaveFocus();
+    expect(headings()).toEqual(['Hugging Face', 'JIRA', 'Zeta']);
+    expect(screen.queryByRole('button', { name: /edit .* key|set up .* key/i })).toBeNull();
+    expect(mock.getCredentialInventory).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a hidden draft and keeps pending save feedback with its integration', async () => {
+    const [first, second] = PAYLOAD.credentials.map(row => ({ ...row, editable: true }));
+    mock.getCredentialInventory.mockResolvedValue({ credentials: [first, second] });
+    let finish;
+    mock.saveCredential.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
+    const search = await screen.findByRole('searchbox');
+    const editFirst = () => fireEvent.click(screen.getByRole('button', { name: 'Edit Hugging Face key' }));
+    const editSecond = () => fireEvent.click(screen.getByRole('button', { name: 'Set up JIRA key' }));
+    expect(screen.queryByLabelText(/new .* key/i)).toBeNull();
+    editFirst();
+    fireEvent.change(screen.getByLabelText('New Hugging Face key'), { target: { value: 'discard-me' } });
+    fireEvent.change(search, { target: { value: 'JIRA' } });
+    editSecond();
+    expect(screen.queryByLabelText('New Hugging Face key')).toBeNull();
+    expect(screen.getByLabelText('New JIRA key')).toHaveValue('');
+    expect(mock.saveCredential).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    editFirst();
+    const field = screen.getByLabelText('New Hugging Face key');
+    expect(field).toHaveValue('');
+    fireEvent.change(field, { target: { value: 'replacement' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save key for Hugging Face' }));
+    fireEvent.change(search, { target: { value: ' sprint BOARDS ' } });
+    editSecond();
+    finish(first);
+    expect(await screen.findByText('Hugging Face: Key saved privately.')).toHaveAttribute('role', 'status');
+    expect(screen.getByLabelText('New JIRA key')).toHaveValue('');
+  });
+
+  it('retains a failed draft for retry and restores focus when the saved row leaves its status filter', async () => {
+    const missing = { ...PAYLOAD.credentials[1], editable: true };
+    mock.getCredentialInventory.mockResolvedValue({ credentials: [missing] });
+    mock.saveCredential.mockRejectedValueOnce(new Error('Could not save key'))
+      .mockResolvedValueOnce({ ...missing, configured: true, source: 'settings' });
+    render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
+    const search = await screen.findByRole('searchbox');
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'missing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set up JIRA key' }));
+    const input = screen.getByLabelText('New JIRA key');
+    fireEvent.change(input, { target: { value: 'retry-example' } });
+    const save = screen.getByRole('button', { name: 'Save key for JIRA' });
+    fireEvent.click(save);
+    expect(await screen.findByText('Could not save key')).toBeVisible();
+    expect(input).toHaveValue('retry-example');
+    save.focus();
+    fireEvent.click(save);
+    expect(await screen.findByText('JIRA: Key saved privately.')).toBeVisible();
+    expect(search).toHaveFocus();
+    expect(screen.queryByRole('heading', { name: 'JIRA' })).toBeNull();
+  });
+
   it('lays credential cards out in a responsive two-column grid without a width clamp', async () => {
     const { container } = render(
       <MemoryRouter>
@@ -93,6 +165,10 @@ describe('CredentialsTab', () => {
     mock.getCredentialInventory.mockRejectedValueOnce(new Error('Credential inventory unavailable'));
     render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('Credential inventory unavailable');
+    expect(screen.queryByText(/no credentials are registered/i)).toBeNull();
+    mock.getCredentialInventory.mockResolvedValueOnce({ credentials: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/no credentials are registered/i)).toBeVisible();
   });
 
   it('does not render a self-link when configurePath is the credentials page', async () => {
@@ -145,7 +221,8 @@ it('saves and clears a write-only key with immediate feedback and no displayed s
   mock.getCredentialInventory.mockResolvedValue({ ...PAYLOAD, credentials: [row] });
   mock.saveCredential.mockResolvedValue(row);
   render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
-  const input = await screen.findByLabelText('New Hugging Face key');
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Hugging Face key' }));
+  const input = screen.getByLabelText('New Hugging Face key');
   expect(input.value).toBe('');
   fireEvent.change(input, { target: { value: 'hf_example' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save key for Hugging Face' }));
@@ -168,7 +245,8 @@ it('loads a downloaded key file into the write-only draft and saves its contents
   mock.getCredentialInventory.mockResolvedValue({ ...PAYLOAD, credentials: [row] });
   mock.saveCredential.mockResolvedValue(row);
   render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
-  const input = await screen.findByLabelText('New Example Cloud key');
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Example Cloud key' }));
+  const input = screen.getByLabelText('New Example Cloud key');
   const keyJson = '{"type":"service_account","project_id":"example-project"}';
   const file = new File([`${keyJson}\n`], 'example-key.json', { type: 'application/json' });
   fireEvent.change(screen.getByLabelText('Open .json key file for Example Cloud'), { target: { files: [file] } });
