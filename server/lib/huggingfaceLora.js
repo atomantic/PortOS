@@ -27,6 +27,7 @@ import { ServerError } from './errorHandler.js';
 import { RUNNER_FAMILIES, VIDEO_LORA_FAMILIES } from './runners.js';
 import { readResponseJson } from './readResponseJson.js';
 import { licenseFromHuggingFaceModel } from './assetProvenance.js';
+import { matchesHttpsOriginHost } from './cdpOriginMatch.js';
 
 // Families the HF installer may stamp. Image runners plus video families —
 // the route schema and the family-override validator share this list.
@@ -177,7 +178,7 @@ const HF_SEARCH_HOST = 'huggingface.co';
  * `cursor`, when passed, is used AS THE ENTIRE REQUEST URL rather than folded
  * into new params — it's the opaque continuation link HF returned in the
  * previous page's `Link: rel="next"` response header, which already encodes
- * its own search/offset state. Only a `huggingface.co` URL is accepted (the
+ * its own search/offset state. Only an `https://huggingface.co` URL is accepted (the
  * caller's own prior response is the only legitimate source of this value,
  * but it still crossed a third-party HTTP response once, so re-validate
  * rather than trust it blindly).
@@ -188,7 +189,7 @@ const HF_SEARCH_HOST = 'huggingface.co';
 export const searchHuggingfaceLoraModels = async ({ query, author, tag = 'lora', limit = 12, cursor = null, token, fetchImpl = fetch, signal } = {}) => {
   let url;
   if (cursor) {
-    if (!URL.canParse(cursor) || new URL(cursor).hostname.toLowerCase() !== HF_SEARCH_HOST) {
+    if (!matchesHttpsOriginHost(cursor, HF_SEARCH_HOST)) {
       throw new ServerError('Invalid HuggingFace search cursor', { status: 400, code: 'HF_BAD_CURSOR' });
     }
     url = cursor;

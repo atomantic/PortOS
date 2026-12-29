@@ -338,9 +338,13 @@ describe('searchHuggingfaceLoraModels', () => {
     expect(calledUrl).toBe('https://huggingface.co/api/models?search=vhs&cursor=ABC');
   });
 
-  it('rejects a cursor pointing at a non-HuggingFace host', async () => {
+  it.each([
+    'https://evil.example/api/models',
+    'http://huggingface.co/api/models',
+    'https://huggingface.co:8443/api/models',
+  ])('rejects the cursor %s before sending the token', async (cursor) => {
     const fetchImpl = vi.fn();
-    await expect(searchHuggingfaceLoraModels({ cursor: 'https://evil.example/api/models', fetchImpl }))
+    await expect(searchHuggingfaceLoraModels({ cursor, token: 'fake-token', fetchImpl }))
       .rejects.toMatchObject({ code: 'HF_BAD_CURSOR' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
