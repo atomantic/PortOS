@@ -374,7 +374,6 @@ router.get('/audio/music-library', asyncHandler(async (_req, res) => {
   res.json({ tracks: await withLibraryNames(await listMusicLibrary(), listTracks) });
 }));
 
-// Preserve the flattened duration, models and readiness fields for single-engine clients.
 router.get('/audio/music/generators', asyncHandler(async (_req, res) => {
   const capabilities = await listMusicEngineCapabilities();
   const engines = capabilities.engines.map((engine) => {
@@ -412,18 +411,7 @@ router.get('/audio/music/generators', asyncHandler(async (_req, res) => {
       } : {}),
     };
   });
-  const fallback = engines.find((engine) => engine.id === capabilities.defaultEngine) ?? engines[0];
-  res.json({
-    engines,
-    defaultEngine: capabilities.defaultEngine,
-    // Back-compat: flatten the default engine's fields to the top level.
-    models: fallback.models,
-    defaultModelId: fallback.defaultModelId,
-    defaultDurationSec: fallback.defaultDurationSec,
-    minDurationSec: fallback.minDurationSec,
-    maxDurationSec: fallback.maxDurationSec,
-    ready: fallback.ready,
-  });
+  res.json({ engines, defaultEngine: capabilities.defaultEngine });
 }));
 
 function enqueuePipelineAudio(issueId, renders) {

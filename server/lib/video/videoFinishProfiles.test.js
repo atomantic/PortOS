@@ -4,7 +4,6 @@ import {
   applyVideoFinishProfiles,
   validateFinishProfileGraph,
   sanitizeFinishProfiles,
-  finishTargetForModel,
 } from './videoFinishProfiles.js';
 import { VIDEO_BUCKET_MLX, VIDEO_BUCKET_CUDA } from '../mediaModelBuckets.js';
 
@@ -125,20 +124,5 @@ describe('sanitizeFinishProfiles', () => {
     expect(entry.id).toBe('draft');
     expect(entry.steps).toBe(4);
     expect(log).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('finishTargetForModel', () => {
-  it('resolves the delivery entry from the available list', () => {
-    expect(finishTargetForModel(draft(), [draft(), full()])?.id).toBe('full');
-  });
-
-  it('returns null when the target model is not available on this install', () => {
-    expect(finishTargetForModel(draft(), [draft()])).toBeNull();
-  });
-
-  it('returns null for a model with no declared target', () => {
-    expect(finishTargetForModel(full(), [draft(), full()])).toBeNull();
-    expect(finishTargetForModel(null, [full()])).toBeNull();
   });
 });

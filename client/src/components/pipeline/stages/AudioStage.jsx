@@ -59,22 +59,7 @@ function AudioStageContent({ issue, onStageUpdate }) {
   }, [audioMode]);
 
   // The selected backend's descriptor (models + duration window + readiness).
-  // Falls back to the legacy single-engine shape when the server predates the
-  // `engines` array, so an older API still drives the picker.
-  const genEngines = generators?.engines ?? (generators
-    ? [{
-        id: generators.defaultEngine || 'musicgen',
-        name: 'MusicGen',
-        models: generators.models || [],
-        defaultModelId: generators.defaultModelId,
-        defaultDurationSec: generators.defaultDurationSec,
-        minDurationSec: generators.minDurationSec,
-        maxDurationSec: generators.maxDurationSec,
-        installEnv: 'INSTALL_MUSICGEN',
-        ready: generators.ready,
-        unavailableReason: generators.unavailableReason,
-      }]
-    : []);
+  const genEngines = generators?.engines ?? [];
 
   // Persist a new whole-episode audio mode via the existing issue PATCH route,
   // then lift the returned issue so the UI reflects the saved mode.
