@@ -263,7 +263,7 @@ describe('one Learn deck', () => {
     ]);
     renderPage();
     expect(await screen.findByText(/Daily new-card limit reached/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add Starter one only' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add and practice Starter one' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add Starter one only' })).toBeInTheDocument();
   });
 });
