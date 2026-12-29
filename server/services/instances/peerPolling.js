@@ -11,23 +11,42 @@ const INITIAL_PROBE_DELAY_MS = 2000;
 const TAILSCALE_RECHECK_MS = 60_000;
 
 let pollTimer = null;
+let pollingActive = false;
 // Set while we're waiting for Tailscale to connect before starting the real
 // probe loop (see startPolling). Kept separate from pollTimer so stopPolling can
 // tear down either state, and so the boot gate is idempotent under double-start.
 let tailscaleWatchTimer = null;
 let pollingStartPending = false;
-// Bumped by stopPolling() to cancel any in-flight startPolling gate or deferred
-// watcher callback that is mid-await when the stop lands — without it, a stop
-// during the async window is a silent no-op and a timer gets created after stop
-// was requested.
+// Bumped by stopPolling() to cancel any in-flight startPolling gate, deferred
+// watcher callback, or active sweep that is mid-await when the stop lands —
+// without it, a stop during the async window is a silent no-op and a timer gets
+// created after stop was requested.
 let pollingGeneration = 0;
 
 // --- Polling ---
 
-// Actually create the probe schedule (backoff clear + initial probe + interval).
-// Idempotent: a no-op if the loop is already running.
-function beginPolling() {
-  if (pollTimer) return;
+function scheduleNextPoll(gen, delayMs) {
+  if (gen !== pollingGeneration || !pollingActive) return;
+  pollTimer = setTimeout(() => {
+    pollTimer = null;
+    if (gen !== pollingGeneration || !pollingActive) return;
+    // probeAllPeers() awaits fs/network work that can reject; setTimeout doesn't
+    // await the callback, so catch here to avoid a process-killing unhandled
+    // rejection, then re-arm only after the sweep settles so slow sweeps never
+    // overlap.
+    probeAllPeers()
+      .catch(err => console.error(`❌ Peer probe failed: ${err?.message || String(err)}`))
+      .finally(() => {
+        scheduleNextPoll(gen, POLL_INTERVAL_MS);
+      });
+  }, delayMs);
+}
+
+// Actually create the probe schedule (backoff clear + recursive timeout loop).
+// Idempotent: a no-op if the loop is already running or the generation is stale.
+function beginPolling(gen) {
+  if (pollingActive || gen !== pollingGeneration) return;
+  pollingActive = true;
   console.log(`🌐 Instance polling started (${POLL_INTERVAL_MS / 1000}s interval)`);
 
   // Backoff is a rate limit on the polling loop, not a durable judgment about
@@ -45,16 +64,7 @@ function beginPolling() {
     if (cleared > 0) console.log(`🌐 Cleared backoff on ${cleared} peer(s) for fresh probe after boot`);
   }).catch(err => console.error(`❌ Failed to clear peer backoff on boot: ${err.message}`));
 
-  // Initial probe after a short delay. probeAllPeers() awaits fs/network work
-  // that can reject; setTimeout/setInterval don't await the callback, so catch
-  // here to avoid a process-killing unhandled rejection.
-  setTimeout(() => {
-    probeAllPeers().catch(err => console.error(`❌ Initial peer probe failed: ${err?.message || String(err)}`));
-  }, INITIAL_PROBE_DELAY_MS);
-
-  pollTimer = setInterval(() => {
-    probeAllPeers().catch(err => console.error(`❌ Peer probe failed: ${err?.message || String(err)}`));
-  }, POLL_INTERVAL_MS);
+  scheduleNextPoll(gen, INITIAL_PROBE_DELAY_MS);
 }
 
 // A peer we can only reach over the tailnet: its probe URL (see peerBaseUrl)
@@ -82,7 +92,7 @@ function peerRequiresTailscale(peer) {
 // starts polling automatically the moment Tailscale connects. `gen` is captured
 // at startPolling time so a stopPolling() during either await aborts cleanly.
 async function evaluatePollingGate(gen) {
-  if (pollTimer || tailscaleWatchTimer) return;
+  if (pollingActive || tailscaleWatchTimer) return;
 
   const data = await loadData();
   if (gen !== pollingGeneration) return;   // stopPolling() landed during loadData
@@ -93,14 +103,14 @@ async function evaluatePollingGate(gen) {
   // gets deferred, so solo installs and LAN peers are unaffected.
   const needsTailscale = enabledPeers.length > 0 && enabledPeers.every(peerRequiresTailscale);
   if (!needsTailscale) {
-    beginPolling();
+    beginPolling(gen);
     return;
   }
 
   const status = await getTailscaleStatus();
   if (gen !== pollingGeneration) return;   // stopPolling() landed during status check
   if (status.running) {
-    beginPolling();
+    beginPolling(gen);
     return;
   }
 
@@ -109,11 +119,11 @@ async function evaluatePollingGate(gen) {
   // watcher installed by a later startPolling() (identity guard below).
   const myTimer = setInterval(() => {
     getTailscaleStatus().then((s) => {
-      if (!s.running || tailscaleWatchTimer !== myTimer) return;
+      if (!s.running || tailscaleWatchTimer !== myTimer || gen !== pollingGeneration) return;
       clearInterval(myTimer);
       tailscaleWatchTimer = null;
       console.log('🌐 Tailscale connected — starting peer sync polling');
-      beginPolling();
+      beginPolling(gen);
     }).catch(() => {});
   }, TAILSCALE_RECHECK_MS);
   tailscaleWatchTimer = myTimer;
@@ -124,7 +134,7 @@ async function evaluatePollingGate(gen) {
 export function startPolling() {
   // pollingStartPending guards the async gap in evaluatePollingGate so two
   // synchronous startPolling() calls can't each spin up a schedule/watcher.
-  if (pollTimer || tailscaleWatchTimer || pollingStartPending) return;
+  if (pollingActive || tailscaleWatchTimer || pollingStartPending) return;
   pollingStartPending = true;
   const gen = pollingGeneration;
   evaluatePollingGate(gen)
@@ -133,15 +143,19 @@ export function startPolling() {
 }
 
 export function stopPolling() {
-  // Invalidate any in-flight startPolling gate / deferred watcher callback.
+  // Invalidate any in-flight startPolling gate, deferred watcher callback, or
+  // active poll sweep before it can re-arm the next tick.
   pollingGeneration++;
   if (tailscaleWatchTimer) {
     clearInterval(tailscaleWatchTimer);
     tailscaleWatchTimer = null;
   }
   if (pollTimer) {
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
     pollTimer = null;
+  }
+  if (pollingActive) {
+    pollingActive = false;
     console.log('🌐 Instance polling stopped');
   }
 }

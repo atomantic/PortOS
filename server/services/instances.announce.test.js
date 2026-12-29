@@ -224,6 +224,93 @@ describe('probe backoff and wake (#12621)', () => {
       expect(logged('Instance polling started')).toBe(true);
       stopPolling();
     });
+
+    it('never overlaps slow sweeps past POLL_INTERVAL_MS and schedules the next tick only after settlement', async () => {
+      const peer = { id: 'lan', enabled: true, address: '192.168.1.50', port: 5555, name: 'LAN', status: 'online', instanceId: 'inst-lan' };
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'self-id' }, peers: [peer] });
+
+      let releaseProbe = null;
+      let activeSweeps = 0;
+      let maxActiveSweeps = 0;
+      let healthCalls = 0;
+      fetch.mockImplementation(async (url) => {
+        if (String(url).endsWith('/api/system/health/details')) {
+          healthCalls++;
+          activeSweeps++;
+          maxActiveSweeps = Math.max(maxActiveSweeps, activeSweeps);
+          await new Promise((resolve) => { releaseProbe = resolve; });
+          activeSweeps--;
+          return { ok: true, json: async () => ({ version: '1.0.0' }) };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      startPolling();
+      await flush();
+
+      // Trigger the initial probe after 2s
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.waitFor(() => expect(healthCalls).toBe(1));
+
+      // Calling startPolling while a sweep is active is a no-op
+      startPolling();
+      await flush();
+
+      // Advance well past multiple 30s poll intervals while sweep #1 is still in flight
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(healthCalls).toBe(1);
+      expect(maxActiveSweeps).toBe(1);
+
+      // Settle sweep #1 — next tick should arm for 30s from settlement
+      releaseProbe();
+      await flush();
+      await vi.waitFor(() => expect(activeSweeps).toBe(0));
+
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(healthCalls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.waitFor(() => expect(healthCalls).toBe(2));
+      expect(maxActiveSweeps).toBe(1);
+
+      releaseProbe();
+      await flush();
+      stopPolling();
+    });
+
+    it('stopPolling during an active sweep prevents any new sweep from scheduling after settlement', async () => {
+      const peer = { id: 'lan', enabled: true, address: '192.168.1.50', port: 5555, name: 'LAN', status: 'online', instanceId: 'inst-lan' };
+      readJSONFile.mockResolvedValue({ self: { instanceId: 'self-id' }, peers: [peer] });
+
+      let releaseProbe = null;
+      let healthCalls = 0;
+      fetch.mockImplementation(async (url) => {
+        if (String(url).endsWith('/api/system/health/details')) {
+          healthCalls++;
+          await new Promise((resolve) => { releaseProbe = resolve; });
+          return { ok: true, json: async () => ({ version: '1.0.0' }) };
+        }
+        return { ok: false, status: 404 };
+      });
+
+      startPolling();
+      await flush();
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.waitFor(() => expect(healthCalls).toBe(1));
+
+      // Stop polling while sweep #1 is still in flight
+      stopPolling();
+      expect(logged('Instance polling stopped')).toBe(true);
+
+      // Finish sweep #1 and advance past multiple poll intervals
+      releaseProbe();
+      await flush();
+      await vi.advanceTimersByTimeAsync(120_000);
+      await flush();
+
+      expect(healthCalls).toBe(1);
+    });
   });
 
 describe('automatic peer sync pairing', () => {
