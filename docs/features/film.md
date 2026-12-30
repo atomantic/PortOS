@@ -261,6 +261,33 @@ machines too.
 Preparing or rendering a cut uploads nothing. Publish the film yourself, then add
 the release link to the project.
 
+### Search the dialogue of a take
+
+To find a spoken moment in a long take, open it in the source monitor and
+choose **Search dialogue**.
+
+- A take that has captions is searched at once. For any other take, choose
+  **Attach caption file** and pick a UTF-8 `.srt` or `.vtt` file of up to 2 MB.
+  The file stays in the browser tab, for this take only. It is not uploaded or
+  saved, and opening another take removes it. PortOS does not transcribe the
+  take.
+- Type words in the order they are spoken. Case, punctuation and accents on
+  Latin and Greek letters do not count. A phrase can run from one caption into
+  the next, but not across a pause longer than 1.5 seconds. Whole words match,
+  not parts of words. Chinese, Japanese, Thai and other text written without
+  spaces matches by character.
+- **Seek** moves the source to the match. **Mark range** also sets Source In
+  and Out to the whole frames that hold the captions of the match, not only the
+  words searched for. Neither changes the cut: place the range with **Insert**
+  or **Overwrite**.
+- A range that runs past the end of the take is clipped, and one that starts
+  after it cannot be marked. Marking also waits until the length of the take is
+  known.
+
+A caption file with a time or a line that cannot be read is refused, with the
+line to fix. This search does not change the screenplay or the SRT export of a
+film.
+
 ## Review and generate
 
 A take is one still or clip filed under a shot. The first take that you have not
