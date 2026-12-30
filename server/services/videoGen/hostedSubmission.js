@@ -136,20 +136,23 @@ async function stageEndFrame({ body, uploads, stageUploadDurable }) {
 }
 
 // Shared cutaway staging for Runway, Higgsfield, Vivix, and Google: refuse
-// unsupported source audio, run provider-specific pre-staging checks, skip
-// references owned by Music Video shots at queue time (submitJob.js), stage
+// unsupported source audio, optionally skip form references owned by Music Video
+// shots at queue time (Runway/Google; Higgsfield and Vivix stage explicit picks
+// and uploads because hostedLaneParams.js disables shot-derived refs when
+// explicit picks are present), run provider-specific pre-staging checks, stage
 // remaining references and any end frame, and merge queue-owned temp paths.
-async function stageCutawayInputs(ctx, { audioError, validate }) {
+async function stageCutawayInputs(ctx, { audioError, skipMusicVideoReferences = false, validate }) {
   const { body, uploads, sourceImagePath } = ctx;
   if (audioError && uploads.audioFile) refuseValidation(audioError);
   const hasEndFrame = !!uploads.lastImage || !!body.lastImageFile;
-  const pickedReferences = body.musicVideo ? [] : body.referenceImageFiles || [];
-  const uploadedReferences = body.musicVideo ? [] : referenceImageUploadFiles(uploads);
+  const skipReferences = Boolean(skipMusicVideoReferences && body.musicVideo);
+  const pickedReferences = skipReferences ? [] : body.referenceImageFiles || [];
+  const uploadedReferences = skipReferences ? [] : referenceImageUploadFiles(uploads);
   const totalReferences = pickedReferences.length + uploadedReferences.length;
   if (validate) validate({ body, uploads, sourceImagePath, hasEndFrame, totalReferences });
   const { paths: referenceImagePaths, uploadedTempPaths: refTempPaths } = await stageHostedReferenceImages({
     galleryFiles: pickedReferences,
-    uploads: body.musicVideo ? {} : uploads,
+    uploads: skipReferences ? {} : uploads,
     stageUploadDurable: ctx.stageUploadDurable,
     onMissing: (file) => refuseValidation(`The reference image ${file} could not be found in the gallery.`),
   });
@@ -183,6 +186,7 @@ async function stageRunwayInputs(ctx) {
     return { runwayVideoPath, runwayCharacterVideoPath, uploadedTempPaths: [runwayVideoPath, runwayCharacterVideoPath].filter(Boolean) };
   }
   return stageCutawayInputs(ctx, {
+    skipMusicVideoReferences: true,
     validate: ({ hasEndFrame, totalReferences }) => {
       if (uploads.runwayVideo || uploads.runwayCharacterVideo || !['text', 'image', undefined].includes(body.mode)) refuseValidation('Choose the Runway model matching these video inputs.');
       const model = getRunwayVideoModel(body.runwayModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL);
@@ -268,6 +272,7 @@ async function stageGoogleInputs(ctx) {
   }
   return stageCutawayInputs(ctx, {
     audioError: 'Google Veo takes no source audio; turn on Provider audio instead.',
+    skipMusicVideoReferences: true,
     validate: ({ hasEndFrame, totalReferences }) => {
       const placeholder = { mimeType: 'image/png', data: '' };
       try {

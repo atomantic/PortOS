@@ -138,12 +138,11 @@ it('preserves the Higgsfield catalog error code for rejected inputs', async () =
     .rejects.toMatchObject({ status: 400, code: 'HIGGSFIELD_VIDEO_INPUT_INVALID' });
 });
 
-describe('cutaway musicVideo reference skipping and error-code parity', () => {
+describe('cutaway musicVideo reference policy and error-code parity', () => {
   const referenceUpload = { path: '/upload/reference.png' };
 
   it.each([
-    { backend: 'higgsfield', body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
-    { backend: 'vivix', body: {} },
+    { backend: 'runway', body: { runwayModelId: 'klingO3_pro' } },
     { backend: 'google', body: { googleModelId: 'veo-3.1-generate-001' } },
   ])('skips gallery and uploaded references for $backend Music Video shots while preserving end frames', async ({ backend, body }) => {
     const ctx = stagingContext({
@@ -161,6 +160,50 @@ describe('cutaway musicVideo reference skipping and error-code parity', () => {
     await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx))
       .resolves.toStrictEqual({ lastImagePath: '/gallery/end.png' });
     expect(resolveGalleryImage).toHaveBeenCalledExactlyOnceWith('end.png');
+    expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { backend: 'higgsfield', body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
+    { backend: 'vivix', body: {} },
+  ])('preserves and stages explicit gallery and uploaded references for $backend Music Video shots', async ({ backend, body }) => {
+    const ctx = stagingContext({
+      body: {
+        prompt: 'A test shot',
+        ...body,
+        musicVideo: { projectId: 'project-1', sceneId: 'scene-1' },
+        referenceImageFiles: ['present.png'],
+      },
+      uploads: { referenceImageUpload0: referenceUpload },
+      sourceImagePath: startFrame,
+      stageUploadDurable: vi.fn(async () => '/staged/reference.png'),
+    });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx)).resolves.toStrictEqual({
+      referenceImagePaths: ['/gallery/present.png', '/staged/reference.png'],
+      uploadedTempPaths: ['/staged/reference.png'],
+    });
+    expect(resolveGalleryImage).toHaveBeenCalledExactlyOnceWith('present.png');
+    expect(ctx.stageUploadDurable).toHaveBeenCalledExactlyOnceWith(referenceUpload, 'reference');
+  });
+
+  it.each([
+    { backend: 'higgsfield', body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
+    { backend: 'vivix', body: {} },
+  ])('refuses missing explicit gallery references on $backend Music Video shots before staging uploads', async ({ backend, body }) => {
+    const ctx = stagingContext({
+      body: {
+        prompt: 'A test shot',
+        ...body,
+        musicVideo: { projectId: 'project-1', sceneId: 'scene-1' },
+        referenceImageFiles: ['missing.png'],
+      },
+      uploads: { referenceImageUpload0: referenceUpload },
+      sourceImagePath: startFrame,
+    });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx))
+      .rejects.toMatchObject(validationError(/missing\.png.*could not be found/));
     expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
   });
 

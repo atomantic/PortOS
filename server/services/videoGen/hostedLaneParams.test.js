@@ -15,6 +15,7 @@ vi.mock('../musicVideo/clipCastReferences.js', () => ({
 vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: vi.fn(async () => null) }));
 
 const { hostedLaneParams } = await import('./hostedLaneParams.js');
+const { HOSTED_VIDEO_SUBMISSIONS } = await import('./hostedSubmission.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { resolveGalleryImage } = await import('../../lib/pathSafety.js');
 const { musicVideoClipCastReferences, musicVideoClipReferences } = await import('../musicVideo/clipCastReferences.js');
@@ -88,5 +89,116 @@ describe('picture limits before a job is queued', () => {
     const limit = getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL).maxReferenceImages;
     musicVideoClipReferences.mockResolvedValue(refs(limit + 1, 'ref'));
     await expect(lane({ backend: VIDEO_GEN_MODE.HIGGSFIELD })).rejects.toMatchObject({ code: 'HIGGSFIELD_VIDEO_INPUT_INVALID' });
+  });
+});
+
+describe('Music Video explicit reference staging through queued params', () => {
+  const referenceUpload = { path: '/upload/reference.png' };
+  const stagingSettings = {
+    videoGen: {
+      google: { apiKey: 'example-google-key', projectId: 'example-project' },
+      higgsfield: { apiKey: 'example-higgsfield-key' },
+    },
+  };
+
+  // Uniquely catches stageCutawayInputs dropping explicit Music Video picks/uploads for frame-as-reference providers.
+  it.each([
+    { backend: VIDEO_GEN_MODE.HIGGSFIELD, body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
+    { backend: VIDEO_GEN_MODE.VIVIX, body: {} },
+  ])('stages and queues explicit gallery picks and uploads for $backend Music Video shots', async ({ backend, body: providerBody }) => {
+    musicVideoClipReferences.mockResolvedValue(refs(1, 'shot-ref'));
+    const adapter = HOSTED_VIDEO_SUBMISSIONS[backend];
+    const sourceImagePath = join(PATHS.images, 'frame.png');
+    const stageUploadDurable = vi.fn(async () => '/staged/reference.png');
+    const body = { prompt: 'a dancer turns', musicVideo, referenceImageFiles: ['hero.png'], ...providerBody };
+
+    const staged = await adapter.stageInputs({
+      body, settings: stagingSettings, uploads: { referenceImageUpload0: referenceUpload }, sourceImagePath, stageUploadDurable,
+    });
+    const { params, references } = await hostedLaneParams({
+      body,
+      prepared: { sourceImagePath, uploadedTempPath: null, ...staged },
+      backend, hosted: adapter, performanceParams: undefined, continuity: noContinuity,
+    });
+
+    const expectedPaths = [resolveGalleryImage('hero.png'), '/staged/reference.png'];
+    expect(stageUploadDurable).toHaveBeenCalledExactlyOnceWith(referenceUpload, 'reference');
+    expect(musicVideoClipReferences).not.toHaveBeenCalled();
+    expect(params.referenceImagePaths).toStrictEqual(expectedPaths);
+    expect(params.uploadedTempPaths).toStrictEqual(['/staged/reference.png']);
+    expect(references).toStrictEqual([
+      { path: resolveGalleryImage('hero.png'), label: 'hero.png' },
+      { path: '/staged/reference.png', label: 'reference.png' },
+    ]);
+  });
+
+  // Uniquely catches stageCutawayInputs dropping explicit Music Video uploads on text-to-video frame-as-reference renders.
+  it.each([
+    { backend: VIDEO_GEN_MODE.HIGGSFIELD, body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
+    { backend: VIDEO_GEN_MODE.VIVIX, body: {} },
+  ])('stages and queues explicit uploaded references without a start frame for $backend Music Video shots', async ({ backend, body: providerBody }) => {
+    const adapter = HOSTED_VIDEO_SUBMISSIONS[backend];
+    const stageUploadDurable = vi.fn(async () => '/staged/reference.png');
+    const body = { prompt: 'a dancer turns', musicVideo, ...providerBody };
+
+    const staged = await adapter.stageInputs({
+      body, settings: stagingSettings, uploads: { referenceImageUpload0: referenceUpload }, sourceImagePath: null, stageUploadDurable,
+    });
+    const { params, references } = await hostedLaneParams({
+      body,
+      prepared: { sourceImagePath: null, uploadedTempPath: null, ...staged },
+      backend, hosted: adapter, performanceParams: undefined, continuity: noContinuity,
+    });
+
+    expect(stageUploadDurable).toHaveBeenCalledExactlyOnceWith(referenceUpload, 'reference');
+    expect(params.referenceImagePaths).toStrictEqual(['/staged/reference.png']);
+    expect(params.uploadedTempPaths).toStrictEqual(['/staged/reference.png']);
+    expect(references).toStrictEqual([{ path: '/staged/reference.png', label: 'reference.png' }]);
+  });
+
+  // Verifies Runway still skips form references on Music Video shots so only shot-derived references are queued.
+  it('skips form gallery picks and uploads for Runway Music Video shots and queues shot-derived references only', async () => {
+    const shotRefs = refs(1, 'shot-ref');
+    musicVideoClipReferences.mockResolvedValue(shotRefs);
+    const adapter = HOSTED_VIDEO_SUBMISSIONS[VIDEO_GEN_MODE.RUNWAY];
+    const sourceImagePath = join(PATHS.images, 'frame.png');
+    const stageUploadDurable = vi.fn(async () => '/staged/reference.png');
+    const body = { prompt: 'a dancer turns', musicVideo, runwayModelId: 'klingO3_pro', referenceImageFiles: ['hero.png'] };
+
+    const staged = await adapter.stageInputs({
+      body, settings: stagingSettings, uploads: { referenceImageUpload0: referenceUpload }, sourceImagePath, stageUploadDurable,
+    });
+    const { params, references } = await hostedLaneParams({
+      body,
+      prepared: { sourceImagePath, uploadedTempPath: null, ...staged },
+      backend: VIDEO_GEN_MODE.RUNWAY, hosted: adapter, performanceParams: undefined, continuity: noContinuity,
+    });
+
+    expect(stageUploadDurable).not.toHaveBeenCalled();
+    expect(params.referenceImagePaths).toStrictEqual(['/example/shot-ref-0.png']);
+    expect(params.uploadedTempPaths).toBeUndefined();
+    expect(references).toStrictEqual(shotRefs);
+  });
+
+  // Verifies Google still skips form references on Music Video shots and receives no form references in queued params.
+  it('skips form gallery picks and uploads for Google Music Video shots in queued params', async () => {
+    const adapter = HOSTED_VIDEO_SUBMISSIONS[VIDEO_GEN_MODE.GOOGLE];
+    const sourceImagePath = join(PATHS.images, 'frame.png');
+    const stageUploadDurable = vi.fn(async () => '/staged/reference.png');
+    const body = { prompt: 'a dancer turns', musicVideo, googleModelId: 'veo-3.1-generate-001', referenceImageFiles: ['hero.png'] };
+
+    const staged = await adapter.stageInputs({
+      body, settings: stagingSettings, uploads: { referenceImageUpload0: referenceUpload }, sourceImagePath, stageUploadDurable,
+    });
+    const { params, references } = await hostedLaneParams({
+      body,
+      prepared: { sourceImagePath, uploadedTempPath: null, ...staged },
+      backend: VIDEO_GEN_MODE.GOOGLE, hosted: adapter, performanceParams: undefined, continuity: noContinuity,
+    });
+
+    expect(stageUploadDurable).not.toHaveBeenCalled();
+    expect(params.referenceImagePaths).toBeUndefined();
+    expect(params.uploadedTempPaths).toBeUndefined();
+    expect(references).toStrictEqual([]);
   });
 });
