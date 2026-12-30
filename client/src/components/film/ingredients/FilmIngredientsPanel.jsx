@@ -1,4 +1,4 @@
-// Browse, preview and rate all of a film's clips and frames without changing its take choices.
+// Browse, rate and place clips and frames from the film's ingredient pool.
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FRAME_ASPECTS, normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
@@ -34,7 +34,22 @@ function previewItem(item) {
   return { kind, key, id: item.assetId, filename: video && !item.assetId ? undefined : filename, label: item.name, downloadUrl, previewUrl };
 }
 
-function IngredientCard({ item, rating, onPreview, failure }) {
+function IngredientUse({ item, shot, onUse }) {
+  if (!shot || item.rating === 'bad') return null;
+  const active = item.shots.some(row => row.used && row.shot.sceneId === shot.sceneId);
+  const rejected = shot.takes.some(take => take.filename === item.filename && take.review === 'rejected');
+  const action = active ? 'Active in' : rejected ? 'Rejected in' : 'Use in';
+  const label = `${action} shot ${numberOf(shot)}`;
+  return (
+    <button type="button" disabled={active || rejected || !onUse}
+      className="port-btn port-btn-tint w-full whitespace-normal px-1 text-xs pointer-coarse:min-h-11"
+      aria-label={`${label}, ${item.name}`}
+      title={rejected ? 'Clear the rejection in Takes & Prompt first.' : active ? label : `Approve and use ${item.name} in shot ${numberOf(shot)}`}
+      onClick={() => onUse(item)}>{label}</button>
+  );
+}
+
+function IngredientCard({ item, rating, onPreview, failure, children }) {
   const { kind, previewUrl, downloadUrl, label } = previewItem(item);
   const video = kind === 'video';
   const Icon = video ? Play : ImageIcon;
@@ -57,13 +72,14 @@ function IngredientCard({ item, rating, onPreview, failure }) {
       </button>
       <div className="flex flex-wrap items-center gap-1 px-2 py-1">
         <span className={`min-w-0 flex-1 truncate text-[11px] ${!item.used ? 'text-port-text-muted' : item.rating === 'bad' ? 'text-port-warning' : 'text-port-accent'}`}>
-          {item.used === null ? 'Usage pending' : item.used ? 'Used' : 'Unused'}
+          {item.used === null ? 'Usage pending' : item.used ? 'Used' : shots.length ? 'Unused' : 'Unassigned'}
           {shots.length > 0 && ` · ${shots.map(numberOf).join(', ')}`}
         </span>
         <RatingButtons label={label} rating={rating} dense />
       </div>
       {!item.saved && <p className="px-2 pb-1 text-port-text-muted">Save the script to rate this take.</p>}
       {failure}
+      {children}
       {item.rating === 'bad' && (
         <button type="button" disabled={rating.busy} onClick={() => rating.onRate(null)}
           className="port-btn port-btn-secondary w-full text-xs">Restore</button>
@@ -72,7 +88,7 @@ function IngredientCard({ item, rating, onPreview, failure }) {
   );
 }
 
-function IngredientDetails({ item, onShot, failure }) {
+function IngredientDetails({ item, onShot, failure, children }) {
   return (
     <div className="space-y-2 text-xs [overflow-wrap:anywhere]">
       <p className="font-medium text-port-text">{item.name}</p>
@@ -83,6 +99,7 @@ function IngredientDetails({ item, onShot, failure }) {
       </p>}
       {!item.saved && <p>Save the script to rate this take.</p>}
       {failure}
+      {children}
       <div className="flex flex-wrap gap-1">
         {item.shots.map(row => (
           <button key={row.number} type="button" disabled={!onShot} className="port-btn port-btn-secondary"
@@ -93,7 +110,7 @@ function IngredientDetails({ item, onShot, failure }) {
   );
 }
 
-export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspect }) {
+export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspect, currentShot, onUse }) {
   const visible = useSurfaceVisible();
   const { data, error, loading, refetch, updateData } = useSocketResource(
     async ({ signal }) => {
@@ -194,6 +211,17 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
   const ratingError = item => saveError?.key === item.key
     ? <ListLoadError what="rating" verb="save" error={saveError.error} onRetry={() => rate(item, saveError.rating)} /> : null;
   const clipCount = items.filter(item => item.kind === 'video').length;
+  const place = item => {
+    const pos = displayed.indexOf(item);
+    const neighbor = displayed[pos + 1] ?? displayed[pos - 1];
+    const focus = usage === 'unused' || usage === 'unassigned' ? neighbor : item;
+    if (picked) {
+      returnTo.current = focus;
+      preview(null);
+    } else if (focus) setReveal({ key: focus.key });
+    onUse(item);
+  };
+  const placementButton = item => <IngredientUse item={item} shot={currentShot} onUse={!busy && onUse ? place : null} />;
 
   return (
     <div className="h-full min-w-0 space-y-2 overflow-auto p-2 text-xs text-port-text in-data-[dock-single-column]:absolute in-data-[dock-single-column]:inset-0">
@@ -212,6 +240,7 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
           <option value="">{scenes ? 'All usage' : 'Usage pending'}</option>
           <option value="used">Used</option>
           <option value="unused">Unused</option>
+          <option value="unassigned">Unassigned</option>
         </select>
         <label className="sr-only" htmlFor={`${id}-format`}>Format</label>
         <select className={FIELD} id={`${id}-format`} value={format} onChange={event => filter({ format: event.target.value })}>
@@ -235,7 +264,8 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
       </div>
       <TabPills size="xs" variant="filter" activeTab={group.id} tabs={groups} ariaLabel="Ingredient ratings"
         onChange={value => filter({ group: value })} />
-      <p className="text-port-text-muted">{scenes ? 'Used means selected in this draft.' : 'Usage will appear when the latest draft arrives.'} Ratings apply to this film and leave the cut unchanged.</p>
+      <p className="text-port-text-muted">{scenes ? 'Unused includes alternate takes. Unassigned means no shot in this draft.' : 'Usage will appear when the latest draft arrives.'} Ratings leave the cut unchanged.</p>
+      {scenes && !currentShot && <p className="text-port-text-muted">Select a timed shot on the timeline to use an ingredient.</p>}
       {flagged > 0 && <p className="text-port-warning">{plural(flagged, 'item')} on the cutting room floor still in use.</p>}
       {selected && !picked && <p role="alert">Ingredient unavailable. <button type="button" className="port-btn port-btn-secondary" onClick={() => preview(null)}>Clear selection</button></p>}
       {!items.length && (data.pendingDrafts || data.missingVideos > 0) ? null : !items.length ? <p>No clips or frames yet. Add a take to a shot to start your collection.</p>
@@ -250,14 +280,18 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
           <div role="list" aria-label="Film ingredients">
             <MediaHistoryGrid items={displayed} reveal={reveal} gap={8} estimateExtra={0}
               gridClassName="grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
-              {item => <IngredientCard item={item} rating={control(item)} failure={ratingError(item)} onPreview={() => preview(item)} />}
+              {item => <IngredientCard item={item} rating={control(item)} failure={ratingError(item)} onPreview={() => preview(item)}>
+                {placementButton(item)}
+              </IngredientCard>}
             </MediaHistoryGrid>
           </div>
         )}
       {picked && <MediaLightbox item={previewItem(picked)} onClose={closePreview} paneTitle="Film ingredient"
         hasPrevious={index > 0} onPrevious={() => preview(sequence[index - 1])}
         hasNext={index >= 0 && index + 1 < sequence.length} onNext={() => preview(sequence[index + 1])}
-        ratingControl={control(picked)} pageActions={<IngredientDetails item={picked} onShot={jumpToShot} failure={ratingError(picked)} />} />}
+        ratingControl={control(picked)} pageActions={<IngredientDetails item={picked} onShot={jumpToShot} failure={ratingError(picked)}>
+          {placementButton(picked)}
+        </IngredientDetails>} />}
     </div>
   );
 }

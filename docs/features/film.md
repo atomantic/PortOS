@@ -472,14 +472,21 @@ ratio, or select a specific ratio. The filter allows 2% for rounded dimensions.
 **Other** includes sizes outside the presets. **Unknown** includes files
 without a measured size. Changing the filter leaves every take intact.
 
-Filter by
-**Used** or **Unused**, tag or rating. Search for a name, a filename or a shot
+Filter by **Used**, **Unused**, **Unassigned**, tag or rating. Search for a name, a filename or a shot
 number such as `#12`. Select a thumbnail to play the clip or inspect the frame.
 The arrow keys step through matching files. Select a shot in the viewer to
 open it on Stage.
 
 **Used** follows the open draft’s selected pictures and credit artwork. An
 alternate or an earlier version’s take can still be **Unused** in this draft.
+**Unassigned** shows only files with no shot in the open draft. Even rejected
+takes and unrated alternates count as attached.
+
+Select a shot on the timeline. Choose **Use in shot** on a card or in its preview
+to add the clip or frame and make it the approved take in the cut. The editor
+reuses an existing take and keeps the previous one as an alternate. Undo reverses
+the whole change. Clear a rejection in **Takes & Prompt** before reusing that take.
+
 Give a file a thumbs up to keep it for consideration. A thumbs down moves it
 to the **Cutting room floor**, where **Restore** clears the rating. The cut
 stays intact. If a shot still uses a file on the floor, the panel flags it.

@@ -521,16 +521,35 @@ export default function FilmWorkspace({
   };
   // Approving a take also puts it in the cut. The Stage then follows the script again, so undoing it shows the earlier
   // take; only files tried from this computer stay listed.
-  const reviewTake = (saved, review, reasons) => {
-    const next = review === 'approved' ? approveFilmTake(body, shot, saved) : setFilmTakeReview(body, saved, review, reasons);
+  const putInCut = (scriptBody, target, saved) => {
+    const next = approveFilmTake(scriptBody, target, saved);
     if (next === null || next === body) return;
-    if (review === 'approved' && takes[shot.sceneId]?.length) {
+    if (takes[target.sceneId]?.length) {
       setTakes((prev) => {
-        const files = prev[shot.sceneId].filter((item) => item.file);
-        return { ...prev, [shot.sceneId]: files.length ? [saved, ...files] : [] };
+        const files = prev[target.sceneId].filter((item) => item.file);
+        return { ...prev, [target.sceneId]: files.length ? [saved, ...files] : [] };
       });
     }
-    onChange(next, { approved: 'Approved and in the cut', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
+    onChange(next, 'Approved and in the cut');
+  };
+  const reviewTake = (saved, review, reasons) => {
+    if (review === 'approved') return putInCut(body, shot, saved);
+    const next = setFilmTakeReview(body, saved, review, reasons);
+    if (next === null || next === body) return;
+    onChange(next, review === 'rejected' ? (reasons ? 'Change why a take is rejected' : 'Reject take') : 'Clear take review');
+  };
+  // Inserting and selecting a new TAKE is one undoable draft edit. Approval needs the new note's span.
+  const placeIngredient = ({ filename, name }) => {
+    const text = insertFilmTake(body, shot.sceneId, filename, name);
+    const target = text === body ? shot : filmScript(text).scenes.find(scene => scene.sceneId === shot.sceneId);
+    const saved = target?.takes.find(item => item.filename === filename);
+    if (!saved || saved.review === 'rejected') {
+      toast.error('Could not use this ingredient. Check the shot’s takes in the inspector.');
+      return;
+    }
+    playback.preview(target.startSec);
+    setStage3d(false);
+    putInCut(text, target, saved);
   };
   const noteTake = (saved, note) => {
     const next = setFilmTakeNote(body, saved, note ?? '');
@@ -1221,6 +1240,8 @@ export default function FilmWorkspace({
       content: (
         <Suspense fallback={<p role="status" className="p-3 text-xs text-port-text-muted">Opening ingredients…</p>}>
           <FilmIngredientsPanel key={workId} workId={workId} frameAspect={finishing.frame?.aspect} scenes={activeDraftTextPending ? null : plan.scenes}
+            currentShot={!activeDraftTextPending && stableIds.has(currentShotId) && !shot.creditsCard ? shot : null}
+            onUse={disabled || saving ? null : placeIngredient}
             onShot={ready ? (next, options) => { select(next, options); showPanel('stage'); } : null} />
         </Suspense>
       ),
