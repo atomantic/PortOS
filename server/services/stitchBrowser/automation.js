@@ -27,6 +27,9 @@ import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js'
 const CHECK_MS = 60_000;
 const BROWSER_VISIT_GAP_MS = 60_000;
 const SAME_LOOP_VISIT_GAP_MS = 5_000;
+// Task creation may be asynchronous after Start. Two read-only checks,
+// spaced 15s then another 45s, never reload or repeat the Start.
+const CONFIRMATION_RECHECK_GAPS_MS = [15_000, 45_000];
 const EVALUATION_COOLDOWN_MS = 120 * CHECK_MS;
 const RANK_PREPARATION_TTL_MS = 30 * CHECK_MS;
 const MAX_READY_PREPARATIONS = 32;
@@ -275,8 +278,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   // A new scratch page/loop begins only after the long quiet gap. A
   // verified, retained same-loop session can use the shorter Start interval.
   // Neither wait holds the browser queue or makes a remote read.
-  async function paceBrowser(initial, dryRun, evaluation = null, verifyAuthority = () => checkAuthority(initial, dryRun, evaluation), sameLoop = false) {
-    const deadline = sameLoop ? nextSameLoopVisitAt : nextBrowserVisitAt;
+  async function waitForAuthority(initial, deadline, verifyAuthority) {
     while (now() < deadline) {
       const controller = new AbortController();
       pacing = { target: initial, controller };
@@ -291,6 +293,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
     await verifyAuthority();
   }
+  const paceBrowser = (initial, dryRun, evaluation = null, verifyAuthority = () => checkAuthority(initial, dryRun, evaluation), sameLoop = false) =>
+    waitForAuthority(initial, sameLoop ? nextSameLoopVisitAt : nextBrowserVisitAt, verifyAuthority);
   function markBrowserVisit() {
     const finishedAt = now();
     nextBrowserVisitAt = finishedAt + BROWSER_VISIT_GAP_MS;
@@ -325,14 +329,79 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     group.session?.checkNavigation?.();
     return reused;
   }
-  async function confirmAttempt(target, recordReconciliation = false) {
+  const sameReceipt = (a, b) => a?.state === 'pending' && b?.state === 'pending'
+    && a.at === b.at && a.insightId === b.insightId && a.itemId === b.itemId;
+  const confirmationMessage = 'Stitch now confirms the previously attempted task was created.';
+  function reconcileEvaluationReport(app, current) {
+    if (app.appId !== current.appId || !sameRepo(app, current) || app.ownerInstanceId !== current.ownerInstanceId) return app;
+    const receipt = current.lastStart;
+    // Update only the historical decision for this exact receipt. A different
+    // generation, held selection or other workspace is not confirmed by it.
+    // Retain the original report time: reconciliation is not a new app run.
+    const reports = (app.reports || []).map(report => {
+      if (report.outcome !== 'uncertain' || Date.parse(report.at) < Date.parse(receipt.at)) return report;
+      const matchesReceipt = decision => decision.outcome === 'uncertain' && decision.workspaceId === current.workspaceId
+        && decision.loopId === current.loopId && decision.insightId === receipt.insightId && decision.assessmentId === receipt.itemId;
+      if (report.decisions.filter(matchesReceipt).length !== 1) return report;
+      const decisions = report.decisions.map(decision => matchesReceipt(decision) ? {
+        ...decision, outcome: 'started', deliveryReason: confirmationMessage,
+      } : decision);
+      // Preserve the fact that this batch stopped, even if the only uncertain
+      // delivery is now proved. A fresh evaluation, not this receipt, decides
+      // whether any other previously held selections should be started.
+      return { ...report, outcome: 'held', message: boundedDeliveryReason(`${confirmationMessage} Original delivery stopped; no held selections were retried. ${report.message}`), decisions };
+    });
+    if (reports[0] === app.reports?.[0]) return { ...app, reports };
+    const { id: _id, decisions, ...result } = reports[0];
+    // A newer app result is never overwritten by an older reconciliation.
+    if (app.lastResult?.at !== reports[0].at || app.lastResult.outcome !== 'uncertain') return { ...app, reports };
+    return { ...app, reports, lastResult: result, lastDecisions: decisions };
+  }
+  async function confirmAttempt(target, recordReconciliation = false, expectedReceipt = null) {
     const current = await getEntry(target);
-    if (current?.lastStart?.state !== 'pending') return false;
+    if (current?.lastStart?.state !== 'pending' || expectedReceipt && !sameReceipt(current.lastStart, expectedReceipt)) return false;
+    const identity = await repo(current.appId);
+    const owner = await instanceId();
+    if (!await feature() || !identity || !sameRepo(identity, current) || owner === UNKNOWN_INSTANCE_ID || owner !== current.ownerInstanceId) throw problem('The pending Start belongs to an unavailable repository or installation; confirmation was refused.');
     if (!await readAttempt(current)) return false;
-    await replace(target, entry => ({ ...entry, lastStart: { ...entry.lastStart, state: 'confirmed' } }));
-    if (recordReconciliation) await note(target, 'started', 'Stitch now confirms the previously attempted task was created.', current.lastStart.itemId);
-    else await changed();
-    return true;
+    let confirmed = false;
+    const event = { at: nowIso(now), outcome: 'started', message: confirmationMessage, itemId: current.lastStart.itemId };
+    await store.update(state => {
+      const entry = state.entries.find(value => matches(value, current));
+      if (!entry || entry.workspaceId !== current.workspaceId || entry.ownerInstanceId !== current.ownerInstanceId
+        || !sameRepo(entry, current) || !sameReceipt(entry.lastStart, current.lastStart)) return state;
+      confirmed = true;
+      return { ...state,
+        entries: state.entries.map(value => matches(value, current) ? { ...value, lastStart: { ...value.lastStart, state: 'confirmed' },
+          ...(recordReconciliation ? { lastResult: event, history: [event, ...value.history].slice(0, HISTORY_LIMIT) } : {}) } : value),
+        ...(recordReconciliation ? { evaluationApps: (state.evaluationApps || []).map(app => reconcileEvaluationReport(app, current)) } : {}),
+      };
+    });
+    if (confirmed) await changed();
+    return confirmed;
+  }
+  async function confirmDelayed(initial, receipt, group, evaluation, contextStillCurrent) {
+    const verify = async () => {
+      group.session?.checkNavigation?.();
+      await checkAuthority(initial, false, evaluation);
+      if (evaluation && !await contextStillCurrent()) throw problem('Committed repository context changed; wait for a fresh app evaluation.');
+      if (allHolds(await store.read()) > now()) throw problem('A rate-limit cooldown began; confirmation is deferred.');
+      group.session?.checkNavigation?.();
+    };
+    for (const gap of CONFIRMATION_RECHECK_GAPS_MS) {
+      // The browser visit already returned and released its serialized queue.
+      // Keep the listener and running/evaluation admission alive, but never
+      // click, navigate or use the browser queue while waiting for CLI readback.
+      await waitForAuthority(initial, now() + gap, verify);
+      const confirmed = await confirmAttempt(initial, true, receipt);
+      if (confirmed) {
+        // Preserve receipt even if a delayed 429 was observed during the read.
+        markBrowserVisit();
+        return true;
+      }
+      group.session?.checkNavigation?.();
+    }
+    return false;
   }
   async function reserve(initial, candidate, evaluation = null) {
     const at = nowIso(now);
@@ -948,6 +1017,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         for (const item of cohort) {
           candidate = item;
           reserved = false;
+          let expectedReceipt;
           if (!evaluation && !metadata.pending.some(value => sameCandidate(value, candidate))) continue;
           const current = await checkAuthority(initial, dryRun, evaluation);
           if (!dryRun && (current.lastStart?.state === 'pending' || current.startedIds.includes(candidate.itemId) || current.startedInsightIds?.includes(candidate.insightId))) {
@@ -983,6 +1053,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
                 if (evaluation && !await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
                 await checkAuthority(initial, false, evaluation);
                 const receipt = await reserve(initial, candidate, evaluation);
+                expectedReceipt = { at: receipt.at, itemId: candidate.itemId, insightId: candidate.insightId, state: 'pending' };
                 reserved = true;
                 let dispatched = false;
                 try {
@@ -1004,12 +1075,22 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
               });
             });
             phase = 'confirmation';
-            const confirmed = await confirmAttempt(target);
+            const confirmed = await confirmAttempt(target, false, expectedReceipt);
             reserved = !confirmed;
-            await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
+            await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked; awaiting exact task confirmation. No additional Start until confirmed.', candidate.itemId, mode);
             return confirmed ? 'started' : 'uncertain';
           }, { session: group.session, beforeOpen: () => checkAuthority(initial, dryRun, evaluation) }).finally(markBrowserVisit);
-          if (outcome === 'uncertain') break;
+          if (outcome === 'uncertain') {
+            // Only the exact original reservation can be confirmed. Never
+            // retry an uncertain click, even when a delayed read remains false.
+            if (!expectedReceipt || !await confirmDelayed(initial, expectedReceipt, group, evaluation, contextStillCurrent)) {
+              await note(target, 'uncertain', 'Start was clicked, but task creation is still not confirmed after bounded readback. No additional Start will run for this repository.', candidate.itemId, mode);
+              break;
+            }
+            reserved = false;
+            // A delayed 429 is checked by the next gap or terminal close,
+            // after the exact confirmed outcome has reached the app report.
+          }
         }
       }
       // Direct runs own this tab. Close it inside the outcome boundary so a
