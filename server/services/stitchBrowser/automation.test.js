@@ -909,6 +909,38 @@ describe('app-wide scheduled evaluator', () => {
     expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
   });
 
+  it.each([true, false])('fences update through both delayed confirmation waits and terminal cleanup (exact positive: %s)', async positive => {
+    const { admission, beginOperation } = realActivityGate();
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation({ beginOperation });
+    selected.decisions[1].assessmentId = null;
+    selected.decisions[2].assessmentId = null;
+    confirm = false;
+    let update;
+    const waits = [];
+    sleep.mockImplementation(async ms => {
+      waits.push(ms);
+      expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+      if (!update) update = admission.deferredUpdate.request();
+      expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+      expect(listActiveRenders().some(row => row.kind === 'stitch-activity-test')).toBe(true);
+      now += ms;
+      if (ms === 45_000 && positive) candidates.find(value => value.itemId === 'item-2').taskCreated = true;
+      sessions[0].close.mockImplementation(async () => {
+        expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+        expect((await store.read()).entries[0].lastStart.state).toBe(positive ? 'confirmed' : 'pending');
+      });
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(positive);
+    expect(waits).toEqual([15_000, 45_000]);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    const state = await store.read();
+    expect(state.evaluationApps[0].lastResult.outcome).toBe(positive ? 'completed' : 'uncertain');
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe(positive ? 'started' : 'uncertain');
+    expect(listActiveRenders().some(row => row.kind === 'stitch-activity-test')).toBe(false);
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+  });
+
   it('holds completed model output without remote work if maintenance won before delivery admission', async () => {
     const { admission, beginOperation } = realActivityGate();
     await setupEvaluation(false, { beginOperation });
