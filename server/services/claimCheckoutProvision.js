@@ -31,6 +31,7 @@ import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 import { isClaimCheckoutPath } from '../lib/claimContinuation.js';
 import { claimIssueNumber } from '../lib/issueClaimEvidence.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { isPathInsideDir } from '../lib/pathSafety.js';
 import { appWorktreeSlug } from '../lib/worktreeOwnership.js';
 import { queueWorktreeCreate } from './worktree/mutationQueue.js';
 import { pathsEqual } from './worktree/paths.js';
@@ -91,6 +92,15 @@ const HOLD_TEXT = {
   'branch-recently-committed': 'it received a commit within the last hour',
 };
 
+const isAncestor = async (repo, older, newer) => (await execGit(['merge-base', '--is-ancestor', older, newer], repo,
+  { ignoreExitCode: true })).exitCode === 0;
+
+/** Whether the taken-over checkout still holds the claim branch, asked once the run owns it. */
+export async function claimCheckoutIntact({ worktreePath, branchName }) {
+  const current = await execGit(['branch', '--show-current'], worktreePath, { ignoreExitCode: true }).catch(() => null);
+  return current?.exitCode === 0 && current.stdout.trim() === branchName;
+}
+
 /**
  * Why a leftover claim ref cannot be taken over yet, or null when nobody works
  * on it. Asks branch-reconcile's own ownership check. Its completion-policy hold
@@ -108,8 +118,7 @@ async function readTakeoverHold({ sourceWorkspace, ref, deps }) {
   const readActivityHold = async input => {
     const local = ref.local ? await readBranchHandoverHold(input) : null;
     if (local || !ref.remote) return local;
-    const contained = ref.local && (await execGit(['merge-base', '--is-ancestor', remoteTip, `refs/heads/${ref.name}`],
-      sourceWorkspace, { ignoreExitCode: true })).exitCode === 0;
+    const contained = ref.local && await isAncestor(sourceWorkspace, remoteTip, `refs/heads/${ref.name}`);
     return contained ? null : readBranchHandoverHold({ ...input, checkoutPath: null, tipRef: remoteTip });
   };
   const verdict = await checkReconcileOwnership({ appId: null, branch: ref.name }, {
@@ -125,7 +134,8 @@ async function readTakeoverHold({ sourceWorkspace, ref, deps }) {
  * Decide how this claim continues the work `refs` hold. The claim branch itself
  * is resumed where it is; work under a sibling name (`next/issue-<n>`,
  * `cos/<task>/issue-<n>/<agent>`) is continued on a new claim branch cut from its
- * tip, and the sibling and its checkout stay as they are.
+ * newest tip, and the sibling and its checkout stay as they are. Uncommitted files
+ * are offered only from PortOS's own worktrees: elsewhere they may be personal.
  *
  * @returns {Promise<{ refused: string, transient?: boolean, retryAt?: string }|{ reuse: string, takeover: object }|{ addArgs: string[], createdBranch: boolean, takeover: object }>}
  */
@@ -158,10 +168,11 @@ async function planTakeover({ sourceWorkspace, branch, worktreePath, worktreesRo
     await execGit(['worktree', 'prune'], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
     return { addArgs: ['worktree', 'add', worktreePath, branch], createdBranch: false, takeover };
   }
-  const start = source.local ? `refs/heads/${source.name}` : `refs/remotes/origin/${source.name}`;
+  const [localTip, remoteTip] = [`refs/heads/${source.name}`, `refs/remotes/origin/${source.name}`];
+  const useRemote = !source.local || (source.remote && await isAncestor(sourceWorkspace, localTip, remoteTip));
   return {
-    addArgs: ['worktree', 'add', '--no-track', '-b', branch, worktreePath, start], createdBranch: true,
-    takeover: { ...takeover, earlierCheckout: held },
+    addArgs: ['worktree', 'add', '--no-track', '-b', branch, worktreePath, useRemote ? remoteTip : localTip], createdBranch: true,
+    takeover: { ...takeover, earlierCheckout: held && isPathInsideDir(worktreesRoot, held) ? held : null },
   };
 }
 

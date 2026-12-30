@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { PATHS } from '../lib/fileUtils.js';
-import { provisionClaimCheckout, serverClaimCheckoutBranch } from './claimCheckoutProvision.js';
+import { claimCheckoutIntact, provisionClaimCheckout, serverClaimCheckoutBranch } from './claimCheckoutProvision.js';
 import { removeUnregisteredWorktreeResidue } from './worktree/remove.js';
 
 const app = { id: 'app-fixture', name: 'Fixture App' };
@@ -391,6 +391,36 @@ describe('provisionClaimCheckout taking over an earlier run\'s leftovers', () =>
     expect(await currentBranch(claimDir())).toBe(branch);
     expect(await head(claimDir())).toBe(await head(path));
     expect(await currentBranch(path)).toBe(sibling);
+  });
+
+  it('continues a sibling from origin when its local copy is behind', async () => {
+    const sibling = 'next/issue-42';
+    await execGit(['branch', sibling], repo);
+    const other = join(scratch, 'other');
+    await execGit(['clone', join(scratch, 'origin.git'), other], scratch);
+    await commit(other, 'pushed.txt');
+    await execGit(['push', 'origin', `HEAD:refs/heads/${sibling}`], other);
+    await takeOver([ended(sibling)]);
+    expect(await head(claimDir())).toBe(await head(other));
+  });
+
+  it('never points the agent at uncommitted files in an unmanaged checkout', async () => {
+    const path = join(scratch, 'personal');
+    await execGit(['worktree', 'add', '-b', 'next/issue-42', path, 'HEAD'], repo);
+    await writeFile(join(path, 'private.txt'), 'mine\n');
+    const { claimCheckout } = await takeOver([ended('next/issue-42')]);
+    expect(claimCheckout.takeover.earlierCheckout).toBeNull();
+    expect(existsSync(join(claimDir(), 'private.txt'))).toBe(false);
+  });
+
+  it('notices a checkout that was removed or moved to another branch', async () => {
+    await execGit(['worktree', 'add', '-b', branch, claimDir(), 'HEAD'], repo);
+    const { claimCheckout } = await takeOver();
+    expect(await claimCheckoutIntact(claimCheckout)).toBe(true);
+    await execGit(['switch', '-c', 'something-else'], claimDir());
+    expect(await claimCheckoutIntact(claimCheckout)).toBe(false);
+    await rm(claimDir(), { recursive: true });
+    expect(await claimCheckoutIntact(claimCheckout)).toBe(false);
   });
 
   it('waits while a live run owns the branch', async () => {
