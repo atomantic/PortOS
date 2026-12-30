@@ -49,4 +49,28 @@ describe('HfTokenBanner', () => {
       body: JSON.stringify({ value: 'hf_exampleToken' }),
     }));
   });
+
+  it('applies mobile touch-height classes to compact token controls', () => {
+    render(
+      <HfTokenBanner
+        compact
+        models={[
+          { label: 'Llama Prompt Guard 2 86M', url: 'https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M', linkLabel: 'Open model card and submit usage request' },
+        ]}
+      />,
+    );
+
+    const tokenInput = screen.getByLabelText('Hugging Face read token');
+    expect(tokenInput).toHaveClass('min-h-11', 'sm:min-h-9', 'pointer-coarse:min-h-11');
+    expect(tokenInput.parentElement).not.toHaveClass('py-1.5');
+
+    const tokenLink = screen.getByRole('link', { name: 'create a read token' });
+    expect(tokenLink).toHaveClass('inline-flex', 'items-center', 'min-h-11', 'sm:min-h-0', 'pointer-coarse:min-h-11');
+
+    const modelLink = screen.getByRole('link', { name: /Open model card and submit usage request/i });
+    expect(modelLink).toHaveClass('inline-flex', 'items-center', 'min-h-11', 'sm:min-h-0', 'pointer-coarse:min-h-11');
+
+    const saveButton = screen.getByRole('button', { name: /Save token/ });
+    expect(saveButton).toHaveClass('min-h-11', 'sm:min-h-9', 'pointer-coarse:min-h-11');
+  });
 });
