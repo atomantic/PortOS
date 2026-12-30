@@ -66,8 +66,8 @@ describe.skipIf(!chrome)('the editor frame of a designed title in a real browser
     expect(titleCodeProblem(code)).toBeNull();
     const page = await open(code);
     await expect.poll(() => messages(page)).toMatchObject([{ type: 'ready' }, { type: 'error', message: expect.stringContaining('tried everything, document undefined') }]);
-    await page.clock.install();
-    await page.clock.runFor(500);
+    // biome-ignore lint/plugin/lint-no-playwright-discouraged-waits: Security-negative observation window to drain real network, WebSocket, worker, beacon, and navigation attempts to canaryServer; page.clock only fakes JS timers.
+    await page.waitForTimeout(500);
     expect(canary.hits).toEqual([]);
     expect(page.frames().map((frame) => frame.url())).toEqual([`${canary.origin}/`, 'about:srcdoc']);
     await page.close();

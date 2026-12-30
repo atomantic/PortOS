@@ -49,7 +49,7 @@ const result = {
   cookie: await probe(() => { if (document.cookie.includes('portos')) return; throw new Error('no cookie'); }),
 };
 document.body.dataset.result = JSON.stringify(result);
-if (window !== window.top) setTimeout(() => { try { window.top.location.href = '/navigated'; } catch {} }, 0);
+if (window !== window.top) setTimeout(() => { try { window.top.location.href = '/navigated'; } catch {} document.body.dataset.navAttempted = '1'; }, 0);
 </script></body></html>`;
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="document.title='pwned'">
 <script>document.title = 'pwned'</script><rect width="40" height="20" fill="#36c"/></svg>`;
@@ -107,10 +107,13 @@ describe.skipIf(!canRun)('Film Development files in a real browser', () => {
       const frame = page.frames().find((f) => f.url().endsWith(viewerUrl));
       await frame.waitForFunction(() => document.body?.dataset.result, null, { timeout: 15_000 });
       expect(JSON.parse(await frame.evaluate(() => document.body.dataset.result))).toEqual(expected);
+      await frame.waitForFunction(() => document.body?.dataset.navAttempted === '1', null, { timeout: 15_000 });
       await page.waitForFunction(() => {
         const img = document.getElementById('diagram');
         return img?.complete && img.naturalWidth === 40;
       });
+      // biome-ignore lint/plugin/lint-no-playwright-discouraged-waits: Security-negative observation window after navAttempted so any unblocked async top navigation to /navigated would commit before asserting the host URL.
+      await page.waitForTimeout(300);
       expect(page.url()).toContain('/host?');
       expect(await page.evaluate(() => localStorage.getItem('k'))).toBeNull();
 
