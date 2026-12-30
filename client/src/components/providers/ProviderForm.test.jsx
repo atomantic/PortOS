@@ -621,7 +621,7 @@ describe('ProviderForm model access', () => {
       .toEqual(['None', 'alpha', 'Beta', 'Zulu']);
     fireEvent.blur(select);
     expect(screen.getAllByRole('button').filter(button => button.hasAttribute('aria-pressed'))
-      .map(button => button.textContent)).toEqual(['alpha', 'Beta', 'Zulu']);
+      .map(button => button.dataset.model)).toEqual(['alpha', 'Beta', 'Zulu']);
     fireEvent.click(screen.getByRole('button', { name: /Update Provider|Save/i }));
     await waitFor(() => expect(api.updateProvider).toHaveBeenCalled());
     expect(api.updateProvider.mock.calls[0][1].models).toEqual(['Zulu', 'alpha', 'Beta']);

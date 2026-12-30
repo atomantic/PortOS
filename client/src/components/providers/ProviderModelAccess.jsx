@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Square, CheckSquare } from '../icons';
 import { FormField } from '../ui/FormField';
 import { formatCount } from '../../lib/formatters';
+import { onRovingListKeyDown } from '../../lib/a11yKeyboard.js';
 import { sortProviderModels } from '../../lib/providers/providerModels.js';
 import {
   MODEL_ACCESS_MODES,
@@ -35,7 +36,11 @@ import {
  */
 export default function ProviderModelAccess({ catalog, value, onChange, configuredModels }) {
   const [patternDraft, setPatternDraft] = useState(null);
+  // The roving Tab stop is remembered by model id, not position: a catalog refresh can reorder or drop the
+  // remembered model, and then the first row takes the stop, so there is always exactly one `tabIndex={0}` row.
+  const [activeModel, setActiveModel] = useState(null);
   const sortedCatalog = useMemo(() => sortProviderModels(catalog), [catalog]);
+  const tabStop = sortedCatalog.includes(activeModel) ? activeModel : sortedCatalog[0];
 
   const policy = value || NO_MODEL_ACCESS;
   const patterns = policy.patterns || NO_MODEL_ACCESS.patterns;
@@ -71,13 +76,13 @@ export default function ProviderModelAccess({ catalog, value, onChange, configur
           id="provider-model-access-mode"
           value={policy.mode}
           onChange={(e) => setPolicy({ ...policy, mode: e.target.value })}
-          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text focus:border-port-accent focus:outline-hidden"
         >
           {MODEL_ACCESS_MODES.map(mode => (
             <option key={mode} value={mode}>{MODEL_ACCESS_MODE_LABELS[mode]}</option>
           ))}
         </select>
-        <p className="text-xs text-gray-500 mt-1">
+        <p className="text-xs text-port-text-subtle mt-1">
           Scopes every model picker in PortOS — and the model comparison chart — to the
           models this account can actually run. The provider&apos;s stored catalog is never
           narrowed, so switching back to &quot;All models&quot; restores it without a refresh.
@@ -86,7 +91,7 @@ export default function ProviderModelAccess({ catalog, value, onChange, configur
 
       {policy.mode !== 'all' && (
         <>
-          <p className={`text-xs ${preview.inert ? 'text-amber-400' : 'text-gray-400'}`}>
+          <p role="status" className={`text-xs ${preview.inert ? 'text-port-warning-text' : 'text-port-text-muted'}`}>
             {preview.inert
               ? 'No patterns yet — nothing is scoped until you tick a model or add a pattern below.'
               : `Showing ${formatCount(preview.visibleCount)} of ${formatCount(preview.total)} models (${formatCount(preview.hidden)} hidden).`}
@@ -103,9 +108,9 @@ export default function ProviderModelAccess({ catalog, value, onChange, configur
               }}
               placeholder={'meta/*\nnvidia/llama-3.1-nemotron-70b-instruct\n*:free'}
               rows={4}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white font-mono text-xs resize-none focus:border-port-accent focus:outline-hidden"
+              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-port-text font-mono text-xs resize-none focus:border-port-accent focus:outline-hidden"
             />
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-port-text-subtle mt-1">
               One per line. <code>*</code> matches any characters and <code>?</code> exactly one;
               everything else is literal, so a bare id is an exact pin. Matching is
               case-insensitive and always against the whole model id.
@@ -114,42 +119,54 @@ export default function ProviderModelAccess({ catalog, value, onChange, configur
 
           {catalog.length > 0 && (
             <div>
-              <p className="block text-sm text-gray-400 mb-1">Catalog ({formatCount(catalog.length)})</p>
+              <p className="block text-sm text-port-text-muted mb-1">Catalog ({formatCount(catalog.length)})</p>
               <div className="flex gap-2 mb-2">
                 <button
                   type="button"
                   onClick={() => setPatterns(catalog)}
-                  className="px-2 py-1 text-xs bg-port-bg border border-port-border rounded-sm text-gray-300 hover:text-white"
+                  className="px-2 py-1 text-xs bg-port-bg border border-port-border rounded-sm text-port-text"
                 >Select all</button>
                 <button
                   type="button"
                   onClick={() => setPatterns([])}
-                  className="px-2 py-1 text-xs bg-port-bg border border-port-border rounded-sm text-gray-300 hover:text-white"
+                  className="px-2 py-1 text-xs bg-port-bg border border-port-border rounded-sm text-port-text"
                 >Clear</button>
               </div>
-              <div className="max-h-64 overflow-y-auto border border-port-border rounded-lg divide-y divide-port-border">
+              {/* One Tab stop for the whole list: the roving `tabIndex` below puts it on `tabStop`, and the arrow keys move within. */}
+              <div
+                role="group"
+                aria-label="Catalog models: the up and down arrow keys move between them"
+                onKeyDown={onRovingListKeyDown}
+                onFocus={(event) => { const model = event.target.dataset.model; if (model) setActiveModel(model); }}
+                className="max-h-64 overflow-y-auto border border-port-border rounded-lg divide-y divide-port-border"
+              >
                 {sortedCatalog.map(model => (
                   <button
                     key={model}
                     type="button"
+                    data-model={model}
+                    tabIndex={model === tabStop ? 0 : -1}
                     // The row IS a checkbox; without this a screen reader hears
                     // "<model id>, button" with no indication of whether it is in
                     // the list, which is the whole state this control carries.
                     aria-pressed={listed.has(model)}
                     onClick={() => togglePattern(model)}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-300 hover:bg-port-bg"
+                    className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs text-port-text hover:bg-port-bg"
                   >
                     {listed.has(model)
-                      ? <CheckSquare className="w-3.5 h-3.5 shrink-0 text-port-accent" />
-                      : <Square className="w-3.5 h-3.5 shrink-0 text-gray-600" />}
+                      ? <CheckSquare aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-port-accent" />
+                      : <Square aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-port-text-subtle" />}
                     <span className="font-mono truncate">{model}</span>
                     {globCovered.has(model) && (
-                      <Check className="w-3.5 h-3.5 shrink-0 text-port-accent ml-auto" aria-label="matched by a pattern" />
+                      <>
+                        <Check aria-hidden="true" className="w-3.5 h-3.5 shrink-0 text-port-accent ml-auto" />
+                        <span className="sr-only"> (matched by a pattern)</span>
+                      </>
                     )}
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-gray-500 mt-1">
+              <p className="text-xs text-port-text-subtle mt-1">
                 Ticking a model adds its exact id to the list above. A check on the right
                 marks a model one of your globs already matches.
               </p>
