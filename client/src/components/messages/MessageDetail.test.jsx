@@ -229,7 +229,7 @@ describe('MessageDetail SafeHtmlBody', () => {
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     const frame = emailFrame();
     const { head, body } = frame.contentDocument;
-    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
     expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(head.querySelectorAll('meta[name="referrer"]')).toHaveLength(1);
     expect(head.querySelector('meta[name="referrer"]').getAttribute('content')).toBe('no-referrer');
@@ -324,6 +324,59 @@ describe('MessageDetail SafeHtmlBody', () => {
       ...baseMessage,
       bodyHtml: '<p>Hi <b>Bob</b></p><img src="data:image/png;base64,AAAA" alt="">',
     });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
+  it('normalizes external http/https anchors to open in a new tab while leaving fragment, mailto, tel, and stripped links untouched', async () => {
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        '<a id="https-link" href="https://example.com/docs" target="_self" rel="opener">Docs</a>',
+        '<a id="http-link" href="http://example.com/legacy">Legacy</a>',
+        '<a id="fragment-link" href="#section-1">Jump</a>',
+        '<a id="mailto-link" href="mailto:alice@example.com">Email</a>',
+        '<a id="tel-link" href="tel:+15551234567">Call</a>',
+        '<a id="js-link" href="javascript:alert(1)">Bad</a>',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+
+    for (const id of ['#https-link', '#http-link']) {
+      const link = body.querySelector(id);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+    for (const id of ['#fragment-link', '#mailto-link', '#tel-link', '#js-link']) {
+      const link = body.querySelector(id);
+      expect(link.hasAttribute('target')).toBe(false);
+      expect(link.hasAttribute('rel')).toBe(false);
+    }
+    expect(body.querySelector('#js-link').hasAttribute('href')).toBe(false);
+  });
+
+  it('detects https: CSS background images in <style> blocks for the opt-in notice', async () => {
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: '<style>.hero { background-image: url("https://example.com/hero.png"); }</style><div class="hero">Hello</div>',
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(await screen.findByText('Remote images blocked')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['http:// image', '<img src="http://example.com/pixel.gif" alt="">'],
+    ['protocol-relative image', '<img src="//example.com/pixel.gif" alt="">'],
+    ['http:// CSS background', '<div style="background:url(http://example.com/bg.png)">hi</div>'],
+    ['remote stylesheet link', '<link rel="stylesheet" href="https://example.com/style.css"><p>Hi</p>'],
+    ['CSS @import rule', '<style>@import url(https://example.com/track.css);</style><p>Hi</p>'],
+    ['remote video/source/poster media', '<video src="https://example.com/clip.mp4" poster="https://example.com/poster.jpg"><source src="https://example.com/clip.webm"></video>'],
+  ])('does not show the remote-images notice for %s that opt-in does not unblock', async (_label, bodyHtml) => {
+    renderMessage({ ...baseMessage, bodyHtml });
 
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();

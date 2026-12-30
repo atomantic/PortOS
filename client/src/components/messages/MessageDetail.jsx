@@ -20,13 +20,26 @@ import { supportedMessageActions } from './messageActionCapabilities';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { isGmailMessage } from '../../lib/aiPrivate';
 
-// Detect remote images and styles for the opt-in notice. The iframe's CSP
-// controls what the browser can load independently of this heuristic.
-const REMOTE_REF_RE = /(?:<(?:img|source|video)\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\/)|(?:<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\/)|(?:\burl\(\s*["']?(?:https?:)?\/\/)|(?:@import\s+(?:url\()?["']?(?:https?:)?\/\/)|(?:\bposter\s*=\s*["']?(?:https?:)?\/\/)/i;
+// Match https: image references that buildContentSecurityPolicy(true) unblocks
+// in img-src. The iframe's CSP enforces loading independently of this check.
+const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
+const CSS_AT_IMPORT_RE = /@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*(?:;|$)/gi;
+const CSS_AT_FONT_FACE_RE = /@font-face\s*\{[^}]*\}/gi;
+const CSS_HTTPS_URL_RE = /\burl\(\s*["']?https:\/\//i;
 
 const BLOCKED_EMAIL_TAGS = 'base, embed, fencedframe, frame, frameset, iframe, link, math, meta, object, portal, script, svg, template';
 const BLOCKED_EMAIL_ATTRIBUTES = new Set(['attributionsrc', 'ping', 'referrerpolicy']);
 const EMAIL_URL_ATTRIBUTES = new Set(['action', 'formaction', 'href', 'src']);
+const EXTERNAL_LINK_PROTOCOLS = new Set(['http:', 'https:']);
+
+function isHttpsUrl(value) {
+  return Boolean(value) && URL.parse(value)?.protocol === 'https:';
+}
+
+function hasHttpsSrcset(srcset) {
+  if (!srcset) return false;
+  return srcset.split(',').some(candidate => isHttpsUrl(candidate.trim().split(/\s+/)[0]));
+}
 
 function sanitizeEmailHtml(html) {
   // Template parsing is inert. Discard sender-controlled metadata and embedded
@@ -42,8 +55,37 @@ function sanitizeEmailHtml(html) {
         node.removeAttribute(name);
       }
     }
+    if (node.tagName === 'A') {
+      const href = node.getAttribute('href');
+      if (href && EXTERNAL_LINK_PROTOCOLS.has(URL.parse(href)?.protocol)) {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+    }
   }
   return content;
+}
+
+function hasRemoteHttpsImages(html) {
+  if (!html) return false;
+  const content = sanitizeEmailHtml(html);
+  for (const img of content.querySelectorAll('img')) {
+    if (isHttpsUrl(img.getAttribute('src')) || hasHttpsSrcset(img.getAttribute('srcset'))) {
+      return true;
+    }
+  }
+  for (const node of content.querySelectorAll('[style]')) {
+    const inlineCss = (node.getAttribute('style') || '').replace(CSS_COMMENT_RE, '');
+    if (CSS_HTTPS_URL_RE.test(inlineCss)) return true;
+  }
+  for (const style of content.querySelectorAll('style')) {
+    const css = (style.textContent || '')
+      .replace(CSS_COMMENT_RE, '')
+      .replace(CSS_AT_IMPORT_RE, '')
+      .replace(CSS_AT_FONT_FACE_RE, '');
+    if (CSS_HTTPS_URL_RE.test(css)) return true;
+  }
+  return false;
 }
 
 const buildContentSecurityPolicy = (allowRemote) =>
@@ -53,7 +95,7 @@ function SafeHtmlBody({ html }) {
   const iframeRef = useRef(null);
   const [allowedHtml, setAllowedHtml] = useState(null);
   const allowRemote = allowedHtml === html;
-  const hasRemoteRefs = useMemo(() => REMOTE_REF_RE.test(html || ''), [html]);
+  const hasRemoteRefs = useMemo(() => hasRemoteHttpsImages(html), [html]);
 
   // Check consent against this body before writing the frame. Clear it when
   // the body changes so switching back also requires a fresh opt-in.
@@ -97,8 +139,10 @@ function SafeHtmlBody({ html }) {
         // A policy change needs a fresh document because CSPs are cumulative.
         key={allowRemote ? 'remote' : 'inline'}
         ref={iframeRef}
-        // Same-origin access lets the parent populate and size the sandbox.
-        sandbox="allow-same-origin"
+        // Same-origin access lets the parent populate and size the sandbox;
+        // escaped popups let target="_blank" external links open in a new tab
+        // without enabling scripts or parent navigation.
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
         className="w-full border-0 min-h-[100px]"
         style={{ background: 'transparent' }}
