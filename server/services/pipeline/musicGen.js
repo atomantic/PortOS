@@ -268,8 +268,8 @@ export const ENGINES = Object.freeze({
     resolvePython: resolveAcestepPython,
     venvDefault: ACESTEP_VENV_DEFAULT,
     installEnv: 'INSTALL_ACESTEP',
-    // The Apple Silicon lock omits packages upstream imports but never needs, so
-    // the probe installs the sidecar's stand-ins (scripts/ml/_acestep_shims.py).
+    // The Apple Silicon lock omits packages upstream imports, so the
+    // probe installs the sidecar's stand-ins (scripts/ml/_acestep_shims.py).
     healthProbe: 'import sys; sys.path.insert(0, r"' + dirname(ACESTEP_SCRIPT) + '"); '
       + 'from _acestep_shims import install_acestep_shims; install_acestep_shims(); '
       + 'import torch; from acestep.pipeline_ace_step import ACEStepPipeline',

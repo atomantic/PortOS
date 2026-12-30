@@ -67,8 +67,9 @@ def _import_pipeline(runtime_dir):
         from acestep import pipeline_ace_step  # type: ignore
         from acestep.pipeline_ace_step import ACEStepPipeline  # type: ignore
 
-        # The pipeline module uses torchaudio only to save the render, and the
-        # locked torchaudio saves only through TorchCodec, which the locks omit.
+        # The pipeline module uses torchaudio only to save the render. The Apple
+        # Silicon lock omits torchaudio, and the CUDA locks' torchaudio saves only
+        # through TorchCodec, which they omit.
         pipeline_ace_step.torchaudio = SimpleNamespace(save=_save_wav)
         return ACEStepPipeline
     except ImportError as exc:
