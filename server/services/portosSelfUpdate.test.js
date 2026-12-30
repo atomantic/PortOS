@@ -102,12 +102,13 @@ describe('startPortosSelfUpdate — refresh mode', () => {
     }));
 
     const nodePinRestore = { pinned: '/example/node' };
-    await startPortosSelfUpdate({ io, mode: 'refresh', nodePinRestore });
+    const onNodePinInherited = vi.fn();
+    await startPortosSelfUpdate({ io, mode: 'refresh', nodePinRestore, onNodePinInherited });
 
     expect(launchUpdate).toHaveBeenCalledWith(
       'v1.26.0',
       expect.any(Function),
-      expect.objectContaining({ forceCleanWorkspaces: ['.', 'client'], nodePinRestore }),
+      expect.objectContaining({ forceCleanWorkspaces: ['.', 'client'], nodePinRestore, onNodePinInherited }),
     );
   });
 

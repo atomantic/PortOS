@@ -89,7 +89,7 @@ Running renders and jobs, a Film batch also between two of its shots, LLM and pi
 
 ## Node.js runtime and dependencies
 
-The Update tab reports the running Node version and supported alternatives, plus the shipped, daemon and global PM2 versions. An authorized Node switch requires idle state, pins the selected interpreter in `PORTOS_NODE_INTERPRETER` and uses the normal detached refresh path. If the update fails before its install step finishes, the previous pin and the macOS pm2 LaunchAgent are restored: by the running server, or by the update script when PortOS is already stopped. A later failure keeps the new pin, because the native addons then match it. The PM2 sync action aligns an older daemon or global CLI to the shipped version.
+The Update tab reports the running Node version and supported alternatives, plus the shipped, daemon and global PM2 versions. An authorized Node switch requires idle state, pins the selected interpreter in `PORTOS_NODE_INTERPRETER` and uses the normal detached refresh path. If the update fails before its install step finishes, the previous pin and the macOS pm2 LaunchAgent are restored: by the running server, or by the update script when PortOS is already stopped. An update that takes over a waiting Node switch restores them the same way if it fails. A later failure keeps the new pin, because the native addons then match it. The PM2 sync action aligns an older daemon or global CLI to the shipped version.
 
 The server workspace supplies PM2 for startup, updates and the root `pm2:*` commands. During the first update from an older release, the updater can create a compatibility link at the previous CLI location so it can complete the restart with the server copy.
 

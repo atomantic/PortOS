@@ -682,6 +682,58 @@ describe('launchUpdate', () => {
     expect(emit).toHaveBeenCalledWith('starting', 'done', 'Update script running');
   });
 
+  describe('taking over a waiting Node.js update', () => {
+    const waiting = { pinned: '/example/v2/node', saved: '/example/v1/node', exported: null, launchAgent: null };
+    let root, admission;
+
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'update-node-takeover-'));
+      admission = createMaintenanceAdmission(root);
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    const launch = (child, options) => {
+      spawnDetached.mockImplementationOnce(async (_command, _args, { env }) => {
+        if (child instanceof Error) throw child;
+        admission.deferredUpdate.claimLaunch(env.PORTOS_DEFERRED_UPDATE_LAUNCH_ID);
+        return child;
+      });
+      return launchUpdate('v1.0.0', vi.fn(), { admission, supervisorAbsent: () => false, supervisorSnapshot: async () => [], ...options });
+    };
+    const restoreRecord = () => JSON.parse(spawnDetached.mock.lastCall[2].env.PORTOS_UPDATE_NODE_RESTORE);
+
+    it('names the inherited runtime and leads to the failure when the takeover cannot start', async () => {
+      const replaced = await launch(createMockChild(), { nodePinRestore: waiting });
+      const own = { pinned: '/example/v3/node', saved: waiting.pinned, exported: waiting.pinned, launchAgent: { file: '/example/pm2.plist', contents: 'v1' } };
+      const onNodePinInherited = vi.fn();
+      await expect(launch(new Error('spawn EACCES'), { nodePinRestore: own, onNodePinInherited })).rejects.toThrow('spawn EACCES');
+
+      // The waiting update never rewrote the LaunchAgent, so the takeover's copy is the original one.
+      expect(onNodePinInherited).toHaveBeenCalledExactlyOnceWith({ ...waiting, pinned: own.pinned, launchAgent: own.launchAgent });
+      // Settles without waiting for the next supervisor poll.
+      const outcome = await replaced.completion;
+      expect(outcome.superseded).toBe(true);
+      await expect(outcome.replacement).rejects.toThrow('spawn EACCES');
+    });
+
+    it('hands the first previous runtime on through a second takeover', async () => {
+      await launch(createMockChild(), { nodePinRestore: waiting });
+      await launch(createMockChild(), {});
+      expect(restoreRecord()).toEqual(waiting);
+      await launch(createMockChild(), {});
+      expect(restoreRecord()).toEqual(waiting);
+    });
+
+    it('keeps its own previous runtime when another pin was set in between', async () => {
+      await launch(createMockChild(), { nodePinRestore: waiting });
+      const own = { pinned: '/example/v4/node', saved: '/example/v3/node', exported: null, launchAgent: null };
+      const onNodePinInherited = vi.fn();
+      await launch(createMockChild(), { nodePinRestore: own, onNodePinInherited });
+      expect(restoreRecord()).toEqual(own);
+      expect(onNodePinInherited).not.toHaveBeenCalled();
+    });
+  });
+
   it('distinguishes a recorded refusal from a rejected spawn', async () => {
     isDetachedRunning.mockResolvedValueOnce(true);
     await expect(launchUpdate('v1.0.0', () => {})).resolves.toMatchObject({

@@ -20,15 +20,17 @@ const UPDATE_PS1 = join(PATHS.root, 'update.ps1');
 // Workspaces update.sh / update.ps1 know how to clean-reinstall — the env
 // passthrough is allowlisted to these so nothing arbitrary reaches the scripts.
 const CLEANABLE_WORKSPACES = new Set(['.', 'client', 'server']);
-const supersededUpdates = new Set();
-// A manual takeover owns the outcome; the replaced launch records and reports nothing.
-const SUPERSEDED_RESULT = Object.freeze({ success: false, superseded: true, interrupted: true });
+// The launches this process still observes, by ticket. A takeover sets `replacement`, its own outcome.
+const launches = new Map();
+const isSuperseded = ticket => Boolean(launches.get(ticket)?.replacement);
+// A takeover owns the outcome; the replaced launch records and reports nothing. Its caller can wait for `replacement`.
+const supersededResult = ticket => ({ success: false, superseded: true, interrupted: true, replacement: launches.get(ticket).replacement });
 
 function verifyPeerUpdateCapability(peerExecution, digest) {
   return assertPeerExecutionCapability(peerExecution.capability, { action: 'portos.update' }, digest);
 }
 
-function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead, releaseTag, targetCommit, nodePinRestore }) {
+function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy, peerOperation, peerTarget, localHead, releaseTag, targetCommit }) {
   // For a reconcile (issue #1779), a bare `git pull` left stale node_modules
   // even though HEAD already advanced — so the scripts' commit-diff dependency
   // detection finds nothing to reinstall. Pass the workspaces whose deps are
@@ -58,7 +60,6 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
   delete childEnv.PORTOS_UPDATE_TARGET_COMMIT;
   if (targetCommit && !peerOperation) childEnv.PORTOS_UPDATE_TARGET_COMMIT = targetCommit;
   delete childEnv.PORTOS_UPDATE_NODE_RESTORE;
-  if (nodePinRestore && !peerOperation) childEnv.PORTOS_UPDATE_NODE_RESTORE = JSON.stringify(nodePinRestore);
   delete childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID;
   delete childEnv.PORTOS_PEER_UPDATE_OPERATION_ID;
   delete childEnv.PORTOS_PEER_UPDATE_TARGET_SHA;
@@ -74,6 +75,17 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
     delete childEnv.PORTOS_FORCE_CLEAN_WORKSPACES;
   }
   return childEnv;
+}
+
+/**
+ * What a launch goes back to when it fails. The Node pinned by a launch it replaced was never installed for,
+ * so that launch's own previous runtime is the one to restore.
+ */
+function inheritNodePin(own, inherited) {
+  if (!own || !inherited) return own ?? inherited;
+  // Someone set another pin in between; that one is what this launch replaced.
+  if (own.saved !== inherited.pinned) return own;
+  return { ...inherited, pinned: own.pinned, launchAgent: inherited.launchAgent ?? own.launchAgent };
 }
 
 /**
@@ -108,19 +120,33 @@ function buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePers
  * @param {string} [options.releaseTag] - install the commit this tag names on origin instead of origin/main
  * @param {string} [options.targetCommit] - install exactly this commit of origin/main instead of its tip
  * @param {object} [options.nodePinRestore] - a Node.js update's previous runtime (`scripts/lib/nodePinRestore.js`)
+ * @param {(record: object) => void} [options.onNodePinInherited] - receives the record that replaces `nodePinRestore`
+ *   when this launch takes over a waiting Node.js update, also if it then fails to start
  * @returns {Promise<{started: false, result: object} | {started: true, completion: Promise<object>}>}
  *   Refusal returns its recorded result; spawn failures reject. A successful
  *   launch returns separately from completion, which may outlive this server.
+ *   A completion with `superseded: true` carries `replacement`, the outcome of the launch that took over.
  */
-export const launchUpdate = (tag, emit, options = {}) => withUpdateControlLock(() => launchUpdateLocked(tag, emit, options));
+export const launchUpdate = (tag, emit, options = {}) => withUpdateControlLock(async () => {
+  const outcome = Promise.withResolvers();
+  outcome.promise.catch(() => {}); // the caller handles it; only a replaced launch reads this copy
+  try {
+    const launch = await launchUpdateLocked(tag, emit, options, outcome.promise);
+    outcome.resolve(launch.started ? launch.completion : launch.result);
+    return launch;
+  } catch (error) {
+    outcome.reject(error);
+    throw error;
+  }
+});
 
 async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecution, acknowledgePersistentMindImageBackup = false,
   automatic = false, acknowledgeInterruption = false, applyPm2Privacy = false,
-  expectedRefusalId, localHead, releaseTag, targetCommit, nodePinRestore,
+  expectedRefusalId, localHead, releaseTag, targetCommit, nodePinRestore, onNodePinInherited,
   admission = maintenance, supervisorAbsent = processAbsent, monitorIntervalMs = 5000,
-  supervisorSnapshot = async () => (await import('./maintenanceProcessInventory.js')).snapshotMaintenanceProcesses() } = {}) {
+  supervisorSnapshot = async () => (await import('./maintenanceProcessInventory.js')).snapshotMaintenanceProcesses() } = {}, finalOutcome) {
   let ticket = null;
-  const emit = (...args) => { if (!ticket || !supersededUpdates.has(ticket)) report(...args); };
+  const emit = (...args) => { if (!isSuperseded(ticket)) report(...args); };
   const targetVersion = tag.replace(/^v/, '');
   const pinnedNode = resolvePinnedNodeInterpreter();
   const command = resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption });
@@ -131,7 +157,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   // revisions now, while capability ownership must still be current after the process check.
   const peer = resolvePeerUpdate(peerExecution);
   const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy,
-    peerOperation: peer?.operation, peerTarget: peer?.target, localHead, releaseTag, targetCommit, nodePinRestore });
+    peerOperation: peer?.operation, peerTarget: peer?.target, localHead, releaseTag, targetCommit });
 
   // spawnDetached launches the script outside this process's tree (POSIX
   // double-fork, Windows supervisor) so it survives the pm2 TreeKill its own
@@ -146,10 +172,19 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
 
   const { cmd, args } = command;
   const slot = await reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, command, targetVersion,
-    automatic, expectedRefusalId, supervisorSnapshot });
+    automatic, expectedRefusalId, supervisorSnapshot, finalOutcome });
   if (slot.refusal) return refuseStart(emit, slot.refusal);
   ticket = slot.ticket;
-  if (ticket) childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID = ticket;
+  const pinRestore = inheritNodePin(nodePinRestore, slot.replaced?.nodePinRestore);
+  if (pinRestore && pinRestore !== nodePinRestore) onNodePinInherited?.(pinRestore);
+  if (pinRestore && !peer) childEnv.PORTOS_UPDATE_NODE_RESTORE = JSON.stringify(pinRestore);
+  const takenOver = Promise.withResolvers();
+  if (ticket) {
+    childEnv.PORTOS_DEFERRED_UPDATE_LAUNCH_ID = ticket;
+    launches.set(ticket, { nodePinRestore: pinRestore, takenOver, replacement: null });
+    const forget = () => launches.delete(ticket);
+    finalOutcome.then(forget, forget);
+  }
   const cancelLaunch = () => admission.deferredUpdate.cancelLaunch(ticket);
   const controlDir = ticket ? join(legacyControlDir, ticket) : legacyControlDir;
   const { child, untrackControl } = await spawnUpdate({ cmd, args, env: childEnv, controlDir, ticket, cancelLaunch });
@@ -162,8 +197,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   }
 
   const monitor = { admission, ticket, child, emit, targetVersion, observedAt, expectedExecutable: cmd,
-    absent: supervisorAbsent, snapshot: supervisorSnapshot, intervalMs: monitorIntervalMs, untrackControl };
-  const release = observed => observed.finally(() => supersededUpdates.delete(ticket));
+    absent: supervisorAbsent, snapshot: supervisorSnapshot, intervalMs: monitorIntervalMs, untrackControl, takenOver: takenOver.promise };
   let launchCanceled = false;
   if (ticket && !isProbeablePid(child.pid)) {
     const outcome = settleUnstartedLaunch(child, cancelLaunch);
@@ -181,7 +215,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     if (outcome.state === 'claimed') {
       child.pid = outcome.ownerPid;
       const completion = watchSupervisor({ ...monitor, completion: new Promise(() => {}), beginFinalization: () => true });
-      return { started: true, completion: release(completion), supervisorPid: outcome.ownerPid };
+      return { started: true, completion, supervisorPid: outcome.ownerPid };
     }
   }
 
@@ -191,11 +225,11 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   // launch on the next tick. Do not hand a nonexistent supervisor to callers.
   if (ticket && !isProbeablePid(child.pid)) return { started: false, result: await completion };
   const observed = ticket ? watchSupervisor({ ...monitor, completion, beginFinalization: finalization.claim }) : completion;
-  return { started: true, completion: release(observed), supervisorPid: child.pid };
+  return { started: true, completion: observed, supervisorPid: child.pid };
 }
 
 async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, command: { cmd, args, scriptCommand }, targetVersion,
-  automatic, expectedRefusalId, supervisorSnapshot }) {
+  automatic, expectedRefusalId, supervisorSnapshot, finalOutcome }) {
   let ticket;
   // Refuse to reuse the control dir while a prior update script is still
   // running (survival path: the old script outlives the server restart it
@@ -221,8 +255,12 @@ async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControl
     if (error.code !== 'MAINTENANCE_STALE') throw error;
     return { refusal: 'A previous update is still running — wait for it to finish before starting another update' };
   }
-  if (previous && waiting && alreadyObserved && !automatic) supersededUpdates.add(previous.id);
-  return { ticket };
+  const replaced = waiting ? launches.get(previous.id) : undefined;
+  if (replaced) {
+    replaced.replacement = finalOutcome;
+    replaced.takenOver.resolve();
+  }
+  return { ticket, replaced };
 }
 
 function resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption }) {
@@ -314,9 +352,9 @@ function createCompletionPromise({ admission, ticket, child, emit, targetVersion
 
     const settleClaimedTicket = async () => {
       if (!ticket) return false;
-      if (supersededUpdates.has(ticket)) {
+      if (isSuperseded(ticket)) {
         finalization.claim();
-        resolve(SUPERSEDED_RESULT);
+        resolve(supersededResult(ticket));
         return true;
       }
       // A canceled ticket can never be claimed, so there is nothing to look up.
@@ -434,25 +472,24 @@ function namesOtherProgram(rawCommand, expectedExecutable) {
     && (!node || /(?:^|\s)(?:-e|--eval|\S+\.(?:m?js|cjs))(?=$|\s)/i.test(command)))));
 }
 
-function watchSupervisor({ admission, ticket, child, completion, emit, targetVersion, observedAt, expectedExecutable, absent, snapshot, intervalMs, beginFinalization, untrackControl }) {
+function watchSupervisor({ admission, ticket, child, completion, emit, targetVersion, observedAt, expectedExecutable, absent, snapshot, intervalMs, beginFinalization, untrackControl, takenOver }) {
   return new Promise((resolve, reject) => {
     let timer, done = false;
     const finish = result => { if (!done) { done = true; clearTimeout(timer); resolve(result); } };
     const finishSuperseded = async () => {
-      if (!beginFinalization()) return;
+      if (done || !beginFinalization()) return;
+      const result = supersededResult(ticket);
       try { await child.stopTailing?.(); }
       catch (error) { console.warn(`⚠️ Could not stop superseded update log tailing: ${error.message}`); }
       untrackControl();
-      finish(SUPERSEDED_RESULT);
+      finish(result);
     };
+    // At once, not at the next poll: a caller may have a Node pin to restore before another update starts.
+    takenOver.then(finishSuperseded);
     completion.then(finish, error => { if (!done) { done = true; clearTimeout(timer); reject(error); } });
     const poll = async () => {
-      if (done) return;
+      if (done || isSuperseded(ticket)) return;
       try {
-        if (supersededUpdates.has(ticket)) {
-          await finishSuperseded();
-          return;
-        }
         const pending = admission.deferredUpdate.launch();
         let gone = absent(child.pid);
         if (!gone) {
@@ -460,8 +497,7 @@ function watchSupervisor({ admission, ticket, child, completion, emit, targetVer
           const observed = rows.find(row => row.pid === child.pid);
           gone = isSupervisorProcessGone(observed, observedAt, expectedExecutable);
         }
-        if (done) return;
-        if (supersededUpdates.has(ticket)) { await finishSuperseded(); return; }
+        if (done || isSuperseded(ticket)) return;
         if (gone) {
           const absentOwner = pid => pid === child.pid ? true : absent(pid);
           const state = admission.deferredUpdate.reconcile({ absent: absentOwner });
@@ -503,7 +539,7 @@ async function recordFailedUpdate({ version, log, completedAt = new Date().toISO
     .catch(e => console.error(`❌ Failed to record update result: ${e.message}`));
 }
 
-async function recordCompletedUpdate({ targetVersion, fallbackCompletedAt, emit, isSuperseded }) {
+async function recordCompletedUpdate({ targetVersion, fallbackCompletedAt, emit, ticket }) {
   const markerPath = join(PATHS.data, 'update-complete.json');
   let marker;
   try { marker = JSON.parse(await readFile(markerPath, 'utf8')); }
@@ -518,7 +554,7 @@ async function recordCompletedUpdate({ targetVersion, fallbackCompletedAt, emit,
       return false;
     }
   );
-  if (isSuperseded?.()) return SUPERSEDED_RESULT;
+  if (isSuperseded(ticket)) return supersededResult(ticket);
   // Keep the marker for boot-time recovery until the result has been persisted.
   if (recorded) await unlink(markerPath).catch(() => {});
   reportUpdateOutcome(emit, 'complete', 'done', 'Update complete — restarting');
@@ -531,11 +567,11 @@ function reportUpdateOutcome(emit, step, status, message) {
 }
 
 async function waitForClaimedUpdate(admission, id, existingResult, targetVersion, emit) {
-  if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
+  if (isSuperseded(id)) return supersededResult(id);
   let result = existingResult;
   while (!result) {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
+    if (isSuperseded(id)) return supersededResult(id);
     let state;
     try { state = admission.deferredUpdate.reconcile(); }
     catch (error) {
@@ -547,9 +583,8 @@ async function waitForClaimedUpdate(admission, id, existingResult, targetVersion
     else return { success: false, uncertain: true, failedStep: 'starting', errorMessage: 'Update outcome is unavailable' };
   }
   if (result.success) {
-    if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
-    return recordCompletedUpdate({ targetVersion, fallbackCompletedAt: result.completedAt, emit,
-      isSuperseded: () => supersededUpdates.has(id) });
+    if (isSuperseded(id)) return supersededResult(id);
+    return recordCompletedUpdate({ targetVersion, fallbackCompletedAt: result.completedAt, emit, ticket: id });
   }
 
   let errorCode;
@@ -566,9 +601,9 @@ async function waitForClaimedUpdate(admission, id, existingResult, targetVersion
     }
   } catch { /* Older scripts have no typed refusal metadata. */ }
   const errorMessage = refusalMessage ?? 'The update did not finish successfully';
-  if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
+  if (isSuperseded(id)) return supersededResult(id);
   await recordFailedUpdate({ version: targetVersion, completedAt: result.completedAt, log: errorMessage });
-  if (supersededUpdates.has(id)) return SUPERSEDED_RESULT;
+  if (isSuperseded(id)) return supersededResult(id);
   reportUpdateOutcome(emit, 'starting', 'error', errorMessage);
   return { success: false, failedStep: 'starting', errorMessage, ...(errorCode ? { errorCode } : {}) };
 }

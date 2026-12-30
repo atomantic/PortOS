@@ -266,9 +266,63 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
       await expectRestored();
     });
 
+    const takenOverBy = (outcome) => ({ success: false, superseded: true, replacement: Promise.resolve(outcome) });
+
+    it('restores them when the update that took over fails, also after a second takeover', async () => {
+      await runNodeUpdate();
+      const takeover = Promise.withResolvers();
+      completion.resolve({ success: false, superseded: true, replacement: takeover.promise });
+      await settled();
+      expectKept();
+
+      takeover.resolve(takenOverBy({ success: false, failedStep: 'git-pull' }));
+      await expectRestored();
+    });
+
+    it('restores them when the update that took over cannot start', async () => {
+      await runNodeUpdate();
+      completion.resolve({ success: false, superseded: true, replacement: Promise.reject(new Error('spawn EACCES')) });
+      await expectRestored();
+    });
+
+    // The waiting update moved the pin and LaunchAgent from `original` to `oldBinary` before this one took it over.
+    describe('that took over another Node.js update', () => {
+      const original = join(NVM_DIR, 'versions', 'node', 'v1.0.0', 'bin', 'node');
+      const originalAgent = { file: agentPath, contents: `<string>${dirname(original)}:/usr/bin</string>` };
+      const expectOriginal = () => vi.waitFor(() => {
+        expect(readPin()).toContain(`PORTOS_NODE_INTERPRETER=${original}`);
+        expect(process.env.PORTOS_NODE_INTERPRETER).toBeUndefined();
+        expect(readFileSync(agentPath, 'utf8')).toBe(originalAgent.contents);
+      });
+      const takeOver = ({ onNodePinInherited }) => onNodePinInherited({ pinned: nodeBinary, saved: original, exported: null, launchAgent: originalAgent });
+
+      it('restores the runtime from before the first of them', async () => {
+        mocks.startPortosSelfUpdate.mockImplementation(async (options) => {
+          takeOver(options);
+          return { started: true, completion: completion.promise };
+        });
+        await runNodeUpdate();
+        expectKept();
+
+        completion.resolve({ success: false });
+        await expectOriginal();
+      });
+
+      it('restores it when this update then fails to start', async () => {
+        mocks.startPortosSelfUpdate.mockImplementation(async (options) => {
+          takeOver(options);
+          throw new Error('spawn EACCES');
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await runNodeUpdate();
+        await expectOriginal();
+      });
+    });
+
     it.each([
       ['succeeded', { success: true }],
-      ['was superseded', { success: false, superseded: true }],
+      ['was taken over by one that succeeded', takenOverBy({ success: true })],
+      ['was taken over by one with an unknown outcome', takenOverBy({ success: false, uncertain: true })],
       ['has an unknown outcome', { success: false, uncertain: true }],
     ])('keeps the pin when the update %s', async (_name, outcome) => {
       await runNodeUpdate();
