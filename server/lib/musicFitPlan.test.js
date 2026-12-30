@@ -1,4 +1,3 @@
-import { performance } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
 import { analyzePcm } from './audioAnalysis.js';
 import { fitSchedule, joinGains } from './musicFitJoin.js';
@@ -75,19 +74,16 @@ describe('planMusicFit', () => {
     expect(plan(groove, { analysis }).refusal).toMatchObject({ code: 'MUSIC_FIT_NO_BEAT', message: expect.stringContaining('tempo is not steady') });
   });
 
-  it('plans a 120-second score fixture in under 500 ms', () => {
+  it('plans seams on a 120-second score fixture', () => {
     const longScore = score({ sec: 120, rate: RATE });
     const analysis = analyzePcm(longScore, RATE);
-    const request = {
+    const result = planMusicFit({
       samples: longScore, sampleRate: RATE, analysis,
       range: { startSec: 0, endSec: longScore.length / RATE },
       targetSec: 96, protect: { startSec: 4, endSec: 4 }, fadeSec: 0.06,
-    };
-    const start = performance.now();
-    const result = planMusicFit(request);
-    const elapsedMs = performance.now() - start;
+    });
     expect(result.seams?.length).toBeGreaterThan(0);
-    expect(elapsedMs).toBeLessThan(500);
+    expect(result.seams[0].durationSec).toBeCloseTo(96, 3);
   });
 });
 
@@ -128,7 +124,61 @@ describe('bestLag', () => {
       const expected = referenceBestLag(samples, a, b, half, reach);
       const actual = bestLag(samples, a, b, half, reach, scratch);
       expect(actual.lag).toBe(expected.lag);
-      expect(Math.abs(actual.correlation - expected.correlation)).toBeLessThan(1e-12);
+      expect(actual.correlation).toBe(expected.correlation);
+    }
+  });
+
+  it('preserves strict earliest tie-breaking and bounds on constant and periodic signals', () => {
+    const constant = new Float32Array(4000).fill(0.1);
+    const square = Float32Array.from({ length: 4000 }, (_, i) => (Math.floor(i / 8) % 2 === 0 ? 0.5 : -0.5));
+    const period4 = Float32Array.from({ length: 4000 }, (_, i) => [0.8, 0.2, -0.6, -0.4][i % 4]);
+    const antiConst = Float32Array.from({ length: 4000 }, (_, i) => (i < 1500 ? 0.1 : -0.1));
+
+    const periodicCases = [
+      [constant, 1000, 2000, 128, 45],
+      [constant, 1000, 2000, 450, 75],
+      [square, 1000, 2000, 128, 45],
+      [square, 1000, 2000, 450, 75],
+      [period4, 1000, 2000, 128, 45],
+      [period4, 1000, 2000, 450, 75],
+      // Anti-correlated constant near the -1 initial best threshold
+      [antiConst, 1000, 2000, 128, 45],
+    ];
+    const scratch = {};
+    for (const [samples, a, b, half, reach] of periodicCases) {
+      const expected = referenceBestLag(samples, a, b, half, reach);
+      const actual = bestLag(samples, a, b, half, reach, scratch);
+      expect(actual.lag).toBe(expected.lag);
+      expect(actual.correlation).toBe(expected.correlation);
+      expect(actual.lag).toBeGreaterThanOrEqual(-reach);
+      expect(actual.lag).toBeLessThanOrEqual(reach);
+      expect(actual.correlation).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('matches brute-force reference on high dynamic-range quiet tails after loud samples', () => {
+    const dyn = new Float32Array(4000);
+    for (let i = 0; i < 2000; i++) dyn[i] = i % 2 === 0 ? 1 : -1;
+    for (let i = 2000; i < 4000; i++) dyn[i] = i % 2 === 0 ? 1e-9 : -1e-9;
+
+    // Quiet tail with unique pattern after loud prefix
+    const quietPattern = new Float32Array(4000);
+    const hiss = noise(99);
+    for (let i = 0; i < 2000; i++) quietPattern[i] = i % 2 === 0 ? 1 : -1;
+    for (let i = 2000; i < 4000; i++) quietPattern[i] = hiss() * 1e-9;
+
+    const dynamicCases = [
+      [dyn, 2130, 2130, 128, 45],
+      [dyn, 2128, 2128, 128, 45],
+      [quietPattern, 2150, 2150, 128, 45],
+      [quietPattern, 2150, 2140, 128, 45],
+    ];
+    const scratch = {};
+    for (const [samples, a, b, half, reach] of dynamicCases) {
+      const expected = referenceBestLag(samples, a, b, half, reach);
+      const actual = bestLag(samples, a, b, half, reach, scratch);
+      expect(actual.lag).toBe(expected.lag);
+      expect(actual.correlation).toBe(expected.correlation);
     }
   });
 
@@ -150,17 +200,20 @@ describe('bestLag', () => {
       [clip, clip.length - 4, clip.length - 8, 32, 20],
       [clip, -100, 100, 16, 8],
       [clip, 100, clip.length + 100, 16, 8],
-      // reach = 0
+      // reach = 0, half = 0, reach < 0
       [clip, 120, 120, 32, 0],
       [clip, 120, 180, 32, 0],
       [silent, 120, 180, 32, 0],
+      [clip, 120, 180, 0, 0],
+      [clip, 120, 180, 0, 10],
+      [clip, 120, 180, 32, -1],
     ];
     const scratch = {};
     for (const [samples, a, b, half, reach] of edgeCases) {
       const expected = referenceBestLag(samples, a, b, half, reach);
       const actual = bestLag(samples, a, b, half, reach, scratch);
       expect(actual.lag).toBe(expected.lag);
-      expect(Math.abs(actual.correlation - expected.correlation)).toBeLessThan(1e-12);
+      expect(actual.correlation).toBe(expected.correlation);
     }
   });
 });

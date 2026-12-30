@@ -80,6 +80,13 @@ function correlationAt(samples, a, b, half) {
   return powerA && powerB ? dot / Math.sqrt(powerA * powerB) : 0;
 }
 
+// Fall back to direct correlation when a window's energy is tiny relative to the search buffer
+// (prevents Float64 prefix-sum cancellation and FFT dynamic-range leakage on quiet tails after loud audio).
+const POWER_CANCEL_RATIO = 1e-4;
+// Recompute any lag within this margin of the peak FFT estimate via exact correlationAt so
+// periodic/constant ties preserve strict earliest-lag ordering and exact decision-threshold correlations.
+const NEAR_TIE_EPS = 1e-6;
+
 function ensureLagScratch(scratch, n) {
   if (scratch && scratch.size === n) return scratch;
   const buffers = {
@@ -89,6 +96,9 @@ function ensureLagScratch(scratch, n) {
     bReal: new Float64Array(n),
     bImag: new Float64Array(n),
     prefix: new Float64Array(n + 1),
+    nonZero: new Int32Array(n + 1),
+    corrEst: new Float64Array(n),
+    exactFlags: new Uint8Array(n),
   };
   if (scratch) Object.assign(scratch, buffers);
   return buffers;
@@ -97,7 +107,7 @@ function ensureLagScratch(scratch, n) {
 /** Best lag in `[-reach, +reach]` by normalized cross-correlation over `half` samples either side of `a` and `b + lag`. */
 export function bestLag(samples, a, b, half, reach, scratch = null) {
   if (reach < 0) return { lag: 0, correlation: -1 };
-  if (half <= 0) return { lag: -reach, correlation: 0 };
+  if (half <= 0) return { lag: -reach || 0, correlation: 0 };
   if (reach === 0) {
     const correlation = correlationAt(samples, a, b, half);
     return correlation > -1 ? { lag: 0, correlation } : { lag: 0, correlation: -1 };
@@ -119,7 +129,7 @@ export function bestLag(samples, a, b, half, reach, scratch = null) {
   const minLen = w + m - 1;
   while (n < minLen) n *= 2;
 
-  const { aReal, aImag, bReal, bImag, prefix } = ensureLagScratch(scratch, n);
+  const { aReal, aImag, bReal, bImag, prefix, nonZero, corrEst, exactFlags } = ensureLagScratch(scratch, n);
 
   let powerA = 0;
   if (kStart > 0) aReal.fill(0, 0, kStart);
@@ -133,20 +143,28 @@ export function bestLag(samples, a, b, half, reach, scratch = null) {
   aImag.fill(0, 0, n);
 
   let sumSq = 0;
+  let nzCount = 0;
   if (mStart > 0) {
     bReal.fill(0, 0, mStart);
     prefix.fill(0, 0, mStart + 1);
+    nonZero.fill(0, 0, mStart + 1);
   } else {
     prefix[0] = 0;
+    nonZero[0] = 0;
   }
   for (let j = mStart; j < mEnd; j++) {
     const y = samples[bStart + j];
     bReal[j] = y;
     sumSq += y * y;
+    if (y !== 0) nzCount++;
     prefix[j + 1] = sumSq;
+    nonZero[j + 1] = nzCount;
   }
   if (sumSq === 0) return { lag: -reach, correlation: 0 };
-  if (mEnd < m) prefix.fill(sumSq, mEnd + 1, m + 1);
+  if (mEnd < m) {
+    prefix.fill(sumSq, mEnd + 1, m + 1);
+    nonZero.fill(nzCount, mEnd + 1, m + 1);
+  }
   if (mEnd < n) bReal.fill(0, mEnd, n);
   bImag.fill(0, 0, n);
 
@@ -168,11 +186,34 @@ export function bestLag(samples, a, b, half, reach, scratch = null) {
 
   const invN = 1 / n;
   const sqrtPowerA = Math.sqrt(powerA);
+  const minPowerB = sumSq * Math.max(POWER_CANCEL_RATIO, m * 1e-9);
+  let maxEst = -Infinity;
+  for (let lag = -reach; lag <= reach; lag++) {
+    const shift = lag + reach;
+    let correlation;
+    if (nonZero[shift + w] - nonZero[shift] === 0) {
+      correlation = 0;
+      exactFlags[shift] = 1;
+    } else {
+      const powerB = prefix[shift + w] - prefix[shift];
+      if (powerB <= minPowerB) {
+        correlation = correlationAt(samples, a, b + lag, half);
+        exactFlags[shift] = 1;
+      } else {
+        correlation = (aReal[shift] * invN) / (sqrtPowerA * Math.sqrt(powerB));
+        exactFlags[shift] = 0;
+      }
+    }
+    corrEst[shift] = correlation;
+    if (correlation > maxEst) maxEst = correlation;
+  }
+
+  const threshold = maxEst - NEAR_TIE_EPS;
   let best = { lag: 0, correlation: -1 };
   for (let lag = -reach; lag <= reach; lag++) {
     const shift = lag + reach;
-    const powerB = prefix[shift + w] - prefix[shift];
-    const correlation = powerB > 0 ? (aReal[shift] * invN) / (sqrtPowerA * Math.sqrt(powerB)) : 0;
+    if (corrEst[shift] < threshold) continue;
+    const correlation = exactFlags[shift] ? corrEst[shift] : correlationAt(samples, a, b + lag, half);
     if (correlation > best.correlation) best = { lag, correlation };
   }
   return best;
