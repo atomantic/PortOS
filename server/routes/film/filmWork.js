@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -137,6 +137,14 @@ router.post('/works/:id/film/stills', asyncHandler(async (req, res) => {
   const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
   const { queueFilmStills } = await import('../../services/writersRoom/filmStills.js');
   res.status(202).json(await queueFilmStills(req.params.id, input));
+}));
+
+// One vision check, only when the director asks for it.
+router.post('/works/:id/film/stills/check', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmStillCheckSchema, req.body ?? {});
+  const { checkFilmStill } = await import('../../services/writersRoom/film/stillCheck.js');
+  res.json(await checkFilmStill(req.params.id, input));
 }));
 
 // Film clips batch (#24730): the same list / cancel / retry / preview / queue shape for clips made from stills.

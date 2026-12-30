@@ -1,3 +1,4 @@
+import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -84,6 +85,11 @@ describe('filmTakeHook', () => {
     await completed('image', { workId, draftId, shotId: 'pier', frame: 'end' }, { id: 'end-2' });
     expect(await endFrame()).toBe('end-1.png');
     expect(await savedBody(workId)).toContain('end-2.png');
+    // A refined still is one more take labelled as such; the take in the cut and the end frame stay.
+    await completed('image', { workId, draftId, shotId: 'pier', refine: { source: 'still-1.png', instruction: 'Remove the hand.' } }, { id: 'edit-1' });
+    expect(await savedBody(workId)).toMatch(/\[\[TAKE edit-1\.png \| [^\]]*Refined[^\]]*\]\]/);
+    expect(filmDefaultTake(filmScript(await savedBody(workId)).scenes[0]).filename).toBe('pier.png');
+    expect(await endFrame()).toBe('end-1.png');
   });
 
   // #25030: a filed clip is measured off the request path, so its badge is ready when the shot opens.

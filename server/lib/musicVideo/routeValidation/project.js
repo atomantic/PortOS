@@ -623,7 +623,7 @@ export const musicVideoProjectCreateSchema = z.object({
 }).strict();
 
 // The vision model a frame take's Check uses; null = the default (Codex when ready, else an API provider).
-const musicVideoPlateReviewerSchema = z.object({
+export const musicVideoPlateReviewerSchema = z.object({
   providerId: z.string().trim().min(1).max(200),
   model: z.string().trim().max(200).nullable().optional(),
 }).strict();

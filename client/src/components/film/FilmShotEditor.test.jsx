@@ -399,3 +399,24 @@ it('names the take its footer buttons act on while another take is on screen', (
   fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Alternate/ }));
   expect(footer()).toHaveTextContent('Unsaved draft changes · Previewing · Alternate');
 });
+
+// #27769: a note for the next attempt per saved take, and one confirm to reject the takes nobody uses.
+it('saves a take note on leaving the field and rejects only the takes the shot does not use', () => {
+  const take = (filename, review = null) => ({ name: filename, filename, src: `/data/images/${filename}`, video: false, review });
+  const takes = [take('used.png'), take('kept.png', 'approved'), take('spare.png'), take('no.png', 'rejected')];
+  const onNote = vi.fn();
+  const onRejectUnused = vi.fn();
+  render(<FilmShotEditor shot={{ ...shot, takes }} scenes={[shot]} choices={takes} shortfalls={new Map()} onNote={onNote} onRejectUnused={onRejectUnused}
+    onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+  const field = screen.getByRole('textbox', { name: 'Take note' });
+  fireEvent.change(field, { target: { value: 'Warmer light' } });
+  fireEvent.blur(field, { relatedTarget: null });
+  expect(onNote).toHaveBeenCalledWith(takes[0], 'Warmer light');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reject unused (1)' }));
+  expect(onRejectUnused).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Reject 1' }));
+  expect(onRejectUnused).toHaveBeenCalledWith([takes[2]]);
+});
