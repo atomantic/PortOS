@@ -77,6 +77,38 @@ describe('IdeaLoom local lists', () => {
       expect(await lists.deleteList(badId)).toBe(false);
     }
   });
+
+  it('loads lists through bounded store.loadAll()', async () => {
+    const store = lists.ideaLoomListStore();
+    const loadAllSpy = vi.spyOn(store, 'loadAll');
+    const created = await lists.createList(draft);
+
+    const all = await lists.listLists();
+
+    expect(loadAllSpy).toHaveBeenCalledOnce();
+    expect(all.map(({ id }) => id)).toContain(created.id);
+    loadAllSpy.mockRestore();
+  });
+
+  it('skips type index writes in upsertImportedList when saveTypeIndex is false and stamps by default', async () => {
+    const store = lists.ideaLoomListStore();
+    const saveTypeIndexSpy = vi.spyOn(store, 'saveTypeIndex');
+    const skippedId = '11111111-2222-4333-8444-555555555551';
+    const defaultId = '11111111-2222-4333-8444-555555555552';
+
+    await lists.upsertImportedList(skippedId, draft, { saveTypeIndex: false });
+    expect(saveTypeIndexSpy).not.toHaveBeenCalled();
+
+    await lists.ensureTypeIndex();
+    expect(saveTypeIndexSpy).toHaveBeenCalledTimes(1);
+
+    await lists.upsertImportedList(defaultId, draft);
+    expect(saveTypeIndexSpy).toHaveBeenCalledTimes(2);
+
+    expect((await lists.getList(skippedId))?.title).toBe(draft.title);
+    expect((await lists.getList(defaultId))?.title).toBe(draft.title);
+    saveTypeIndexSpy.mockRestore();
+  });
 });
 
 // #7261 — the type index's `config.settings` slot IS the user's vault binding,
@@ -92,6 +124,8 @@ describe('IdeaLoom settings against an unreadable index.json', () => {
 
     await expect(lists.getSettings()).rejects.toThrow(/Unreadable JSON file/);
     await expect(lists.updateSettings({ autoSync: true })).rejects.toThrow(/Unreadable JSON file/);
+    await expect(lists.ensureTypeIndex()).rejects.toThrow(/Unreadable JSON file/);
+    await expect(lists.upsertImportedList(UNKNOWN_ID, draft)).rejects.toThrow(/Unreadable JSON file/);
 
     expect(readFileSync(indexPath(), 'utf8')).toBe(TRUNCATED);
 

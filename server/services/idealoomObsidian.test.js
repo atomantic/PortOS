@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterAll, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -16,6 +16,7 @@ vi.mock('./idealoomLists.js', () => ({
   getSettings: vi.fn(),
   getList: vi.fn(),
   listLists: vi.fn(),
+  ensureTypeIndex: vi.fn(),
   upsertImportedList: vi.fn(),
   updateSyncMetadata: vi.fn(),
 }));
@@ -171,9 +172,14 @@ describe('IdeaLoom Obsidian exchange', () => {
 
     const first = await importFromObsidian();
     expect(first.counts).toMatchObject({ imported: 1, malformed: 1, unavailable: 1 });
-    expect(lists.upsertImportedList).toHaveBeenCalledWith(LIST_ID, expect.objectContaining({
-      sync: expect.objectContaining({ notePath: validNote.path, lastKnownContentHash: expect.any(String) }),
-    }));
+    expect(lists.upsertImportedList).toHaveBeenCalledWith(
+      LIST_ID,
+      expect.objectContaining({
+        sync: expect.objectContaining({ notePath: validNote.path, lastKnownContentHash: expect.any(String) }),
+      }),
+      { saveTypeIndex: false },
+    );
+    expect(lists.ensureTypeIndex).toHaveBeenCalledOnce();
 
     const second = await importFromObsidian();
     expect(second.counts).toMatchObject({ skipped: 1, malformed: 1, unavailable: 1 });
@@ -338,5 +344,118 @@ describe('IdeaLoom Obsidian exchange', () => {
     expect(result.details.skipped[0]).toMatchObject({ reason: 'unchanged' });
     expect(obsidian.updateNote).not.toHaveBeenCalled();
     expect(obsidian.createNote).not.toHaveBeenCalled();
+  });
+
+  it('bounds in-flight getNote and upsertImportedList concurrency and stamps the type index once', async () => {
+    const count = 24;
+    const notes = Array.from({ length: count }, (_, index) => {
+      const hex = index.toString(16).padStart(12, '0');
+      const id = `11111111-2222-4333-8444-${hex}`;
+      const path = `Idea Loom/2026-08-29-note-${index}.md`;
+      const content = renderIdeaLoomMarkdown(list({ id, title: `Note ${index}` }));
+      return { id, path, content };
+    });
+    const byPath = new Map(notes.map((entry) => [entry.path, entry.content]));
+
+    obsidian.scanVault.mockResolvedValue({
+      vault: { path: vaultRoot },
+      notes: notes.map(({ path }) => ({ path })),
+      skippedUnavailable: 0,
+    });
+    lists.getList.mockResolvedValue(null);
+
+    let inFlightReads = 0;
+    let peakReads = 0;
+    obsidian.getNote.mockImplementation(async (_vaultId, path) => {
+      inFlightReads += 1;
+      peakReads = Math.max(peakReads, inFlightReads);
+      await new Promise((resolve) => { setTimeout(resolve, 4); });
+      inFlightReads -= 1;
+      return { content: byPath.get(path) };
+    });
+
+    let inFlightUpserts = 0;
+    let peakUpserts = 0;
+    lists.upsertImportedList.mockImplementation(async (id, data) => {
+      inFlightUpserts += 1;
+      peakUpserts = Math.max(peakUpserts, inFlightUpserts);
+      await new Promise((resolve) => { setTimeout(resolve, 4); });
+      inFlightUpserts -= 1;
+      return { id, ...data };
+    });
+
+    const result = await importFromObsidian();
+
+    expect(result.counts).toMatchObject({ imported: count, failed: 0 });
+    expect(peakReads).toBeGreaterThan(1);
+    expect(peakReads).toBeLessThanOrEqual(8);
+    expect(peakUpserts).toBeGreaterThan(1);
+    expect(peakUpserts).toBeLessThanOrEqual(8);
+    expect(lists.ensureTypeIndex).toHaveBeenCalledTimes(1);
+    expect(lists.upsertImportedList).toHaveBeenCalledTimes(count);
+    for (const call of lists.upsertImportedList.mock.calls) {
+      expect(call[2]).toEqual({ saveTypeIndex: false });
+    }
+  });
+
+  it('isolates per-note read and upsert rejections without aborting the batch', async () => {
+    const idA = '11111111-2222-4333-8444-000000000001';
+    const idB = '11111111-2222-4333-8444-000000000002';
+    const idC = '11111111-2222-4333-8444-000000000003';
+    const pathA = 'Idea Loom/a.md';
+    const pathB = 'Idea Loom/b.md';
+    const pathC = 'Idea Loom/c.md';
+    const pathReadErr = 'Idea Loom/read-err.md';
+
+    obsidian.scanVault.mockResolvedValue({
+      vault: { path: vaultRoot },
+      notes: [{ path: pathA }, { path: pathReadErr }, { path: pathB }, { path: pathC }],
+      skippedUnavailable: 0,
+    });
+    obsidian.getNote.mockImplementation(async (_vaultId, path) => {
+      if (path === pathReadErr) throw new Error('boom read');
+      if (path === pathA) return { content: renderIdeaLoomMarkdown(list({ id: idA, title: 'A' })) };
+      if (path === pathB) return { content: renderIdeaLoomMarkdown(list({ id: idB, title: 'B' })) };
+      return { content: renderIdeaLoomMarkdown(list({ id: idC, title: 'C' })) };
+    });
+    lists.getList.mockResolvedValue(null);
+    lists.upsertImportedList.mockImplementation(async (id, data) => {
+      if (id === idB) throw new Error('boom upsert');
+      return { id, ...data };
+    });
+
+    const result = await importFromObsidian();
+
+    expect(result.counts).toMatchObject({ imported: 2, failed: 2 });
+    expect(result.details.imported.map((entry) => entry.id)).toEqual([idA, idC]);
+    expect(result.details.failed).toEqual([
+      { path: pathReadErr, reason: 'boom read' },
+      { path: pathB, id: idB, reason: 'boom upsert' },
+    ]);
+    expect(lists.ensureTypeIndex).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports deleted notes asynchronously in input order', async () => {
+    const existingPath = 'Idea Loom/existing.md';
+    const missingOne = 'Idea Loom/missing-1.md';
+    const missingTwo = 'Idea Loom/missing-2.md';
+    writeFileSync(join(vaultRoot, existingPath), 'present');
+
+    const id1 = '11111111-2222-4333-8444-000000000011';
+    const id2 = '11111111-2222-4333-8444-000000000012';
+    const id3 = '11111111-2222-4333-8444-000000000013';
+    lists.listLists.mockResolvedValue([
+      list({ id: id1, sync: { notePath: missingOne, lastKnownContentHash: 'hash-1', lastImportedAt: '2026-08-29T11:00:00.000Z' } }),
+      list({ id: id2, sync: { notePath: existingPath, lastKnownContentHash: 'hash-2', lastImportedAt: '2026-08-29T11:00:00.000Z' } }),
+      list({ id: id3, sync: { notePath: missingTwo, lastKnownContentHash: 'hash-3', lastImportedAt: '2026-08-29T11:00:00.000Z' } }),
+    ]);
+
+    const result = await importFromObsidian();
+
+    expect(result.counts.missing).toBe(2);
+    expect(result.details.missing.map(({ id, path }) => ({ id, path }))).toEqual([
+      { id: id1, path: missingOne },
+      { id: id3, path: missingTwo },
+    ]);
   });
 });

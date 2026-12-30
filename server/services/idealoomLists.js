@@ -51,9 +51,12 @@ export async function updateSettings(updates) {
 }
 
 export async function listLists() {
-  const ids = await store.listIds();
-  const lists = await Promise.all(ids.map((id) => store.loadOne(id)));
-  return lists.filter(Boolean).map((list) => ({ ...list })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const lists = await store.loadAll();
+  return lists.map((list) => ({ ...list })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function ensureTypeIndex() {
+  return store.saveTypeIndex();
 }
 
 export async function getList(id) {
@@ -78,9 +81,9 @@ export async function createList(data) {
  * replacing the note's timestamps. Import metadata is owned by the exchange
  * service, so normal list edits cannot accidentally overwrite it.
  */
-export async function upsertImportedList(id, data) {
+export async function upsertImportedList(id, data, { saveTypeIndex = true } = {}) {
   if (!store.isValidId(id)) return null;
-  await store.saveTypeIndex();
+  if (saveTypeIndex) await store.saveTypeIndex();
   return store.queueRecordWrite(id, async () => {
     const current = await store.loadOne(id);
     const now = timestamp();

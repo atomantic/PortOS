@@ -103,16 +103,14 @@ See also [[Tool shed]].
     const list = await lists.createList({ prompt: 'What to pack?', title: 'Trip', category: 'travel', status: 'draft', ideas: ['Map'] });
     // The edit lands after the export read the lists and before it wrote the note.
     const store = lists.ideaLoomListStore();
-    const listIds = vi.spyOn(store, 'listIds').mockResolvedValueOnce([list.id]);
-    const { loadOne } = store;
-    const read = vi.spyOn(store, 'loadOne').mockImplementationOnce(async (id) => {
-      const stored = await loadOne(id);
+    const { loadAll } = store;
+    const read = vi.spyOn(store, 'loadAll').mockImplementationOnce(async () => {
+      const stored = (await loadAll()).filter(({ id }) => id === list.id);
       await new Promise((resolve) => { setTimeout(resolve, 5); });
-      await lists.updateList(id, { ideas: ['Map', 'Tent'] });
+      await lists.updateList(list.id, { ideas: ['Map', 'Tent'] });
       return stored;
     });
     const { details } = await exportToObsidian({ listId: list.id });
-    listIds.mockRestore();
     read.mockRestore();
     const note = inVault(details.exported[0].notePath);
     await writeFile(note, `${await readFile(note, 'utf8')}2. Boots\n`);

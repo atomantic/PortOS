@@ -8,13 +8,16 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as obsidian from './obsidian.js';
 import * as ideaLoomLists from './idealoomLists.js';
 import { ideaLoomListInputSchema } from '../lib/brainSchemas.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
 const IDEA_LOOM_FOLDER = 'Idea Loom';
+const IMPORT_IO_CONCURRENCY = 8;
+const pathExists = (filePath) => access(filePath).then(() => true, () => false);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NUMBERED_IDEA_RE = /^(\d+)\.\s+(.+)$/;
 const HEADING_RE = /^#{1,6}\s+\S/;
@@ -326,7 +329,7 @@ const configuredExchange = async () => {
   if (!vault) {
     return { result: newResult(), reason: 'vault-not-found' };
   }
-  if (!existsSync(vault.path)) {
+  if (!await pathExists(vault.path)) {
     return { result: newResult(), reason: 'path-not-found' };
   }
   return { settings, vault };
@@ -343,15 +346,21 @@ export async function importFromObsidian() {
   if (!exchange.vault) return withReason(exchange.result, exchange.reason);
   const scan = await obsidian.scanVault(exchange.settings.obsidianVaultId, { folder: IDEA_LOOM_FOLDER });
   if (scan.error) return withReason(newResult(), scan.error);
-  if (!existsSync(join(exchange.vault.path, IDEA_LOOM_FOLDER))) {
+  if (!await pathExists(join(exchange.vault.path, IDEA_LOOM_FOLDER))) {
     return withReason(newResult(), 'folder-not-found');
   }
   const result = newResult();
   const unavailable = scan.skippedUnavailable || 0;
   for (let index = 0; index < unavailable; index += 1) addResult(result, 'unavailable', { reason: 'note-unavailable' });
 
-  const loaded = await Promise.allSettled(scan.notes.map((note) =>
-    obsidian.getNote(exchange.settings.obsidianVaultId, note.path, { includeBacklinks: false })));
+  const loaded = await mapWithConcurrency(scan.notes, IMPORT_IO_CONCURRENCY, async (note) => {
+    try {
+      const value = await obsidian.getNote(exchange.settings.obsidianVaultId, note.path, { includeBacklinks: false });
+      return { status: 'fulfilled', value };
+    } catch (reason) {
+      return { status: 'rejected', reason };
+    }
+  });
   const parsedNotes = [];
   loaded.forEach((entry, index) => {
     const note = scan.notes[index];
@@ -382,39 +391,49 @@ export async function importFromObsidian() {
     }
     importable.push(entries[0]);
   }
-  const imports = await Promise.allSettled(importable.map(async (note) => {
-    const existing = await ideaLoomLists.getList(note.id);
-    if (existing?.sync?.lastKnownContentHash === note.contentHash) {
-      // The vault side is unchanged, even under a new name: importing it would
-      // overwrite local edits. Leave lastImportedAt so they still export.
-      if (existing.sync.notePath === note.notePath) {
-        return { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id };
+  let typeIndexPromise = null;
+  const ensureTypeIndexOnce = () => {
+    if (!typeIndexPromise) typeIndexPromise = Promise.resolve().then(() => ideaLoomLists.ensureTypeIndex());
+    return typeIndexPromise;
+  };
+  const imports = await mapWithConcurrency(importable, IMPORT_IO_CONCURRENCY, async (note) => {
+    try {
+      const existing = await ideaLoomLists.getList(note.id);
+      if (existing?.sync?.lastKnownContentHash === note.contentHash) {
+        // The vault side is unchanged, even under a new name: importing it would
+        // overwrite local edits. Leave lastImportedAt so they still export.
+        if (existing.sync.notePath === note.notePath) {
+          return { status: 'fulfilled', value: { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id } };
+        }
+        await ideaLoomLists.updateSyncMetadata(note.id, { notePath: note.notePath });
+        return { status: 'fulfilled', value: { kind: 'skipped', path: note.notePath, reason: 'note-moved', id: note.id } };
       }
-      await ideaLoomLists.updateSyncMetadata(note.id, { notePath: note.notePath });
-      return { kind: 'skipped', path: note.notePath, reason: 'note-moved', id: note.id };
+      if (existing?.sync?.lastKnownContentHash
+        && existing.sync.lastKnownContentHash !== note.contentHash
+        && hasLocalChanges(existing)) {
+        return { status: 'fulfilled', value: { kind: 'conflicted', path: note.notePath, reason: 'both-sides-changed', id: note.id } };
+      }
+      await ensureTypeIndexOnce();
+      await ideaLoomLists.upsertImportedList(note.id, {
+        prompt: note.prompt,
+        title: note.title,
+        category: note.category,
+        status: note.status,
+        help: note.help || '',
+        ideas: note.ideas,
+        createdAt: note.createdAt,
+        updatedAt: note.updatedAt,
+        sync: {
+          notePath: note.notePath,
+          lastKnownContentHash: note.contentHash,
+          lastImportedAt: new Date().toISOString(),
+        },
+      }, { saveTypeIndex: false });
+      return { status: 'fulfilled', value: { kind: 'imported', path: note.notePath, id: note.id, action: existing ? 'updated' : 'created' } };
+    } catch (reason) {
+      return { status: 'rejected', reason };
     }
-    if (existing?.sync?.lastKnownContentHash
-      && existing.sync.lastKnownContentHash !== note.contentHash
-      && hasLocalChanges(existing)) {
-      return { kind: 'conflicted', path: note.notePath, reason: 'both-sides-changed', id: note.id };
-    }
-    await ideaLoomLists.upsertImportedList(note.id, {
-      prompt: note.prompt,
-      title: note.title,
-      category: note.category,
-      status: note.status,
-      help: note.help || '',
-      ideas: note.ideas,
-      createdAt: note.createdAt,
-      updatedAt: note.updatedAt,
-      sync: {
-        notePath: note.notePath,
-        lastKnownContentHash: note.contentHash,
-        lastImportedAt: new Date().toISOString(),
-      },
-    });
-    return { kind: 'imported', path: note.notePath, id: note.id, action: existing ? 'updated' : 'created' };
-  }));
+  });
   imports.forEach((entry, index) => {
     const note = importable[index];
     if (entry.status === 'rejected') addResult(result, 'failed', { path: note.notePath, id: note.id, reason: entry.reason?.message || 'import failed' });
@@ -429,20 +448,25 @@ export async function importFromObsidian() {
  *
  * The deletion is REPORTED, never acted on: the local record is kept so the
  * user can decide between deleting the list and recovering the note through an
- * explicit sync. `existsSync` is the right probe rather than the scan result —
- * an iCloud-evicted note is still a file on disk, and reporting an
- * un-downloaded note as deleted would invite exactly the destructive recovery
- * this outcome exists to gate.
+ * explicit sync. Probing the file path with `access` is the right check rather
+ * than the scan result — an iCloud-evicted note is still a file on disk, and
+ * reporting an un-downloaded note as deleted would invite exactly the
+ * destructive recovery this outcome exists to gate.
  */
 const reportDeletedNotes = async (vaultPath, result) => {
   const lists = await ideaLoomLists.listLists();
-  lists.forEach((list) => {
-    const notePath = list.sync?.notePath;
-    if (!notePath || !list.sync?.lastKnownContentHash) return;
-    if (existsSync(join(vaultPath, notePath))) return;
-    addResult(result, 'missing', { id: list.id, path: notePath, reason: 'note-deleted-externally' });
+  const tracked = lists.filter((list) => list.sync?.notePath && list.sync?.lastKnownContentHash);
+  const exists = await mapWithConcurrency(
+    tracked,
+    IMPORT_IO_CONCURRENCY,
+    (list) => pathExists(join(vaultPath, list.sync.notePath)),
+  );
+  tracked.forEach((list, index) => {
+    if (!exists[index]) {
+      addResult(result, 'missing', { id: list.id, path: list.sync.notePath, reason: 'note-deleted-externally' });
+    }
   });
-}
+};
 
 const writeNote = async (vaultId, notePath, content, { allowCreate = true } = {}) => {
   const existing = await obsidian.getNote(vaultId, notePath, { includeBacklinks: false });
