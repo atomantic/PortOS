@@ -100,6 +100,58 @@ function dailyUsage(report, labels, providers) {
   };
 }
 
+const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function countDailyKeysByMonth(daily) {
+  const counts = new Map();
+  for (const key of Object.keys(daily)) {
+    if (key.length >= 8 && key[7] === '-') {
+      const month = key.slice(0, 7);
+      counts.set(month, (counts.get(month) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Pre-index one instance's daily and transcript maps by `YYYY-MM` month so
+ * monthly charts can price each peer-month without rescanning full histories.
+ */
+export function indexHistoryByMonth({ daily = {}, monthly = {}, transcript = {}, providerClasses = undefined }) {
+  const dailyByMonth = new Map();
+  const dailyKeyCountsByMonth = new Map();
+  for (const [day, bucket] of Object.entries(daily)) {
+    if (day.length >= 8 && day[7] === '-') {
+      const month = day.slice(0, 7);
+      dailyKeyCountsByMonth.set(month, (dailyKeyCountsByMonth.get(month) || 0) + 1);
+      if (bucket && DAY_KEY_RE.test(day)) {
+        let entries = dailyByMonth.get(month);
+        if (!entries) {
+          entries = [];
+          dailyByMonth.set(month, entries);
+        }
+        entries.push([day, bucket]);
+      }
+    }
+  }
+  for (const entries of dailyByMonth.values()) entries.sort(([a], [b]) => a.localeCompare(b));
+
+  const transcriptByMonth = new Map();
+  for (const [day, models] of Object.entries(transcript)) {
+    if (!models || !DAY_KEY_RE.test(day)) continue;
+    const month = day.slice(0, 7);
+    let entries = transcriptByMonth.get(month);
+    if (!entries) {
+      entries = [];
+      transcriptByMonth.set(month, entries);
+    }
+    entries.push([day, models]);
+  }
+  for (const entries of transcriptByMonth.values()) entries.sort(([a], [b]) => a.localeCompare(b));
+
+  return { daily, monthly, transcript, providerClasses, dailyByMonth, dailyKeyCountsByMonth, transcriptByMonth };
+}
+
 /**
  * Estimated API cost per day for one instance over `span`, split by plan, each
  * day priced on its own through the same `buildUsageReport` as the cost report
@@ -119,6 +171,7 @@ export function instanceDailyUsage({ daily = {}, monthly = {}, transcript = {}, 
     const month = day.slice(0, 7);
     if (!daily[day] && monthly[month]) missingDays.set(month, (missingDays.get(month) || 0) + 1);
   }
+  const dailyCountsByMonth = missingDays.size > 0 ? countDailyKeysByMonth(daily) : null;
   const monthShare = new Map();
   const monthSupplement = new Map();
   for (const [month, count] of missingDays) {
@@ -127,7 +180,7 @@ export function instanceDailyUsage({ daily = {}, monthly = {}, transcript = {}, 
     // every rolled-up day of the month, not only the `count` in view.
     const [y, m] = month.split('-').map(Number);
     const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const rolledDays = daysInMonth - Object.keys(daily).filter((d) => d.startsWith(`${month}-`)).length;
+    const rolledDays = daysInMonth - (dailyCountsByMonth.get(month) || 0);
     const divisor = Math.max(rolledDays, count);
     const usage = dailyUsage(report, labels, providers);
     const costs = {};
@@ -166,6 +219,139 @@ export function instanceDailyUsage({ daily = {}, monthly = {}, transcript = {}, 
       tokens: usage.tokens + Math.max(0, (transcriptTotals?.total || 0) - usage.claudeTokens),
     };
   });
+}
+
+/**
+ * Aggregate one instance's usage across `[beginDay, endDay]` within `month`.
+ * Active daily buckets that need no day-level Claude transcript reconciliation
+ * are priced in a single `buildUsageReport` call; days carrying a transcript
+ * entry and rolled-up months containing Claude usage keep exact reconciliation.
+ */
+export function instanceMonthlyUsage(history, month, beginDay, endDay, daysInMonth, providers, labels) {
+  const { daily, monthly, providerClasses, dailyByMonth, dailyKeyCountsByMonth, transcriptByMonth } = history;
+  const monthDaily = dailyByMonth.get(month);
+  const monthTranscript = transcriptByMonth.get(month);
+  const monthBucket = monthly[month];
+  if (!monthDaily && !monthTranscript && !monthBucket) return { costs: {}, tokens: 0 };
+
+  const activeInSpan = monthDaily
+    ? monthDaily.filter(([day]) => day >= beginDay && day <= endDay)
+    : [];
+  const spanDaysCount = Number(endDay.slice(8, 10)) - Number(beginDay.slice(8, 10)) + 1;
+  const missingCount = spanDaysCount - activeInSpan.length;
+
+  const costs = {};
+  let tokens = 0;
+  let rollupUsage = null;
+  let divisor = 0;
+
+  if (monthBucket && missingCount > 0) {
+    const rollupReport = buildUsageReport({}, { monthlyActivity: { [month]: monthBucket }, providers, providerClasses });
+    const rolledDays = daysInMonth - (dailyKeyCountsByMonth.get(month) || 0);
+    divisor = Math.max(rolledDays, missingCount);
+    rollupUsage = dailyUsage(rollupReport, labels, providers);
+
+    // Whole-month rollup reconciliation when the rolled-up month holds Claude usage.
+    if (rollupUsage.claudeTokens > 0 || rollupUsage.costs.claude > 0) {
+      let extraCost = 0;
+      let extraTokens = 0;
+      if (monthTranscript) {
+        const first = `${month}-01`;
+        const last = `${month}-${String(daysInMonth).padStart(2, '0')}`;
+        const ledger = monthDaily
+          ? dailyUsage(
+            buildUsageReport(Object.fromEntries(monthDaily), { from: first, to: last, monthlyActivity: { [month]: monthBucket }, providers, providerClasses }),
+            labels,
+            providers,
+          )
+          : rollupUsage;
+        const observed = summarizeTranscriptDays(Object.fromEntries(monthTranscript), { from: first, to: last }).totals;
+        extraCost = Math.max(0, (observed.rawEstimatedCost ?? observed.estimatedCost ?? 0) - (ledger.costs.claude || 0));
+        extraTokens = Math.max(0, (observed.total || 0) - ledger.claudeTokens);
+        if (extraCost && !labels.has('claude')) labels.set('claude', familyLabel('claude'));
+      }
+
+      addInto(costs, rollupUsage.costs, missingCount / divisor);
+      tokens += rollupUsage.tokens * (missingCount / divisor);
+
+      if (activeInSpan.length > 0) {
+        const activeUsage = dailyUsage(
+          buildUsageReport(Object.fromEntries(activeInSpan), { from: beginDay, to: endDay, providers, providerClasses }),
+          labels,
+          providers,
+        );
+        addInto(costs, activeUsage.costs);
+        tokens += activeUsage.tokens;
+      }
+
+      if (extraCost) costs.claude = (costs.claude || 0) + (extraCost / daysInMonth) * spanDaysCount;
+      tokens += (extraTokens / daysInMonth) * spanDaysCount;
+      return { costs, tokens };
+    }
+  }
+
+  const transcriptInSpan = monthTranscript
+    ? monthTranscript.filter(([day]) => day >= beginDay && day <= endDay)
+    : [];
+
+  if (transcriptInSpan.length === 0) {
+    if (activeInSpan.length > 0) {
+      const activeUsage = dailyUsage(
+        buildUsageReport(Object.fromEntries(activeInSpan), { from: beginDay, to: endDay, providers, providerClasses }),
+        labels,
+        providers,
+      );
+      addInto(costs, activeUsage.costs);
+      tokens += activeUsage.tokens;
+    }
+    if (rollupUsage) {
+      addInto(costs, rollupUsage.costs, missingCount / divisor);
+      tokens += rollupUsage.tokens * (missingCount / divisor);
+    }
+    return { costs, tokens };
+  }
+
+  // Hybrid month: batch non-transcript active days, reconcile transcript days per day.
+  const transcriptDays = new Set(transcriptInSpan.map(([day]) => day));
+  const batchedActive = activeInSpan.filter(([day]) => !transcriptDays.has(day));
+  if (batchedActive.length > 0) {
+    const batchedUsage = dailyUsage(
+      buildUsageReport(Object.fromEntries(batchedActive), { from: beginDay, to: endDay, providers, providerClasses }),
+      labels,
+      providers,
+    );
+    addInto(costs, batchedUsage.costs);
+    tokens += batchedUsage.tokens;
+  }
+
+  let transcriptMissingCount = 0;
+  for (const [day] of transcriptInSpan) {
+    if (!daily[day]) transcriptMissingCount += 1;
+  }
+  const nonTranscriptMissingCount = missingCount - transcriptMissingCount;
+  if (rollupUsage && nonTranscriptMissingCount > 0) {
+    addInto(costs, rollupUsage.costs, nonTranscriptMissingCount / divisor);
+    tokens += rollupUsage.tokens * (nonTranscriptMissingCount / divisor);
+  }
+
+  let shareCosts = null;
+  if (rollupUsage && transcriptMissingCount > 0) {
+    shareCosts = {};
+    addInto(shareCosts, rollupUsage.costs, 1 / divisor);
+  }
+
+  for (const [day, models] of transcriptInSpan) {
+    const usage = daily[day]
+      ? dailyUsage(buildUsageReport({ [day]: daily[day] }, { from: day, to: day, providers, providerClasses }), labels, providers)
+      : rollupUsage
+        ? { costs: shareCosts, tokens: rollupUsage.tokens / divisor, claudeTokens: rollupUsage.claudeTokens / divisor }
+        : { costs: {}, tokens: 0, claudeTokens: 0 };
+    const transcriptTotals = summarizeTranscriptDays({ [day]: models }).totals;
+    addInto(costs, withTranscriptClaude({ ...usage.costs }, transcriptTotals?.rawEstimatedCost ?? transcriptTotals?.estimatedCost, labels));
+    tokens += usage.tokens + Math.max(0, (transcriptTotals?.total || 0) - usage.claudeTokens);
+  }
+
+  return { costs, tokens };
 }
 
 /**

@@ -31,12 +31,19 @@ vi.mock('../userTimezone.js', () => ({
 let localUsage;
 vi.mock('../usage/usage.js', async () => {
   const actual = await vi.importActual('../usage/usage.js');
-  return { ...actual, getUsage: () => localUsage };
+  return {
+    ...actual,
+    getUsage: () => localUsage,
+    buildUsageReport: vi.fn(actual.buildUsageReport),
+    providerVolumeSinceBlock: vi.fn(actual.providerVolumeSinceBlock),
+  };
 });
 
 const { getUserTimezone } = await import('../userTimezone.js');
-const { buildUsageDigest, buildUsageReport } = await import('../usage/usage.js');
+const { buildUsageDigest, buildUsageReport, providerVolumeSinceBlock } = await import('../usage/usage.js');
 const { familyForProviderId } = await import('../../lib/provider/providerFamilies.js');
+const { roundCents } = await import('../../lib/subscriptionSavings.js');
+const { DAY_MS, addInto, dayMs, instanceDailyUsage, stackCosts, utcDay } = await import('./peerUsageReportShared.js');
 const {
   getUsageSnapshot,
   getUsageManifest,
@@ -48,6 +55,7 @@ const {
   getFleetRollingCost,
   forgetInstanceUsage,
   PEER_USAGE_FILE,
+  ROLLING_COST_RANGES,
 } = await import('./peerUsage.js');
 const { TRANSCRIPT_USAGE_FILE } = await import('../claudeCodeTranscriptUsage.js');
 const { recordLocalQuotaCards, readLocalQuotaCards, PROVIDER_QUOTAS_FILE } = await import('../provider/providerQuotaShare.js');
@@ -976,6 +984,162 @@ describe('fleet report', () => {
     expect(excluded.subscriptionFirstActivityDay).toBe('2026-08-30');
     expect(excluded.firstActivityDay).toBe('2026-01-01');
   });
+
+  it('batches non-transcript monthly pricing and matches per-day instanceDailyUsage across mixed buckets, rollups, partial ranges, and transcripts', async () => {
+    const { atomicWrite } = await import('../../lib/fileUtils.js');
+    const providers = [
+      { id: 'claude-code', name: 'Claude Code', type: 'cli', command: 'claude' },
+      { id: 'codex-cli', name: 'Codex CLI', type: 'cli', command: 'codex' },
+    ];
+    const providerClasses = {
+      'claude-code': { free: false, family: 'claude' },
+      'codex-cli': { free: false, family: 'codex' },
+    };
+    const makeDayBucket = (claudeOut, codexOut) => ({
+      sessions: 2,
+      messages: 4,
+      tokens: claudeOut + codexOut,
+      byProvider: {
+        ...(claudeOut > 0 ? {
+          'claude-code': {
+            name: 'Claude Code', sessions: 1, messages: 2,
+            tokensIn: 500, tokensOut: claudeOut, cacheReadTokens: 0, cacheWriteTokens: 0, source: 'measured',
+            byModel: {
+              'claude-opus-5': {
+                sessions: 1, messages: 2, tokensIn: 500, tokensOut: claudeOut,
+                cacheReadTokens: 0, cacheWriteTokens: 0, source: 'measured',
+              },
+            },
+          },
+        } : {}),
+        ...(codexOut > 0 ? {
+          'codex-cli': {
+            name: 'Codex CLI', sessions: 1, messages: 2,
+            tokensIn: 400, tokensOut: codexOut, cacheReadTokens: 0, cacheWriteTokens: 0, source: 'measured',
+            byModel: {
+              'gpt-5': {
+                sessions: 1, messages: 2, tokensIn: 400, tokensOut: codexOut,
+                cacheReadTokens: 0, cacheWriteTokens: 0, source: 'measured',
+              },
+            },
+          },
+        } : {}),
+      },
+    });
+
+    const localDaily = {};
+    for (let d = 1; d <= 10; d++) {
+      localDaily[`2026-08-${String(d).padStart(2, '0')}`] = makeDayBucket(1000 * d, 500 * d);
+    }
+    for (let d = 1; d <= 5; d++) {
+      localDaily[`2026-09-${String(d).padStart(2, '0')}`] = makeDayBucket(1500 * d, 600 * d);
+    }
+    localUsage = {
+      ...usageFixture(),
+      dailyActivity: localDaily,
+      monthlyActivity: { '2026-06': makeDayBucket(8000, 2000) },
+    };
+    const localTranscriptDays = {
+      '2026-06-12': { 'claude-opus-5': { messages: 2, input: 10_000, output: 20_000, cacheRead: 0, cacheWrite: 0 } },
+      '2026-09-02': { 'claude-opus-5': { messages: 3, input: 5000, output: 25_000, cacheRead: 0, cacheWrite: 0 } },
+      '2026-09-04': { 'claude-opus-5': { messages: 1, input: 10, output: 10, cacheRead: 0, cacheWrite: 0 } },
+    };
+    await atomicWrite(TRANSCRIPT_USAGE_FILE, { updatedAt: '2026-09-20T00:00:00Z', days: localTranscriptDays });
+
+    const peerDaily = {};
+    for (let d = 5; d <= 14; d++) {
+      peerDaily[`2026-08-${String(d).padStart(2, '0')}`] = makeDayBucket(800 * d, 400 * d);
+    }
+    const peerUsage = {
+      ...buildUsageDigest(usageFixture()),
+      dailyActivity: peerDaily,
+      monthlyActivity: {
+        '2026-06': makeDayBucket(4000, 0),
+        '2026-07': makeDayBucket(0, 6000),
+      },
+    };
+    const peerTranscriptDays = {
+      '2026-07-15': { 'claude-opus-5': { messages: 2, input: 3000, output: 9000, cacheRead: 0, cacheWrite: 0 } },
+    };
+    await applyUsageRemote({
+      instances: {
+        'inst-peer': peerEntry({
+          usage: peerUsage,
+          providerClasses,
+          claudeCode: { updatedAt: '2026-09-20T00:00:00Z', days: peerTranscriptDays },
+        }),
+      },
+    });
+
+    const referenceMonthly = (from, to) => {
+      const dropPartial = (monthly) => Object.fromEntries(Object.entries(monthly).filter(([month]) => {
+        if (from && from > `${month}-01`) return false;
+        if (to) {
+          const [y, m] = month.split('-').map(Number);
+          const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+          if (to < last) return false;
+        }
+        return true;
+      }));
+      const histories = [
+        { daily: localDaily, monthly: dropPartial(localUsage.monthlyActivity), transcript: localTranscriptDays, providerClasses },
+        { daily: peerDaily, monthly: dropPartial(peerUsage.monthlyActivity), transcript: peerTranscriptDays, providerClasses },
+      ];
+      const labels = new Map();
+      const rows = [];
+      for (const month of ['2026-06', '2026-07', '2026-08', '2026-09']) {
+        const [y, m] = month.split('-').map(Number);
+        const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        const monthStart = `${month}-01`;
+        const monthEnd = `${month}-${String(daysInMonth).padStart(2, '0')}`;
+        const beginDay = from > monthStart ? from : monthStart;
+        const endDay = to < monthEnd ? to : monthEnd;
+        const span = Array.from({ length: Math.floor((dayMs(endDay) - dayMs(beginDay)) / DAY_MS) + 1 }, (_, i) => utcDay(dayMs(beginDay) + i * DAY_MS));
+        const costs = {};
+        let tokens = 0;
+        for (const history of histories) {
+          for (const usage of instanceDailyUsage(history, span, providers, labels)) {
+            addInto(costs, usage.costs);
+            tokens += usage.tokens;
+          }
+        }
+        rows.push({ month, costs, tokens, partial: beginDay !== monthStart || endDay !== monthEnd });
+      }
+      const { series, values } = stackCosts(rows.map((row) => row.costs), labels);
+      return {
+        series,
+        history: rows.map((row, i) => ({
+          month: row.month,
+          estimatedCost: roundCents(values[i].reduce((sum, v) => sum + v, 0)),
+          values: values[i].map(roundCents),
+          tokens: Math.round(row.tokens),
+          partial: row.partial,
+        })),
+      };
+    };
+
+    for (const [from, to] of [['2026-06-01', '2026-09-30'], ['2026-06-10', '2026-09-03']]) {
+      const actual = (await getFleetUsage({ from, to, providers })).monthly;
+      const expected = referenceMonthly(from, to);
+      expect(actual.series).toEqual(expected.series);
+      expect(actual.history).toHaveLength(expected.history.length);
+      for (let i = 0; i < expected.history.length; i++) {
+        expect(actual.history[i].month).toBe(expected.history[i].month);
+        expect(actual.history[i].partial).toBe(expected.history[i].partial);
+        expect(actual.history[i].tokens).toBe(expected.history[i].tokens);
+        expect(Math.abs(actual.history[i].estimatedCost - expected.history[i].estimatedCost)).toBeLessThanOrEqual(0.01);
+        for (let j = 0; j < expected.history[i].values.length; j++) {
+          expect(Math.abs(actual.history[i].values[j] - expected.history[i].values[j])).toBeLessThanOrEqual(0.01);
+        }
+      }
+    }
+
+    // Batching guard: 2026-08 has 20 active daily buckets across 2 peers and no transcripts.
+    // getFleetUsage must call buildUsageReport once per peer-month (6 total: 2 sourceReports + report + subscriptionReport + 2 batched monthly), never per day (24).
+    buildUsageReport.mockClear();
+    await getFleetUsage({ from: '2026-08-01', to: '2026-08-31', providers });
+    expect(buildUsageReport).toHaveBeenCalledTimes(6);
+  });
 });
 
 describe('selected-period hourly and image observations', () => {
@@ -1027,6 +1191,70 @@ describe('selected-period hourly and image observations', () => {
     expect(result.blocks).toHaveLength(2);
     expect(result.blocks.map((block) => block.originName).sort()).toEqual(['Studio', 'Workshop']);
     expect(JSON.stringify((await getUsageSnapshot()).data)).not.toMatch(/private (?:error content|hint)/);
+  });
+
+  it('pre-filters top-20 block events before computing volumeSince and preserves exact block output', async () => {
+    const baseMs = Date.parse('2026-08-30T23:00:00Z');
+    const localDay = usageFixture({ day: '2026-08-30', tokensOut: 1200 }).dailyActivity['2026-08-30'];
+    const laterDay = usageFixture({ day: '2026-08-31', tokensOut: 9000 }).dailyActivity['2026-08-31'];
+    localUsage = {
+      ...usageFixture({ day: '2026-08-30', tokensOut: 1200 }),
+      dailyActivity: { '2026-08-30': localDay, '2026-08-31': laterDay },
+      // 205 local events: oldest 5 fall outside the 200-event window, newest includes resetHint
+      blockEvents: Array.from({ length: 205 }, (_, i) => ({
+        providerId: 'anthropic',
+        model: 'claude-opus-5',
+        at: baseMs - (204 - i) * 300_000,
+        resetHint: `local-hint-${i}`,
+      })),
+    };
+    const peerAUsage = buildUsageDigest(usageFixture({ day: '2026-08-30', tokensOut: 3400 }));
+    const peerBUsage = buildUsageDigest(usageFixture({ day: '2026-08-30', tokensOut: 5600 }));
+    const peerABlocks = Array.from({ length: 25 }, (_, i) => ({
+      providerId: 'anthropic',
+      model: 'claude-opus-5',
+      at: baseMs - i * 300_000 - 60_000,
+    }));
+    const peerBBlocks = Array.from({ length: 25 }, (_, i) => ({
+      providerId: 'anthropic',
+      model: 'claude-opus-5',
+      at: baseMs - i * 300_000 - 120_000,
+    }));
+    // Add an out-of-range block after `to` that must be filtered out before top-20 slicing.
+    peerABlocks.push({ providerId: 'anthropic', model: 'claude-opus-5', at: Date.parse('2026-08-31T10:00:00Z') });
+
+    await applyUsageRemote({
+      instances: {
+        'peer-a': peerEntry({ instanceId: 'peer-a', name: 'Peer A', usage: peerAUsage, blockEvents: peerABlocks }),
+        'peer-b': peerEntry({ instanceId: 'peer-b', name: 'Peer B', usage: peerBUsage, blockEvents: peerBBlocks }),
+      },
+    });
+
+    providerVolumeSinceBlock.mockClear();
+    const result = await getFleetUsage({ from: '2026-08-01', to: '2026-08-30' });
+    expect(providerVolumeSinceBlock).toHaveBeenCalledTimes(20);
+    expect(result.blocks).toHaveLength(20);
+
+    // Verify exact equivalence against an unpruned reference over the same sources.
+    const expected = [
+      ...localUsage.blockEvents.slice(-200).map((e) => ({
+        providerId: e.providerId, model: e.model, at: e.at, resetHint: e.resetHint,
+        originName: 'Workshop',
+        volumeSince: { sessions: 2, messages: 5, tokensIn: 500, tokensOut: 1200 },
+      })),
+      ...peerABlocks.filter((e) => new Date(e.at).toISOString().slice(0, 10) <= '2026-08-30').map((e) => ({
+        providerId: e.providerId, model: e.model, at: e.at,
+        originName: 'Peer A',
+        volumeSince: { sessions: 2, messages: 5, tokensIn: 500, tokensOut: 3400 },
+      })),
+      ...peerBBlocks.map((e) => ({
+        providerId: e.providerId, model: e.model, at: e.at,
+        originName: 'Peer B',
+        volumeSince: { sessions: 2, messages: 5, tokensIn: 500, tokensOut: 5600 },
+      })),
+    ].sort((a, b) => b.at - a.at).slice(0, 20);
+
+    expect(result.blocks).toEqual(expected);
   });
 });
 
@@ -1327,6 +1555,53 @@ describe('fleet rolling 30-day cost', () => {
     const series = await getFleetRollingCost({ providers: fixtureProviders, now: new Date('2026-09-01T00:00:00Z') });
     expect(series.instanceCount).toBe(1);
     expect(series.points.at(-1).cost).toBeCloseTo(dayCost(localUsage, '2026-08-30'), 2);
+  });
+
+  it('keeps rolling cost output identical across all ROLLING_COST_RANGES with rolled-up monthly buckets', async () => {
+    const now = new Date('2026-09-01T00:00:00Z');
+    const rolledBucket = usageFixture({ day: '2026-03-10', tokensOut: 7000 }).dailyActivity['2026-03-10'];
+    localUsage = {
+      ...usageFixture({ day: '2026-08-30', tokensOut: 1000 }),
+      monthlyActivity: {
+        '2025-11': rolledBucket,
+        '2026-01': rolledBucket,
+      },
+    };
+    const peerUsage = {
+      ...buildUsageDigest(usageFixture({ day: '2026-08-25', tokensOut: 4000 }), { now }),
+      monthlyActivity: {
+        '2025-12': rolledBucket,
+        '2026-03': rolledBucket,
+        '2026-06': rolledBucket,
+      },
+    };
+    await applyUsageRemote({ instances: { 'inst-peer': peerEntry({ usage: peerUsage }) } });
+
+    const monthCost = buildUsageReport({}, { monthlyActivity: { '2026-03': rolledBucket }, providers: fixtureProviders }).totals.estimatedCost;
+    const recentCost = dayCost(localUsage, '2026-08-30') + dayCost(peerUsage, '2026-08-25');
+
+    for (const [range, expectedPoints] of Object.entries(ROLLING_COST_RANGES)) {
+      const result = await getFleetRollingCost({ providers: fixtureProviders, range, now });
+      expect(result.range).toBe(range);
+      expect(result.instanceCount).toBe(2);
+      expect(result.series).toEqual([{ key: 'provider:anthropic', label: 'Anthropic' }]);
+      if (expectedPoints !== null) {
+        expect(result.points).toHaveLength(expectedPoints);
+      } else {
+        expect(result.points[0].date).toBe('2025-11-01');
+      }
+      expect(result.points.at(-1).date).toBe('2026-09-01');
+      expect(result.points.at(-1).cost).toBeCloseTo(recentCost, 2);
+      const march30 = result.points.find((p) => p.date === '2026-03-30');
+      if (march30) {
+        expect(march30.cost).toBeCloseTo((monthCost * 30) / 31, 1);
+      }
+      const june30 = result.points.find((p) => p.date === '2026-06-30');
+      if (june30) {
+        expect(june30.cost).toBeCloseTo(monthCost, 1);
+      }
+      expect(result.points.every((p) => Number.isFinite(p.cost) && p.cost >= 0)).toBe(true);
+    }
   });
 });
 
