@@ -62,6 +62,7 @@ export const IMAGE_EFFECT_SEC_RANGE = Object.freeze({ min: 0.5, max: 30 });
 
 export const PHOTO_SEQUENCE_LIMIT = 16;
 export const PHOTO_SEQUENCE_DEFAULT_FRAMES = 6;
+export const PHOTO_SEQUENCE_INTERVAL_MAX_FRAMES = 720;
 export const PHOTO_SEQUENCE_RATES = Object.freeze(['frames', 'beat', 'half']);
 /** How long (frames) an outgoing photo stays beneath the photos after it; 0 is a plain sequence. */
 export const PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES = 240;

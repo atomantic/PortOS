@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ShotTakeBin from './ShotTakeBin.jsx';
 import ShotClipTimingBar from './ShotClipTimingBar.jsx';
 import ShotPreviewPlayer from './ShotPreviewPlayer.jsx';
@@ -41,6 +41,23 @@ describe('ShotTakeBin', () => {
     const badBtn = screen.getByRole('button', { name: /Bad clip/ });
     fireEvent.doubleClick(badBtn);
     expect(onUse).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ShotTakeBin frame columns', () => {
+  it('names a frame that is the start or the end, and puts a view of frames alone in columns', () => {
+    const frame = (key, roles) => ({ key, name: key, src: `/data/images/${key}.png`, video: false, roles });
+    const takes = [frame('Dusk', ['start']), frame('Night', ['end']), frame('Noon', []), { key: 'c', name: 'Wide clip', src: '/data/videos/c.mp4', video: true, roles: [] }];
+    const { rerender } = render(<ShotTakeBin takes={takes} />);
+    expect(screen.queryByRole('region', { name: 'Start frames' })).toBeNull();
+    expect(screen.getByText('Start')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Frames · 3/ }));
+    const inColumn = (name) => within(screen.getByRole('region', { name })).queryAllByRole('button').map((button) => button.title);
+    expect([inColumn('Start frames'), inColumn('End frames'), inColumn('Unused frames')]).toEqual([['Dusk'], ['Night'], ['Noon']]);
+    // One still can be both, and a missing one is said.
+    rerender(<ShotTakeBin takes={[frame('Dusk', ['start', 'end'])]} />);
+    expect([inColumn('Start frames'), inColumn('End frames')]).toEqual([['Dusk'], ['Dusk']]);
+    expect(screen.getByText('No unused frames')).toBeVisible();
   });
 });
 

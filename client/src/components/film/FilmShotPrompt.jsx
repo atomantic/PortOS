@@ -12,6 +12,7 @@ import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, su
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
+import FilmFrameRole, { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
@@ -233,7 +234,7 @@ export function ShotNotes({ shot, onAddNote, onDoneNote }) {
   if (!shot.notes.length && !onAddNote) return null;
   return (
     <section aria-label="Shot notes" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
-      <h3 className="text-xs font-medium text-port-text">Notes ({shot.notes.length})</h3>
+      <h3 className="text-xs font-medium text-port-text">Shot notes ({shot.notes.length})</h3>
       {shot.notes.length > 0 && <p className="text-[11px] text-port-text-muted">Notes stay in the script and are not sent to the generators.</p>}
       <ul className="space-y-1">
         {shot.notes.map((note) => (
@@ -247,7 +248,7 @@ export function ShotNotes({ shot, onAddNote, onDoneNote }) {
         <form className="flex items-center gap-1.5" onSubmit={submit}>
           <input aria-label="Note for this shot" className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
             value={draft} maxLength={500} onChange={(event) => setDraft(event.target.value)} />
-          <button type="submit" className="port-studio-btn" disabled={!draft.trim()}>Add note</button>
+          <button type="submit" className="port-studio-btn" disabled={!draft.trim()}>Add shot note</button>
         </form>
       )}
     </section>
@@ -262,12 +263,13 @@ export function FilmTakesPromptPanel({
   shotLength = null,
   workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
-  onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
+  onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
   onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
   const editable = onEditTake && take?.filename && !take.file && (take.video || take.review !== 'rejected');
   const defaultTake = filmDefaultTake(shot);
+  const frameRoles = filmFrameRoles(shot, savedFinishing);
   const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
 
@@ -282,6 +284,7 @@ export function FilmTakesPromptPanel({
     review: item.review ?? null,
     local: Boolean(item.file),
     poster: Boolean(posterFile && item.filename === posterFile),
+    roles: takeRoles(item, frameRoles),
     raw: item,
   }));
 
@@ -389,6 +392,7 @@ export function FilmTakesPromptPanel({
           {take.file && onKeep && (
             <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onKeep(take)}>Keep this take</button>
           )}
+          <FilmFrameRole shot={shot} take={take} roles={frameRoles} onStart={onStartFrame} onEnd={onPatchFinishing && ((endFrame) => onPatchFinishing(shot.sceneId, { endFrame }))} />
           {!take.file && take.filename && !take.video && onSetPoster && (
             take.filename === posterFile
               ? <button type="button" className="port-studio-btn" onClick={() => onSetPoster('')}>Clear poster</button>

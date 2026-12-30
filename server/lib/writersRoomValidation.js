@@ -34,6 +34,8 @@ import { filmLookSchema } from './film/filmLookValidation.js';
 import { FILM_START_SIGNATURE_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
 import { FILM_PICTURE_FILE } from './film/shotFrames.js';
+import { PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES } from './musicVideo/musicVideoImageEffects.js';
+import { imageTreatmentQueryField, musicVideoImageTreatmentSchema, photoLayoutSchema } from './musicVideo/musicVideoImageTreatmentValidation.js';
 import { FRAME_LOOP_FRAMES, FRAME_LOOP_HOLD_SEC } from './film/frameLoop.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
@@ -386,13 +388,24 @@ export const writersRoomFilmTradeFramesSchema = writersRoomFilmNextFrameSchema.e
   startStill: z.string().max(500).regex(FILM_PICTURE_FILE),
 });
 
-// A loop of one shot's own stills (services/writersRoom/film/frameLoop.js): which ones in order, and how long each stays up.
+// A loop of a shot's stills or other saved pictures (services/writersRoom/film/frameLoop.js): which ones in order, and how long each stays up.
 export const writersRoomFilmLoopSchema = z.object({
   draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
   expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
   frames: z.array(z.string().max(500).regex(FILM_PICTURE_FILE)).min(FRAME_LOOP_FRAMES.min).max(FRAME_LOOP_FRAMES.max),
   holdSec: z.number().min(FRAME_LOOP_HOLD_SEC.min).max(FRAME_LOOP_HOLD_SEC.max),
   pingPong: z.boolean().optional(),
+  // A photo stack: how long a picture stays beneath the next, and where each one sits (null is full frame).
+  overlapFrames: z.number().int().min(0).max(PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES).optional(),
+  layouts: z.array(photoLayoutSchema).max(FRAME_LOOP_FRAMES.max).optional(),
+}).strict().refine((loop) => !loop.layouts || loop.layouts.length <= loop.frames.length, { message: 'A layout needs its picture', path: ['layouts'] });
+
+// An image treatment such as a date stamp on one of the shot's stills (services/writersRoom/film/stillTreatment.js).
+export const writersRoomFilmTreatmentPreviewSchema = z.object({ treatment: imageTreatmentQueryField }).strict();
+export const writersRoomFilmTreatmentSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  treatment: musicVideoImageTreatmentSchema,
 }).strict();
 
 // Film clips batch (#24730): the saved draft the dialog read, the renderer lane and model the director

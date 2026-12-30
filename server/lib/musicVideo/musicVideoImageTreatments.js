@@ -1,20 +1,20 @@
-/** Shared Music Video snapshot treatment choices, defaults, and asset lookup. */
+/** Image treatment choices and defaults for Music Video and Film stills, and Music Video's asset lookup. `take` labels the still Film files. */
 
 import { musicVideoAspect } from './musicVideoAspect.js';
 
 export const IMAGE_TREATMENT_PRESETS = Object.freeze({
   quartz: {
-    label: 'Quartz Date Imprint (1980s–1990s)',
+    label: 'Quartz Date Imprint (1980s–1990s)', take: 'Date imprint',
     description: 'Soft seven-segment numerals exposed into the negative. Bright areas can wash out the imprint.',
     date: '1985-07-14', format: 'ymd', position: 'bottom-right', color: '#ff8528', size: 0.045, opacity: 0.88, intensity: 0.6,
   },
   early: {
-    label: 'Early Camera Date Imprint (1970s)',
+    label: 'Early Camera Date Imprint (1970s)', take: 'Date imprint',
     description: 'Small block numerals inspired by manually set optical data backs, rather than a quartz LCD.',
     date: '1975-07-14', format: 'ymd', position: 'bottom-right', color: '#ffb45c', size: 0.035, opacity: 0.8, intensity: 0.38,
   },
   print: {
-    label: 'Photofinisher Date Stamp (1960s–1990s)',
+    label: 'Photofinisher Date Stamp (1960s–1990s)', take: 'Date stamp',
     description: 'A lab-style processing date on the white print border. Use the development date, not necessarily the day it was taken.',
     date: '1975-07-14', format: 'month-year', position: 'bottom-left', color: '#49443c', size: 0.032, opacity: 0.82, intensity: 0.24,
   },
@@ -32,7 +32,7 @@ export const IMAGE_TREATMENT_LIMIT = 128;
 export function imageTreatmentDefaults(type, imageId) {
   const preset = Object.hasOwn(IMAGE_TREATMENT_PRESETS, type) ? IMAGE_TREATMENT_PRESETS[type] : null;
   if (!preset) return null;
-  const { label: _label, description: _description, ...settings } = preset;
+  const { label: _label, take: _take, description: _description, ...settings } = preset;
   return { imageId, type, ...settings };
 }
 

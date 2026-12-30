@@ -88,9 +88,9 @@ export default function SceneTakeCompareModal({ project = null, scene, videoTake
   const { previous, next } = takeRepairNeighbors(project?.scenes, scene.sceneId);
   const keepButton = (take) => {
     if (!project || repair.status !== 'ready') return null;
-    if (take.assetId === pinnedId) return <span className="text-xs font-medium text-port-accent">Repair baseline</span>;
+    if (take.assetId === pinnedId) return <span className="text-xs font-medium text-port-accent">Baseline</span>;
     const pinTake = repairTake(take);
-    return <button type="button" className={SECONDARY_BUTTON} disabled={repair.busy} onClick={() => repair.keep(pinTake, pinTake)}>Keep from this take</button>;
+    return <button type="button" className={SECONDARY_BUTTON} disabled={repair.busy} onClick={() => repair.keep(pinTake, pinTake)}>Use as baseline</button>;
   };
 
   const cutStart = Number.isFinite(scene.startSec) ? scene.startSec : 0;

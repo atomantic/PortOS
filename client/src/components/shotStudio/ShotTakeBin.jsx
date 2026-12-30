@@ -13,6 +13,8 @@ const GROUPS = [
   ['clip', 'Clips'],
 ];
 
+const ROLE_NAMES = { start: 'Start', end: 'End' };
+
 const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) === (group === 'clip');
 
 function TakeThumbMedia({ item, playing }) {
@@ -90,6 +92,11 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
             Poster
           </span>
         )}
+        {item.roles?.length > 0 && (
+          <span className="port-media-overlay-strong absolute bottom-1 right-1 rounded px-1 py-0.5 text-[10px] leading-none">
+            {item.roles.map((role) => ROLE_NAMES[role]).join(' · ')}
+          </span>
+        )}
         <span className="port-media-overlay-strong absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] leading-none">
           {item.video ? <Film size={9} aria-hidden="true" /> : <ImageIcon size={9} aria-hidden="true" />}
           {item.video ? 'Clip' : 'Frame'}
@@ -115,9 +122,31 @@ function ShotTakeCard({ item, aspect, compact, onPreview, onUse, useDisabled, re
   );
 }
 
+/** A shot's frames by what they are for: start beside end, and the unused ones below, or in a third column where it is wide. */
+function FrameColumns({ takes, card }) {
+  const columns = [
+    ['Start', takes.filter((item) => item.roles.includes('start')), 'No start frame'],
+    ['End', takes.filter((item) => item.roles.includes('end')), 'No end frame'],
+    ['Unused', takes.filter((item) => !item.roles.length), 'No unused frames'],
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
+      {columns.map(([label, items, empty], index) => (
+        <section key={label} aria-label={`${label} frames`} className={`min-w-0 space-y-1 ${index === 2 ? 'col-span-2' : ''}`}>
+          <h4 className="text-[11px] font-medium text-port-text-muted">{label}{index === 2 && items.length > 0 ? ` · ${formatCount(items.length)}` : ''}</h4>
+          {items.length > 0
+            ? <div className={index === 2 ? 'grid grid-cols-[repeat(auto-fill,minmax(min(6.75rem,100%),1fr))] gap-2' : 'grid gap-2'}>{items.map(card)}</div>
+            : <p className="rounded border border-dashed border-port-border p-3 text-center text-[11px] text-port-text-muted">{empty}</p>}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Filterable visual take bin shared across Shot Studio drawers and docked Shot Inspectors.
  * Single-click previews a take; double-click promotes it when `onUse` is provided.
+ * Takes with `roles` (any of 'start' and 'end') say what they are for, and a view of frames alone puts them in columns.
  */
 export default function ShotTakeBin({
   takes = [],
@@ -139,7 +168,21 @@ export default function ShotTakeBin({
   const visible = takes.filter((item) => matchesGroup(item, group));
   const hasFrames = takes.some((item) => !item.video);
   const hasClips = takes.some((item) => item.video);
+  const columns = visible.length > 0 && visible.every((item) => !item.video && item.roles);
   const showFilters = !compact || (takes.length > 2 && hasFrames && hasClips);
+
+  const card = (item) => (
+    <ShotTakeCard
+      key={item.key}
+      item={item}
+      aspect={aspect}
+      compact={compact}
+      onPreview={onPreview}
+      onUse={onUse}
+      useDisabled={isUseDisabled ? isUseDisabled(item) : false}
+      renderMeta={renderMeta}
+    />
+  );
 
   return (
     <section aria-label={ariaLabel} className="min-w-0 space-y-2">
@@ -161,24 +204,13 @@ export default function ShotTakeBin({
 
       {visible.length > 0 ? (
         <div
-          className={`grid gap-2 overflow-y-auto p-0.5 ${
+          className={`gap-2 overflow-y-auto p-0.5 ${columns ? `@container ${compact ? 'max-h-72' : 'max-h-96'}` : `grid ${
             compact
               ? 'max-h-56 grid-cols-[repeat(auto-fill,minmax(min(6.75rem,100%),1fr))]'
               : 'max-h-96 grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))]'
-          }`}
+          }`}`}
         >
-          {visible.map((item) => (
-            <ShotTakeCard
-              key={item.key}
-              item={item}
-              aspect={aspect}
-              compact={compact}
-              onPreview={onPreview}
-              onUse={onUse}
-              useDisabled={isUseDisabled ? isUseDisabled(item) : false}
-              renderMeta={renderMeta}
-            />
-          ))}
+          {columns ? <FrameColumns takes={visible} card={card} /> : visible.map(card)}
         </div>
       ) : (
         <p className="rounded border border-dashed border-port-border p-3 text-center text-xs text-port-text-muted">

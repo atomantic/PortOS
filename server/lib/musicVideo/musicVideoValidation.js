@@ -19,7 +19,7 @@ import { IMAGE_REFERENCE_REQUEST_LIMIT, MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MU
 import { z } from '../schema/index.js';
 import { MUSIC_VIDEO_UPSCALERS } from './musicVideoUpscale.js';
 import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../video/videoGenRequestFields.js';
-import { musicVideoImageTreatmentsSchema } from './musicVideoImageTreatmentValidation.js';
+import { musicVideoImageTreatmentsSchema, photoLayoutSchema } from './musicVideoImageTreatmentValidation.js';
 
 export const musicVideoTemplateEffectsSchema = z.object(Object.fromEntries(TEMPLATE_EFFECT_CONTROLS.map(({ id }) => [id, z.number().min(0).max(1).nullable().optional()]))).strict();
 import { TIMELINE_BEAT_KINDS, TIMELINE_BEATS_MAX, TIMELINE_LENGTH_MAX_MIN, TIMELINE_PACES, PREVIZ_CUTS_MAX, PREVIZ_KEYS_MAX, PREVIZ_PAWN_COLOR_IDS, PREVIZ_POSES, PREVIZ_TRACKS_MAX, PREVIZ_VEHICLES_MAX, PREVIZ_VISIBLE_MAX, VEHICLE_SPEED_MAX_METERS_PER_MIN } from './musicVideoPrevizLimits.js';
@@ -32,7 +32,7 @@ import { VIVIX_VIDEO_RESOLUTIONS } from '../video/vivixVideoModels.js';
 import { knownFilmStyleIdSchema } from '../film/filmStyleGrammars.js';
 import { NARRATIVE_EVENT_KINDS } from './musicVideoNarrativeEvents.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, MUSIC_VIDEO_STILL_MOVES, MUSIC_VIDEO_TEXT_ZONES, MUSIC_VIDEO_VISUAL_LAYERS } from './musicVideoLayers.js';
-import { IMAGE_EFFECT_SEC_RANGE, MUSIC_VIDEO_IMAGE_EFFECTS, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, PHOTO_SEQUENCE_RATES } from './musicVideoImageEffects.js';
+import { IMAGE_EFFECT_SEC_RANGE, MUSIC_VIDEO_IMAGE_EFFECTS, PHOTO_SEQUENCE_INTERVAL_MAX_FRAMES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, PHOTO_SEQUENCE_RATES } from './musicVideoImageEffects.js';
 import { SOURCE_TAKE_MAX_OFFSET_SEC } from './musicVideoSourceTake.js';
 import { PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECT_IDS, PRE_MUSIC_LAYER_LIMIT, PRE_MUSIC_VOLUME_RANGE } from './musicVideoColdOpen.js';
 import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX, MUSIC_VIDEO_MAX_SUBJECTS, MUSIC_VIDEO_MAX_VISUAL_REFERENCES } from './musicVideoLimits.js';
@@ -627,13 +627,12 @@ const sceneLayerFields = {
   photoSequence: z.object({
     enabled: z.boolean().optional(),
     imageIds: z.array(z.string().min(1).max(256).regex(/^[^/\\\\]+$/)).max(PHOTO_SEQUENCE_LIMIT),
-    intervalFrames: z.number().int().min(1).max(720),
+    intervalFrames: z.number().int().min(1).max(PHOTO_SEQUENCE_INTERVAL_MAX_FRAMES),
     rate: z.enum(PHOTO_SEQUENCE_RATES).optional(),
     // #14277: how long an outgoing photo stays beneath the next, and per-photo
     // layouts parallel to imageIds (null = full frame).
     overlapFrames: z.number().int().min(0).max(PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES).optional(),
-    layouts: z.array(z.object(Object.fromEntries(Object.entries(PHOTO_LAYOUT_RANGES)
-      .map(([key, range]) => [key, z.number().min(range.min).max(range.max)]))).strict().nullable()).max(PHOTO_SEQUENCE_LIMIT).optional(),
+    layouts: z.array(photoLayoutSchema).max(PHOTO_SEQUENCE_LIMIT).optional(),
   }).strict().refine(s => !s.layouts || s.layouts.length <= s.imageIds.length, { message: 'A photo layout needs its photo', path: ['layouts'] }).nullable().optional(),
   cardText: z.string().max(500).nullable().optional(),
   // #10302: footage that the composition also draws code over; still counts as footage.

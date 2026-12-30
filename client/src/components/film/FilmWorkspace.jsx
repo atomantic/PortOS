@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -412,6 +412,11 @@ export default function FilmWorkspace({
     if (!shot || !saved.filename) return;
     const next = moveFilmTakeFirst(body, shot.sceneId, saved.filename);
     if (next !== body) onChange(next, 'Use take in cut');
+  };
+  // The start still of the shot's clips; the take in the cut stays. Also an unsaved script edit.
+  const setStartFrame = (saved) => {
+    const next = setFilmStartStill(body, shot.sceneId, saved.filename);
+    if (next !== body) onChange(next, 'Use as start frame');
   };
   // Upload a local audition into the gallery, then list it in the shot's TAKE notes under its original name.
   const keepTake = async (item) => {
@@ -796,7 +801,7 @@ export default function FilmWorkspace({
     onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
   };
   const editTake = (item) => {
-    if (item.video) return setRefining({ shotId: shot.sceneId, source: item.filename });
+    if (item.video) return setRefining({ shotId: shot.sceneId, source: item.filename, note: item.note });
     // Stop on this shot first: during playback the editor would follow the next one.
     select(shot);
     setVersionCompare(null);
@@ -849,6 +854,7 @@ export default function FilmWorkspace({
           posterFile={posterFile}
           onSetPoster={onSetPoster}
           onUseDefault={disabled ? null : setDefaultTake}
+          onStartFrame={disabled || !stableIds.has(shot.sceneId) ? null : setStartFrame}
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
@@ -1270,6 +1276,7 @@ export default function FilmWorkspace({
           onReview={disabled ? null : reviewTake}
           onNote={disabled ? null : noteTake}
           onRejectUnused={disabled ? null : rejectTakes}
+          onStartFrame={disabled || !stableIds.has(shot.sceneId) ? null : setStartFrame}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
           onRefine={disabled ? null : editTake}
@@ -1297,7 +1304,7 @@ export default function FilmWorkspace({
       {refining && workId && (
         <Suspense fallback={null}>
           <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
-            shotId={refining.shotId} source={refining.source} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
+            shotId={refining.shotId} source={refining.source} note={refining.note} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
             cut={{ shotId: refining.shotId, ...takeRepairNeighbors(filmProject.scenes, refining.shotId), settings: finishing.shots ?? {} }} />
         </Suspense>
       )}

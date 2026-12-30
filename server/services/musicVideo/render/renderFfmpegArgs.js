@@ -1,19 +1,19 @@
 // Builds the ffmpeg arguments and layout for a footage Music Video render: clips, transitions, effects, grade and audio.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ServerError } from '../../../lib/errorHandler.js';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, STRIP_METADATA_ARGS } from '../../../lib/ffmpeg.js';
 import { sumExpr } from '../../../lib/ffmpegExpr.js';
 import { musicVideoRenderCanvas } from '../../../lib/musicVideo/musicVideoAspect.js';
 import { cutEffectCuts } from '../../../lib/musicVideo/musicVideoCutEffects.js';
 import { cameraFrameWindow } from '../../../lib/musicVideo/musicVideoFilmLook.js';
 import { musicVideoGradeFilter } from '../../../lib/musicVideo/musicVideoGrade.js';
-import { musicVideoImageEffectFilter, photoSequenceArrivals, scenePhotoSequence } from '../../../lib/musicVideo/musicVideoImageEffects.js';
+import { musicVideoImageEffectFilter, scenePhotoSequence } from '../../../lib/musicVideo/musicVideoImageEffects.js';
 import { STILL_PAN_TRAVEL, STILL_PUSH_ZOOM } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { imageEffectGlitchFrames, mergeGlitchFrames, musicVideoTransitionFilter, shotGlitchFrames, shotRewindWindows, transitionGlitchFrames } from '../../../lib/musicVideo/musicVideoTransitions.js';
 import { musicVideoWipeFilter, wipeCuts } from '../../../lib/musicVideo/musicVideoWipes.js';
 import { buildSongAudioMix, clipSoundVoices } from '../clipSoundMix.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
+import { photoStackFilter } from '../../../lib/ffmpeg/photoStack.js';
 import { stillInputOptions } from '../../../lib/ffmpeg/stillInput.js';
 
 // The frame for a composed render with no footage to take dimensions from.
@@ -63,53 +63,6 @@ function osdFilter(osd, box) {
   return parts.join(',');
 }
 
-// One overlay per photo arrival is the exact stacking order; past this many in
-// one rendered section the graph is refused rather than thinned.
-const PHOTO_STACK_RENDER_LIMIT = 240;
-
-// #14277: a stacked photo sequence. Every arrival visible in this section is
-// overlaid in sequence order onto a black ground at the still's cover size, then
-// the shot's Move plays over the composed picture as it does over one still.
-// A laid-out photo is fitted whole, scaled, faded and turned about its centre;
-// a photo without a layout is cover-cropped like an ordinary still.
-function stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames, after, zoom = '', flip = '' }) {
-  const id = inputRefs.clip;
-  const inputs = [id, ...(inputRefs.photos || [])];
-  const offset = Math.round((c.photoAtSec ?? c.effectAtSec ?? 0) * fps);
-  // A preroll (incoming cut effect) starts before the shot; its frames clamp to the
-  // shot's first frame, so the first photo shows there as it does in a plain sequence.
-  const arrivals = photoSequenceArrivals(sequence, Math.max(0, offset), Math.max(1, offset + frames));
-  if (arrivals.length > PHOTO_STACK_RENDER_LIMIT) {
-    throw new ServerError(`This photo sequence overlaps ${arrivals.length} photo arrivals in one shot; the render supports ${PHOTO_STACK_RENDER_LIMIT}. Shorten the overlap, lengthen the interval or split the shot.`, {
-      status: 422, code: 'PHOTO_STACK_TOO_DEEP', context: { sceneId: c.sceneId, arrivals: arrivals.length, limit: PHOTO_STACK_RENDER_LIMIT },
-    });
-  }
-  const frame = `max(0,t*${fps}+${offset}+0.000001)`;
-  const copies = new Map();
-  for (const arrival of arrivals) copies.set(arrival.index, (copies.get(arrival.index) || 0) + 1);
-  const parts = [...copies].map(([index, count]) => {
-    const layout = sequence.layouts[index];
-    const labels = Array.from({ length: count }, (_, n) => `[stk${id}p${index}_${n}]`).join('');
-    if (!layout) return `[${inputs[index]}:v]${flip}fps=${fps},${zoom}scale=${coverW}:${coverH}:force_original_aspect_ratio=increase,crop=${coverW}:${coverH},setsar=1,split=${count}${labels}`;
-    const angle = Number((layout.rotation * Math.PI / 180).toFixed(6));
-    return `[${inputs[index]}:v]${flip}fps=${fps},${zoom}scale=${Math.max(2, Math.round(coverW * layout.scale))}:${Math.max(2, Math.round(coverH * layout.scale))}:force_original_aspect_ratio=decrease,setsar=1,format=rgba`
-      + (layout.opacity < 1 ? `,colorchannelmixer=aa=${layout.opacity}` : '')
-      + (angle ? `,rotate=${angle}:c=none:ow=rotw(${angle}):oh=roth(${angle})` : '')
-      + `,split=${count}${labels}`;
-  });
-  parts.push(`color=c=black:s=${coverW}x${coverH}:r=${fps},setsar=1[stk${id}_0]`);
-  const used = new Map();
-  arrivals.forEach((arrival, k) => {
-    const n = used.get(arrival.index) || 0;
-    used.set(arrival.index, n + 1);
-    const layout = sequence.layouts[arrival.index];
-    const at = layout ? `x='(W-w)/2+${Number((layout.x * coverW).toFixed(3))}':y='(H-h)/2+${Number((layout.y * coverH).toFixed(3))}'` : 'x=0:y=0';
-    const end = Number.isFinite(arrival.end) ? `*lt(${frame},${arrival.end})` : '';
-    parts.push(`[stk${id}_${k}][stk${id}p${arrival.index}_${n}]overlay=${at}:enable='gte(${frame},${arrival.start})${end}'[stk${id}_${k + 1}]`);
-  });
-  return `${parts.join(';')};[stk${id}_${arrivals.length}]${after}`;
-}
-
 // One section's video chain (without its output label). A footage clip is
 // fitted, letterboxed and trimmed; a still (#8985) is cover-cropped and moved
 // deterministically (every frame is a pure function of its frame number); a
@@ -152,7 +105,10 @@ function stillSectionChain(c, inputRefs, { canonW, canonH, fps, frames, beats, t
     ? scenePhotoSequence({ visualLayer: 'still', photoSequence: c.photoSequence, startSec: c.photoStartSec, endSec: c.photoEndSec }, { fps, beats })
     : null;
   let picture = sequence?.stacked
-    ? stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames, zoom, flip, after: `${move}format=yuv420p,${trim},setpts=PTS-STARTPTS` })
+    ? photoStackFilter({
+      sequence, inputs: [id, ...(inputRefs.photos || [])], key: id, coverW, coverH, fps, frames, zoom, flip, context: { sceneId: c.sceneId },
+      offset: Math.round((c.photoAtSec ?? c.effectAtSec ?? 0) * fps), after: `${move}format=yuv420p,${trim},setpts=PTS-STARTPTS`,
+    })
     : fitted(id);
   if (inputRefs.photos?.length && !sequence?.stacked) {
     const frame = `max(0,t*${fps}+${Math.round((c.photoAtSec ?? c.effectAtSec ?? 0) * fps)}+0.000001)`;

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
+import { photoStackLayouts } from '../../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import FilmShotInlineRender from './FilmShotInlineRender.jsx';
 import { FAL_IMAGE_MODEL_OPTIONS } from '../../../lib/imageGenBackends';
@@ -423,29 +424,45 @@ describe('A shot\'s own references, end frame and loop', () => {
     expect(onPatch).toHaveBeenLastCalledWith({ clipReferences: [] });
   });
 
-  it('makes a loop from the usable stills in the order they were tapped and hands back the saved script', async () => {
+  it('makes a loop from the usable stills and saved pictures in order and hands back the saved script', async () => {
     const work = { id: 'wr-1' };
     mocks.createFilmFrameLoop.mockResolvedValue({ filename: 'loop.mp4', seconds: 4, work });
     const onSaved = vi.fn();
     await show({ onSaved });
     fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
-    expect(screen.queryByRole('button', { name: /Old/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Opening, frame 1' }));
+    expect(screen.queryByText(/Old/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }));
     expect(screen.getByRole('button', { name: 'Make loop' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Opening' }));
-    fireEvent.change(screen.getByLabelText('Seconds per frame'), { target: { value: '0.25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Opening' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add existing photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery picture' }));
+    fireEvent.change(screen.getByLabelText('Photo interval'), { target: { value: '6' } });
     fireEvent.click(screen.getByLabelText('Back and forth'));
     fireEvent.click(screen.getByRole('button', { name: 'Make loop' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(work, { id: REVISION.id, contentHash: REVISION.contentHash }));
     expect(mocks.createFilmFrameLoop).toHaveBeenCalledWith('wr-1', 'shot-18', {
-      draftVersionId: REVISION.id, expectedContentHash: REVISION.contentHash, frames: ['close.png', 'open.png'], holdSec: 0.25, pingPong: true,
+      draftVersionId: REVISION.id, expectedContentHash: REVISION.contentHash, frames: ['close.png', 'open.png', 'gallery.png'], holdSec: 0.25, pingPong: true,
     }, { silent: true });
   });
 
-  it('asks for a second frame before a loop', async () => {
+  it('sends the overlap and layouts of a photo stack with the loop', async () => {
+    mocks.createFilmFrameLoop.mockResolvedValue({ filename: 'loop.mp4', seconds: 4, work: {} });
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Photo stack layout' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout of photo 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full frame' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make loop' }));
+    await waitFor(() => expect(mocks.createFilmFrameLoop).toHaveBeenCalledWith('wr-1', 'shot-18', expect.objectContaining({
+      overlapFrames: 8, layouts: [null, photoStackLayouts(2)[1]],
+    }), { silent: true }));
+  });
+
+  it('asks for a second picture before a loop', async () => {
     await show({ shot: SHOT });
     fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
-    expect(screen.getByText(/A loop needs two frames/)).toBeInTheDocument();
+    expect(screen.getByText('A loop needs two pictures.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Make loop' })).toBeDisabled();
   });
 });
 

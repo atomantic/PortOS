@@ -23,9 +23,10 @@ import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import FilmTakeNote from './FilmTakeNote.jsx';
 import RejectUnused from '../shotStudio/RejectUnused.jsx';
-import { shotEndFrame } from '../../../../server/lib/film/shotFrames.js';
 import FilmStillCheck from './FilmStillCheck.jsx';
 import FilmStillRefine from './FilmStillRefine.jsx';
+import FilmStillTreatment from './FilmStillTreatment.jsx';
+import FilmFrameRole, { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
 import VideoGifExport from '../media/VideoGifExport.jsx';
@@ -102,7 +103,7 @@ function TakeChoice({ take, current, first, busy, onChoose }) {
   );
 }
 
-function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, onRefineStill = null, onCheckStill = null, onNote = null, repair = null, version = null }) {
+function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, onRefineStill = null, onCheckStill = null, onTreatStill = null, onNote = null, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
   return (
@@ -124,10 +125,10 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       )}
       {repair && repairTake(take, version) && (
         repair.pin?.media.id === take.filename
-          ? <span className="text-xs font-medium text-port-accent">Repair baseline</span>
+          ? <span className="text-xs font-medium text-port-accent">Baseline</span>
           : (
             <button type="button" className="port-btn port-btn-secondary" disabled={repair.busy || repair.status !== 'ready'}
-              onClick={() => repair.keep(repairTake(take, version), { request: {}, version })}>Keep from this take</button>
+              onClick={() => repair.keep(repairTake(take, version), { request: {}, version })}>Use as baseline</button>
           )
       )}
       {take && !take.file && onRemove && (
@@ -142,6 +143,10 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       {!take?.video && !take?.file && take?.filename && !rejected && onCheckStill && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
           title={dirty ? 'Save the draft before checking a still.' : undefined} onClick={() => onCheckStill(take)}>Check still</button>
+      )}
+      {!take?.video && !take?.file && take?.filename && !rejected && onTreatStill && (
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+          title={dirty ? 'Save the draft before dating a still.' : undefined} onClick={() => onTreatStill(take)}>Date stamp</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onRefineStill && (
         // Like the clip edit, this reads the saved script.
@@ -290,7 +295,7 @@ export default function FilmShotEditor({
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
-  onTrimTake = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
+  onTrimTake = null, onStartFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
 }) {
@@ -330,7 +335,7 @@ export default function FilmShotEditor({
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
   const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
-  // The still being edited in words or checked: `{ kind, filename }`. It closes when that take leaves the shot or is rejected.
+  // The still being edited in words, checked or dated: `{ kind, filename }`. It closes when that take leaves the shot or is rejected.
   // `editStill` names the still the editor was opened to edit.
   const [panel, setPanel] = useState(() => (editStill ? { kind: 'refine', filename: editStill } : null));
   const panelTake = panel && choices.find(item => !item.file && item.filename === panel.filename && item.review !== 'rejected');
@@ -341,14 +346,15 @@ export default function FilmShotEditor({
     setCandidate(keyOf(take));
     setPanel({ kind, filename: take.filename });
   } : null);
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onNote, repair: repairOwner ? repair : null, version };
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onTreatStill: openPanel('treat'), onNote, repair: repairOwner ? repair : null, version };
   // A saved take of this shot can be edited; a rejected still can't, as in its own actions.
   const editable = Boolean(preview?.filename) && !preview.file && !preview.previous;
   const editPreview = !editable ? null : preview.video ? onRefine && (() => onRefine(preview))
     : preview.review !== 'rejected' && actions.onRefineStill ? () => actions.onRefineStill(preview) : null;
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
   // Takes nobody has judged that the shot does not use: the take in the cut, its start still and its end frame stay.
-  const inUse = [current, filmDefaultTake(shot, { kind: 'still' }), shotEndFrame(shot, savedFinishing)].map(item => item?.filename);
+  const frameRoles = filmFrameRoles(shot, savedFinishing);
+  const inUse = [current?.filename, frameRoles.start, frameRoles.end];
   const unused = shot.takes.filter(item => !item.review && !inUse.includes(item.filename));
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
@@ -390,6 +396,7 @@ export default function FilmShotEditor({
     review: item.review ?? null,
     local: Boolean(item.file),
     poster: Boolean(posterFile && item.filename === posterFile),
+    roles: takeRoles(item, frameRoles),
     durationSec: item.src ? clipDurations[item.src] ?? null : null,
     raw: item,
   }));
@@ -599,8 +606,10 @@ export default function FilmShotEditor({
                 {preview && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
-                    {/* Edit sits with the render buttons above. */}
-                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} {...(inlineRender && workId ? { onRefine: null, onRefineStill: null } : {})} />
+                    {/* Edit sits with the render buttons above, and the baseline in Compare, where takes are checked against it. */}
+                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} repair={null} {...(inlineRender && workId ? { onRefine: null, onRefineStill: null } : {})} />
+                    <FilmFrameRole shot={shot} take={preview} roles={frameRoles} onStart={onStartFrame} disabled={busy} className="port-btn port-btn-secondary"
+                      onEnd={onPatchFinishing && ((endFrame) => onPatchFinishing(shot.sceneId, { endFrame }))} />
                     {preview.video && preview.filename && !preview.file && (
                       <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
                     )}
@@ -613,6 +622,10 @@ export default function FilmShotEditor({
 
                 {panelTake && inlineRender && panel.kind === 'check' && (
                   <FilmStillCheck key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
+                )}
+
+                {panelTake && inlineRender && panel.kind === 'treat' && (
+                  <FilmStillTreatment key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
                 )}
 
                 <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">

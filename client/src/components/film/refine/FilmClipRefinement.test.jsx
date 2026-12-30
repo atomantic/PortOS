@@ -22,14 +22,15 @@ it('previews and queues the same edit of the take against the saved draft, sendi
   });
   api.queueFilmClipRefinement.mockResolvedValue({ job: { jobId: 'fake-job' } });
   const close = vi.fn();
-  render(<FilmClipRefinement workId="wr-work-1" shotId="K1" source="take-1.mp4" cut={{ next: { sceneId: 'K2' } }} onClose={close} />);
+  render(<FilmClipRefinement workId="wr-work-1" shotId="K1" source="take-1.mp4" note="Make it warmer" cut={{ next: { sceneId: 'K2' } }} onClose={close} />);
   // Editing the clip stays the default; borrowing its motion is a separate choice with none of the edit's controls.
   expect(await screen.findByRole('radio', { name: 'Edit this clip' })).toBeChecked();
   fireEvent.click(screen.getByRole('radio', { name: 'Borrow its motion' }));
   expect(screen.getByText('Motion from take-1.mp4 beside K2')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Queue edit' })).toBeNull();
   fireEvent.click(screen.getByRole('radio', { name: 'Edit this clip' }));
-  fireEvent.click(await screen.findByRole('radio', { name: 'Lighting only' }));
+  expect(await screen.findByLabelText('Edit prompt')).toHaveValue('Make it warmer');
+  fireEvent.click(screen.getByRole('radio', { name: 'Lighting only' }));
   fireEvent.change(screen.getByLabelText('What changes'), { target: { value: 'Warm the window light' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Alternate still' }));

@@ -48,11 +48,11 @@ function PreviewSummary({ preview }) {
   );
 }
 
-export default function ClipRefinementForm({ data, onPreview, onSubmit, onQueued, renderReferences, sourceReady = true, children }) {
+export default function ClipRefinementForm({ data, onPreview, onSubmit, onQueued, renderReferences, sourceReady = true, initialPrompt = '', children }) {
   const fieldId = useId();
   const [backend, setBackend] = useState(data.models.find((model) => model.enabled)?.id || '');
   const [intent, setIntent] = useState('free');
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(initialPrompt);
   const [lighting, setLighting] = useState(EMPTY_LIGHTING);
   const [imageIds, setImageIds] = useState([]);
   const [includeAudio, setIncludeAudio] = useState(false);

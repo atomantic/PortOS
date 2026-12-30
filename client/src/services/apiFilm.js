@@ -48,10 +48,16 @@ export const tradeFilmShotFrames = (id, shotId, input, options = {}) => request(
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
-// A silent looping clip of the shot's own stills, encoded on this machine. Resolves `{ filename, seconds, work }`.
+// A silent looping clip of the shot's stills or other saved pictures, encoded on this machine. Resolves `{ filename, seconds, work }`.
 export const createFilmFrameLoop = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/frame-loop`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });
+
+// An image treatment such as a date stamp on one of the shot's stills. The copy is filed as another take: resolves `{ filename, work }`.
+export const createFilmStillTreatment = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/image-treatment`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const filmStillTreatmentUrl = (id, shotId, treatment) => `/api/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/image-treatment?${new URLSearchParams({ treatment: JSON.stringify(treatment) })}`;
 
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
 export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);

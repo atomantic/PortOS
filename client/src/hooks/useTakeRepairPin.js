@@ -36,9 +36,9 @@ export default function useTakeRepairPin({ domain, ownerId, shotId }) {
     setBusy(true);
     const result = await call().catch((err) => {
       if (err?.code === 'TAKE_REPAIR_PIN_CONFLICT') {
-        toast.error('This repair pin changed elsewhere. Showing the current pin.');
+        toast.error('This baseline changed elsewhere. Showing the current one.');
         reload();
-      } else toast.error(`Could not save the repair pin: ${err.message}`);
+      } else toast.error(`Could not save the baseline: ${err.message}`);
       return null;
     });
     setBusy(false);
@@ -63,10 +63,10 @@ export default function useTakeRepairPin({ domain, ownerId, shotId }) {
     keep: (take, { request, version = null } = {}) => write({
       media: { kind: take.kind, id: take.id, takeId: take.takeId ?? null, label: take.label }, version, request: request ?? {}, preserve: pin?.preserve ?? [], fault: pin && pin.media.id === take.id ? pin.fault : '',
       ...(pin && pin.media.id === take.id && pin.range ? { range: pin.range } : {}),
-    }, pin ? `Repair baseline is now ${take.label}` : `Pinned ${take.label} as the repair baseline`),
+    }, pin ? `The baseline is now ${take.label}` : `${take.label} is the baseline`),
     // Edit the notes and range of the current pin; its media and recorded request stay.
-    save: ({ preserve, fault, range }) => write({ media: pin.media, version: pin.version, preserve, fault, range }, 'Repair pin saved'),
-    clear: () => write(null, 'Repair pin cleared'),
+    save: ({ preserve, fault, range }) => write({ media: pin.media, version: pin.version, preserve, fault, range }, 'Baseline saved'),
+    clear: () => write(null, 'Baseline cleared'),
     record: (check) => run(() => api.check(shotId, { baseRevision: pin.revision, check }, { silent: true }), 'Check recorded'),
   };
 }

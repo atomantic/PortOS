@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, writersRoomFilmTreatmentPreviewSchema, writersRoomFilmTreatmentSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -263,6 +263,22 @@ router.post('/works/:id/film/shots/:shotId/frame-loop', asyncHandler(async (req,
   const signal = abortSignalFromResponse(res);
   const { createFilmFrameLoop } = await import('../../services/writersRoom/film/frameLoop.js');
   res.status(201).json(await createFilmFrameLoop(req.params.id, shotId, input, signal));
+}));
+
+// Treat one still of the shot, such as a date stamp (#27768): the preview image, and the treated copy filed as another take. Local, with no model.
+router.get('/works/:id/film/shots/:shotId/image-treatment', asyncHandler(async (req, res) => {
+  const { treatment } = validateRequest(writersRoomFilmTreatmentPreviewSchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const { previewFilmStillTreatment } = await import('../../services/writersRoom/film/stillTreatment.js');
+  res.set('Cache-Control', 'private, max-age=300').type('png').send(await previewFilmStillTreatment(req.params.id, shotId, treatment));
+}));
+
+router.post('/works/:id/film/shots/:shotId/image-treatment', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(writersRoomFilmTreatmentSchema, req.body ?? {});
+  const { treatFilmStill } = await import('../../services/writersRoom/film/stillTreatment.js');
+  res.status(201).json(await treatFilmStill(req.params.id, shotId, input));
 }));
 
 // Refine one saved clip take (#25120): options, a dry-run preview and the explicit submit share one body.
