@@ -18,6 +18,12 @@ export function browserExecutablePath(config, os = process.platform) {
   return 'google-chrome';
 }
 
+/** Only for owned, disposable profiles that never contain real account credentials.
+ * On macOS this keeps Chrome for Testing out of the login Keychain; never pass
+ * it to the managed browser or a reused profile. Other platforms ignore it.
+ */
+export const DISPOSABLE_CHROME_KEYCHAIN_FLAG = '--use-mock-keychain';
+
 /** Give synthetic Linux render tests a WebGL driver on GPU-less runners. */
 export function testChromeRenderArgs(os = process.platform) {
   return os === 'linux' && isVitestRunner()

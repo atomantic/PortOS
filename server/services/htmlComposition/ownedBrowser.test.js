@@ -118,6 +118,7 @@ describe('owned composition capture browser lifecycle', () => {
     const [executable, args, options] = launch.spawn.mock.calls[0];
     expect(executable).toBe('/synthetic/chrome');
     expect(args).toContain('--headless=new');
+    expect(args).toContain('--use-mock-keychain');
     expect(args).toContain('--remote-debugging-pipe');
     expect(args).not.toContain('--remote-debugging-port=0');
     expect(args).not.toContain('--no-sandbox');

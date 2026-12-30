@@ -12,6 +12,7 @@ import { beatSnapClips, buildMusicVideoFfmpegArgs, resolveSceneClips } from '../
 import { composedLyricWindows, projectTypographyPlan, renderableCues, sectionCardCues } from './composition.js';
 import { COMPOSITION_SCRATCH_DIR, removeCompositionScratch, renderTypographyOverlays } from './compositionRender.js';
 import { stageLyricOverlay } from '../lyrics/lyricOverlayStage.js';
+import { DISPOSABLE_CHROME_KEYCHAIN_FLAG } from '../../../lib/browserConfig.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../../lib/browserSuiteGate.js';
 
 let endpoint;
@@ -65,7 +66,7 @@ describe.skipIf(!canRun)('music-video typography overlay with real Chrome and ff
     // A per-run profile: a fixed path can be locked by an earlier run, and Chrome's exit must not hide behind a timeout.
     await mkdir(PATHS.data, { recursive: true });
     const profile = await mkdtemp(join(PATHS.data, 'chrome-test-profile-'));
-    proc = spawn(chrome, ['--headless=new', '--mute-audio', '--no-sandbox', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+    proc = spawn(chrome, ['--headless=new', DISPOSABLE_CHROME_KEYCHAIN_FLAG, '--mute-audio', '--no-sandbox', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
     const ws = await _waitForTestChrome(proc);
     endpoint = new URL(ws).origin.replace('ws:', 'http:');
     artifacts = _createTestArtifactsRoot();

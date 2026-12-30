@@ -32,6 +32,8 @@ describe('generated preview isolation plan', () => {
     expect(plan.args[0]).toBe('-p');
     expect(plan.args).toContain(executable);
     expect(plan.args).toContain('--remote-debugging-pipe');
+    expect(plan.args).toContain('--use-mock-keychain');
+    expect(plan.args).toContain(`--user-data-dir=${profileDir}`);
     expect(plan.args).toContain('--proxy-server=http://127.0.0.1:9');
     expect(plan.args.join('\n')).not.toContain('proxy-bypass');
     expect(plan.args).not.toContain('--remote-debugging-port=0');

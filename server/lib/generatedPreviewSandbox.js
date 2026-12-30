@@ -15,6 +15,8 @@
  * Pure: no filesystem, process, or settings access.
  */
 
+import { DISPOSABLE_CHROME_KEYCHAIN_FLAG } from './browserConfig.js';
+
 const PREVIEW_SEATBELT = '/usr/bin/sandbox-exec';
 const PREVIEW_BUBBLEWRAP = '/usr/bin/bwrap';
 
@@ -48,7 +50,7 @@ export const PREVIEW_PAGE_CSP = [
  */
 export function _previewChromeArgs(profileDir, { denyNetwork = true, dropSandbox = false, extraArgs = [] } = {}) {
   return [
-    '--headless=new',
+    '--headless=new', DISPOSABLE_CHROME_KEYCHAIN_FLAG,
     ...(dropSandbox ? ['--no-sandbox'] : []),
     ...extraArgs,
     '--remote-debugging-pipe',
