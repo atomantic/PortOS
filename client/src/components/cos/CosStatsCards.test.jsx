@@ -46,6 +46,25 @@ describe('CosDaemonControls labels and grouping', () => {
     expect(label.className).toContain('text-port-text');
     expect(label.className).not.toContain('text-port-success/80');
   });
+
+  it('renders 44x44 icon buttons in compact mode and disables them when pendingAction is set', () => {
+    const { rerender } = render(
+      <CosDaemonControls cos={{ status: { running: false, paused: false }, pendingAction: null }} compact />
+    );
+    const start = screen.getByRole('button', { name: 'Start Chief of Staff agent' });
+    expect(start).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    expect(start).not.toBeDisabled();
+
+    rerender(
+      <CosDaemonControls cos={{ status: { running: true, paused: false }, pendingAction: 'pause' }} compact />
+    );
+    const pause = screen.getByRole('button', { name: 'Pause Chief of Staff scheduling' });
+    const stop = screen.getByRole('button', { name: 'Stop Chief of Staff agent' });
+    expect(pause).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    expect(stop).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    expect(pause).toBeDisabled();
+    expect(stop).toBeDisabled();
+  });
 });
 
 describe('CosStatsCards', () => {

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import CosAgentPanel from './CosAgentPanel';
@@ -9,8 +9,18 @@ vi.mock('./EventLog', () => ({
   default: () => <div data-testid="event-log" />,
 }));
 
+vi.mock('./CoSCharacter', () => ({
+  default: () => <div data-testid="svg-avatar" />,
+}));
+
 vi.mock('./MiniCharacterCoSAvatar', () => ({
   default: ({ variant }) => <div data-testid="rigged-avatar" data-variant={variant} />,
+}));
+
+vi.mock('./TerminalCoSPanel', () => ({
+  default: ({ running, paused }) => (
+    <div data-testid="terminal-cos-panel" data-running={String(Boolean(running))} data-paused={String(Boolean(paused))} />
+  ),
 }));
 
 describe('CosAgentPanel mobile disclosure', () => {
@@ -76,11 +86,10 @@ describe('CosAgentPanel StatusPill placement', () => {
   });
 });
 
-describe('CosAgentPanel desktop collapse scoping', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('keeps mobile stats and daemon controls while omitting desktop-only EventLog when desktopCollapsed is true', () => {
-    const { container } = render(
+describe('CosAgentPanel compact collapsed layout', () => {
+  it('preserves compact four-stat grid and shared CosDaemonControls without mounting avatars or EventLog when desktopCollapsed is true', () => {
+    const onToggleDesktop = vi.fn();
+    const { container, rerender } = render(
       <MemoryRouter>
         <CosAgentPanel
           cos={{
@@ -93,21 +102,29 @@ describe('CosAgentPanel desktop collapse scoping', () => {
           activeTab="agents"
           riggedAvatars={[]}
           desktopCollapsed
-          onToggleDesktop={vi.fn()}
+          onToggleDesktop={onToggleDesktop}
         />
       </MemoryRouter>,
     );
 
-    // Keeps the 0px wide-viewport rail placeholder alongside the cos-wide:hidden mobile panel.
+    // Keeps the 0px wide-viewport rail placeholder alongside the cos-wide:hidden compact mobile panel.
     expect(container.firstElementChild).toHaveClass('hidden', 'cos-wide:block');
     const mobileWrapper = container.children[1];
     expect(mobileWrapper).toHaveClass('cos-wide:hidden');
 
-    // Desktop-only collapse button and EventLog are not mounted when desktop rail is collapsed.
+    // No desktop-only controls, EventLog, or non-WebGL avatar mount while collapsed.
     expect(screen.queryByRole('button', { name: /Collapse Chief of Staff panel/ })).toBeNull();
     expect(screen.queryByTestId('event-log')).toBeNull();
+    expect(screen.queryByTestId('svg-avatar')).toBeNull();
 
-    // Mobile panel body preserves stats and daemon controls.
+    // Compact header restore affordance sits outside MobilePanelToggle (no nested buttons).
+    const toggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
+    const restore = screen.getByRole('button', { name: 'Restore full Chief of Staff panel' });
+    expect(toggle.contains(restore)).toBe(false);
+    expect(toggle.querySelector('button')).toBeNull();
+    expect(restore).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+
+    // Expanded compact panel preserves the four-stat grid (without Learning) and reuses shared CosDaemonControls.
     const panel = within(document.getElementById('cos-agent-panel'));
     expect(panel.getByRole('group', { name: 'Chief of Staff controls' })).toBeInTheDocument();
     expect(panel.getByRole('button', { name: 'Pause Chief of Staff scheduling' })).toBeInTheDocument();
@@ -115,18 +132,10 @@ describe('CosAgentPanel desktop collapse scoping', () => {
     expect(panel.getByRole('group', { name: 'Active: 1' })).toBeInTheDocument();
     expect(panel.getByRole('group', { name: 'Pending: 2' })).toBeInTheDocument();
     expect(panel.getByRole('group', { name: 'Done: 4' })).toBeInTheDocument();
-  });
+    expect(panel.queryByRole('button', { name: /^Learning:/ })).toBeNull();
 
-  it('avoids mounting 3D canvas avatars while hidden at cos-wide and mounts them once visible below cos-wide', async () => {
-    let observedEl = null;
-    let resizeCallback = null;
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(cb) { resizeCallback = cb; }
-      observe(el) { observedEl = el; }
-      disconnect() {}
-    });
-
-    render(
+    // Rigged/WebGL avatar styles also never mount while desktopCollapsed is true.
+    rerender(
       <MemoryRouter>
         <CosAgentPanel
           cos={{
@@ -139,24 +148,132 @@ describe('CosAgentPanel desktop collapse scoping', () => {
           activeTab="agents"
           riggedAvatars={[]}
           desktopCollapsed
+          onToggleDesktop={onToggleDesktop}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId('rigged-avatar')).toBeNull();
+  });
+
+  it('exposes Start/Pause/Resume/Stop, pending disable, and Restore outside the toggle button on initially collapsed Tasks with keyboard support', async () => {
+    const user = userEvent.setup();
+    const handleStart = vi.fn();
+    const handlePause = vi.fn();
+    const handleResume = vi.fn();
+    const handleStop = vi.fn();
+    const onToggleDesktop = vi.fn();
+
+    const makeCos = (overrides) => ({
+      status: { running: false, paused: false, stats: {} },
+      agentState: 'idle',
+      avatarStyle: 'rigged-image3d-1',
+      pendingAction: null,
+      handleStart,
+      handlePause,
+      handleResume,
+      handleStop,
+      ...overrides,
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <CosAgentPanel
+          cos={makeCos()}
+          activeTab="tasks"
+          riggedAvatars={[]}
+          desktopCollapsed
+          onToggleDesktop={onToggleDesktop}
+        />
+      </MemoryRouter>,
+    );
+
+    const toggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('cos-agent-panel')).toBeNull();
+
+    // Compact header Start and Restore are siblings outside the toggle button with 44x44 touch targets.
+    const startBtn = screen.getByRole('button', { name: 'Start Chief of Staff agent' });
+    const restoreBtn = screen.getByRole('button', { name: 'Restore full Chief of Staff panel' });
+    expect(toggle.contains(startBtn)).toBe(false);
+    expect(toggle.contains(restoreBtn)).toBe(false);
+    expect(startBtn).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    expect(restoreBtn).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+
+    // Keyboard activation of Start and Restore works directly from collapsed header.
+    startBtn.focus();
+    await user.keyboard('{Enter}');
+    expect(handleStart).toHaveBeenCalledTimes(1);
+
+    restoreBtn.focus();
+    await user.keyboard(' ');
+    expect(onToggleDesktop).toHaveBeenCalledTimes(1);
+
+    // Running state exposes Pause and Stop outside the toggle button.
+    rerender(
+      <MemoryRouter>
+        <CosAgentPanel
+          cos={makeCos({ status: { running: true, paused: false, stats: {} } })}
+          activeTab="tasks"
+          riggedAvatars={[]}
+          desktopCollapsed
+          onToggleDesktop={onToggleDesktop}
+        />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Pause Chief of Staff scheduling' }));
+    await user.click(screen.getByRole('button', { name: 'Stop Chief of Staff agent' }));
+    expect(handlePause).toHaveBeenCalledTimes(1);
+    expect(handleStop).toHaveBeenCalledTimes(1);
+
+    // Paused state exposes Resume; pendingAction disables compact controls.
+    rerender(
+      <MemoryRouter>
+        <CosAgentPanel
+          cos={makeCos({ status: { running: true, paused: true, stats: {} } })}
+          activeTab="tasks"
+          riggedAvatars={[]}
+          desktopCollapsed
+          onToggleDesktop={onToggleDesktop}
+        />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Resume Chief of Staff scheduling' }));
+    expect(handleResume).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <CosAgentPanel
+          cos={makeCos({ status: { running: true, paused: true, stats: {} }, pendingAction: 'resume' })}
+          activeTab="tasks"
+          riggedAvatars={[]}
+          desktopCollapsed
+          onToggleDesktop={onToggleDesktop}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('button', { name: 'Resume Chief of Staff scheduling' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop Chief of Staff agent' })).toBeDisabled();
+  });
+
+  it('preserves TerminalPanel behavior for ascii avatar style when desktopCollapsed is true', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <CosAgentPanel
+          cos={{
+            status: { running: true, paused: false, stats: {} },
+            agentState: 'working',
+            avatarStyle: 'ascii',
+          }}
+          activeTab="agents"
+          riggedAvatars={[]}
+          desktopCollapsed
           onToggleDesktop={vi.fn()}
         />
       </MemoryRouter>,
     );
 
-    expect(observedEl).not.toBeNull();
-    // Wide viewport: cos-wide:hidden gives offsetWidth === 0, so 3D canvas does not mount.
-    expect(screen.queryByTestId('rigged-avatar')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Chief of Staff controls' })).toBeInTheDocument();
-
-    // Narrow viewport (< cos-wide): offsetWidth > 0 mounts the 3D canvas avatar.
-    Object.defineProperty(observedEl, 'offsetWidth', { configurable: true, value: 390 });
-    await act(async () => { resizeCallback(); });
-    expect(await screen.findByTestId('rigged-avatar')).toHaveAttribute('data-variant', 'rigged-image3d-1');
-
-    // Widening back above cos-wide unmounts the 3D canvas avatar.
-    Object.defineProperty(observedEl, 'offsetWidth', { configurable: true, value: 0 });
-    await act(async () => { resizeCallback(); });
-    expect(screen.queryByTestId('rigged-avatar')).toBeNull();
+    expect(container.firstElementChild).toHaveClass('hidden', 'cos-wide:block');
+    expect(screen.getByTestId('terminal-cos-panel')).toHaveAttribute('data-running', 'true');
+    expect(screen.queryByRole('button', { name: 'Restore full Chief of Staff panel' })).toBeNull();
   });
 });

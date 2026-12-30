@@ -579,18 +579,25 @@ it('preserves focus after a keyboard toggle and saves the persona collapse prefe
   localStorage.removeItem('cos-panel-collapsed');
 });
 
-describe('ChiefOfStaff narrow-viewport daemon controls with desktop rail collapsed', () => {
-  it.each(['agents', 'tasks', 'config'])('renders MobilePanelToggle and CosDaemonControls on /cos/%s when cos-panel-collapsed is true without mutating localStorage', async (tab) => {
+describe('ChiefOfStaff narrow-viewport compact panel with desktop rail collapsed', () => {
+  it.each(['agents', 'tasks', 'config'])('preserves avatar-free compact layout and controls on /cos/%s when cos-panel-collapsed is true without mutating localStorage', async (tab) => {
     localStorage.setItem('cos-panel-collapsed', 'true');
     api.getCosStatus.mockResolvedValue({ running: false, paused: false, config, stats: {} });
     await (tab === 'config' ? renderSettledConfigTab() : renderSettledAt(tab));
 
     const toggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
-    expect(toggle).toHaveClass('cos-wide:hidden');
+    const restore = screen.getByRole('button', { name: 'Restore full Chief of Staff panel' });
+    expect(toggle.contains(restore)).toBe(false);
 
-    // Tasks starts collapsed on mobile; Agents and Config start expanded.
+    // No avatar stage initializes while the desktop rail is collapsed.
+    expect(screen.queryByTestId('rigged-avatar')).toBeNull();
+
+    // Tasks starts collapsed on mobile yet still exposes Start and Restore immediately in the compact header.
     if (tab === 'tasks') {
       expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(document.getElementById('cos-agent-panel')).toBeNull();
+      expect(screen.getByRole('group', { name: 'Chief of Staff controls' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Start Chief of Staff agent' })).toBeInTheDocument();
       fireEvent.click(toggle);
     }
 
@@ -599,6 +606,11 @@ describe('ChiefOfStaff narrow-viewport daemon controls with desktop rail collaps
     expect(panel).toBeInTheDocument();
     expect(within(panel).getByRole('group', { name: 'Chief of Staff controls' })).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Start Chief of Staff agent' })).toBeInTheDocument();
+    // Four-stat compact grid without Learning card.
+    expect(within(panel).getByRole('group', { name: /^Active:/ })).toBeInTheDocument();
+    expect(within(panel).getByRole('group', { name: /^Pending:/ })).toBeInTheDocument();
+    expect(within(panel).getByRole('group', { name: /^Done:/ })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /^Learning:/ })).toBeNull();
 
     // Toggling the mobile header chevron collapses and re-expands without mutating cos-panel-collapsed.
     fireEvent.click(toggle);
@@ -615,41 +627,54 @@ describe('ChiefOfStaff narrow-viewport daemon controls with desktop rail collaps
     localStorage.removeItem('cos-panel-collapsed');
   });
 
-  it('triggers Start, Pause, Resume, and Stop daemon controls and updates status when cos-panel-collapsed is true', async () => {
+  it('triggers Start, Pause, Resume, Stop, disables during pending action, and supports Restore from initially collapsed Tasks', async () => {
+    const user = userEvent.setup();
     localStorage.setItem('cos-panel-collapsed', 'true');
     api.getCosStatus.mockResolvedValue({ running: false, paused: false, config, stats: {} });
-    await renderSettledAt('agents');
+    await renderSettledAt('tasks');
 
-    const panel = () => within(document.getElementById('cos-agent-panel'));
     const toggle = () => screen.getByRole('button', { name: /^Chief of Staff\b/i });
-
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
     expect(within(toggle()).getByText('Stopped')).toBeInTheDocument();
 
-    // Start
+    // Start directly from collapsed header and verify pendingAction disables controls while in flight.
+    let resolveStart;
+    api.startCos.mockImplementationOnce(() => new Promise((resolve) => { resolveStart = resolve; }));
     api.getCosStatus.mockResolvedValue({ running: true, paused: false, config, stats: {} });
-    fireEvent.click(panel().getByRole('button', { name: 'Start Chief of Staff agent' }));
+    const startBtn = screen.getByRole('button', { name: 'Start Chief of Staff agent' });
+    fireEvent.click(startBtn);
+    expect(startBtn).toBeDisabled();
+    await act(async () => { resolveStart({ success: true }); });
     await waitFor(() => expect(api.startCos).toHaveBeenCalledWith({ silent: true }));
     await waitFor(() => expect(within(toggle()).getByText('Running')).toBeInTheDocument());
 
-    // Pause
+    // Pause from collapsed header
     api.getCosStatus.mockResolvedValue({ running: true, paused: true, pauseReason: 'Paused from Chief of Staff controls', config, stats: {} });
-    fireEvent.click(panel().getByRole('button', { name: 'Pause Chief of Staff scheduling' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pause Chief of Staff scheduling' }));
     await waitFor(() => expect(api.pauseCos).toHaveBeenCalledWith('Paused from Chief of Staff controls', { silent: true }));
     await waitFor(() => expect(within(toggle()).getByText('Paused')).toBeInTheDocument());
 
-    // Resume
+    // Expand compact layout, then Resume and Stop from shared CosDaemonControls inside #cos-agent-panel.
+    fireEvent.click(toggle());
+    const panel = () => within(document.getElementById('cos-agent-panel'));
+
     api.getCosStatus.mockResolvedValue({ running: true, paused: false, config, stats: {} });
     fireEvent.click(panel().getByRole('button', { name: 'Resume Chief of Staff scheduling' }));
     await waitFor(() => expect(api.resumeCos).toHaveBeenCalledWith({ silent: true }));
     await waitFor(() => expect(within(toggle()).getByText('Running')).toBeInTheDocument());
 
-    // Stop
     api.getCosStatus.mockResolvedValue({ running: false, paused: false, config, stats: {} });
     fireEvent.click(panel().getByRole('button', { name: 'Stop Chief of Staff agent' }));
     await waitFor(() => expect(api.stopCos).toHaveBeenCalledWith({ silent: true }));
     await waitFor(() => expect(within(toggle()).getByText('Stopped')).toBeInTheDocument());
-
     expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
+
+    // Keyboard-activating Restore full Chief of Staff panel clears cos-panel-collapsed and mounts FullPanel.
+    const restore = screen.getByRole('button', { name: 'Restore full Chief of Staff panel' });
+    restore.focus();
+    await user.keyboard('{Enter}');
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Collapse Chief of Staff panel' })).toBeInTheDocument();
     localStorage.removeItem('cos-panel-collapsed');
   });
 });
