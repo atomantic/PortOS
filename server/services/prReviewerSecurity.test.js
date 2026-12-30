@@ -19,8 +19,9 @@ vi.mock('./github/github.js', () => ({
 vi.mock('./github/ghSelfLogin.js', () => ({
   getSelfLogin: (...args) => getSelfLoginMock(...args),
 }))
+// Mirrors the real contract: `ok` is true when screening ran, and the verdict rides in `screening`.
 vi.mock('./untrustedContent.js', () => ({
-  screenUntrustedContent: async args => ({ screening: await runModelAbuseScanMock(args) }),
+  screenUntrustedContent: async args => ({ ok: true, screening: await runModelAbuseScanMock(args) }),
 }))
 vi.mock('../lib/gitRemote.js', () => ({
   getOriginInfo: (...args) => getOriginInfoMock(...args),
@@ -35,8 +36,15 @@ vi.mock('../lib/workTracker.js', async (importActual) => {
   }
 })
 
-import { detectDeterministicModelAbuseSignals, linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js'
 import {
+  LINKED_ISSUE_BODY_MAX_CHARS,
+  LINKED_ISSUE_MAX_COUNT,
+  MODEL_ABUSE_GUARD_MAX_INPUT_CHARS,
+  detectDeterministicModelAbuseSignals,
+  linkedIssueIntentFingerprint,
+} from '../lib/modelAbuseGuard.js'
+import {
+  assessPullRequestForAction,
   listExternalOpenPullRequests,
   eligibilityRejectionContentMatches,
   resolvePrReviewerTargetScope,
@@ -694,5 +702,194 @@ describe('account-scoped review intake', () => {
     expect(execGhMock).toHaveBeenCalledTimes(1)
     expect(execGhMock.mock.calls[0][2]).toEqual({ cwd: app.repoPath, env })
     expect(getSelfLoginMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('pr-reviewer fail-closed intake and scan caps', () => {
+  it('refuses the intake at the open-PR cap before judging any author', async () => {
+    routeGh({
+      prs: Array.from({ length: 200 }, (_, index) => listedPr(index + 1, `contributor-${index}`, 'a'.repeat(40))),
+    })
+
+    expect(await listExternalOpenPullRequests(app)).toMatchObject({ ok: false, code: 'security-scan-too-many-open-prs' })
+    expect(isTrustedMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['number', { number: 'twelve' }],
+    ['author login', { author: {} }],
+    ['title', { title: null }],
+  ])('refuses the intake when a listed row has an unreadable %s', async (_field, overrides) => {
+    routeGh({
+      prs: [listedPr(11, 'contributor-a', 'a'.repeat(40)), listedPr(12, 'contributor-b', 'b'.repeat(40), overrides)],
+    })
+
+    expect(await listExternalOpenPullRequests(app)).toMatchObject({ ok: false, code: 'security-scan-pr-list-unreadable' })
+    expect(isTrustedMock).not.toHaveBeenCalled()
+  })
+
+  it('marks the intake incomplete when a PR references more issues than the linked-issue cap', async () => {
+    const body = Array.from({ length: 51 }, (_, index) => `#${1000 + index}`).join(' ')
+    routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40), { body })] })
+
+    const [pr] = (await listExternalOpenPullRequests(app)).prs
+
+    expect(pr).toMatchObject({ inputComplete: false, eligibilityFacts: { issueLookupComplete: false } })
+    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'api')).toBe(false)
+  })
+
+  it('marks the intake incomplete when more open issues are linked than the intent budget holds', async () => {
+    const numbers = Array.from({ length: LINKED_ISSUE_MAX_COUNT + 1 }, (_, index) => 101 + index)
+    routeGh({
+      prs: [listedPr(12, 'contributor-a', 'b'.repeat(40), { body: numbers.map(number => `Refs #${number}`).join('\n') })],
+      issues: Object.fromEntries(numbers.map(number => [number, openIssue({ number })])),
+    })
+
+    const [pr] = (await listExternalOpenPullRequests(app)).prs
+
+    expect(pr.eligibilityFacts.openLinkedIssueNumbers).toHaveLength(LINKED_ISSUE_MAX_COUNT + 1)
+    expect(pr).toMatchObject({ inputComplete: false })
+    expect(pr.linkedIssues).toHaveLength(LINKED_ISSUE_MAX_COUNT)
+  })
+
+  it('fails the scan closed before the classifier on a diff over the input cap', async () => {
+    routeGh({
+      prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))],
+      diffs: { 12: 'x'.repeat(MODEL_ABUSE_GUARD_MAX_INPUT_CHARS + 1) },
+    })
+
+    expect(await runPrReviewerSecurityScan({ app })).toMatchObject({
+      ok: false, code: 'security-scan-diff-too-large', unreadable: 12,
+    })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it('fails the scan closed before the classifier on a whitespace-only diff', async () => {
+    routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))], diffs: { 12: ' \n\t \n' } })
+
+    expect(await runPrReviewerSecurityScan({ app })).toMatchObject({ ok: false, code: 'security-scan-empty-diff' })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it('fails the scan closed when the PR text and diff together exceed the input cap', async () => {
+    // A diff exactly at the cap passes its own check; only the added title and description push it over.
+    routeGh({
+      prs: [listedPr(12, 'contributor-a', 'b'.repeat(40), { body: 'Adds one more line.' })],
+      diffs: { 12: 'x'.repeat(MODEL_ABUSE_GUARD_MAX_INPUT_CHARS) },
+    })
+
+    expect(await runPrReviewerSecurityScan({ app })).toMatchObject({
+      ok: false, code: 'security-scan-input-too-large', unreadable: 12,
+    })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it('stops the scan without reviewer inputs when the kept reports exceed the report cap', async () => {
+    // The report cap is not exported; 200k of finding text is far past any sane cap.
+    runModelAbuseScanMock.mockResolvedValue({
+      ...guardVerdict(false),
+      findings: [{ severity: 'blocking', category: 'prompt-classifier', location: 'external-content', reason: 'x'.repeat(200_000) }],
+    })
+    routeGh({ prs: [listedPr(12, 'contributor-a', 'b'.repeat(40))], diffs: { 12: 'diff for twelve' } })
+
+    const result = await runPrReviewerSecurityScan({ app })
+
+    expect(result).toMatchObject({ ok: false, code: 'security-scan-report-too-large', reviewedPrs: [expect.objectContaining({ number: 12 })] })
+    expect(result).not.toHaveProperty('reviewInputs')
+    expect(runModelAbuseScanMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('pre-merge re-screening before a coordinator action', () => {
+  const HEAD = 'a'.repeat(40)
+  const DIFF_TEXT = 'diff --git a/example b/example\n+change'
+  const pr = (overrides = {}) => ({
+    number: 12,
+    title: 'Contributor update 12',
+    body: 'Description for PR 12',
+    state: 'OPEN',
+    isDraft: false,
+    author: { login: 'contributor-a' },
+    baseRefName: 'main',
+    baseRefOid: 'c'.repeat(40),
+    headRefOid: HEAD,
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+    statusCheckRollup: [{ conclusion: 'SUCCESS' }],
+    commits: [{ messageHeadline: 'fix: stop the crash', messageBody: '' }],
+    ...overrides,
+  })
+  const assess = (row = pr(), { current = row, diff = DIFF_TEXT, readIssue = async () => null } = {}) => assessPullRequestForAction({
+    pr: row, diff, repoFullName: 'example/repo', readPr: async () => current, readDiff: async () => diff, readIssue,
+  })
+
+  it('accepts an unchanged PR and re-checks it until the forge moves', async () => {
+    const result = await assess()
+    expect(result).toMatchObject({ ok: true })
+    await expect(result.stillCurrent()).resolves.toBe(true)
+    expect(runModelAbuseScanMock).toHaveBeenCalledTimes(1)
+
+    // The forge moves only after the verdict, so the first assessment passes and the re-check sees the change.
+    let current = pr()
+    const verdict = await assessPullRequestForAction({
+      pr: pr(), diff: DIFF_TEXT, repoFullName: 'example/repo',
+      readPr: async () => current, readDiff: async () => DIFF_TEXT, readIssue: async () => null,
+    })
+    expect(verdict.ok).toBe(true)
+    current = pr({ mergeable: 'CONFLICTING' })
+    await expect(verdict.stillCurrent()).resolves.toBe(false)
+  })
+
+  it.each([
+    ['head commit is not a SHA', pr({ headRefOid: 'not-a-sha' })],
+    ['commit log is missing', pr({ commits: undefined })],
+  ])('refuses to assess when the %s', async (_case, row) => {
+    expect(await assess(row)).toMatchObject({ ok: false, code: 'security-action-evidence-unavailable' })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses to assess a whitespace-only diff', async () => {
+    expect(await assessPullRequestForAction({
+      pr: pr(), diff: '  \n ', repoFullName: 'example/repo', readPr: async () => pr(), readDiff: async () => '  \n ', readIssue: async () => null,
+    })).toMatchObject({ ok: false, code: 'security-action-evidence-unavailable' })
+  })
+
+  it('refuses to assess when a linked issue cannot be read', async () => {
+    expect(await assess(pr({ body: 'Fixes #101' }), { readIssue: async () => null }))
+      .toMatchObject({ ok: false, code: 'security-action-intent-unavailable' })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses to assess a linked issue clipped before screening', async () => {
+    const clipped = openIssue({ number: 101, body: 'x'.repeat(LINKED_ISSUE_BODY_MAX_CHARS + 1) })
+    expect(await assess(pr({ body: 'Fixes #101' }), { readIssue: async () => clipped }))
+      .toMatchObject({ ok: false, code: 'security-action-intent-unavailable' })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses to assess a diff that with the PR text exceeds the input cap', async () => {
+    const diff = 'x'.repeat(MODEL_ABUSE_GUARD_MAX_INPUT_CHARS)
+    expect(await assess(pr(), { diff })).toMatchObject({ ok: false, code: 'security-action-input-too-large' })
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['draft state', { isDraft: true }],
+    ['base branch', { baseRefName: 'release' }],
+    ['PR content', { title: 'Contributor update 12 (edited)' }],
+  ])('withholds when the %s changes during assessment', async (_case, change) => {
+    expect(await assess(pr(), { current: pr(change) }))
+      .toMatchObject({ ok: false, code: 'security-action-evidence-changed' })
+    expect(runModelAbuseScanMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['merge readiness', { mergeable: 'CONFLICTING' }],
+    ['merge state', { mergeStateStatus: 'BEHIND' }],
+    ['base revision', { baseRefOid: 'd'.repeat(40) }],
+    ['CI checks', { statusCheckRollup: [{ conclusion: 'FAILURE' }] }],
+  ])('withholds when the %s changes during assessment', async (_case, change) => {
+    expect(await assess(pr(), { current: pr(change) }))
+      .toMatchObject({ ok: false, code: 'security-action-forge-state-changed' })
   })
 })
