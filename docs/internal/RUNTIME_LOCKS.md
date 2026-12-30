@@ -238,6 +238,10 @@ Transformers 5.25 needs Hub 2.4 or newer, tokenizers 0.23.1 or newer and
 its own native validation. GHSA-p9cj-vqc4-6qf6 (fixed in 5.25.0) affects
 `transformers serve`, which PortOS never launches, so it alone does not.
 
+GHSA-rr9w-vmjp-9cg9 has no fixed Pillow release as of 2026-12-30. It affects
+`ImageMath`, which PortOS never calls and no ACE-Step v1 package imports. Advance
+the pin when a fixed release exists.
+
 ## Selective regeneration
 
 1. Seed from the existing lock and constrain retained versions, markers and bounds.
