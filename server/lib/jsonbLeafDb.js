@@ -1,9 +1,13 @@
 /** Builds PostgreSQL CRUD for JSONB records with typed mirror columns and optional soft deletion. */
 
 import { z } from './schema/index.js';
-import { query } from './db.js';
+import { query, withTransaction } from './db.js';
 import { toPgJson } from './pgJson.js';
 import { mirrorTimestamp } from './pgTimestamp.js';
+
+const DEFAULT_BATCH_CHUNK_SIZE = 100;
+const resolveChunkSize = (chunkSize) =>
+  (Number.isInteger(chunkSize) && chunkSize > 0 ? chunkSize : DEFAULT_BATCH_CHUNK_SIZE);
 
 const IDENTIFIER = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
 const CORE_COLUMNS = new Set(['id', 'data', 'created_at', 'updated_at', 'deleted', 'deleted_at']);
@@ -60,6 +64,14 @@ export function createJsonbLeafDb(config) {
     return rows[0]?.data ?? null;
   }
 
+  async function readRawMany(ids, { client, includeDeleted = includeDeletedByDefault } = {}) {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const live = liveOnly(includeDeleted) ? ` AND ${LIVE}` : '';
+    const { rows } = await execute(client, `SELECT id, data FROM ${table} WHERE id = ANY($1::text[])${live}`, [unique]);
+    return new Map(rows.map(row => [row.id, row.data]));
+  }
+
   async function listRaw({ includeDeleted = includeDeletedByDefault } = {}) {
     const where = liveOnly(includeDeleted) ? ` WHERE ${LIVE}` : '';
     const { rows } = await query(`SELECT data FROM ${table}${where}${sort}`);
@@ -82,8 +94,7 @@ export function createJsonbLeafDb(config) {
     return rows.map(row => row.id);
   }
 
-  async function writeRaw(id, record, { client } = {}) {
-    const now = new Date().toISOString();
+  function buildRowValues(id, record, now) {
     const createdAt = mirrorTimestamp(record?.createdAt, now);
     const values = [id, toPgJson(record), createdAt, mirrorTimestamp(record?.updatedAt, createdAt)];
     for (const { project, jsonb } of mirrors) {
@@ -97,14 +108,60 @@ export function createJsonbLeafDb(config) {
         : mirrorTimestamp(record?.deletedAt, softDelete.fillDeletedAt ? now : null);
       values.push(deleted, deletedAt);
     }
+    return values;
+  }
+
+  async function writeRaw(id, record, { client } = {}) {
+    const values = buildRowValues(id, record, new Date().toISOString());
     await execute(client, upsert, values);
     return record;
+  }
+
+  async function writeRawMany(entries, { client, chunkSize = DEFAULT_BATCH_CHUNK_SIZE } = {}) {
+    const deduped = [...new Map(entries)];
+    if (deduped.length === 0) return [];
+    const limit = resolveChunkSize(chunkSize);
+    const now = new Date().toISOString();
+    const colCount = columns.length;
+    const run = async (execClient) => {
+      for (let start = 0; start < deduped.length; start += limit) {
+        const chunk = deduped.slice(start, start + limit);
+        const valueClauses = [];
+        const params = [];
+        for (let rowIndex = 0; rowIndex < chunk.length; rowIndex += 1) {
+          const [id, record] = chunk[rowIndex];
+          const offset = rowIndex * colCount;
+          valueClauses.push(
+            `(${columns.map((column, colIndex) => `$${offset + colIndex + 1}${jsonbColumns.has(column) ? '::jsonb' : ''}`).join(', ')})`,
+          );
+          params.push(...buildRowValues(id, record, now));
+        }
+        const sql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${valueClauses.join(', ')} ON CONFLICT (id) DO UPDATE SET ${updates}`;
+        await execute(execClient, sql, params);
+      }
+    };
+    if (client) await run(client);
+    else await withTransaction(run);
+    return deduped.map(([, record]) => record);
   }
 
   async function deleteRaw(id) {
     await query(`DELETE FROM ${table} WHERE id = $1`, [id]);
   }
 
-  const crud = { readRaw, listRaw, listIds, writeRaw, deleteRaw };
+  async function deleteRawMany(ids, { client, chunkSize = DEFAULT_BATCH_CHUNK_SIZE } = {}) {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return;
+    const limit = resolveChunkSize(chunkSize);
+    const run = async (execClient) => {
+      for (let start = 0; start < unique.length; start += limit) {
+        await execute(execClient, `DELETE FROM ${table} WHERE id = ANY($1::text[])`, [unique.slice(start, start + limit)]);
+      }
+    };
+    if (client) await run(client);
+    else await withTransaction(run);
+  }
+
+  const crud = { readRaw, readRawMany, listRaw, listIds, writeRaw, writeRawMany, deleteRaw, deleteRawMany };
   return softDelete ? { ...crud, listLiveIds, listTombstoneIdsBefore } : crud;
 }

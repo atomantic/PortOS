@@ -25,7 +25,7 @@
 import { query } from '../../lib/db.js';
 import { createJsonbLeafDb } from '../../lib/jsonbLeafDb.js';
 
-export const { readRaw, listRaw, listIds, writeRaw } = createJsonbLeafDb({
+export const { readRaw, readRawMany, listRaw, listIds, writeRaw, writeRawMany, deleteRaw, deleteRawMany } = createJsonbLeafDb({
   table: 'commission_feedback',
   orderBy: [['created_at', 'ASC'], ['id', 'ASC']],
   softDelete: { includeDeletedByDefault: false, fillDeletedAt: true },
@@ -42,6 +42,19 @@ export async function listRawByCommission(commissionId) {
      WHERE commission_id = $1 AND deleted = FALSE
      ORDER BY created_at ASC, id ASC`,
     [commissionId],
+  );
+  return rows.map((r) => r.data);
+}
+
+/** Every LIVE feedback record across a batch of commissions, oldest reaction first. */
+export async function listRawByCommissions(commissionIds) {
+  const uniqueIds = [...new Set(commissionIds)].filter(Boolean);
+  if (uniqueIds.length === 0) return [];
+  const { rows } = await query(
+    `SELECT data FROM commission_feedback
+     WHERE commission_id = ANY($1::text[]) AND deleted = FALSE
+     ORDER BY created_at ASC, id ASC`,
+    [uniqueIds],
   );
   return rows.map((r) => r.data);
 }

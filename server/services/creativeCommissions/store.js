@@ -66,6 +66,7 @@ import {
   createDualCollectionStore,
   createMemoizedDualStore,
   createSoftDeleteFileOverrides,
+  getCommittedBatchIds,
 } from '../../lib/dualCollectionStore.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
@@ -88,7 +89,7 @@ import {
   listFeedbackForCommission,
   listFeedbackByCommissionIds,
   backfillInlineFeedback,
-  tombstoneFeedbackForCommission,
+  tombstoneFeedbackForCommissions,
   deleteCommissionFeedback,
 } from './feedbackStore.js';
 import { deterministicFeedbackId } from './feedbackLogic.js';
@@ -103,6 +104,7 @@ export const commissionEvents = new EventEmitter();
 export const TYPE = 'creative-commissions';
 export const COMMISSIONS_SCHEMA_VERSION = 1;
 export const MAX_PERSISTED_RUNS = 50;
+const SYNC_BATCH_CHUNK_SIZE = 100;
 // `promptUsed` (the directive goal, shown in the run history) and `renderPrompt`
 // (what a taste run sends to the music engine) are both stored as excerpts.
 export { MAX_RUN_PROMPT_LEN };
@@ -457,11 +459,12 @@ const memo = createMemoizedDualStore(
       listRawPage: db.listRawPage,
       listPrunable: db.listPrunable,
       isPrunable: db.isPrunable,
+      filterPrunableIds: db.filterPrunableIds,
       pruneTombstoned: db.pruneTombstoned,
     }),
     delegateMethods: [
       'listRaw', 'listRawPage', 'readRaw', 'writeRaw', 'deleteRaw',
-      'listPrunable', 'isPrunable', 'pruneTombstoned',
+      'listPrunable', 'isPrunable', 'filterPrunableIds', 'pruneTombstoned',
     ],
   }),
 );
@@ -1060,6 +1063,7 @@ export async function listCommissionIdsForSync(options = {}) {
 export async function mergeCommissionsFromSync(remoteRecords, { source = { via: 'sync', peerId: null }, senderSchemaVersions = null } = {}) {
   if (!Array.isArray(remoteRecords)) return { applied: false, count: 0 };
   const store = commissionStore();
+  const validRemotes = remoteRecords.filter((remote) => isStr(remote?.id) && COMMISSION_ID_RE.test(remote.id));
   let changed = 0;
   // Commissions whose tombstone arrived in THIS batch. The batch event below
   // carries no id, so the project reconciler can't act on it — but a delete the
@@ -1068,28 +1072,63 @@ export async function mergeCommissionsFromSync(remoteRecords, { source = { via: 
   // Collected on the transition only: re-emitting for an already-tombstoned record
   // on every sync would re-stop a project the user had since resumed.
   const newlyDeleted = [];
-  for (const remote of remoteRecords) {
-    const id = remote?.id;
-    if (!isStr(id) || !COMMISSION_ID_RE.test(id)) continue;
-    const applied = await store.queueRecordWrite(id, async () => {
-      const local = await store.readRaw(id, { includeDeleted: true });
-      const { next, inserted, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
-      if (!next) return false;
-      if (!inserted && !didChange) return false;
-      if (!inserted) {
-        await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id: next.id, local, remote: next, source });
-      }
-      await store.writeRaw(id, next);
-      emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
-      await setSyncBaseHash(CREATIVE_COMMISSION_KIND, next.id, contentHashForRecord(CREATIVE_COMMISSION_KIND, next));
-      if (next.deleted === true && local?.deleted !== true) newlyDeleted.push(id);
-      return true;
-    });
-    if (applied) changed += 1;
+  try {
+    for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      const chunkIds = [...new Set(chunk.map((r) => r.id))];
+      await store.queueRecordBatch(chunkIds, async () => {
+        const initialById = await store.readRawMany(chunkIds, { includeDeleted: true });
+        const currentById = new Map(initialById);
+        const toWrite = new Map();
+        let chunkChanged = 0;
+        const chunkDeleted = new Set();
+        for (const remote of chunk) {
+          const id = remote.id;
+          const local = currentById.get(id) ?? null;
+          const { next, inserted, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
+          if (!next) continue;
+          if (!inserted && !didChange) continue;
+          currentById.set(id, next);
+          toWrite.set(id, next);
+          if (next.deleted === true && local?.deleted !== true) chunkDeleted.add(id);
+          else if (next.deleted !== true) chunkDeleted.delete(id);
+          chunkChanged += 1;
+        }
+        if (toWrite.size === 0) return;
+        for (const [id, next] of toWrite) {
+          const initialLocal = initialById.get(id) ?? null;
+          if (initialLocal) {
+            await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id, local: initialLocal, remote: next, source, stampBase: false });
+          }
+        }
+        const finalizeWritten = async (writtenIds) => {
+          for (const id of writtenIds) {
+            const next = toWrite.get(id);
+            if (!next) continue;
+            emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
+            await setSyncBaseHash(CREATIVE_COMMISSION_KIND, next.id, contentHashForRecord(CREATIVE_COMMISSION_KIND, next));
+            if (chunkDeleted.has(id)) newlyDeleted.push(id);
+          }
+        };
+        try {
+          await store.writeRawMany(toWrite);
+        } catch (err) {
+          const committedIds = getCommittedBatchIds(err);
+          if (committedIds.length > 0) {
+            await finalizeWritten(committedIds);
+            changed += committedIds.length;
+          }
+          throw err;
+        }
+        await finalizeWritten([...toWrite.keys()]);
+        changed += chunkChanged;
+      });
+    }
+  } finally {
+    await flushBaseHashes();
+    if (changed > 0) commissionEvents.emit('commission:changed', { action: 'merge' });
+    for (const id of newlyDeleted) commissionEvents.emit('commission:changed', { id, action: 'delete' });
   }
-  await flushBaseHashes();
-  if (changed > 0) commissionEvents.emit('commission:changed', { action: 'merge' });
-  for (const id of newlyDeleted) commissionEvents.emit('commission:changed', { id, action: 'delete' });
   return changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
 }
 
@@ -1100,32 +1139,43 @@ export async function pruneTombstonedCommissions(olderThanMs) {
   // Eligibility comes from the BACKEND's own predicate (`listPrunable` mirrors
   // pruneTombstoned's — on PG that is the normalized `deleted_at` column, which
   // writeRaw corrects while leaving the JSON verbatim), so the set we tombstone
-  // feedback for is exactly the set the delete would remove. Then each id is
-  // revalidated and deleted INSIDE its per-id write queue — the same queue
-  // restoreCommission and the peer merge write through — so a restore or
+  // feedback for is exactly the set the delete would remove. Then each chunk is
+  // revalidated and deleted INSIDE its sorted multi-id write queue — the same
+  // queue restoreCommission and the peer merge write through — so a restore or
   // fresher tombstone landing mid-sweep either runs before us (the record no
   // longer passes the prune predicate and keeps its feedback) or after (it
   // finds the record gone and reports ERR_TARGET_GONE, exactly as if it raced
-  // the old bulk prune). Feedback is tombstoned before
-  // the row delete: a failure there throws, the commission tombstone stays
-  // put, and the next sweep retries both halves — never an orphaned rating.
+  // the old bulk prune). Feedback is tombstoned strictly before the row delete:
+  // a failure there throws, the commission tombstones stay put, and the next
+  // sweep retries both halves — never an orphaned rating.
   const candidates = await store.listPrunable(olderThanMs);
+  if (candidates.length === 0) return { pruned: 0, ids: [] };
   const ids = [];
   await withBaseHashFlushBatch(async () => {
-    for (const id of candidates) {
-      const pruned = await store.queueRecordWrite(id, async () => {
+    for (let start = 0; start < candidates.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = candidates.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      const prunedIds = await store.queueRecordBatch(chunk, async () => {
         // Recheck the backend's FULL prune predicate, not just deleted:true — a
         // peer merge that rewrote this tombstone with a fresher deletedAt mid-
         // sweep restarted its GC grace period, and hard-deleting it early would
         // let an offline peer resurrect the stale record.
-        if (!(await store.isPrunable(id, olderThanMs))) return false;
-        await tombstoneFeedbackForCommission(id);
-        await store.deleteRaw(id);
-        return true;
+        const stillPrunable = await store.filterPrunableIds(chunk, olderThanMs);
+        if (stillPrunable.length === 0) return [];
+        await tombstoneFeedbackForCommissions(stillPrunable);
+        try {
+          await store.deleteRawMany(stillPrunable);
+        } catch (err) {
+          for (const id of getCommittedBatchIds(err)) {
+            await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
+          }
+          throw err;
+        }
+        for (const id of stillPrunable) {
+          await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
+        }
+        return stillPrunable;
       });
-      if (!pruned) continue;
-      ids.push(id);
-      await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
+      ids.push(...prunedIds);
     }
   });
   return { pruned: ids.length, ids };

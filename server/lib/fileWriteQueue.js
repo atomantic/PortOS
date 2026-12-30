@@ -40,10 +40,27 @@ export function createFileWriteQueue() {
  */
 export function createRecordWriteQueue(assertId) {
   const queue = createKeyCachedQueue();
-  return function queueRecordWrite(id, fn) {
+  function queueRecordWrite(id, fn) {
     if (assertId) assertId(id);
     return queue(id, fn); // callers see the real resolve/reject
-  };
+  }
+  // Deduplicate and sort ids lexicographically before chaining onto each id's
+  // queue tail so concurrent single-id writes and overlapping batches acquire
+  // locks in a single total order and never deadlock.
+  function queueRecordBatch(ids, fn) {
+    const uniqueSorted = [...new Set(ids)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    if (assertId) {
+      for (const id of uniqueSorted) assertId(id);
+    }
+    if (uniqueSorted.length === 0) return Promise.resolve().then(fn);
+    const runAt = (index) => {
+      if (index === uniqueSorted.length) return fn();
+      return queue(uniqueSorted[index], () => runAt(index + 1));
+    };
+    return runAt(0);
+  }
+  queueRecordWrite.queueRecordBatch = queueRecordBatch;
+  return queueRecordWrite;
 }
 
 /**

@@ -30,6 +30,7 @@ import {
   createDualCollectionStore,
   createMemoizedDualStore,
   createSoftDeleteFileOverrides,
+  getCommittedBatchIds,
 } from '../../lib/dualCollectionStore.js';
 import {
   contentHashForRecord,
@@ -59,6 +60,10 @@ export const FEEDBACK_SCHEMA_VERSION = 1;
 // via the normal tombstone path (the directive only ever reads the last
 // `feedbackWindow` reactions anyway, so aging out the oldest is invisible).
 export const MAX_LIVE_FEEDBACK_PER_COMMISSION = 100;
+const SYNC_BATCH_CHUNK_SIZE = 100;
+// Allows a 100-commission tombstone prune (e.g. 300 feedback rows) to finish in
+// one INSERT while keeping bind parameters well below PostgreSQL's 65,535 cap.
+const TOMBSTONE_WRITE_CHUNK_SIZE = 500;
 
 const memo = createMemoizedDualStore(
   () => join(PATHS.data, TYPE),
@@ -72,12 +77,18 @@ const memo = createMemoizedDualStore(
       ...createSoftDeleteFileOverrides(cs),
       listRawByCommission: async (commissionId) =>
         (await cs.loadAll()).filter((r) => r && r.deleted !== true && r.commissionId === commissionId),
+      listRawByCommissions: async (commissionIds) => {
+        const want = new Set(commissionIds);
+        if (want.size === 0) return [];
+        return (await cs.loadAll()).filter((r) => r && r.deleted !== true && want.has(r.commissionId));
+      },
     }),
     extendPgBackend: (db) => ({
       listRawByCommission: db.listRawByCommission,
+      listRawByCommissions: db.listRawByCommissions,
       pruneTombstoned: db.pruneTombstoned,
     }),
-    delegateMethods: ['readRaw', 'listRaw', 'listRawByCommission', 'writeRaw', 'pruneTombstoned'],
+    delegateMethods: ['readRaw', 'listRaw', 'listRawByCommission', 'listRawByCommissions', 'writeRaw', 'pruneTombstoned'],
   }),
 );
 
@@ -139,16 +150,75 @@ export async function recordFeedback({ commissionId, runId = null, sketchId = nu
  * keeps the cap sync-safe: the removal federates via the normal tombstone path
  * instead of a peer resurrecting the aged-out reaction on the next sync.
  */
-async function enforceFeedbackCap(commissionId) {
-  const live = (await feedbackStore().listRawByCommission(commissionId))
-    .map(sanitizeCommissionFeedbackForSync)
-    .filter(Boolean)
-    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  const excess = live.length - MAX_LIVE_FEEDBACK_PER_COMMISSION;
-  if (excess <= 0) return;
-  for (const rec of live.slice(0, excess)) {
-    await deleteCommissionFeedback(rec.id).catch(() => {});
+async function tombstoneFeedbackByIds(feedbackIds, { chunkSize, failOnMalformed = false } = {}) {
+  const uniqueIds = [...new Set(feedbackIds)].filter(Boolean);
+  if (uniqueIds.length === 0) return [];
+  const store = feedbackStore();
+  let tombstonedIds;
+  try {
+    tombstonedIds = await store.queueRecordBatch(uniqueIds, async () => {
+      const currentById = await store.readRawMany(uniqueIds, { includeDeleted: true });
+      const now = new Date().toISOString();
+      const toWrite = new Map();
+      for (const id of uniqueIds) {
+        if (!currentById.has(id)) continue;
+        const current = currentById.get(id);
+        if (current?.deleted === true) continue;
+        const next = current && typeof current === 'object' && !Array.isArray(current)
+          ? sanitizeCommissionFeedbackForSync({ ...current, deleted: true, deletedAt: now, updatedAt: now })
+          : null;
+        if (!next) {
+          if (failOnMalformed) {
+            throw new Error(`Malformed live feedback record cannot be tombstoned before commission prune: ${id}`);
+          }
+          continue;
+        }
+        toWrite.set(id, next);
+      }
+      if (toWrite.size === 0) return [];
+      await (chunkSize ? store.writeRawMany(toWrite, { chunkSize }) : store.writeRawMany(toWrite));
+      return [...toWrite.keys()];
+    });
+  } catch (err) {
+    for (const id of getCommittedBatchIds(err)) {
+      emitRecordDeleted(COMMISSION_FEEDBACK_KIND, id);
+    }
+    throw err;
   }
+  for (const id of tombstonedIds) {
+    emitRecordDeleted(COMMISSION_FEEDBACK_KIND, id);
+  }
+  return tombstonedIds;
+}
+
+async function enforceFeedbackCaps(commissionIds) {
+  const uniqueIds = [...new Set(commissionIds)].filter(Boolean);
+  if (uniqueIds.length === 0) return;
+  const raw = await feedbackStore().listRawByCommissions(uniqueIds);
+  const byCommission = new Map();
+  for (const entry of raw) {
+    const rec = sanitizeCommissionFeedbackForSync(entry);
+    if (!rec || !rec.commissionId) continue;
+    let list = byCommission.get(rec.commissionId);
+    if (!list) {
+      list = [];
+      byCommission.set(rec.commissionId, list);
+    }
+    list.push(rec);
+  }
+  const excessIds = [];
+  for (const list of byCommission.values()) {
+    if (list.length <= MAX_LIVE_FEEDBACK_PER_COMMISSION) continue;
+    list.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const excess = list.length - MAX_LIVE_FEEDBACK_PER_COMMISSION;
+    for (const rec of list.slice(0, excess)) excessIds.push(rec.id);
+  }
+  if (excessIds.length === 0) return;
+  await tombstoneFeedbackByIds(excessIds).catch(() => {});
+}
+
+async function enforceFeedbackCap(commissionId) {
+  return enforceFeedbackCaps([commissionId]);
 }
 
 /**
@@ -227,37 +297,79 @@ export async function listCommissionFeedbackIdsForSync(options = {}) {
 export async function mergeCommissionFeedbackFromSync(remoteRecords, { source = { via: 'sync', peerId: null } } = {}) {
   if (!Array.isArray(remoteRecords)) return { applied: false, count: 0 };
   const store = feedbackStore();
+  const validRemotes = remoteRecords.filter((remote) => isStr(remote?.id) && CFEEDBACK_ID_RE.test(remote.id));
   let changed = 0;
   const touchedCommissions = new Set();
-  for (const remote of remoteRecords) {
-    const id = remote?.id;
-    if (!isStr(id) || !CFEEDBACK_ID_RE.test(id)) continue;
-    const applied = await store.queueRecordWrite(id, async () => {
-      const local = await store.readRaw(id, { includeDeleted: true });
-      const { next, inserted, remoteWins, changed: didChange } = mergeCommissionFeedbackRecord(local, remote);
-      if (!next) return null; // malformed remote → dropped
-      if (!inserted && (!remoteWins || !didChange)) return null; // local wins, or no-op
-      if (!inserted) {
-        await maybeJournalBeforeOverwrite({ kind: COMMISSION_FEEDBACK_KIND, id: next.id, local, remote: next, source });
-      }
-      await store.writeRaw(id, next);
-      await setSyncBaseHash(COMMISSION_FEEDBACK_KIND, next.id, contentHashForRecord(COMMISSION_FEEDBACK_KIND, next));
-      return next;
-    });
-    if (applied) { changed += 1; if (applied.commissionId) touchedCommissions.add(applied.commissionId); }
+  try {
+    for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      const chunkIds = [...new Set(chunk.map((r) => r.id))];
+      await store.queueRecordBatch(chunkIds, async () => {
+        const initialById = await store.readRawMany(chunkIds, { includeDeleted: true });
+        const currentById = new Map(initialById);
+        const toWrite = new Map();
+        let chunkChanged = 0;
+        for (const remote of chunk) {
+          const id = remote.id;
+          const local = currentById.get(id) ?? null;
+          const { next, inserted, remoteWins, changed: didChange } = mergeCommissionFeedbackRecord(local, remote);
+          if (!next) continue; // malformed remote → dropped
+          if (!inserted && (!remoteWins || !didChange)) continue; // local wins, or no-op
+          currentById.set(id, next);
+          toWrite.set(id, next);
+          chunkChanged += 1;
+        }
+        if (toWrite.size === 0) return;
+        for (const [id, next] of toWrite) {
+          const initialLocal = initialById.get(id) ?? null;
+          if (initialLocal) {
+            await maybeJournalBeforeOverwrite({ kind: COMMISSION_FEEDBACK_KIND, id, local: initialLocal, remote: next, source, stampBase: false });
+          }
+        }
+        const finalizeWritten = async (writtenIds) => {
+          for (const id of writtenIds) {
+            const next = toWrite.get(id);
+            if (!next) continue;
+            await setSyncBaseHash(COMMISSION_FEEDBACK_KIND, next.id, contentHashForRecord(COMMISSION_FEEDBACK_KIND, next));
+            if (next.commissionId) touchedCommissions.add(next.commissionId);
+          }
+        };
+        try {
+          await store.writeRawMany(toWrite);
+        } catch (err) {
+          const committedIds = getCommittedBatchIds(err);
+          if (committedIds.length > 0) await finalizeWritten(committedIds);
+          throw err;
+        }
+        await finalizeWritten([...toWrite.keys()]);
+        changed += chunkChanged;
+      });
+    }
+  } finally {
+    await flushBaseHashes();
+    // Re-apply the per-commission live cap AFTER the batch — two disconnected peers
+    // that each accumulated up-to-cap distinct reactions would otherwise leave the
+    // receiver with up to 2× the cap live after reconnection. Tombstone the oldest
+    // excess (sync-safe) on each commission the merge grew.
+    if (touchedCommissions.size > 0) await enforceFeedbackCaps([...touchedCommissions]).catch(() => {});
   }
-  await flushBaseHashes();
-  // Re-apply the per-commission live cap AFTER the batch — two disconnected peers
-  // that each accumulated up-to-cap distinct reactions would otherwise leave the
-  // receiver with up to 2× the cap live after reconnection. Tombstone the oldest
-  // excess (sync-safe) on each commission the merge grew.
-  for (const commissionId of touchedCommissions) await enforceFeedbackCap(commissionId).catch(() => {});
   return changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
 }
 
 /** Hard-remove tombstoned feedback older than the cutoff; evicts each pruned id's base hash. */
 export async function pruneTombstonedCommissionFeedback(olderThanMs) {
-  const result = await feedbackStore().pruneTombstoned(olderThanMs);
+  let result;
+  try {
+    result = await feedbackStore().pruneTombstoned(olderThanMs);
+  } catch (err) {
+    const committedIds = getCommittedBatchIds(err);
+    if (committedIds.length > 0) {
+      await withBaseHashFlushBatch(async () => {
+        for (const id of committedIds) await deleteSyncBaseHash(COMMISSION_FEEDBACK_KIND, id).catch(() => {});
+      });
+    }
+    throw err;
+  }
   await withBaseHashFlushBatch(async () => {
     for (const id of result.ids || []) await deleteSyncBaseHash(COMMISSION_FEEDBACK_KIND, id).catch(() => {});
   });
@@ -320,17 +432,31 @@ export async function deleteCommissionFeedback(id) {
  * resurrect the commission, but its feedback rows would otherwise stay live
  * forever — enumerated by the sync listers and pushed to every new peer, with
  * no GC path (tombstone GC only prunes rows that are already tombstoned).
- * Deliberately throws on failure: the caller runs pre-prune, so a throw leaves
- * the commission tombstone in place and the next sweep retries — swallowing
- * here would let the prune proceed and orphan the remaining rows permanently.
+ * Deliberately throws on failure (including malformed live feedback rows that
+ * cannot be sanitized/tombstoned): the caller runs pre-prune, so a throw leaves
+ * the commission tombstone in place and the next sweep retries — swallowing or
+ * silently skipping here would let the prune proceed and orphan the remaining
+ * rows permanently.
  */
-export async function tombstoneFeedbackForCommission(commissionId) {
-  const raw = await feedbackStore().listRawByCommission(commissionId);
-  let tombstoned = 0;
+export async function tombstoneFeedbackForCommissions(commissionIds) {
+  if (!Array.isArray(commissionIds) || commissionIds.length === 0) return { tombstoned: 0 };
+  const raw = await feedbackStore().listRawByCommissions(commissionIds);
+  const feedbackIds = [];
   for (const rec of raw) {
-    const res = await deleteCommissionFeedback(rec.id);
-    if (res.deleted) tombstoned += 1;
+    if (!isStr(rec?.id) || !rec.id) {
+      throw new Error('Malformed live feedback record without a valid id cannot be tombstoned before commission prune');
+    }
+    feedbackIds.push(rec.id);
   }
+  const tombstonedIds = await tombstoneFeedbackByIds(feedbackIds, {
+    chunkSize: TOMBSTONE_WRITE_CHUNK_SIZE,
+    failOnMalformed: true,
+  });
+  return { tombstoned: tombstonedIds.length };
+}
+
+export async function tombstoneFeedbackForCommission(commissionId) {
+  const { tombstoned } = await tombstoneFeedbackForCommissions([commissionId]);
   return { commissionId, tombstoned };
 }
 

@@ -12,6 +12,20 @@ import { createPgFileFacade, resolvePgBackend, isFileBackend, POSTGRES_SETUP_HIN
 import { createRecordWriteQueue } from './fileWriteQueue.js';
 import { createIdValidator } from './recordIdValidation.js';
 
+// Exact record IDs durably persisted/deleted before a non-transactional sequential batch threw.
+const committedBatchIdsByError = new WeakMap();
+
+/** Record the exact IDs durably persisted or deleted before a sequential batch threw `err`. */
+export function recordCommittedBatchIds(err, ids) {
+  if (!err || typeof err !== 'object' || !Array.isArray(ids) || ids.length === 0) return;
+  committedBatchIdsByError.set(err, [...ids]);
+}
+
+/** Return the exact IDs durably committed before a sequential batch threw `err` (empty on atomic/PG rollback or 0-commit errors). */
+export function getCommittedBatchIds(err) {
+  return err && typeof err === 'object' ? (committedBatchIdsByError.get(err) ?? []) : [];
+}
+
 /** True when a record is soft-deleted with a parseable `deletedAt` strictly older than `beforeMs`. */
 export function isTombstoneBefore(record, beforeMs) {
   if (!Number.isFinite(beforeMs) || record?.deleted !== true) return false;
@@ -39,6 +53,16 @@ export function createSoftDeleteFileOverrides(cs) {
       if (!rec) return null;
       return includeDeleted || live(rec) ? rec : null;
     },
+    readRawMany: async (ids, { includeDeleted = false } = {}) => {
+      const out = new Map();
+      const unique = [...new Set(ids)];
+      if (unique.length === 0) return out;
+      await Promise.all(unique.map(async (id) => {
+        const rec = await cs.loadOne(id);
+        if (rec && (includeDeleted || live(rec))) out.set(id, rec);
+      }));
+      return out;
+    },
     listRaw: async ({ includeDeleted = false } = {}) =>
       (await cs.loadAll()).filter((r) => includeDeleted || live(r)),
     listIds: async ({ includeDeleted = false } = {}) =>
@@ -48,6 +72,34 @@ export function createSoftDeleteFileOverrides(cs) {
       await cs.saveOneNow(id, record);
       return record;
     },
+    writeRawMany: async (entries) => {
+      const deduped = new Map(entries);
+      if (deduped.size === 0) return [];
+      await ensureTypeIndex();
+      const committedIds = [];
+      try {
+        for (const [id, record] of deduped) {
+          await cs.saveOneNow(id, record);
+          committedIds.push(id);
+        }
+      } catch (err) {
+        recordCommittedBatchIds(err, committedIds);
+        throw err;
+      }
+      return [...deduped.values()];
+    },
+    deleteRawMany: async (ids) => {
+      const committedIds = [];
+      try {
+        for (const id of new Set(ids)) {
+          await cs.deleteOneNow(id);
+          committedIds.push(id);
+        }
+      } catch (err) {
+        recordCommittedBatchIds(err, committedIds);
+        throw err;
+      }
+    },
     listPrunable: async (olderThanMs) => {
       if (!Number.isFinite(olderThanMs)) return [];
       return (await cs.loadAll()).filter((r) => isTombstoneBefore(r, olderThanMs)).map((r) => r.id);
@@ -56,11 +108,28 @@ export function createSoftDeleteFileOverrides(cs) {
       if (!Number.isFinite(olderThanMs)) return false;
       return isTombstoneBefore(await cs.loadOne(id), olderThanMs);
     },
+    filterPrunableIds: async (ids, olderThanMs) => {
+      if (!Number.isFinite(olderThanMs)) return [];
+      const unique = [...new Set(ids)].filter(Boolean);
+      if (unique.length === 0) return [];
+      const checks = await Promise.all(unique.map(async (id) =>
+        (isTombstoneBefore(await cs.loadOne(id), olderThanMs) ? id : null)));
+      return checks.filter(Boolean);
+    },
     pruneTombstoned: async (olderThanMs) => {
       if (!Number.isFinite(olderThanMs)) return { pruned: 0, ids: [] };
       const stale = (await cs.loadAll()).filter((r) => isTombstoneBefore(r, olderThanMs));
-      for (const r of stale) await cs.deleteOneNow(r.id);
-      return { pruned: stale.length, ids: stale.map((r) => r.id) };
+      const committedIds = [];
+      try {
+        for (const r of stale) {
+          await cs.deleteOneNow(r.id);
+          committedIds.push(r.id);
+        }
+      } catch (err) {
+        recordCommittedBatchIds(err, committedIds);
+        throw err;
+      }
+      return { pruned: committedIds.length, ids: committedIds };
     },
   };
 }
@@ -179,6 +248,16 @@ export function createDualCollectionStore({
     const base = {
       name: 'file',
       readRaw: (id) => cs.loadOneRaw(id),
+      readRawMany: async (ids) => {
+        const out = new Map();
+        const unique = [...new Set(ids)];
+        if (unique.length === 0) return out;
+        await Promise.all(unique.map(async (id) => {
+          const rec = await cs.loadOneRaw(id);
+          if (rec != null) out.set(id, rec);
+        }));
+        return out;
+      },
       readOne: (id) => cs.loadOne(id),
       listIds: () => cs.listIds(),
       listRaw,
@@ -187,7 +266,33 @@ export function createDualCollectionStore({
         .filter((r) => typeof r.id === 'string' && r.id && isTombstoneBefore(r, beforeMs))
         .map((r) => r.id),
       writeRaw: (id, record) => cs.saveOneNow(id, record),
+      writeRawMany: async (entries) => {
+        const deduped = new Map(entries);
+        const committedIds = [];
+        try {
+          for (const [id, record] of deduped) {
+            await cs.saveOneNow(id, record);
+            committedIds.push(id);
+          }
+        } catch (err) {
+          recordCommittedBatchIds(err, committedIds);
+          throw err;
+        }
+        return [...deduped.values()];
+      },
       deleteRaw: (id) => cs.deleteOneNow(id),
+      deleteRawMany: async (ids) => {
+        const committedIds = [];
+        try {
+          for (const id of new Set(ids)) {
+            await cs.deleteOneNow(id);
+            committedIds.push(id);
+          }
+        } catch (err) {
+          recordCommittedBatchIds(err, committedIds);
+          throw err;
+        }
+      },
       verify: () => cs.verifySchemaVersion(),
     };
     return extendFileBackend ? { ...base, ...extendFileBackend({ cs, listRaw }) } : base;
@@ -203,6 +308,14 @@ export function createDualCollectionStore({
     const base = {
       name: 'postgres',
       readRaw: db.readRaw,
+      readRawMany: db.readRawMany ?? (async (ids, opts) => {
+        const out = new Map();
+        for (const id of new Set(ids)) {
+          const raw = await (opts !== undefined ? db.readRaw(id, opts) : db.readRaw(id));
+          if (raw != null) out.set(id, raw);
+        }
+        return out;
+      }),
       readOne: async (id, ...rest) => {
         const raw = await db.readRaw(id, ...rest);
         return raw ? applySanitizer(raw) : null;
@@ -210,7 +323,34 @@ export function createDualCollectionStore({
       listIds: db.listIds,
       listRaw: db.listRaw,
       writeRaw: db.writeRaw,
+      writeRawMany: db.writeRawMany ?? (async (entries, opts) => {
+        const deduped = new Map(entries);
+        const out = [];
+        const committedIds = [];
+        try {
+          for (const [id, record] of deduped) {
+            out.push(await (opts !== undefined ? db.writeRaw(id, record, opts) : db.writeRaw(id, record)));
+            committedIds.push(id);
+          }
+        } catch (err) {
+          recordCommittedBatchIds(err, committedIds);
+          throw err;
+        }
+        return out;
+      }),
       deleteRaw: db.deleteRaw,
+      deleteRawMany: db.deleteRawMany ?? (async (ids, opts) => {
+        const committedIds = [];
+        try {
+          for (const id of new Set(ids)) {
+            await (opts !== undefined ? db.deleteRaw(id, opts) : db.deleteRaw(id));
+            committedIds.push(id);
+          }
+        } catch (err) {
+          recordCommittedBatchIds(err, committedIds);
+          throw err;
+        }
+      }),
       verify: async () => verifyOkPg(),
     };
     return extendPgBackend ? { ...base, ...extendPgBackend(db, { sanitize: applySanitizer }) } : base;
@@ -243,6 +383,7 @@ export function createDualCollectionStore({
   }
 
   const queueRecordWrite = createRecordWriteQueue(assertValidId);
+  const { queueRecordBatch } = queueRecordWrite;
 
   const loadOne = async (id, ...rest) => {
     if (!isValidId(id)) return null;
@@ -252,6 +393,27 @@ export function createDualCollectionStore({
   const loadOneRaw = async (id, ...rest) => {
     if (!isValidId(id)) return null;
     return (await getBackend()).readRaw(id, ...rest);
+  };
+
+  const readRawMany = async (ids, ...rest) => {
+    const list = Array.from(ids);
+    if (assertValidId) {
+      for (const id of list) assertValidId(id);
+    }
+    if (list.length === 0) return new Map();
+    return (await getBackend()).readRawMany(list, ...rest);
+  };
+
+  const loadMany = async (ids, ...rest) => {
+    const validIds = Array.from(ids).filter(isValidId);
+    if (validIds.length === 0) return new Map();
+    const rawMap = await (await getBackend()).readRawMany(validIds, ...rest);
+    const out = new Map();
+    for (const [id, raw] of rawMap) {
+      const clean = applySanitizer(raw);
+      if (clean != null) out.set(id, clean);
+    }
+    return out;
   };
 
   const loadAll = async (...args) => {
@@ -271,10 +433,54 @@ export function createDualCollectionStore({
     return out ?? record;
   };
 
+  const saveManyNow = async (entries, opts) => {
+    const list = Array.from(entries);
+    if (assertValidId) {
+      for (const [id] of list) assertValidId(id);
+    }
+    if (list.length === 0) return [];
+    const backend = await getBackend();
+    const shouldMutate = Boolean(onMutate && (!opts?.client || backend.name !== 'postgres'));
+    let mutated = false;
+    try {
+      const out = opts !== undefined
+        ? await backend.writeRawMany(list, opts)
+        : await backend.writeRawMany(list);
+      mutated = true;
+      return out ?? list.map(([, record]) => record);
+    } catch (err) {
+      if (getCommittedBatchIds(err).length > 0) mutated = true;
+      throw err;
+    } finally {
+      if (mutated && shouldMutate) onMutate();
+    }
+  };
+
   const deleteOneNow = async (id) => {
     if (assertValidId) assertValidId(id);
     await (await getBackend()).deleteRaw(id);
     if (onMutate) onMutate();
+  };
+
+  const deleteManyNow = async (ids, opts) => {
+    const list = Array.from(ids);
+    if (assertValidId) {
+      for (const id of list) assertValidId(id);
+    }
+    if (list.length === 0) return;
+    const backend = await getBackend();
+    const shouldMutate = Boolean(onMutate && (!opts?.client || backend.name !== 'postgres'));
+    let mutated = false;
+    try {
+      if (opts !== undefined) await backend.deleteRawMany(list, opts);
+      else await backend.deleteRawMany(list);
+      mutated = true;
+    } catch (err) {
+      if (getCommittedBatchIds(err).length > 0) mutated = true;
+      throw err;
+    } finally {
+      if (mutated && shouldMutate) onMutate();
+    }
   };
 
   return {
@@ -294,18 +500,25 @@ export function createDualCollectionStore({
       assertValidId?.(id);
       return (await getBackend()).readRaw(id, ...args);
     },
+    readRawMany,
     listRaw: async (...args) => (await getBackend()).listRaw(...args),
     listIds: async (...args) => (await getBackend()).listIds(...args),
     loadOne,
     loadOneRaw,
+    loadMany,
     loadAll,
 
     // Writes
     queueRecordWrite,
+    queueRecordBatch,
     saveOneNow,
     saveOne: (id, record, opts) => queueRecordWrite(id, () => saveOneNow(id, record, opts)),
+    saveManyNow,
+    writeRawMany: saveManyNow,
     deleteOneNow,
     deleteOne: (id) => queueRecordWrite(id, () => deleteOneNow(id)),
+    deleteManyNow,
+    deleteRawMany: deleteManyNow,
 
     // Boot-time verifier — under PG return ok without forcing backend selection
     // (the early boot verifier runs before the dbReady gate).

@@ -51,6 +51,7 @@ const {
   pruneTombstonedCommissionFeedback,
   restoreCommissionFeedback,
   deleteCommissionFeedback,
+  tombstoneFeedbackForCommissions,
   backfillInlineFeedback,
 } = await import('./feedbackStore.js');
 const cj = await import('../../lib/conflictJournal.js');
@@ -236,6 +237,34 @@ describe('federation facades', () => {
     expect(feedbackRecords.get('cfeedback-run-A')).toEqual(restored);
     expect(emitRecordUpdated).toHaveBeenCalledWith('commissionFeedback', 'cfeedback-run-A');
     expect(await restoreCommissionFeedback('cfeedback-missing', {})).toBeNull();
+  });
+
+  it('tombstoneFeedbackForCommissions fails closed when a live feedback row is malformed (invalid rating or missing id)', async () => {
+    await recordFeedback({ commissionId: 'c1', runId: 'run-good', rating: 'up' });
+    feedbackRecords.set('cfeedback-bad-rating', {
+      id: 'cfeedback-bad-rating',
+      commissionId: 'c1',
+      runId: 'run-bad',
+      rating: 0,
+      deleted: false,
+    });
+
+    await expect(tombstoneFeedbackForCommissions(['c1'])).rejects.toThrow(
+      'Malformed live feedback record cannot be tombstoned before commission prune: cfeedback-bad-rating',
+    );
+    // Fail-closed before writeRawMany: neither the good nor the bad row is mutated or emitted.
+    expect(feedbackRecords.get('cfeedback-run-good').deleted).toBe(false);
+    expect(feedbackRecords.get('cfeedback-bad-rating').deleted).toBe(false);
+    expect(emitRecordDeleted).not.toHaveBeenCalled();
+
+    // Missing id on a live row also fails closed.
+    feedbackRecords.delete('cfeedback-bad-rating');
+    feedbackRecords.set('corrupt-no-id', { commissionId: 'c1', rating: 'up', deleted: false });
+    await expect(tombstoneFeedbackForCommissions(['c1'])).rejects.toThrow(
+      'Malformed live feedback record without a valid id cannot be tombstoned before commission prune',
+    );
+    expect(feedbackRecords.get('cfeedback-run-good').deleted).toBe(false);
+    expect(emitRecordDeleted).not.toHaveBeenCalled();
   });
 });
 

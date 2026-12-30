@@ -22,7 +22,10 @@
 import { query } from '../../../lib/db.js';
 import { createJsonbLeafDb } from '../../../lib/jsonbLeafDb.js';
 
-export const { readRaw, listRaw, listIds, listLiveIds, listTombstoneIdsBefore, writeRaw, deleteRaw } = createJsonbLeafDb({
+export const {
+  readRaw, readRawMany, listRaw, listIds, listLiveIds, listTombstoneIdsBefore,
+  writeRaw, writeRawMany, deleteRaw, deleteRawMany,
+} = createJsonbLeafDb({
   table: 'pipeline_series',
   softDelete: {},
   mirrorColumns: {

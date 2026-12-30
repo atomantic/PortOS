@@ -606,7 +606,7 @@ export async function journalConflict({ kind, id, local, remote, source, hashes 
  * Skips journaling (but still advances base) when there is no local content to
  * lose: an absent/ephemeral local, or a local tombstone being overwritten.
  */
-export async function maybeJournalBeforeOverwrite({ kind, id, local, remote, source }) {
+export async function maybeJournalBeforeOverwrite({ kind, id, local, remote, source, stampBase = true }) {
   try {
     const { isConflict, baseHash, localHash, remoteHash, baseUnavailable } = await detectConflict({ kind, id, local, remote });
     const localIsTombstone = local?.deleted === true;
@@ -615,10 +615,12 @@ export async function maybeJournalBeforeOverwrite({ kind, id, local, remote, sou
     if ((isConflict || baseUnavailable) && localHash != null && !localIsTombstone) {
       await journalConflict({ kind, id, local, remote, source, hashes: { baseHash, localHash, remoteHash } });
     }
-    // Stamp an UNRESTRICTED hash: setSyncBaseHash tags the current version, so a
-    // version-restricted hash would be mislabeled and never match once a HASH_FIELDS field is added.
-    const stampHash = contentHashForRecord(kind, remote);
-    if (stampHash != null) await setSyncBaseHash(kind, id, stampHash);
+    if (stampBase) {
+      // Stamp an UNRESTRICTED hash: setSyncBaseHash tags the current version, so a
+      // version-restricted hash would be mislabeled and never match once a HASH_FIELDS field is added.
+      const stampHash = contentHashForRecord(kind, remote);
+      if (stampHash != null) await setSyncBaseHash(kind, id, stampHash);
+    }
   } catch (err) {
     console.error(`❌ conflictJournal: maybeJournalBeforeOverwrite(${kind}:${id}) failed (proceeding): ${err?.message || err}`);
   }

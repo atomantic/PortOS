@@ -34,7 +34,7 @@ const leaf = createJsonbLeafDb({
   },
 });
 
-export const { readRaw, listRaw, listIds, writeRaw, deleteRaw } = leaf;
+export const { readRaw, readRawMany, listRaw, listIds, writeRaw, writeRawMany, deleteRaw, deleteRawMany } = leaf;
 
 /** One live page (oldest first, `LIMIT`/`OFFSET` in SQL) plus the live total. */
 export async function listRawPage({ limit, offset }) {
@@ -67,6 +67,20 @@ export async function isPrunable(id, olderThanMs) {
     [id, cutoffIso],
   );
   return rows.length > 0;
+}
+
+/** Filter a batch of ids to those currently satisfying the prune predicate. */
+export async function filterPrunableIds(ids, olderThanMs) {
+  if (!Number.isFinite(olderThanMs)) return [];
+  const uniqueIds = [...new Set(ids)].filter(Boolean);
+  if (uniqueIds.length === 0) return [];
+  const cutoffIso = new Date(olderThanMs).toISOString();
+  const { rows } = await query(
+    `SELECT id FROM creative_commissions
+     WHERE id = ANY($1::text[]) AND deleted = TRUE AND deleted_at IS NOT NULL AND deleted_at < $2`,
+    [uniqueIds, cutoffIso],
+  );
+  return rows.map((r) => r.id);
 }
 
 /** Hard-remove tombstoned commissions whose `deleted_at` is older than the cutoff; returns their ids. */

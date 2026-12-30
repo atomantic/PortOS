@@ -23,8 +23,8 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 });
 
 const {
-  listIds, listLiveIds, listTombstoneIdsBefore, writeRaw, _resetFableLoomBackend,
-  readRaw, withLoomMediaReferences,
+  listIds, listLiveIds, listTombstoneIdsBefore, writeRaw, writeRawMany, deleteRawMany, _resetFableLoomBackend,
+  readRaw, readRawMany, withLoomMediaReferences,
 } = await import('./store.js');
 
 describe('fableLoom store facade — file backend id projections', () => {
@@ -63,6 +63,36 @@ describe('fableLoom store facade — file backend id projections', () => {
       await Promise.all([failure, writer]);
     }
     expect(await readRaw(saved.id)).toEqual(changed);
+  });
+
+  it('holds file-backend writeRawMany and deleteRawMany until media retirement settles', async () => {
+    const first = { id: 'loom-batch-1', videoHistoryId: 'vid-1' };
+    const second = { id: 'loom-batch-2', videoHistoryId: 'vid-2' };
+    await writeRawMany([[first.id, first], [second.id, second]]);
+
+    const ready = Promise.withResolvers();
+    const settle = Promise.withResolvers();
+    const retirement = withLoomMediaReferences(async owners => {
+      expect(owners.map(r => r.id).sort()).toEqual(['loom-batch-1', 'loom-batch-2']);
+      ready.resolve();
+      await settle.promise;
+    });
+    await ready.promise;
+
+    const updated = { ...first, videoHistoryId: 'vid-1b' };
+    const batchWrite = writeRawMany([[first.id, updated]]);
+    const batchDelete = deleteRawMany([second.id]);
+    try {
+      const mid = await readRawMany([first.id, second.id]);
+      expect(mid.get(first.id)).toEqual(first);
+      expect(mid.get(second.id)).toEqual(second);
+    } finally {
+      settle.resolve();
+      await Promise.all([retirement, batchWrite, batchDelete]);
+    }
+    const after = await readRawMany([first.id, second.id]);
+    expect(after.get(first.id)).toEqual(updated);
+    expect(after.has(second.id)).toBe(false);
   });
 
   it('listLiveIds returns only non-deleted ids', async () => {
