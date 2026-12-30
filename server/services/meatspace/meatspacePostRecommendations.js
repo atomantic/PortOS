@@ -30,7 +30,7 @@ import {
   recentPracticeFromActivity,
 } from './postRecommendations.js';
 import { getPostStats } from './meatspacePostStats.js';
-import { orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotation.js';
+import { dayRotationIndex, orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotation.js';
 import { MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
 import { EXECUTIVE_CONTROL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { POST_TOPICS, isMemoryItemEnabled, isTopicEnabled } from '../../lib/post/postTopics.js';
@@ -47,6 +47,8 @@ import { benchmarkCompatibility } from './postBenchmark.js';
 
 const DRILL_LABEL = (type) =>
   String(type || '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+const SEVERE_WEAK_SKILL_ACCURACY_THRESHOLD = 0.7;
 
 export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
   const postHistory = history ?? await loadPostHistory();
@@ -101,13 +103,13 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const runnableWeakest = weakestSkillsFromStats(stats)
     .filter((skill) => skill.module !== 'learn' && isRecDrillRunnable(config, skill.module, skill.type))
     .map((skill) => ({ ...skill, deepLink: skill.module === 'memory' ? '/post/memory' : '/post/launcher' }));
-  const weakestSkill = orderByRecencyRotation(runnableWeakest, {
+  const orderedWeakest = orderByRecencyRotation(runnableWeakest, {
     dayKey: recentPractice.dayKey,
     isRecent: (skill) => practicedRecently(skill.type),
     // Accuracy IS the priority here — rotation only breaks ties between drills
     // the user is equally weak at, so a genuinely weaker skill still leads.
     rank: (skill) => skill.accuracy,
-  })[0] || null;
+  });
 
   const runnableStalled = stalledProgressions(
     mulProgress,
@@ -351,9 +353,13 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     nonUrgentCapacity,
     Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn),
   );
+  const reservedPoolDrillTypes = new Set(reservedPool.map((rec) => rec.drillType).filter(Boolean));
+  const preliminaryWeakest = orderedWeakest.find((skill) => !reservedPoolDrillTypes.has(skill.type))
+    || orderedWeakest[0]
+    || null;
   const uniqueProgressionTypes = new Set([
     ...stalled.map((stall) => stall.drillType),
-    ...(weakestSkill ? [weakestSkill.type] : []),
+    ...(preliminaryWeakest ? [preliminaryWeakest.type] : []),
   ]);
   const progressionSignalCount = Math.min(2, uniqueProgressionTypes.size);
   const minActiveForProgression = progressionSignalCount
@@ -381,6 +387,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const selectedReserved = reservedPool.slice(0, reservedLimit);
   const selectedReservedDrillTypes = new Set(selectedReserved.map(rec => rec.drillType).filter(Boolean));
 
+  const weakestSkill = orderedWeakest.find((skill) => !selectedReservedDrillTypes.has(skill.type)) || null;
   const weakestAccuracyPct = weakestSkill ? Math.round((weakestSkill.accuracy || 0) * 100) : null;
   const stalledRecs = stalled
     .filter((stall) => !selectedReservedDrillTypes.has(stall.drillType))
@@ -401,7 +408,6 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     });
   const stalledDrillTypes = new Set(stalledRecs.map((rec) => rec.drillType));
   const weakestSkillRec = weakestSkill
-    && !selectedReservedDrillTypes.has(weakestSkill.type)
     && !stalledDrillTypes.has(weakestSkill.type)
     ? {
       id: `weak-skill:${weakestSkill.key}`,
@@ -416,13 +422,34 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   const mergedWeakestStalled = weakestSkill && stalledDrillTypes.has(weakestSkill.type)
     ? stalledRecs.find((rec) => rec.drillType === weakestSkill.type)
     : null;
+
+  const hasProgressionSignals = stalledRecs.length > 0 || Boolean(weakestSkillRec);
+  const afterReservedSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
+  const minVarietySlots = (reserveVarietySlot && afterReservedSlots >= 1 && urgentScheduledCount < dailyMixLimit) ? 1 : 0;
+  const signalCapacity = Math.max(0, afterReservedSlots - minVarietySlots);
+  const benchmarkSlots = (benchmarkRec && signalCapacity >= 1 && (!hasProgressionSignals || signalCapacity >= 2)) ? 1 : 0;
+  const progressionSlots = Math.max(0, signalCapacity - benchmarkSlots);
+
+  const weakestCandidate = weakestSkillRec || mergedWeakestStalled;
+  const isDistinctWeakest = Boolean(
+    weakestCandidate
+    && stalledRecs[0]
+    && weakestCandidate.drillType !== stalledRecs[0].drillType,
+  );
+  // Under single-slot contention, prioritize severe weak drills (<70% accuracy)
+  // ahead of stalled ladders and alternate moderately weak drills by local day
+  // parity so neither signal starves. Multi-slot ordering stays stalled-first.
+  const prioritizeWeakest = progressionSlots === 1
+    && isDistinctWeakest
+    && (
+      (typeof weakestSkill?.accuracy === 'number' && weakestSkill.accuracy < SEVERE_WEAK_SKILL_ACCURACY_THRESHOLD)
+      || dayRotationIndex(todayStr, 2) === 1
+    );
   // Deduplicate progression entries by drillType so one drill (e.g. both
   // weakest skill and a stalled ladder) never consumes two daily slots.
-  const progressionCandidates = [
-    stalledRecs[0],
-    weakestSkillRec || mergedWeakestStalled,
-    ...stalledRecs.slice(1),
-  ];
+  const progressionCandidates = prioritizeWeakest
+    ? [weakestCandidate, stalledRecs[0], ...stalledRecs.slice(1)]
+    : [stalledRecs[0], weakestCandidate, ...stalledRecs.slice(1)];
   const progressionPool = [];
   const seenProgressionTypes = new Set();
   for (const rec of progressionCandidates) {
@@ -430,12 +457,6 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     if (rec.drillType) seenProgressionTypes.add(rec.drillType);
     progressionPool.push(rec);
   }
-
-  const afterReservedSlots = Math.max(0, dailyMixLimit - selectedReserved.length);
-  const minVarietySlots = (reserveVarietySlot && afterReservedSlots >= 1 && urgentScheduledCount < dailyMixLimit) ? 1 : 0;
-  const signalCapacity = Math.max(0, afterReservedSlots - minVarietySlots);
-  const benchmarkSlots = (benchmarkRec && signalCapacity >= 1 && (progressionPool.length === 0 || signalCapacity >= 2)) ? 1 : 0;
-  const progressionSlots = Math.max(0, signalCapacity - benchmarkSlots);
 
   const selectedProgression = progressionPool.slice(0, progressionSlots);
   const selectedBenchmark = benchmarkSlots > 0 ? [benchmarkRec] : [];

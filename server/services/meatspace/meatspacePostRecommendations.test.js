@@ -2732,3 +2732,220 @@ describe('benchmark cadence recommendations', () => {
     expect(withDue[0]).toMatchObject({ kind: 'learn-due', detail: '2 cards due for recall' });
   });
 });
+
+describe('weak-skill fallback and severity-aware progression priority', () => {
+  const dueElementsSong = () => ({
+    id: 'elements-song',
+    title: 'The Elements',
+    type: 'song',
+    content: { chunks: [] },
+    schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-12-27T00:00:00.000Z' },
+    mastery: { overallPct: 19, chunks: {} },
+  });
+
+  const contentionConfig = () => ({
+    sessionModules: ['mental-math', 'cognitive', 'memory'],
+    mentalMath: { drillTypes: { 'applied-numeracy': { progressive: false } } },
+    topics: {
+      learn: { enabled: false },
+      morse: { enabled: false },
+      wordplay: { enabled: false },
+      verbal: { enabled: false },
+      imagination: { enabled: false },
+    },
+  });
+
+  it('falls back past reserved memory-element-flash and prioritizes severe applied-numeracy under 5-slot contention', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = contentionConfig();
+    state.memoryItems = [dueElementsSong()];
+    state.sessions = [{
+      id: 'contention-1',
+      date: '2026-12-20',
+      score: 65,
+      durationMs: 60000,
+      tasks: [
+        // Weakest overall drill (19% accuracy), but already occupies the memory-due slot.
+        { module: 'memory', type: 'memory-element-flash', score: 19, accuracy: 0.19, completion: 1 },
+        // Next weakest runnable drill (50% accuracy, severe < 70%).
+        { module: 'mental-math', type: 'applied-numeracy', score: 50, accuracy: 0.5, completion: 1 },
+        // Stalled ladder competing for the single remaining progression slot.
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    }];
+
+    const { recommendations, benchmark } = await getPostRecommendations();
+    expect(benchmark.due).toBe(true);
+    expect(recommendations).toHaveLength(5);
+    expect(recommendations.map((r) => r.kind)).toEqual([
+      'memory-due',
+      'weak-skill',
+      'benchmark-due',
+      'daily-mix',
+      'executive-control-setup',
+    ]);
+    expect(recommendations[0]).toMatchObject({
+      id: 'memory-due:elements-song',
+      drillType: 'memory-element-flash',
+    });
+    expect(recommendations[1]).toMatchObject({
+      id: 'weak-skill:mental-math:applied-numeracy',
+      kind: 'weak-skill',
+      title: 'Shore up Applied Numeracy',
+      detail: 'Weakest skill lately — 50% accuracy',
+      drillType: 'applied-numeracy',
+      practicedToday: false,
+    });
+    expect(recommendations[4]).toMatchObject({
+      id: 'daily:executive-control-setup',
+      kind: 'executive-control-setup',
+      priority: 4,
+    });
+
+    // limit=1 preserves top runnable drill and never surfaces setup cards.
+    const single = await getPostRecommendations({ limit: 1 });
+    expect(single.recommendations).toHaveLength(1);
+    expect(single.recommendations[0]).toMatchObject({
+      id: 'memory-due:elements-song',
+      kind: 'memory-due',
+    });
+
+    // Completing applied-numeracy today demotes it behind unpracticed daily items
+    // without swapping new drills into today's fixed slots when no other unpracticed
+    // weak drill supersedes it.
+    state.sessions = [{
+      id: 'contention-1',
+      date: '2026-12-20',
+      score: 65,
+      durationMs: 60000,
+      tasks: [
+        { module: 'memory', type: 'memory-element-flash', score: 19, accuracy: 0.19, completion: 1 },
+        { module: 'mental-math', type: 'applied-numeracy', score: 50, accuracy: 0.5, completion: 1 },
+      ],
+    }];
+    const beforePractice = (await getPostRecommendations()).recommendations;
+    state.training.push({ date: '2026-12-28', drillType: 'applied-numeracy' });
+    const afterPractice = (await getPostRecommendations()).recommendations;
+    expect(afterPractice.map((r) => r.id).sort()).toEqual(beforePractice.map((r) => r.id).sort());
+    expect(afterPractice[3]).toMatchObject({
+      id: 'weak-skill:mental-math:applied-numeracy',
+      kind: 'weak-skill',
+      practicedToday: true,
+    });
+    expect(afterPractice[4].kind).toBe('executive-control-setup');
+  });
+
+  it('alternates stalled-progression and moderate weak-skill (>= 70% accuracy) across consecutive local days when progressionSlots is 1', async () => {
+    vi.useFakeTimers();
+    state.config = contentionConfig();
+    state.memoryItems = [dueElementsSong()];
+    state.sessions = [{
+      id: 'moderate-1',
+      date: '2026-12-20',
+      score: 80,
+      durationMs: 60000,
+      tasks: [
+        { module: 'memory', type: 'memory-element-flash', score: 19, accuracy: 0.19, completion: 1 },
+        // Fallback weak drill with accuracy >= 70% (75%).
+        { module: 'cognitive', type: 'n-back', score: 75, accuracy: 0.75, completion: 1 },
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    }];
+
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    const dayOne = (await getPostRecommendations()).recommendations;
+    vi.setSystemTime(new Date('2026-12-29T12:00:00.000Z'));
+    const dayTwo = (await getPostRecommendations()).recommendations;
+
+    expect(dayOne).toHaveLength(5);
+    expect(dayTwo).toHaveLength(5);
+    const progressionKinds = [dayOne[1].kind, dayTwo[1].kind];
+    expect(new Set(progressionKinds)).toEqual(new Set(['stalled-progression', 'weak-skill']));
+
+    // Deterministic within the same local day.
+    vi.setSystemTime(new Date('2026-12-28T18:00:00.000Z'));
+    const dayOneLater = (await getPostRecommendations()).recommendations;
+    expect(dayOneLater[1].id).toBe(dayOne[1].id);
+  });
+
+  it('keeps stalledRecs[0] ahead of weakestSkillRec when progressionSlots is 2 or greater', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = {
+      ...contentionConfig(),
+      // Enable an executive-control drill so no trailing setup slot is reserved,
+      // leaving 2 progression slots alongside memory-due, benchmark-due, and daily-mix.
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+    };
+    state.memoryItems = [dueElementsSong()];
+    state.sessions = [{
+      id: 'multi-slot-1',
+      date: '2026-12-20',
+      score: 70,
+      durationMs: 60000,
+      tasks: [
+        { module: 'memory', type: 'memory-element-flash', score: 19, accuracy: 0.19, completion: 1 },
+        { module: 'mental-math', type: 'applied-numeracy', score: 50, accuracy: 0.5, completion: 1 },
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    }];
+
+    const { recommendations } = await getPostRecommendations();
+    expect(recommendations).toHaveLength(5);
+    expect(recommendations.map((r) => r.kind)).toEqual([
+      'memory-due',
+      'stalled-progression',
+      'weak-skill',
+      'benchmark-due',
+      'daily-mix',
+    ]);
+    expect(recommendations[1]).toMatchObject({ id: 'stalled:doubling-chain', drillType: 'doubling-chain' });
+    expect(recommendations[2]).toMatchObject({ id: 'weak-skill:mental-math:applied-numeracy', drillType: 'applied-numeracy' });
+  });
+
+  it('deduplicates when the fallback weak drill is also a stalled ladder and merges the accuracy label', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = contentionConfig();
+    state.memoryItems = [dueElementsSong()];
+    state.sessions = [{
+      id: 'merged-fallback-1',
+      date: '2026-12-20',
+      score: 70,
+      durationMs: 60000,
+      tasks: [
+        { module: 'memory', type: 'memory-element-flash', score: 19, accuracy: 0.19, completion: 1 },
+        // Fallback weak drill (50% accuracy) that is ALSO a stalled ladder.
+        { module: 'cognitive', type: 'n-back', config: { level: 0, n: 1 }, score: 50, accuracy: 0.5, completion: 1 },
+        // Closer stalled ladder (2 of 3 samples after s2 below) competing for the single slot.
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 95, accuracy: 0.95, completion: 1, totalCount: 6 },
+      ],
+    }, {
+      id: 'merged-fallback-2',
+      date: '2026-12-21',
+      score: 95,
+      durationMs: 60000,
+      tasks: [
+        { module: 'mental-math', type: 'doubling-chain', config: { level: 0, steps: 6 }, score: 96, accuracy: 0.96, completion: 1, totalCount: 6 },
+      ],
+    }];
+
+    const { recommendations } = await getPostRecommendations();
+    expect(recommendations).toHaveLength(5);
+    const nBackRecs = recommendations.filter((r) => r.drillType === 'n-back');
+    expect(nBackRecs).toHaveLength(1);
+    expect(nBackRecs[0]).toMatchObject({
+      id: 'stalled:n-back',
+      kind: 'stalled-progression',
+      drillType: 'n-back',
+    });
+    expect(nBackRecs[0].detail).toContain('Weakest skill lately (50% accuracy)');
+    expect(recommendations.some((r) => r.kind === 'weak-skill')).toBe(false);
+
+    // Expanding limit still emits only one card for n-back.
+    const expanded = await getPostRecommendations({ limit: 10 });
+    expect(expanded.recommendations.filter((r) => r.drillType === 'n-back')).toHaveLength(1);
+    expect(expanded.recommendations.some((r) => r.kind === 'weak-skill')).toBe(false);
+  });
+});
