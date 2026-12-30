@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MAX_ITEMS_PER_BOARD } from './logic.js';
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 
 const store = {
   getBoard: vi.fn(),

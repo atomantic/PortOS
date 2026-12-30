@@ -1,16 +1,15 @@
 import { useState } from 'react';
-import { Plus, X } from '../../icons';
+import { Plus } from '../../icons';
 import {
-  MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT, musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity, musicVideoClipReferenceChoices, musicVideoOfferedReferences, musicVideoSceneCastIds, resolvedFramePickIds,
+  MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT, clipStartFrameIsGuide, musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity, musicVideoClipReferenceChoices, musicVideoOfferedReferences, musicVideoSceneCastIds, resolvedFramePickIds,
 } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { isIncludedShotReference } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
-import MediaImage from '../../MediaImage';
-import SceneReferencePicker from './SceneReferencePicker.jsx';
+import ShotReferenceChip, { REFERENCE_CHIP } from '../../shotStudio/ShotReferenceChip.jsx';
+import ShotReferencePicker from '../../shotStudio/ShotReferencePicker.jsx';
 import { formatCount } from '../../../lib/formatters.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { isPerformanceScene } from '../../../../../server/lib/musicVideo/musicVideoShotTiming.js';
 
-const BUTTON = 'inline-flex min-h-[44px] max-w-full items-center gap-1 rounded border border-port-border bg-port-bg px-2 text-xs hover:bg-port-border/40 disabled:opacity-50 pointer-fine:sm:min-h-[32px]';
 const nameOf = (ref) => ref.label || ref.role || 'Reference';
 
 /** The extra images this model will receive alongside the shot's frame. */
@@ -34,11 +33,7 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
   const runwayUnpinsStart = backend === 'runway' && capacity > 0 && !!model?.referenceImages && !model.referenceImages.keepsFrames;
   // Higgsfield and Vivix send the start frame as reference 1 once references or song audio go with it.
   const frameAsReference = backend === 'higgsfield' || (backend === 'vivix' && capacity > 0);
-  const looseStart = (frameAsReference && (chosen.length > 0 || songAudio))
-    || (backend === 'fal' && model?.referenceImages && !model.image)
-    || (runwayUnpinsStart && chosen.length > 0)
-    || (backend === 'local' && model?.fastvideoFamily === 'fasth3omni')
-    || (backend === 'grok' && startFrameLayout && chosen.length > 0);
+  const looseStart = clipStartFrameIsGuide({ backend, model, references: chosen.length, songAudio, startFrameLayout, capacity });
   // The server renders these without the song window (submitJob.js) rather than refusing.
   const songUnheard = backend === 'local' && model && !localModelTakesSongAudio(model)
     && project?.videoSettings?.generationMode === 'suppliedAudio' && !isPerformanceScene(scene);
@@ -80,23 +75,16 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
       {runwayUnpinsStart && <p className="text-[11px] text-port-text-muted">Remove every reference to pin the opening frame.</p>}
       <ul className="flex flex-wrap gap-1">
         {chosen.map((ref, index) => (
-          <li key={ref.id} className={`${BUTTON} pr-0.5`}>
-            <MediaImage thumbnail src={`/data/images/${encodeURIComponent(ref.imageId)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(ref.imageId)}`} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
-            <span className="max-w-[10rem] truncate">{nameOf(ref)}{index >= capacity ? ' · not sent' : ''}</span>
-            <button type="button" aria-label={`Remove clip reference ${nameOf(ref)}`} disabled={locked}
-              onClick={() => update(chosenIds.filter((id) => id !== ref.id))}
-              className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex min-h-[40px] min-w-[32px] items-center justify-center rounded hover:bg-port-border sm:min-h-[28px] sm:min-w-[24px]">
-              <X size={12} aria-hidden="true" />
-            </button>
-          </li>
+          <ShotReferenceChip key={ref.id} filename={ref.imageId} name={nameOf(ref)} note={index >= capacity ? 'not sent' : ''}
+            removeLabel={`Remove clip reference ${nameOf(ref)}`} disabled={locked} onRemove={() => update(chosenIds.filter((id) => id !== ref.id))} />
         ))}
         {others.length > 0 && availableSlots > 0 && (
-          <li><button type="button" className={BUTTON} disabled={locked} aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={12} aria-hidden="true" /> Add</button></li>
+          <li><button type="button" className={REFERENCE_CHIP} disabled={locked} aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={12} aria-hidden="true" /> Add</button></li>
         )}
       </ul>
       {capacity > 0 && !locked && unresolved.length > 0 && <p className="text-[11px] text-port-warning">Some saved references are unavailable. Restore them or return to auto before rendering.</p>}
-      {saveState === 'failed' && <button type="button" className={BUTTON} onClick={() => save(scene.clipReferenceIds ?? null)}>Retry saving clip references</button>}
-      <SceneReferencePicker open={adding && availableSlots > 0} references={others} label="Clip references to add"
+      {saveState === 'failed' && <button type="button" className={REFERENCE_CHIP} onClick={() => save(scene.clipReferenceIds ?? null)}>Retry saving clip references</button>}
+      <ShotReferencePicker open={adding && availableSlots > 0} references={others} label="Clip references to add"
         hint={editStoredPicks ? `Save up to ${formatCount(availableSlots)} more for this shot.`
           : `This model takes ${formatCount(availableSlots)} more.`} onClose={() => setAdding(false)}
         tileProps={(ref) => ({ disabled: locked, onClick: () => { update([...chosenIds, ref.id]); setAdding(false); } })} />

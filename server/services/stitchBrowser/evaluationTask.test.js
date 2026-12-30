@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execGit } from '../../lib/execGit.js';
-import { abandonStitchEvaluation, buildTaskInput, hasPreparedStitchEvaluation, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, processTaskOutput, isTaskOutputPayload } from './evaluationTask.js';
+import { abandonStitchEvaluation, buildTaskInput, hasPreparedStitchEvaluation, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, releaseStitchEvaluationPrompt, releaseDeadStitchEvaluationPrompt, processTaskOutput, isTaskOutputPayload } from './evaluationTask.js';
 import { getTaskInputHook, getTaskOutputHook, isProgrammaticIoTaskType } from '../taskTypeHooks.js';
 import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
 
@@ -151,7 +151,7 @@ describe('Stitch scheduled task input and output boundary', () => {
     const unranked = { ...snapshot, cohort: snapshot.cohort.map(item => ({ ...item, description: 'Official projected plain-text insight description',
       rankStatus: 'unranked', unavailableReason: 'Stitch did not supply explicit recommendation ranks',
       assessments: item.assessments.map(assessment => ({ ...assessment, rank: null, selectable: false })) })) };
-    expect(await buildTaskInput({ app }, { prepare: async () => unranked, screen, collect, record: report })).toMatchObject({ skip: { reason: 'stitch-evaluation-no-selectable-options' } });
+    expect(await buildTaskInput({ app }, { prepare: async () => unranked, screen, collect, record: report })).toMatchObject({ skip: { reason: 'stitch-evaluation-no-selectable-options', detail: expect.stringContaining('Recommendation ranks were missing or ambiguous for 1 insight') } });
     expect(screen).not.toHaveBeenCalled();
     expect(collect).not.toHaveBeenCalled();
     const held = report.mock.calls[0][3][0];
@@ -193,6 +193,44 @@ describe('Stitch scheduled task input and output boundary', () => {
       expect(promptDeps.report).toHaveBeenCalledWith(snapshot.grant, 'held', expect.stringContaining('expired'));
       expect(await processTaskOutput({ appId: app.id, success: true, payload, task: queued }, { ...promptDeps, execute })).toMatchObject({ accepted: false });
       expect(execute).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('releases only the unlaunched prompt claim without consuming its preparation, then expires an abandoned queue row', async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const deps = { prepare: async () => snapshot, screen: async () => ({ ok: true, safe: true }), collect: async () => ({ commit, files: [], omitted: 0 }) };
+      const promptDeps = { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
+      const input = await buildTaskInput({ app }, deps);
+      const task = { id: 'cas-lost', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+      await prepareStitchEvaluationPrompt(task, { ...promptDeps, claimId: 'old-dispatch' });
+      expect(releaseStitchEvaluationPrompt({ ...task, id: 'other-task' }, 'old-dispatch')).toBe(false);
+      expect(releaseStitchEvaluationPrompt(task, 'wrong-dispatch')).toBe(false);
+      expect(releaseStitchEvaluationPrompt(task, 'old-dispatch')).toBe(true);
+      expect(promptDeps.report).not.toHaveBeenCalled();
+      expect(await processTaskOutput({ appId: app.id, task, success: true, payload }, promptDeps)).toMatchObject({ accepted: false });
+
+      // A genuine first successful dispatch can still use the same preparation.
+      await prepareStitchEvaluationPrompt(task, { ...promptDeps, claimId: 'new-dispatch' });
+      expect(releaseStitchEvaluationPrompt(task, 'old-dispatch')).toBe(false);
+      clock.mockReturnValue(now + 60 * 60_000);
+      expect(await buildTaskInput({ app }, deps)).toMatchObject({ skip: { reason: 'stitch-evaluation-already-prepared' } });
+      expect(releaseStitchEvaluationPrompt(task, 'new-dispatch')).toBe(true);
+
+      // The original queue row was deleted, so its unclaimed TTL frees the app.
+      const next = await buildTaskInput({ app }, deps);
+      expect(next.hookMetadata.stitchEvaluationId).not.toBe(task.metadata.stitchEvaluationId);
+      const newTask = { ...task, metadata: { ...task.metadata, ...next.hookMetadata } };
+      await prepareStitchEvaluationPrompt(newTask, { ...promptDeps, claimId: 'third-dispatch' });
+      expect(releaseStitchEvaluationPrompt(task, 'third-dispatch')).toBe(false);
+      const deadAgent = { id: 'third-dispatch', taskId: newTask.id, metadata: { taskAnalysisType: STITCH_EVALUATION_TASK_TYPE, taskApp: app.id } };
+      expect(releaseDeadStitchEvaluationPrompt({ ...deadAgent, id: 'old-dispatch' })).toBe(false);
+      expect(releaseDeadStitchEvaluationPrompt({ ...deadAgent, metadata: { ...deadAgent.metadata, taskApp: 'other-app' } })).toBe(false);
+      expect(releaseDeadStitchEvaluationPrompt(deadAgent)).toBe(true);
+      expect(releaseStitchEvaluationPrompt(newTask, 'third-dispatch')).toBe(false);
+      expect(promptDeps.report).not.toHaveBeenCalled();
+      await abandonStitchEvaluation(newTask, promptDeps);
     } finally { clock.mockRestore(); }
   });
 

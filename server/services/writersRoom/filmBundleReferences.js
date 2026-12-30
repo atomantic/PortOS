@@ -39,6 +39,28 @@ export function filmBibleMedia(value, map, key = '') {
   return value;
 }
 
+// Shot settings name a picture without its folder; renders look in the gallery first, then the reference store.
+export const FILM_PICTURE_AREAS = Object.freeze(['images', 'imageRefs']);
+
+/** The pictures a draft's shot settings name: picked frame and clip references and the end frame. */
+export function filmFinishingPictures(finishing) {
+  return Object.entries(finishing?.shots ?? {}).flatMap(([shotId, shot]) => [
+    ...[...(shot.frameReferences ?? []), ...(shot.clipReferences ?? [])].map(reference => ({ shotId, filename: reference.filename })),
+    ...(shot.endFrame ? [{ shotId, filename: shot.endFrame }] : []),
+  ]);
+}
+
+/** `finishing` with each named picture renamed by `rename`; everything else is unchanged. */
+export function renameFilmFinishingPictures(finishing, rename) {
+  if (!finishing?.shots) return finishing;
+  const list = references => references.map(reference => ({ ...reference, filename: rename(reference.filename) }));
+  return { ...finishing, shots: Object.fromEntries(Object.entries(finishing.shots).map(([id, shot]) => [id, { ...shot,
+    ...(shot.frameReferences ? { frameReferences: list(shot.frameReferences) } : {}),
+    ...(shot.clipReferences ? { clipReferences: list(shot.clipReferences) } : {}),
+    ...(shot.endFrame ? { endFrame: rename(shot.endFrame) } : {}),
+  }])) };
+}
+
 export function filmTakeReferences(body) {
   const refs = [];
   for (const line of body.split('\n')) {

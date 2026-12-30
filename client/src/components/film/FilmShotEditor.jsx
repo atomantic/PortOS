@@ -21,8 +21,14 @@ import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
+import FilmTakeNote from './FilmTakeNote.jsx';
+import RejectUnused from '../shotStudio/RejectUnused.jsx';
+import { shotEndFrame } from '../../../../server/lib/film/shotFrames.js';
+import FilmStillCheck from './FilmStillCheck.jsx';
+import FilmStillRefine from './FilmStillRefine.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
+import VideoGifExport from '../media/VideoGifExport.jsx';
 import VideoTrimControl from '../media/VideoTrimControl.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
@@ -35,6 +41,8 @@ import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
+import { filmTakeAssetId } from './filmTakes.js';
+import FilmTakeExtend from './FilmTakeExtend.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
@@ -94,7 +102,7 @@ function TakeChoice({ take, current, first, busy, onChoose }) {
   );
 }
 
-function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, repair = null, version = null }) {
+function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, onRefineStill = null, onCheckStill = null, onNote = null, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
   return (
@@ -110,6 +118,7 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       )}
       <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
+      {take && !take.file && take.filename && onNote && <FilmTakeNote key={take.filename} take={take} onNote={onNote} disabled={busy} />}
       {take?.file && onKeep && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
@@ -129,6 +138,15 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
         // The edit is checked against the saved script, so unsaved take edits must be saved first.
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
           title={dirty ? 'Save the draft before refining a clip.' : undefined} onClick={() => onRefine(take)}>Refine clip</button>
+      )}
+      {!take?.video && !take?.file && take?.filename && !rejected && onCheckStill && (
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+          title={dirty ? 'Save the draft before checking a still.' : undefined} onClick={() => onCheckStill(take)}>Check still</button>
+      )}
+      {!take?.video && !take?.file && take?.filename && !rejected && onRefineStill && (
+        // Like the clip edit, this reads the saved script.
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
+          title={dirty ? 'Save the draft before refining a still.' : undefined} onClick={() => onRefineStill(take)}>Refine still</button>
       )}
     </>
   );
@@ -272,7 +290,7 @@ export default function FilmShotEditor({
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
-  onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
+  onTrimTake = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null,
 }) {
@@ -308,8 +326,21 @@ export default function FilmShotEditor({
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
   const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, repair: repairOwner ? repair : null, version };
+  // The still being edited in words or checked: `{ kind, filename }`. It closes when that take leaves the shot or is rejected.
+  const [panel, setPanel] = useState(null);
+  const panelTake = panel && choices.find(item => !item.file && item.filename === panel.filename && item.review !== 'rejected');
+  const openPanel = (kind) => (inlineRender?.stable && !busy ? (take) => {
+    // The panel sits with the single-take actions, so a comparison closes on that take.
+    setCompare(false);
+    setGroup('all');
+    setCandidate(keyOf(take));
+    setPanel({ kind, filename: take.filename });
+  } : null);
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onNote, repair: repairOwner ? repair : null, version };
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
+  // Takes nobody has judged that the shot does not use: the take in the cut, its start still and its end frame stay.
+  const inUse = [current, filmDefaultTake(shot, { kind: 'still' }), shotEndFrame(shot, savedFinishing)].map(item => item?.filename);
+  const unused = shot.takes.filter(item => !item.review && !inUse.includes(item.filename));
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
   const shotSec = Math.max(0, shot.endSec - shot.startSec);
@@ -549,12 +580,26 @@ export default function FilmShotEditor({
                   )}
                 />
 
+                <RejectUnused count={unused.length} busy={busy} onReject={onRejectUnused && (() => onRejectUnused(unused))}
+                  title="Keeps the takes this shot uses and the approved ones. The files stay in the gallery." />
+
                 {preview && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
                     <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />
+                    {preview.video && preview.filename && !preview.file && (
+                      <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
+                    )}
+                    {continuity?.stable && preview.video && preview.filename && !preview.file && preview.review !== 'rejected' && (
+                      <FilmTakeExtend key={`extend:${preview.filename}`} workId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId} take={preview}
+                        busy={busy} blocked={dirty ? 'Save the script before you extend a clip.' : ''} onQueued={inlineRender?.clipJobs?.add} />
+                    )}
                   </div>
                 )}
+
+                {panelTake && inlineRender && (panel.kind === 'refine'
+                  ? <FilmStillRefine key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
+                  : <FilmStillCheck key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />)}
 
                 <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
                   <div className="flex flex-wrap items-center gap-1.5">

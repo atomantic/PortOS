@@ -15,6 +15,12 @@ import { MOOD_BOARD_REFINE_INSTRUCTIONS_MAX, MOOD_BOARD_REFINE_MAX_PINS } from '
 // =============================================================================
 // MOOD BOARD SCHEMAS (issue #911)
 // =============================================================================
+// Bound the inline items[] so a single board row's JSONB can't grow without
+// limit (a board is loaded/serialized whole on every read/write), with room for
+// a large imported Pinterest board. Enforced where items are appended
+// (services/moodBoard); the item schema validates a single item, not the count.
+export const MAX_ITEMS_PER_BOARD = 2000;
+
 // A mood board collects visual + textual references that feed the Create suite.
 // Boards are db-primary, local-only records; items live inline in the board's
 // JSONB.
@@ -125,7 +131,7 @@ export const moodBoardStyleSchema = z.object({
   prompt: z.string().trim().min(1).max(8000),
   negativePrompt: z.string().max(8000).nullable().optional(),
   rationale: z.string().max(1200).nullable().optional(),
-  analyzedItemCount: z.number().int().min(0).max(500).optional(),
+  analyzedItemCount: z.number().int().min(0).max(MAX_ITEMS_PER_BOARD).optional(),
   providerId: z.string().max(200).nullable().optional(),
   model: z.string().max(256).nullable().optional(),
   composedAt: z.string().datetime({ offset: true }).nullable().optional(),
@@ -164,7 +170,7 @@ export const moodBoardTasteSchema = z.object({
   measured: z.boolean(),
   sampledItemCount: z.number().int().min(0).max(24),
   sourceItemIds: z.array(z.string().max(128)).max(24),
-  imageItemIds: z.array(z.string().max(128)).max(500).optional(),
+  imageItemIds: z.array(z.string().max(128)).max(MAX_ITEMS_PER_BOARD).optional(),
   tokens: tasteTokensSchema.optional(),
   demoHtml: z.string().min(1).max(TASTE_DEMO_HTML_MAX).refine(
     (value) => !/<\s*script/i.test(value) && !/javascript\s*:/i.test(value),

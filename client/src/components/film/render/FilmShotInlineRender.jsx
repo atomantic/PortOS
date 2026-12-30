@@ -1,12 +1,17 @@
-// Preview and queue a single still or clip from the Film inspector and shot editor.
+// Preview and queue a single still, end frame or clip, or make a frame loop, from the Film inspector and shot editor.
 
 import { useEffect, useId, useMemo, useState } from 'react';
 import FilmClipRenderer, { useFilmClipRenderer } from './FilmClipRenderer.jsx';
+import FilmFrameLoop from './FilmFrameLoop.jsx';
+import FilmShotJoins from './FilmShotJoins.jsx';
+import FilmShotReferences from './FilmShotReferences.jsx';
+import { OverLimit, useSavedText } from './savedPromptText.jsx';
 import { captureFrame } from '../study/studyFrames.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../../server/lib/film/shotEffectsValidation.js';
 import { normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
 import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
-import { suggestedMotionPrompt } from '../../../lib/filmShotPrompt.js';
+import { shotEndFrame } from '../../../../../server/lib/film/shotFrames.js';
+import { scriptShotPrompt, suggestedMotionPrompt } from '../../../lib/filmShotPrompt.js';
 import { filmDefaultTake } from '../../../lib/filmScript.js';
 import { formatTimecode, formatUsd } from '../../../lib/formatters.js';
 import { modeLabel } from '../../../lib/imageGenBackends';
@@ -23,35 +28,63 @@ import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 const NO_PIN = { imageMode: null, imageModelId: null };
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11';
 
-function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
+// Which of the shot's two pictures a still render makes, and the words it is made from. Saved with the shot on blur.
+function FramePrompt({ idPrefix, shot, end, entry, disabled, onPatch }) {
+  const start = useSavedText(entry?.prompt, scriptShotPrompt(shot), (prompt) => onPatch({ prompt }));
+  const finish = useSavedText(entry?.endFramePrompt, '', (endFramePrompt) => onPatch({ endFramePrompt }));
+  const text = end ? finish : start;
+  return (
+    <div className="space-y-1 text-xs">
+      <label htmlFor={`${idPrefix}-prompt`} className="block text-port-text-muted">{end ? 'What the end frame shows' : 'What this frame shows'}</label>
+      <textarea id={`${idPrefix}-prompt`} rows={3} className={`${FIELD} w-full leading-relaxed`} value={text.text} disabled={disabled} aria-invalid={text.over}
+        placeholder={end ? 'The same view a moment later. Say only what has changed.' : undefined}
+        onChange={(event) => text.setTyped(event.target.value)} onBlur={text.commit} />
+      {text.over && <OverLimit length={text.text.length} />}
+    </div>
+  );
+}
+
+function InlineStillForm({ workId, shot, revision, blocked, entry, onPatch, cast, moodBoardId, onQueued, onClose }) {
   const idPrefix = useId();
+  const startFrame = filmDefaultTake(shot, { kind: 'still' });
+  const [wantsEnd, setEnd] = useState(false);
+  const end = wantsEnd && Boolean(startFrame);
+  // An end frame has no words of its own until the director writes them.
+  const unprompted = end && !entry?.endFramePrompt;
   const [pin, setPin] = useState(NO_PIN);
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
 
-  const input = useMemo(() => (revision?.id && revision.contentHash ? {
+  const input = useMemo(() => (!blocked && !unprompted && revision?.id && revision.contentHash ? {
     draftVersionId: revision.id,
     expectedContentHash: revision.contentHash,
     shotIds: [shot.sceneId],
+    ...(end ? { frame: 'end' } : {}),
+    // The prompt and references are saved with the shot settings, so a new save needs a new preview.
+    expectedFinishingRevision: revision.finishing?.revision ?? null,
     ...(pin.imageMode ? { mode: pin.imageMode, model: pin.imageModelId } : {}),
     ...(rulesOn ? {} : { houseRules: false }),
-  } : null), [revision?.id, revision?.contentHash, shot.sceneId, pin.imageMode, pin.imageModelId, rulesOn]);
+  } : null), [blocked, unprompted, end, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, pin.imageMode, pin.imageModelId, rulesOn]);
 
   useEffect(() => {
-    if (!input) return undefined;
+    if (!input) { setPreview((prev) => ({ ...prev, status: 'idle', error: null })); return undefined; }
     let current = true;
     setPreview((prev) => ({ ...prev, status: 'loading', error: null }));
     previewFilmStills(workId, input, { silent: true })
-      .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
-      .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare still render' }); });
+      .then((data) => { if (current) setPreview({ status: 'ready', input, data, error: null }); })
+      .catch((error) => { if (current) setPreview((prev) => ({ status: 'error', data: prev.data, error: error.message || 'Could not prepare still render' })); });
     return () => { current = false; };
   }, [workId, input, rulesRevision]);
 
-  const data = preview.status === 'ready' ? preview.data : null;
+  // Only the request on screen can be queued, never one whose settings changed since.
+  const data = preview.status === 'ready' && preview.input === input ? preview.data : null;
   const item = data?.shots?.[0] ?? null;
   const skipped = data?.skipped?.[0] ?? null;
+  // The last answer keeps the automatic references on screen while its replacement loads.
+  const shown = preview.data?.shots?.[0] ?? null;
+  const noun = end ? 'end frame' : 'still';
   const renderer = data ? `${modeLabel(data.mode)}${data.model ? ` · ${data.model}` : ''}` : '';
 
   const submit = async () => {
@@ -60,7 +93,7 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
     try {
       const result = await queueFilmStills(workId, input, { silent: true });
       onQueued?.(result.jobs);
-      toast.success(`Queued still for shot ${shot.sceneId}`);
+      toast.success(`Queued ${noun} for shot ${shot.sceneId}`);
       onClose();
     } catch (error) {
       if (error.context?.jobs?.length) onQueued?.(error.context.jobs);
@@ -72,12 +105,30 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
 
   return (
     <div className="space-y-2 rounded border border-port-border bg-port-bg/50 p-2">
+      {onPatch && startFrame && (
+        <div role="group" aria-label="Frame to render" className="flex flex-wrap items-center gap-1.5">
+          {[[false, 'Start frame'], [true, 'End frame']].map(([value, name]) => (
+            <button key={name} type="button" aria-pressed={end === value} disabled={submitting}
+              className={`port-studio-btn ${end === value ? 'port-studio-btn-primary' : ''}`} onClick={() => setEnd(value)}>{name}</button>
+          ))}
+        </div>
+      )}
+      {onPatch && <FramePrompt key={end ? 'end' : 'start'} idPrefix={idPrefix} shot={shot} end={end} entry={entry} disabled={submitting} onPatch={onPatch} />}
+      {end && <p className="text-[11px] text-port-text-muted">The start frame is sent as the first reference, so the place, people and light carry over.</p>}
+      {onPatch && (
+        <FilmShotReferences label="Frame references" picks={entry?.frameReferences ?? null} automaticText="Auto: cast named in this shot"
+          automatic={(shown?.references ?? []).filter((reference) => !reference.start)} skipped={shown?.skippedReferences}
+          offers={cast?.references} offersStatus={cast?.status} moodBoardId={moodBoardId} disabled={submitting}
+          onSave={(frameReferences) => onPatch({ frameReferences })} />
+      )}
       <RecordRenderPinRow idPrefix={idPrefix} label="Renderer" autoLabel="Image Gen default"
         imageMode={pin.imageMode} imageModelId={pin.imageModelId} onChange={setPin} />
+      {blocked && <p className="text-[11px] text-port-text-muted">{blocked}</p>}
+      {!blocked && unprompted && <p className="text-xs text-port-text-muted">Describe the end frame to preview it.</p>}
       {preview.status === 'loading' && <p role="status" className="text-xs text-port-text-muted">Preparing still prompt…</p>}
       {item && (
         <p role="status" className="text-xs text-port-text">
-          Render 1 still on {renderer}. {data.estimateUsd === null ? 'No price estimate for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
+          Render 1 {noun} on {renderer}. {data.estimateUsd === null ? 'No price estimate for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
           {item.hasTake && <span className="ml-1.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">Another take</span>}
         </p>
       )}
@@ -95,7 +146,7 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
       <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(preview.error)} />
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!item || submitting} onClick={submit}>
-          {submitting ? 'Queueing…' : 'Queue still'}
+          {submitting ? 'Queueing…' : `Queue ${noun}`}
         </button>
         <button type="button" className="port-studio-btn" onClick={onClose}>Cancel</button>
       </div>
@@ -103,7 +154,7 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
   );
 }
 
-function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, onSave, savedMotion, onSaveMotion, onQueued, onClose, submitting, setSubmitting }) {
+function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onSaved, onQueued, onClose, submitting, setSubmitting }) {
   const idPrefix = useId();
   const { lane, model, label: laneLabel, modelLabel, ready } = target;
   const [picked, setPicked] = useState(null);
@@ -129,6 +180,7 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
     if (filename && videoRef.current === video) setPicked({ take: identity, filename });
   });
   const startStill = still?.filename;
+  const endFrame = shotEndFrame(shot, entry);
   const input = useMemo(() => (!blocked && !capturing && !editing && startStill && revision?.id && revision.contentHash && ready ? {
     startStill,
     draftVersionId: revision.id,
@@ -152,6 +204,8 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
     return () => { current = false; };
   }, [workId, input, rulesRevision, attempt]);
 
+  // The last answer for this renderer keeps saying what stays behind while its replacement loads.
+  const lastItem = preview?.input?.lane === lane && preview.input.model === (model || undefined) ? preview.data?.shots?.[0] : null;
   // Do not briefly enable a paid render with the last frame's quote while its replacement loads.
   const quote = input && preview?.input === input && preview.rulesRevision === rulesRevision && preview.attempt === attempt ? preview : null;
   const data = quote?.data;
@@ -195,6 +249,34 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
             onClick={grabFrame}>{capturing ? 'Saving frame…' : 'Use current frame'}</button>
         )}
       </div>
+      {onPatch && frames.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {endFrame?.src && <img className="h-10 w-16 rounded bg-port-bg object-contain" src={endFrame.src} alt="" />}
+          <div className="min-w-0 flex-1 basis-32">
+            <label htmlFor={`${idPrefix}-end`} className="mb-0.5 block text-port-text-muted">End frame</label>
+            <select id={`${idPrefix}-end`} className={`${FIELD} w-full`} value={endFrame?.filename ?? ''} disabled={submitting}
+              onChange={event => onPatch({ endFrame: event.target.value || null })}>
+              <option value="">None</option>
+              {frames.map(frame => <option key={frame.filename} value={frame.filename} disabled={frame.filename === startStill}>{frame.name || frame.filename}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+      {onPatch && onSaved && (
+        <FilmShotJoins workId={workId} shot={shot} revision={revision} startStill={startStill} endFrame={endFrame?.filename}
+          disabled={Boolean(blocked) || submitting || capturing} onSaved={onSaved}
+          onTraded={(filename) => setPicked({ take: identity, filename })}
+          grok={lane === 'grok'} layout={entry?.startFrameLayout === true} layoutSkipped={lastItem?.layoutSkipped}
+          onLayout={(startFrameLayout) => onPatch({ startFrameLayout: startFrameLayout || null })} />
+      )}
+      {endFrame && lastItem?.endFrameSkipped && <p role="status" className="text-port-warning">Renders without the end frame. {lastItem.endFrameSkipped}.</p>}
+      {onPatch && (
+        <FilmShotReferences label="Clip references" picks={entry?.clipReferences ?? null} automaticText="None. The start frame already shows the cast." resetLabel="Remove all"
+          skipped={lastItem?.skippedReferences} offers={cast?.references} offersStatus={cast?.status} moodBoardId={moodBoardId} disabled={submitting}
+          unsentText={endFrame && !lastItem?.endFrameSkipped ? 'This renderer cannot send every reference beside the end frame. Set End frame to None or choose another renderer.' : undefined}
+          onSave={(clipReferences) => onPatch({ clipReferences })} />
+      )}
+      {lastItem?.startFrameGuides && <p role="status" className="text-port-text-muted">With references, this model uses the start frame as a guide, so the clip may not open on it exactly.</p>}
       {still && !editing && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-port-text-muted tabular-nums">
           {item?.width && item?.height && <span>Request <strong className="text-port-text">{item.width}×{item.height}</strong></span>}
@@ -267,10 +349,16 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
   );
 }
 
-export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null }) {
+/**
+ * `entry` is the shot's saved finishing and `onPatch(patch)` saves into it; without `onPatch` the shot's own references
+ * and end frame are not offered. `cast` is `useFilmPromptCast`'s answer, read once `onOpen` says a form is showing.
+ * `onSaved(work, base)` takes the script a finished loop was filed in.
+ */
+export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved }) {
   const [panel, setPanel] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const target = useFilmClipRenderer();
+  const show = (next) => { setPanel(next); if (next) onOpen?.(); };
   const closeClip = () => { setPanel(null); target.pickLane(''); };
   const stillRendering = Boolean(stillJobs?.rendering?.has(shot.sceneId));
   const clipRendering = Boolean(clipJobs?.rendering?.has(shot.sceneId));
@@ -291,31 +379,40 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
             {checking ? 'Checking…' : 'Check again (no new charge)'}
           </button>
         )}
-        <FilmClipRenderer target={target} disabled={clipRendering || submitting} onPick={() => setPanel('clip')} />
+        <FilmClipRenderer target={target} disabled={clipRendering || submitting} onPick={() => show('clip')} />
         {!target.lane && (
           <button type="button" className="port-studio-btn" aria-expanded={panel === 'clip'} disabled={clipRendering}
-            onClick={() => setPanel(current => current === 'clip' ? null : 'clip')}>
+            onClick={() => show(panel === 'clip' ? null : 'clip')}>
             {clipRendering ? 'Clip rendering…' : 'Render new clip'}
           </button>
         )}
         {panel !== 'clip' && (
           <button type="button" className="port-studio-btn" aria-expanded={panel === 'still'}
-            disabled={Boolean(reason) || stillRendering}
-            onClick={() => setPanel(current => current === 'still' ? null : 'still')}>
+            disabled={(Boolean(reason) && panel !== 'still') || stillRendering}
+            onClick={() => show(panel === 'still' ? null : 'still')}>
             {stillRendering ? 'Still rendering…' : 'Render new still'}
           </button>
         )}
+        {panel !== 'clip' && (
+          <button type="button" className="port-studio-btn" aria-expanded={panel === 'loop'} disabled={Boolean(reason) && panel !== 'loop'}
+            onClick={() => show(panel === 'loop' ? null : 'loop')}>Make GIF loop</button>
+        )}
       </div>
-      {reason && panel !== 'clip' && <p className="text-[11px] text-port-text-muted">{reason}</p>}
+      {reason && !panel && <p className="text-[11px] text-port-text-muted">{reason}</p>}
       {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}
-      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last clip failed: {clipFailed.error || 'render failed'}<FfmpegSettingsLink error={clipFailed.error} /></p>}
-      {panel === 'still' && !reason && (
-        <InlineStillForm workId={workId} shot={shot} revision={revision} onQueued={stillJobs?.add} onClose={() => setPanel(null)} />
+      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last {clipFailed.extension ? 'extension' : 'clip'} failed: {clipFailed.error || 'render failed'}{clipFailed.extension && !clipFailed.collectable ? ' To try again, extend the take.' : ''}<FfmpegSettingsLink error={clipFailed.error} /></p>}
+      {panel === 'still' && !stillRendering && (
+        <InlineStillForm workId={workId} shot={shot} revision={revision} blocked={reason} entry={entry} onPatch={stable ? onPatch : null}
+          cast={cast} moodBoardId={moodBoardId} onQueued={stillJobs?.add} onClose={() => setPanel(null)} />
+      )}
+      {panel === 'loop' && (
+        <FilmFrameLoop workId={workId} shot={shot} revision={revision} blocked={reason} onSaved={onSaved} onClose={() => setPanel(null)} />
       )}
       {panel === 'clip' && (
         <InlineClipForm workId={workId} shot={shot} revision={revision} target={target}
           take={take} videoRef={videoRef} onKeep={stable ? onKeep : null} onSave={stable ? onSave : null}
-          savedMotion={savedMotion} onSaveMotion={onSaveMotion}
+          savedMotion={savedMotion} onSaveMotion={onSaveMotion} onSaved={onSaved}
+          entry={entry} onPatch={stable ? onPatch : null} cast={cast} moodBoardId={moodBoardId}
           blocked={clipRendering ? 'A clip is already rendering.' : reason} submitting={submitting} setSubmitting={setSubmitting}
           onQueued={clipJobs?.add} onClose={closeClip} />
       )}

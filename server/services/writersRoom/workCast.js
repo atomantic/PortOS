@@ -10,13 +10,16 @@
 import { rejectedReferenceKeys } from '../../lib/catalog/catalogMediaLibrary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { explicitSheetFile } from '../../lib/film/filmShotPrompt.js';
+import { FILM_PICTURE_FILE } from '../../lib/film/shotFrames.js';
+import { musicVideoLinkedCastReferences } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { isEmptyScalar, isPlainObject } from '../../lib/objects.js';
 import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
-import { PHOTOGRAPHIC_SHEET_VARIANT_LABELS } from '../../lib/sheetPointers.js';
+import { listSheetPointers, PHOTOGRAPHIC_SHEET_VARIANT_LABELS } from '../../lib/sheetPointers.js';
 import { normalizeBibleName } from '../../lib/story/storyBible.js';
 import { normalizeSlugline } from '../../lib/scenePrompt.js';
 import * as catalogDB from '../catalog/catalogDB.js';
 import { listCharacters } from './characters.js';
+import { listObjects } from './objects.js';
 import { listPlaces } from './places.js';
 
 const isEmpty = (value) => isEmptyScalar(value) || (isPlainObject(value) && Object.keys(value).length === 0);
@@ -110,6 +113,41 @@ export async function loadWorkCast(workId) {
   return { ...cast, characters: await withGuideSheets(cast.characters, linked.map((row) => row?.ingredient).filter(Boolean)) };
 }
 
+/** Every picture a cast, place or object record names itself: its sheets, then its guides, main image and other images. */
+export const recordPictures = (entry) => [...new Set([
+  ...listSheetPointers(entry).map((sheet) => sheet.filename), ...(entry.guideSheets ?? []).map((sheet) => sheet.filename), entry.primaryImageRef, ...(entry.imageRefs ?? []),
+].filter(Boolean))];
+
+/**
+ * The reference pictures a shot can pick from: `[{ filename, name, role }]`, cast then places then objects. The linked
+ * Catalog records offer the same approved pictures as a Music Video shot's picker; the bible's own come after.
+ * Files gone from this machine are left out.
+ */
+function offeredReferences({ characters, places, objects, linked, media }) {
+  const kinds = [['character', 'character', characters], ['place', 'set', places], ['object', 'prop', objects]];
+  const subjects = linked.filter((item) => kinds.some(([kind]) => kind === item.type))
+    .map((item) => ({ id: item.id, ingredientId: item.id, kind: item.type, name: item.name }));
+  const catalog = musicVideoLinkedCastReferences({ concept: { subjects } }, Object.fromEntries(media))
+    .map((reference) => ({ filename: reference.imageId, name: reference.label, role: reference.role }));
+  const bible = kinds.flatMap(([, role, entries]) => entries.flatMap((entry) => recordPictures(entry)
+    .map((filename) => ({ filename, name: entry.name || entry.slugline || filename, role }))));
+  const offers = new Map();
+  for (const role of ['character', 'set', 'prop']) {
+    for (const offer of [...catalog, ...bible]) {
+      if (offer.role === role && !offers.has(offer.filename) && FILM_PICTURE_FILE.test(offer.filename) && fileExists(offer)) offers.set(offer.filename, offer);
+    }
+  }
+  return [...offers.values()];
+}
+
+/** `loadWorkCast` plus `references`, what the shot editor offers to send with a frame or clip. */
+export async function loadWorkCastReferences(workId) {
+  const [cast, objects, rows] = await Promise.all([loadWorkCast(workId), listObjects(workId), catalogDB.listIngredientsForRef('work', workId)]);
+  const linked = [...new Map(rows.map((row) => row?.ingredient).filter(Boolean).map((item) => [item.id, item])).values()];
+  const media = linked.length ? await catalogDB.listMediaForIngredients(linked.map((item) => item.id)) : new Map();
+  return { ...cast, references: offeredReferences({ ...cast, objects, linked, media }) };
+}
+
 /**
  * Save the director's pick among a character's guide sheets as that Catalog record's explicit sheet pointer
  * (removable in Casting's Sheets panel), and answer the fresh cast.
@@ -133,5 +171,5 @@ export async function chooseWorkCastGuideSheet(workId, { ingredientId, filename 
   catalogEvents.emit('primitive-changed', { ingredientId: result.ingredient.id });
   await projectToCanon(result.ingredient.id, result.ingredient);
   console.log(`🎬 Film cast sheet chosen: ${filename} for ${result.ingredient.id}`);
-  return loadWorkCast(workId);
+  return loadWorkCastReferences(workId);
 }

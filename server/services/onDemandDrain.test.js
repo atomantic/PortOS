@@ -954,3 +954,23 @@ it('retires only the unused prepared Stitch input if normal pending persistence 
   expect(mocks.abandonStitchEvaluation).toHaveBeenCalledExactlyOnceWith(task);
   expect(mocks.finishPreflightCard).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ reason: 'existing-task' }));
 });
+
+describe.each(ENGINES)('%s — explicit Stitch evaluation feedback', (_name, makeAdapter) => {
+  it('threads the exact current app hold through the manual Run path without spawning or charging cadence twice', async () => {
+    const request = appRequest({ taskType: 'stitch-evaluation', origin: 'user' });
+    const skip = { gate: 'input-hook', reason: 'stitch-evaluation-no-selectable-options', detail: 'Ten active insights have no verified rank.' };
+    mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+    mocks.getOnDemandRequests.mockResolvedValue([request]);
+    mocks.applyOnDemandRunResets.mockResolvedValue(true);
+    mocks.prepareManagedAppImprovementTask.mockImplementation(async (_type, app) => {
+      await mocks.recordExecution('stitch-evaluation', app.id);
+      return { task: null, skip };
+    });
+    const { adapter, spawned } = makeAdapter();
+    await drainOnDemandRequests({ state: STATE }, adapter);
+    expect(mocks.emitOnDemandEmpty).toHaveBeenCalledWith(expect.objectContaining({ request, targetApp: expect.objectContaining({ id: APP.id }), skip }));
+    expect(mocks.recordExecution).toHaveBeenCalledExactlyOnceWith('stitch-evaluation', APP.id);
+    expect(mocks.addTask).not.toHaveBeenCalled();
+    expect(spawned).toEqual([]);
+  });
+});

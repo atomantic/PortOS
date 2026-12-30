@@ -5,7 +5,7 @@ import ClipRefinementDrawer from '../../media/ClipRefinementDrawer.jsx';
 import ClipRefinementForm from '../../media/ClipRefinementForm.jsx';
 import { getClipRefinementOptions, previewMusicVideoClipRefinement, refineMusicVideoClip } from '../../../services/apiMusicVideo.js';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
-import SceneReferencePicker from './SceneReferencePicker.jsx';
+import ShotReferencePicker from '../../shotStudio/ShotReferencePicker.jsx';
 
 function RefinementReferences({ options, selected, limit, onChange, disabled }) {
   const [adding, setAdding] = useState(false);
@@ -35,7 +35,7 @@ function RefinementReferences({ options, selected, limit, onChange, disabled }) 
           );
         })}
       </ol>
-      <SceneReferencePicker open={open} references={available} label="Refinement references to add"
+      <ShotReferencePicker open={open} references={available} label="Refinement references to add"
         hint="Only images you select here are sent." onClose={() => setAdding(false)}
         tileProps={(ref) => ({ onClick: () => { onChange([...selected, ref.id]); setAdding(false); } })} />
     </div>

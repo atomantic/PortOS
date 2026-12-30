@@ -5,6 +5,7 @@ import { normalizeFilmLook } from './filmLook.js';
 import { isTimelineCrop, MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { cleanShotCamera } from './camera/filmCameraSetups.js';
+import { cleanShotReferences, FILM_PICTURE_FILE } from './shotFrames.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
 
 /** Keep only the finishing fields a shot may carry; null when none remain. */
@@ -28,6 +29,14 @@ export function cleanShotFinishing(entry) {
   // The motion text is kept while Motion from still is off, so turning it back on restores it (#25114).
   if (entry.motionMode === true) cleaned.motionMode = true;
   if (typeof entry.motionPrompt === 'string' && entry.motionPrompt.trim()) cleaned.motionPrompt = entry.motionPrompt;
+  // An empty frame list is a choice (send no sheets); absent is Automatic. A clip carries only what was picked.
+  const frameReferences = cleanShotReferences(entry.frameReferences);
+  if (frameReferences) cleaned.frameReferences = frameReferences;
+  const clipReferences = cleanShotReferences(entry.clipReferences);
+  if (clipReferences?.length) cleaned.clipReferences = clipReferences;
+  if (typeof entry.endFrame === 'string' && FILM_PICTURE_FILE.test(entry.endFrame)) cleaned.endFrame = entry.endFrame;
+  if (typeof entry.endFramePrompt === 'string' && entry.endFramePrompt.trim()) cleaned.endFramePrompt = entry.endFramePrompt;
+  if (entry.startFrameLayout === true) cleaned.startFrameLayout = true;
   // Absent means 0 (or off) for these, so a zero or false is dropped rather than stored.
   if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(MAX_VOLUME, entry.clipVolume);
   if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;

@@ -145,6 +145,14 @@ export const MODEL_OVERRIDE_CAPABLE_MODES = Object.freeze(
 /** Can a per-render `cloudModel` replace `mode`'s saved default model? */
 export const supportsCloudModelOverride = (mode) => MODEL_OVERRIDE_CAPABLE_MODES.includes(mode);
 
+/** The longest prompt a hosted image model takes, as `{ max, label }`, or null when its catalog names no limit. */
+export const hostedImagePromptLimit = ({ mode, modelId } = {}) => {
+  const model = mode === IMAGE_GEN_MODE.RUNWAY ? getRunwayImageModel(modelId)
+    : mode === IMAGE_GEN_MODE.HIGGSFIELD ? higgsfieldImageFamily(modelId) : null;
+  const max = model?.promptMaxChars ?? model?.promptMax;
+  return max ? { max, label: model.label } : null;
+};
+
 /**
  * How many input images (init + reference, combined) `mode`'s image tool accepts; `null` for a
  * non-cloud mode (local is bounded by the form's slot count, external is rejected earlier by

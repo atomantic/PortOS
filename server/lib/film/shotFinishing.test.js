@@ -12,6 +12,18 @@ describe('Film shot prompt in finishing', () => {
     expect(cleanShotFinishing({ prompt: null, cutEffect: 'flash' })).toEqual({ cutEffect: 'flash' });
   });
 
+  it('keeps picked references and the end frame, tells an empty frame list from automatic, and drops what is unusable', () => {
+    const pick = { filename: 'sheet.png', name: 'Example', role: 'character' };
+    const entry = { frameReferences: [], clipReferences: [pick], endFrame: 'end.png', endFramePrompt: 'The lamp is dark.' };
+    expect(shotFinishingSchema.safeParse(entry).success).toBe(true);
+    expect(cleanShotFinishing(entry)).toEqual(entry);
+    expect(cleanShotFinishing({ frameReferences: null, clipReferences: [], endFrame: '../x.png', endFramePrompt: ' ' }) ?? {}).toEqual({});
+    expect(cleanShotFinishing({ frameReferences: [pick, pick, { filename: 'clip.mp4' }] })).toEqual({ frameReferences: [pick] });
+    for (const bad of [{ endFrame: 'clip.mp4' }, { frameReferences: [{ ...pick, filename: '../sheet.png' }] }, { clipReferences: Array(17).fill(pick) }]) {
+      expect(shotFinishingSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
   it('accepts a prompt at the limit through the finishing save schema', () => {
     const prompt = 'x'.repeat(FILM_SHOT_PROMPT_MAX);
     const parsed = writersRoomFinishingSchema.parse({ baseRevision: null, shots: { A1: { prompt } } });

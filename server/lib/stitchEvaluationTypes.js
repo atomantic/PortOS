@@ -16,3 +16,24 @@ export function applyStitchEvaluationDelivery(metadata) {
   delete metadata.pipeline;
   return metadata;
 }
+
+/** One prepared cohort authorizes only one evaluation attempt. Close its
+ * queue row without claiming delivery success; retry means a fresh app run. */
+export function retireStitchEvaluationTask(task, reason, category) {
+  const note = `${reason || 'Stitch evaluation did not complete.'} Run a fresh app evaluation from its scheduled task; this attempt cannot be replayed.`;
+  return {
+    status: 'completed',
+    metadata: {
+      ...task.metadata,
+      retryPendingCleanup: undefined,
+      retryPendingSince: undefined,
+      blockedReason: undefined,
+      blockedCategory: undefined,
+      blockedAt: undefined,
+      cooldownUntil: undefined,
+      lastErrorCategory: category || 'stitch-evaluation-incomplete',
+      taskOutcomeNote: note,
+      taskOutcome: { status: 'incomplete', reason: note },
+    },
+  };
+}

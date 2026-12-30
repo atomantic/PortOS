@@ -3,7 +3,7 @@
  * jobs of one kind (`image` stills, `video` clips), tagged `filmShot`.
  *
  * Listing, canceling the queued ones and retrying the failed ones are the same for both batches, so a
- * shot rendering twice (and billing twice) is guarded in one place. `hasPicture(shot)` says what a
+ * shot rendering twice (and billing twice) is guarded in one place. `hasPicture(shot, tag)` says what a
  * finished batch leaves on a shot: any picture for stills, a clip take for clips.
  */
 import { filmScript } from '../../lib/film/filmScript.js';
@@ -12,6 +12,14 @@ import { retryCostUsd } from '../../lib/video/renderRetryPrice.js';
 const MAX_JOB_ERROR_CHARS = 300;
 
 export const isInFlight = job => job.status === 'queued' || job.status === 'running';
+// An extension of a clip take (videoGen/extendHosted.js) is tagged like a render but is not the shot's render.
+const isExtension = job => Boolean(job.params.filmShot.expected?.extendedFrom);
+// What the board needs to know if this job fails: an end frame or an edit of a still is offered for retry although the shot
+// already has a picture, an extension never is.
+const jobFlags = job => ({
+  ...(job.params.filmShot.frame === 'end' || job.params.filmShot.refine ? { addsTake: true } : {}),
+  ...(isExtension(job) ? { extension: true } : {}),
+});
 const finishedAt = job => String(job.completedAt || job.queuedAt || '');
 
 /** Every `kind` job tagged with this work's `filmShot`, in any state the queue and its archive still hold. */
@@ -66,7 +74,7 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
   const collectable = await collectableFilmShotJobs(jobs, matches);
   return {
     jobs: jobs.filter(isInFlight)
-      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status })),
+      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status, ...jobFlags(job) })),
     failed: ended.map((newest) => {
       const { shotId } = newest.params.filmShot;
       const job = collectable.get(shotId) ?? newest;
@@ -74,6 +82,7 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
         jobId: job.id, shotId, draftId: job.params.filmShot.draftId, status: job.status,
         error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_JOB_ERROR_CHARS) : null,
         ...(collectable.has(shotId) ? { collectable: true } : {}),
+        ...jobFlags(job),
         retryCostUsd: collectable.has(shotId) || !matches(job) ? 0 : priceOf(job),
       };
     }),
@@ -129,14 +138,16 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
   const [{ shots, isInLineage, isChanged, matches }, { retryMediaJob }, jobs] = await Promise.all([
     loadShotMatch(workId, currentExpectation), import('../mediaJobRetry/retryMediaJob.js'), workFilmJobs(workId, kind),
   ]);
-  const collectable = await collectableFilmShotJobs(jobs, matches);
+  // A failed extension is sent again only from its take, after a new preview.
+  const renders = jobs.filter(job => !isExtension(job));
+  const collectable = await collectableFilmShotJobs(renders, matches);
   const out = { retried: 0, skipped: 0, failed: 0, jobs: [], changed: [] };
   let reason = null;
-  for (const newest of newestPerShot(jobs)) {
+  for (const newest of newestPerShot(renders)) {
     const { shotId } = newest.params.filmShot;
     if (newest.status !== 'failed' && !collectable.has(shotId)) continue;
     const shot = shots.get(shotId);
-    if (!shot || hasPicture(shot)) {
+    if (!shot || hasPicture(shot, newest.params.filmShot)) {
       out.skipped += 1;
       continue;
     }
@@ -153,7 +164,7 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
     }
     try {
       const result = await retryMediaJob(job, {});
-      out.jobs.push({ jobId: result.jobId, shotId, retriedFrom: job.id });
+      out.jobs.push({ jobId: result.jobId, shotId, ...jobFlags(job), retriedFrom: job.id });
       out.retried += 1;
     } catch (err) {
       console.log(`⚠️ film ${kind} retry-failed ${workId}/${shotId} skipped: ${err.message}`);

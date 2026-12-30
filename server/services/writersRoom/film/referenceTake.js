@@ -19,7 +19,6 @@ import { filmScript, insertFilmTake, stableFilmShotIds } from '../../../lib/film
 import { matchShotCast } from '../../../lib/film/filmShotPrompt.js';
 import { referenceLegend, referenceOmissions, tagReferences } from '../../../lib/film/reference/referenceTake.js';
 import { resolveGalleryImage, resolveGalleryVideo, resolveImageRef } from '../../../lib/pathSafety.js';
-import { listSheetPointers } from '../../../lib/sheetPointers.js';
 import { filmContinuityContext } from '../../continuityAudit/ledger.js';
 import { applyContinuityText, continuityForRender } from '../../continuityAudit/renderInputs.js';
 import { withFilmHouseRules } from '../../productionRules/houseRules.js';
@@ -30,7 +29,7 @@ import { inspectMotionReference, previewMotionReference, submitMotionReference }
 import { getHistoryItem } from '../../videoGen/history.js';
 import { editDescendantDraftBody, onceDraftTextArrives } from '../drafts.js';
 import { checkedFilmScript, composeFilmShot } from '../filmStills.js';
-import { loadWorkCast } from '../workCast.js';
+import { loadWorkCast, recordPictures } from '../workCast.js';
 import { getWorkWithBody } from '../workManifest.js';
 import { OPEN_STATUSES, patchReferenceRun, readReferenceRuns, releaseReferenceRun, reserveReferenceRun } from './referenceRuns.js';
 import { filmSpendOwner } from '../../../lib/musicVideo/musicVideoSpend.js';
@@ -39,7 +38,6 @@ const fail = (message, status = 422, code = 'FILM_REFERENCE_TAKE') => new Server
 const stale = (message) => fail(message, 409, 'FILM_REFERENCE_STALE');
 const checkRun = createKeyCachedQueue();
 const isMp4 = (filename) => extname(filename).toLowerCase() === '.mp4';
-const guideFiles = (entry) => [...new Set([...listSheetPointers(entry).map((sheet) => sheet.filename), ...(entry.guideSheets ?? []).map((sheet) => sheet.filename), entry.primaryImageRef, ...(entry.imageRefs ?? [])].filter(Boolean))];
 
 const locate = (filename) => {
   const gallery = resolveGalleryImage(filename);
@@ -56,7 +54,7 @@ function offeredGuides({ shot, scenes, characters, places, matched, chips }) {
   const offer = (filename, guide) => { if (!guides.has(filename)) guides.set(filename, { filename, ...guide, ...(locate(filename) ?? { path: null, url: null }) }); };
   const inShot = new Set([...matched.characters.map((entry) => entry.id), matched.place?.id].filter(Boolean));
   for (const [role, entries] of [['cast', characters], ['set', places]]) {
-    for (const entry of entries) for (const filename of guideFiles(entry)) offer(filename, { role, name: entry.name || entry.slugline, inShot: inShot.has(entry.id) });
+    for (const entry of entries) for (const filename of recordPictures(entry)) offer(filename, { role, name: entry.name || entry.slugline, inShot: inShot.has(entry.id) });
   }
   for (const chip of chips) for (const filename of chip.referenceImages) offer(filename, { role: 'continuity', name: chip.label, inShot: true });
   const at = scenes.indexOf(shot);
@@ -186,7 +184,7 @@ export async function previewFilmReferenceTake(workId, shotId, input) {
   const blockers = [];
   if (live.credits === null) blockers.push({ code: 'FILM_REFERENCE_QUOTE_UNAVAILABLE', message: 'Runway did not quote this combination, so it cannot be sent.' });
   if (open) { const { code, message } = duplicate(open); blockers.push({ code, message }); }
-  const guidesOf = (role) => (entry) => ({ name: entry.name || entry.slugline, guides: guideFiles(entry).filter((file) => guides.get(file)?.role === role && guides.get(file).path) });
+  const guidesOf = (role) => (entry) => ({ name: entry.name || entry.slugline, guides: recordPictures(entry).filter((file) => guides.get(file)?.role === role && guides.get(file).path) });
   return {
     dryRun: true, use: 'motion-reference', revision: plan.revision,
     source: { filename: motion.filename, label: motion.label, durationSec: motion.durationSeconds },

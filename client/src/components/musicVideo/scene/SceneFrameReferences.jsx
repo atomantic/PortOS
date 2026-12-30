@@ -6,7 +6,7 @@ import { MUSIC_VIDEO_OTHER_REFERENCES_NOTE } from '../../../../../server/lib/mus
 import { musicVideoCameoReferences } from '../../../../../server/lib/musicVideo/musicVideoCameos.js';
 import { isIncludedShotReference } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
 import MediaImage from '../../MediaImage';
-import SceneReferencePicker from './SceneReferencePicker.jsx';
+import ShotReferencePicker from '../../shotStudio/ShotReferencePicker.jsx';
 import InfoTooltip from '../../ui/InfoTooltip';
 import CastGuidesRetry from '../cast/CastGuidesRetry.jsx';
 
@@ -137,11 +137,11 @@ export default function SceneFrameReferences({ project, scene, castMedia = null,
       {!locked && musicVideoMissingFrameLinkedPicks(project, scene, castMedia).length > 0 && <p className="text-[11px] text-port-warning">A picked cast reference is unavailable, so frames will not render. Reload to try again, or use Back to auto.</p>}
       {notOffered.length > 0 && <p className="text-[11px] text-port-warning">Left out of new renders because the catalog check-in does not offer {notOffered.map(nameOf).join(', ')}. Offer {notOffered.length === 1 ? 'it' : 'them'} on the catalog record, add a replacement here, or use Back to auto.</p>}
       {chosen.length === 0 && <p className="text-[11px] text-port-text-muted">No shot references selected. Mood-board images may fill available slots.</p>}
-      <SceneReferencePicker open={adding && !full} references={others} label="References to add" hint={PICKER_HINT}
+      <ShotReferencePicker open={adding && !full} references={others} label="References to add" hint={PICKER_HINT}
         onClose={() => { setAdding(false); setPreview(null); }} onFilterChange={() => setPreview(null)}
         tileProps={(ref) => ({ disabled: locked, onClick: unlessLongPress(() => { set([...ids, ref.id]); setAdding(false); setPreview(null); }), ...previewProps(ref) })}>
         {adding && previewFigure}
-      </SceneReferencePicker>
+      </ShotReferencePicker>
       {!adding && previewFigure}
       {chosen.length > 0 && (
         <details className="text-[11px] text-port-text-muted">

@@ -135,6 +135,41 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(hook).toHaveBeenCalledWith(expect.objectContaining({ summary, payload }));
   });
 
+  it('does not dispatch recovered Stitch output or retry a dead evaluation', async () => {
+    const task = { ...TASK, status: 'in_progress', metadata: {
+      ...TASK.metadata, analysisType: 'stitch-evaluation', stitchEvaluationId: 'lost-input',
+      lastSpawnedAt: '2026-09-10T00:00:00Z', totalSpawnCount: '1',
+    } };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.completionTaskDispatch = { taskId: task.id, taskType: task.taskType,
+      expected: [['claimedBy', 'local'], ['claimedAt', task.metadata.lastSpawnedAt],
+        ['lastSpawnedAt', task.metadata.lastSpawnedAt], ['totalSpawnCount', 1]] };
+    expect(await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 }))
+      .toMatchObject({ success: false, taskOutcome: { status: 'incomplete' } });
+    expect(hook).not.toHaveBeenCalled();
+    expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({
+      status: 'completed', metadata: expect.objectContaining({
+        taskOutcome: expect.objectContaining({ status: 'incomplete' }),
+      }),
+    }), 'internal', expect.objectContaining({ recoveryOwner: { id: persistedAgent.id, startedAt: persistedAgent.startedAt } }));
+  });
+
+  it.each([false, true])('does not change a newer task when dead Stitch receipt is missing/stale (stale=%s)', async stale => {
+    const task = { ...TASK, status: 'pending', metadata: {
+      ...TASK.metadata, analysisType: 'stitch-evaluation', stitchEvaluationId: 'new-input',
+      lastSpawnedAt: '2026-09-10T01:00:00Z', totalSpawnCount: '2',
+    } };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.taskAnalysisType = 'stitch-evaluation';
+    if (stale) persistedAgent.metadata.completionTaskDispatch = { taskId: task.id, taskType: task.taskType,
+      expected: [['claimedBy', 'local'], ['claimedAt', persistedAgent.startedAt],
+        ['lastSpawnedAt', persistedAgent.startedAt], ['totalSpawnCount', 1]] };
+    expect(await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 }))
+      .toMatchObject({ success: false });
+    expect(hook).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
   it('persists a withheld PR decision without queuing another agent', async () => {
     const task = { ...TASK, metadata: { ...TASK.metadata, analysisType: 'pr-reviewer' } };
     hook.mockResolvedValue({ action: 'processed', reviewWithheld: 'PR #7: CI checks changed' });
@@ -1437,6 +1472,21 @@ describe('permanent output-hook rejection (#6124)', () => {
     // The task's retry decision is resolved once, against the final verdict —
     // not once for the run's own failure and again for the escalation (#9645).
     expect(resolveFailedTaskUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a failed one-use Stitch evaluation without retrying or claiming success', async () => {
+    getTaskOutputHook.mockResolvedValue(async () => ({
+      accepted: false, success: false, reason: 'stitch-evaluation-invalid-decision',
+    }));
+    expect(await finish({ category: 'unknown' }, { analysisType: 'stitch-evaluation', stitchEvaluationId: 'once' }))
+      .toMatchObject({ success: false });
+    expect(updateTask).toHaveBeenCalledWith(TASK.id, expect.objectContaining({
+      status: 'completed', metadata: expect.objectContaining({
+        taskOutcome: expect.objectContaining({ status: 'incomplete', reason: expect.stringContaining('fresh app evaluation') }),
+      }),
+    }), 'internal');
+    expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
+    expect(completeAgent).toHaveBeenCalledWith('agent-rejected', expect.objectContaining({ success: false }));
   });
 
   it('leaves a named failure on its ordinary retry path', async () => {

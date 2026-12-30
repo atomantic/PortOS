@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { Search, X } from '../../icons';
-import MediaImage from '../../MediaImage';
-import Modal from '../../ui/Modal';
+import { Search, X } from '../icons';
+import MediaImage from '../MediaImage';
+import Modal from '../ui/Modal';
 
 const CATEGORIES = [
   { id: 'all', label: 'All' },
@@ -63,17 +63,17 @@ function ReferenceGallery({ references, label, tileProps, onFilterChange, childr
 }
 
 /** The gallery a shot's references are added from: every choice as a tile large enough to tell its sheets apart. */
-export default function SceneReferencePicker({ open, references, label, hint, onClose, tileProps, onFilterChange, children }) {
+export default function ShotReferencePicker({ open, references, label, hint, onClose, tileProps, onFilterChange, children }) {
   return (
     <Modal open={open} onClose={onClose} size="xl" usePortal
       panelClassName="bg-port-card border border-port-border rounded-xl flex flex-col" ariaLabel={label}>
       <div className="flex items-center justify-between gap-2 p-4 border-b border-port-border">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-white">{label}</h2>
-          {hint && <p className="text-sm text-gray-400">{hint}</p>}
+          {hint && <p className="text-sm text-port-text-muted">{hint}</p>}
         </div>
         <button type="button" onClick={onClose} aria-label="Close reference picker"
-          className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-400 hover:text-white">
+          className="min-h-11 min-w-11 flex items-center justify-center rounded text-port-text-muted hover:text-white">
           <X size={18} aria-hidden="true" />
         </button>
       </div>

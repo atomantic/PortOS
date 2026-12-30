@@ -196,6 +196,7 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'code-review',
   'cos-persistent-mind',
   'digital-twin',
+  'film-still-check', // judge a rendered still; the director sees the exact prompt, so nothing is added
   'goal-check-in',
   'goal-decomposition',
   'goal-organization',

@@ -158,7 +158,11 @@ export async function resolveTaskInputHook(app, taskType, taskSchedule, { ignore
     // A local evaluator cooldown/active batch is a deferral, not another
     // check. Advancing the schedule here would delay it an extra interval.
     if (!deferredEvaluation) await taskSchedule.recordExecution(taskType, app.id);
-    return deferredEvaluation ? { skip: true, deferred: true, reason: input.skip.reason } : { skip: true };
+    // Preserve the evaluator's current, server-authored preflight detail for
+    // the explicit Run feedback. Ordinary task hooks keep their existing shape.
+    if (evaluation) return { skip: true, ...(deferredEvaluation ? { deferred: true } : {}),
+      reason: input.skip.reason, detail: typeof input.skip.detail === 'string' ? input.skip.detail : null };
+    return { skip: true };
   }
   return {
     skip: false,
@@ -415,7 +419,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // counts in-flight tasks against a budget must not count the run that just
   // finished and already recorded itself (#3179).
   const inputHook = await resolveTaskInputHook(app, taskType, taskSchedule, { ignoreTaskId, onDemand, onDemandOrigin });
-  if (inputHook.skip) return skipped(inputHook.deferred ? 'stitch-evaluation-deferred' : 'input-hook', { reason: inputHook.reason });
+  if (inputHook.skip) return skipped(inputHook.deferred ? 'stitch-evaluation-deferred' : 'input-hook', { reason: inputHook.reason, detail: inputHook.detail });
   const { hookPrompt, hookOverride, hookMetadata } = inputHook;
 
   // claim-work single-source router: `taskType` stays 'claim-work' for

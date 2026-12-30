@@ -19,15 +19,20 @@
  */
 
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
-import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives } from '../writersRoom/local.js';
+import { editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives, updateDraftShotFinishing } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { clipTravelOf } from '../videoGen/clipTravel.js';
 import { filmScript, filmTakeLabel, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
+import { shotEndFrame } from '../../lib/film/shotFrames.js';
 
-// A refinement (#25120) names its edit, so the alternate reads apart from the take it was made from.
+// A refinement (#25120) or an extension names what it did, so the alternate reads apart from the take it was made from.
 function takeLabel(job, shot) {
-  const intent = job.params?.refinement ? (job.params.refinement.intent === 'lighting' ? 'Lighting edit' : 'Refined') : '';
-  return filmTakeLabel(shot, { kind: job.kind, modelId: job.params?.modelId, detail: intent });
+  const { refinement, extendedFrom, filmShot, modelId } = job.params ?? {};
+  const detail = extendedFrom ? 'Extended'
+    : refinement ? (refinement.intent === 'lighting' ? 'Lighting edit' : 'Refined')
+      : filmShot?.refine ? 'Refined'
+        : filmShot?.frame === 'end' ? 'End frame' : '';
+  return filmTakeLabel(shot, { kind: job.kind, modelId, detail });
 }
 
 const hook = createMediaJobImageHook({
@@ -36,7 +41,7 @@ const hook = createMediaJobImageHook({
   kind: ['image', 'video'],
   tagKey: 'filmShot',
   identify: (tag) => (tag?.workId && tag.draftId && tag.shotId
-    ? { workId: tag.workId, draftId: tag.draftId, shotId: tag.shotId, onlyWithoutTake: tag.onlyWithoutTake === true }
+    ? { workId: tag.workId, draftId: tag.draftId, shotId: tag.shotId, onlyWithoutTake: tag.onlyWithoutTake === true, endFrame: tag.frame === 'end' }
     : null),
   // A video's history id is its job id; its file is `<id>.mp4` unless the history says otherwise.
   extractResult: (job) => {
@@ -48,7 +53,7 @@ const hook = createMediaJobImageHook({
   // Takes for one work share one draft file.
   serializeKey: ({ workId }) => workId,
   describe: ({ workId, shotId }) => `${workId}/${shotId}`,
-  attach: async ({ workId, draftId, shotId, onlyWithoutTake, filename, videoHistoryId, job }) => {
+  attach: async ({ workId, draftId, shotId, onlyWithoutTake, endFrame, filename, videoHistoryId, job }) => {
     const file = filename || (await getHistoryItem(videoHistoryId))?.filename || `${videoHistoryId}.mp4`;
     let gainedTake = false;
     let shotGone = false;
@@ -70,6 +75,13 @@ const hook = createMediaJobImageHook({
       console.log(`🎬 film take ${file} not filed on ${workId}/${shotId}: ${reason}`);
       if (result.status === 'inactive' || shotGone) announceFilmTakeSkipped(workId, shotId, result.status === 'inactive' ? 'inactive' : 'shot-gone');
       return null;
+    }
+    // The first end frame made for a shot becomes its end frame; one already chosen stays.
+    if (endFrame) {
+      await updateDraftShotFinishing(workId, result.manifest.activeDraftVersionId, shotId, (entry, script) => {
+        const shot = filmScript(script ?? result.body).scenes.find(item => item.sceneId === shotId);
+        return shotEndFrame(shot, entry) ? undefined : { ...entry, endFrame: file };
+      });
     }
     return { file };
   },

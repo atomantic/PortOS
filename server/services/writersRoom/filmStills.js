@@ -18,7 +18,8 @@
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { frameSize, generationFrame } from '../../lib/film/filmFrame.js';
-import { filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { shotEndFrame } from '../../lib/film/shotFrames.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
@@ -44,14 +45,17 @@ function shotVisual(shot, saved) {
 
 /**
  * The saved active draft `input` was read from, its parsed script and the shots a take can be filed under.
- * Refuses (409) a draft that changed since the panel read it, and a script with note issues. Shared by the
- * stills and clips batches.
+ * Refuses (409) a draft, or shot settings when `input` names their revision, that changed since
+ * the panel read them, and a script with note issues. Shared by the stills and clips batches.
  */
 export function checkedFilmScript(work, body, input) {
   const active = work.drafts?.find(draft => draft.id === work.activeDraftVersionId);
   if (active?.id !== input.draftVersionId || active.contentHash !== input.expectedContentHash
       || createHash('sha256').update(body).digest('hex') !== input.expectedContentHash) {
     throw fail('The script changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
+  }
+  if (input.expectedFinishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.expectedFinishingRevision) {
+    throw fail('The shot finishing changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
   }
   const plan = filmScript(body);
   if (plan.issues.length) throw fail(plan.issues[0]);
@@ -61,24 +65,55 @@ export function checkedFilmScript(work, body, input) {
 /**
  * One shot as a batch renders it: the prompt the shot panel composes, its labelled additions and the cast's reference sheets.
  * `clip` composes the clip made from the shot's still, which sends the director's motion text when Motion from still is on (#25114).
+ * `end` composes the shot's end frame: its own prompt, with the start frame as the first reference.
+ *
+ * `refine` composes an edit of one of the shot's stills: the instruction as written, with that still as the first reference.
+ *
+ * `picked` says the references are the director's own. `inputs` names those, the start or end frame and a refine's
+ * source for the prompt hash, so a failed render is not retried with files the shot no longer uses.
  */
-export function composeFilmShot(work, active, shot, { characters, places, clip = false }) {
+export function composeFilmShot(work, active, shot, { characters, places, clip = false, end = false, refine = null }) {
   const finishing = active.finishing?.shots?.[shot.sceneId];
-  const visual = shotVisual(shot, finishing?.prompt);
-  const { prompt, additions, referenceFiles, references, guideChoices, motion } = composeShotPrompt({
+  const visual = end ? { text: finishing?.endFramePrompt?.trim() ?? '', composed: false } : shotVisual(shot, finishing?.prompt);
+  const picked = (clip ? finishing?.clipReferences : finishing?.frameReferences) ?? null;
+  const { prompt, additions, references: composedReferences, guideChoices, motion } = composeShotPrompt({
+    picked,
     title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
     // The panel's own inputs: Mirror asks for screen travel the other way, and the shot's effective camera setup.
     mirrored: finishing?.mirror === true, camera: filmShotCamera(active.finishing, shot.sceneId),
     motion: clip ? shotMotionText(shot, finishing) : null,
   });
+  const start = end ? filmDefaultTake(shot, { kind: 'still' })?.filename ?? null : null;
+  const lead = refine ? { name: 'Still to refine', filename: refine.source } : start ? { name: 'Start frame', filename: start } : null;
+  const bare = refine?.includeReferences === false;
+  const references = lead
+    ? [{ ...lead, start: true }, ...(bare ? [] : composedReferences.filter((reference) => reference.filename !== lead.filename))] : composedReferences;
+  const endFrame = clip ? shotEndFrame(shot, finishing)?.filename ?? null : null;
   return {
+    picked: picked !== null,
+    inputs: [
+      ...(refine ? ['refine', refine.source, ...(bare ? ['bare'] : [])] : []),
+      ...(picked && !bare ? ['references', ...picked.map((reference) => reference.filename)] : []),
+      ...(end ? ['start', start] : []), ...(endFrame ? ['end', endFrame] : []),
+    ],
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,
-    hasTake: hasUsableFilmPicture(shot), composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references, guideChoices,
+    hasTake: hasUsableFilmPicture(shot), composed: refine ? false : visual.composed, motion,
+    prompt: refine ? refine.instruction : prompt, promptAdditions: refine ? [] : additions,
+    referenceFiles: references.map((reference) => reference.filename), references, guideChoices: bare ? [] : guideChoices,
   };
 }
 
-/** A render's prompt identity for "Retry failed": the prompt and labelled additions a batch composes for the shot. */
-export const shotPromptHash = ({ prompt, promptAdditions }) => createHash('sha256').update(JSON.stringify([prompt, promptAdditions])).digest('hex');
+const inGallery = (filename) => Boolean(resolveGalleryImage(filename) || resolveImageInputPath(filename));
+
+/** Why `source` is not a still of this shot that can be edited or checked, or null. */
+export function filmStillSourceProblem(shot, source) {
+  if (!shot.takes.some(take => !take.video && take.filename === source && take.review !== 'rejected')) return 'Choose a still of this shot that is not rejected.';
+  return inGallery(source) ? null : 'That still is no longer in the gallery.';
+}
+
+/** A render's prompt identity for "Retry failed": the prompt and labelled additions a batch composes for the shot, and any files the director chose for it. */
+export const shotPromptHash = ({ prompt, promptAdditions, inputs = [] }) => createHash('sha256')
+  .update(JSON.stringify([prompt, promptAdditions, ...(inputs.length ? [inputs] : [])])).digest('hex');
 
 /**
  * The shots a batch renders, each with the prompt the shot panel composes (`composeShotPrompt`),
@@ -108,13 +143,25 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
   } else {
     shots = plan.scenes.filter(shot => !shot.creditsCard && stable.has(shot.sceneId) && !hasUsableFilmPicture(shot) && !inFlight.has(shot.sceneId));
   }
+  const end = input.frame === 'end';
+  if (end) for (const shot of shots) {
+    if (!filmDefaultTake(shot, { kind: 'still' })) throw fail(`Shot ${shot.sceneId} needs a start frame before its end frame.`, 422, 'FILM_END_FRAME_NO_START');
+    if (!active.finishing?.shots?.[shot.sceneId]?.endFramePrompt) throw fail('Describe the end frame first.', 422, 'FILM_END_FRAME_UNPROMPTED');
+  }
+  const refine = input.refine ?? null;
+  if (refine) for (const shot of shots) {
+    const problem = filmStillSourceProblem(shot, refine.source);
+    if (problem) throw fail(problem, 422, 'FILM_REFINE_SOURCE');
+  }
   return {
     draftId: active.id,
+    end,
+    refine,
     frame: frameSize(generationFrame(active.finishing?.frame)),
     negativePrompt: work.imageStyle?.negativePrompt || '',
     houseRules: input.houseRules,
     skipped,
-    shots: shots.map(shot => composeFilmShot(work, active, shot, { characters, places })),
+    shots: shots.map(shot => ({ ...composeFilmShot(work, active, shot, { characters, places, end, refine }), ...(end ? { endExpectation: endFrameExpectation(active, shot) } : {}) })),
   };
 }
 
@@ -149,6 +196,9 @@ async function loadStillsInput(workId, input) {
   const inFlight = await inFlightFilmShots(workId, 'image');
   const plan = filmStillsPlan(manifest, body, input, { characters, places, inFlight });
   const target = await resolveStillsTarget(settings, input);
+  if (plan.refine && !referenceCapacity(target)) {
+    throw fail('This renderer takes no input image, so it cannot refine a still. Choose another renderer.', 422, 'FILM_REFINE_UNSUPPORTED');
+  }
   return { plan, target, settings };
 }
 
@@ -168,12 +218,19 @@ function splitReferences(shot, target) {
   const sent = [];
   const skipped = [];
   for (const reference of shot.references) {
-    const exists = Boolean(resolveGalleryImage(reference.filename) || resolveImageInputPath(reference.filename));
-    if (!exists) skipped.push({ ...reference, reason: 'missing' });
+    if (!inGallery(reference.filename)) skipped.push({ ...reference, reason: 'missing' });
     else if (sent.length >= capacity) skipped.push({ ...reference, reason: 'unsupported' });
     else sent.push(reference);
   }
   return { sent, skipped };
+}
+
+/** Says what the first of several attached pictures is, which a model cannot tell from their order. Null when an end frame or an edit does not lead with its still. */
+function leadPictureNote({ end }, sent) {
+  if (!sent[0]?.start) return null;
+  const lead = end ? 'The first attached image is the start frame of this shot, and this is a later moment of the same shot. Keep everything the text above does not change.'
+    : 'The first attached image is the picture to edit. Keep everything the text above does not change.';
+  return promptAddition('lead-picture', end ? 'Start frame' : 'Still to refine', sent.length > 1 ? `${lead} The other attached images only show what the people, places and things in it look like.` : lead);
 }
 
 /**
@@ -185,19 +242,23 @@ function stillBody(workId, plan, shot, target) {
   const { mode, local, cloud } = target;
   const { sent } = splitReferences(shot, target);
   // A reference chip carries the sheet it attaches, so the preview shows it beside the text additions.
-  const sheets = sent.map(({ name, filename }, index) => ({
-    ...promptAddition(`reference-sheet-${index + 1}`, `Reference sheet: ${name}`, `Sent as a reference image with this still: ${filename}`),
+  const lead = leadPictureNote(plan, sent);
+  const sheets = sent.map(({ name, filename, start }, index) => ({
+    ...promptAddition(`reference-sheet-${index + 1}`, start ? name : `${shot.picked ? 'Reference' : 'Reference sheet'}: ${name}`, `Sent as a reference image with this still: ${filename}`),
     referenceImages: [filename],
   }));
   return {
     mode, ...(local ? { modelId: local.id } : {}), ...(cloud ? { cloudModel: cloud.modelId } : {}),
     ...(local ? fitLocalImageSize(local, plan.frame) : plan.frame),
-    prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
+    prompt: lead ? `${shot.prompt}\n${lead.text}` : shot.prompt, promptAdditions: [...shot.promptAdditions, ...(lead ? [lead] : []), ...sheets],
     ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
     ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, ...stillKind(plan) },
   };
 }
+
+/** The tag fields that say this still is an end frame or an edit, so a retry composes it the same way. */
+const stillKind = ({ end, refine }) => ({ ...(end ? { frame: 'end' } : {}), ...(refine ? { refine } : {}) });
 
 /** What the batch would send, per shot, without queueing anything. */
 export async function previewFilmStills(workId, input) {
@@ -232,21 +293,30 @@ export async function queueFilmStills(workId, input) {
     // Stills already queued keep rendering; tell the caller which ones landed.
     partialContext: queued => ({ jobs: queued }),
     enqueue: async (shot) => {
-      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
+      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, ...stillKind(plan), expected: { promptHash: shotPromptHash(shot), ...shot.endExpectation }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
       const { jobId } = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
-      return { jobId, shotId: shot.shotId };
+      return { jobId, shotId: shot.shotId, ...(plan.end || plan.refine ? { addsTake: true } : {}) };
     },
   });
   console.log(`🎬 Film stills ${workId}: ${jobs.length} queued mode=${target.mode}`);
   return { draftId: plan.draftId, mode: target.mode, model: target.model, jobs };
 }
 
-const stillExpectation = (shot, { work, active, characters, places }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places })) });
+// Choosing another end frame after one was queued makes a failed render of it obsolete, so "Retry failed" leaves it alone.
+const endFrameExpectation = (active, shot) => ({ endFrame: shotEndFrame(shot, active.finishing?.shots?.[shot.sceneId])?.filename ?? null });
+
+const stillExpectation = (shot, { work, active, characters, places, filmShot }) => {
+  const end = filmShot.frame === 'end';
+  const refine = filmShot.refine ?? null;
+  // A source that was rejected or removed since no longer matches anything, so it is not sent again.
+  if (refine && filmStillSourceProblem(shot, refine.source)) return { promptHash: null };
+  return { promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, end, refine })), ...(end ? endFrameExpectation(active, shot) : {}) };
+};
 
 /** This work's stills: see `listFilmShotJobs`. */
 export const listFilmStillJobs = workId => listFilmShotJobs(workId, 'image', stillExpectation);
 
 export const cancelQueuedFilmStills = workId => cancelQueuedFilmShotJobs(workId, 'image');
 
-/** Re-queue each shot's newest failed still; a shot with any picture now is skipped (see `retryFailedFilmShotJobs`). */
-export const retryFailedFilmStills = workId => retryFailedFilmShotJobs(workId, 'image', hasUsableFilmPicture, stillExpectation);
+/** Re-queue each shot's newest failed still; a shot with any picture now is skipped, unless the still was its end frame or a refine (see `retryFailedFilmShotJobs`). */
+export const retryFailedFilmStills = workId => retryFailedFilmShotJobs(workId, 'image', (shot, { frame, refine }) => frame !== 'end' && !refine && hasUsableFilmPicture(shot), stillExpectation);

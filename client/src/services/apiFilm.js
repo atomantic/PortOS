@@ -39,12 +39,30 @@ export const saveFilmStartFrame = (id, shotId, input, options = {}) => request(`
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
+// Join shots by their frames: end on the next shot's first picture, or trade the start and end frames. Both resolve `{ filename, work }`.
+export const setFilmEndFrameFromNextShot = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/end-from-next`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
+export const tradeFilmShotFrames = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/trade-frames`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
+// A silent looping clip of the shot's own stills, encoded on this machine. Resolves `{ filename, seconds, work }`.
+export const createFilmFrameLoop = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/frame-loop`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
 export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
 export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 export const queueFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+// One vision check of a still against its prompt and references; nothing is saved.
+export const checkFilmStill = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/check`, {
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 // Only this work's queued stills are canceled; failed ones are re-queued as they ran (answers the new jobs).

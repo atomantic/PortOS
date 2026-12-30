@@ -28,7 +28,7 @@ import { parseXPostUrl, buildXPostLookupUrls, parseXPostResponse, extractXPostMe
 import { fetchPublicText, fetchPublicBinary } from '../../lib/safeUrlFetch.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
-import { MAX_ITEMS_PER_BOARD } from './logic.js';
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import * as store from './db.js';
 import { fileExternalMedia } from '../externalMediaCollection.js';
 

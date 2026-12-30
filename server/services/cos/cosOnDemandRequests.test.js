@@ -150,6 +150,28 @@ it('only runs and reports the programmatic request once across both engine snaps
 describe('emitOnDemandEmpty', () => {
   const stubMod = { getPerpetualParkInfo: async () => null };
 
+  it('reports a current Stitch held cohort to the exact manually triggered app instead of an old park or generic idle', async () => {
+    const detail = 'No eligible assessments among 10 active insights in 4 loops. Recommendation ranks were missing or ambiguous for 10 insights. No model or Start was run.';
+    await emitOnDemandEmpty({
+      taskScheduleMod: { ...stubMod, getPerpetualParkInfo: async () => ({ parkReason: 'old-park' }), loadActiveTypeCheck: async () => null, shouldRunTask: async () => ({ shouldRun: false }) },
+      request: { id: 'req-stitch', taskType: 'stitch-evaluation' },
+      targetApp: { id: 'vibes', name: 'Vibes' }, taskConfig: { type: 'cron' },
+      skip: { gate: 'input-hook', reason: 'stitch-evaluation-no-selectable-options', detail },
+    });
+    expect(eventsFor('schedule:on-demand-empty')).toEqual([expect.objectContaining({
+      requestId: 'req-stitch', appId: 'vibes', appName: 'Vibes', taskType: 'stitch-evaluation', outcome: 'idle',
+      reason: 'stitch-evaluation-no-selectable-options', note: detail,
+    })]);
+  });
+
+  it('does not claim an empty cohort when evaluator preparation never ran', async () => {
+    await emitOnDemandEmpty({
+      taskScheduleMod: stubMod, request: { id: 'req-1', taskType: 'stitch-evaluation' },
+      targetApp: { id: 'app-1', name: 'App One' }, taskConfig: { type: 'cron' },
+    });
+    expect(eventsFor('schedule:on-demand-empty')).toEqual([expect.objectContaining({ taskType: 'stitch-evaluation', outcome: 'idle', reason: 'stitch-evaluation-not-ready' })]);
+  });
+
   it('reports an ordinary run with no work as idle', async () => {
     await emitOnDemandEmpty({
       taskScheduleMod: stubMod,

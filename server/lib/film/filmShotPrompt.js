@@ -45,14 +45,17 @@ export function shotSpeakers(shot) {
   return [...new Set(names)];
 }
 
-/** The cast a shot involves (speakers first, then anyone its action, direction or `text` names, once each) and its place. */
-export function matchShotCast(shot, text, { characters = [], places = [] }) {
+/** The cast a shot involves (speakers first, then anyone its action, direction or `text` names or a `picked` reference shows, once each) and its place. */
+export function matchShotCast(shot, text, { characters = [], places = [], picked = null }) {
   const matched = [...matchSceneCharacters(shotSpeakers(shot), buildCharByKey(characters))];
   const seen = new Set(matched.map((character) => character.id));
-  for (const character of matchCharactersInText([shot.action, shot.direction, text].filter(Boolean).join(' '), characters)) {
+  const pickedNames = (role) => (picked ?? []).filter((reference) => reference.role === role).map((reference) => reference.name).join('. ');
+  const named = [shot.action, shot.direction, text].filter(Boolean).join(' ');
+  for (const character of [...matchCharactersInText(named, characters), ...matchCharactersInText(pickedNames('character'), characters)]) {
     if (!seen.has(character.id)) { seen.add(character.id); matched.push(character); }
   }
-  return { characters: matched, place: matchScenePlace(shot.heading, buildPlaceByKey(places)) || matchPlacesInText(shot.heading, places)[0] || null };
+  return { characters: matched, place: matchScenePlace(shot.heading, buildPlaceByKey(places)) || matchPlacesInText(shot.heading, places)[0]
+    || matchPlacesInText(pickedNames('set'), places)[0] || null };
 }
 
 /** The sheet the director or bible chose for a character, or null. */
@@ -70,9 +73,13 @@ const sheetFile = (character) => explicitSheetFile(character) || (character.guid
  * `motion` (a string, from `shotMotionText`) composes a clip made from a still (#25114): the director's motion text
  * as written, then the camera's support and move and the screen travel. The title, world style, place, cast
  * descriptions and the camera's composition are left out because the start frame already shows them, and no
- * reference sheets are carried. `motion: true` comes back so callers can say which prompt was built.
+ * automatic reference sheets are carried. `motion: true` comes back so callers can say which prompt was built.
+ *
+ * `picked` (a list, from the shot's finishing) replaces the automatic sheets with the director's own references, and
+ * the cast and place they show join the ones the text names.
  */
-export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false, camera = null, motion = null }) {
+export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false, camera = null, motion = null, picked = null }) {
+  const chosen = picked?.map(({ name, filename }) => ({ name, filename }));
   const out = new Set(dropped);
   const travelText = screenTravelPromptText(screenTravel, { mirrored });
   const travel = travelText ? [{ id: 'screen-travel', label: 'Screen travel', text: travelText }] : [];
@@ -83,13 +90,13 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
       prompt: [motion.trim(), ...sent.map((addition) => addition.text)].filter(Boolean).join(' '),
       additions: sent,
       chips: direction.map((addition) => ({ ...addition, dropped: out.has(addition.id) })),
-      referenceFiles: [],
-      references: [],
+      referenceFiles: (chosen ?? []).map((reference) => reference.filename),
+      references: chosen ?? [],
       guideChoices: [],
       motion: true,
     };
   }
-  const { characters: matchedCharacters, place: matchedPlace } = matchShotCast(shot, text, { characters, places });
+  const { characters: matchedCharacters, place: matchedPlace } = matchShotCast(shot, text, { characters, places, picked });
   const kept = matchedCharacters.filter((character) => !out.has(`char:${character.id}`));
   const parts = buildScenePromptParts(
     out.has('scene-title') ? '' : title,
@@ -110,12 +117,12 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
     chips.push({ id: `char:${character.id}`, label: 'Character', text: description ? `${character.name}: ${description}` : character.name, dropped: out.has(`char:${character.id}`) });
   }
   // One reference per sheet file, named for the first kept character that points at it.
-  const references = [];
-  for (const character of kept) {
+  const references = chosen ?? [];
+  for (const character of chosen ? [] : kept) {
     const filename = sheetFile(character);
     if (filename && !references.some((reference) => reference.filename === filename)) references.push({ name: character.name, filename });
   }
-  const guideChoices = kept.filter((character) => !explicitSheetFile(character) && character.guideSheets?.length > 1)
+  const guideChoices = (chosen ? [] : kept).filter((character) => !explicitSheetFile(character) && character.guideSheets?.length > 1)
     .map((character) => ({ characterId: character.id, name: character.name, options: character.guideSheets }));
   return { prompt, additions, chips, referenceFiles: references.map((reference) => reference.filename), references, guideChoices, motion: false };
 }

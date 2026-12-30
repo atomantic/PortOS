@@ -10,6 +10,8 @@ vi.mock('../cos/cosTaskStore.js', () => ({ getTaskById: vi.fn(), updateTask: vi.
 vi.mock('./agentPromptBuilder.js', () => ({ getAppWorkspace: vi.fn() }));
 vi.mock('../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn() }));
 vi.mock('../appActivity.js', () => ({ releaseAppReviewMarker: vi.fn() }));
+const abandonStitchEvaluation = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../stitchBrowser/evaluationTask.js', () => ({ abandonStitchEvaluation }));
 const removeWorktreeAtPath = vi.hoisted(() => vi.fn(async () => ({ removed: true })));
 vi.mock('../worktreeManager.js', () => ({ removeWorktreeAtPath }));
 const completeAgent = vi.hoisted(() => vi.fn());
@@ -70,6 +72,48 @@ describe('prepareAgentSpawn — duplicate dispatch', () => {
       reason: `Max total spawns exceeded (${MAX_TOTAL_SPAWNS}/${MAX_TOTAL_SPAWNS})`, category: 'max-spawns', emit: 'none' });
     expect(context.claimAcquired).toBe(false);
     expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it.each(['first read failed', 'second read failed', 'changed metadata', 'stale request', 'claim CAS lost', 'claim write failed'])(
+    'preserves the genuine first Stitch preparation when %s, allowing a delayed first dispatch', async failure => {
+      const task = { id: 'sys-stitch-delayed', taskType: 'internal', status: 'pending',
+        metadata: { app: 'app', analysisType: 'stitch-evaluation', stitchEvaluationId: 'one-use' } };
+      loadState.mockResolvedValue({ agents: {} }); hasActiveTaskOwner.mockReturnValue(false);
+      ensureInstanceId.mockResolvedValue('local'); releaseAppReviewMarker.mockResolvedValue();
+      abandonStitchEvaluation.mockClear();
+      getTaskById.mockReset().mockResolvedValue(task); updateTask.mockReset().mockResolvedValue(task);
+      if (failure === 'first read failed') getTaskById.mockRejectedValueOnce(new Error('read unavailable'));
+      else if (failure === 'second read failed') getTaskById.mockResolvedValueOnce(task).mockRejectedValueOnce(new Error('read unavailable'));
+      else if (failure === 'changed metadata') getTaskById.mockResolvedValueOnce(task).mockResolvedValueOnce({ ...task,
+        metadata: { ...task.metadata, stitchEvaluationId: 'newer' } });
+      else if (failure === 'stale request') getTaskById.mockResolvedValueOnce({ ...task,
+        metadata: { ...task.metadata, stitchEvaluationId: 'newer' } });
+      else if (failure === 'claim CAS lost') updateTask.mockResolvedValueOnce({ statusChanged: true });
+      else updateTask.mockRejectedValueOnce(new Error('write unavailable'));
+      expect(await prepareAgentSpawn(task)).toBeNull();
+      expect(abandonStitchEvaluation).not.toHaveBeenCalled();
+
+      // A normal later attempt obtains the same unconsumed preparation.
+      getTaskById.mockReset().mockResolvedValue(task); updateTask.mockReset().mockResolvedValue(task);
+      const next = await prepareAgentSpawn(task);
+      expect(next?.claimAcquired).toBe(true);
+      expect(next.task.metadata.stitchEvaluationId).toBe('one-use');
+      expect(abandonStitchEvaluation).not.toHaveBeenCalled();
+    },
+  );
+
+  it('can abandon a verified ephemeral job preparation without a stored task row', async () => {
+    const task = { id: 'job-1-stamp', taskType: 'internal', status: 'pending',
+      metadata: { app: 'app', analysisType: 'stitch-evaluation', stitchEvaluationId: 'ephemeral',
+        autonomousJob: true, jobId: 'job-1' } };
+    loadState.mockResolvedValue({ agents: {} }); hasActiveTaskOwner.mockReturnValue(false);
+    ensureInstanceId.mockResolvedValue('local'); getTaskById.mockReset().mockResolvedValue(null);
+    updateTask.mockReset().mockResolvedValue({ error: 'Task not found' }); abandonStitchEvaluation.mockClear();
+    releaseAppReviewMarker.mockResolvedValue();
+    const context = await prepareAgentSpawn(task);
+    expect(context?.claimAcquired).toBe(false);
+    await context.blockAndBail({ reason: 'Expired input', category: 'stitch-evaluation-preparation-unavailable' });
+    expect(abandonStitchEvaluation).toHaveBeenCalledExactlyOnceWith(task);
   });
 
   it('reports a claim write failure while leaving the task queued', async () => {
@@ -239,6 +283,27 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
     expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('Failed to persist blocked state for task task-9: store down'), { taskId: 'task-9' });
     expect(emitLog).toHaveBeenCalledWith('warn', expect.stringContaining('Failed to release claim for task task-9: store down'), { taskId: 'task-9' });
     expect(cosEvents.emit).toHaveBeenCalledWith('agent:error', expect.objectContaining({ taskId: 'task-9' }));
+  });
+
+  it('retires stale Stitch input using the exact dispatch fence', async () => {
+    updateTask.mockReset().mockResolvedValue({}); releaseAppReviewMarker.mockResolvedValue();
+    abandonStitchEvaluation.mockClear();
+    const metadata = { analysisType: 'stitch-evaluation', stitchEvaluationId: 'expired' };
+    const context = createAgentSpawnContext({ id: 'sys-stitch', taskType: 'internal', status: 'pending', metadata });
+    await context.blockAndBail({ reason: 'Expired input.', category: 'stitch-evaluation-preparation-unavailable',
+      expectedDispatch: { status: 'pending', metadata } });
+    expect(updateTask).toHaveBeenCalledWith('sys-stitch', expect.objectContaining({
+      status: 'completed', metadata: expect.objectContaining({
+        taskOutcome: expect.objectContaining({ status: 'incomplete', reason: expect.stringContaining('fresh app evaluation') }),
+      }),
+    }), 'internal', { expectedStatus: 'pending', expectedTask: { metadata } });
+    expect(abandonStitchEvaluation).toHaveBeenCalledExactlyOnceWith(context.task);
+
+    abandonStitchEvaluation.mockClear(); updateTask.mockResolvedValueOnce({ statusChanged: true });
+    const newer = createAgentSpawnContext({ id: 'sys-stitch', taskType: 'internal', status: 'pending', metadata });
+    await newer.blockAndBail({ reason: 'Expired input.', category: 'stitch-evaluation-preparation-unavailable',
+      expectedDispatch: { status: 'pending', metadata } });
+    expect(abandonStitchEvaluation).not.toHaveBeenCalled();
   });
 
   it('records why an unpersisted hold leaves the task pending (#16177)', async () => {

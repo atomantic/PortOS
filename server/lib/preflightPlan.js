@@ -165,6 +165,7 @@ export function preflightHeadline(preflight) {
     if (preflight.outcome === 'handed-off') return 'Preflight passed — task handed off';
     if (preflight.outcome === 'withheld') return 'Review withheld: screening inconclusive';
     if (preflight.outcome === 'programmatic') return 'Completed without an agent';
+    if (preflight.taskType === 'stitch-evaluation') return 'Stitch evaluation did not start an agent';
     return 'Preflight found nothing to do';
   }
   const active = preflight.steps?.find((step) => step.status === 'active');

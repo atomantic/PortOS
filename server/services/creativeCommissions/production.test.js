@@ -111,6 +111,13 @@ describe('commission catalog production', () => {
     await expect(resolveCommissionProduction(commission({ subjects: [{ ...existing, sampleBoardId: 'empty' }] }), {})).rejects.toThrow(/usable items/);
   });
 
+  it('gives the designer the whole catalog description of an existing subject', async () => {
+    const physicalDescription = 'Gold hat. '.repeat(180).trim();
+    io.cards.mockResolvedValue([{ ...keeper, payload: { physicalDescription } }]);
+    const production = await resolveCommissionProduction(commission({ subjects: [{ ...existing, ingredientId: keeper.id }] }), universe);
+    expect(production.subjects[0].description).toBe(physicalDescription);
+  });
+
   it('requires a sheet for image-only samples and preserves their local reference', async () => {
     const asset = { kind: 'image', filename: 'pin.png' };
     io.board.mockResolvedValue({ items: [{ id: 'pin', type: 'image', asset }] });

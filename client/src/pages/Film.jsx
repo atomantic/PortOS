@@ -132,9 +132,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
   // A server write to the saved script (credits card, start still): apply its response unless newer text is on screen.
-  const applySavedDraft = (work, baseDraft) => {
+  // `finishing` adopts the response's shot settings too, for a save that changed them with the text.
+  const applySavedDraft = (work, baseDraft, { finishing = false } = {}) => {
     if (draft.bodyRef.current !== draft.savedBodyRef.current) {
       request('body');
+      if (finishing) request('finishing', baseDraft.id);
       return;
     }
     trackWrite(previous => {
@@ -146,7 +148,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         activeDraftBody: work.activeDraftBody,
         updatedAt: work.updatedAt,
         drafts: previous.drafts.map(item => item.id === saved.id ? {
-          ...saved, soundtrack: item.soundtrack, finishing: item.finishing, previz: item.previz, audioCue: item.audioCue,
+          ...saved, soundtrack: item.soundtrack, finishing: finishing ? saved.finishing : item.finishing, previz: item.previz, audioCue: item.audioCue,
         } : item),
       };
     });

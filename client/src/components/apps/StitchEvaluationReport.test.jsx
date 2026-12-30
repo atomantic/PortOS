@@ -12,7 +12,7 @@ const decision = (id, selection, outcome, patch = {}) => ({
   rationale: `Reason ${id}`, ...patch,
 });
 const lastResult = { at: '2026-01-02T00:00:00Z', outcome: 'completed', message: 'Evaluation finished' };
-const show = config => render(<MemoryRouter><StitchEvaluationReport config={config} /></MemoryRouter>);
+const show = config => render(<MemoryRouter><StitchEvaluationReport config={config} appId="app-test" /></MemoryRouter>);
 
 describe('Stitch evaluation report', () => {
   it('summarizes exact choices separately from delivery and displays only non-default decisions and exceptions initially', () => {
@@ -72,6 +72,7 @@ describe('Stitch evaluation report', () => {
     const invalid = { at: '2026-01-03T00:00:00Z', outcome: 'invalid', message: 'Invalid model output', policy: 'conservative' };
     show({ lastResult: invalid, lastDecisions: [], reports: [{ ...invalid, id: 'latest', decisions: [] }, previous] });
     expect(screen.getByText('Invalid evaluation: no validated decisions or Starts.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Automation' })).toHaveAttribute('href', '/apps/app-test/automation');
     expect(screen.queryByText('Insight legacy-alt')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Evaluation choices')).not.toBeInTheDocument();
     const select = screen.getByLabelText('Evaluation run');
