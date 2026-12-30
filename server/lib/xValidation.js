@@ -14,6 +14,16 @@ export const xAccountSchema = z.object({
 }).strict();
 export const xAccountUpdateSchema = xAccountSchema.partial();
 
+const xObservationMetricSchema = z.number().int().min(0).max(2_147_483_647).nullable().optional();
+export const xObservationSchema = z.object({
+  remoteId: z.string().regex(/^\d{1,25}$/),
+  observedAt: instantSchema,
+  impressions: xObservationMetricSchema,
+  replies: xObservationMetricSchema,
+  reposts: xObservationMetricSchema,
+  bookmarks: xObservationMetricSchema,
+}).strict().refine(value => [value.impressions, value.replies, value.reposts, value.bookmarks].some(metric => metric != null), 'Enter at least one observed count');
+
 export const X_DRAFT_MAX_IMAGES = 4;
 const X_DRAFT_MAX_VIDEOS = 1;
 export const X_DRAFT_IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.webp', '.gif']);

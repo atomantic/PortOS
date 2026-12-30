@@ -6,11 +6,12 @@ import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 import {
   xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftLinkSchema, xDraftUpdateSchema,
-  xHandoffSchema, xIdSchema, xReviewSchema,
+  xHandoffSchema, xIdSchema, xObservationSchema, xReviewSchema,
   xSavedActionSchema, xSavedAddSchema, xSavedListQuerySchema, xSavedRemoteIdSchema, xSavedStudyIdSchema, xSavedStudyResultSchema,
   xSavedUpdateSchema, xSavedWatchSchema,
 } from '../lib/xValidation.js';
 import * as x from '../services/x.js';
+import { addManualObservation } from '../services/x/ageMetrics.js';
 import * as xSaved from '../services/xSaved.js';
 
 const router = Router();
@@ -75,6 +76,16 @@ router.get('/accounts/:id/growth', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   await requireAccount(req.params.id);
   res.json(await x.getAccountGrowth(req.params.id));
+}));
+
+router.post('/accounts/:id/growth/observations', asyncHandler(async (req, res) => {
+  requireId(req.params.id, 'account ID');
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(xObservationSchema, req.body);
+  await requireAccount(req.params.id);
+  const observation = await addManualObservation(req.params.id, input);
+  emitChanged(req, req.params.id);
+  res.status(201).json(observation);
 }));
 
 // Saved posts (the owner's likes and bookmarks). The check drives the signed-in

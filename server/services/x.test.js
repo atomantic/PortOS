@@ -162,6 +162,22 @@ describe('syncAccount error reporting', () => {
     return { result, update };
   };
 
+  it('appends public-view observations from the existing successful diagnostic receipts, without using stored latest counters', async () => {
+    const post = { remoteId: '42', authorHandle: 'example_user', kind: 'post', remoteCreatedAt: '2026-01-01T00:00:00Z', impressions: 11, replies: 0 };
+    executeXBrowserRead.mockImplementation(async name => name === 'people' ? { handles: ['example_user'] }
+      : { profile: { username: 'example_user' }, posts: [{ ...post, impressions: name === 'profile' ? 10 : 11 }] });
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    withTransaction.mockImplementation(async callback => callback(client));
+    await syncAccount('acct-1');
+    expect(executeXBrowserRead).toHaveBeenCalledTimes(3);
+    const insert = client.query.mock.calls.find(([sql]) => /INSERT INTO x_post_observations/.test(sql));
+    expect(insert[1][2]).toEqual(['42', '42']);
+    expect(insert[1][3]).toEqual(['browser-profile', 'browser-latest']);
+    expect(insert[1][6]).toEqual([10, 11]);
+    expect(insert[1][5].every(value => Number.isFinite(Date.parse(value)))).toBe(true);
+    expect(insert[0]).not.toMatch(/replies|reposts|bookmarks/);
+  });
+
   it('records a read failure instead of clearing last_error when the pages come back empty', async () => {
     executeXBrowserRead.mockResolvedValue({ profile: { username: '' }, posts: [], handles: [] });
 
@@ -885,6 +901,7 @@ describe('X growth drafting metadata, linking, and analytics', () => {
         ],
       });
 
+    query.mockResolvedValueOnce({ rows: [] });
     const growth = await getAccountGrowth('acct-1', { nowMs });
     expect(growth.originalsCount).toBe(3);
     expect(growth.medianImpressions).toBe(200);
@@ -893,5 +910,8 @@ describe('X growth drafting metadata, linking, and analytics', () => {
     expect(growth.followerDelta).toMatchObject({ followers: 20, sinceDate: '2026-08-09' });
     expect(growth.batchReview.nextBatchProgress).toEqual({ count: 3, target: 30 });
     expect(growth.tagSuggestions).toEqual({ pillars: ['shipping'], formats: ['demo'], hookTypes: ['metric'] });
+    expect(growth.ageGrowth.cohorts.every(cohort => cohort.sampleCount === 0)).toBe(true);
+    expect(growth.ageGrowth.recent).toEqual([]);
+    expect(growth.ageGrowth.posts).toHaveLength(3);
   });
 });

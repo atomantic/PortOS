@@ -12,6 +12,7 @@ export const syncXAccount = (id, options = {}) => request(`/x/accounts/${encodeU
 export const openXAccountDestination = (id, kind, options = {}) => request(`/x/accounts/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ kind }), ...options });
 export const getXPosts = (accountId, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/posts`, options);
 export const getXGrowth = (accountId, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/growth`, options);
+export const addXObservation = (accountId, data, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/growth/observations`, { method: 'POST', body: JSON.stringify(data), ...options });
 export const getXDrafts = (accountId, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/drafts`, options);
 export const createXDraft = (data, options = {}) => request('/x/drafts', { method: 'POST', body: JSON.stringify(data), ...options });
 export const updateXDraft = (id, data, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data), ...options });
