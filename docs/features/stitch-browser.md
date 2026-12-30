@@ -34,8 +34,9 @@ attempt. The returned URL is only a suggestion until you save; browser Start
 still revalidates the exact loop and recommendation. No settings are saved merely by
 opening the list or finding the URL. Run a dry check after saving. It verifies
 the official CLI's current loop,
-ACTIVE insights and rank-one task-not-created assessments, and inspects their
-visible recommended Start controls without clicking.
+ACTIVE insights and rank-one task-not-created assessments, and inspects only the
+first pending recommendation's visible Start control without clicking. A loop
+with no pending candidates does not open a browser tab.
 
 Browser starts require native Stitch's autonomy mode `CREATE_SUGGESTIONS`.
 `CREATE_ASSETS` and `SUBMIT_ASSETS` hold browser automation. If you want to use
@@ -50,8 +51,11 @@ explicitly enable the loop and turn off dry-run.
 A manual live run or scheduled run starts the currently verified pending
 recommended assessments sequentially. Each is revalidated with uncached official
 CLI reads immediately before clicking its own exact rank-A Start. New suggestions
-wait for the next check. Alternate solutions are never started. The browser opens
-and closes only its own scratch tab. No GitHub merge or review settings change.
+wait for the next check. Alternate solutions are never started. One private
+scratch tab is reused for the whole cohort through verified visible navigation;
+there is at least one minute between browser visits, including across loops.
+PortOS releases the shared browser queue during that pause and rechecks saved
+authorization before navigating again. No GitHub merge or review settings change.
 
 The local attempt is persisted before clicking. If Stitch confirms `taskCreated`
 for that exact assessment, the next eligible assessment may start. If Start may
@@ -66,6 +70,10 @@ or uncertain outcomes. If a run was interrupted, its newer recorded attempt or
 Start is used instead. Manual dry checks reset this interval but do not start
 tasks. Confirmation that a Stitch task was created is not confirmation that
 its pull request has opened.
+An explicit CLI or top-level browser navigation rate-limit pauses all automatic Stitch loop checks on this
+installation for the affected loop's configured interval, even across restarts.
+A user-directed manual check can still be requested but does not clear the
+automatic cooldown.
 
 The machine-local configuration, bounded audit history, and attempted assessment
 IDs are preserved in the local protected store; they are not synced to peers or

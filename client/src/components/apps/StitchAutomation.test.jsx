@@ -42,6 +42,15 @@ describe('Stitch automation', () => {
     expect(screen.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
   });
 
+  it.each([{}, { app }])('shows the shared automatic cooldown without disabling user-directed checks: %j', async props => {
+    getStitchBrowser.mockResolvedValue({ ...state, automaticRateLimitUntil: new Date(Date.now() + 120 * 60_000).toISOString() });
+    show(props);
+    expect(await screen.findByText(/Automatic checks paused through/)).toHaveTextContent('Manual checks remain available');
+    const local = await openCard();
+    expect(local.getByRole('button', { name: 'Run dry check' })).toBeEnabled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
   it('shows exact loop settings inline and saves defaults once without registering or starting remotely', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, entries: [] });
     discoverStitchBrowserLoops.mockResolvedValue([{

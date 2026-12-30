@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
-import { findStitchWorkspaceUrl, withStitchBrowser } from './browser.js';
+import { createStitchBrowserSession, findStitchWorkspaceUrl, withStitchBrowser } from './browser.js';
 
 const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('Stitch browser loop selector fixture', { Chrome: chrome });
@@ -12,8 +12,10 @@ const iframe = 'https://jules-web.uc.r.appspot.com';
 const overview = '/loop/example-123/example-repo/loops';
 const loop = `${overview}/improve-quality`;
 const insight = `${loop}/insights/insight-1`;
+const insight2 = `${loop}/insights/insight-2`;
 const entry = { workspaceSlug: 'example-123', repoSlug: 'example-repo', loopId: 'loop-1', loopName: 'Improve quality' };
 const metadata = { workspaceLabel: 'Example repo', candidate: { insightId: 'insight-1', itemId: 'item-1', insightTitle: 'Reduce duplicate code', solutionTitle: 'Extract shared helper' } };
+const metadata2 = { ...metadata, candidate: { insightId: 'insight-2', itemId: 'item-2', insightTitle: 'Improve checks', solutionTitle: 'Verify invariants' } };
 const card = (rank, title, id) => `<div data-slot="clickable-card"><img alt="${rank}" src="data:image/svg+xml,%3Csvg/%3E"><button aria-label="View solution: ${title}">${title}</button><div data-slot="solution-row-actions"><button onclick="document.body.dataset.started='${id}'">Start</button></div></div>`;
 
 describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
@@ -21,23 +23,30 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
   afterAll(() => fixture?.close());
   afterEach(async () => { await context?.close(); context = null; });
-  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null } = {}) {
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false } = {}) {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
     const contextPath = overview.replace(/\/loops$/, '/context');
     const banner = `<header><button>${workspaceLabel}</button></header><nav aria-label="Navigation"><a target="_top" href="${site}${wrongRepo ? overview.replace('example-repo', 'other-repo') : overview}">Loops</a><a target="_top" href="${site}${contextPath}">Context</a></nav>`;
     const pages = {
-      [contextPath]: `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${aliasRepo ?? 'example/example-repo'}">Repository</a></div>`,
+      [contextPath]: () => `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${(typeof aliasRepo === 'function' ? aliasRepo() : aliasRepo) ?? 'example/example-repo'}">Repository</a></div>`,
       [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
-      [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a></section>`,
+      [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${site}${insight2}">${metadata2.candidate.insightTitle}</a></section>`,
       [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
+      [insight2]: `<h1>${metadata2.candidate.insightTitle}</h1><div role="tabpanel" aria-label="Solutions"><p>Recommended solution</p>${card('A', metadata2.candidate.solutionTitle, 'A2')}<p>Alternate approach</p>${card('B', metadata2.candidate.solutionTitle, 'B2')}</div><script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
+
     };
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
+      if (url.origin === site && (rateLimited && url.pathname === overview || rateLimitNavigation(url))) return route.fulfill({ status: 429, body: 'Rate limited' });
+      if (rateLimitSubresource && url.origin === site && url.pathname === `${overview}/asset.png`) return route.fulfill({ status: 429, body: 'Rate limited' });
       const outerPath = url.origin === site ? url.pathname : `/loop${url.pathname}`;
       if (!Object.hasOwn(pages, outerPath)) return route.abort();
-      if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname.slice(5)}" style="width:800px;height:500px"></iframe><iframe src="https://accounts.google.com/hfcr" style="display:none"></iframe>` });
-      if (url.origin === frameOrigin) return route.fulfill({ contentType: 'text/html', body: `${banner}${pages[outerPath]}` });
+      if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname.slice(5)}" style="width:800px;height:500px"></iframe><iframe src="https://accounts.google.com/hfcr" style="display:none"></iframe>${rateLimitSubresource ? `<img src="${site}${overview}/asset.png">` : ''}` });
+      if (url.origin === frameOrigin) {
+        const content = pages[outerPath];
+        return route.fulfill({ contentType: 'text/html', body: `${banner}${typeof content === 'function' ? content() : content}` });
+      }
       return route.abort();
     });
     await context.newPage(); // existing tab: adapter must never close/navigate it
@@ -111,6 +120,105 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     expect(context.pages()).toHaveLength(1);
     expect(context.pages()[0].url()).toBe('about:blank');
   });
+  it('reuses one scratch tab between two exact candidates without a second goto, and leaves the browser queue between visits', async () => {
+    const connect = vi.fn(await connectFor());
+    const { serializeBrowserOperation, browserOperationInProgress } = await import('../musicVideo/publish/browser.js');
+    const session = createStitchBrowserSession(entry, { connect, timeout: 2000 });
+    const start = control => control.start(async ({verify, click}) => { await verify(); await click(() => {}); });
+    try {
+      await withStitchBrowser(entry, metadata, start, { session });
+      const scratch = context.pages().find(p => p.url() !== 'about:blank');
+      const goto = vi.spyOn(scratch, 'goto');
+      expect(await scratch.frames().find(f => f.url().startsWith(iframe)).locator('body').getAttribute('data-started')).toBe('A');
+      expect(browserOperationInProgress()).toBeNull();
+      const unrelated = vi.fn(async () => {});
+      await serializeBrowserOperation(unrelated, { label: 'unrelated fixture' });
+      expect(unrelated).toHaveBeenCalledTimes(1);
+      await withStitchBrowser(entry, metadata2, start, { session });
+      expect(context.pages()).toHaveLength(2);
+      expect(context.pages()).toContain(scratch);
+      expect(scratch.url()).toBe(`${site}${insight2}`);
+      expect(await scratch.frames().find(f => f.url().startsWith(iframe)).locator('body').getAttribute('data-started')).toBe('A2');
+      expect(goto).not.toHaveBeenCalled();
+      expect(connect).toHaveBeenCalledTimes(1);
+    } finally {
+      await session.close();
+    }
+    expect(context.pages()).toHaveLength(1);
+    expect(context.pages()[0].url()).toBe('about:blank');
+  });
+  it('rechecks the alias repository on the next candidate despite the reused browser tab', async () => {
+    const aliased = { ...entry, repository: 'example/real-repo' };
+    let repo = 'example/real-repo';
+    const connect = await connectFor({ aliasRepo: () => repo });
+    const session = createStitchBrowserSession(aliased, { connect, timeout: 2000 });
+    const visit = vi.fn(async () => {});
+    try {
+      await withStitchBrowser(aliased, metadata, visit, { session });
+      repo = 'example/other';
+      await expect(withStitchBrowser(aliased, metadata2, visit, { session })).rejects.toThrow('browser-workspace-unverified');
+      expect(visit).toHaveBeenCalledTimes(1);
+    } finally {
+      await session.close();
+    }
+    expect(context.pages()).toHaveLength(1);
+  });
+  it.each(['return', 'insight', 'alias-code'])('preserves a top-level 429 on %s navigation during the second candidate and removes its response listener', async phase => {
+    let second = false;
+    const contextPath = overview.replace(/\/loops$/, '/context');
+    const aliased = phase === 'alias-code' ? { ...entry, repository: 'example/real-repo' } : entry;
+    const connect = await connectFor({ aliasRepo: 'example/real-repo', rateLimitNavigation: url => second && (
+      phase === 'return' ? url.pathname === overview
+        : phase === 'insight' ? url.pathname === insight2
+          : url.pathname === contextPath && url.search === '?contextTab=code'
+    ) });
+    const session = createStitchBrowserSession(aliased, { connect, timeout: 1000 });
+    const visit = vi.fn(async () => {});
+    try {
+      await withStitchBrowser(aliased, metadata, visit, { session });
+      const scratch = context.pages().find(p => p.url() !== 'about:blank');
+      const off = vi.spyOn(scratch, 'off');
+      second = true;
+      await expect(withStitchBrowser(aliased, metadata2, visit, { session })).rejects.toThrow('browser-rate-limited');
+      expect(visit).toHaveBeenCalledTimes(1);
+      expect(off).not.toHaveBeenCalledWith('response', expect.any(Function));
+      await session.close();
+      expect(off).toHaveBeenCalledWith('response', expect.any(Function));
+    } finally {
+      await session.close();
+    }
+    expect(context.pages()).toHaveLength(1);
+  });
+  it('observes a delayed official navigation 429 between visits and refuses the next navigation', async () => {
+    let limited = false;
+    const connect = await connectFor({ rateLimitNavigation: url => limited && url.pathname === insight });
+    const session = createStitchBrowserSession(entry, { connect, timeout: 1000 });
+    const start = control => control.start(async ({ verify, click }) => { await verify(); await click(() => {}); });
+    try {
+      await withStitchBrowser(entry, metadata, start, { session });
+      const scratch = context.pages().find(p => p.url() !== 'about:blank');
+      // Simulate a delayed post-Start reload from the real page during the quiet gap.
+      limited = true;
+      const response = await scratch.reload({ waitUntil: 'domcontentloaded' });
+      expect(response.status()).toBe(429);
+      expect(() => session.checkNavigation()).toThrow('browser-rate-limited');
+      const request = vi.fn();
+      scratch.on('request', request);
+      const second = vi.fn();
+      await expect(withStitchBrowser(entry, metadata2, second, { session })).rejects.toThrow('browser-rate-limited');
+      expect(second).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      await session.close();
+    }
+    expect(context.pages()).toHaveLength(1);
+  });
+  it('does not treat a same-origin subresource 429 as an official navigation rate limit', async () => {
+    const connect = await connectFor({ rateLimitSubresource: true });
+    const visit = vi.fn(async () => {});
+    await withStitchBrowser(entry, metadata, visit, { connect, timeout: 1000 });
+    expect(visit).toHaveBeenCalledTimes(1);
+  });
   it('dry-run inspects but never dispatches a click', async () => {
     const connect = await connectFor();
     await withStitchBrowser(entry, metadata, async () => {
@@ -154,6 +262,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     expect(dispatched).not.toHaveBeenCalled();
   });
   it.each([
+    [{ rateLimited: true }, 'browser-rate-limited'],
     [{ wrongOrigin: true }, 'browser-layout-unverified'],
     [{ workspaceLabel: 'Wrong workspace' }, 'browser-workspace-unverified'],
     [{ wrongRepo: true }, 'browser-workspace-unverified'],

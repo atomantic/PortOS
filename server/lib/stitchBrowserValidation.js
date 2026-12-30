@@ -47,6 +47,8 @@ export const stitchBrowserEntrySchema = stitchBrowserConfigSchema.omit({ browser
   repository,
   nativeMode: nativeMode.nullable(),
   lastAttemptAt: timestamp.nullable(),
+  // A provider rate-limit holds all automatic checks on this install, even after restart.
+  rateLimitUntil: timestamp.optional(),
   lastResult: outcomeSchema.nullable(),
   lastStart: attemptSchema.nullable(),
   startedIds: z.array(safeId),

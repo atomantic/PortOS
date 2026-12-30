@@ -99,6 +99,7 @@ function Health({ state, onRefresh, stale, busy }) {
       <p className="text-xs text-port-text-muted">Stitch browser actions are scoped to the configured repository and exact loop. An active or unverified native loop is held rather than started again.{' '}
         <a href={STITCH_LOOP_HOME} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">Open Google Stitch <ExternalLink size={12} aria-hidden="true" /></a>
       </p>
+      {state.automaticRateLimitUntil && <p role="status" className="text-sm text-port-warning">Automatic checks paused through {formatDateTime(state.automaticRateLimitUntil)} after a Stitch rate limit. Manual checks remain available; avoid repeated retries.</p>}
       {stale && <p role="alert" className="text-sm text-port-warning">Showing the last loaded status. Refresh before changing settings or running a loop.</p>}
     </section>
   );
