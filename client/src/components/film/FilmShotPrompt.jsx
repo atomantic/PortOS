@@ -14,6 +14,7 @@ import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsVal
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import FilmFrameRole, { filmFrameRoles, takeRoles } from './FilmFrameRole.jsx';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
+import { canReturnToCut } from './filmTakes.js';
 import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
@@ -339,7 +340,7 @@ export function FilmTakesPromptPanel({
         <div role="status" className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-2 py-1.5 text-xs">
           <span className="min-w-0 truncate">Previewing <strong>{take.name}</strong></span>
           <div className="flex shrink-0 flex-wrap items-center gap-1">
-            {onUseDefault && take.review !== 'rejected' && (
+            {onUseDefault && canReturnToCut(take, defaultTake) && (
               <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onUseDefault(take)}>
                 Use in cut
               </button>
@@ -386,9 +387,6 @@ export function FilmTakesPromptPanel({
             </div>
           )}
           <FilmTakeDelete take={take} workId={workId} shotId={shot.sceneId} inUse={take.src === defaultTake?.src} onDelete={onDelete} className="port-studio-btn text-[11px] text-port-error" />
-          {!take.file && take.filename && onUseDefault && take.review !== 'rejected' && !defaultTake && (
-            <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use in cut</button>
-          )}
           {take.file && onKeep && (
             <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onKeep(take)}>Keep this take</button>
           )}

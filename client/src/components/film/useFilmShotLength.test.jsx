@@ -25,7 +25,7 @@ describe('useFilmShotLength', () => {
   it('changes the film length by default and leaves every other shot its length', () => {
     const { result, onReplaceBody, preview } = mount(body, 'b');
     result.current.onChange(7.5);
-    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('b 6s', 'b 7.5s'), 'Change shot length');
+    expect(onReplaceBody).toHaveBeenCalledWith(body.replace('b 6s', 'b 7.5s'), 'Change shot length', { save: true });
     expect(preview).toHaveBeenCalledWith(4);
   });
 
@@ -34,9 +34,9 @@ describe('useFilmShotLength', () => {
     act(() => result.current.onScope('next'));
     expect(result.current.maxSec).toBeCloseTo(10.9, 6);
     result.current.onChange(8);
-    expect(onReplaceBody).toHaveBeenLastCalledWith(body.replace('b 6s', 'b 8s').replace('c 5s', 'c 3s'), 'Change shot length');
+    expect(onReplaceBody).toHaveBeenLastCalledWith(body.replace('b 6s', 'b 8s').replace('c 5s', 'c 3s'), 'Change shot length', { save: true });
     result.current.onChange(4);
-    expect(onReplaceBody).toHaveBeenLastCalledWith(body.replace('b 6s', 'b 4s').replace('c 5s', 'c 7s'), 'Change shot length');
+    expect(onReplaceBody).toHaveBeenLastCalledWith(body.replace('b 6s', 'b 4s').replace('c 5s', 'c 7s'), 'Change shot length', { save: true });
     result.current.onChange(result.current.maxSec);
     expect(filmScript(onReplaceBody.mock.lastCall[0]).duration).toBeCloseTo(15, 6);
     expect(toastError).not.toHaveBeenCalled();

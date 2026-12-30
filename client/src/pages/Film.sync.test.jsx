@@ -69,8 +69,6 @@ describe('Film changes made elsewhere', () => {
     fireEvent.change(editor.getByLabelText('Render on'), { target: { value: 'grok' } });
     expect(editor.getByLabelText('Start frame')).toHaveValue('pier.png');
     expect(editor.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
-    expect(previewFilmClips).not.toHaveBeenCalled();
-    fireEvent.click(editor.getByRole('button', { name: 'Save draft to preview' }));
     expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, expect.anything());
     const accept = await editor.findByRole('checkbox', { name: /without a price estimate/ });
     expect(editor.getByLabelText('Render on')).toHaveValue('grok');
@@ -418,8 +416,7 @@ describe('Film changes made elsewhere', () => {
     expect(getWritersRoomAnalysis).toHaveBeenCalledWith('example', 'latest', { silent: true });
     expect(pictures.queryByText('No picture yet')).toBeNull();
     fireEvent.click(pictures.getByRole('button', { name: 'Use INT. CABIN - DAY as a take' }));
-    // The pick is an unsaved script edit: the shot's TAKE notes now list it under the label "Storyboard".
-    await waitFor(saveScript);
+    // The pick saves itself: the shot's TAKE notes now list it under the label "Storyboard".
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const savedBody = onSave.mock.calls.at(-1)[1];
     expect(savedBody).toMatch(/\[\[SHOT cabin 6s \| Close\.\]\]\s*\n\s*\[\[TAKE cabin-board\.png \| Storyboard\]\]/);

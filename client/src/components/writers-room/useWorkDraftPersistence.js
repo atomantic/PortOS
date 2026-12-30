@@ -75,7 +75,8 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   const savingRef = useRef(false);
   const handleSaveRef = useRef(null);
   // Return true only if the editor still shows the text that just landed.
-  handleSaveRef.current = async ({ replacePendingText } = {}) => {
+  // `quiet` is for a save the writer did not ask for: only a failure is announced.
+  handleSaveRef.current = async ({ replacePendingText, quiet = false } = {}) => {
     if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return false;
     const startOwner = ownerKeyRef.current;
     const transaction = beginDraftMutation?.(startOwner, 'save');
@@ -98,13 +99,14 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     setSavedBody(body);
     onChange?.(updated);
     if (bodyRef.current !== body) {
-      toast('Earlier changes saved. New edits are still unsaved.');
+      if (!quiet) toast('Earlier changes saved. New edits are still unsaved.');
       return false;
     }
-    toast.success('Saved');
+    if (!quiet) toast.success('Saved');
     return true;
   };
   const handleSave = useCallback(() => handleSaveRef.current?.(), []);
+  const saveQuietly = useCallback(() => handleSaveRef.current?.({ quiet: true }), []);
   // The writer keeps their text although the latest one has not arrived from another machine.
   const saveOverPendingText = useCallback(() => handleSaveRef.current?.({ replacePendingText: true }), []);
 
@@ -309,7 +311,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   return {
     rebase, body, savedBody, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
     bodyRef, savedBodyRef, titleRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
-    handleSave, saveOverPendingText, keepMine, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
+    handleSave, saveQuietly, saveOverPendingText, keepMine, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,
   };
 }

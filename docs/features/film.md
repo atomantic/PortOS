@@ -67,7 +67,7 @@ To change how long a shot plays, use **Shot length** under the clip in the shot
 editor: type it, step it by a frame, drag the end of the cut window, or pause on
 a frame and press **Set Out here**. **Change film length** moves the later shots
 with the cut. **Keep film length** makes the next shot longer or shorter by the
-same amount. Undo reverses it, and **Save draft** keeps it.
+same amount. It saves by itself, and Undo reverses it.
 
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
@@ -264,8 +264,14 @@ the release link to the project.
 ## Review and generate
 
 A take is one still or clip filed under a shot. The first take that you have not
-rejected is the one rehearsal and the cut use. Approving a later take does not
-move it forward. **Use in cut** does, and that take is then marked **In cut**.
+rejected is the one rehearsal and the cut use, marked **In cut**. **Approve** puts
+the take on screen in the cut, whether it is a clip or a still. To only start the
+next clip from a still, choose **Use as start frame** instead. **Use in cut**
+brings back a take you approved earlier.
+
+Choices about takes save by themselves, and **Undo** reverses the last one. If you
+have typed script changes that are not saved, your choices wait with them for
+**Save script**.
 
 Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your

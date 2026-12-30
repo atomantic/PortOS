@@ -10,7 +10,7 @@ import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { ChevronDown, Zap } from '../icons';
+import { ChevronDown, Undo2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import FilmShotFraming from './stage/FilmShotFraming.jsx';
@@ -42,7 +42,7 @@ import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
-import { filmTakeAssetId } from './filmTakes.js';
+import { canReturnToCut, filmTakeAssetId } from './filmTakes.js';
 import FilmTakeExtend from './FilmTakeExtend.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -92,14 +92,10 @@ const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) ===
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
-function TakeChoice({ take, current, first, busy, onChoose }) {
-  const selected = take && !take.file && take.src === current?.src;
-  // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
-  const rejected = Boolean(take && !take.file && take.review === 'rejected');
+function TakeChoice({ take, current, busy, onChoose }) {
+  if (!take?.file && !canReturnToCut(take, current)) return null;
   return (
-    <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
-      title={rejected ? 'Clear the rejection first to use this take in the cut.' : undefined}
-      onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
+    <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use in cut'}</button>
   );
 }
 
@@ -138,20 +134,20 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       {take?.video && !take.file && take.filename && onRefine && (
         // The edit is checked against the saved script, so unsaved take edits must be saved first.
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
-          title={dirty ? 'Save the draft before editing a clip.' : undefined} onClick={() => onRefine(take)}>Edit clip</button>
+          title={dirty ? 'Save the script before editing a clip.' : undefined} onClick={() => onRefine(take)}>Edit clip</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onCheckStill && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
-          title={dirty ? 'Save the draft before checking a still.' : undefined} onClick={() => onCheckStill(take)}>Check still</button>
+          title={dirty ? 'Save the script before checking a still.' : undefined} onClick={() => onCheckStill(take)}>Check still</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onTreatStill && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
-          title={dirty ? 'Save the draft before dating a still.' : undefined} onClick={() => onTreatStill(take)}>Date stamp</button>
+          title={dirty ? 'Save the script before dating a still.' : undefined} onClick={() => onTreatStill(take)}>Date stamp</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onRefineStill && (
         // Like the clip edit, this reads the saved script.
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
-          title={dirty ? 'Save the draft before editing a still.' : undefined} onClick={() => onRefineStill(take)}>Edit still</button>
+          title={dirty ? 'Save the script before editing a still.' : undefined} onClick={() => onRefineStill(take)}>Edit still</button>
       )}
     </>
   );
@@ -261,7 +257,7 @@ function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel
 // `continuity` is `{ workId, draftId, stable }` for a film whose active draft is saved; null hides the ledger.
 function continuityBlock({ stable }, dirty) {
   if (!stable) return 'Give this shot its own [[SHOT <id> …]] note to bind continuity to it.';
-  return dirty ? 'Save the draft to bind continuity: bindings follow the saved script.' : '';
+  return dirty ? 'Save the script to bind continuity: bindings follow the saved script.' : '';
 }
 
 function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle }) {
@@ -290,7 +286,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
 }
 
 export default function FilmShotEditor({
-  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, busy, frameAspect,
+  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, busy, frameAspect,
   continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
@@ -299,6 +295,8 @@ export default function FilmShotEditor({
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
 }) {
+  // Choices about takes save themselves; this is anything else, or a save that failed.
+  const unsaved = dirty && !autosaving;
   const [group, setGroup] = useState('all');
   // A version comparison opens with the old take on the left and the new one on the right.
   const [candidate, setCandidate] = useState(() => {
@@ -346,7 +344,7 @@ export default function FilmShotEditor({
     setCandidate(keyOf(take));
     setPanel({ kind, filename: take.filename });
   } : null);
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onTreatStill: openPanel('treat'), onNote, repair: repairOwner ? repair : null, version };
+  const actions = { current, busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onTreatStill: openPanel('treat'), onNote, repair: repairOwner ? repair : null, version };
   // A saved take of this shot can be edited; a rejected still can't, as in its own actions.
   const editable = Boolean(preview?.filename) && !preview.file && !preview.previous;
   const editPreview = !editable ? null : preview.video ? onRefine && (() => onRefine(preview))
@@ -427,15 +425,21 @@ export default function FilmShotEditor({
       <div className="mr-auto min-w-0 flex-1 text-xs text-port-text-muted max-sm:basis-full">
         <p role="status" className="truncate">
           {isPreviewingAlternate && !comparing
-            ? `${dirty ? 'Unsaved draft changes · ' : ''}Previewing · ${preview.name}`
-            : `${dirty ? 'Unsaved draft changes' : 'In cut'} · ${current?.name || 'No linked take'}`}
+            ? `${unsaved ? 'Unsaved script changes · ' : ''}Previewing · ${preview.name}`
+            : `${unsaved ? 'Unsaved script changes' : 'In cut'} · ${current?.name || 'No linked take'}`}
         </p>
         {finishingSaving && <p role="status">Saving shot settings…</p>}
         <FilmSaveError label="Shot settings" error={finishingError} onRetry={onRetryFinishing} />
       </div>
+      {lastEdit && (
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={lastEdit.label}
+          onClick={() => lastEdit.undo()}><Undo2 size={14} aria-hidden="true" /> Undo</button>
+      )}
       {!comparing && <TakeChoice take={preview} {...actions} />}
-      <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
-        onClick={() => onSave()}>{busy ? 'Saving…' : 'Save draft'}</button>
+      {unsaved && (
+        <button type="button" className="port-btn port-btn-primary" disabled={busy}
+          onClick={() => onSave()}>{busy ? 'Saving…' : 'Save script'}</button>
+      )}
     </div>
   );
 
@@ -577,8 +581,8 @@ export default function FilmShotEditor({
 
               <section className="order-2 min-w-0 space-y-3">
                 <ShotRenderTools key={shot.sceneId} workId={workId} shot={shot} take={preview} inlineRender={inlineRender}
-                  videoRef={playerVideoRef} onKeep={busy ? null : onKeep} onSave={dirty && !busy ? onSave : null}
-                  onEdit={busy ? null : editPreview} editBlocked={dirty ? 'Save the draft before editing a take.' : null}
+                  videoRef={playerVideoRef} onKeep={busy ? null : onKeep} onSave={unsaved && !busy ? onSave : null}
+                  onEdit={busy ? null : editPreview} editBlocked={dirty ? 'Save the script before editing a take.' : null}
                   promptContext={promptContext} onGenerate={onGenerate} generateBlocked={generateBlocked} />
                 {panelTake && inlineRender && panel.kind === 'refine' && (
                   <FilmStillRefine key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />

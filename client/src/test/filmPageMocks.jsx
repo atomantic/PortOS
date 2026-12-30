@@ -41,6 +41,8 @@ export const pushSocket = async (event, payload) => {
 export const pushWorkChanged = (payload) => pushSocket('writers-room:work-changed', { workId: 'example', draftId: null, ...payload });
 
 vi.mock('../services/apiWritersRoom.js', (importOriginal) => mockApi(importOriginal, {
+  // A choice about a take saves itself, so an unscripted save answers like the server.
+  saveWritersRoomDraft: vi.fn(async (id, body) => ({ ...await getWritersRoomWork(id), activeDraftBody: body })),
   getWorkCast: vi.fn(async () => ({
     characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
   })),
@@ -304,7 +306,7 @@ export const shotTakes = () => within(shotTakesRegion());
 export const motionTake = (scope = shotTakes()) => scope.getByRole('button', { name: /Motion/ });
 export const pickMotionTake = () => fireEvent.click(motionTake());
 export const motionClip = (scope = panel('stage')) => scope.queryByLabelText('Motion');
-// The shot editor also offers it in the preview banner; the last one is the footer's.
+// Offered only for a take approved earlier that another one replaced.
 export const defaultButton = (scope = panel('takes')) => scope.queryAllByRole('button', { name: 'Use in cut' }).at(-1) ?? null;
 export const removeFromShot = (scope = panel('takes')) => fireEvent.click(scope.getByRole('button', { name: 'Remove from shot' }));
 export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Try frames or clips'), { target: { files: [file] } });
@@ -323,7 +325,8 @@ export const openShotEditor = () => {
 export const expectShotEditor = (id) => waitFor(() => expect(shotEditor().getByText(`Shot editor · ${id}`)).toBeVisible());
 export const closeButton = () => shotEditor().getByRole('button', { name: 'Close' });
 export const closeShotEditor = () => fireEvent.click(closeButton());
-export const saveDraftButton = () => shotEditor().getByRole('button', { name: 'Save draft' });
+export const editorSaveButton = () => shotEditor().queryByRole('button', { name: 'Save script' });
+export const approve = (scope = panel('takes')) => fireEvent.click(scope.getByRole('button', { name: 'Approve' }));
 export const findVoices = (scope = screen) => scope.findAllByRole('option', { name: 'alpha' });
 /** Open the film on its Soundtrack panel; the voice pickers load their catalog when it opens. */
 export const openSoundtrack = async (work, path) => {

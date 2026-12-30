@@ -291,7 +291,7 @@ it('edits the take on screen from the shot page, once the draft is saved', () =>
   rerender(panel({ take: still }));
   fireEvent.click(screen.getByRole('button', { name: 'Edit still' }));
   expect(onEditTake).toHaveBeenLastCalledWith(still);
-  rerender(panel({ editBlocked: 'Save the draft before editing a take.' }));
+  rerender(panel({ editBlocked: 'Save the script before editing a take.' }));
   expect(screen.getByRole('button', { name: 'Edit clip' })).toBeDisabled();
   rerender(panel({ take: { ...still, review: 'rejected' } }));
   expect(screen.queryByRole('button', { name: 'Edit still' })).toBeNull();

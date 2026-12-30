@@ -33,7 +33,7 @@ export default function useFilmShotLength({ bodyRef, plan, shot, stableIds, disa
       }
       // A playhead past the new end would open the next shot.
       preview(startSec);
-      onReplaceBody(body, 'Change shot length');
+      onReplaceBody(body, 'Change shot length', { save: true });
     },
   };
 }

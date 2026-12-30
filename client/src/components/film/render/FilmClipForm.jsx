@@ -173,7 +173,7 @@ export default function FilmClipForm({ workId, shot, revision, target, take, vid
       onRetry: () => setAttempt((n) => n + 1),
     } : null,
     notices: [blocked && (onSave
-      ? { id: 'blocked', action: { label: 'Save draft to preview', onClick: () => onSave() } } : { id: 'blocked', text: blocked })],
+      ? { id: 'blocked', action: { label: 'Save script to preview', onClick: () => onSave() } } : { id: 'blocked', text: blocked })],
     price: item ? {
       text: `Queue ${round3(item.clipSec)} s clip${item.lengthReason ? `, because ${item.lengthReason},` : ''} on ${laneLabel}${modelLabel ? ` · ${modelLabel}` : ''}. ${unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}`,
       badge: item.hasClip ? 'Another take' : null,

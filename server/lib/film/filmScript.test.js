@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, setFilmShotLength, splitFilmShot } from './filmScript.js';
+import { approveFilmTake, moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, setFilmShotLength, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -443,6 +443,14 @@ describe('a take note for the next attempt', () => {
     expect(takes(next)[1]).toMatchObject({ filename: 'a.png', note: expect.stringContaining('Drop [the] hand'), review: null });
     next = setFilmTakeNote(next, takes(next)[1], '  ');
     expect(takes(next)[1]).not.toHaveProperty('note');
+  });
+
+  it('approves a take into the cut, also in a shot whose ID another shot repeats, and refuses a stale take', () => {
+    const twice = `${body}\n\n[[SHOT s1 2s]]\n[[TAKE c.png | | rejected]]\n[[TAKE d.mp4 | Clip]]`;
+    const shot = filmScript(twice).scenes[1];
+    const next = approveFilmTake(twice, shot, shot.takes[1]);
+    expect(next).toBe(`${body}\n\n[[SHOT s1 2s]]\n[[TAKE d.mp4 | Clip | approved]]\n[[TAKE c.png | | rejected]]`);
+    expect(approveFilmTake(next, shot, shot.takes[1])).toBeNull();
   });
 
   it('rejects several takes at once and keeps their notes', () => {
