@@ -178,21 +178,28 @@ describe('ModelAbuseGuardPanel', () => {
         sources: { 'github-pr': { ready: true }, 'github-issue': { ready: false } } } });
     await renderPanel();
     expect(screen.getByText('Ready')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('untrusted-content-model-required');
-    expect(screen.getByRole('status')).toHaveTextContent('Automatic merges paused. Pick a provider and model.');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Automatic merges paused. Pick a provider and model.');
     expect(screen.getByRole('link', { name: 'Edit GitHub issues' })).toHaveAttribute('href', '/?source=github-issue#abuse-policy-source');
     expect(screen.queryByRole('link', { name: 'Edit GitHub pull requests' })).not.toBeInTheDocument();
     expect(screen.getByText('Not ready').className).toContain('text-port-warning');
+    const summary = screen.getByText('Technical details');
+    const details = summary.closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(details).toHaveTextContent('untrusted-content-model-required');
   });
 
   it('names a non-model assessment failure without blaming a missing default model', async () => {
     getModelAbuseGuardStatus.mockResolvedValue({ ready: true, stages: STAGES.map(stage => ({ ...stage, ready: true })),
       contributionAssessment: { ready: false, code: 'untrusted-content-settings-unreadable' } });
     await renderPanel();
-    expect(screen.getByRole('status')).toHaveTextContent('Automatic merges paused.');
-    expect(screen.getByRole('status')).toHaveTextContent('untrusted-content-settings-unreadable');
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Automatic merges paused. Check GitHub assessment settings.');
     expect(screen.queryByText(/no eligible API provider resolves a model/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Pick a provider and model/)).not.toBeInTheDocument();
+    const details = screen.getByText('Technical details').closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(details).toHaveTextContent('untrusted-content-settings-unreadable');
   });
 
   it('offers repair for partial setup and disables installation without Python', async () => {
@@ -252,7 +259,8 @@ describe('ModelAbuseGuardPanel', () => {
   it('tracks each install stage separately from the chat catalog', async () => {
     await renderPanel();
 
-    const setup = screen.getByRole('button', { name: /Setup 2\/5/ });
+    const setup = screen.getByRole('button', { name: /Setup 2\/5 checks/ });
+    expect(setup).toHaveTextContent('Setup 2/5 checks');
     expect(setup).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('list', { name: 'Abuse guard setup stages' })).not.toBeInTheDocument();
     fireEvent.click(setup);
@@ -316,8 +324,11 @@ it('keeps a failed installation actionable after refresh and remount', async () 
   getModelAbuseGuardStatus.mockResolvedValue({ ready: false, pythonAvailable: true, venvReady: true, setupState: 'incomplete', stages: STAGES, lastInstallFailure: { stage: 'packages', code: 'network-failed', exitCode: 1, message: 'Package server unreachable.', action: 'Check the Python package index connection.' } });
   await renderPanel();
   const failureAlert = await screen.findByRole('alert');
-  expect(failureAlert).toHaveTextContent('packages: network-failed (exit 1)');
-  expect(failureAlert).toHaveTextContent('Check the Python package index connection.');
+  expect(failureAlert.querySelector('p')).toHaveTextContent('Package server unreachable. Check the Python package index connection.');
+  expect(failureAlert.querySelector('p')).not.toHaveTextContent('packages: network-failed');
+  const details = screen.getByText('Technical details').closest('details');
+  expect(details).not.toHaveAttribute('open');
+  expect(details).toHaveTextContent('packages: network-failed (exit 1)');
   fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
   await waitFor(() => expect(getModelAbuseGuardStatus).toHaveBeenCalledTimes(2));
   expect(screen.getByRole('alert')).toHaveTextContent('Package server unreachable.');

@@ -27,6 +27,7 @@ export const managedUntrustedCredentialSchema = z.object({
   actorPresets: z.array(presetId).max(MAX_ACTOR_PRESETS).optional(),
   repoScan: z.boolean().optional(),
   ttlDays: z.number().int().min(1).max(MANAGED_UNTRUSTED_MAX_TTL_DAYS),
+  expectedCreatedAt: z.number().int().positive().nullable().optional(),
 }).strict();
 
 export const managedUntrustedCredentialDocumentSchema = z.object({

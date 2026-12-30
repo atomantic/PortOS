@@ -3,12 +3,14 @@
  * formatting, effort gating and the saved-preset overlay merge. No React, no I/O.
  */
 import {
+  displayProviderModelName,
   displayProviderModels,
   effortSurvivingModel,
   effortLevelsForProvider,
   effectiveModelFor,
   filterSelectableModels,
   providerModelList,
+  providerOwnModel,
   sortProviderModels,
 } from '../../lib/providers/providerModels.js';
 import {
@@ -187,6 +189,18 @@ export function emptyProviderLabel({ emptyProviderOption, effectiveProviderId, s
   const name = selectedProvider?.name;
   return effectiveProviderId && name && typeof emptyProviderOption === 'string' && !emptyProviderOption.includes(name)
     ? `${emptyProviderOption} — ${name}` : emptyProviderOption;
+}
+
+// The blank model option label: resolves against an explicit inherited/default
+// model when supplied, falling back to the provider's own default model without
+// duplicating a model name already present in `emptyModelOption`.
+export function emptyModelLabel({ emptyModelOption, effectiveDefaultModel, selectedProvider }) {
+  const fallbackModel = effectiveDefaultModel || providerOwnModel(selectedProvider);
+  if (!fallbackModel || typeof emptyModelOption !== 'string') return emptyModelOption;
+  const displayName = displayProviderModelName(selectedProvider, fallbackModel);
+  return emptyModelOption.includes(displayName) || emptyModelOption.includes(fallbackModel)
+    ? emptyModelOption
+    : `${emptyModelOption} — ${displayName}`;
 }
 
 // Options for withModelCapabilityOptionLabel, or null when no annotation is on.

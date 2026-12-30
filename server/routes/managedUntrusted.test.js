@@ -183,6 +183,42 @@ describe('managed untrusted-content credentials and gate', () => {
     expect((await request(app).delete(`/api/managed-untrusted-admin/${appId}/credential`)).status).toBe(200);
     expect((await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', `Bearer ${rotated}`)).status).toBe(401);
   });
+
+  it('enforces atomic expectedCreatedAt preconditions with 409 without invalidating the live token', async () => {
+    const listed = await request(app).get('/api/managed-untrusted-admin');
+    const initialCreatedAt = listed.body.credentials[0].createdAt;
+
+    // A stale "issue" (expectedCreatedAt: null) fails with 409 and preserves the active token.
+    const staleIssue = await request(app).post(`/api/managed-untrusted-admin/${appId}/credential`)
+      .send({ sources: ['social-reply'], ttlDays: 1, expectedCreatedAt: null });
+    expect(staleIssue.status).toBe(409);
+    expect(staleIssue.body.code).toBe('MANAGED_UNTRUSTED_CREDENTIAL_CONFLICT');
+    expect(staleIssue.body.error).toMatch(/already exists/i);
+    expect((await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', auth())).status).toBe(200);
+
+    // Matching expectedCreatedAt rotates atomically and strictly advances createdAt.
+    const rotatedRes = await request(app).post(`/api/managed-untrusted-admin/${appId}/credential`)
+      .send({ sources: ['social-reply'], ttlDays: 1, expectedCreatedAt: initialCreatedAt });
+    expect(rotatedRes.status).toBe(200);
+    expect(rotatedRes.body.createdAt).toBeGreaterThan(initialCreatedAt);
+    expect((await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', auth())).status).toBe(401);
+    expect((await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', `Bearer ${rotatedRes.body.credential}`)).status).toBe(200);
+
+    // A stale rotate precondition fails with 409 and preserves the newer rotated token.
+    const staleRotate = await request(app).post(`/api/managed-untrusted-admin/${appId}/credential`)
+      .send({ sources: ['social-message'], ttlDays: 1, expectedCreatedAt: initialCreatedAt });
+    expect(staleRotate.status).toBe(409);
+    expect((await request(app).get('/api/managed-untrusted/v1/status').set('Authorization', `Bearer ${rotatedRes.body.credential}`)).status).toBe(200);
+
+    // After revocation, expectedCreatedAt: <old> fails with 409 while expectedCreatedAt: null succeeds.
+    expect((await request(app).delete(`/api/managed-untrusted-admin/${appId}/credential`)).status).toBe(200);
+    const rotateAfterRevoke = await request(app).post(`/api/managed-untrusted-admin/${appId}/credential`)
+      .send({ sources: ['social-message'], ttlDays: 1, expectedCreatedAt: rotatedRes.body.createdAt });
+    expect(rotateAfterRevoke.status).toBe(409);
+    const freshIssue = await request(app).post(`/api/managed-untrusted-admin/${appId}/credential`)
+      .send({ sources: ['social-message'], ttlDays: 1, expectedCreatedAt: null });
+    expect(freshIssue.status).toBe(200);
+  });
 });
 
 describe('POST /analyze', () => {

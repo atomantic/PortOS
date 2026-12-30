@@ -66,8 +66,24 @@ export function createManagedUntrustedCredentialStore({ path, getApp, now = Date
     await requireApp(appId);
     return queue(async () => {
       const document = await read();
+      const existing = document.credentials.find(entry => entry.appId === appId) || null;
+      if (value.expectedCreatedAt !== undefined) {
+        const currentCreatedAt = existing?.createdAt ?? null;
+        if (currentCreatedAt !== value.expectedCreatedAt) {
+          const message = value.expectedCreatedAt === null
+            ? 'A credential for this app already exists. Refresh to review and confirm rotation.'
+            : existing
+              ? 'This app’s credential changed in another session. Refresh to review current scopes before rotating.'
+              : 'This app’s credential was revoked in another session. Refresh before issuing a new credential.';
+          throw new ServerError(message, {
+            status: 409,
+            code: 'MANAGED_UNTRUSTED_CREDENTIAL_CONFLICT',
+            context: { current: existing ? publicCredential(existing) : null },
+          });
+        }
+      }
       const token = `mu1_${randomBytes(32).toString('hex')}`;
-      const createdAt = now();
+      const createdAt = existing ? Math.max(now(), existing.createdAt + 1) : now();
       const record = {
         appId, digest: hash(token), sources: [...new Set(value.sources)], actorPresets: [...new Set(value.actorPresets ?? [])],
         repoScan: value.repoScan === true, createdAt, expiresAt: createdAt + value.ttlDays * DAY_MS,

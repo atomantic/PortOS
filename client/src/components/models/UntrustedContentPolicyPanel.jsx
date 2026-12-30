@@ -84,7 +84,16 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
   const defaults = mergeLayers(inheritedLayers);
   const effective = mergeLayers([...inheritedLayers, policy]);
   const inheritanceName = isPrivate && source !== 'messages' ? 'message defaults' : 'shared defaults';
+  const isNonDefault = source !== 'defaults';
+  const hasProviderOverride = isNonDefault && Object.hasOwn(policy, 'providerId');
+  const hasModelOverride = isNonDefault && Object.hasOwn(policy, 'model');
+  const inheritsModel = isNonDefault && !hasModelOverride && (!hasProviderOverride || policy.providerId === defaults.providerId);
+  const inheritedModel = inheritsModel ? defaults.model : null;
   const selectedProvider = providers.find(provider => provider.id === effective.providerId);
+  const defaultProvider = providers.find(provider => provider.id === defaults.providerId);
+  const defaultProviderModels = defaultProvider?.models?.length
+    ? defaultProvider.models.map(item => (typeof item === 'string' ? item : item?.id)).filter(Boolean)
+    : defaultProvider?.defaultModel ? [defaultProvider.defaultModel] : [];
   const eligibleProvider = provider => isUntrustedContentProvider(provider, source);
   const resolution = selectUntrustedContentProvider({ providers, policy: effective, source, windowOf });
   const pinned = Boolean(effective.providerId);
@@ -99,11 +108,25 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
     : { ...current, sources: { ...current?.sources, [source]: { ...current?.sources?.[source], ...fields } } });
   // Removing the key is what re-inherits; writing a null/'' would pin the
   // source to an explicit empty value the resolver would then layer on.
-  const clearField = name => {
-    const { [name]: _cleared, ...rest } = policy;
+  const clearFields = (...names) => {
+    const rest = { ...policy };
+    for (const name of names) delete rest[name];
     setConfig(current => source === 'defaults'
       ? { ...current, defaults: rest }
       : { ...current, sources: { ...current.sources, [source]: rest } });
+  };
+  const clearField = name => clearFields(name);
+  const resetProvider = () => {
+    // Only keep a local model override when the provider itself is not changing
+    // and the model is valid on the inherited provider; otherwise clear both
+    // atomically so a stale model or explicit null cannot pair with the default provider.
+    const keepModel = hasModelOverride
+      && Boolean(policy.model)
+      && Boolean(defaults.providerId)
+      && policy.providerId === defaults.providerId
+      && defaultProviderModels.includes(policy.model);
+    if (keepModel) clearFields('providerId');
+    else clearFields('providerId', 'model');
   };
   const dirty = Boolean(config) && JSON.stringify(config) !== saved;
   const leaveGuard = useUnsavedChangesGuard(dirty);
@@ -163,8 +186,10 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
               <div className="[&>div]:grid-cols-1 @min-[23rem]/policy:[&>div]:grid-cols-2">
                 <ProviderModelSelector
                   providers={providers}
-                  selectedProviderId={effective.providerId || ''}
-                  selectedModel={effective.model || ''}
+                  selectedProviderId={isNonDefault && !hasProviderOverride ? '' : (policy.providerId || '')}
+                  effectiveProviderId={isNonDefault && !hasProviderOverride ? (defaults.providerId || '') : undefined}
+                  effectiveDefaultModel={inheritedModel || undefined}
+                  selectedModel={isNonDefault && !hasModelOverride ? '' : (policy.model || '')}
                   availableModels={selectedProvider?.models?.length ? selectedProvider.models : selectedProvider?.defaultModel ? [selectedProvider.defaultModel] : []}
                   onProviderChange={providerId => patch({ providerId: providerId || null, model: null })}
                   onModelChange={model => patch({ model: model || null })}
@@ -172,11 +197,33 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
                   loading={providerState === 'loading'}
                   disabled={providerState !== 'ready'}
                   selectionPolicy={{ provider: eligibleProvider }}
-                  emptyProviderOption="Automatic"
-                  emptyModelOption="Provider default"
+                  emptyProviderOption={isNonDefault && !hasProviderOverride
+                    ? (defaults.providerId ? `Inherited · ${inheritanceName}` : `Automatic · ${inheritanceName}`)
+                    : 'Automatic'}
+                  emptyModelOption={inheritsModel
+                    ? (inheritedModel ? `Inherited · ${inheritanceName}` : `Provider default · ${inheritanceName}`)
+                    : 'Provider default'}
                   alwaysShowModel
                 />
               </div>
+              {isNonDefault && (hasProviderOverride || hasModelOverride || Boolean(defaults.providerId)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasProviderOverride ? (
+                    <button type="button" onClick={resetProvider} className="port-btn port-btn-secondary text-xs whitespace-normal">
+                      Reset provider
+                    </button>
+                  ) : defaults.providerId ? (
+                    <button type="button" onClick={() => patch({ providerId: null, model: null })} className="port-btn port-btn-secondary text-xs whitespace-normal">
+                      Override with Automatic
+                    </button>
+                  ) : null}
+                  {hasModelOverride && (
+                    <button type="button" onClick={() => clearField('model')} className="port-btn port-btn-secondary text-xs whitespace-normal">
+                      Reset model
+                    </button>
+                  )}
+                </div>
+              )}
               {providerState === 'error' && <ListLoadError what="analysis providers" onRetry={retryProviders} />}
               <div className="space-y-1 text-xs text-port-text-muted">
                 {providerState === 'ready' && (resolution.code

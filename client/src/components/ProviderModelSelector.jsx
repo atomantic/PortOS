@@ -111,7 +111,7 @@
  *   flow may offer (`['tui']` for a shell launcher, `['api']` for a streaming
  *   caller). Defaults to `selectionPolicy.modes`; omit both for no restriction.
  */
-import { displayProviderModelName, effectiveModelFor, providerOwnModel } from '../lib/providers/providerModels.js';
+import { displayProviderModelName, effectiveModelFor } from '../lib/providers/providerModels.js';
 import { useId, useState } from 'react';
 import { COMPOSE_OPTION_VALUE } from '../lib/providers/providerSelection.js';
 import { localToolUseHint, withModelCapabilityOptionLabel } from '../lib/localModelHeuristics.js';
@@ -127,6 +127,7 @@ import ToolUseWarning from './ui/ToolUseWarning.jsx';
 import {
   capabilityOptions,
   deriveProviderSelectorModel,
+  emptyModelLabel,
   emptyProviderLabel,
   effortAfterModelChange,
   modelOption,
@@ -192,7 +193,7 @@ function ProviderSelectField({ id, compact, fieldClass, selectClass, label, desc
 }
 
 function ModelEffortFields({ compact, fieldClass, selectClass, modelSelectId, effortSelectId, modelLabel,
-  selectedModel, selectedProvider, effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort,
+  selectedModel, selectedProvider, effectiveDefaultModel, effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort,
   emptyModelOption, modelAllowed, capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading,
   onModelChange, onEffortChange }) {
   return (
@@ -210,7 +211,7 @@ function ModelEffortFields({ compact, fieldClass, selectClass, modelSelectId, ef
             className={selectClass}
           >
             {modelLoading && <option value={selectedModel}>Loading models…</option>}
-            {!modelLoading && emptyModelOption != null && <option value="">{providerOwnModel(selectedProvider) ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, providerOwnModel(selectedProvider))}` : emptyModelOption}</option>}
+            {!modelLoading && emptyModelOption != null && <option value="">{emptyModelLabel({ emptyModelOption, effectiveDefaultModel, selectedProvider })}</option>}
             {!modelLoading && modelOptions.map((m, i) => (
               <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
             ))}
@@ -295,7 +296,7 @@ function useSelectorCapabilities({ highlightToolUse, highlightVision, effectiveM
 
 export default function ProviderModelSelector(props) {
   const {
-    selectedProviderId, effectiveProviderId, knownProviders, selectedModel = '', availableModels = [],
+    selectedProviderId, effectiveProviderId, effectiveDefaultModel, knownProviders, selectedModel = '', availableModels = [],
     onProviderChange, onModelChange, id: idProp, 'aria-describedby': describedBy,
     label = 'Provider', modelLabel = 'Model', disabled = false, loading = false, modelDisabled = false,
     error = null, onRetry,
@@ -317,9 +318,10 @@ export default function ProviderModelSelector(props) {
   const { listedProvider, selectedProvider, catalog, presetLookup } = useSelectorProvider({
     providerList, lookupId, selectedProviderId, knownProviders, loading,
   });
-  // A blank model ("Default model") runs the provider's own defaultModel, which
-  // can be a non-tool model, so warnings and the effort ladder use the EFFECTIVE model.
-  const effectiveModel = effectiveModelFor(selectedProvider, selectedModel);
+  // A blank model ("Default model") runs the effective default (inherited or
+  // the provider's own defaultModel), which can be a non-tool model, so
+  // warnings and the effort ladder use the EFFECTIVE model.
+  const effectiveModel = effectiveModelFor(selectedProvider, selectedModel || effectiveDefaultModel);
   const { beginSelection, selectPreset, handleCompose, composingSelection, handlePresetSaved, changeExecutionOptions, executionOptionsSaving } =
     useProviderSelectorRouting({
       selectedProviderId, lookupId, selectedModel, effectiveModel, effort, executionOptions, selectedProvider, rememberPreset,
@@ -395,7 +397,7 @@ export default function ProviderModelSelector(props) {
             selectedProviderId, effectiveProviderId, selectedProvider, emptyProviderOption, providerAllowed,
             missingPreset, presetGroups, selectedComposite, composeEnabled }} onChange={handleProviderSelect} />
           <ModelEffortFields {...fieldStyle} {...{ modelSelectId, effortSelectId, modelLabel, selectedModel, selectedProvider,
-            effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
+            effectiveDefaultModel, effectiveModel, modelOptions, unlistedModel, showModel, modelLoading, showEffort, emptyModelOption, modelAllowed,
             capability, toolHint, effort, effortAllowed, disabled, modelDisabled, loading }} onModelChange={handleModelChange}
             onEffortChange={(value) => { beginSelection(); onEffortChange(value); }} />
           <ProviderExecutionOptions {...{ compact, loading, catalogLoading: catalog.loading,
