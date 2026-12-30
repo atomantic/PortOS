@@ -12,6 +12,8 @@
  *
  *   {
  *     kochLevel: 12 | null,   // null = never set (adopt-once sentinel)
+ *     kochLevelHistory?: [{ timestamp, kochLevel, action }],
+ *     kochLevelHistoryComplete?: boolean,
  *     settings: { wpm, farnsworthWpm, toneHz } | null,
  *     rounds: [{
  *       id, date, timestamp, mode: 'copy'|'head-copy'|'send',
@@ -47,6 +49,8 @@ export const MAX_KOCH_LEVEL = 41;
 // Cap retained rounds so the file can't grow without bound over years of daily
 // practice; trends/confusion over a rolling window never need the full history.
 const MAX_ROUNDS = 2000;
+// Cap retained Koch unlock transitions so the history array stays bounded.
+export const MAX_KOCH_LEVEL_HISTORY = 2000;
 
 function clampLevel(level) {
   if (typeof level !== 'number' || Number.isNaN(level)) return DEFAULT_KOCH_LEVEL;
@@ -69,6 +73,9 @@ async function loadMorseProgress() {
   // null so adopt-once keeps working across older/partial files.
   if (typeof data.kochLevel !== 'number') data.kochLevel = null;
   if (typeof data.settings !== 'object' || data.settings === null) data.settings = null;
+  if (data.kochLevelHistory !== undefined && !Array.isArray(data.kochLevelHistory)) {
+    throw unreadableStoreError(MORSE_FILE);
+  }
   return data;
 }
 
@@ -158,16 +165,44 @@ export async function setKochLevel({ kochLevel, adopt = false, settings } = {}) 
   return withMorseWriteTail(async () => {
     const data = await loadMorseProgress();
     const alreadySet = data.kochLevel != null;
+    const prevLevel = alreadySet ? clampLevel(data.kochLevel) : null;
 
     let adopted = false;
+    let changedLevel = false;
     if (adopt) {
       if (!alreadySet) {
         data.kochLevel = clampLevel(kochLevel);
         adopted = true;
+        changedLevel = true;
       }
       // else: keep the server's authoritative level; adoption is a no-op.
     } else {
       data.kochLevel = clampLevel(kochLevel);
+      changedLevel = true;
+    }
+
+    if (changedLevel) {
+      if (!Array.isArray(data.kochLevelHistory)) {
+        data.kochLevelHistory = [];
+        // Complete from install only when starting from an unset server store via an
+        // explicit set (not an adopt of an unknown-age browser localStorage level,
+        // and not migrating a legacy store that already had a numeric kochLevel).
+        data.kochLevelHistoryComplete = !alreadySet && !adopted;
+      }
+      const action = adopted
+        ? 'adopt'
+        : (prevLevel === null || data.kochLevel === prevLevel
+          ? 'set'
+          : (data.kochLevel > prevLevel ? 'advance' : 'reset'));
+      data.kochLevelHistory.push({
+        timestamp: new Date().toISOString(),
+        kochLevel: data.kochLevel,
+        action,
+      });
+      if (data.kochLevelHistory.length > MAX_KOCH_LEVEL_HISTORY) {
+        data.kochLevelHistory = data.kochLevelHistory.slice(-MAX_KOCH_LEVEL_HISTORY);
+        data.kochLevelHistoryComplete = false;
+      }
     }
 
     if (settings && typeof settings === 'object') {
@@ -179,12 +214,29 @@ export async function setKochLevel({ kochLevel, adopt = false, settings } = {}) 
   });
 }
 
+function getLatestPracticedLevelAsOf(rounds, nowMs) {
+  let latestMs = -Infinity;
+  let latestLevel = null;
+  for (const round of rounds) {
+    const t = Date.parse(round?.timestamp ?? '');
+    if (Number.isNaN(t) || t > nowMs) continue;
+    if (typeof round.kochLevel === 'number' && Number.isFinite(round.kochLevel) && t >= latestMs) {
+      latestMs = t;
+      latestLevel = clampLevel(round.kochLevel);
+    }
+  }
+  return latestLevel;
+}
+
 /**
  * Read-only Koch ladder summary for aggregate progress/metrics callers.
  * Skips rolling-window round scanning, timezone lookups, and confusion-matrix
- * computation while preserving strict store validation. When `now` is provided
- * and later rounds exist, resolves the causal Koch level from the latest round
- * on or before `now` (or `levelSet: false` if `now` precedes all recorded rounds).
+ * computation while preserving strict store validation. When `now` is provided,
+ * resolves the causal unlocked Koch level strictly from persisted
+ * `kochLevelHistory` events on or before `now`; when historical unlock state is
+ * untracked or truncated, reports `status: 'unavailable'` (with an optional
+ * separate `lastPracticedLevel` from causal rounds) instead of treating a
+ * practiced round level or live `data.kochLevel` as authoritative.
  */
 export async function getMorseDifficultySummary(now) {
   const data = await loadMorseProgress();
@@ -199,44 +251,83 @@ export async function getMorseDifficultySummary(now) {
   const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
   if (Number.isNaN(nowMs)) return liveSummary;
 
-  let hasFutureRound = false;
-  let latestCausalMs = -Infinity;
-  let latestCausalLevel = null;
-  for (const round of data.rounds) {
-    const t = Date.parse(round?.timestamp ?? '');
-    if (Number.isNaN(t)) continue;
-    if (t > nowMs) {
-      hasFutureRound = true;
-      continue;
-    }
-    if (typeof round.kochLevel === 'number' && Number.isFinite(round.kochLevel) && t >= latestCausalMs) {
-      latestCausalMs = t;
-      latestCausalLevel = round.kochLevel;
-    }
-  }
+  const lastPracticedLevel = getLatestPracticedLevelAsOf(data.rounds, nowMs);
+  const unavailableSummary = (reason) => ({
+    status: 'unavailable',
+    reason,
+    level: null,
+    maxLevel: MAX_KOCH_LEVEL,
+    levelSet: null,
+    ...(lastPracticedLevel !== null ? { lastPracticedLevel } : {}),
+  });
 
-  if (!hasFutureRound) return liveSummary;
-  if (latestCausalLevel === null) {
-    if (data.rounds.length >= MAX_ROUNDS) {
-      return {
-        status: 'unavailable',
-        reason: 'truncated-round-history',
-        level: null,
-        maxLevel: MAX_KOCH_LEVEL,
-        levelSet: null,
-      };
-    }
+  const history = Array.isArray(data.kochLevelHistory) ? data.kochLevelHistory : null;
+
+  // setKochLevel can never unset kochLevel back to null, so a store with no
+  // numeric kochLevel and no unlock history was genuinely unset at every past cutoff.
+  if (!liveLevelSet && (!history || history.length === 0)) {
     return {
       level: DEFAULT_KOCH_LEVEL,
       maxLevel: MAX_KOCH_LEVEL,
       levelSet: false,
     };
   }
-  return {
-    level: clampLevel(latestCausalLevel),
-    maxLevel: MAX_KOCH_LEVEL,
-    levelSet: true,
-  };
+
+  // Legacy store with a live kochLevel but no causal unlock event log:
+  // we cannot prove when kochLevel was set, adopted, advanced, or reset.
+  if (!history || history.length === 0) {
+    return unavailableSummary('untracked-koch-level-history');
+  }
+
+  let latestCausalMs = -Infinity;
+  let latestCausalLevel = null;
+  let latestOverallMs = -Infinity;
+  let latestOverallLevel = null;
+  for (const event of history) {
+    const t = Date.parse(event?.timestamp ?? '');
+    if (Number.isNaN(t) || typeof event?.kochLevel !== 'number' || !Number.isFinite(event.kochLevel)) {
+      return unavailableSummary('untracked-koch-level-history');
+    }
+    const clamped = clampLevel(event.kochLevel);
+    if (t >= latestOverallMs) {
+      latestOverallMs = t;
+      latestOverallLevel = clamped;
+    }
+    if (t <= nowMs && t >= latestCausalMs) {
+      latestCausalMs = t;
+      latestCausalLevel = clamped;
+    }
+  }
+
+  // If live kochLevel diverged from the latest recorded unlock event (e.g. an
+  // untracked out-of-band edit), the causal timeline is no longer authoritative.
+  if (liveLevelSet && latestOverallLevel !== null && clampLevel(data.kochLevel) !== latestOverallLevel) {
+    return unavailableSummary('untracked-koch-level-history');
+  }
+
+  if (latestCausalLevel !== null) {
+    return {
+      level: latestCausalLevel,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    };
+  }
+
+  // Cutoff precedes all recorded unlock events: only report unset/default when
+  // history is explicitly complete from install and not truncated.
+  if (data.kochLevelHistoryComplete === true && history.length < MAX_KOCH_LEVEL_HISTORY) {
+    return {
+      level: DEFAULT_KOCH_LEVEL,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: false,
+    };
+  }
+
+  return unavailableSummary(
+    history.length >= MAX_KOCH_LEVEL_HISTORY
+      ? 'truncated-koch-level-history'
+      : 'untracked-koch-level-history',
+  );
 }
 
 /**

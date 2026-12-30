@@ -966,14 +966,22 @@ describe('summarizeNewMaterial', () => {
     });
 
     const difficulty = summarizeDifficulty({
-      morse: { status: 'unavailable', reason: 'truncated-round-history', level: null, maxLevel: 41, levelSet: null },
+      morse: {
+        status: 'unavailable',
+        reason: 'untracked-koch-level-history',
+        level: null,
+        maxLevel: 41,
+        levelSet: null,
+        lastPracticedLevel: 3,
+      },
     });
     expect(difficulty.morse).toEqual({
       status: 'unavailable',
-      reason: 'truncated-round-history',
+      reason: 'untracked-koch-level-history',
       level: null,
       maxLevel: 41,
       levelSet: null,
+      lastPracticedLevel: 3,
     });
   });
 

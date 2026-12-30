@@ -2034,11 +2034,15 @@ describe('causal date bounds on backdated POST progress and ladder stats', () =>
 
   it('forwards atDate to Morse, skill retention, and Learn loaders with zero future-state leakage', async () => {
     state.morse = {
-      kochLevel: 6,
+      kochLevel: 2,
+      kochLevelHistoryComplete: true,
+      kochLevelHistory: [
+        { timestamp: '2026-08-01T12:00:00.000Z', kochLevel: 6, action: 'set' },
+        { timestamp: '2026-08-25T12:00:00.000Z', kochLevel: 2, action: 'reset' },
+      ],
       settings: null,
       rounds: [
         { id: 'r1', timestamp: '2026-08-05T12:00:00.000Z', kochLevel: 3, items: [] },
-        { id: 'r2', timestamp: '2026-08-25T12:00:00.000Z', kochLevel: 5, items: [] },
       ],
     };
     state.reviewSchedule = {
@@ -2133,10 +2137,10 @@ describe('causal date bounds on backdated POST progress and ladder stats', () =>
     expect(beforeAll.mastery.reviews.trackedCount).toBe(0);
     expect(beforeAll.mastery.newMaterial).toMatchObject({ deckCount: 0, totalCards: 0, dueCount: 0 });
 
-    // Backdated on 2026-08-10: Morse is level 3 (not 6), mul:L1 is due at stage 0 (mul:L2 excluded),
-    // deck-past has 1 new card (card-future and deck-future excluded).
+    // Backdated on 2026-08-10: Morse unlocked level is 6 (not practiced 3 or post-cutoff reset 2),
+    // mul:L1 is due at stage 0 (mul:L2 excluded), deck-past has 1 new card (card-future and deck-future excluded).
     const midWindow = await getPostProgress({ days: 30, now: new Date('2026-08-10T12:00:00.000Z') });
-    expect(midWindow.mastery.morse).toEqual({ level: 3, maxLevel: 41, levelSet: true });
+    expect(midWindow.mastery.morse).toEqual({ level: 6, maxLevel: 41, levelSet: true });
     expect(midWindow.mastery.reviews).toMatchObject({
       trackedCount: 1,
       dueCount: 1,

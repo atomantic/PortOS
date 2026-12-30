@@ -200,6 +200,7 @@ const pickMorseDifficulty = (entry, postConfig) => {
       level: finite(entry.level) ? entry.level : null,
       maxLevel: finite(entry.maxLevel) ? entry.maxLevel : null,
       levelSet: typeof entry.levelSet === 'boolean' ? entry.levelSet : null,
+      ...(finite(entry.lastPracticedLevel) ? { lastPracticedLevel: entry.lastPracticedLevel } : {}),
     }
     : {
       level: null,
@@ -762,10 +763,12 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   };
 }
 
-export async function getPortosMetricsReport({ now = new Date() } = {}) {
+export async function getPortosMetricsReport({ now } = {}) {
+  const hasExplicitNow = now != null;
+  const effectiveNow = hasExplicitNow ? now : new Date();
   const [engagement, outputs] = await Promise.all([
-    getProductEngagement({ now, includePostHistory: true, includePostConfig: true }),
-    getOutputMetrics({ now }),
+    getProductEngagement({ now: effectiveNow, includePostHistory: true, includePostConfig: true }),
+    getOutputMetrics({ now: effectiveNow }),
   ]);
   const { postHistory, postConfig: sharedPostConfig, ...engagementReport } = engagement;
   const postReadable = engagementReport.post?.status === 'ok';
@@ -783,7 +786,7 @@ export async function getPortosMetricsReport({ now = new Date() } = {}) {
     progress = await import('../meatspace/postProgress.js')
       .then(({ getPostProgress }) => getPostProgress({
         days: PORTOS_METRICS_SERIES_DAYS,
-        now,
+        ...(hasExplicitNow ? { now: effectiveNow } : {}),
         postConfig,
         ...(postHistory ? { history: postHistory } : {}),
       }))

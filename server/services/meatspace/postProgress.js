@@ -875,7 +875,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
     getMathLaddersProgress(postHistory, clockOptions),
     getCognitiveProgress(postHistory, clockOptions),
     // Null, not default rung, when the Morse store cannot be read; the rest of the page still loads.
-    getMorseDifficultySummary(atDate).catch((error) => {
+    getMorseDifficultySummary(now != null ? atDate : undefined).catch((error) => {
       console.log(`⚠️ POST progress: Morse progress unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
