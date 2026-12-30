@@ -23,6 +23,16 @@ import {
   ISSUE_SERIES_ID_MAX,
 } from '../../../lib/pipeline/pipelineIssueConfig.js';
 import { isStr, trimTo } from '../../../lib/textUtils.js';
+import { mirrorTimestamp } from '../../../lib/pgTimestamp.js';
+
+// Chronological sort key matching PostgreSQL's `updated_at` TIMESTAMPTZ mirror
+// column (`mirrorTimestamp(updatedAt, mirrorTimestamp(createdAt, fallbackNow))`).
+// Intentional: orders timezone offsets and noncanonical ISO formats by actual
+// instant rather than lexical string order.
+export const recentSummarySortMs = (raw, fallbackNow) => {
+  const createdAt = mirrorTimestamp(raw?.createdAt, fallbackNow);
+  return Date.parse(mirrorTimestamp(raw?.updatedAt, createdAt));
+};
 
 // Scalar-only summary projection matching `sanitizeIssue` validity, defaults,
 // and timestamp fallback so the file backend has exact parity with SQL before
@@ -124,14 +134,18 @@ const memo = createMemoizedDualStore(
           const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
           const fallbackNow = new Date().toISOString();
           const live = (await listRaw())
-            .map((r) => sanitizeRecentSummary(r, fallbackNow))
+            .map((r) => {
+              const summary = sanitizeRecentSummary(r, fallbackNow);
+              return summary ? { summary, sortMs: recentSummarySortMs(r, fallbackNow) } : null;
+            })
             .filter(Boolean);
           const matching = Array.isArray(statuses)
-            ? live.filter((r) => statuses.includes(r.status))
+            ? live.filter(({ summary }) => statuses.includes(summary.status))
             : live;
           const head = [...matching]
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
-            .slice(0, safeLimit);
+            .sort((a, b) => (b.sortMs - a.sortMs) || b.summary.id.localeCompare(a.summary.id))
+            .slice(0, safeLimit)
+            .map(({ summary }) => summary);
           return {
             items: head,
             total: matching.length,

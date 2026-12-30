@@ -132,12 +132,22 @@ const NORMALIZED_STATUS_SQL = `CASE
 END`;
 
 /**
- * Bounded head of the most recently updated live issues, projected in SQL so
- * PostgreSQL never transfers stage bodies or tombstones. Uses
- * `idx_issues_live_updated (updated_at DESC, id DESC) WHERE ...` and applies
- * `sanitizeIssue`-equivalent scalar validity, status normalization, number
- * normalization, and `updatedAt -> createdAt -> updated_at` fallback BEFORE
- * counting and limiting.
+ * Bounded head of the most recently updated live issues, projected in a single
+ * CTE SQL statement so `items` and `total` always observe the same MVCC
+ * snapshot (including empty heads and `limit = 0`), while never transferring
+ * stage bodies or tombstones.
+ *
+ * Uses `idx_issues_live_updated (updated_at DESC, id DESC) WHERE ...` and
+ * applies `sanitizeIssue`-equivalent scalar validity, status normalization,
+ * number normalization, and `updatedAt -> createdAt -> updated_at` fallback
+ * BEFORE counting and limiting.
+ *
+ * Ordering semantics (intentional): sorts chronologically by the typed
+ * `updated_at` (`TIMESTAMPTZ`) mirror column (derived on write from
+ * `updatedAt` with `createdAt` fallback via `mirrorTimestamp`), with `id DESC`
+ * tie-break. Unlike legacy lexical string sorting, timezone offsets and
+ * noncanonical ISO formats therefore order by actual instant while preserving
+ * the stored `updatedAt` string in the projected output.
  */
 export async function listRecentSummaries({ limit = 10, statuses = null } = {}) {
   if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
@@ -146,14 +156,7 @@ export async function listRecentSummaries({ limit = 10, statuses = null } = {}) 
   const statusFilter = hasStatuses ? ` AND (${NORMALIZED_STATUS_SQL}) = ANY($1::text[])` : '';
   const whereSql = `${VALID_LIVE_ISSUE_SQL}${statusFilter}`;
   const limitParam = hasStatuses ? '$2' : '$1';
-  const itemsSql = `SELECT h.id,
-         h."seriesId",
-         s.name AS "seriesName",
-         h.number,
-         h.title,
-         h.status,
-         h."updatedAt"
-    FROM (
+  const sql = `WITH head AS (
       SELECT i.data->>'id' AS id,
              left(btrim(i.data->>'seriesId', ${WS_TRIM_CHARS}), ${ISSUE_SERIES_ID_MAX}) AS "seriesId",
              CASE
@@ -174,20 +177,29 @@ export async function listRecentSummaries({ limit = 10, statuses = null } = {}) 
        WHERE ${whereSql}
        ORDER BY i.updated_at DESC, i.id DESC
        LIMIT ${limitParam}
-    ) AS h
-    LEFT JOIN pipeline_series AS s ON s.id = h."seriesId" AND s.deleted = FALSE
-   ORDER BY h._sort_updated_at DESC, h._sort_id DESC`;
-  const itemsParams = hasStatuses ? [statuses, safeLimit] : [safeLimit];
-  const countSql = `SELECT COUNT(*)::int AS total
-    FROM pipeline_issues AS i
-   WHERE ${whereSql}`;
-  const countParams = hasStatuses ? [statuses] : [];
-  const [itemsRes, countRes] = await Promise.all([
-    query(itemsSql, itemsParams),
-    query(countSql, countParams),
-  ]);
-  return {
-    items: itemsRes.rows,
-    total: Number(countRes.rows[0]?.total ?? 0),
-  };
+    ),
+    counted AS (
+      SELECT COUNT(*)::int AS total
+        FROM pipeline_issues AS i
+       WHERE ${whereSql}
+    )
+    SELECT c.total,
+           h.id,
+           h."seriesId",
+           s.name AS "seriesName",
+           h.number,
+           h.title,
+           h.status,
+           h."updatedAt"
+      FROM counted AS c
+      LEFT JOIN head AS h ON TRUE
+      LEFT JOIN pipeline_series AS s ON s.id = h."seriesId" AND s.deleted = FALSE
+     ORDER BY h._sort_updated_at DESC, h._sort_id DESC`;
+  const params = hasStatuses ? [statuses, safeLimit] : [safeLimit];
+  const { rows } = await query(sql, params);
+  const total = Number(rows[0]?.total ?? 0);
+  const items = rows
+    .filter((row) => row.id != null)
+    .map(({ total: _total, ...item }) => item);
+  return { items, total };
 }

@@ -73,6 +73,10 @@ const normalizeRecentSummary = (row, seriesNames) => {
  * The most recently edited live issues across every series, as list-row summaries (no stage bodies or history),
  * with the matching total so a caller can say how many more exist. `statuses` narrows to those issue statuses.
  * Backs the dashboard's in-flight read; it is a bounded head, not a pager.
+ *
+ * Ordering is intentionally chronological by parsed timestamp instant (`updatedAt` with `createdAt` fallback,
+ * `id` descending tie-break) rather than lexical string order, so timezone offsets and noncanonical ISO
+ * timestamps sort by actual recency across both PostgreSQL and file backends.
  */
 export async function listRecentIssues({ limit = 10, statuses = null } = {}) {
   if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };

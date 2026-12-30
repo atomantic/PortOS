@@ -227,4 +227,47 @@ describe('pipeline issues store facade — file backend', () => {
       title: 'CreatedAt Fallback', status: 'running', updatedAt: '2026-04-03T11:22:33.444Z',
     });
   });
+
+  it('listRecentSummaries supports limit=0 and orders chronologically across timezone offsets, noncanonical ISO, and createdAt fallback', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-tz-offset', {
+      id: 'iss-tz-offset', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: 'Timezone Offset (10:00Z)', updatedAt: '2026-04-01T12:00:00+02:00',
+    });
+    await s.saveOneNow('iss-utc-newer', {
+      id: 'iss-utc-newer', seriesId: 'ser-1', number: 2, status: 'draft',
+      title: 'UTC Newer (11:00Z)', updatedAt: '2026-04-01T11:00:00.000Z',
+    });
+    await s.saveOneNow('iss-no-ms', {
+      id: 'iss-no-ms', seriesId: 'ser-1', number: 3, status: 'draft',
+      title: 'No Millis (10:00:00Z)', updatedAt: '2026-04-01T10:00:00Z',
+    });
+    await s.saveOneNow('iss-with-ms', {
+      id: 'iss-with-ms', seriesId: 'ser-1', number: 4, status: 'draft',
+      title: 'With Millis (10:00:00.500Z)', updatedAt: '2026-04-01T10:00:00.500Z',
+    });
+    await s.saveOneNow('iss-created-only', {
+      id: 'iss-created-only', seriesId: 'ser-1', number: 5, status: 'draft',
+      title: 'CreatedAt Only (10:30Z)', createdAt: '2026-04-01T10:30:00.000Z',
+    });
+    await s.saveOneNow('iss-bad-ts', {
+      id: 'iss-bad-ts', seriesId: 'ser-1', number: 6, status: 'draft',
+      title: 'Unparseable UpdatedAt (09:00Z created)', createdAt: '2026-04-01T09:00:00.000Z',
+      updatedAt: 'not-a-timestamp',
+    });
+
+    expect(await s.listRecentSummaries({ limit: 0 })).toEqual({ items: [], total: 6 });
+
+    const res = await s.listRecentSummaries({ limit: 10 });
+    expect(res.total).toBe(6);
+    expect(res.items.map((r) => r.id)).toEqual([
+      'iss-utc-newer',
+      'iss-created-only',
+      'iss-with-ms',
+      'iss-tz-offset',
+      'iss-no-ms',
+      'iss-bad-ts',
+    ]);
+    expect(res.items.find((r) => r.id === 'iss-tz-offset').updatedAt).toBe('2026-04-01T12:00:00+02:00');
+  });
 });

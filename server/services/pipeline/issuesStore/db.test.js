@@ -298,6 +298,12 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
         // Mirrored status='running' must NOT leak when JSONB omits status (normalizes to draft).
         expect(await db.listRecentSummaries({ limit: 10, statuses: ['running'] })).toEqual({ items: [], total: 0 });
 
+        // limit=0 returns an empty head while still reporting the matching total in one statement.
+        expect(await db.listRecentSummaries({ limit: 0, statuses: ['draft', 'needs-review'] })).toEqual({
+          items: [],
+          total: 3,
+        });
+
         const all = await db.listRecentSummaries({ limit: 10 });
         expect(all.total).toBe(4);
         expect(all.items.map((r) => r.id)).toEqual(['iss-c', 'iss-b', 'iss-a', 'iss-fallback-ts']);
@@ -310,7 +316,9 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
           expect(Object.keys(item).sort()).toEqual(['id', 'number', 'seriesId', 'seriesName', 'status', 'title', 'updatedAt']);
         }
 
-        // Neither query selects the full `data` column (only scalar `data->` / `data->>` extractions).
+        // Exactly one SQL statement per non-short-circuited call (single MVCC snapshot: 4 calls above).
+        expect(querySpy).toHaveBeenCalledTimes(4);
+        // No query selects the full `data` column (only scalar `data->` / `data->>` extractions).
         for (const [sql] of querySpy.mock.calls) {
           const selectPart = sql.split(/\bWHERE\b/i)[0];
           expect(selectPart).not.toMatch(/\b(?:i\.)?data\b(?!-?>)/i);
@@ -399,7 +407,7 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { createCollectionStore } = await import('../../../lib/collectionStore.js');
-    const { sanitizeRecentSummary } = await import('./store.js');
+    const { sanitizeRecentSummary, recentSummarySortMs } = await import('./store.js');
     const tmpDir = await mkdtemp(join(tmpdir(), 'portos-issues-parity-'));
     try {
       const cs = createCollectionStore({ dir: tmpDir, type: 'pipelineIssues', schemaVersion: 1 });
@@ -408,11 +416,17 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
       const runFileRecent = (opts = {}) => {
         const { limit = 10, statuses = null } = opts;
         const fallbackNow = new Date().toISOString();
-        const live = fileRaw.map((r) => sanitizeRecentSummary(r, fallbackNow)).filter(Boolean);
-        const matching = Array.isArray(statuses) ? live.filter((r) => statuses.includes(r.status)) : live;
+        const live = fileRaw
+          .map((r) => {
+            const summary = sanitizeRecentSummary(r, fallbackNow);
+            return summary ? { summary, sortMs: recentSummarySortMs(r, fallbackNow) } : null;
+          })
+          .filter(Boolean);
+        const matching = Array.isArray(statuses) ? live.filter(({ summary }) => statuses.includes(summary.status)) : live;
         const items = [...matching]
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
-          .slice(0, limit);
+          .sort((a, b) => (b.sortMs - a.sortMs) || b.summary.id.localeCompare(a.summary.id))
+          .slice(0, limit)
+          .map(({ summary }) => summary);
         return { items, total: matching.length };
       };
       const stripSeriesName = ({ items, total }) => ({
@@ -425,6 +439,68 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('listRecentSummaries orders chronologically by instant (timezone offsets, noncanonical ISO, createdAt fallback) and preserves stored updatedAt', async () => {
+    // Intentional chronological ordering differs from legacy lexical string sort:
+    // - '2026-04-01T12:00:00+02:00' (= 10:00:00.000Z) is OLDER than '2026-04-01T11:00:00.000Z'
+    //   even though '12:00:00+02:00' > '11:00:00.000Z' lexically.
+    // - '2026-04-01T10:00:00Z' (= 10:00:00.000Z) is OLDER than '2026-04-01T10:00:00.500Z'
+    //   even though 'Z' > '.' lexically.
+    // - Missing or unparseable updatedAt falls back to createdAt for chronological sort.
+    const records = [
+      {
+        id: 'iss-tz-offset', seriesId: 'ser-1', number: 1, status: 'draft',
+        title: 'Timezone Offset (10:00Z)', updatedAt: '2026-04-01T12:00:00+02:00',
+      },
+      {
+        id: 'iss-utc-newer', seriesId: 'ser-1', number: 2, status: 'draft',
+        title: 'UTC Newer (11:00Z)', updatedAt: '2026-04-01T11:00:00.000Z',
+      },
+      {
+        id: 'iss-no-ms', seriesId: 'ser-1', number: 3, status: 'draft',
+        title: 'No Millis (10:00:00Z)', updatedAt: '2026-04-01T10:00:00Z',
+      },
+      {
+        id: 'iss-with-ms', seriesId: 'ser-1', number: 4, status: 'draft',
+        title: 'With Millis (10:00:00.500Z)', updatedAt: '2026-04-01T10:00:00.500Z',
+      },
+      {
+        id: 'iss-created-only', seriesId: 'ser-1', number: 5, status: 'draft',
+        title: 'CreatedAt Only (10:30Z)', createdAt: '2026-04-01T10:30:00.000Z',
+      },
+      {
+        id: 'iss-bad-ts', seriesId: 'ser-1', number: 6, status: 'draft',
+        title: 'Unparseable UpdatedAt (09:00Z created)', createdAt: '2026-04-01T09:00:00.000Z',
+        updatedAt: 'not-a-timestamp',
+      },
+    ];
+    for (const rec of records) await db.writeRaw(rec.id, rec);
+
+    const res = await db.listRecentSummaries({ limit: 10 });
+    expect(res.total).toBe(6);
+    // Expected chronological order:
+    // 11:00:00.000Z -> 10:30:00.000Z -> 10:00:00.500Z -> 10:00:00.000Z (tie: iss-tz-offset > iss-no-ms) -> 09:00:00.000Z
+    expect(res.items.map((r) => r.id)).toEqual([
+      'iss-utc-newer',
+      'iss-created-only',
+      'iss-with-ms',
+      'iss-tz-offset',
+      'iss-no-ms',
+      'iss-bad-ts',
+    ]);
+    // Stored updatedAt string is preserved verbatim in projected output.
+    expect(res.items.find((r) => r.id === 'iss-tz-offset').updatedAt).toBe('2026-04-01T12:00:00+02:00');
+    expect(res.items.find((r) => r.id === 'iss-no-ms').updatedAt).toBe('2026-04-01T10:00:00Z');
+    expect(res.items.find((r) => r.id === 'iss-created-only').updatedAt).toBe('2026-04-01T10:30:00.000Z');
+
+    // File-backend chronological sort produces the exact same order.
+    const { recentSummarySortMs } = await import('./store.js');
+    const fallbackNow = new Date().toISOString();
+    const fileOrder = [...records]
+      .sort((a, b) => (recentSummarySortMs(b, fallbackNow) - recentSummarySortMs(a, fallbackNow)) || b.id.localeCompare(a.id))
+      .map((r) => r.id);
+    expect(fileOrder).toEqual(res.items.map((r) => r.id));
   });
 
   it('plans listRecentSummaries using idx_issues_live_updated partial index', async () => {
@@ -444,9 +520,8 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
       const res = await db.listRecentSummaries({ limit: 10 });
       expect(res.items).toHaveLength(10);
       expect(res.total).toBe(4000);
-      const itemsCall = querySpy.mock.calls.find(([sql]) => /LIMIT/i.test(sql));
-      expect(itemsCall).toBeDefined();
-      const [sql, params] = itemsCall;
+      expect(querySpy).toHaveBeenCalledTimes(1);
+      const [sql, params] = querySpy.mock.calls[0];
       const { rows } = await query(`EXPLAIN ${sql}`, params);
       const plan = rows.map((row) => row['QUERY PLAN']).join('\n');
       expect(plan).toMatch(/Index Scan using idx_issues_live_updated\b/);
