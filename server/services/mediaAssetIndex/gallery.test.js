@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { listGalleryPage, listGalleryFacets, listGalleryCollectionSummaries, listImageVariants, listUnsortedGalleryFiles } from './gallery.js';
-import { imageToRow } from './logic.js';
+import { imageToRow, recordSearchText } from './logic.js';
 import { query } from '../../lib/db.js';
 import { reconcileMediaAssets } from './db.js';
 
@@ -444,5 +444,210 @@ describe('Unsorted transfer inventory', () => {
     listCollections.mockRejectedValue(new Error('Unavailable'));
     await expect(listUnsortedGalleryFiles(async () => [{ filename: 'image.png' }]))
       .rejects.toThrow('Unavailable');
+  });
+});
+
+describe('file-mode sorting, search, pagination and summary equivalence', () => {
+  it('breaks equal-timestamp ties by keyFor localeCompare and treats malformed timestamps as 0', async () => {
+    const images = [
+      { filename: 'b.png', createdAt: '2026-01-05T00:00:00.000Z' },
+      { filename: 'a.png', createdAt: '2026-01-05T00:00:00.000Z' },
+      { filename: 'bad.png', createdAt: 'not-a-date' },
+      { filename: 'empty.png', createdAt: '' },
+      { filename: 'missing.png' },
+      { filename: 'newest.png', createdAt: '2026-01-06T00:00:00.000Z' },
+    ];
+    const page = await listGalleryPage({ limit: 10 }, async () => images);
+    expect(page.items.map(item => item.filename)).toEqual([
+      'newest.png', 'a.png', 'b.png', 'bad.png', 'empty.png', 'missing.png',
+    ]);
+    expect(page.total).toBe(6);
+  });
+
+  it('paginates with offset and limit via bounded top-K selection and supports limit 1 and limit 0', async () => {
+    const images = Array.from({ length: 20 }, (_, i) => ({
+      filename: `img-${String(i).padStart(2, '0')}.png`,
+      createdAt: new Date(Date.parse('2026-01-01T00:00:00.000Z') + ((i * 7) % 20) * 60_000).toISOString(),
+    }));
+    const disk = async () => images;
+    const all = await listGalleryPage({ limit: 50, offset: 0 }, disk);
+    const slice = await listGalleryPage({ limit: 4, offset: 5 }, disk);
+    const top1 = await listGalleryPage({ limit: 1, offset: 0 }, disk);
+    const empty = await listGalleryPage({ limit: 0, offset: 0 }, disk);
+
+    expect(slice.total).toBe(20);
+    expect(slice.items).toEqual(all.items.slice(5, 9));
+    expect(top1.total).toBe(20);
+    expect(top1.items).toEqual(all.items.slice(0, 1));
+    expect(empty.total).toBe(20);
+    expect(empty.items).toEqual([]);
+  });
+
+  it('preserves cover filtering semantics so total counts all visible rows while items excludes thumbnailless videos', async () => {
+    const images = [{ filename: 'older.png', createdAt: '2026-01-01T00:00:00.000Z' }];
+    const videos = [
+      { id: 'v-no-thumb', filename: 'v1.mp4', createdAt: '2026-01-03T00:00:00.000Z' },
+      { id: 'v-thumb', filename: 'v2.mp4', thumbnail: 'v2.jpg', createdAt: '2026-01-02T00:00:00.000Z' },
+    ];
+    const page = await listGalleryPage(
+      { kind: 'all', media: true, cover: true, limit: 1, videoSnapshot: videos },
+      async () => images,
+    );
+    expect(page.total).toBe(3);
+    expect(page.items).toEqual([{ kind: 'video', data: videos[1] }]);
+  });
+
+  it('computes single-pass summary counts with rating, starred, hidden and multi-token search', async () => {
+    const images = [
+      { filename: 'a.png', prompt: 'cyberpunk fox neon portrait', createdAt: '2026-01-04T00:00:00.000Z', width: 1024, height: 768 },
+      { filename: 'b.png', prompt: 'cyberpunk fox neon portrait', hidden: true, createdAt: '2026-01-03T00:00:00.000Z' },
+      { filename: 'c.png', prompt: 'cyberpunk fox neon portrait', createdAt: '2026-01-02T00:00:00.000Z' },
+    ];
+    const videos = [
+      { id: 'v1', filename: 'v1.mp4', prompt: 'cyberpunk fox neon portrait', createdAt: '2026-01-05T00:00:00.000Z' },
+    ];
+    listAnnotations.mockResolvedValue({
+      'image:a.png': { own: { starred: true, rating: 'good' } },
+      'image:b.png': { own: { starred: true, rating: 'good' } },
+      'video:v1': { own: { starred: false, rating: 'bad' } },
+    });
+    const page = await listGalleryPage({
+      q: 'CYBERPUNK fox NEON portrait',
+      kind: 'image',
+      media: true,
+      summary: true,
+      starred: true,
+      rating: 'good',
+      hidden: false,
+      videoSnapshot: videos,
+    }, async () => images);
+
+    expect(page.items).toEqual([{ kind: 'image', data: images[0] }]);
+    expect(page.total).toBe(1);
+    expect(page.hiddenTotal).toBe(1);
+    expect(page.counts).toEqual({ image: 2, video: 1, all: 3 });
+  });
+
+  it('matches derived search keywords and handles invalid before cutoffs', async () => {
+    const images = [
+      { filename: 'frame.png', extractedFromVideoId: 'vid-1', createdAt: '2026-01-02T00:00:00.000Z' },
+      { filename: 'stitch.png', stitchedFrom: ['a', 'b'], createdAt: '2026-01-03T00:00:00.000Z' },
+    ];
+    const disk = async () => images;
+    expect((await listGalleryPage({ q: 'extracted frame' }, disk)).items).toEqual([images[0]]);
+    expect((await listGalleryPage({ q: 'stitched image' }, disk)).items).toEqual([images[1]]);
+    expect((await listGalleryPage({ before: 'invalid-date' }, disk)).items).toEqual([]);
+  });
+
+  it('serializes full file-mode video rows in compact JSON once without calling pretty-printing videoSearchText', async () => {
+    const video = { id: 'v', filename: 'v.mp4', prompt: 'neon fox portrait', createdAt: '2026-01-02T00:00:00.000Z' };
+    setHistory([video]);
+    searchText.mockImplementation(row => recordSearchText('video', row));
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    try {
+      const page = await listGalleryPage({
+        q: '"id":"v" neon fox portrait',
+        kind: 'video',
+        media: true,
+        compact: true,
+        summary: true,
+        limit: 10,
+      }, async () => []);
+
+      expect(page.total).toBe(1);
+      expect(page.items).toHaveLength(1);
+      expect(page.items[0]).toMatchObject({ kind: 'video', data: { id: 'v', compact: true } });
+      expect(searchText).not.toHaveBeenCalled();
+      expect(stringifySpy).toHaveBeenCalledTimes(1);
+      expect(stringifySpy).toHaveBeenCalledWith(video);
+    } finally {
+      stringifySpy.mockRestore();
+    }
+  });
+});
+
+describe('performance regression call counts', () => {
+  it('invokes Date.parse at most N times when sorting N collection items or file-mode gallery rows', async () => {
+    const N = 200;
+    const base = Date.parse('2026-01-01T00:00:00.000Z');
+    const images = Array.from({ length: N }, (_, i) => ({
+      filename: `img-${String(i).padStart(3, '0')}.png`,
+      createdAt: new Date(base + ((i * 37) % N) * 60_000).toISOString(),
+    }));
+    const collection = {
+      id: 'col-perf',
+      items: images.map(img => ({ kind: 'image', ref: img.filename, addedAt: img.createdAt })),
+    };
+
+    const parseSpy = vi.spyOn(Date, 'parse');
+    try {
+      await listGalleryPage({ collectionId: 'col-perf', collectionSnapshot: [collection], limit: 20 }, async () => images);
+      expect(parseSpy.mock.calls.length).toBeLessThanOrEqual(N);
+
+      parseSpy.mockClear();
+      await listGalleryPage({ limit: 20, offset: 10 }, async () => images);
+      expect(parseSpy.mock.calls.length).toBeLessThanOrEqual(N);
+
+      parseSpy.mockClear();
+      await listGalleryPage({ limit: 20, before: '2026-02-01T00:00:00.000Z' }, async () => images);
+      // At most 1 parse for `before` + 1 parse per candidate row.
+      expect(parseSpy.mock.calls.length).toBeLessThanOrEqual(N + 1);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('invokes Date.parse at most N times in DB-mode collectionSummaryRows', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('VITEST', undefined);
+    vi.stubEnv('MEMORY_BACKEND', 'db');
+    const N = 150;
+    const base = Date.parse('2026-01-01T00:00:00.000Z');
+    const items = Array.from({ length: N }, (_, i) => ({
+      kind: 'image',
+      ref: `img-${i}.png`,
+      addedAt: new Date(base + ((i * 29) % N) * 60_000).toISOString(),
+    }));
+    setHistory([]);
+    listCollections.mockResolvedValue([{ id: 'col-db', items }]);
+    query.mockResolvedValue({ rows: [] });
+    resolveMediaLocations.mockResolvedValue([]);
+
+    const parseSpy = vi.spyOn(Date, 'parse');
+    try {
+      await listGalleryCollectionSummaries();
+      expect(parseSpy.mock.calls.length).toBeLessThanOrEqual(N);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('invokes JSON.stringify at most once per surviving candidate row during 4-token file search with summary', async () => {
+    const images = Array.from({ length: 100 }, (_, i) => ({
+      filename: `img-${i}.png`,
+      universeId: i < 20 ? 'u-match' : 'u-other',
+      prompt: 'cyberpunk fox neon cinematic',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }));
+    const stringifySpy = vi.spyOn(JSON, 'stringify');
+    try {
+      const page = await listGalleryPage({
+        q: 'cyberpunk fox neon cinematic',
+        universeId: 'u-match',
+        kind: 'all',
+        media: true,
+        summary: true,
+        limit: 10,
+        videoSnapshot: [],
+      }, async () => images);
+
+      expect(page.total).toBe(20);
+      expect(page.counts).toEqual({ image: 20, video: 0, all: 20 });
+      // Cheap universeId filter eliminates 80 rows before JSON.stringify;
+      // the 20 surviving rows are serialized at most once despite 4 tokens and summary=true.
+      expect(stringifySpy.mock.calls.length).toBeLessThanOrEqual(20);
+    } finally {
+      stringifySpy.mockRestore();
+    }
   });
 });

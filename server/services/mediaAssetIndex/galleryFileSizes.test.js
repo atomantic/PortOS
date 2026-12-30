@@ -15,6 +15,7 @@ vi.mock('../../lib/paths.js', async original => {
   const actual = await original();
   return { ...actual, PATHS: {
   ...actual.PATHS,
+  get data() { return state.root || actual.PATHS.data; },
   get images() { return join(state.root, 'images'); },
   get videos() { return join(state.root, 'videos'); },
 } };
@@ -74,4 +75,71 @@ it('filters by actual video size before paging, counts and visibility', async ()
   expect(state.stat.mock.calls.map(([path]) => path)).toHaveLength(5); // unique files, no repeat for the page
   const second = await listGalleryPage({ ...options, offset: 1 }, readImages);
   expect(second.items).toMatchObject([{ kind: 'video', data: { id: 'older', fileSizeBytes: 500 } }]);
+});
+
+it('searches full measured file-mode video rows in compact JSON once across compact JSON tokens, duplicate legacy IDs, and measured fileSizeBytes', async () => {
+  const history = [
+    { id: 'v', filename: 'compact.mp4', prompt: 'neon fox', createdAt: '2026-01-04T00:00:00.000Z' },
+    { id: 'dup', filename: 'dup-first.mp4', prompt: 'alpha legacy needle', createdAt: '2026-01-03T00:00:00.000Z' },
+    { id: 'dup', filename: 'dup-second.mp4', prompt: 'beta other prompt', createdAt: '2026-01-02T00:00:00.000Z' },
+    { id: 'measured', filename: 'huge.mp4', prompt: 'cinematic ocean', createdAt: '2026-01-01T00:00:00.000Z' },
+  ];
+  await writeFile(join(state.root, 'video-history.json'), JSON.stringify(history));
+  for (const [filename, bytes] of [['compact.mp4', 200], ['dup-first.mp4', 300], ['dup-second.mp4', 400], ['huge.mp4', 500]]) {
+    await writeFile(join(state.root, 'videos', filename), Buffer.alloc(bytes));
+  }
+  const actualStat = (await vi.importActual('node:fs/promises')).stat;
+  state.stat.mockImplementation(async (path, ...rest) => {
+    const info = await actualStat(path, ...rest);
+    if (path.endsWith('huge.mp4')) return { ...info, isFile: () => true, size: 123456789 };
+    return info;
+  });
+
+  // 1. Compact JSON token `"id":"v"` matches full file-mode video record even with compact:true
+  //    (where compactVideos=false), and each surviving row is serialized once.
+  const stringifySpy = vi.spyOn(JSON, 'stringify');
+  try {
+    const compactJsonPage = await listGalleryPage({
+      q: '"id":"v" neon fox',
+      kind: 'video',
+      media: true,
+      compact: true,
+      summary: true,
+      limit: 10,
+    }, async () => []);
+    expect(compactJsonPage.total).toBe(1);
+    expect(compactJsonPage.items).toMatchObject([{ kind: 'video', data: { id: 'v', filename: 'compact.mp4', compact: true } }]);
+    expect(stringifySpy).toHaveBeenCalledTimes(history.length);
+
+    // 2. Duplicate legacy IDs under videoSizeOverBytes do not lose the earlier row's prompt/filename.
+    stringifySpy.mockClear();
+    const dupPage = await listGalleryPage({
+      q: 'alpha legacy needle',
+      kind: 'all',
+      media: true,
+      compact: true,
+      videoSizeOverBytes: 100,
+      limit: 10,
+    }, async () => []);
+    expect(dupPage.total).toBe(1);
+    expect(dupPage.items).toMatchObject([{ kind: 'video', data: { id: 'dup', filename: 'dup-first.mp4', fileSizeBytes: 300 } }]);
+    expect(stringifySpy).toHaveBeenCalledTimes(history.length);
+
+    // 3. Freshly measured fileSizeBytes is present in the serialized file-mode haystack.
+    stringifySpy.mockClear();
+    const measuredPage = await listGalleryPage({
+      q: '123456789 cinematic ocean',
+      kind: 'all',
+      media: true,
+      compact: true,
+      summary: true,
+      videoSizeOverBytes: 100,
+      limit: 10,
+    }, async () => []);
+    expect(measuredPage.total).toBe(1);
+    expect(measuredPage.items).toMatchObject([{ kind: 'video', data: { id: 'measured', filename: 'huge.mp4', fileSizeBytes: 123456789 } }]);
+    expect(stringifySpy).toHaveBeenCalledTimes(history.length);
+  } finally {
+    stringifySpy.mockRestore();
+  }
 });

@@ -11,7 +11,70 @@ const keyFor = ({ kind, data }) => `${kind}:${kind === 'image' ? data.filename :
 const sqlKeys = keys => keys && [...keys];
 const keyForRef = item => `${item.kind}:${item.ref}`;
 const collectionItems = collections => collections.flatMap(collection => collection.items || []);
-const time = value => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
+const time = value => {
+  if (value == null || value === '') return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const sortedCollectionKeys = items => (items || [])
+  .map(item => ({ key: keyForRef(item), ts: time(item.addedAt) }))
+  .sort((a, b) => b.ts - a.ts)
+  .map(entry => entry.key);
+const rowSearchText = ({ kind, data }) => {
+  let haystack = `${JSON.stringify(data)} ${kind}`;
+  if (data.width && data.height) haystack += ` ${data.width}x${data.height}`;
+  if (data.extractedFromVideoId) haystack += ' extracted frame';
+  if (data.stitchedFrom) haystack += ' stitched';
+  if (data.upscaledFrom) haystack += ' upscaled 2x';
+  return haystack.toLowerCase();
+};
+function createTopKCollector(k, compare) {
+  if (k <= 0) return { push() {}, toSortedArray: () => [] };
+  if (k === 1) {
+    let best = null;
+    return {
+      push(entry) {
+        if (!best || compare(entry, best) < 0) best = entry;
+      },
+      toSortedArray: () => (best ? [best] : []),
+    };
+  }
+  const heap = [];
+  let heapified = false;
+  const siftDown = (start) => {
+    let idx = start;
+    const len = heap.length;
+    while (true) {
+      const left = idx * 2 + 1;
+      if (left >= len) break;
+      const right = left + 1;
+      let worst = left;
+      if (right < len && compare(heap[right], heap[left]) > 0) worst = right;
+      if (compare(heap[idx], heap[worst]) >= 0) break;
+      const tmp = heap[idx];
+      heap[idx] = heap[worst];
+      heap[worst] = tmp;
+      idx = worst;
+    }
+  };
+  return {
+    push(entry) {
+      if (heap.length < k) {
+        heap.push(entry);
+        return;
+      }
+      if (!heapified) {
+        for (let i = Math.floor(heap.length / 2) - 1; i >= 0; i--) siftDown(i);
+        heapified = true;
+      }
+      if (compare(entry, heap[0]) < 0) {
+        heap[0] = entry;
+        siftDown(0);
+      }
+    },
+    toSortedArray: () => heap.sort(compare),
+  };
+}
 const text = value => typeof value === 'string' && value.trim() ? value : null;
 const readImages = async diskReader => (diskReader || (await import('../imageGen/local.js')).listGallery)();
 
@@ -26,8 +89,7 @@ async function resolveScope({ collectionId, starred, rating, mediaKeys, collecti
       excludeKeys = excludeKeys ? excludeKeys.union(filed) : filed;
     } else {
       const collection = collectionSnapshot ? collectionSnapshot.find(item => item.id === collectionId) : await store.getCollection(collectionId);
-      orderedKeys = new Set([...(collection?.items || [])]
-        .sort((a, b) => time(b.addedAt) - time(a.addedAt)).map(keyForRef));
+      orderedKeys = new Set(sortedCollectionKeys(collection?.items));
       keys = keys ? keys.intersection(orderedKeys) : orderedKeys;
     }
   }
@@ -110,7 +172,7 @@ export async function listGalleryPage({
   if (sizeFiltered) {
     // Compact history's full search text is cached by row identity; measured
     // copies must still search the original (including text beyond the preview).
-    if (q.trim() && searchTextOf) {
+    if (!fileBackend && q.trim() && searchTextOf) {
       const originals = new Map(videos.map(video => [video.id, video]));
       searchTextOf = video => videoReader.videoSearchText(originals.get(video.id));
     }
@@ -131,37 +193,86 @@ export async function listGalleryPage({
   if (fileBackend) {
     const images = sizeFiltered || (viewKind === 'video' && !summary) ? [] : await readImages(diskReader);
     const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const beforeMs = before === undefined ? undefined : Date.parse(before);
+    // Kind-chip counts follow search and collection, before kind/favorites/rating.
+    const countScope = summary && mixed
+      ? (starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot, unused }) : scope)
+      : null;
+    let orderIndex;
+    if (scope.orderedKeys) {
+      orderIndex = new Map();
+      let idx = 0;
+      for (const key of scope.orderedKeys) orderIndex.set(key, idx++);
+    }
+    const compareEntries = orderIndex
+      ? (a, b) => (a.sortKey - b.sortKey) || (a.seq - b.seq)
+      : (a, b) => (b.sortKey - a.sortKey) || a.key.localeCompare(b.key) || (a.seq - b.seq);
+    const bounded = offset >= 0 && limit > 0;
+    const collector = bounded ? createTopKCollector(offset + limit, compareEntries) : null;
+    const unboundedEntries = !bounded && limit > 0 ? [] : null;
     const candidates = [
       ...images.filter(data => !localImages || localImages.has(data.filename)).map(data => ({ kind: 'image', data })),
       ...(videos || []).map(data => ({ kind: 'video', data })),
     ];
-    const matching = (row, activeFilters, activeScope) =>
-      (!activeFilters.kind || row.kind === activeFilters.kind)
-      && (filename === undefined || ((row.kind === 'image' ? row.data.filename : row.data.id) === filename || row.data.filename === filename))
-      && (activeScope.mediaKeys === undefined || activeScope.mediaKeys.has(keyFor(row)))
-      && !activeScope.excludeKeys?.has(keyFor(row))
-      && (before === undefined || time(row.data.createdAt) < Date.parse(before))
-      && Object.entries({ universeId, entryCategory, entryKind }).every(([key, value]) => value === undefined || row.data[key] === value)
-      && tokens.every(token => [JSON.stringify(row.data), row.kind,
-        row.data.width && row.data.height ? `${row.data.width}x${row.data.height}` : '',
-        row.data.extractedFromVideoId ? 'extracted frame' : '', row.data.stitchedFrom ? 'stitched' : '',
-        row.data.upscaledFrom ? 'upscaled 2x' : ''].join(' ').toLowerCase().includes(token));
-    const matches = candidates.filter(row => matching(row, filters, scope));
-    const visible = matches.filter(row => hidden === undefined || !!row.data.hidden === hidden);
-    const orderIndex = scope.orderedKeys && new Map([...scope.orderedKeys].map((key, index) => [key, index]));
-    visible.sort((a, b) => orderIndex
-      ? orderIndex.get(keyFor(a)) - orderIndex.get(keyFor(b))
-      : time(b.data.createdAt) - time(a.data.createdAt) || keyFor(a).localeCompare(keyFor(b)));
-    items = visible.filter(row => !cover || row.kind === 'image' || row.data.thumbnail).slice(offset, offset + limit).map(row => mixed ? row : row.data);
-    total = visible.length;
-    hiddenTotal = matches.filter(row => !!row.data.hidden).length;
-    if (summary && mixed) {
-      // Kind-chip counts follow search and collection, before kind/favorites/rating.
-      const countScope = starred || rating ? await resolveScope({ collectionId, mediaKeys, collectionSnapshot, unused }) : scope;
-      const counted = candidates.filter(row => matching(row, { ...filters, kind: undefined }, countScope)
-        && (hidden === undefined || !!row.data.hidden === hidden));
-      counts = { image: counted.filter(row => row.kind === 'image').length,
-        video: counted.filter(row => row.kind === 'video').length, all: counted.length };
+    total = 0;
+    hiddenTotal = 0;
+    let countImage = 0;
+    let countVideo = 0;
+    for (let seq = 0; seq < candidates.length; seq++) {
+      const row = candidates[seq];
+      const { kind: rowKind, data } = row;
+      if (filename !== undefined && (rowKind === 'image' ? data.filename : data.id) !== filename && data.filename !== filename) continue;
+      if (universeId !== undefined && data.universeId !== universeId) continue;
+      if (entryCategory !== undefined && data.entryCategory !== entryCategory) continue;
+      if (entryKind !== undefined && data.entryKind !== entryKind) continue;
+      const key = keyFor(row);
+      if (scope.excludeKeys?.has(key)) continue;
+      const inMatch = (!filters.kind || rowKind === filters.kind)
+        && (scope.mediaKeys === undefined || scope.mediaKeys.has(key));
+      const isVisible = hidden === undefined || !!data.hidden === hidden;
+      const inCount = countScope !== null && isVisible
+        && (countScope.mediaKeys === undefined || countScope.mediaKeys.has(key));
+      if (!inMatch && !inCount) continue;
+      let ts;
+      if (beforeMs !== undefined) {
+        ts = time(data.createdAt);
+        if (!(ts < beforeMs)) continue;
+      }
+      if (tokens.length > 0) {
+        const haystack = rowSearchText(row);
+        let matchedAll = true;
+        for (let t = 0; t < tokens.length; t++) {
+          if (!haystack.includes(tokens[t])) { matchedAll = false; break; }
+        }
+        if (!matchedAll) continue;
+      }
+      if (inCount) {
+        if (rowKind === 'image') countImage++;
+        else countVideo++;
+      }
+      if (inMatch) {
+        if (data.hidden) hiddenTotal++;
+        if (isVisible) {
+          total++;
+          if ((collector || unboundedEntries) && (!cover || rowKind === 'image' || data.thumbnail)) {
+            const entry = {
+              row,
+              key,
+              sortKey: orderIndex ? orderIndex.get(key) : (ts === undefined ? time(data.createdAt) : ts),
+              seq,
+            };
+            if (collector) collector.push(entry);
+            else unboundedEntries.push(entry);
+          }
+        }
+      }
+    }
+    const ordered = collector
+      ? collector.toSortedArray()
+      : (unboundedEntries ? unboundedEntries.sort(compareEntries) : []);
+    items = ordered.slice(offset, offset + limit).map(entry => mixed ? entry.row : entry.row.data);
+    if (countScope !== null) {
+      counts = { image: countImage, video: countVideo, all: countImage + countVideo };
     }
     if (compact) {
       items = items.map(item => mixed ? { kind: item.kind, data: compactGalleryRecord(item.data) } : compactGalleryRecord(item));
@@ -251,7 +362,7 @@ async function collectionSummaryRows(diskReader, videoSnapshot) {
   if (!isFileBackend()) {
     const rows = await collectionCovers(collections.map(collection => ({
       id: collection.id, coverKey: collection.coverKey,
-      keys: [...(collection.items || [])].sort((a, b) => time(b.addedAt) - time(a.addedAt)).map(keyForRef),
+      keys: sortedCollectionKeys(collection.items),
     })), videoSnapshot);
     const covers = new Map(rows.map(row => [row.id, row]));
     return [{ id: 'unsorted' }, ...collections].map(collection => {
