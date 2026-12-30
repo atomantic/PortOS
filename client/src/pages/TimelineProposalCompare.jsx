@@ -63,28 +63,49 @@ export default function TimelineProposalCompare({
     return meta ? `/data/videos/${meta.filename}` : null;
   }, [metaFor]);
 
+  const isSilentAt = useCallback((seg, segWithin, sec) => {
+    if (!seg || seg.pastEnd) return true;
+    const missing = isSegmentMissing(seg);
+    const failed = !missing && failedSources.has(sourceOf(seg));
+    const segSilent = missing || failed || seg.type === 'still'
+      || segWithin >= playedDuration(seg)
+      || (audio.clipVolume ?? 1) * (seg.volume ?? 1) === 0;
+    return segSilent && !side.tracks.some((track) => (track.volume ?? 1) > 0 && audioTrackStateAt(track, sec).active);
+  }, [audio.clipVolume, failedSources, isSegmentMissing, side.tracks, sourceOf]);
+
   const { index, within, segment, note, silent: boundarySilent } = compareFrame(side, t, {
     clipVolume: audio.clipVolume, isSegmentMissing, isPlaybackFailed: (entry) => failedSources.has(sourceOf(entry)),
   });
-  const silent = playing && silentOverride && silentOverride.t === t && silentOverride.side === sideName
-    ? silentOverride.value
-    : boundarySilent;
+  const overrideMatches = Boolean(
+    playing
+    && silentOverride
+    && silentOverride.t === t
+    && silentOverride.side === side
+    && silentOverride.isSilentAt === isSilentAt,
+  );
+  const silent = overrideMatches ? silentOverride.value : boundarySilent;
   const silentRef = useRef(silent);
   useLayoutEffect(() => {
     silentRef.current = silent;
   }, [silent]);
   useLayoutEffect(() => {
-    if (!playing && silentOverride !== null) setSilentOverride(null);
-  }, [playing, silentOverride]);
-
-  const hasAudioBeds = useMemo(() => side.tracks.some((track) => (track.volume ?? 1) > 0), [side.tracks]);
-  const clipSilent = !segment.pastEnd && (
-    isSegmentMissing(segment)
-    || failedSources.has(sourceOf(segment))
-    || segment.type === 'still'
-    || within >= playedDuration(segment)
-    || (audio.clipVolume ?? 1) * (segment.volume ?? 1) === 0
-  );
+    if (!playing) {
+      if (silentOverride !== null) setSilentOverride(null);
+      return;
+    }
+    const sec = clamp(playheadRef.current, 0, sides.totalSec);
+    const segInfo = findSegmentAt(side.segments, sec);
+    const seg = segInfo.index >= 0 ? side.segments[segInfo.index] : null;
+    const liveSilent = isSilentAt(seg, segInfo.within, sec);
+    if (liveSilent === boundarySilent) {
+      if (silentOverride !== null) setSilentOverride(null);
+      return;
+    }
+    if (!overrideMatches || silentOverride.value !== liveSilent) {
+      silentRef.current = liveSilent;
+      setSilentOverride({ t, side, isSilentAt, value: liveSilent });
+    }
+  }, [playing, t, side, sides.totalSec, isSilentAt, boundarySilent, overrideMatches, silentOverride]);
 
   // Update the range slider, timecode, fade scrim, and overlay opacities directly through DOM refs
   // during playback without triggering 60Hz React re-renders.
@@ -119,15 +140,15 @@ export default function TimelineProposalCompare({
         return;
       }
       syncFrameDom(sec, segInfo, seg);
-      if (hasAudioBeds && clipSilent && segInfo.index === index) {
-        const nextSilent = !side.tracks.some((track) => (track.volume ?? 1) > 0 && audioTrackStateAt(track, sec).active);
+      if (segInfo.index === index) {
+        const nextSilent = isSilentAt(seg, segInfo.within, sec);
         if (nextSilent !== silentRef.current) {
           silentRef.current = nextSilent;
-          setSilentOverride({ t, side: sideName, value: nextSilent });
+          setSilentOverride(nextSilent === boundarySilent ? null : { t, side, isSilentAt, value: nextSilent });
         }
       }
     };
-  }, [seek, syncFrameDom, hasAudioBeds, clipSilent, index, side.tracks, t, sideName]);
+  }, [seek, syncFrameDom, index, isSilentAt, boundarySilent, t, side]);
 
   useLayoutEffect(() => {
     const sec = playing ? playheadRef.current : t;

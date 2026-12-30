@@ -477,6 +477,83 @@ describe('comparing', () => {
     expect(renders).toBe(1);
     expect(screen.getByText(/No sound here/)).toBeInTheDocument();
   });
+
+  it('clears stale silence override when a failed audible clip recovers mid-playback past a bed end', async () => {
+    const audibleSeg = { _key: 's1', type: 'clip', clipId: IDS[0], inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 1 };
+    const bed = { _key: 'b1', assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 1, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
+    const lanes = { segments: [audibleSeg], overlays: [], audio: { clipVolume: 1, tracks: [bed] } };
+    const proposed = { segments: [audibleSeg], overlays: [], audio: { tracks: [{ startSec: 0 }] } };
+    const metaFor = (id) => HISTORY.find((item) => item.id === id) ?? null;
+    const resolveLanes = (input) => resolvePlaybackLanes(input, { sourceDurationFor: () => 4, bedDurationFor: () => 1 });
+
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let rafCb = null;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { rafCb = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    let renders = 0;
+    render(
+      <Profiler id="compare-recovery" onRender={() => { renders += 1; }}>
+        <TimelineProposalCompare
+          lanes={lanes}
+          proposed={proposed}
+          resolveLanes={resolveLanes}
+          canvas="16:9"
+          finishing={{}}
+          metaFor={metaFor}
+          imageFor={() => null}
+          isSegmentMissing={() => false}
+          reportBedDuration={() => {}}
+          cue={null}
+        />
+      </Profiler>,
+    );
+
+    const stepTo = (ms) => {
+      now = ms;
+      const cb = rafCb;
+      rafCb = null;
+      act(() => { cb(now); });
+    };
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Play' }));
+    const video = screen.getByTestId('compare-video');
+
+    // Video fails while the 1s bed is still active: failure notice shows, bed still supplies sound.
+    stepTo(250);
+    fireEvent.error(video);
+    expect(screen.getAllByText(/Playback failed/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // Advance past the 1s bed end: discrete silentOverride becomes true.
+    stepTo(1100);
+    expect(screen.getByText(/No sound here/)).toBeInTheDocument();
+
+    // Recovered same clip fires loadeddata: both failure notice and silence label clear immediately.
+    fireEvent.loadedData(video);
+    expect(screen.queryByText(/Playback failed/)).toBeNull();
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // Subsequent rAF ticks stay audible without per-frame re-renders.
+    renders = 0;
+    stepTo(1200);
+    stepTo(1300);
+    expect(renders).toBe(0);
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // Failure after the bed has already ended immediately marks silence before the next rAF, and recovery clears it.
+    fireEvent.error(video);
+    expect(screen.getAllByText(/Playback failed/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/No sound here/)).toBeInTheDocument();
+    fireEvent.loadedData(video);
+    expect(screen.queryByText(/Playback failed/)).toBeNull();
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+    renders = 0;
+    stepTo(1400);
+    expect(renders).toBe(0);
+  });
 });
 
 describe('deciding', () => {
