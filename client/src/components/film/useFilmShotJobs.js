@@ -24,8 +24,10 @@ const KINDS = Object.freeze({
   clip: { list: listFilmClips, event: 'video-gen' },
 });
 
-/** The fields a queued job keeps once it fails; `addsTake` offers the retry on a shot that has a picture. */
-const failedEntry = ({ jobId, shotId, addsTake }, draftId) => ({ jobId, shotId, draftId, ...(addsTake ? { addsTake } : {}) });
+/** The fields a queued job keeps once it fails; `addsTake` offers the retry on a shot that has a picture, `extension` never offers one. */
+const failedEntry = ({ jobId, shotId, addsTake, extension }, draftId) => ({
+  jobId, shotId, draftId, ...(addsTake ? { addsTake } : {}), ...(extension ? { extension } : {}),
+});
 
 /** Move a live job out of `jobs`; `failure` (when given) replaces its shot's failed entry. */
 function settleJob(previous, jobId, failure) {

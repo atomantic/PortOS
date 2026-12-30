@@ -42,6 +42,7 @@ import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
 import { filmTakeAssetId } from './filmTakes.js';
+import FilmTakeExtend from './FilmTakeExtend.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
@@ -588,6 +589,10 @@ export default function FilmShotEditor({
                     <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />
                     {preview.video && preview.filename && !preview.file && (
                       <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
+                    )}
+                    {continuity?.stable && preview.video && preview.filename && !preview.file && preview.review !== 'rejected' && (
+                      <FilmTakeExtend key={`extend:${preview.filename}`} workId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId} take={preview}
+                        busy={busy} blocked={dirty ? 'Save the script before you extend a clip.' : ''} onQueued={inlineRender?.clipJobs?.add} />
                     )}
                   </div>
                 )}

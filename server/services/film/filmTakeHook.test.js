@@ -92,6 +92,17 @@ describe('filmTakeHook', () => {
     expect(await endFrame()).toBe('end-1.png');
   });
 
+  it('files an extended clip as another take, labelled as extended, and keeps the take before it', async () => {
+    const { workId, draftId } = await filmWork();
+    await completed('video', { workId, draftId, shotId: 'cabin' }, { id: 'clip-1' });
+    mediaJobEvents.emit('completed', {
+      kind: 'video', id: 'clip-2', result: { generationId: 'clip-2', filename: 'clip-2.mp4' },
+      params: { prompt: 'on', extendedFrom: 'clip-1', filmShot: { workId, draftId, shotId: 'cabin', expected: { extendedFrom: 'clip-1.mp4' } } },
+    });
+    await hook.__testing.settled();
+    expect(await savedBody(workId)).toContain('[[TAKE clip-1.mp4 | Clip 1]]\n[[TAKE clip-2.mp4 | Clip 2 · Extended]]');
+  });
+
   // #25030: a filed clip is measured off the request path, so its badge is ready when the shot opens.
   it('measures which way a filed clip travels, and not a still', async () => {
     const { workId, draftId } = await filmWork();
