@@ -18,7 +18,7 @@ vi.mock('../../services/appQuality.js', () => ({ getAppQualityHistory: vi.fn(), 
 vi.mock('../../services/appQualitySnapshotFile.js', () => ({ publishAppQualitySnapshot: vi.fn() }));
 vi.mock('../../services/appLaneHealth.js', () => ({ getAppLaneHealth: vi.fn() }));
 vi.mock('../../services/appIconDetect.js', () => ({ detectAppIcon: vi.fn(), getIconContentType: vi.fn(), isUsableSvg: vi.fn() }));
-vi.mock('../../services/xcodeScripts.js', () => ({ checkScripts: vi.fn() }));
+vi.mock('../../services/xcodeScripts.js', () => ({ checkScripts: vi.fn(async () => ({ missing: [], present: [] })) }));
 
 const app = express();
 app.use(express.json());

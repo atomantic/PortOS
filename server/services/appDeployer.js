@@ -1,6 +1,6 @@
 import { bufferedSpawn, MAX_OUTPUT_BYTES } from '../lib/bufferedSpawn.js';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathExists } from '../lib/fileCore.js';
 import { NON_PM2_TYPES } from './appProcessTypes.js';
 import { getAppById } from './apps.js';
 import { resolveBashBinary } from '../lib/bashResolver.js';
@@ -24,11 +24,11 @@ const deployingApps = new Map();
 /**
  * Check whether an app has a deploy.sh script
  */
-export function hasDeployScript(app) {
+export async function hasDeployScript(app) {
   if (process.platform === 'win32') return false;
   if (!app?.repoPath) return false;
   if (!NON_PM2_TYPES.has(app.type)) return false;
-  return existsSync(join(app.repoPath, 'deploy.sh'));
+  return pathExists(join(app.repoPath, 'deploy.sh'));
 }
 
 /**
@@ -141,7 +141,7 @@ export async function runDeployFlow(
 ) {
   const app = await resolveApp(appId);
   if (!app) return { ok: false, error: 'App not found' };
-  if (!checkScript(app)) return { ok: false, error: 'No deploy.sh found for this app' };
+  if (!(await checkScript(app))) return { ok: false, error: 'No deploy.sh found for this app' };
 
   console.log(`🚀 Deploy started for ${app.name} [${flags.join(', ') || 'default'}]`);
   const result = await maintenance.run('app-operation', String(app.id).slice(0, 256),

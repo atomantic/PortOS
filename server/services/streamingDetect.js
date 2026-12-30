@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { discoverEcosystemConfig, planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
 import { listProcessesStrict } from './pm2.js';
-import { safeJSONParse, tryReadFile, atomicWrite } from '../lib/fileUtils.js';
+import { safeJSONParse, tryReadFile, atomicWrite, pathExists } from '../lib/fileUtils.js';
 import { parseEnvContents } from '../lib/portosEnv.js';
 import { detectAppIcon } from './appIconDetect.js';
 import { NON_PM2_TYPES, usesPm2, DESKTOP_TYPES, isDesktopType } from './appProcessTypes.js';
@@ -174,7 +174,7 @@ export async function resolveViteConfigPortForProcess(dirPath, proc) {
   const cwdPath = join(dirPath, proc.cwd);
   for (const viteConfig of VITE_CONFIG_FILENAMES) {
     const viteConfigPath = join(cwdPath, viteConfig);
-    if (!existsSync(viteConfigPath)) continue;
+    if (!(await pathExists(viteConfigPath))) continue;
     const viteContent = await readFile(viteConfigPath, 'utf-8').catch(() => '');
     const port = extractVitePort(viteContent);
     if (port) return port;
@@ -191,7 +191,7 @@ export async function parseEcosystemFromPath(dirPath, { ecosystemFile } = {}) {
   for (const filename of ECOSYSTEM_CONFIG_FILENAMES) {
     if (ecosystemFile && filename !== ecosystemFile) continue;
     const ecosystemPath = join(dirPath, filename);
-    if (existsSync(ecosystemPath)) {
+    if (await pathExists(ecosystemPath)) {
       const content = await readFile(ecosystemPath, 'utf-8');
       const { processes, pm2Home, portsEditable } = parseEcosystemConfig(content);
 

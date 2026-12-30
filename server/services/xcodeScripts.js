@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec, execFile } from '../lib/childProcess.js';
+import { pathExists } from '../lib/fileCore.js';
 import { XCODE_SCRIPT_NAME } from '../lib/xcodeScriptNames.js';
 import { promisify } from 'node:util';
 import { activateAppLine, osascriptSystemEvents } from './xcodeScriptBuilders.js';
@@ -1008,8 +1009,11 @@ function scriptsForAppType(appType) {
 
 // The managed app may have replaced a scaffold script with a project-specific
 // helper. Use the same discovery for display and install; never run it here.
-function presentScriptPath(repoPath, script) {
-  return [script.name, ...(script.alternatives || [])].find(name => existsSync(join(repoPath, name)));
+async function presentScriptPath(repoPath, script) {
+  for (const name of [script.name, ...(script.alternatives || [])]) {
+    if (await pathExists(join(repoPath, name))) return name;
+  }
+  return undefined;
 }
 
 /**
@@ -1017,16 +1021,23 @@ function presentScriptPath(repoPath, script) {
  * Only scripts that apply to the app's type are considered.
  * Returns { missing: [{name, description}], present: [{name, description}] }
  */
-export function checkScripts(app) {
-  if (!app?.repoPath || !XCODE_TYPES.has(app.type) || !existsSync(app.repoPath)) {
+export async function checkScripts(app) {
+  if (!app?.repoPath || !XCODE_TYPES.has(app.type) || !(await pathExists(app.repoPath))) {
     return { missing: [], present: [] };
   }
+
+  const scripts = scriptsForAppType(app.type);
+  const resolved = await Promise.all(
+    scripts.map(async (script) => ({
+      script,
+      path: await presentScriptPath(app.repoPath, script),
+    }))
+  );
 
   const missing = [];
   const present = [];
 
-  for (const script of scriptsForAppType(app.type)) {
-    const path = presentScriptPath(app.repoPath, script);
+  for (const { script, path } of resolved) {
     if (path) {
       present.push({ name: script.name, description: script.description, path });
     } else {
@@ -1113,7 +1124,7 @@ export async function installScripts(app, scriptNames) {
     }
 
     const destPath = join(app.repoPath, scriptName);
-    if (presentScriptPath(app.repoPath, scriptDef)) {
+    if (await presentScriptPath(app.repoPath, scriptDef)) {
       skipped.push(scriptName);
       continue;
     }
@@ -1135,7 +1146,7 @@ export async function installScripts(app, scriptNames) {
   }
 
   // Create .env.example if deploy.sh was installed and none exists
-  if (installed.includes('deploy.sh') && !existsSync(join(app.repoPath, '.env.example'))) {
+  if (installed.includes('deploy.sh') && !(await pathExists(join(app.repoPath, '.env.example')))) {
     await writeFile(join(app.repoPath, '.env.example'), XCODE_ENV_EXAMPLE);
   }
 

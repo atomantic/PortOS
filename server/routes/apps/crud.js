@@ -17,9 +17,9 @@ import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile
  */
 
 import { Router } from '../../lib/http/index.js';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJSONFile } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { openApp } from '../../lib/apps/readAccess.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
@@ -50,9 +50,10 @@ const router = Router();
 // Only a positive answer is remembered, so `git init` shows at once; without it every
 // list read spawns one git process per app. Spawn and create still ask git themselves.
 const GIT_REPO_TTL_MS = 5 * 60_000;
+const GIT_REPO_PROBE_CONCURRENCY = 16;
 const knownGitRepos = new Map(); // repoPath -> expiry
 async function withGitRepoFlag(app) {
-  if (!app.repoPath || !existsSync(app.repoPath)) return app;
+  if (!app.repoPath || !(await pathExists(app.repoPath))) return app;
   if ((knownGitRepos.get(app.repoPath) ?? 0) > Date.now()) return { ...app, isGitRepo: true };
   const isGitRepo = await isRepo(app.repoPath, { unknownOnError: true });
   if (isGitRepo) knownGitRepos.set(app.repoPath, Date.now() + GIT_REPO_TTL_MS);
@@ -93,7 +94,10 @@ router.get('/quality/summaries', asyncHandler(async (_req, res) => {
 // Keep live PM2/lifecycle status reads decoupled from registered app metadata.
 router.get('/status', asyncHandler(async (_req, res) => {
   const rawApps = await appsService.getAllApps();
-  const enriched = await enrichAppsWithPm2Status(rawApps, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
+  const enriched = await enrichAppsWithPm2Status(rawApps, {
+    timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS,
+    includeScripts: false,
+  });
   res.json(enriched.map(({ id, overallStatus, degraded = false, pm2Status = {}, uiPort, devUiPort, apiPort }) => ({
     id, overallStatus, degraded, pm2Status, uiPort, devUiPort, apiPort,
   })));
@@ -116,12 +120,15 @@ router.get('/', asyncHandler(async (req, res) => {
       res.json(metaApps.map(openApp));
       return;
     }
-    const apps = await Promise.all(metaApps.map(withGitRepoFlag));
+    const apps = await mapWithConcurrency(metaApps, GIT_REPO_PROBE_CONCURRENCY, withGitRepoFlag);
     res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
     return;
   }
 
-  const pm2Apps = await enrichAppsWithPm2Status(rawApps, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
+  const pm2Apps = await enrichAppsWithPm2Status(rawApps, {
+    timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS,
+    includeScripts: view !== 'probe',
+  });
   if (view === 'probe') {
     // The probe projection drops isGitRepo, so skip the per-checkout Git calls.
     res.json(pm2Apps.map(({ id, name, icon, overallStatus, uiPort, apiPort, type, pm2ProcessNames }) => ({
@@ -137,7 +144,7 @@ router.get('/', asyncHandler(async (req, res) => {
     return;
   }
 
-  const apps = await Promise.all(pm2Apps.map(withGitRepoFlag));
+  const apps = await mapWithConcurrency(pm2Apps, GIT_REPO_PROBE_CONCURRENCY, withGitRepoFlag);
   res.json(includeQuality === 'true' ? await enrichAppsWithQuality(apps) : apps);
 }));
 
@@ -188,19 +195,16 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
   // Auto-derive uiPort/apiPort/devUiPort from processes when not explicitly set
   const { uiPort, apiPort, devUiPort } = deriveAppPorts(app, usesAppLifecycle(app) ? [] : app.processes || []);
 
-  // Read version from app's package.json if available, and flag whether the
-  // repo declares git submodules — the detail view only shows its Submodules
-  // tab for repos that actually have any.
-  let appVersion = null;
-  let hasSubmodules = false;
-  if (app.repoPath) {
-    const [pkg, gitmodules] = await Promise.all([
-      readJSONFile(join(app.repoPath, 'package.json'), null, { logError: false }),
-      pathExists(join(app.repoPath, '.gitmodules')),
-    ]);
-    appVersion = pkg?.version || null;
-    hasSubmodules = gitmodules;
-  }
+  // Read version from app's package.json if available, flag whether the repo
+  // declares git submodules, and probe deploy/Xcode scripts in parallel.
+  const [pkg, gitmodules, deployScript, xcodeScripts] = await Promise.all([
+    app.repoPath ? readJSONFile(join(app.repoPath, 'package.json'), null, { logError: false }) : null,
+    app.repoPath ? pathExists(join(app.repoPath, '.gitmodules')) : false,
+    hasDeployScript(app),
+    checkScripts(app),
+  ]);
+  const appVersion = pkg?.version || null;
+  const hasSubmodules = gitmodules;
 
   // The detail read alone scans the checkout for applicability (cached per repo),
   // so the Quality tab's denominator and runner skip audits that cannot apply.
@@ -216,7 +220,7 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
     if (!['ENOTDIR', 'ENOENT'].includes(error.code)) console.warn(`⚠️ Dependency state unavailable: ${error.code || 'read failed'}`);
     return null;
   });
-  res.json({ ...enrichedApp, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app) });
+  res.json({ ...enrichedApp, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: deployScript, xcodeScripts });
 }));
 
 // POST /api/apps - Create new app
