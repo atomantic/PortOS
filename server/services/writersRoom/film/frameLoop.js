@@ -22,19 +22,25 @@ import { ERR_DRAFT_CONFLICT, editDescendantDraftBody, getWorkWithBody } from '..
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
 
-/** The ffmpeg arguments for one loop: each picture held, one pass joined, then repeated to the clip's length. */
-export function frameLoopArgs({ paths, hold, cycle, total, width, height, colorTagFilter, output }) {
+const ENCODE = ['-r', String(FRAME_LOOP_FPS), ...H264_ENCODE_ARGS, ...BT709_CONTAINER_ARGS, '-an', '-movflags', '+faststart', '-y'];
+const QUIET = ['-hide_banner', '-loglevel', 'error'];
+
+/** The ffmpeg arguments for one pass: each picture fitted to the frame and held, joined in order. */
+function passArgs({ paths, hold, width, height, colorTagFilter, output }) {
   const pictures = paths.map((_, index) => `[${index}:v]scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,`
     + `crop=${width}:${height},setsar=1,format=yuv420p,trim=end_frame=${hold},setpts=PTS-STARTPTS[p${index}]`);
-  const pass = `${paths.map((_, index) => `[p${index}]`).join('')}concat=n=${paths.length}:v=1:a=0`;
-  const repeat = `loop=loop=-1:size=${cycle}:start=0,trim=end_frame=${total},setpts=N/${FRAME_LOOP_FPS}/TB${colorTagFilter ? `,${colorTagFilter}` : ''}[v]`;
+  const joined = `${paths.map((_, index) => `[p${index}]`).join('')}concat=n=${paths.length}:v=1:a=0${colorTagFilter ? `,${colorTagFilter}` : ''}[v]`;
   return [
-    '-hide_banner', '-loglevel', 'error',
-    ...paths.flatMap((path) => [...stillInputOptions(path, FRAME_LOOP_FPS), '-i', path]),
-    '-filter_complex', [...pictures, `${pass},${repeat}`].join(';'), '-map', '[v]',
-    '-r', String(FRAME_LOOP_FPS), ...H264_ENCODE_ARGS, ...BT709_CONTAINER_ARGS, '-an', '-movflags', '+faststart', '-y', output,
+    ...QUIET, ...paths.flatMap((path) => [...stillInputOptions(path, FRAME_LOOP_FPS), '-i', path]),
+    '-filter_complex', [...pictures, joined].join(';'), '-map', '[v]', ...ENCODE, output,
   ];
 }
+
+/** The ffmpeg arguments that repeat a finished pass to `total` frames. Reading the file again keeps memory flat, where the loop filter would hold the whole decoded pass. */
+const repeatArgs = ({ pass, total, colorTagFilter, output }) => [
+  ...QUIET, '-stream_loop', '-1', '-i', pass, '-map', '0:v:0', '-vf', `setpts=N/${FRAME_LOOP_FPS}/TB${colorTagFilter ? `,${colorTagFilter}` : ''}`,
+  '-frames:v', String(total), ...ENCODE, output,
+];
 
 /** Encode `shotId`'s loop and file it. Resolves `{ filename, seconds, work }`; `work` carries the saved script. */
 export async function createFilmFrameLoop(workId, shotId, { draftVersionId, expectedContentHash, frames, holdSec, pingPong = false }, signal) {
@@ -59,16 +65,20 @@ export async function createFilmFrameLoop(workId, shotId, { draftVersionId, expe
   const bin = requireFfmpeg(await findFfmpeg());
   const folder = await mkdtemp(join(tmpdir(), 'portos-film-loop-'));
   try {
-    const output = join(folder, `${randomUUID()}.mp4`);
-    const encoded = await runFfmpegProcess({
-      bin, signal, timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
-      args: frameLoopArgs({
-        paths: loopCycle(frames, pingPong).map((filename) => files.get(filename)),
-        ...length, ...frameSize(generationFrame(draft.finishing?.frame)), colorTagFilter: await bt709TagFilter(), output,
-      }),
-    });
-    signal?.throwIfAborted();
-    if (!encoded.ok) throw refuse(`The loop could not be encoded: ${encoded.reason}`, 'FILM_LOOP_ENCODE_FAILED', 500);
+    const pass = join(folder, `${randomUUID()}.mp4`);
+    const colorTagFilter = await bt709TagFilter();
+    const encode = async (args) => {
+      const encoded = await runFfmpegProcess({ bin, signal, timeoutMs: FFMPEG_SCAN_TIMEOUT_MS, args });
+      signal?.throwIfAborted();
+      if (!encoded.ok) throw refuse(`The loop could not be encoded: ${encoded.reason}`, 'FILM_LOOP_ENCODE_FAILED', 500);
+    };
+    await encode(passArgs({
+      paths: loopCycle(frames, pingPong).map((filename) => files.get(filename)), hold: length.hold,
+      ...frameSize(generationFrame(draft.finishing?.frame)), colorTagFilter, output: pass,
+    }));
+    const repeats = length.total > length.cycle;
+    const output = repeats ? join(folder, `${randomUUID()}.mp4`) : pass;
+    if (repeats) await encode(repeatArgs({ pass, total: length.total, colorTagFilter, output }));
     const { filename } = await saveUploadedGalleryVideoFile(output, `Loop of ${frames.length} stills`);
     const filed = await editDescendantDraftBody(workId, draftVersionId, (text) => {
       const current = filmScript(text).scenes.find((item) => item.sceneId === shotId);

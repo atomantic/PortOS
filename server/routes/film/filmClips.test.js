@@ -651,6 +651,14 @@ describe('A clip\'s own references and end frame', () => {
     expect(shot.skippedReferences).toEqual([expect.objectContaining({ filename: 'missing.png', reason: 'missing' })]);
   });
 
+  it('says a picture kept outside the gallery goes with frames only', async () => {
+    await mkdir(PATHS.imageRefs, { recursive: true });
+    await writeFile(join(PATHS.imageRefs, 'stored.png'), 'png');
+    const { shot, sent } = await directed({ clipReferences: [{ filename: 'stored.png', name: 'Stored' }] }, { lane: 'grok' });
+    expect(shot.skippedReferences).toEqual([expect.objectContaining({ filename: 'stored.png', reason: 'stills-only' })]);
+    expect(sent).not.toHaveProperty('referenceImageFiles');
+  });
+
   it('renders toward the end frame on a model that takes one, and leaves references behind where both cannot go', async () => {
     const { shot, sent } = await directed({ endFrame: 'rain.png', clipReferences: references.slice(0, 1) }, { lane: 'google', model: 'veo-3.1-generate-001' });
     expect(sent).toMatchObject({ sourceImageFile: 'lamp.png', lastImageFile: 'rain.png' });

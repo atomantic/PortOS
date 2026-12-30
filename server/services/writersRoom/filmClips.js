@@ -33,7 +33,7 @@ import {
 import { clipStartFrameIsGuide, musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { sceneEndFramePlan, sceneEndFrameRequestFields } from '../../lib/musicVideo/musicVideoEndFrame.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { resolveGalleryImage } from '../../lib/pathSafety.js';
+import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
 import { shotEndFrame } from '../../lib/film/shotFrames.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
 import { generateBodySchema } from '../../lib/video/videoGenValidation.js';
@@ -126,9 +126,6 @@ function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip =
  */
 export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const { active, plan, stable } = checkedFilmScript(work, body, input);
-  if (input.expectedFinishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.expectedFinishingRevision) {
-    throw fail('The shot finishing changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
-  }
   const eligible = [];
   const skipped = [];
   const onlyApproved = input.onlyApproved !== false;
@@ -313,7 +310,8 @@ function clipPictures(shot, target) {
   const skippedReferences = [];
   for (const reference of shot.references) {
     if (reference.filename === shot.still) continue;
-    if (!resolveGalleryImage(reference.filename)) skippedReferences.push({ ...reference, reason: 'missing' });
+    // A clip request takes gallery files only; a still also takes the reference store's.
+    if (!resolveGalleryImage(reference.filename)) skippedReferences.push({ ...reference, reason: resolveImageInputPath(reference.filename) ? 'stills-only' : 'missing' });
     else if (sent.length >= capacity) skippedReferences.push({ ...reference, reason: 'unsupported' });
     else sent.push(reference);
   }

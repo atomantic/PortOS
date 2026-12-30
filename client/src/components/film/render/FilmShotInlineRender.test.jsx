@@ -104,7 +104,7 @@ describe('FilmShotInlineRender', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
     await waitFor(() => expect(mocks.previewFilmStills).toHaveBeenCalledWith(
       'wr-1',
-      { draftVersionId: 'wr-draft-1', expectedContentHash: REVISION.contentHash, shotIds: ['shot-18'] },
+      { draftVersionId: 'wr-draft-1', expectedContentHash: REVISION.contentHash, shotIds: ['shot-18'], expectedFinishingRevision: null },
       { silent: true },
     ));
     expect(await screen.findByText(/About \$0\.04/)).toBeInTheDocument();

@@ -61,9 +61,10 @@ function InlineStillForm({ workId, shot, revision, blocked, entry, onPatch, cast
     expectedContentHash: revision.contentHash,
     shotIds: [shot.sceneId],
     ...(end ? { frame: 'end' } : {}),
+    // The prompt and references are saved with the shot settings, so a new save needs a new preview.
+    expectedFinishingRevision: revision.finishing?.revision ?? null,
     ...(pin.imageMode ? { mode: pin.imageMode, model: pin.imageModelId } : {}),
     ...(rulesOn ? {} : { houseRules: false }),
-    // The prompt and references are saved with the shot settings, so a new save is a new preview.
   } : null), [blocked, unprompted, end, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, pin.imageMode, pin.imageModelId, rulesOn]);
 
   useEffect(() => {
@@ -71,12 +72,13 @@ function InlineStillForm({ workId, shot, revision, blocked, entry, onPatch, cast
     let current = true;
     setPreview((prev) => ({ ...prev, status: 'loading', error: null }));
     previewFilmStills(workId, input, { silent: true })
-      .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
+      .then((data) => { if (current) setPreview({ status: 'ready', input, data, error: null }); })
       .catch((error) => { if (current) setPreview((prev) => ({ status: 'error', data: prev.data, error: error.message || 'Could not prepare still render' })); });
     return () => { current = false; };
   }, [workId, input, rulesRevision]);
 
-  const data = preview.status === 'ready' ? preview.data : null;
+  // Only the request on screen can be queued, never one whose settings changed since.
+  const data = preview.status === 'ready' && preview.input === input ? preview.data : null;
   const item = data?.shots?.[0] ?? null;
   const skipped = data?.skipped?.[0] ?? null;
   // The last answer keeps the automatic references on screen while its replacement loads.

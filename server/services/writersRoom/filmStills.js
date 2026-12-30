@@ -45,14 +45,17 @@ function shotVisual(shot, saved) {
 
 /**
  * The saved active draft `input` was read from, its parsed script and the shots a take can be filed under.
- * Refuses (409) a draft that changed since the panel read it, and a script with note issues. Shared by the
- * stills and clips batches.
+ * Refuses (409) a draft, or shot settings when `input` names their revision, that changed since
+ * the panel read them, and a script with note issues. Shared by the stills and clips batches.
  */
 export function checkedFilmScript(work, body, input) {
   const active = work.drafts?.find(draft => draft.id === work.activeDraftVersionId);
   if (active?.id !== input.draftVersionId || active.contentHash !== input.expectedContentHash
       || createHash('sha256').update(body).digest('hex') !== input.expectedContentHash) {
     throw fail('The script changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
+  }
+  if (input.expectedFinishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.expectedFinishingRevision) {
+    throw fail('The shot finishing changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
   }
   const plan = filmScript(body);
   if (plan.issues.length) throw fail(plan.issues[0]);
@@ -135,7 +138,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
     negativePrompt: work.imageStyle?.negativePrompt || '',
     houseRules: input.houseRules,
     skipped,
-    shots: shots.map(shot => composeFilmShot(work, active, shot, { characters, places, end })),
+    shots: shots.map(shot => ({ ...composeFilmShot(work, active, shot, { characters, places, end }), ...(end ? { endExpectation: endFrameExpectation(active, shot) } : {}) })),
   };
 }
 
@@ -253,7 +256,7 @@ export async function queueFilmStills(workId, input) {
     // Stills already queued keep rendering; tell the caller which ones landed.
     partialContext: queued => ({ jobs: queued }),
     enqueue: async (shot) => {
-      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, ...(plan.end ? { frame: 'end' } : {}), expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
+      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, ...(plan.end ? { frame: 'end' } : {}), expected: { promptHash: shotPromptHash(shot), ...shot.endExpectation }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
       const { jobId } = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
       return { jobId, shotId: shot.shotId };
     },
@@ -262,7 +265,13 @@ export async function queueFilmStills(workId, input) {
   return { draftId: plan.draftId, mode: target.mode, model: target.model, jobs };
 }
 
-const stillExpectation = (shot, { work, active, characters, places, filmShot }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, end: filmShot.frame === 'end' })) });
+// Choosing another end frame after one was queued makes a failed render of it obsolete, so "Retry failed" leaves it alone.
+const endFrameExpectation = (active, shot) => ({ endFrame: shotEndFrame(shot, active.finishing?.shots?.[shot.sceneId])?.filename ?? null });
+
+const stillExpectation = (shot, { work, active, characters, places, filmShot }) => {
+  const end = filmShot.frame === 'end';
+  return { promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, end })), ...(end ? endFrameExpectation(active, shot) : {}) };
+};
 
 /** This work's stills: see `listFilmShotJobs`. */
 export const listFilmStillJobs = workId => listFilmShotJobs(workId, 'image', stillExpectation);

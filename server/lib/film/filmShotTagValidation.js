@@ -22,6 +22,8 @@ const filmShotTagSchema = z.object({
     promptHash: z.string().max(100).optional(),
     seconds: z.number().positive().optional(),
     still: z.string().max(500).optional(),
+    // The end frame the shot had when another was queued; null is none.
+    endFrame: z.string().max(500).nullable().optional(),
   }).optional(),
 });
 

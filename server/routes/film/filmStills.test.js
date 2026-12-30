@@ -646,6 +646,30 @@ describe('A shot\'s own references and end frame', () => {
     expect(state.enqueue).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a still previewed before the shot settings changed, though the script did not', async () => {
+    const { stills, save, revision } = await setup({ A2: { frameReferences: [prop] } });
+    const input = { shotIds: ['A2'], expectedFinishingRevision: revision };
+    expect((await stills('/preview', input)).status).toBe(200);
+    const next = await save({ A2: { frameReferences: [] } }, revision);
+    const stale = await stills('', input);
+    expect([stale.status, stale.body.code]).toEqual([409, 'FILM_STILLS_STALE']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect((await stills('', { ...input, expectedFinishingRevision: next })).status).toBe(202);
+  });
+
+  it('retries a failed end frame until the shot ends on another one', async () => {
+    const endFramePrompt = 'The lamp is dark.';
+    const { workId, snapshot, base, stills, save, revision } = await setup({ A1: { endFramePrompt } });
+    await stills('', { frame: 'end', shotIds: ['A1'] });
+    const { params } = state.enqueue.mock.calls[0][0];
+    const failed = () => { state.jobs = [stillJob('end-failed', 'failed', workId, snapshot, 'A1', { params: { filmShot: params.filmShot } })]; };
+    failed();
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 1, changed: [] });
+    await save({ A1: { endFramePrompt, endFrame: 'lamp.png' } }, revision);
+    failed();
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 0, changed: ['A1'] });
+  });
+
   it('refuses an end frame that has no prompt yet', async () => {
     const { stills } = await setup({ A1: { mirror: true } });
     const res = await stills('', { frame: 'end', shotIds: ['A1'] });

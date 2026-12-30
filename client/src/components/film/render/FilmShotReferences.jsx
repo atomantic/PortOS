@@ -4,7 +4,7 @@ import GalleryImagePicker from '../../imageGen/GalleryImagePicker.jsx';
 import ShotReferenceChip from '../../shotStudio/ShotReferenceChip.jsx';
 import ShotReferencePicker from '../../shotStudio/ShotReferencePicker.jsx';
 
-const NOT_SENT = { missing: 'file missing', unsupported: 'not sent' };
+const NOT_SENT = { missing: 'file missing', unsupported: 'not sent', 'stills-only': 'sent with frames only' };
 
 /**
  * The cast, environment and object pictures one kind of render sends. `picks` is the saved list, null for automatic;
