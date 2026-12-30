@@ -36,10 +36,19 @@ import os
 import shutil
 import sys
 import tempfile
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _acestep_shims import install_acestep_shims  # noqa: E402
-from _runner_common import emit_result, heartbeat, log_stage, wav_duration_seconds  # noqa: E402
+from _runner_common import emit_result, heartbeat, log_stage, wav_duration_seconds, write_pcm16_wav  # noqa: E402
+
+
+def _save_wav(path, audio, sample_rate, **_options):
+    """`torchaudio.save` for the pipeline's float (channels, samples) CPU tensor."""
+    import numpy as np
+
+    pcm = (np.clip(audio.numpy(), -1.0, 1.0) * 32767.0).astype(np.int16)
+    write_pcm16_wav(path, pcm.T, sample_rate, pcm.shape[0])
 
 
 def _import_pipeline(runtime_dir):
@@ -55,7 +64,12 @@ def _import_pipeline(runtime_dir):
         sys.path.insert(0, runtime_dir)
     install_acestep_shims()
     try:
+        from acestep import pipeline_ace_step  # type: ignore
         from acestep.pipeline_ace_step import ACEStepPipeline  # type: ignore
+
+        # The pipeline module uses torchaudio only to save the render, and the
+        # locked torchaudio saves only through TorchCodec, which the locks omit.
+        pipeline_ace_step.torchaudio = SimpleNamespace(save=_save_wav)
         return ACEStepPipeline
     except ImportError as exc:
         raise ImportError(

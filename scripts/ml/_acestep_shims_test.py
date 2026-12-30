@@ -14,6 +14,7 @@ import os
 import sys
 import tempfile
 import unittest
+import wave
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +86,24 @@ class ShimTest(unittest.TestCase):
         for name in OMITTED:
             self.assertNotIn(name, sys.modules)
             self.assertIsNone(importlib.util.find_spec(name))
+
+    def test_runner_saves_the_render_without_torchaudio(self):
+        self.hide(*OMITTED)
+        generate_acestep._import_pipeline("")
+        self.assertIs(sys.modules["acestep.pipeline_ace_step"].torchaudio.save, generate_acestep._save_wav)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed")
+    def test_save_writes_clipped_interleaved_pcm(self):
+        import numpy as np
+
+        audio = mock.Mock(numpy=lambda: np.array([[0.0, 0.5, 2.0], [1.0, -0.5, -2.0]], dtype=np.float32))
+        path = os.path.join(self.root.name, "render.wav")
+        # The keyword arguments upstream's save_wav_file passes.
+        generate_acestep._save_wav(path, audio, sample_rate=48000, format="wav", backend="soundfile")
+        with wave.open(path, "rb") as wav:
+            self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()), (2, 2, 48000))
+            samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").tolist()
+        self.assertEqual(samples, [0, 32767, 16383, -16383, 32767, -32767])
 
     def test_only_acestep_modules_receive_the_stand_ins(self):
         self.hide("librosa")
