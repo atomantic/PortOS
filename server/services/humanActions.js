@@ -25,33 +25,55 @@ import { isTerminalThreadStatus } from '../lib/brainThreads.js';
 // create a full set, doubling every step and reminder.
 const planTails = new Map();
 
+function enqueuePlanWrite(planKey, work) {
+  const previous = planTails.get(planKey) || Promise.resolve();
+  const run = previous.catch(() => {}).then(work);
+  const tail = run.catch(() => {});
+  planTails.set(planKey, tail);
+  tail.then(() => { if (planTails.get(planKey) === tail) planTails.delete(planKey); });
+  return run;
+}
+
 /**
  * Write a validated plan (see `humanActionPlanSchema`) as Brain threads.
  * Returns `{ planKey, created: [thread], replaced: number }`.
  */
 export function scheduleHumanActionPlan(plan) {
-  const previous = planTails.get(plan.planKey) || Promise.resolve();
-  const run = previous.catch(() => {}).then(() => writePlan(plan));
-  const tail = run.catch(() => {});
-  planTails.set(plan.planKey, tail);
-  tail.then(() => { if (planTails.get(plan.planKey) === tail) planTails.delete(plan.planKey); });
-  return run;
+  return enqueuePlanWrite(plan.planKey, () => writePlan(plan));
+}
+
+/**
+ * Archive open human action threads for `planKey` without deleting history.
+ * Returns `{ planKey, cancelled: number }`.
+ */
+export function cancelHumanActionPlan(planKey) {
+  return enqueuePlanWrite(planKey, () => cancelPlan(planKey));
+}
+
+async function archiveOpenPlanThreads(planKey) {
+  const tag = humanActionPlanTag(planKey);
+  const existing = await brainStorage.getThreadListRows();
+  const open = existing.filter((thread) => isHumanActionThread(thread)
+    && thread.tags.includes(tag)
+    && !isTerminalThreadStatus(thread.status));
+  // Archive rather than delete: a replaced or cancelled step stays in History,
+  // so nothing the person was looking at vanishes without a trace.
+  const closedAt = new Date().toISOString();
+  let archived = 0;
+  for (const thread of open) {
+    let didArchive = false;
+    await brainStorage.updateWith('threads', thread.id, (fresh) => {
+      if (isTerminalThreadStatus(fresh.status)) return null;
+      didArchive = true;
+      return { status: 'archived', closedAt };
+    });
+    if (didArchive) archived += 1;
+  }
+  return archived;
 }
 
 async function writePlan(plan) {
-  const tag = humanActionPlanTag(plan.planKey);
-  const existing = await brainStorage.getThreadListRows();
-  const stale = existing.filter((thread) => isHumanActionThread(thread)
-    && thread.tags.includes(tag)
-    && !isTerminalThreadStatus(thread.status));
-  // Archive rather than delete: a replaced step stays in History, so nothing
-  // the person was looking at vanishes without a trace.
-  const closedAt = new Date().toISOString();
-  for (const thread of stale) {
-    await brainStorage.updateWith('threads', thread.id, (fresh) => (isTerminalThreadStatus(fresh.status)
-      ? null
-      : { status: 'archived', closedAt }));
-  }
+  const replaced = await archiveOpenPlanThreads(plan.planKey);
   const steps = [...plan.steps].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   const created = [];
   for (const step of steps) {
@@ -62,8 +84,14 @@ async function writePlan(plan) {
       closedAt: null,
     }));
   }
-  console.log(`🗓️ Human action plan: ${created.length} step(s) scheduled, ${stale.length} replaced`);
-  return { planKey: plan.planKey, created, replaced: stale.length };
+  console.log(`🗓️ Human action plan: ${created.length} step(s) scheduled, ${replaced} replaced`);
+  return { planKey: plan.planKey, created, replaced };
+}
+
+async function cancelPlan(planKey) {
+  const cancelled = await archiveOpenPlanThreads(planKey);
+  console.log(`🗓️ Human action plan cancelled: ${cancelled} step(s) archived`);
+  return { planKey, cancelled };
 }
 
 /** Human action threads, soonest due first. `includeDone` adds finished ones. */
