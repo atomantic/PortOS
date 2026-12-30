@@ -16,6 +16,7 @@ import CollapsibleText from '../ui/CollapsibleText';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
 import BrailleSpinner from '../BrailleSpinner';
+import XCreatorReference, { AGE_LABELS, RELEVANCE_LABELS } from './XCreatorReference';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 import { capitalize, formatCount, formatDateTime } from '../../lib/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
@@ -24,10 +25,10 @@ import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS, canStudyXSav
 const DONE_NOTE_LIMIT = 2_000;
 const repoUrl = (repo) => `https://${repo.forge === 'gitlab' ? 'gitlab.com' : 'github.com'}/${repo.slug}`;
 
-const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
+const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text';
 const buttonClass = 'port-btn port-btn-primary';
-const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50';
-const chipClass = 'inline-flex items-center gap-1 rounded border border-port-border px-2 py-0.5 text-xs text-gray-300';
+const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-port-text hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50';
+const chipClass = 'inline-flex items-center gap-1 rounded border border-port-border px-2 py-0.5 text-xs text-port-text-muted';
 
 const FILTERS = [
   { id: 'pending', label: 'Needs a decision' },
@@ -62,7 +63,7 @@ const ENTRY_STATUS = {
 
 function ActionResult({ entry, busy, onRetry }) {
   const ref = entry.ref || {};
-  const status = ENTRY_STATUS[entry.status] || { label: String(entry.status || 'Unknown'), className: 'text-gray-400' };
+  const status = ENTRY_STATUS[entry.status] || { label: String(entry.status || 'Unknown'), className: 'text-port-text-muted' };
   const study = entry.status === 'done' ? entry.study : null;
   let label = status.label;
   if (ref.mediaJobId && entry.status === 'done') label = 'Queued';
@@ -79,15 +80,15 @@ function ActionResult({ entry, busy, onRetry }) {
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <span className={status.className}>{label}</span>
-      <span className="text-gray-300">{actionLabel}</span>
-      <span className="text-gray-500">{entry.actor} · {formatDateTime(entry.at, '')}</span>
+      <span className="text-port-text-muted">{actionLabel}</span>
+      <span className="text-port-text-muted">{entry.actor} · {formatDateTime(entry.at, '')}</span>
       {study && <Link className="text-port-accent hover:underline" to={`/media/history?preview=${encodeURIComponent(`video:${study.videoHistoryId}`)}`}>Open test render</Link>}
       {link && <Link className="text-port-accent hover:underline" to={link.to}>{link.label}</Link>}
-      {onRetry && <button type="button" className="rounded border border-port-border px-2 py-1 text-xs text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={onRetry}>Retry</button>}
-      {entry.note && <span className="w-full text-gray-500">{entry.note}</span>}
+      {onRetry && <button type="button" className="rounded border border-port-border px-2 py-1 text-xs text-port-text hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={onRetry}>Retry</button>}
+      {entry.note && <span className="w-full text-port-text-muted">{entry.note}</span>}
       {study && (
         <span className="flex w-full items-start gap-2">
-          <span className="wrap-anywhere text-gray-300">Prompt: {study.prompt}</span>
+          <span className="wrap-anywhere text-port-text-muted">Prompt: {study.prompt}</span>
           <button type="button" className="shrink-0 text-port-accent hover:underline" onClick={() => copyToClipboard(study.prompt, 'Prompt copied')}>Copy prompt</button>
         </span>
       )}
@@ -129,8 +130,8 @@ function ReplyParentContext({ parent }) {
   }
   const hasText = typeof parent.text === 'string' && parent.text.trim().length > 0;
   return (
-    <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-gray-300">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-gray-400">
+    <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-port-text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-port-text-muted">
         <span className="flex flex-wrap items-center gap-2">
           <span>Replying to {parent.authorHandle ? `@${parent.authorHandle}` : 'parent post'}</span>
           {parent.hasVideo && <span className={chipClass}><Video size={12} />Parent video</span>}
@@ -138,7 +139,7 @@ function ReplyParentContext({ parent }) {
         </span>
         <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={parent.url} target="_blank" rel="noreferrer">View parent on X<ExternalLink size={12} /></a>
       </div>
-      {hasText && <CollapsibleText className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-gray-300" text={parent.text} lines={2} />}
+      {hasText && <CollapsibleText className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-port-text-muted" text={parent.text} lines={2} />}
     </div>
   );
 }
@@ -147,7 +148,7 @@ function QuotedPostContext({ quoted, quotesPost }) {
   if (!hasContextLink(quoted)) {
     if (quotesPost === true) {
       return (
-        <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-gray-400">
+        <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-port-text-muted">
           Quotes another post (details not captured)
         </div>
       );
@@ -157,8 +158,8 @@ function QuotedPostContext({ quoted, quotesPost }) {
   const hasText = typeof quoted.text === 'string' && quoted.text.trim().length > 0;
   const repos = Array.isArray(quoted.repos) ? quoted.repos : [];
   return (
-    <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-gray-300">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-gray-400">
+    <div className="mt-2 rounded border border-port-border bg-port-bg/60 p-2 text-xs text-port-text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-port-text-muted">
         <span className="flex flex-wrap items-center gap-2">
           <span>Quoting {quoted.authorHandle ? `@${quoted.authorHandle}` : 'post'}</span>
           {quoted.hasVideo && <span className={chipClass}><Video size={12} />Quoted video</span>}
@@ -169,7 +170,7 @@ function QuotedPostContext({ quoted, quotesPost }) {
         </span>
         <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={quoted.url} target="_blank" rel="noreferrer">View quoted post on X<ExternalLink size={12} /></a>
       </div>
-      {hasText && <CollapsibleText className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-gray-300" text={quoted.text} lines={2} />}
+      {hasText && <CollapsibleText className="mt-1 whitespace-pre-wrap wrap-anywhere text-xs text-port-text-muted" text={quoted.text} lines={2} />}
     </div>
   );
 }
@@ -217,7 +218,7 @@ function RepoChip({ repo }) {
   );
 }
 
-function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onAction, onState, onRefresh }) {
+function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onAction, onState, onRefresh, onReference }) {
   const [pickingBoard, setPickingBoard] = useState(false);
   const [doneNote, setDoneNote] = useState('');
   const noteId = useId();
@@ -240,9 +241,9 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
   };
   return (
     <article className="rounded border border-port-border p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-port-text-muted">
         <span className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-gray-200">{post.authorHandle ? `@${post.authorHandle}` : 'Unknown author'}</span>
+          <span className="font-medium text-port-text">{post.authorHandle ? `@${post.authorHandle}` : 'Unknown author'}</span>
           {post.sources.includes('like') && <Heart size={13} aria-label="Liked" />}
           {post.sources.includes('bookmark') && <Bookmark size={13} aria-label="Bookmarked" />}
           <span>{STATE_LABELS[post.state] || post.state}</span>
@@ -250,9 +251,9 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
         </span>
         <a className="inline-flex items-center gap-1 text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">{signals.partialText ? 'Read full post on X' : 'Open on X'}<ExternalLink size={12} /></a>
       </div>
-      {post.body ? <CollapsibleText className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200" text={post.body} lines={3} /> : <p className="mt-2 text-sm text-gray-500">(no text captured)</p>}
+      {post.body ? <CollapsibleText className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-port-text" text={post.body} lines={3} /> : <p className="mt-2 text-sm text-port-text-muted">(no text captured)</p>}
       {signals.screeningHold && (
-        <p className="mt-2 text-sm wrap-anywhere text-amber-400">
+        <p className="mt-2 text-sm wrap-anywhere text-port-warning">
           Automation held by Abuse Guard ({signals.screeningHold.code}). Review here or refresh the preview to retry on the next check.
         </p>
       )}
@@ -293,7 +294,7 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
                 id={noteId}
                 rows={1}
                 limit={DONE_NOTE_LIMIT}
-                className="min-w-[12rem] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white"
+                className="min-w-[12rem] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text"
                 placeholder="Optional note…"
                 value={doneNote}
                 disabled={busy}
@@ -304,11 +305,12 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
           )
           : <button type="button" className={secondaryButton} disabled={busy} onClick={() => onState(post, 'new')}>Reopen</button>}
       </div>
-      {!videoSource && <p className="mt-2 text-xs text-gray-500">No video to download on this post or the post it replies to.</p>}
-      {videoSource === 'parent' && <p className="mt-2 text-xs text-gray-500">Video actions use the video from the post this replies to.</p>}
-      {suggested.size > 0 && <p className="mt-2 text-xs text-gray-500">Suggested: {[...suggested.values()].join(' ')}</p>}
+      {!videoSource && <p className="mt-2 text-xs text-port-text-muted">No video to download on this post or the post it replies to.</p>}
+      {videoSource === 'parent' && <p className="mt-2 text-xs text-port-text-muted">Video actions use the video from the post this replies to.</p>}
+      {suggested.size > 0 && <p className="mt-2 text-xs text-port-text-muted">Suggested: {[...suggested.values()].join(' ')}</p>}
       {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => { setPickingBoard(false); run('add-to-mood-board', extra); }} />}
-      {post.note && <p className="mt-2 wrap-anywhere text-xs text-gray-400">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}
+      {post.note && <p className="mt-2 wrap-anywhere text-xs text-port-text-muted">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}
+      <XCreatorReference post={post} busy={busy} onSave={(reference, onSaved) => onReference(post, reference, onSaved)} />
       {post.actions.length > 0 && <ul className="mt-2 space-y-1 border-t border-port-border pt-2">{post.actions.map((entry, index) => (
         <ActionResult
           key={`${entry.at}-${index}`}
@@ -338,6 +340,13 @@ export default function XSavedPanel({ account }) {
   const media = MEDIA_CHIPS.some((chip) => chip.id === mediaParam) ? mediaParam : '';
   const sourceParam = searchParams.get('source');
   const source = SOURCE_CHIPS.some((chip) => chip.id === sourceParam) ? sourceParam : '';
+  const referenceParam = searchParams.get('reference');
+  const reference = referenceParam === 'any' || Object.hasOwn(RELEVANCE_LABELS, referenceParam) ? referenceParam : '';
+  const ageParam = searchParams.get('ageBand');
+  const ageBand = Object.hasOwn(AGE_LABELS, ageParam) ? ageParam : '';
+  const ratioParam = searchParams.get('minRatio');
+  const minRatio = ['1', '5', '10'].includes(ratioParam) ? ratioParam : '';
+  const hasReferenceFilters = Boolean(reference || ageBand || minRatio);
   const [searchInput, setSearchInput] = useState(urlQ);
   const [scheduleQMirror, cancelQMirror] = useCancelableDebounce();
   // The last q this panel wrote: any other URL q (Back/Forward, a pasted link) is external and replaces the field.
@@ -361,15 +370,18 @@ export default function XSavedPanel({ account }) {
     cancelQMirror();
     mirroredQ.current = '';
     setSearchInput('');
-    updateParams({ q: null, media: null, source: null });
+    updateParams({ q: null, media: null, source: null, reference: null, ageBand: null, minRatio: null });
   };
-  const hasContentFilters = Boolean(urlQ || media || source);
+  const hasContentFilters = Boolean(urlQ || media || source || hasReferenceFilters);
   const viewQuery = useMemo(() => ({
     ...(filter === 'all' ? {} : { state: filter }),
     ...(urlQ ? { q: urlQ } : {}),
     ...(media ? { media } : {}),
     ...(source ? { source } : {}),
-  }), [filter, urlQ, media, source]);
+    ...(reference ? { reference } : {}),
+    ...(ageBand ? { ageBand } : {}),
+    ...(minRatio ? { minRatio } : {}),
+  }), [filter, urlQ, media, source, reference, ageBand, minRatio]);
   const [busyKeys, setBusyKeys] = useState(() => new Set());
   const isBusy = (key) => busyKeys.has(key);
   const [notice, setNotice] = useState('');
@@ -403,7 +415,9 @@ export default function XSavedPanel({ account }) {
     listMoodBoardNames({ silent: true }).then((result) => setBoards(Array.isArray(result) ? result : []), () => setBoards([]));
   }, []);
   const reconcileFirst = useCallback(async () => {
-    const { filter: reqFilter, viewQuery: query } = activeView.current;
+    const { filter: reqFilter, viewQuery: query, refreshFirst: reload } = activeView.current;
+    // A changed reference may leave the filtered cohort, including on an older page.
+    if (query.reference || query.ageBand || query.minRatio) return reload();
     const { watch: nextWatch, posts, counts: nextCounts } = await getXSaved(accountId, query, { silent: true }).catch(() => ({}));
     if (!posts || activeView.current.viewQuery !== query) return;
     setWatch(nextWatch);
@@ -475,7 +489,7 @@ export default function XSavedPanel({ account }) {
       cancelQMirror();
       mirroredQ.current = '';
       setSearchInput('');
-      updateParams({ state: null, q: null, media: null, source: null });
+      updateParams({ state: null, q: null, media: null, source: null, reference: null, ageBand: null, minRatio: null });
     });
   };
   const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
@@ -498,7 +512,17 @@ export default function XSavedPanel({ account }) {
     replacePost,
   );
 
-  const loadingPosts = <div className="mt-4 text-sm text-gray-400"><BrailleSpinner text="Loading saved posts…" /></div>;
+  const saveReference = (post, creatorReference, onSaved) => act(
+    `post-${post.remoteId}`,
+    updateXSavedPost(accountId, post.remoteId, { creatorReference }, { silent: true }),
+    (next) => {
+      void replacePost(next);
+      onSaved();
+      if (activeView.current.viewQuery.reference || activeView.current.viewQuery.ageBand || activeView.current.viewQuery.minRatio) void activeView.current.refreshFirst();
+    },
+  );
+
+  const loadingPosts = <div className="mt-4 text-sm text-port-text-muted"><BrailleSpinner text="Loading saved posts…" /></div>;
   const pageControls = (listError || (loaded && (hasMore || loading))) && (
     <InfiniteScrollFooter hasMore={hasMore} loading={loading} error={listError} onLoadMore={loadMore} autoLoad={false} label="Load older" />
   );
@@ -510,17 +534,17 @@ export default function XSavedPanel({ account }) {
       <section className="rounded border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-semibold text-white">Act on what @{account.username} likes and bookmarks</h2>
-            <p className="mt-1 text-sm text-gray-400">PortOS reads your likes and bookmarks in its own browser, which must be signed in to X as @{account.username}. Each new post goes through the checklist. Nothing is posted to X.</p>
+            <h2 className="font-semibold text-port-text">Act on what @{account.username} likes and bookmarks</h2>
+            <p className="mt-1 text-sm text-port-text-muted">PortOS reads your likes and bookmarks in its own browser, which must be signed in to X as @{account.username}. Each new post goes through the checklist. Nothing is posted to X.</p>
           </div>
           <button type="button" className={buttonClass} disabled={isBusy('check')} onClick={checkNow}><RefreshCw size={15} className="mr-1 inline" />{isBusy('check') ? 'Checking…' : 'Check now'}</button>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <label className="flex items-center gap-2 text-sm text-gray-200">
+          <label className="flex items-center gap-2 text-sm text-port-text">
             <input type="checkbox" checked={watch.enabled} disabled={isBusy('watch')} onChange={(event) => saveWatch({ enabled: event.target.checked })} />
             Watch automatically
           </label>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-port-text">
             {[['like', 'Likes', Heart], ['bookmark', 'Bookmarks', Bookmark]].map(([source, label, Icon]) => (
               <label key={source} className="flex items-center gap-1">
                 <input type="checkbox" checked={watch.sources.includes(source)} disabled={isBusy('watch') || (watch.sources.length === 1 && watch.sources.includes(source))} onChange={() => toggleSource(source)} />
@@ -529,7 +553,7 @@ export default function XSavedPanel({ account }) {
             ))}
           </div>
           <div className="sm:col-span-2">
-            <label htmlFor={`${replyFilterHelpId}-select`} className="block text-sm text-gray-200">Which liked posts to watch</label>
+            <label htmlFor={`${replyFilterHelpId}-select`} className="block text-sm text-port-text">Which liked posts to watch</label>
             <select id={`${replyFilterHelpId}-select`} aria-describedby={replyFilterHelpId} className={fieldClass}
               value={watch.replyLikes ?? replyLikesMode(watch)}
               disabled={isBusy('watch')} onChange={event => saveWatch({ replyLikes: event.target.value })}>
@@ -537,41 +561,41 @@ export default function XSavedPanel({ account }) {
               <option value="skip-own">Skip replies to my posts only</option>
               <option value="all">Include all replies</option>
             </select>
-            <p id={replyFilterHelpId} className="text-xs text-gray-400">Bookmarks and links you add manually still go through the checklist.</p>
+            <p id={replyFilterHelpId} className="text-xs text-port-text-muted">Bookmarks and links you add manually still go through the checklist.</p>
           </div>
           <div>
-            <label htmlFor={intervalId} className="text-xs text-gray-500">Check every</label>
+            <label htmlFor={intervalId} className="text-xs text-port-text-muted">Check every</label>
             <select id={intervalId} className={fieldClass} value={watch.intervalMinutes} disabled={isBusy('watch')} onChange={(event) => saveWatch({ intervalMinutes: Number(event.target.value) })}>
               {X_SAVED_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{intervalLabel(minutes)}</option>)}
             </select>
           </div>
           <div>
-            <label htmlFor={triageId} className="text-xs text-gray-500">Who handles new saves</label>
+            <label htmlFor={triageId} className="text-xs text-port-text-muted">Who handles new saves</label>
             <select id={triageId} className={fieldClass} value={watch.triage} disabled={isBusy('watch')} onChange={(event) => saveWatch({ triage: event.target.value })}>
               {TRIAGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
             {watch.triage === 'mind' && <Link to="/cos/mind?panel=inputs" className="mt-1 block text-xs text-port-accent hover:underline">See the Mind's queue</Link>}
           </div>
           {watch.triage === 'mind' && (
-            <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
+            <label className="flex items-start gap-2 text-sm text-port-text sm:col-span-2">
               <input type="checkbox" className="mt-1" checked={watch.allowMindRenders === true} disabled={isBusy('watch')}
                 onChange={event => saveWatch({ allowMindRenders: event.target.checked })} />
               <span>Let Mind queue local draft renders
-                <span className="block text-xs text-gray-400">One original image or short video per post. Nothing is published.</span>
+                <span className="block text-xs text-port-text-muted">One original image or short video per post. Nothing is published.</span>
               </span>
             </label>
           )}
           {watch.triage === 'mind' && watch.allowMindRenders && (
-            <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
+            <label className="flex items-start gap-2 text-sm text-port-text sm:col-span-2">
               <input type="checkbox" className="mt-1" checked={watch.allowMindHostedRenders === true} disabled={isBusy('watch')}
                 onChange={event => saveWatch({ allowMindHostedRenders: event.target.checked })} />
               <span>Also allow approved hosted draft providers
-                <span className="block text-xs text-gray-400">Sends original draft prompts to the provider. Approved metered providers can incur charges.</span>
+                <span className="block text-xs text-port-text-muted">Sends original draft prompts to the provider. Approved metered providers can incur charges.</span>
               </span>
             </label>
           )}
         </div>
-        <p className="mt-3 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-port-text-muted">
           {watch.checkedAt ? `Last checked ${formatDateTime(watch.checkedAt, '')}.` : 'Not checked yet. The first check records what is already saved without acting on it.'}
           {watch.lastError ? ` Last error: ${watch.lastError}` : ''}
         </p>
@@ -601,6 +625,29 @@ export default function XSavedPanel({ account }) {
             {hasContentFilters && <button type="button" className="text-xs text-port-accent hover:underline" onClick={clearContentFilters}>Clear filters</button>}
           </div>
         </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-3" role="group" aria-label="Creator reference filters">
+          <label className="text-xs text-port-text-muted min-w-0">Creator references
+            <select className={fieldClass} value={reference} onChange={e => updateParams({ reference: e.target.value || null, state: e.target.value ? 'all' : stateParam })}>
+              <option value="">All saved posts</option>
+              <option value="any">With creator reference</option>
+              {Object.entries(RELEVANCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-port-text-muted min-w-0">Post age at observation
+            <select className={fieldClass} value={ageBand} onChange={e => updateParams({ ageBand: e.target.value || null, state: e.target.value ? 'all' : stateParam })}>
+              <option value="">Any age</option>
+              {Object.entries(AGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-port-text-muted min-w-0">Views / author followers
+            <select className={fieldClass} value={minRatio} onChange={e => updateParams({ minRatio: e.target.value || null, state: e.target.value ? 'all' : stateParam })}>
+              <option value="">Any reach (including unknown)</option>
+              <option value="1">1× or more</option>
+              <option value="5">5× or more</option>
+              <option value="10">10× or more</option>
+            </select>
+          </label>
+        </div>
         {loaded
           ? items.length
             ? <div className="mt-4 space-y-3">{items.map((post) => (
@@ -614,16 +661,17 @@ export default function XSavedPanel({ account }) {
                 onAction={runAction}
                 onState={setState}
                 onRefresh={refreshPost}
+                onReference={saveReference}
               />
             ))}</div>
             : hasContentFilters
               ? (
-                <p className="mt-4 text-sm text-gray-500">
+                <p className="mt-4 text-sm text-port-text-muted">
                   No saved posts match these filters in this tab.{' '}
                   <button type="button" className="text-port-accent hover:underline" onClick={clearContentFilters}>Clear filters</button>
                 </p>
               )
-              : <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
+              : <p className="mt-4 text-sm text-port-text-muted">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
           : !listError && loadingPosts}
         {pageControls}
       </section>

@@ -34,6 +34,18 @@ describe('saved post content filters', () => {
     expect(listParams.slice(0, 3)).toEqual([ACCOUNT, '%cat%', 'bookmark']);
   });
 
+  it('matches the reference cohort in both lists and counts without a follower cutoff', async () => {
+    const filters = { reference: 'adjacent', ageBand: 'under-24h', minRatio: '5' };
+    await readSavedPostRows(ACCOUNT, { ...filters, limit: 10 });
+    await countSavedPostTabs(ACCOUNT, filters);
+    for (const [sql, params] of queryMock.mock.calls) {
+      expect(sql).toContain("p.creator_reference->>'relevance' = $2");
+      expect(sql).toContain("p.creator_reference->>'ageBand' = $3");
+      expect(sql).toContain("jsonb_typeof(p.creator_reference->'ratio') = 'number'");
+      expect(params.slice(0, 4)).toEqual([ACCOUNT, 'adjacent', 'under-24h', 5]);
+    }
+  });
+
   it('leaves counts unfiltered without content filters', async () => {
     await countSavedPostTabs(ACCOUNT);
     expect(queryMock.mock.calls[0][1]).toEqual([ACCOUNT]);

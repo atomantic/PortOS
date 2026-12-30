@@ -545,3 +545,18 @@ describe('saved X style study settlement', () => {
     expect(settle(pending, { status: 'mystery' })).toBe(pending);
   });
 });
+
+describe('manual creator reference metrics', () => {
+  it('normalizes reach without assuming relevance or substituting absent values', async () => {
+    const { creatorReferenceMetrics } = await import('./xSavedPosts.js');
+    expect(creatorReferenceMetrics({ views: 500, followers: 100, publishedAt: '2026-01-01T00:00:00Z', observedAt: '2026-01-02T00:00:00Z' }))
+      .toEqual({ ratio: 5, ageHours: 24, ageBand: '24-72h' });
+    expect(creatorReferenceMetrics({ views: 0, followers: 10 })).toEqual({ ratio: 0, ageHours: null, ageBand: 'unknown' });
+    expect(creatorReferenceMetrics({ views: null, followers: 10 }).ratio).toBeNull();
+    expect(creatorReferenceMetrics({ views: 500, followers: 0 }).ratio).toBeNull();
+    expect(creatorReferenceMetrics({ views: 500, followers: null }).ratio).toBeNull();
+    for (const [observedAt, ageBand] of [['2026-01-01T23:59:59Z', 'under-24h'], ['2026-01-04T00:00:00Z', '3-7d'], ['2026-01-08T00:00:00Z', '7d-plus'], [null, 'unknown'], ['2025-12-31T23:59:00Z', 'unknown']]) {
+      expect(creatorReferenceMetrics({ publishedAt: '2026-01-01T00:00:00Z', observedAt }).ageBand).toBe(ageBand);
+    }
+  });
+});

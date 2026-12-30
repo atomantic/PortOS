@@ -29,6 +29,19 @@ export const X_SAVED_ACTIONS = Object.freeze([
 ]);
 export const X_SAVED_INTERVALS = Object.freeze([15, 30, 60, 180, 720, 1440]);
 
+// Operator-entered example observations, not live counters or a creator quality score.
+export const X_REFERENCE_RELEVANCE = Object.freeze(['unassessed', 'relevant', 'adjacent', 'not-relevant']);
+export const X_REFERENCE_AGE = Object.freeze(['under-24h', '24-72h', '3-7d', '7d-plus', 'unknown']);
+
+export function creatorReferenceMetrics({ views, followers, publishedAt, observedAt }) {
+  const ratio = Number.isSafeInteger(views) && views >= 0 && Number.isSafeInteger(followers) && followers > 0
+    ? views / followers : null;
+  const elapsed = publishedAt && observedAt ? Date.parse(observedAt) - Date.parse(publishedAt) : NaN;
+  const ageHours = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed / 3_600_000 : null;
+  const ageBand = ageHours === null ? 'unknown' : ageHours < 24 ? 'under-24h' : ageHours < 72 ? '24-72h' : ageHours < 168 ? '3-7d' : '7d-plus';
+  return { ratio, ageHours, ageBand };
+}
+
 export const X_SAVED_ACTION_LABELS = Object.freeze({
   'download-video': 'Download the video',
   'study-video-style': 'Study the style and test an original video',

@@ -89,6 +89,55 @@ describe.skipIf(!runDb)('saved X post watch', () => {
     cosState.loadState.mockResolvedValue({ config: {} });
   });
 
+  it('stores creator references independently of triage, filters all states, retains explicit references, and never exposes them to saved agents', async () => {
+    const other = randomUUID();
+    const base = `/api/x/accounts/${other}/saved`;
+    const app = express();
+    app.use(express.json());
+    app.use('/api/x', xRoutes);
+    app.use(errorMiddleware);
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example', $2)", [other, `${handle}c`]);
+    try {
+      for (const id of ['101', '102', '103', '104']) {
+        await query(`INSERT INTO x_saved_posts (account_id, remote_id, sources, author_handle, signals, state, note, decided_by, triage_task_id, first_seen_at)
+          VALUES ($1, $2, ARRAY['bookmark'], 'example_author', '{"readable":true}', 'done', 'Existing review', 'agent', 'task-legacy', '2026-01-01')`, [other, id]);
+      }
+      const creatorReference = {
+        relevance: 'relevant', note: 'Independent local animator', source: 'x-public', approximate: true,
+        views: 5000, followers: 500, publishedAt: '2026-01-01T00:00:00Z', observedAt: '2026-01-02T12:00:00Z',
+      };
+      const patch = (id, reference) => request(app).patch(`${base}/${id}`).send({ creatorReference: reference });
+      const saved = await patch('101', creatorReference);
+      expect(saved.status).toBe(200);
+      expect(saved.body).toMatchObject({ state: 'done', note: 'Existing review', decidedBy: 'agent', triageTaskId: 'task-legacy',
+        creatorReference: { ...creatorReference, ratio: 10, ageBand: '24-72h', ageHours: 36 } });
+      expect((await patch('102', { ...creatorReference, followers: 0 })).body.creatorReference.ratio).toBeNull();
+      expect((await patch('103', { ...creatorReference, observedAt: null })).body.creatorReference.ageBand).toBe('unknown');
+      expect((await patch('104', { ...creatorReference, relevance: 'adjacent' })).status).toBe(200);
+      const cohort = await request(app).get(`${base}?reference=relevant&ageBand=24-72h&minRatio=5`);
+      expect(cohort.status).toBe(200);
+      expect(cohort.body.posts.map(row => row.remoteId)).toEqual(['101']);
+      expect(cohort.body.counts).toEqual({ pending: 0, done: 1, baseline: 0, all: 1 });
+      expect((await request(app).patch(`${base}/101`).set('X-PortOS-Saved-Agent', '1').send({ creatorReference: null })).status).toBe(403);
+      screenUntrustedContent.mockResolvedValue({ ok: true, safe: true });
+      const agentRead = await request(app).get(`${base}?remoteId=101`).set('X-PortOS-Saved-Agent', '1');
+      expect(agentRead.body.posts[0]).not.toHaveProperty('creatorReference');
+      expect(net.fetchPublicText).not.toHaveBeenCalled();
+      expect(browser.executeXBrowserRead).not.toHaveBeenCalled();
+
+      await query(`INSERT INTO x_saved_posts (account_id, remote_id, state, first_seen_at)
+        SELECT $1, (200 + n)::text, 'done', '2026-02-01' FROM generate_series(1, 1001) n`, [other]);
+      const { prune } = await import('./xSaved/store.js');
+      await prune(other);
+      expect((await request(app).get(`${base}?remoteId=101`)).body.posts[0].creatorReference).toMatchObject({ ratio: 10 });
+      expect((await patch('101', null)).body.creatorReference).toBeNull();
+      await prune(other);
+      expect((await request(app).get(`${base}?remoteId=101`)).body.posts).toEqual([]);
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
   it('dispatches only screened posts, checks delegated re-reads, and keeps held previews for manual review', async () => {
     const other = randomUUID();
     const base = `/api/x/accounts/${other}/saved`;
