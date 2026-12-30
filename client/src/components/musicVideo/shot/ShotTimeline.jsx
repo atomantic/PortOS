@@ -634,7 +634,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   return (
     <section aria-label="Timeline" className={`absolute inset-0 flex min-w-0 flex-col ${flush ? 'bg-transparent' : 'rounded-lg border border-port-border bg-port-card'}`}>
       {/* Keep room for tracks even when the controls wrap in a short dock. */}
-      <div className="min-h-0 overflow-y-auto">
+      <div className="@container min-h-0 overflow-y-auto">
         <ShotTimelineToolbar recording={recording} fitLabel={fitLabel ?? (songStartSec > 0 ? 'Fit the whole video' : undefined)} playhead={playhead}
           musicStartSec={musicCues.length === 1 ? musicCues[0].startSec : null} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}

@@ -597,6 +597,16 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       expect(layout.rows).toBeLessThanOrEqual(2);
       expect(layout.laneTop).toBeGreaterThanOrEqual(0);
       expect(layout.laneBottom).toBeLessThanOrEqual(layout.bottomLimit + 0.5);
+      const moves = page.getByRole('group', { name: 'Reorder shot' });
+      // Screen-reader-only labels still have accessible names and a 1px bounding box.
+      const earlier = await moves.getByText('Move earlier').boundingBox();
+      const later = await moves.getByText('Move later').boundingBox();
+      expect(earlier.width).toBeGreaterThan(40);
+      expect(later.width).toBeGreaterThan(40);
+      expect(earlier.y).toBe(later.y);
+      expect(earlier.x + earlier.width).toBeLessThanOrEqual(later.x);
+      await page.getByRole('button', { name: 'Next shot on timeline' }).click();
+      await expect.poll(() => page.getByTitle('Shot at the playhead').textContent()).toBe('Shot 2');
     } finally {
       await page.close();
     }
