@@ -33,6 +33,8 @@ const api = vi.hoisted(() => ({
   updateCosTask: vi.fn(),
   pauseCos: vi.fn(),
   resumeCos: vi.fn(),
+  startCos: vi.fn(),
+  stopCos: vi.fn(),
   forceHealthCheck: vi.fn(),
   updateCosConfig: vi.fn(),
   // The dashboard's Today panel.
@@ -94,6 +96,8 @@ vi.mock('../services/apiAgents.js', () => ({
   updateCosTask: api.updateCosTask,
   pauseCos: api.pauseCos,
   resumeCos: api.resumeCos,
+  startCos: api.startCos,
+  stopCos: api.stopCos,
   forceHealthCheck: api.forceHealthCheck,
   updateCosConfig: api.updateCosConfig,
   getCosTodayActivity: api.getCosTodayActivity,
@@ -282,6 +286,8 @@ function installChiefOfStaffHooks() {
     });
     api.pauseCos.mockResolvedValue({ success: true, pausedAt: '2026-01-01T00:00:00.000Z' });
     api.resumeCos.mockResolvedValue({ success: true });
+    api.startCos.mockResolvedValue({ success: true });
+    api.stopCos.mockResolvedValue({ success: true });
     api.getCosLearningDurations.mockResolvedValue(null);
     api.getCosPopularTemplates.mockResolvedValue([]);
     api.getCodeReviewDefaults.mockResolvedValue({});

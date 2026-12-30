@@ -3,7 +3,7 @@
  *
  * Owns the mobile collapse preference and the lazy avatar registry, so three.js stays out of the page chunk until the chosen style needs it. The desktop-rail collapse state belongs to the page because its grid and skeleton also read it.
  */
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, Suspense } from 'react';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { ChevronDown, ChevronUp, PanelLeftClose } from '../icons';
 import { WORKSPACES } from '../../../../server/lib/ui/copyGlossary.js';
@@ -176,126 +176,155 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
   );
 }
 
-// Desktop rail collapsed: a hidden placeholder there, the compact header (with
-// its four-tile grid when expanded) on phones.
-function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile }) {
+function FullPanel({ cos, riggedAvatars, desktopCollapsed, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
+  const { status, agentState, speaking, statusMessage, avatarStyle } = cos;
+  const hasCanvasAvatar = CANVAS_AVATAR_STYLES.has(avatarStyle) || isRiggedAvatarStyle(avatarStyle);
+  const [panelVisible, setPanelVisible] = useState(false);
+  const panelRef = useRef(null);
+
+  // When the desktop rail is collapsed, the panel is hidden at `cos-wide` via
+  // CSS. Observe its rendered box so heavy 3D/WebGL avatar canvases only mount
+  // while the narrow-viewport mobile panel is actually visible.
+  useLayoutEffect(() => {
+    if (!desktopCollapsed || !hasCanvasAvatar) return undefined;
+    const panel = panelRef.current;
+    if (!panel) return undefined;
+    const update = () => setPanelVisible(panel.offsetWidth > 0);
+    update();
+    if (typeof ResizeObserver !== 'function') return () => setPanelVisible(false);
+    const observer = new ResizeObserver(update);
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      setPanelVisible(false);
+    };
+  }, [desktopCollapsed, hasCanvasAvatar]);
+
+  const showPanelBody = !desktopCollapsed || !mobileCollapsed;
+  const mountCanvasAvatar = hasCanvasAvatar && (!desktopCollapsed || (!mobileCollapsed && panelVisible));
+  const avatar = (background) => (
+    <Avatar avatarStyle={avatarStyle} agentState={agentState} speaking={speaking} riggedAvatars={riggedAvatars} background={background} />
+  );
   return (
     <>
-      <div className="hidden cos-wide:block overflow-hidden min-w-0" />
-      <div className="cos-wide:hidden border-b border-port-accent-2/20 bg-linear-to-b from-port-card/80 to-port-card/40">
-        <MobilePanelToggle status={cos.status} agentState={cos.agentState} collapsed={mobileCollapsed} onToggle={onToggleMobile} controls={mobileCollapsed ? undefined : 'cos-agent-panel'} />
-        {!mobileCollapsed && (
-          <div id="cos-agent-panel" className="flex flex-1 min-w-0 p-2">
-            {/* Mobile Stats Grid */}
-            <div className="flex-1 grid grid-cols-2 gap-1.5 relative z-10 content-center">
-              <CosStatsCards cos={cos} variant="collapsed" />
+      {desktopCollapsed && <div className="hidden cos-wide:block overflow-hidden min-w-0" />}
+      <div
+        ref={panelRef}
+        className={`relative flex flex-col border-b cos-wide:border-b-0 cos-wide:border-r border-port-accent-2/20 bg-linear-to-b from-port-card/80 to-port-card/40 shrink-0 w-full max-w-full min-w-0 cos-wide:w-[320px] cos-wide:max-w-[320px] overflow-x-hidden cos-wide:h-full cos-wide:overflow-y-auto scrollbar-hide ${desktopCollapsed ? 'cos-wide:hidden' : ''}`}
+      >
+        {/* Desktop Collapse Button */}
+        {!desktopCollapsed && (
+          <button
+            ref={desktopToggleRef}
+            type="button"
+            onClick={onToggleDesktop}
+            className="min-h-[44px] min-w-[44px] items-center justify-center hidden cos-wide:flex absolute top-2 right-2 z-20 p-1.5 text-port-text-muted hover:text-port-text transition-colors rounded-md hover:bg-port-card/60"
+            aria-label={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
+            title={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
+          >
+            <PanelLeftClose size={16} />
+          </button>
+        )}
+
+        {/* Mobile Collapse Toggle Header */}
+        <MobilePanelToggle
+          className="cos-wide:hidden"
+          status={status}
+          agentState={agentState}
+          collapsed={mobileCollapsed}
+          onToggle={onToggleMobile}
+          controls={showPanelBody ? 'cos-agent-panel' : undefined}
+        />
+
+        {/* Collapsible Content */}
+        {showPanelBody && (
+          <div
+            id="cos-agent-panel"
+            className={`${mobileCollapsed ? 'hidden' : 'flex'} cos-wide:flex min-w-0 w-full max-w-full relative overflow-hidden ${hasCanvasAvatar ? 'flex-none min-h-[180px] sm:min-h-[190px] md:min-h-[190px] cos-wide:min-h-dvh-cap cos-wide:[--dvh-cap:460px] cos-wide:[--dvh-inset:1rem] xl:[--dvh-cap:620px]' : 'flex-1'}`}
+          >
+            {/* Background Effects */}
+            <div
+              className="absolute inset-0 z-0 pointer-events-none"
+              style={{
+                background: `
+                  radial-gradient(circle at 50% 20%, rgba(99, 102, 241, 0.1) 0%, transparent 50%),
+                  repeating-linear-gradient(0deg, transparent, transparent 50px, rgba(99, 102, 241, 0.03) 50px, rgba(99, 102, 241, 0.03) 51px)
+                `
+              }}
+            />
+
+            {mountCanvasAvatar && (
+              // Cap the full-bleed avatar canvas to the panel's BASE height
+              // (the same min-h the panel starts at) and anchor it to the top.
+              // The panel itself uses min-h so it can grow to fit the stats grid
+              // + event log without clipping; without this cap the inset-0 canvas
+              // grows with the panel on desktop, dragging the framed avatar down
+              // into the stats grid below it.
+              <div className="absolute inset-0 cos-wide:bottom-auto cos-wide:h-dvh-cap cos-wide:[--dvh-cap:460px] cos-wide:[--dvh-inset:1rem] xl:[--dvh-cap:620px] z-[1] -translate-x-16 -translate-y-1 sm:translate-x-0 sm:-translate-y-6 md:-translate-y-8 cos-wide:-translate-y-28 xl:-translate-y-36">
+                {avatar(true)}
+              </div>
+            )}
+
+            {/* Avatar UI overlays the full-width canvas stage for 3D styles. */}
+            <div
+              className={`${
+                hasCanvasAvatar
+                  ? 'absolute inset-y-0 left-0 w-[46%] p-2 sm:p-3'
+                  : 'relative flex-1 w-full p-2'
+              } min-w-0 cos-wide:relative cos-wide:inset-auto cos-wide:w-full cos-wide:max-w-full cos-wide:flex-none cos-wide:min-h-full cos-wide:px-4 cos-wide:py-6 flex flex-col items-center z-10`}
+            >
+              {!desktopCollapsed && (
+                <>
+                  <div className="hidden cos-wide:block text-sm font-semibold tracking-widest uppercase text-port-text-muted mb-1 font-mono">
+                    Digital Assistant
+                  </div>
+                  <h2
+                    className="hidden cos-wide:block text-lg sm:text-xl cos-wide:text-2xl xl:text-3xl font-bold mb-2 cos-wide:mb-4"
+                    style={COS_TITLE_STYLE}
+                  >
+                    Chief of Staff
+                  </h2>
+                </>
+              )}
+
+              {isGenericStatusMessage(statusMessage) && <StatusPill state={agentState} message={statusMessage} />}
+              {!hasCanvasAvatar && avatar(false)}
+              {hasCanvasAvatar && <div className="flex-none h-[5.75rem] sm:h-[4rem] md:h-[3rem] cos-wide:h-[11rem] xl:h-[12rem]" aria-hidden="true" />}
+              {!desktopCollapsed && (
+                <div className="hidden cos-wide:block">
+                  <StateLabel state={agentState} />
+                </div>
+              )}
+              <div className={`${hasCanvasAvatar ? 'sm:-mt-4 md:-mt-6 cos-wide:mt-0' : ''} hidden sm:block`}>
+                {!isGenericStatusMessage(statusMessage) && <StatusBubble message={statusMessage} />}
+              </div>
+
+              {!desktopCollapsed && (
+                <>
+                  {/* Desktop Stats Grid - integrated into CoS sidebar (matches mobile compressed layout) */}
+                  <div className="hidden cos-wide:grid grid-cols-2 gap-1.5 w-full min-w-0 mt-3 relative z-10">
+                    <CosStatsCards cos={cos} variant="sidebar" />
+                    <CosDaemonControls cos={cos} className="col-span-2" />
+                  </div>
+
+                  {status?.running && (
+                    <div className="hidden cos-wide:flex flex-1 min-h-0 w-full min-w-0 flex-col">
+                      <EventLog />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Mobile Stats Grid - shows core stats in compact 2-column layout */}
+            <div className={`${hasCanvasAvatar ? 'ml-[46%] w-[54%] flex-none self-start content-start' : 'flex-1 content-center'} grid grid-cols-2 gap-1.5 p-2 cos-wide:hidden relative z-10`}>
+              <CosStatsCards cos={cos} variant="sidebar" />
+              <CosDaemonControls cos={cos} className="col-span-2" />
             </div>
           </div>
         )}
       </div>
     </>
-  );
-}
-
-function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
-  const { status, agentState, speaking, statusMessage, avatarStyle } = cos;
-  const hasCanvasAvatar = CANVAS_AVATAR_STYLES.has(avatarStyle) || isRiggedAvatarStyle(avatarStyle);
-  const avatar = (background) => (
-    <Avatar avatarStyle={avatarStyle} agentState={agentState} speaking={speaking} riggedAvatars={riggedAvatars} background={background} />
-  );
-  return (
-    <div className="relative flex flex-col border-b cos-wide:border-b-0 cos-wide:border-r border-port-accent-2/20 bg-linear-to-b from-port-card/80 to-port-card/40 shrink-0 w-full max-w-full min-w-0 cos-wide:w-[320px] cos-wide:max-w-[320px] overflow-x-hidden cos-wide:h-full cos-wide:overflow-y-auto scrollbar-hide">
-      {/* Desktop Collapse Button */}
-      <button
-        ref={desktopToggleRef}
-        type="button"
-        onClick={onToggleDesktop}
-        className="min-h-[44px] min-w-[44px] items-center justify-center hidden cos-wide:flex absolute top-2 right-2 z-20 p-1.5 text-port-text-muted hover:text-port-text transition-colors rounded-md hover:bg-port-card/60"
-        aria-label={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
-        title={`Collapse ${WORKSPACES.chiefOfStaff.label} panel`}
-      >
-        <PanelLeftClose size={16} />
-      </button>
-
-      {/* Mobile Collapse Toggle Header */}
-      <MobilePanelToggle className="cos-wide:hidden" status={status} agentState={agentState} collapsed={mobileCollapsed} onToggle={onToggleMobile} controls="cos-agent-panel" />
-
-      {/* Collapsible Content */}
-      <div
-        id="cos-agent-panel"
-        className={`${mobileCollapsed ? 'hidden' : 'flex'} cos-wide:flex min-w-0 w-full max-w-full relative overflow-hidden ${hasCanvasAvatar ? 'flex-none min-h-[180px] sm:min-h-[190px] md:min-h-[190px] cos-wide:min-h-dvh-cap cos-wide:[--dvh-cap:460px] cos-wide:[--dvh-inset:1rem] xl:[--dvh-cap:620px]' : 'flex-1'}`}
-      >
-        {/* Background Effects */}
-        <div
-          className="absolute inset-0 z-0 pointer-events-none"
-          style={{
-            background: `
-              radial-gradient(circle at 50% 20%, rgba(99, 102, 241, 0.1) 0%, transparent 50%),
-              repeating-linear-gradient(0deg, transparent, transparent 50px, rgba(99, 102, 241, 0.03) 50px, rgba(99, 102, 241, 0.03) 51px)
-            `
-          }}
-        />
-
-        {hasCanvasAvatar && (
-          // Cap the full-bleed avatar canvas to the panel's BASE height
-          // (the same min-h the panel starts at) and anchor it to the top.
-          // The panel itself uses min-h so it can grow to fit the stats grid
-          // + event log without clipping; without this cap the inset-0 canvas
-          // grows with the panel on desktop, dragging the framed avatar down
-          // into the stats grid below it.
-          <div className="absolute inset-0 cos-wide:bottom-auto cos-wide:h-dvh-cap cos-wide:[--dvh-cap:460px] cos-wide:[--dvh-inset:1rem] xl:[--dvh-cap:620px] z-[1] -translate-x-16 -translate-y-1 sm:translate-x-0 sm:-translate-y-6 md:-translate-y-8 cos-wide:-translate-y-28 xl:-translate-y-36">
-            {avatar(true)}
-          </div>
-        )}
-
-        {/* Avatar UI overlays the full-width canvas stage for 3D styles. */}
-        <div
-          className={`${
-            hasCanvasAvatar
-              ? 'absolute inset-y-0 left-0 w-[46%] p-2 sm:p-3'
-              : 'relative flex-1 w-full p-2'
-          } min-w-0 cos-wide:relative cos-wide:inset-auto cos-wide:w-full cos-wide:max-w-full cos-wide:flex-none cos-wide:min-h-full cos-wide:px-4 cos-wide:py-6 flex flex-col items-center z-10`}
-        >
-          <div className="hidden cos-wide:block text-sm font-semibold tracking-widest uppercase text-port-text-muted mb-1 font-mono">
-            Digital Assistant
-          </div>
-          <h2
-            className="hidden cos-wide:block text-lg sm:text-xl cos-wide:text-2xl xl:text-3xl font-bold mb-2 cos-wide:mb-4"
-            style={COS_TITLE_STYLE}
-          >
-            Chief of Staff
-          </h2>
-
-          {isGenericStatusMessage(statusMessage) && <StatusPill state={agentState} message={statusMessage} />}
-          {!hasCanvasAvatar && avatar(false)}
-          {hasCanvasAvatar && <div className="flex-none h-[5.75rem] sm:h-[4rem] md:h-[3rem] cos-wide:h-[11rem] xl:h-[12rem]" aria-hidden="true" />}
-          <div className="hidden cos-wide:block">
-            <StateLabel state={agentState} />
-          </div>
-          <div className={`${hasCanvasAvatar ? 'sm:-mt-4 md:-mt-6 cos-wide:mt-0' : ''} hidden sm:block`}>
-            {!isGenericStatusMessage(statusMessage) && <StatusBubble message={statusMessage} />}
-          </div>
-
-          {/* Desktop Stats Grid - integrated into CoS sidebar (matches mobile compressed layout) */}
-          <div className="hidden cos-wide:grid grid-cols-2 gap-1.5 w-full min-w-0 mt-3 relative z-10">
-            <CosStatsCards cos={cos} variant="sidebar" />
-            <CosDaemonControls cos={cos} className="col-span-2" />
-          </div>
-
-          {status?.running && (
-            <div className="hidden cos-wide:flex flex-1 min-h-0 w-full min-w-0 flex-col">
-              <EventLog />
-            </div>
-          )}
-        </div>
-
-        {/* Mobile Stats Grid - shows core stats in compact 2-column layout */}
-        <div className={`${hasCanvasAvatar ? 'ml-[46%] w-[54%] flex-none self-start content-start' : 'flex-1 content-center'} grid grid-cols-2 gap-1.5 p-2 cos-wide:hidden relative z-10`}>
-          <CosStatsCards cos={cos} variant="sidebar" />
-          <CosDaemonControls cos={cos} className="col-span-2" />
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -340,8 +369,5 @@ export default function CosAgentPanel({ cos, activeTab, riggedAvatars, desktopCo
   if (cos.avatarStyle === 'ascii') {
     return <TerminalPanel cos={cos} desktopCollapsed={desktopCollapsed} onToggleDesktop={onToggleDesktop} desktopToggleRef={desktopToggleRef} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} />;
   }
-  if (desktopCollapsed) {
-    return <CollapsedPanel cos={cos} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} />;
-  }
-  return <FullPanel cos={cos} riggedAvatars={riggedAvatars} onToggleDesktop={onToggleDesktop} desktopToggleRef={desktopToggleRef} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} />;
+  return <FullPanel cos={cos} riggedAvatars={riggedAvatars} desktopCollapsed={desktopCollapsed} onToggleDesktop={onToggleDesktop} desktopToggleRef={desktopToggleRef} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} />;
 }

@@ -579,6 +579,81 @@ it('preserves focus after a keyboard toggle and saves the persona collapse prefe
   localStorage.removeItem('cos-panel-collapsed');
 });
 
+describe('ChiefOfStaff narrow-viewport daemon controls with desktop rail collapsed', () => {
+  it.each(['agents', 'tasks', 'config'])('renders MobilePanelToggle and CosDaemonControls on /cos/%s when cos-panel-collapsed is true without mutating localStorage', async (tab) => {
+    localStorage.setItem('cos-panel-collapsed', 'true');
+    api.getCosStatus.mockResolvedValue({ running: false, paused: false, config, stats: {} });
+    await (tab === 'config' ? renderSettledConfigTab() : renderSettledAt(tab));
+
+    const toggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
+    expect(toggle).toHaveClass('cos-wide:hidden');
+
+    // Tasks starts collapsed on mobile; Agents and Config start expanded.
+    if (tab === 'tasks') {
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
+    }
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const panel = document.getElementById('cos-agent-panel');
+    expect(panel).toBeInTheDocument();
+    expect(within(panel).getByRole('group', { name: 'Chief of Staff controls' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Start Chief of Staff agent' })).toBeInTheDocument();
+
+    // Toggling the mobile header chevron collapses and re-expands without mutating cos-panel-collapsed.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
+
+    // Desktop expand bar remains available at cos-wide.
+    const expandBar = screen.getByRole('button', { name: 'Expand Chief of Staff panel' }).parentElement;
+    expect(expandBar).toHaveClass('hidden', 'cos-wide:flex');
+    localStorage.removeItem('cos-panel-collapsed');
+  });
+
+  it('triggers Start, Pause, Resume, and Stop daemon controls and updates status when cos-panel-collapsed is true', async () => {
+    localStorage.setItem('cos-panel-collapsed', 'true');
+    api.getCosStatus.mockResolvedValue({ running: false, paused: false, config, stats: {} });
+    await renderSettledAt('agents');
+
+    const panel = () => within(document.getElementById('cos-agent-panel'));
+    const toggle = () => screen.getByRole('button', { name: /^Chief of Staff\b/i });
+
+    expect(within(toggle()).getByText('Stopped')).toBeInTheDocument();
+
+    // Start
+    api.getCosStatus.mockResolvedValue({ running: true, paused: false, config, stats: {} });
+    fireEvent.click(panel().getByRole('button', { name: 'Start Chief of Staff agent' }));
+    await waitFor(() => expect(api.startCos).toHaveBeenCalledWith({ silent: true }));
+    await waitFor(() => expect(within(toggle()).getByText('Running')).toBeInTheDocument());
+
+    // Pause
+    api.getCosStatus.mockResolvedValue({ running: true, paused: true, pauseReason: 'Paused from Chief of Staff controls', config, stats: {} });
+    fireEvent.click(panel().getByRole('button', { name: 'Pause Chief of Staff scheduling' }));
+    await waitFor(() => expect(api.pauseCos).toHaveBeenCalledWith('Paused from Chief of Staff controls', { silent: true }));
+    await waitFor(() => expect(within(toggle()).getByText('Paused')).toBeInTheDocument());
+
+    // Resume
+    api.getCosStatus.mockResolvedValue({ running: true, paused: false, config, stats: {} });
+    fireEvent.click(panel().getByRole('button', { name: 'Resume Chief of Staff scheduling' }));
+    await waitFor(() => expect(api.resumeCos).toHaveBeenCalledWith({ silent: true }));
+    await waitFor(() => expect(within(toggle()).getByText('Running')).toBeInTheDocument());
+
+    // Stop
+    api.getCosStatus.mockResolvedValue({ running: false, paused: false, config, stats: {} });
+    fireEvent.click(panel().getByRole('button', { name: 'Stop Chief of Staff agent' }));
+    await waitFor(() => expect(api.stopCos).toHaveBeenCalledWith({ silent: true }));
+    await waitFor(() => expect(within(toggle()).getByText('Stopped')).toBeInTheDocument());
+
+    expect(localStorage.getItem('cos-panel-collapsed')).toBe('true');
+    localStorage.removeItem('cos-panel-collapsed');
+  });
+});
+
 describe('CoS agent panel layout sizing', () => {
   it('constrains panel container width with w-full and min-w-0 for non-canvas avatar styles', async () => {
     api.getCosStatus.mockResolvedValue({
