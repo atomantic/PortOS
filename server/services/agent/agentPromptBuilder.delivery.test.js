@@ -350,6 +350,20 @@ describe('claim-flow completion handoff', () => {
     expect(prompt).toContain('finish this task\'s existing claim');
   });
 
+  it.each(['cli', 'api'])('tells a %s claim that took over leftovers to finish them', async (providerType) => {
+    const task = makeTask({ metadata: { claimFlow: true, claimServerCheckout: true, claimTarget: '42', useWorktree: false, openPR: false, prompt: 'no colliding ref existed' } });
+    const claimTakeover = {
+      worktreePath: '/data/cos/worktrees/claim-app-issue-42', branchName: 'claim/issue-42', baseBranch: 'main',
+      takeover: { from: 'next/issue-42', earlierCheckout: '/data/cos/worktrees/next-42', otherRefs: [] },
+    };
+    const prompt = await buildAgentPrompt(task, {}, '/repo', null, { providerType, providerId: 'codex', providerCommand: 'codex', agentId: 'agent-1', claimTakeover });
+    expect(prompt).toContain('## Take over — finish the work already started on this issue');
+    expect(prompt).toContain('cut from the tip of `next/issue-42`');
+    expect(prompt).toContain('`/data/cos/worktrees/next-42`');
+    expect(task.metadata.claimTakeover).toBeUndefined();
+    expect(await buildAgentPrompt(task, {}, '/repo', null, { providerType, providerId: 'codex', providerCommand: 'codex', agentId: 'agent-1' })).not.toContain('## Take over');
+  });
+
   it('keeps self-managed claim work out of the generic false/false handoff', () => {
     const prompt = buildLightContextPrompt(
       makeTask({ metadata: { claimFlow: true, useWorktree: false, openPR: false, simplify: true } }),

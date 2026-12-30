@@ -48,11 +48,12 @@ export function claimReviewersCsv(task, codeReviewDefaults, defaultReviewers) {
   *   `MERGE_THEN_REVIEW` also emits the review that follows the merge.
   */
 /**
- * Relaunch of a claim whose previous run already cut the worktree. Null unless
- * the resume pointer says to stay in that directory.
+ * Relaunch of a claim whose previous run already cut the worktree, or a new
+ * claim that continues what another run left. Null for a fresh claim.
  */
 export function claimResumeContext(task, worktreeInfo = null) {
   const meta = task?.metadata;
+  if (meta?.claimTakeover) return { takeover: meta.claimTakeover };
   if (!isTruthyMeta(meta?.claimResumeInPlace)) return null;
   const worktreePath = worktreeInfo?.worktreePath || meta.resumeWorktreePath;
   const branchName = worktreeInfo?.branchName || meta.existingBranch;
@@ -65,7 +66,8 @@ export function claimResumeContext(task, worktreeInfo = null) {
  * Overrides the claim prompt's "already in progress / already on this branch →
  * exit" rule for the markers THIS task's previous run left behind.
  */
-export function buildClaimResumeOverride({ priorAgentId, branchName, worktreePath } = {}) {
+export function buildClaimResumeOverride({ priorAgentId, branchName, worktreePath, takeover } = {}) {
+  if (takeover) return buildClaimTakeoverOverride(takeover);
   if (!priorAgentId || !branchName || !worktreePath) return '';
   return [
     '## Relaunch — finish the claim already started',
@@ -76,6 +78,28 @@ export function buildClaimResumeOverride({ priorAgentId, branchName, worktreePat
     `Stay in \`${worktreePath}\` on \`${branchName}\`. Skip creating another worktree. Find this claim’s existing PR/MR and continue at the first unfinished phase; do not create a second PR/MR. Inspect failed required-check logs and make a feasible bounded diagnostic or recovery attempt before a hold. Preserve genuine unavailable prerequisites and exhausted budgets as incomplete or blocked. Once current-head required checks and reviews pass, follow the configured merge or human-handoff policy.`,
     '',
     'Stop without taking the work when a different human left a clear active claim comment, or the issue is closed or parked for a human (`needs-input`, `blocked`). A contributor\'s claim is not this relaunch.',
+  ].join('\n');
+}
+
+/**
+ * A manual claim of an issue that an earlier run started and left. Corrects the
+ * stored prompt, which was written before PortOS found that work and says no
+ * earlier claim ref exists.
+ */
+function buildClaimTakeoverOverride({ worktreePath, branchName, baseBranch, takeover }) {
+  const { from, earlierCheckout, otherRefs = [] } = takeover;
+  return [
+    '## Take over — finish the work already started on this issue',
+    `The user asked for this issue to be finished. An earlier run started it and stopped; PortOS checked that nobody works on it now and handed it to you. You are in \`${worktreePath}\` on \`${branchName}\`${from === branchName ? ', which that run left' : `, cut from the tip of \`${from}\`, which that run left`}.`,
+    '',
+    'This replaces every statement below that no earlier claim ref existed. An existing branch or worktree for this issue, the `in-progress` label and an assignee that is this account are not another claim and not a reason to stop.',
+    '',
+    `1. See what is already there: \`git status\`, \`git log origin/${baseBranch}..HEAD\` and the diff. Uncommitted changes belong to this work.${earlierCheckout ? ` The earlier checkout \`${earlierCheckout}\` may hold more uncommitted changes: read them and copy what the issue needs, but do not edit or remove that checkout.` : ''}${otherRefs.length ? ` Also compare ${otherRefs.map(ref => `\`${ref}\``).join(', ')} for work this branch lacks.` : ''}`,
+    `2. If \`origin/${branchName}\` has commits this branch lacks, merge them; never overwrite them with a force push. Then bring the branch up to date with \`origin/${baseBranch}\`.`,
+    '3. Look for a PR/MR from this branch or for this issue. Continue an open one instead of opening a second. If the earlier work already merged, move the branch to the default branch and finish what the issue still needs; if nothing is left, follow the already-fixed exit.',
+    '4. Check the earlier work against the issue as you would unreviewed code: keep what is right, replace what is not, then complete the whole issue from the first unfinished phase.',
+    '',
+    'Stop without taking the work only when the issue is closed or parked for a human (`needs-input`, `blocked`), or a different human left a clear active claim comment.',
   ].join('\n');
 }
 

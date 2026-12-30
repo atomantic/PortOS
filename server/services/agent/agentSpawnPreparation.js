@@ -56,11 +56,14 @@ export function createAgentSpawnContext(task) {
       });
     }
     if (context.spawnClaimCheckout) {
-      const { repoPath, worktreePath, branchName } = context.spawnClaimCheckout;
+      const { repoPath, worktreePath, branchName, takeover } = context.spawnClaimCheckout;
       context.spawnClaimCheckout = null;
+      // An earlier run's checkout, with its uncommitted work, is not ours to remove.
+      if (takeover?.reused) return;
       const { removeWorktreeAtPath } = await import('../worktreeManager.js');
-      // Nothing has run in it yet, so the fresh branch carries no work to keep.
-      await removeWorktreeAtPath(repoPath, worktreePath, { branchName, deleteBranch: true, force: true }).catch((cleanupErr) => {
+      // Nothing has run in it yet, so a fresh branch carries no work to keep; a
+      // taken-over one carries the earlier run's.
+      await removeWorktreeAtPath(repoPath, worktreePath, { branchName, deleteBranch: !takeover, force: true }).catch((cleanupErr) => {
         emitLog('warn', `Failed to remove the claim checkout of failed spawn ${context.agentId}: ${cleanupErr.message}`, { agentId: context.agentId, taskId: context.task.id });
       });
     }

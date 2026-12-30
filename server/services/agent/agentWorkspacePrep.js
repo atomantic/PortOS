@@ -302,28 +302,37 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
   // it is already standing in it.
   const serverClaimBranch = remediationPin === null ? serverClaimCheckoutBranch(task) : null;
   if (serverClaimBranch) {
-    const provisioned = await provisionClaimCheckout({ app: resolvedApp, sourceWorkspace, branch: serverClaimBranch });
+    const provisioned = await provisionClaimCheckout({
+      app: resolvedApp, sourceWorkspace, branch: serverClaimBranch,
+      // A person picked this issue, so an earlier run's leftovers are the work to
+      // finish. Scheduled claims leave them to branch-reconcile.
+      takeOver: task.taskType === 'user',
+    });
     if (provisioned.refused) {
       const detail = `PortOS could not create the claim checkout for ${serverClaimBranch}: ${provisioned.refused}. Nothing was claimed.`;
-      // Git or the forge could not be read; nothing collided. Retry on the
-      // same timed cooldown a busy worktree uses before asking a person.
+      // Git or the forge could not be read, or somebody still works on the
+      // leftover branch. Retry on the same timed cooldown a busy worktree uses
+      // before asking a person.
       const attempt = (Number(task.metadata?.worktreeBusyAttempts) || 0) + 1;
       if (provisioned.transient && attempt <= WORKTREE_BUSY_MAX_ATTEMPTS) {
         emitLog('info', `🌳 ${detail} Retrying after a short cooldown (attempt ${attempt}/${WORKTREE_BUSY_MAX_ATTEMPTS})`, { taskId: task.id, branch: serverClaimBranch });
         await blockTask(task, `${detail} Retrying after a short cooldown.`, 'worktree-busy', {
-          cooldownUntil: new Date(Date.now() + WORKTREE_BUSY_COOLDOWN_MS).toISOString(),
+          cooldownUntil: provisioned.retryAt || new Date(Date.now() + WORKTREE_BUSY_COOLDOWN_MS).toISOString(),
           worktreeBusyAttempts: attempt,
         });
         return { outcome: 'blocked', reason: detail };
       }
-      const reason = provisioned.transient
+      const reason = provisioned.inUse
+        ? `${detail} It was still in use after ${WORKTREE_BUSY_MAX_ATTEMPTS} checks; stop that work or let it finish, then re-run this task.`
+        : provisioned.transient
         ? `${detail} It failed ${WORKTREE_BUSY_MAX_ATTEMPTS} times; check that this machine can reach origin, then re-run this task.`
         : `${detail} If another run owns that branch, let it finish; otherwise remove the stale branch or directory and re-run this task.`;
       emitLog('warn', `🌳 ${reason}`, { taskId: task.id, branch: serverClaimBranch });
       await blockTask(task, reason, 'worktree-failed');
       return { outcome: 'blocked', reason };
     }
-    emitLog('info', `🌳 Agent ${agentId} claim checkout ${serverClaimBranch} provisioned at ${provisioned.claimCheckout.worktreePath}`, {
+    const { takeover } = provisioned.claimCheckout;
+    emitLog('info', `🌳 Agent ${agentId} claim checkout ${serverClaimBranch} ${takeover ? `continues ${takeover.from}` : 'provisioned'} at ${provisioned.claimCheckout.worktreePath}`, {
       agentId, taskId: task.id, branchName: serverClaimBranch, worktreePath: provisioned.claimCheckout.worktreePath,
     });
     return ready({ workspacePath: provisioned.claimCheckout.worktreePath, worktreeInfo: null, claimCheckout: provisioned.claimCheckout });

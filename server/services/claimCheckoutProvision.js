@@ -13,6 +13,11 @@
  * same as a tree the agent cut. Binding needs the agent record, which only
  * exists after registration, so the dispatch binds once the run is registered;
  * until then git's branch uniqueness and the dispatching mark hold the tree.
+ *
+ * A person who claims an issue that an earlier run started and left has already
+ * decided that the work should be finished. So a manual claim takes over the
+ * leftover branch or checkout once nobody works on it, by the same test
+ * branch-reconcile uses, instead of asking a person to delete it.
  */
 
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
@@ -23,6 +28,7 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { execGit } from '../lib/execGit.js';
 import { PATHS, ensureDir } from '../lib/fileUtils.js';
 import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
+import { isClaimCheckoutPath } from '../lib/claimContinuation.js';
 import { claimIssueNumber } from '../lib/issueClaimEvidence.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 import { appWorktreeSlug } from '../lib/worktreeOwnership.js';
@@ -48,9 +54,10 @@ function claimCheckoutPath(app, issueNumber, worktreesRoot = PATHS.worktrees) {
  * registration; the next attempt then refused on "already exists" and
  * branch-reconcile kept the empty branch, so the issue could not be claimed
  * here again. The directory was proven absent before the add, so whatever is
- * there now is this add's debris. Best-effort: each step swallows its error.
+ * there now is this add's debris. A branch that predates the add holds an earlier
+ * run's work and stays. Best-effort: each step swallows its error.
  */
-async function rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addError) {
+async function rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addError, { createdBranch }) {
   const [{ listWorktrees, WORKTREE_ADD_TIMEOUT_MS }, { cleanupOrphanBranch }] = await Promise.all([
     import('./worktreeManager.js'), import('./worktree/create.js'),
   ]);
@@ -64,28 +71,119 @@ async function rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addE
     await rm(worktreePath, { recursive: true, force: true })
       .catch(error => console.log(`⚠️ Removing partial claim checkout ${worktreePath} failed: ${error.message}`));
   }
-  await cleanupOrphanBranch(sourceWorkspace, branch, addError);
+  if (createdBranch) await cleanupOrphanBranch(sourceWorkspace, branch, addError);
 }
 
 // One line of git's error for the task reason, with any URL credentials removed.
 const firstLine = (text) => String(text || '').trim().split('\n')[0]
   .replace(/\/\/[^/@\s]+@/g, '//').slice(0, 200) || 'no output';
 
+const branchOf = wt => String(wt?.branch || '').replace(/^refs\/heads\//, '');
+
+const HOLD_TEXT = {
+  'claim-owner-active': 'another PortOS run is working on it',
+  'claim-owner-ambiguous': 'a running PortOS claim may be working on it',
+  'branch-active-agent': 'another PortOS run is working on it',
+  'worktree-active-agent': 'another PortOS run is working on it',
+  'worktree-locked': 'its checkout is locked',
+  'checkout-process-active': 'a program is still open in its checkout',
+  'checkout-recently-touched': 'its checkout changed within the last hour',
+  'branch-recently-committed': 'it received a commit within the last hour',
+};
+
+/**
+ * Why a leftover claim ref cannot be taken over yet, or null when nobody works
+ * on it. Asks branch-reconcile's own ownership check. Its completion-policy hold
+ * is left out: that one protects finished work from an unattended run, and here
+ * a person asked for this issue by number.
+ *
+ * Commits on origin that the local branch lacks came from somewhere else, so
+ * their age counts too: another machine may still be pushing them.
+ */
+async function readTakeoverHold({ sourceWorkspace, ref, deps }) {
+  const [{ checkReconcileOwnership }, { readBranchHandoverHold }] = await Promise.all([
+    import('./cos/cosClaimOwnership.js'), import('./branchReconcile/checkoutActivity.js'),
+  ]);
+  const remoteTip = `refs/remotes/origin/${ref.name}`;
+  const readActivityHold = async input => {
+    const local = ref.local ? await readBranchHandoverHold(input) : null;
+    if (local || !ref.remote) return local;
+    const contained = ref.local && (await execGit(['merge-base', '--is-ancestor', remoteTip, `refs/heads/${ref.name}`],
+      sourceWorkspace, { ignoreExitCode: true })).exitCode === 0;
+    return contained ? null : readBranchHandoverHold({ ...input, checkoutPath: null, tipRef: remoteTip });
+  };
+  const verdict = await checkReconcileOwnership({ appId: null, branch: ref.name }, {
+    getAppById: async () => ({ repoPath: sourceWorkspace }),
+    readCompletionHold: async () => null,
+    readActivityHold,
+    ...deps,
+  });
+  return verdict.admitted ? null : { reason: HOLD_TEXT[verdict.reason] || verdict.reason, retryAt: verdict.retryAt };
+}
+
+/**
+ * Decide how this claim continues the work `refs` hold. The claim branch itself
+ * is resumed where it is; work under a sibling name (`next/issue-<n>`,
+ * `cos/<task>/issue-<n>/<agent>`) is continued on a new claim branch cut from its
+ * tip, and the sibling and its checkout stay as they are.
+ *
+ * @returns {Promise<{ refused: string, transient?: boolean, retryAt?: string }|{ reuse: string, takeover: object }|{ addArgs: string[], createdBranch: boolean, takeover: object }>}
+ */
+async function planTakeover({ sourceWorkspace, branch, worktreePath, worktreesRoot, refs, deps }) {
+  const [{ fetchOrigin }, { listWorktrees }] = await Promise.all([import('./git/fetch.js'), import('./worktreeManager.js')]);
+  for (const ref of refs.filter(entry => entry.remote)) {
+    const error = await fetchOrigin(sourceWorkspace, { branch: ref.name }).then(() => null, err => err);
+    if (error) return { refused: `fetching origin/${ref.name} failed (${firstLine(error.message)})`, transient: true };
+  }
+  for (const ref of refs) {
+    const hold = await readTakeoverHold({ sourceWorkspace, ref, deps });
+    if (hold) return { refused: `${ref.name} already exists and ${hold.reason}`, transient: true, inUse: true, retryAt: hold.retryAt };
+  }
+  const worktrees = await listWorktrees(sourceWorkspace).catch(() => null);
+  if (!worktrees) return { refused: 'the worktree list could not be read', transient: true };
+  const rank = ref => (ref.name === branch ? 0 : 2) + (ref.local ? 0 : 1);
+  const [source, ...others] = [...refs].sort((a, b) => rank(a) - rank(b));
+  const checkoutOf = name => {
+    const path = worktrees.find(wt => branchOf(wt) === name)?.path;
+    return path && existsSync(path) ? path : null;
+  };
+  const held = source.local ? checkoutOf(source.name) : null;
+  const takeover = { from: source.name, otherRefs: others.map(ref => ref.name) };
+  if (source.name === branch && held) {
+    if (!isClaimCheckoutPath(held, worktreesRoot)) return { refused: `${branch} is checked out in ${held}, which PortOS does not manage` };
+    return { reuse: held, takeover };
+  }
+  if (source.name === branch && source.local) {
+    // A registration whose directory is gone still blocks a second checkout.
+    await execGit(['worktree', 'prune'], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
+    return { addArgs: ['worktree', 'add', worktreePath, branch], createdBranch: false, takeover };
+  }
+  const start = source.local ? `refs/heads/${source.name}` : `refs/remotes/origin/${source.name}`;
+  return {
+    addArgs: ['worktree', 'add', '--no-track', '-b', branch, worktreePath, start], createdBranch: true,
+    takeover: { ...takeover, earlierCheckout: held },
+  };
+}
+
 /**
  * Fetch the default branch and cut `branch` from it into the claim directory.
- * An existing claim ref or a checkout at the claim path blocks provisioning.
+ * An existing claim ref blocks provisioning unless `takeOver` continues it
+ * (see `planTakeover`); an unrelated checkout at the claim path always does.
  * Unregistered removal residue (no `.git`, or a stale one) is cleared first.
  * `transient` marks a refusal where git or the forge could not be read: nothing
- * collided, so the caller may retry after a cooldown.
+ * collided, so the caller may retry after a cooldown. `inUse` marks a leftover
+ * somebody still works on, with the time to ask again in `retryAt` when known.
+ * `claimCheckout.takeover` is set when it holds an earlier run's work, and
+ * `takeover.reused` when its directory predates this launch.
  *
- * @returns {Promise<{ claimCheckout: { repoPath: string, worktreePath: string, branchName: string, baseBranch: string } }|{ refused: string, transient?: boolean }>}
+ * @returns {Promise<{ claimCheckout: { repoPath: string, worktreePath: string, branchName: string, baseBranch: string, takeover?: object } }|{ refused: string, transient?: boolean, inUse?: boolean, retryAt?: string }>}
  */
-export async function provisionClaimCheckout({ app, sourceWorkspace, branch, worktreesRoot = PATHS.worktrees }) {
+export async function provisionClaimCheckout({ app, sourceWorkspace, branch, takeOver = false, worktreesRoot = PATHS.worktrees, takeoverDeps = {} }) {
   const [{ getDefaultBranch }, { addWorktreeWithRetry, linkWorktreeDependencies }, { removeUnregisteredWorktreeResidue }] = await Promise.all([
     import('./git/status.js'), import('./worktreeManager.js'), import('./worktree/remove.js'),
   ]);
   const issueNumber = branch.replace(/^claim\/issue-/, '');
-  const worktreePath = claimCheckoutPath(app, issueNumber, worktreesRoot);
+  let worktreePath = claimCheckoutPath(app, issueNumber, worktreesRoot);
   const baseBranch = await getDefaultBranch(sourceWorkspace, { strict: true }).catch(() => null);
   if (!baseBranch) return { refused: 'the default branch could not be resolved' };
   // The shared fetch helper retries lock collisions and accepts a concurrent
@@ -101,20 +199,27 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, wor
   // have to repeat `git branch -a` / `git ls-remote` in Phase 1.
   const localRefs = await execGit(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
   if (localRefs?.exitCode !== 0) return { refused: `the local ${branch} ref could not be read`, transient: true };
-  const localCollision = String(localRefs.stdout || '').split('\n').map(s => s.trim()).filter(Boolean)
-    .find(ref => ref === branch || claimIssueNumber(ref) === targetNum);
-  if (localCollision) return { refused: `${localCollision} already exists locally` };
+  const isClaimRef = ref => ref === branch || claimIssueNumber(ref) === targetNum;
+  const localClaims = String(localRefs.stdout || '').split('\n').map(s => s.trim()).filter(Boolean).filter(isClaimRef);
+  if (localClaims.length && !takeOver) return { refused: `${localClaims[0]} already exists locally` };
 
   const remoteRefs = await execGit(['ls-remote', '--heads', 'origin'], sourceWorkspace,
     { ignoreExitCode: true, env: { ...withoutServerSecretsEnv(), GIT_TERMINAL_PROMPT: '0' } }).catch(() => null);
   if (remoteRefs?.exitCode !== 0) return { refused: `origin's ${branch} ref could not be read`, transient: true };
-  const remoteCollision = String(remoteRefs.stdout || '').split('\n')
+  const remoteClaims = String(remoteRefs.stdout || '').split('\n')
     .map(line => line.split('\t')[1]?.trim().replace(/^refs\/heads\//, '') || '')
-    .filter(Boolean)
-    .find(ref => ref === branch || claimIssueNumber(ref) === targetNum);
-  if (remoteCollision) return { refused: `${remoteCollision} already exists on origin` };
+    .filter(Boolean).filter(isClaimRef);
+  if (remoteClaims.length && !takeOver) return { refused: `${remoteClaims[0]} already exists on origin` };
 
-  const refused = await queueWorktreeCreate(sourceWorkspace, async () => {
+  const refs = [...new Set([...localClaims, ...remoteClaims])]
+    .map(name => ({ name, local: localClaims.includes(name), remote: remoteClaims.includes(name) }));
+  const plan = refs.length
+    ? await planTakeover({ sourceWorkspace, branch, worktreePath, worktreesRoot, refs, deps: takeoverDeps })
+    : { addArgs: ['worktree', 'add', '--no-track', '-b', branch, worktreePath, `origin/${baseBranch}`], createdBranch: true };
+  if (plan.refused) return plan;
+  if (plan.reuse) worktreePath = plan.reuse;
+
+  const refused = plan.reuse ? null : await queueWorktreeCreate(sourceWorkspace, async () => {
     const absent = await lstat(worktreePath).then(() => false, error => error.code === 'ENOENT');
     if (!absent && !await removeUnregisteredWorktreeResidue(sourceWorkspace, worktreePath, { worktreesRoot })) {
       return `${worktreePath} already exists or could not be cleared`;
@@ -122,10 +227,9 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, wor
     await ensureDir(worktreesRoot);
     // The shared add carries the long worktree timeout and lock retry: a large
     // repository's checkout outlasts execGit's 30s default under load.
-    const addError = await addWorktreeWithRetry(['worktree', 'add', '--no-track', '-b', branch, worktreePath, `origin/${baseBranch}`],
-      sourceWorkspace).then(() => null, error => error);
+    const addError = await addWorktreeWithRetry(plan.addArgs, sourceWorkspace).then(() => null, error => error);
     if (!addError) return null;
-    await rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addError);
+    await rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addError, plan);
     return `git worktree add failed: ${String(addError.message || '').trim().split('\n')[0]}`;
   });
   if (refused) return { refused };
@@ -136,5 +240,8 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, wor
     console.error(`❌ Provisioning dependencies into ${worktreePath} failed: ${error.message}`);
     return null;
   });
-  return { claimCheckout: { repoPath: sourceWorkspace, worktreePath, branchName: branch, baseBranch, dependencies } };
+  return { claimCheckout: {
+    repoPath: sourceWorkspace, worktreePath, branchName: branch, baseBranch, dependencies,
+    ...(plan.takeover ? { takeover: { ...plan.takeover, reused: Boolean(plan.reuse) } } : {}),
+  } };
 }

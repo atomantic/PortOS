@@ -228,6 +228,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   const promptResult = privateSecurity ? privatePrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
     promptTrace,
     claimDependencies: claimCheckout?.dependencies,
+    claimTakeover: claimCheckout?.takeover ? claimCheckout : null,
     providerType: provider.type,
     providerId: provider.id,
     providerCommand: provider.command,
@@ -415,7 +416,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       .catch(error => ({ bound: false, reason: error.message }));
     if (bound?.bound !== true) {
       return { exit: { value: await context.blockAndBail({
-        reason: `PortOS could not bind its claim checkout ${claimCheckout.branchName} to this run (${bound?.reason || 'unreadable response'}); the unused checkout was removed.`,
+        reason: `PortOS could not bind its claim checkout ${claimCheckout.branchName} to this run (${bound?.reason || 'unreadable response'}); ${claimCheckout.takeover ? 'the earlier work was kept' : 'the unused checkout was removed'}.`,
         category: 'worktree-failed',
       }) } };
     }
