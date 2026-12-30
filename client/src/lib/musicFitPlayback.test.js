@@ -72,6 +72,11 @@ describe('createFitPlayer', () => {
 
   it('fails when the file does not load', async () => {
     fetch.mockResolvedValue({ ok: false, status: 404 });
-    await expect(createFitPlayer().play({ url: '/gone.wav', parts })).rejects.toThrow('404');
+    const player = createFitPlayer();
+    await expect(player.play({ url: '/gone.wav', parts })).rejects.toThrow('404');
+    // Not once a stop or a newer play took over.
+    const loading = player.play({ url: '/gone.wav', parts });
+    player.stop();
+    expect(await loading).toBe(false);
   });
 });

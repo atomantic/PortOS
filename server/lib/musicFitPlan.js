@@ -7,7 +7,7 @@
  */
 import { visitPitches } from './audioChroma.js';
 import { MUSIC_FIT_EARLY_SEC, MUSIC_FIT_LATE_SEC } from './musicFitJoin.js';
-import { clamp } from './vectorMath.js';
+import { clamp, cosineSimilarity } from './vectorMath.js';
 
 /** The rate the fitted file is written at. Every planned time is a whole number of its samples. */
 export const MUSIC_FIT_SAMPLE_RATE = 48_000;
@@ -62,11 +62,7 @@ function pitchClasses(samples, sampleRate, from, to) {
 }
 
 /** Cosine of two pitch-class profiles, or null when a side holds no clear pitch to compare. */
-function harmonyMatch(a, b) {
-  const size = (weights) => Math.hypot(...weights);
-  if (!size(a) || !size(b)) return null;
-  return a.reduce((sum, weight, pc) => sum + weight * b[pc], 0) / (size(a) * size(b));
-}
+const harmonyMatch = (a, b) => (a.some(Boolean) && b.some(Boolean) ? cosineSimilarity(a, b) : null);
 
 /** Correlation of `half` samples either side of `a` and of `b + lag`. */
 function correlationAt(samples, a, b, half) {
@@ -152,7 +148,7 @@ function measureSeam(pair, { samples, sampleRate, range, targetSec, protect, fad
     id: `${Math.round(outSec * MUSIC_FIT_SAMPLE_RATE)}-${Math.round(inSec * MUSIC_FIT_SAMPLE_RATE)}`,
     outSec, inSec, fadeSec, curve, durationSec,
     removedSec: round(inSec - outSec), offBySec: round(offBySec), removedBeats: pair.beats, wholeBars,
-    levelStepDb: round(levelDb, 1), confidence: round(confidence, 2), rating: confidence >= STRONG_CONFIDENCE && wholeBars ? 'strong' : 'fair',
+    confidence: round(confidence, 2), rating: confidence >= STRONG_CONFIDENCE && wholeBars ? 'strong' : 'fair',
   };
 }
 

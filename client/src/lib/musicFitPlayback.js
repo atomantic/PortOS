@@ -41,7 +41,10 @@ export function createFitPlayer() {
     const mine = turn;
     const context = getAudioContext();
     await resumeAudioContext(context);
-    const buffer = await load(context, url);
+    // A load that fails after a newer call is nobody's news.
+    const buffer = await load(context, url).catch((error) => {
+      if (mine === turn) throw error;
+    });
     if (mine !== turn) return false;
     release = acquireAudioSession('playback');
     const startAt = context.currentTime + LEAD_SEC;

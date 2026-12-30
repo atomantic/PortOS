@@ -33,7 +33,7 @@ const seams = [
   { id: '1-2', outSec: 9, inSec: 16, fadeSec: 0.06, curve: 'tri', durationSec: 24, removedSec: 7, offBySec: 0, removedBeats: 16, wholeBars: true, confidence: 1, rating: 'strong' },
   { id: '3-4', outSec: 11, inSec: 18.4, fadeSec: 0.06, curve: 'qsin', durationSec: 23.6, removedSec: 7.4, offBySec: -0.4, removedBeats: 17, wholeBars: false, confidence: 0.7, rating: 'fair' },
 ];
-const planned = { planId: 'a'.repeat(32), range: { startSec: 1, endSec: 32 }, targetSec: 24, protect: { startSec: 3.5, endSec: 3.5 }, bpm: 120, sourceSec: 32, seams };
+const planned = { planId: 'a'.repeat(32), range: { startSec: 1, endSec: 32 }, targetSec: 24, protect: { startSec: 3.5, endSec: 3.5 }, bpm: 120, seams };
 const made = { filename: 'music-fit-Evening-Theme-24000-0123456789abcdef.wav', durationSec: 24, recipe: {} };
 const deferred = () => { const parts = {}; parts.promise = new Promise((resolve, reject) => Object.assign(parts, { resolve, reject })); return parts; };
 

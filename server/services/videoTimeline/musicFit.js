@@ -113,10 +113,10 @@ async function prepare(projectId, input, signal) {
   });
   if (planned.refusal) throw new ServerError(planned.refusal.message, { status: 422, code: planned.refusal.code });
   const basis = { cut: cut.revision, source: source.sha256, targetSec, protect, ...planned };
-  return { cut, track, source, plan: { planId: checksum(basis), targetSec, protect, bpm: source.analysis.bpm, sourceSec: source.durationSec, ...planned } };
+  return { cut, track, source, plan: { planId: checksum(basis), targetSec, protect, bpm: source.analysis.bpm, ...planned } };
 }
 
-/** Where the score can be cut: `{ planId, range, targetSec, protect, bpm, sourceSec, seams }`, best seam first. A score that cannot be fitted is a 4xx with the reason. */
+/** Where the score can be cut: `{ planId, range, targetSec, protect, bpm, seams }`, best seam first. A score that cannot be fitted is a 4xx with the reason. */
 export async function planTimelineMusicFit(projectId, input, { signal } = {}) {
   return (await prepare(projectId, input, signal)).plan;
 }

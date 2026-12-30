@@ -91,7 +91,7 @@ describe('Fit music to cut', () => {
     const before = await getProject(id);
     const planned = await plan();
     expect(planned.status).toBe(200);
-    expect(planned.body).toMatchObject({ targetSec: 24, sourceSec: 32, protect: { startSec: 4, endSec: 4 } });
+    expect(planned.body).toMatchObject({ targetSec: 24, range: { startSec: 0, endSec: 32 }, protect: { startSec: 4, endSec: 4 } });
     expect(renderer.runs).toBe(0);
     expect(await left()).toEqual(['score.wav']);
 
