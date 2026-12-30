@@ -28,6 +28,9 @@ const x = vi.hoisted(() => ({
 }));
 vi.mock('../services/x.js', () => x);
 
+const addManualObservation = vi.hoisted(() => vi.fn());
+vi.mock('../services/x/ageMetrics.js', () => ({ addManualObservation }));
+
 import xRoutes from './x.js';
 
 function makeApp() {
@@ -45,6 +48,27 @@ describe('X routes', () => {
     app = makeApp();
     vi.clearAllMocks();
     x.listAccounts.mockResolvedValue([]);
+  });
+
+  it('records only explicit valid manual observations for an existing account', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const emit = vi.fn();
+    app.set('io', recordingOperatorIo(emit));
+    x.getAccount.mockResolvedValue({ id });
+    const payload = { remoteId: '123', observedAt: '2026-01-01T01:00:00Z', impressions: 0, bookmarks: null };
+    addManualObservation.mockResolvedValue({ id: 'obs', ...payload });
+    const url = `/api/x/accounts/${id}/growth/observations`;
+    const response = await request(app).post(url).send(payload);
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject(payload);
+    expect(addManualObservation).toHaveBeenCalledWith(id, payload);
+    expect(emit).toHaveBeenCalledWith('x:changed', { accountId: id });
+    for (const invalid of [ { ...payload, impressions: null }, { ...payload, impressions: -1 }, { ...payload, impressions: '0' }, { ...payload, remoteId: 'abc' }, { ...payload, source: 'browser-profile' }, { ...payload, observedAt: '2026-01-01' } ]) {
+      expect((await request(app).post(url).send(invalid)).status).toBe(400);
+    }
+    x.getAccount.mockResolvedValueOnce(null);
+    expect((await request(app).post(url).send(payload)).status).toBe(404);
+    expect(addManualObservation).toHaveBeenCalledTimes(1);
   });
 
   it('normalizes an @ handle and does not accept an arbitrary username', async () => {

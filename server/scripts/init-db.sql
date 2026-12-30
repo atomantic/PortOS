@@ -2711,6 +2711,26 @@ ALTER TABLE x_posts ADD COLUMN IF NOT EXISTS author_handle TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_x_posts_account_received ON x_posts (account_id, received_at DESC);
 
+CREATE TABLE IF NOT EXISTS x_post_observations (
+    id UUID PRIMARY KEY,
+    account_id UUID NOT NULL,
+    remote_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('manual','browser-profile','browser-latest')),
+    published_at TIMESTAMPTZ NOT NULL,
+    observed_at TIMESTAMPTZ NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    impressions INTEGER CHECK (impressions >= 0),
+    replies INTEGER CHECK (replies >= 0),
+    reposts INTEGER CHECK (reposts >= 0),
+    bookmarks INTEGER CHECK (bookmarks >= 0),
+    CHECK (observed_at >= published_at),
+    CHECK (num_nonnulls(impressions,replies,reposts,bookmarks) > 0),
+    FOREIGN KEY (account_id, remote_id) REFERENCES x_posts (account_id, remote_id) ON DELETE CASCADE,
+    UNIQUE (account_id, remote_id, source, observed_at)
+  );
+
+CREATE INDEX IF NOT EXISTS idx_x_post_observations_account_received ON x_post_observations (account_id, observed_at DESC);
+
 CREATE TABLE IF NOT EXISTS x_drafts (
     id UUID PRIMARY KEY,
     account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
@@ -2779,12 +2799,15 @@ CREATE TABLE IF NOT EXISTS x_saved_posts (
     actions JSONB NOT NULL DEFAULT '[]'::jsonb,
     triage_task_id TEXT,
     syndication_attempts SMALLINT NOT NULL DEFAULT 0,
+    creator_reference JSONB,
     first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
     PRIMARY KEY (account_id, remote_id)
   );
 
 ALTER TABLE x_saved_posts ADD COLUMN IF NOT EXISTS syndication_attempts SMALLINT NOT NULL DEFAULT 0;
+
+ALTER TABLE x_saved_posts ADD COLUMN IF NOT EXISTS creator_reference JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_x_saved_posts_account_state ON x_saved_posts (account_id, state, first_seen_at DESC);
 
@@ -3198,6 +3221,10 @@ CREATE TRIGGER trg_voice_profiles_audit AFTER UPDATE OR DELETE ON voice_profiles
 DROP TRIGGER IF EXISTS trg_writers_room_exercises_audit ON writers_room_exercises;
 
 CREATE TRIGGER trg_writers_room_exercises_audit AFTER UPDATE OR DELETE ON writers_room_exercises FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_x_post_observations_audit ON x_post_observations;
+
+CREATE TRIGGER trg_x_post_observations_audit AFTER UPDATE OR DELETE ON x_post_observations FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 CREATE TABLE IF NOT EXISTS sync_feed (
       stream TEXT NOT NULL,

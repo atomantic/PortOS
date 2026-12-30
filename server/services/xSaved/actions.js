@@ -10,6 +10,7 @@ import { toPgJson } from '../../lib/pgJson.js';
 import { xSavedExternalVideoSchema } from '../../lib/xValidation.js';
 import {
   X_SAVED_ACTIONS,
+  creatorReferenceMetrics,
   canStudyXSavedVideo,
   isOpenXSavedStudy,
   normalizeXSavedWatch,
@@ -18,7 +19,7 @@ import {
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt } from '../xSavedPrompts.js';
 import {
   MAX_ACTIONS_PER_POST, getPostRow, mindBoardLocks, notify, postKey,
-  postLocks, postView, requireAccountRow, requirePostRow,
+  postLocks, postView, requireAccountRow, requirePostRow, savedPostNotFound,
   withLock, writeActions,
 } from './store.js';
 import {
@@ -28,9 +29,20 @@ import {
 import { requireScreenedSavedPost } from './triage.js';
 
 /** Update a post's triage state or note. `decidedBy` records who closed it. */
-export async function updateSavedPost(accountId, remoteId, { state, note }, { actor = 'operator' } = {}) {
+export async function updateSavedPost(accountId, remoteId, { state, note, creatorReference }, { actor = 'operator' } = {}) {
   return withLock(postLocks, postKey(accountId, remoteId), async () => {
     const row = await requirePostRow(accountId, remoteId);
+    if (creatorReference !== undefined) {
+      if (actor !== 'operator') throw new ServerError('Only the operator can edit creator references', { status: 403 });
+      const value = creatorReference === null ? null : { ...creatorReference, ...creatorReferenceMetrics(creatorReference) };
+      const { rows } = await query(
+        'UPDATE x_saved_posts SET creator_reference = $3, updated_at = NOW() WHERE account_id = $1 AND remote_id = $2 RETURNING *',
+        [accountId, remoteId, value === null ? null : toPgJson(value)],
+      );
+      if (!rows[0]) throw savedPostNotFound();
+      notify(accountId);
+      return postView(rows[0]);
+    }
     if (actor !== 'operator') await requireScreenedSavedPost(postView(row));
     const { rows } = await query(
       `UPDATE x_saved_posts SET state = $3, note = $4, decided_by = $5,

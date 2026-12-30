@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ExternalLink, Flame, TrendingUp } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatCount, formatDate } from '../../lib/formatters';
+import XAgeGrowthPanel from './XAgeGrowthPanel';
 import { XDraftTagBadges } from './XDraftTagsFields';
 
 const secondaryButton = 'port-btn port-btn-secondary text-xs';
@@ -18,11 +19,11 @@ function TagBreakdownTable({ title, rows }) {
   if (!rows?.length) return null;
   return (
     <div className="min-w-0 rounded border border-port-border p-3">
-      <h4 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-gray-400">{title}</h4>
+      <h4 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-port-text-muted">{title}</h4>
       <div className="mt-2 overflow-x-auto">
         <table aria-labelledby={headingId} className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-port-border text-gray-500">
+            <tr className="border-b border-port-border text-port-text-muted">
               <th scope="col" className="py-1 pr-2 font-medium">Tag</th>
               <th scope="col" className="py-1 px-2 font-medium text-right">Posts</th>
               <th scope="col" className="py-1 px-2 font-medium text-right">Median</th>
@@ -32,10 +33,10 @@ function TagBreakdownTable({ title, rows }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.tag} className="border-b border-port-border/50 last:border-0">
-                <td className="py-1.5 pr-2 text-gray-200">{row.tag}</td>
-                <td className="py-1.5 px-2 text-right text-gray-400">{formatCount(row.count)}</td>
-                <td className="py-1.5 px-2 text-right font-medium text-white">{formatCount(row.medianImpressions != null ? Math.round(row.medianImpressions) : null)}</td>
-                <td className="py-1.5 pl-2 text-right text-gray-400">{formatCount(row.maxImpressions)}</td>
+                <td className="py-1.5 pr-2 text-port-text">{row.tag}</td>
+                <td className="py-1.5 px-2 text-right text-port-text-muted">{formatCount(row.count)}</td>
+                <td className="py-1.5 px-2 text-right font-medium text-port-text">{formatCount(row.medianImpressions != null ? Math.round(row.medianImpressions) : null)}</td>
+                <td className="py-1.5 pl-2 text-right text-port-text-muted">{formatCount(row.maxImpressions)}</td>
               </tr>
             ))}
           </tbody>
@@ -52,7 +53,7 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
   if (status === 'error') {
     return (
       <section className="rounded border border-port-border bg-port-card p-4">
-        <h2 className="font-semibold text-white">Growth feedback loop</h2>
+        <h2 className="font-semibold text-port-text">Growth feedback loop</h2>
         <div role="alert" className="mt-3 rounded border border-port-error p-3 text-sm text-port-error">
           {error}{' '}
           <button type="button" className={secondaryButton} onClick={onRetry}>Retry growth</button>
@@ -64,8 +65,8 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
   if (status === 'loading' || !growth) {
     return (
       <section className="rounded border border-port-border bg-port-card p-4">
-        <h2 className="font-semibold text-white">Growth feedback loop</h2>
-        <div className="mt-3 text-sm text-gray-400"><BrailleSpinner text="Loading growth metrics…" /></div>
+        <h2 className="font-semibold text-port-text">Growth feedback loop</h2>
+        <div className="mt-3 text-sm text-port-text-muted"><BrailleSpinner text="Loading growth metrics…" /></div>
       </section>
     );
   }
@@ -81,19 +82,20 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
 
   return (
     <div className="space-y-4">
+      <XAgeGrowthPanel key={growth.accountId} accountId={growth.accountId} ageGrowth={growth.ageGrowth} onSaved={() => onRetry(true)} />
       <section aria-labelledby="x-breakouts-heading" className="rounded border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 id="x-breakouts-heading" className="flex items-center gap-1.5 font-semibold text-white">
+            <h2 id="x-breakouts-heading" className="flex items-center gap-1.5 font-semibold text-port-text">
               <Flame size={16} className="text-port-warning" /> Breakout posts (48h)
             </h2>
-            <p className="mt-1 text-sm text-gray-400">
-              Original posts reaching at least 5× your original-post median within 48 hours of posting.
+            <p className="mt-1 text-sm text-port-text-muted">
+              Latest captured impressions on posts younger than 48 hours, compared with the mixed-age original-post median (not an age-matched measure).
             </p>
           </div>
           {medianRounded != null && (
-            <span className="rounded border border-port-border bg-port-bg px-2.5 py-1 text-xs text-gray-300">
-              Median: <strong className="text-white">{formatCount(medianRounded)}</strong>
+            <span className="rounded border border-port-border bg-port-bg px-2.5 py-1 text-xs text-port-text-muted">
+              Median: <strong className="text-port-text">{formatCount(medianRounded)}</strong>
               {breakoutThreshold != null ? ` · 5× threshold: ${formatCount(breakoutThreshold)}` : ''}
             </span>
           )}
@@ -108,8 +110,8 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
                     <span className="inline-flex items-center gap-1 rounded border border-port-warning/50 bg-port-warning/15 px-2 py-0.5 font-semibold text-port-warning">
                       {item.multiplier}× median
                     </span>
-                    <span className="text-gray-300"><strong className="text-white">{formatCount(item.impressions)}</strong> impressions</span>
-                    <span className="text-gray-400">{item.ageHours}h ago</span>
+                    <span className="text-port-text-muted"><strong className="text-port-text">{formatCount(item.impressions)}</strong> impressions</span>
+                    <span className="text-port-text-muted">{item.ageHours}h ago</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {item.sourceUrl && (
@@ -122,15 +124,15 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
                     </button>
                   </div>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200">{item.body || '(no text captured)'}</p>
+                <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm text-port-text">{item.body || '(no text captured)'}</p>
                 {item.draft && <XDraftTagBadges pillar={item.draft.pillar} format={item.draft.format} hookType={item.draft.hookType} className="mt-2" />}
               </article>
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-gray-500">
+          <p className="mt-3 text-sm text-port-text-muted">
             {breakoutThreshold != null
-              ? `No breakout posts in the last 48 hours (threshold: ${formatCount(breakoutThreshold)} impressions across ${formatCount(growth.originalsCount)} originals).`
+              ? `No latest-metric breakouts among posts younger than 48 hours (threshold: ${formatCount(breakoutThreshold)} impressions across ${formatCount(growth.originalsCount)} originals).`
               : 'Capture at least 3 original posts with impressions to detect 5× breakouts.'}
           </p>
         )}
@@ -139,26 +141,26 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
       <section aria-labelledby="x-followers-heading" className="rounded border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 id="x-followers-heading" className="flex items-center gap-1.5 font-semibold text-white">
+            <h2 id="x-followers-heading" className="flex items-center gap-1.5 font-semibold text-port-text">
               <TrendingUp size={16} className="text-port-accent" /> Daily follower snapshots
             </h2>
-            <p className="mt-1 text-sm text-gray-400">Appends at most one snapshot per day on each successful diagnostic sync.</p>
+            <p className="mt-1 text-sm text-port-text-muted">Appends at most one snapshot per day on each successful diagnostic sync.</p>
           </div>
           {growth.followerDelta && (
-            <span className="rounded border border-port-border bg-port-bg px-2.5 py-1 text-xs text-gray-300">
+            <span className="rounded border border-port-border bg-port-bg px-2.5 py-1 text-xs text-port-text-muted">
               {formatSignedDelta(growth.followerDelta.followers)} followers since {growth.followerDelta.sinceDate}
             </span>
           )}
         </div>
 
         {snapshots.length === 0 ? (
-          <p className="mt-3 text-sm text-gray-500">Run a diagnostic to start recording daily follower snapshots.</p>
+          <p className="mt-3 text-sm text-port-text-muted">Run a diagnostic to start recording daily follower snapshots.</p>
         ) : (
           <div className="mt-3">
             <div className="overflow-x-auto">
               <table aria-labelledby="x-followers-heading" className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-port-border text-gray-500">
+                  <tr className="border-b border-port-border text-port-text-muted">
                     <th scope="col" className="py-1.5 pr-3 font-medium">Date</th>
                     <th scope="col" className="py-1.5 px-3 font-medium text-right">Followers</th>
                     <th scope="col" className="py-1.5 px-3 font-medium text-right">Change</th>
@@ -174,13 +176,13 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
                       : null;
                     return (
                       <tr key={snap.date} className="border-b border-port-border/50 last:border-0">
-                        <td className="py-1.5 pr-3 text-gray-300">{snap.date}</td>
-                        <td className="py-1.5 px-3 text-right font-medium text-white">{formatCount(snap.followers)}</td>
-                        <td className={`py-1.5 px-3 text-right ${delta > 0 ? 'text-port-success' : delta < 0 ? 'text-port-error' : 'text-gray-500'}`}>
+                        <td className="py-1.5 pr-3 text-port-text-muted">{snap.date}</td>
+                        <td className="py-1.5 px-3 text-right font-medium text-port-text">{formatCount(snap.followers)}</td>
+                        <td className={`py-1.5 px-3 text-right ${delta > 0 ? 'text-port-success' : delta < 0 ? 'text-port-error' : 'text-port-text-muted'}`}>
                           {formatSignedDelta(delta)}
                         </td>
-                        <td className="py-1.5 px-3 text-right text-gray-400">{formatCount(snap.following)}</td>
-                        <td className="py-1.5 pl-3 text-right text-gray-400">{formatCount(snap.postCount)}</td>
+                        <td className="py-1.5 px-3 text-right text-port-text-muted">{formatCount(snap.following)}</td>
+                        <td className="py-1.5 pl-3 text-right text-port-text-muted">{formatCount(snap.postCount)}</td>
                       </tr>
                     );
                   })}
@@ -199,18 +201,18 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
       <section aria-labelledby="x-batch-review-heading" className="rounded border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 id="x-batch-review-heading" className="font-semibold text-white">Batch review (every {batchReview.batchSize} originals)</h2>
-            <p className="mt-1 text-sm text-gray-400">
+            <h2 id="x-batch-review-heading" className="font-semibold text-port-text">Batch review (every {batchReview.batchSize} originals)</h2>
+            <p className="mt-1 text-sm text-port-text-muted">
               {formatCount(batchReview.totalOriginals)} original(s) captured · {batchReview.completedBatches} completed batch{batchReview.completedBatches === 1 ? '' : 'es'}
-              {' · '}next batch: {batchReview.nextBatchProgress.count}/{batchReview.nextBatchProgress.target}
+              {' · '}next batch: {batchReview.nextBatchProgress.count}/{batchReview.nextBatchProgress.target} · Latest counts at mixed post ages
             </p>
           </div>
           {batches.length > 1 && (
-            <label className="flex items-center gap-2 text-xs text-gray-400">
+            <label className="flex items-center gap-2 text-xs text-port-text-muted">
               <span>Batch</span>
               <select
                 aria-label="Select batch review"
-                className="rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-white"
+                className="rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text"
                 value={activeBatch?.batchNumber ?? ''}
                 onChange={(event) => setSelectedBatchNumber(Number(event.target.value))}
               >
@@ -225,53 +227,53 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
         </div>
 
         {!activeBatch ? (
-          <p className="mt-3 text-sm text-gray-500">
+          <p className="mt-3 text-sm text-port-text-muted">
             Capture {batchReview.batchSize - batchReview.nextBatchProgress.count} more original post(s) to unlock the first {batchReview.batchSize}-post batch review.
           </p>
         ) : (
           <div className="mt-3 space-y-4">
             <div className="grid gap-3 sm:grid-cols-4">
               <div className="rounded border border-port-border p-3">
-                <div className="text-xs uppercase tracking-wide text-gray-500">Batch #{activeBatch.batchNumber}</div>
-                <div className="mt-1 text-sm font-medium text-white">
+                <div className="text-xs uppercase tracking-wide text-port-text-muted">Batch #{activeBatch.batchNumber}</div>
+                <div className="mt-1 text-sm font-medium text-port-text">
                   {activeBatch.from ? `${formatDate(activeBatch.from)} – ${formatDate(activeBatch.to)}` : `${activeBatch.postCount} originals`}
                 </div>
               </div>
               <div className="rounded border border-port-border p-3">
-                <div className="text-xs uppercase tracking-wide text-gray-500">Batch median</div>
-                <div className="mt-1 text-xl font-semibold text-white">
+                <div className="text-xs uppercase tracking-wide text-port-text-muted">Batch median</div>
+                <div className="mt-1 text-xl font-semibold text-port-text">
                   {formatCount(activeBatch.medianImpressions != null ? Math.round(activeBatch.medianImpressions) : null)}
                 </div>
               </div>
               <div className="rounded border border-port-border p-3">
-                <div className="text-xs uppercase tracking-wide text-gray-500">Outliers (≥2×)</div>
-                <div className="mt-1 text-xl font-semibold text-white">{formatCount(activeBatch.outliers.length)}</div>
+                <div className="text-xs uppercase tracking-wide text-port-text-muted">Outliers (≥2×)</div>
+                <div className="mt-1 text-xl font-semibold text-port-text">{formatCount(activeBatch.outliers.length)}</div>
               </div>
               <div className="rounded border border-port-border p-3">
-                <div className="text-xs uppercase tracking-wide text-gray-500">Tagged posts</div>
-                <div className="mt-1 text-xl font-semibold text-white">{activeBatch.taggedCount}/{activeBatch.postCount}</div>
+                <div className="text-xs uppercase tracking-wide text-port-text-muted">Tagged posts</div>
+                <div className="mt-1 text-xl font-semibold text-port-text">{activeBatch.taggedCount}/{activeBatch.postCount}</div>
               </div>
             </div>
 
             <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Top outliers</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-port-text-muted">Top outliers</h3>
               {activeBatch.outliers.length === 0 ? (
-                <p className="mt-1 text-xs text-gray-500">No posts reached 2× the batch median.</p>
+                <p className="mt-1 text-xs text-port-text-muted">No posts reached 2× the batch median.</p>
               ) : (
                 <div className="mt-2 space-y-2">
                   {activeBatch.outliers.map((outlier) => (
                     <article key={outlier.remoteId} className="rounded border border-port-border p-2.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-white">{formatCount(outlier.impressions)} impressions</span>
-                          <span className="rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-gray-300">{outlier.multiplier}× median</span>
+                          <span className="font-semibold text-port-text">{formatCount(outlier.impressions)} impressions</span>
+                          <span className="rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-port-text-muted">{outlier.multiplier}× median</span>
                           {outlier.isBreakout && <span className="rounded border border-port-warning/50 bg-port-warning/15 px-1.5 py-0.5 text-port-warning">Breakout</span>}
                         </div>
                         {outlier.sourceUrl && (
                           <a className="text-port-accent hover:underline" href={outlier.sourceUrl} target="_blank" rel="noreferrer">Open on X</a>
                         )}
                       </div>
-                      <p className="mt-1.5 line-clamp-2 whitespace-pre-wrap wrap-anywhere text-gray-300">{outlier.body || '(no text captured)'}</p>
+                      <p className="mt-1.5 line-clamp-2 whitespace-pre-wrap wrap-anywhere text-port-text-muted">{outlier.body || '(no text captured)'}</p>
                       {outlier.draft && <XDraftTagBadges pillar={outlier.draft.pillar} format={outlier.draft.format} hookType={outlier.draft.hookType} className="mt-1.5" />}
                     </article>
                   ))}
@@ -286,7 +288,7 @@ export default function XGrowthPanel({ growth, status, error, onRetry, onDraftFo
                 <TagBreakdownTable title="By hook type" rows={activeBatch.byHookType} />
               </div>
             ) : (
-              <p className="text-xs text-gray-500">Tag drafts with pillar, format, or hook type and link published posts to see breakdowns here.</p>
+              <p className="text-xs text-port-text-muted">Tag drafts with pillar, format, or hook type and link published posts to see breakdowns here.</p>
             )}
           </div>
         )}

@@ -169,11 +169,12 @@ describe('social cuts (#9280)', () => {
     const created = await projects.createProject({ name: 'Example Video' });
     await projects.updateProject(created.id, {
       audioAnalysis: { durationSec: 60 },
+      scenes: [{ sceneId: 'test-opening', label: 'Planned image', startSec: 0, endSec: 60 }],
       lyricCues: Array.from({ length: 10 }, (_, i) => ({ id: `lc-${i}`, text: `line ${i}`, startSec: i * 6, endSec: i * 6 + 5 })),
     });
     const r = await request(app).get(`${base(created.id)}/social-cuts?count=2&minSec=10&maxSec=20`);
     expect(r.status).toBe(200);
     expect(r.body.suggestions).toHaveLength(2);
-    expect(r.body.suggestions[0]).toMatchObject({ startSec: expect.any(Number), endSec: expect.any(Number), reasons: expect.any(Array) });
+    expect(r.body.suggestions[0]).toMatchObject({ startSec: expect.any(Number), endSec: expect.any(Number), reasons: expect.any(Array), openingShot: { label: 'Planned image', offsetSec: expect.any(Number) } });
   });
 });

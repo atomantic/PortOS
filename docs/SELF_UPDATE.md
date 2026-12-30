@@ -73,7 +73,7 @@ The service entry points share `startPortosSelfUpdate()` and the detached launch
 
 The supervisor survives server restart and records ordered `STEP:` progress and terminal status. POSIX settlement also proves process-group completion. Windows uses a detached console-less supervisor and requires operation-specific terminal evidence. A console close or forced kill can leave a hold pending. A missing process or timeout alone cannot settle ownership. With the API offline, `node scripts/deferred-update.mjs --recover` reconciles update ownership. For workflow publication and inactive-reservation recovery, see [Storage](STORAGE.md#workflow-maintenance-journal).
 
-The managed app receives launch acceptance while the supervisor is still running. Its UI follows the progress and restart watcher. A raw socket disconnect and a successful spawn are insufficient to establish a restart.
+The managed app receives launch acceptance while the supervisor is still running. Its UI follows the progress and restart watcher. A raw socket disconnect and a successful spawn are insufficient to establish a restart. `/api/system/health` reports the version the running process booted with, so a finished pull does not read as one either.
 
 ## Post-update health verification
 
@@ -89,7 +89,7 @@ Running renders and jobs, a Film batch also between two of its shots, LLM and pi
 
 ## Node.js runtime and dependencies
 
-The Update tab reports the running Node version and supported alternatives, plus the shipped, daemon and global PM2 versions. An authorized Node switch requires idle state, pins the selected interpreter in `PORTOS_NODE_INTERPRETER` and uses the normal detached refresh path. The PM2 sync action aligns an older daemon or global CLI to the shipped version.
+The Update tab reports the running Node version and supported alternatives, plus the shipped, daemon and global PM2 versions. An authorized Node switch requires idle state, pins the selected interpreter in `PORTOS_NODE_INTERPRETER` and uses the normal detached refresh path. If the update fails before its install step finishes, the previous pin and the macOS pm2 LaunchAgent are restored: by the running server, or by the update script when PortOS is already stopped. A later failure keeps the new pin, because the native addons then match it. The PM2 sync action aligns an older daemon or global CLI to the shipped version.
 
 The server workspace supplies PM2 for startup, updates and the root `pm2:*` commands. During the first update from an older release, the updater can create a compatibility link at the previous CLI location so it can complete the restart with the server copy.
 

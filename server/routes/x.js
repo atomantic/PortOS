@@ -6,11 +6,12 @@ import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 import {
   xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftLinkSchema, xDraftUpdateSchema,
-  xHandoffSchema, xIdSchema, xReviewSchema,
+  xHandoffSchema, xIdSchema, xObservationSchema, xReviewSchema,
   xSavedActionSchema, xSavedAddSchema, xSavedListQuerySchema, xSavedRemoteIdSchema, xSavedStudyIdSchema, xSavedStudyResultSchema,
   xSavedUpdateSchema, xSavedWatchSchema,
 } from '../lib/xValidation.js';
 import * as x from '../services/x.js';
+import { addManualObservation } from '../services/x/ageMetrics.js';
 import * as xSaved from '../services/xSaved.js';
 
 const router = Router();
@@ -77,6 +78,16 @@ router.get('/accounts/:id/growth', asyncHandler(async (req, res) => {
   res.json(await x.getAccountGrowth(req.params.id));
 }));
 
+router.post('/accounts/:id/growth/observations', asyncHandler(async (req, res) => {
+  requireId(req.params.id, 'account ID');
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(xObservationSchema, req.body);
+  await requireAccount(req.params.id);
+  const observation = await addManualObservation(req.params.id, input);
+  emitChanged(req, req.params.id);
+  res.status(201).json(observation);
+}));
+
 // Saved posts (the owner's likes and bookmarks). The check drives the signed-in
 // managed browser, refresh reads public previews, and actions download media or
 // queue CoS work. All are host-control writes. The service emits
@@ -103,7 +114,13 @@ const requireSaved = (req) => {
 router.get('/accounts/:id/saved', asyncHandler(async (req, res) => {
   requireSaved(req);
   const filters = validateRequest(xSavedListQuerySchema, req.query);
-  const [watch, page] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPostPage(req.params.id, filters, { agent: savedAgent(req) })]);
+  const agent = savedAgent(req);
+  // Counts and IDs are sensitive too: filtering private operator annotations
+  // would disclose them even if the response body strips the field.
+  if (agent && (filters.reference !== undefined || filters.ageBand !== undefined || filters.minRatio !== undefined)) {
+    throw new ServerError('Only the operator can filter creator references', { status: 403 });
+  }
+  const [watch, page] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPostPage(req.params.id, filters, { agent })]);
   res.json({ watch, ...page, signalsVersion: X_SAVED_SIGNALS_VERSION });
 }));
 

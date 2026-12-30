@@ -278,7 +278,8 @@ async function getStartupStatus({ nodeBinary, platform = process.platform, home 
  * Repoint the LaunchAgent at `nodeBinary`'s nvm version. Takes effect at the
  * next login; nothing is restarted.
  * @returns {Promise<(() => Promise<void>)|null>} an undo that writes the
- *   previous agent back, or null when nothing was rewritten
+ *   previous agent back (it carries that `file` and `contents`), or null when
+ *   nothing was rewritten
  */
 export async function repairStartup(nodeBinary = resolvePinnedNodeInterpreter() || process.execPath) {
   const user = safeUserName();
@@ -289,7 +290,7 @@ export async function repairStartup(nodeBinary = resolvePinnedNodeInterpreter() 
   const next = rewriteLaunchAgent(previous, dirname(nodeBinary));
   if (next === null) return null;
   await atomicWrite(file, next);
-  return () => atomicWrite(file, previous);
+  return Object.assign(() => atomicWrite(file, previous), { file, contents: previous });
 }
 
 function safeUserName() {
@@ -478,7 +479,7 @@ async function rollbackPin({ nodeBinary, previous, previousExported, undoStartup
  * previous pin when the launch is refused or the launched update fails, so a
  * later plain restart never picks up a runtime whose native modules were not
  * rebuilt. A failure after the update stopped PortOS is not seen here: this
- * process is gone by then.
+ * process is gone by then, so the update script gets the previous runtime too.
  */
 async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, applyPm2Privacy = false }) {
   await assertIdleForRestart({ acknowledgeBusy, action: nodeBinary ? undefined : PM2_RESTART_ACTION });
@@ -503,8 +504,12 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
     : null;
   const { startPortosSelfUpdate } = await import('./portosSelfUpdate.js');
   const rollback = () => rollbackPin({ nodeBinary, previous, previousExported, undoStartup });
+  const nodePinRestore = nodeBinary ? {
+    pinned: nodeBinary, saved: previous, exported: previousExported ?? null,
+    launchAgent: undoStartup ? { file: undoStartup.file, contents: undoStartup.contents } : null,
+  } : null;
   const launch = await startPortosSelfUpdate({
-    io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh', ...(applyPm2Privacy ? { applyPm2Privacy } : {}),
+    io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh', ...(nodePinRestore ? { nodePinRestore } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}),
     ...(acknowledgeBusy ? { acknowledgeInterruption: true } : {}),
   }).catch(async (error) => {
     await rollback();

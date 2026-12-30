@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vites
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, errorEvents, ServerError } from '../lib/errorHandler.js';
+import { maintenance } from '../lib/maintenanceAdmission.js';
 
 // Mock the services the execute route depends on. Completion is fire-and-
 // forget in the route (not awaited), so a resolved stub is enough.
@@ -19,8 +20,7 @@ vi.mock('../services/updateChecker.js', () => ({
   clearIgnored: vi.fn(),
   clearStaleUpdateInProgress: vi.fn().mockResolvedValue(false),
   getRemoteInfo: vi.fn(),
-  syncFork: vi.fn(),
-  setUpdateInProgress: vi.fn().mockResolvedValue(true)
+  syncFork: vi.fn()
 }));
 vi.mock('../services/updateExecutor.js', () => ({
   launchUpdate: vi.fn().mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) })
@@ -110,6 +110,10 @@ const makeApp = () => {
   return app;
 };
 
+// The journal is the only update lock. `launchUpdate` reserves it and is mocked
+// here, so whatever this returns was left by the route itself.
+const updateOwner = () => maintenance.deferredUpdate.launch() ?? maintenance.deferredUpdate.operation();
+
 // A baseline in-sync, non-fork status with a cached release.
 const baseStatus = (overrides = {}) => ({
   currentVersion: '1.26.0',
@@ -124,7 +128,6 @@ const baseStatus = (overrides = {}) => ({
 describe('POST /api/update/execute — reconcile gating (issue #1779)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    updateChecker.setUpdateInProgress.mockResolvedValue(true);
     launchUpdate.mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) });
     getActiveAgentIds.mockReturnValue([]);
     vi.mocked(filterLiveAgentIds).mockImplementation(async (ids) => ids);
@@ -221,7 +224,6 @@ describe('POST /api/update/execute — active CoS agent gating', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSpawningTasks.clear();
-    updateChecker.setUpdateInProgress.mockResolvedValue(true);
     updateChecker.getUpdateStatus.mockResolvedValue(baseStatus());
     launchUpdate.mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) });
     getActiveAgentIds.mockReturnValue([]);
@@ -242,7 +244,7 @@ describe('POST /api/update/execute — active CoS agent gating', () => {
     const continued = await request(makeApp()).post('/api/update/execute').send({ acknowledgeInterruption: true });
     expect(continued.status).toBe(200);
     expect(launchUpdate).toHaveBeenCalled();
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
   });
 
   it('proceeds normally when no agents are running', async () => {
@@ -263,7 +265,7 @@ describe('POST /api/update/execute — active CoS agent gating', () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('PERSISTENT_MIND_IMAGES_IN_FLIGHT');
     expect(res.body.error).toMatch(/Drain the image-bearing work, or create a backup/);
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
     expect(launchUpdate).not.toHaveBeenCalled();
   });
 
@@ -274,7 +276,7 @@ describe('POST /api/update/execute — active CoS agent gating', () => {
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('PERSISTENT_MIND_STATE_UNTRUSTED');
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
     expect(launchUpdate).not.toHaveBeenCalled();
   });
 
@@ -310,7 +312,6 @@ describe('POST /api/update/execute — lock handling and socket progress', () =>
   beforeEach(() => {
     vi.clearAllMocks();
     mockSpawningTasks.clear();
-    updateChecker.setUpdateInProgress.mockResolvedValue(true);
     updateChecker.getUpdateStatus.mockResolvedValue(baseStatus());
     launchUpdate.mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.27.0' }) });
     getActiveAgentIds.mockReturnValue([]);
@@ -323,11 +324,16 @@ describe('POST /api/update/execute — lock handling and socket progress', () =>
   });
 
   it('reports the detached supervisor refusal without releasing another update', async () => {
-    launchUpdate.mockResolvedValue({ started: false, result: { errorMessage: 'Update already running' } });
-    const res = await request(makeApp()).post('/api/update/execute').send({});
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('UPDATE_LAUNCH_FAILED');
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    const running = maintenance.deferredUpdate.request();
+    try {
+      launchUpdate.mockResolvedValue({ started: false, result: { errorMessage: 'Update already running' } });
+      const res = await request(makeApp()).post('/api/update/execute').send({});
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('UPDATE_LAUNCH_FAILED');
+      expect(updateOwner()).toEqual(running);
+    } finally {
+      maintenance.deferredUpdate.finish(running.id, false);
+    }
   });
 
   // The tag is handed to update.sh; anything that isn't a plain semver release
@@ -339,14 +345,13 @@ describe('POST /api/update/execute — lock handling and socket progress', () =>
     const res = await request(makeApp()).post('/api/update/execute').send({});
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('INVALID_TAG');
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
     expect(launchUpdate).not.toHaveBeenCalled();
   });
 
   // Regression for issue #6036: launchUpdate rejecting (e.g. spawnDetached
-  // throwing before any child listener is attached) skips recordUpdateResult,
-  // so the launcher is the only place left that can release the lock. Leaving
-  // it set wedges every later update at 409 and blocks all CoS agent spawns.
+  // throwing before any child listener is attached) must not leave a lock
+  // behind. That would refuse every later update and block all CoS agent spawns.
   it('reports a rejected launch without changing the admission owner', async () => {
     launchUpdate.mockRejectedValue(new Error('spawn EACCES'));
     const res = await request(makeApp()).post('/api/update/execute').send({});
@@ -355,7 +360,7 @@ describe('POST /api/update/execute — lock handling and socket progress', () =>
     // handed `started: true` for a restart that is not coming.
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.body.started).toBeUndefined();
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
     expect(mockIo.emit).toHaveBeenCalledWith('portos:update:error', {
       message: 'spawn EACCES',
       step: 'unknown',

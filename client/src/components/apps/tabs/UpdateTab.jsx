@@ -89,8 +89,8 @@ export default function UpdateTab() {
     },
   });
 
-  // Take the restart baseline once per run: the reported version is read from
-  // disk, so a later status read can already name the incoming one.
+  // Take the restart baseline once per run: a later capture could land on the
+  // restarted server and hide the restart.
   useEffect(() => {
     if (updating || polling) return;
     if (!serverRunning) {

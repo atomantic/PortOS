@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.js';
 import { createMaintenanceJournal } from '../server/lib/maintenanceJournal.js';
@@ -276,11 +276,51 @@ const HOST_STEPS = ['setup-browser.js', 'setup-ghostty.js', 'setup-cert.js', 'en
 const DATA_STEPS = ['trusted-rebuilds.js', 'setup-data.js', 'setup-db.js', 'run-migrations.js'];
 const WINDOW_LINE = /Stopped window: \d+\.\d s until PortOS was started again, \d+\.\d s until it answered/;
 
+// What a Node.js update leaves behind before it launches: `.env` and the LaunchAgent name the new Node, the
+// script's environment leads with it and carries what to put back. Everything stays in the sandbox.
+function nodeSwitch(box, { previous = true, handoff = true, newerPin = false } = {}) {
+  const binary = version => join(box.scratch, 'nvm', 'versions', 'node', version, 'bin', 'node');
+  const old = previous ? binary('v1.0.0') : null;
+  const pinned = binary('v2.0.0');
+  const agent = join(box.scratch, 'pm2.example.plist');
+  const envFile = join(box.repo, '.env');
+  box.node = { old, pinned, newer: binary('v3.0.0'), agent, envFile };
+  writeFileSync(envFile, `PGMODE=docker\nPORTOS_NODE_INTERPRETER=${newerPin ? box.node.newer : pinned}\n`);
+  writeFileSync(agent, 'new agent');
+  const env = {
+    PORTOS_NODE_INTERPRETER: pinned,
+    PATH: [dirname(pinned), box.bin, process.env.PATH || process.env.Path].join(delimiter),
+  };
+  if (handoff) {
+    env.PORTOS_UPDATE_NODE_RESTORE = JSON.stringify({ pinned, saved: old, exported: old,
+      launchAgent: { file: agent, contents: 'old agent' } });
+  }
+  return { env };
+}
+
+const nodeState = box => ({
+  saved: readFileSync(box.node.envFile, 'utf8'),
+  agent: readFileSync(box.node.agent, 'utf8'),
+  started: JSON.parse(readFileSync(box.startEnv, 'utf8')),
+});
+const keptNewNode = box => ({
+  saved: `PGMODE=docker\nPORTOS_NODE_INTERPRETER=${box.node.pinned}\n`,
+  agent: 'new agent',
+  started: { pin: box.node.pinned, handoff: null },
+});
+
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
   let startedWithoutDeps;
   let terminalAdmission;
   const { sandboxes, results } = registerUpdateFixtures({
     failed: {},
+    // Node.js updates: an install that fails, a manual continuation that fails to pull, a failure once the
+    // install is done (every workspace reused), a newer pin, and an update that did not change Node.
+    nodeInstallFails: { prepare: box => nodeSwitch(box) },
+    nodePullFails: { interrupt: true, origin: false, prepare: box => nodeSwitch(box, { previous: false }) },
+    nodeStartFails: { failAfterDelete: false, verified: true, pm2StartFailure: true, prepare: box => nodeSwitch(box) },
+    nodeNewerPin: { prepare: box => nodeSwitch(box, { newerPin: true }) },
+    nodeUnchanged: { prepare: box => nodeSwitch(box, { handoff: false }) },
     // Whole updates are slow, so these three also carry the stop-order cases: a manual update that keeps PortOS
     // online, an interrupting one, and one started by a supervisor from before the settle flag, which asks a
     // manual update to stop first.
@@ -326,6 +366,47 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     ...Object.fromEntries(browserCases.map(browserStatus => [browserStatus, {
       failAfterDelete: false, verified: true, browserStatus, automatic: true,
     }])),
+  });
+
+  it('restarts on the previous Node when the install fails after PortOS stopped', () => {
+    const box = sandboxes.nodeInstallFails;
+    expect(results.nodeInstallFails.stdout).toContain('STEP:restart:warning:');
+    expect(nodeState(box)).toEqual({
+      saved: `PGMODE=docker\nPORTOS_NODE_INTERPRETER=${box.node.old}\n`,
+      agent: 'old agent',
+      started: { pin: box.node.old, handoff: null },
+    });
+  });
+
+  it('restarts on the previous Node, with no pin where there was none, when an interrupting update fails to pull', () => {
+    const box = sandboxes.nodePullFails;
+    expect(results.nodePullFails.stdout).toContain('STEP:git-pull:failed:');
+    expect(nodeState(box)).toEqual({
+      saved: 'PGMODE=docker\nPORTOS_NODE_INTERPRETER=\n',
+      agent: 'old agent',
+      started: { pin: null, handoff: null },
+    });
+    expect(readFileSync(box.startPath, 'utf8').split(delimiter)).not.toContain(dirname(box.node.pinned));
+  });
+
+  it('keeps the new Node when the update fails after the install finished', () => {
+    const box = sandboxes.nodeStartFails;
+    expect(results.nodeStartFails.stdout).toContain('Reusing verified deps (server)');
+    expect(results.nodeStartFails.stdout).toContain('STEP:restart:warning:');
+    expect(nodeState(box)).toEqual(keptNewNode(box));
+  });
+
+  it('leaves a newer pin and its LaunchAgent alone', () => {
+    const box = sandboxes.nodeNewerPin;
+    expect(results.nodeNewerPin.stdout).toContain('STEP:restart:warning:');
+    expect(nodeState(box)).toEqual({ ...keptNewNode(box),
+      saved: `PGMODE=docker\nPORTOS_NODE_INTERPRETER=${box.node.newer}\n` });
+  });
+
+  it('restores nothing for a failed update that did not change Node', () => {
+    const box = sandboxes.nodeUnchanged;
+    expect(results.nodeUnchanged.stdout).toContain('STEP:restart:warning:');
+    expect(nodeState(box)).toEqual(keptNewNode(box));
   });
 
   it('restarts the PM2 apps it deleted when a later step aborts the update', () => {

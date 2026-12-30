@@ -605,6 +605,21 @@ describe('executeUpdate', () => {
     }
   });
 
+  it('hands a Node.js update\'s previous runtime to the script and drops one inherited from the environment', async () => {
+    vi.stubEnv('PORTOS_UPDATE_NODE_RESTORE', 'stale');
+    const nodePinRestore = { pinned: '/example/node', saved: null, exported: null, launchAgent: null };
+    for (const [options, expected] of [[{ nodePinRestore }, JSON.stringify(nodePinRestore)], [{}, undefined]]) {
+      spawnDetached.mockClear();
+      const child = createMockChild();
+      spawnDetached.mockResolvedValue(child);
+      const { promise } = await startUpdate('v1.0.0', () => {}, options);
+      expect(spawnDetached.mock.calls[0][2].env.PORTOS_UPDATE_NODE_RESTORE).toBe(expected);
+      emitStep(child);
+      child.emit('close', 0);
+      await promise;
+    }
+  });
+
   // Reconcile (issue #1779) passes the stale workspaces so update.sh force-
   // reinstalls exactly those, regardless of the commit diff.
   it('passes allowlisted forceCleanWorkspaces as PORTOS_FORCE_CLEAN_WORKSPACES', async () => {

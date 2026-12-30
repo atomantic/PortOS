@@ -95,6 +95,18 @@ Music Video's **Publish** step uses the same manager and keeps the project's
 existing kit. Tools that need the original shot sequence, including editable
 cut export and festival variant editing, stay in the source project.
 
+In **What gets posted**, open **Editorial preflight (optional)** to review the
+actual draft, its opening visual, specificity, evidence, audience and usefulness.
+The source notes and recorded making-of notes are references for your judgment,
+not verified claims. The checklist is local, never required, and does not call
+an AI provider, change copy, or publish anything.
+
+Under draft excerpts, **Suggest hooks** annotates musical cut candidates with
+an unambiguous planned opening shot and its offset, when the project has that
+timing. This is storyboard evidence, not analysis of rendered pixels. Compare
+the candidates and render the chosen window to inspect the actual opening
+at its release aspect ratio. Musical ranking and cut boundaries are unchanged.
+
 ### X campaign planner
 
 Open **X campaign planner** on Music Video Publish or a film/timeline release in Media Publish. Prepare four independent drafts: Release (the selected native master), Visual craft (a process breakdown), Proof / receipt (actual production evidence), and Discussion (a focused conversation). The release starter uses the saved X hook, or the project title if no hook exists; other drafts begin blank. Choose saved Making-Of images or local gallery files, explicitly reuse the saved X story or written making-of notes, then arrange up to four images and describe each with alt text. The first-image preview lets you check whether the lead is legible at a smaller feed size; X may crop differently.

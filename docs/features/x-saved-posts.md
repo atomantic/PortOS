@@ -18,6 +18,14 @@ On later checks, saves discovered below the first previously seen post in the sa
 
 **Which liked posts to watch** defaults to source posts: a like on a confirmed reply to any post stays out of pending triage. Quote posts still count as source posts unless they are themselves replies. Existing explicit settings to include all replies are preserved. You can instead skip only replies to your own posts or include all replies. Bookmarks and manual saves override the filter. Existing tasks and completed history stay intact. An unreadable post is not assumed to be a reply.
 
+## Creator discovery
+
+On a saved post, choose **Add creator reference** to record a public example and why that creator is relevant (or not) to your audience. This is separate from the action checklist: marking a post done, changing its triage note or refreshing its preview does not change the reference. References stay local to the account and are retained when old completed or baseline posts are pruned; you can explicitly remove a reference.
+
+Enter the views and author follower count observed together, the publication and observation times when known, and whether the counts are approximate. For other public sources, describe the source in the reference notes. Empty counts and dates remain unknown, and zero followers cannot produce a ratio. The **Views / author followers** ratio describes reach relative to account size at observation; it is not an engagement, relevance or quality score. Compare posts at similar observation ages using the age filter, rather than competing a new post against one that has been collecting views for a week.
+
+The creator reference, age and ratio filters apply across the saved-post collection (including older pages), independently of audience relevance. Use them to find examples worth learning from or creators whose work is adjacent to yours, including small accounts. There is no minimum follower count. References do not fetch additional X data, start agents, like, reply, follow or contact creators. They are operator-entered notes; delegated saved-post agents do not read or edit them.
+
 ## The checklist
 
 Each new post is inspected through X's public post endpoint for a video, images, links and code repositories. That gives a suggested checklist:
@@ -67,7 +75,7 @@ All routes are under `/api/x/accounts/:id/saved` and need host control for write
 | PUT | `/watch` | `{ enabled, sources, intervalMinutes, triage }` |
 | POST | `/check` | Check now |
 | POST | `/` | `{ url }` add a post |
-| PATCH | `/:remoteId` | `{ state, note }` |
+| PATCH | `/:remoteId` | `{ state, note }` or, separately, `{ creatorReference }` (operator only; null removes the reference) |
 | POST | `/:remoteId/refresh` | Refresh signals and suggestions for a saved post |
 | POST | `/:remoteId/actions` | `{ action, note, boardId \| boardName }` |
 | POST | `/:remoteId/style-studies/:studyId/result` | `{ prompt, videoHistoryId }` from the style-study agent; the render must exist in Video Gen history |

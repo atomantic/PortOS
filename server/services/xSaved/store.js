@@ -45,6 +45,7 @@ export const postView = (row) => ({
   body: row.body,
   remoteCreatedAt: row.remote_created_at,
   signals: row.signals || {},
+  creatorReference: row.creator_reference ?? null,
   suggestions: row.suggestions || [],
   state: row.state,
   note: row.note || '',
@@ -141,19 +142,23 @@ const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
 // Search, media and source narrow the list and the tab counts alike, so a count
 // always matches what its tab lists. The search text binds as a parameter with
 // LIKE wildcards (and the escape character) escaped, so it matches literally.
-function pushContentFilters(filters, params, { q, media, source } = {}) {
+function pushContentFilters(filters, params, { q, media, source, reference, ageBand, minRatio } = {}) {
   if (q) {
     const pattern = params.push(`%${escapeLike(q)}%`);
     filters.push(`(p.body ILIKE $${pattern} ESCAPE '\\' OR p.author_handle ILIKE $${pattern} ESCAPE '\\')`);
   }
   if (media) filters.push(MEDIA_FILTERS[media]);
   if (source) filters.push(`$${params.push(source)}::text = ANY(p.sources)`);
+  if (reference === 'any') filters.push('p.creator_reference IS NOT NULL');
+  else if (reference) filters.push(`p.creator_reference->>'relevance' = $${params.push(reference)}`);
+  if (ageBand) filters.push(`p.creator_reference->>'ageBand' = $${params.push(ageBand)}`);
+  if (minRatio) filters.push(`jsonb_typeof(p.creator_reference->'ratio') = 'number' AND p.creator_reference->'ratio' >= to_jsonb($${params.push(Number(minRatio))}::numeric)`);
 }
 
-export async function readSavedPostRows(accountId, { state, remoteId, before, limit, q, media, source }) {
+export async function readSavedPostRows(accountId, { state, remoteId, before, limit, q, media, source, reference, ageBand, minRatio }) {
   const params = [accountId];
   const filters = ['p.account_id = $1'];
-  pushContentFilters(filters, params, { q, media, source });
+  pushContentFilters(filters, params, { q, media, source, reference, ageBand, minRatio });
   if (state) {
     filters.push(`p.state = ANY($${params.push(state === 'pending' ? PENDING_SAVED_STATES : [state])}::text[])`);
   }
@@ -257,8 +262,9 @@ export async function upsertSaved(accountId, post, source, state, dbQuery = quer
 }
 
 export async function prune(accountId) {
+  // An explicitly reviewed creator example is owner data, not disposable watch history.
   await query(
-    `DELETE FROM x_saved_posts WHERE account_id = $1 AND state IN ('baseline','done') AND remote_id IN (
+    `DELETE FROM x_saved_posts WHERE account_id = $1 AND state IN ('baseline','done') AND creator_reference IS NULL AND remote_id IN (
        SELECT remote_id FROM x_saved_posts WHERE account_id = $1 ORDER BY first_seen_at DESC OFFSET $2)`,
     [accountId, MAX_POSTS_PER_ACCOUNT],
   );

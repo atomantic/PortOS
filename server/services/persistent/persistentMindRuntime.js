@@ -115,10 +115,10 @@ export async function inspectPersistentMindRuntime({
     : hasSuppliedContext
       ? (Number.isFinite(context.memoryCount) ? context.memoryCount : null)
       : memories.length;
-  const maxChars = hasSuppliedContext
-    ? (Number.isFinite(context.maxChars) && context.maxChars > 0
-      ? context.maxChars
-      : PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars)
+  // The assembled context reports the budget it actually enforced; fall back to
+  // the requested budget, then the default, for contexts that omit it.
+  const maxChars = Number.isFinite(context.maxChars) && context.maxChars > 0
+    ? context.maxChars
     : (budgetedMaxChars ?? PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars);
   const processMemory = process.memoryUsage();
   const observedAt = new Date();

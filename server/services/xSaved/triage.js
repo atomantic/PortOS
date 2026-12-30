@@ -42,7 +42,10 @@ async function screenSavedPost(post) {
     );
     if (rowCount) notify(post.accountId);
   }
-  return safe ? { ...post, signals } : null;
+  if (!safe) return null;
+  // Creator references are private operator review notes, not agent input.
+  const { creatorReference: _creatorReference, ...agentPost } = post;
+  return { ...agentPost, signals };
 }
 
 export async function requireScreenedSavedPost(post) {

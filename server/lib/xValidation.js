@@ -2,7 +2,7 @@
 
 import { z } from './schema/index.js';
 import { instantSchema } from './sharedSchemas.js';
-import { X_SAVED_ACTIONS, X_SAVED_INTERVALS, X_SAVED_REPLY_LIKE_MODES, X_SAVED_SOURCES, X_SAVED_STATES, X_SAVED_TRIAGE_MODES } from './xSavedPosts.js';
+import { X_REFERENCE_AGE, X_REFERENCE_RELEVANCE, X_SAVED_ACTIONS, X_SAVED_INTERVALS, X_SAVED_REPLY_LIKE_MODES, X_SAVED_SOURCES, X_SAVED_STATES, X_SAVED_TRIAGE_MODES } from './xSavedPosts.js';
 
 export const xIdSchema = z.string().uuid();
 const username = z.preprocess((value) => typeof value === 'string' ? value.trim().replace(/^@/, '') : value, z.string().regex(/^[A-Za-z0-9_]{1,15}$/, 'must be an X username'));
@@ -13,6 +13,16 @@ export const xAccountSchema = z.object({
   notes: z.string().max(4_000).optional(),
 }).strict();
 export const xAccountUpdateSchema = xAccountSchema.partial();
+
+const xObservationMetricSchema = z.number().int().min(0).max(2_147_483_647).nullable().optional();
+export const xObservationSchema = z.object({
+  remoteId: z.string().regex(/^\d{1,25}$/),
+  observedAt: instantSchema,
+  impressions: xObservationMetricSchema,
+  replies: xObservationMetricSchema,
+  reposts: xObservationMetricSchema,
+  bookmarks: xObservationMetricSchema,
+}).strict().refine(value => [value.impressions, value.replies, value.reposts, value.bookmarks].some(metric => metric != null), 'Enter at least one observed count');
 
 export const X_DRAFT_MAX_IMAGES = 4;
 export const X_DRAFT_ALT_TEXT_MAX = 1_000;
@@ -143,12 +153,30 @@ export const xSavedListQuerySchema = z.object({
   q: z.string().trim().min(1).max(200).optional(),
   media: z.enum(['video', 'images', 'software']).optional(),
   source: z.enum(['like', 'bookmark', 'manual']).optional(),
+  reference: z.enum(['any', ...X_REFERENCE_RELEVANCE]).optional(),
+  ageBand: z.enum(X_REFERENCE_AGE).optional(),
+  minRatio: z.enum(['1', '5', '10']).optional(),
 }).strict();
 export const xSavedAddSchema = z.object({ url: z.string().trim().min(1).max(2_000) }).strict();
+const xCreatorReferenceSchema = z.object({
+  relevance: z.enum(X_REFERENCE_RELEVANCE),
+  note: z.string().trim().max(1000).refine(value => !value.includes('\0'), 'must not contain null characters'),
+  source: z.enum(['x-public', 'other-public']),
+  approximate: z.boolean(),
+  views: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+  followers: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable(),
+  publishedAt: instantSchema.nullable(),
+  observedAt: instantSchema.nullable(),
+}).strict().refine(value => value.publishedAt === null || value.observedAt === null || Date.parse(value.publishedAt) <= Date.parse(value.observedAt),
+  'Publication cannot be after observation');
+
 export const xSavedUpdateSchema = z.object({
   state: z.enum(X_SAVED_STATES).optional(),
   note: z.string().max(2_000).optional(),
-}).strict().refine((value) => value.state !== undefined || value.note !== undefined, 'state or note is required');
+  creatorReference: xCreatorReferenceSchema.nullable().optional(),
+}).strict().refine((value) => value.creatorReference !== undefined
+  ? value.state === undefined && value.note === undefined
+  : value.state !== undefined || value.note !== undefined, 'Update the creator reference or triage state and note separately');
 export const xSavedExternalVideoSchema = z.object({
   provider: z.literal('youtube'),
   url: z.string().regex(/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/),
