@@ -12,6 +12,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { v4 as uuidv4 } from '../lib/uuid.js';
+import { pathWithin } from '../../lib/pathWithin.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { ensureDir, expandHome, PATHS, readJSONFile, atomicWrite, rmGuarded } from '../lib/fileUtils.js';
 import { createMutex } from '../lib/asyncMutex.js';
@@ -34,6 +35,10 @@ const FA_DIR = join(DATA_DIR, 'feature-agents');
 const withStoreLock = createMutex();
 const agentLocks = new Map();
 const pendingTaskToAgentId = new Map();
+
+// Run history for one agent. `id` can arrive from a URL param, so the join
+// throws instead of letting a `..` segment reach a directory outside FA_DIR.
+const featureAgentRunDir = (id) => pathWithin(FA_DIR, id, 'runs');
 
 /**
  * Serialize lifecycle operations targeting the same feature agent without
@@ -768,7 +773,7 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata 
       await writeData(data);
 
       // Save run history
-      const runDir = join(FA_DIR, id, 'runs');
+      const runDir = featureAgentRunDir(id);
       await ensureDir(runDir);
       const runId = `run-${Date.now()}`;
       await atomicWrite(
@@ -793,7 +798,7 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata 
  * Get run history for a feature agent
  */
 export async function getFeatureAgentRuns(id, limit = 20) {
-  const runDir = join(FA_DIR, id, 'runs');
+  const runDir = featureAgentRunDir(id);
   if (!existsSync(runDir)) return [];
 
   const files = await readdir(runDir);
