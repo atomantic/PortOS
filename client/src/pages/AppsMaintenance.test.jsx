@@ -311,6 +311,12 @@ describe('AppsMaintenance', () => {
     const alpha = await screen.findByRole('region', { name: 'Alpha' });
     const beta = await screen.findByRole('region', { name: 'Beta' });
 
+    // Settings start collapsed on /apps/issues so open issues surface above the fold.
+    expect(screen.queryByLabelText('Provider')).not.toBeInTheDocument();
+    const changeButton = screen.getByRole('button', { name: 'Change' });
+    expect(changeButton).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(changeButton);
+
     await waitFor(() => expect(screen.getByLabelText('Provider')).toHaveValue('codex'));
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-5');
 
@@ -358,6 +364,8 @@ describe('AppsMaintenance', () => {
     renderAt('/apps/issues');
     const alpha = await screen.findByRole('region', { name: 'Alpha' });
     const beta = await screen.findByRole('region', { name: 'Beta' });
+    expect(screen.queryByLabelText('After opening PR')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     const policy = screen.getByLabelText('After opening PR');
     expect(policy).toHaveValue('');
     expect(screen.getByText('Use each app’s configured reviewers')).toBeInTheDocument();
@@ -368,13 +376,25 @@ describe('AppsMaintenance', () => {
 
     await userEvent.selectOptions(policy, 'merge-then-review');
     await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
-    expect(screen.getByText('Add an AI reviewer or a GitHub/GitLab user.')).toBeInTheDocument();
-    expect(within(beta).getAllByRole('button', { name: 'Claim' })[0]).toBeDisabled();
+    // Clicking Override opens a local draft without emitting an alert or disabling Claim.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(beta).getAllByRole('button', { name: 'Claim' })[0]).toBeEnabled();
+    // Clicking Done with an empty draft discards it and restores inherited app reviewers.
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing reviewers' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Use each app’s configured reviewers')).toBeInTheDocument();
+    expect(within(beta).getAllByRole('button', { name: 'Claim' })[0]).toBeEnabled();
+
+    // Re-open Override, pick a reviewer, then verify Replan stays unaffected and Claim uses the override.
+    await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
     await userEvent.click(within(beta).getAllByRole('button', { name: 'Replan' })[0]);
     expect(createSlashdoTask.mock.calls[1][2]).not.toHaveProperty('prCompletion');
     expect(createSlashdoTask.mock.calls[1][2]).not.toHaveProperty('reviewers');
     await userEvent.selectOptions(screen.getByLabelText('Add local / CLI'), 'antigravity');
     await userEvent.selectOptions(screen.getByLabelText('Reasoning effort for Antigravity'), 'high');
+    // A valid override keeps Hide visible and reflects the active roster in the summary.
+    expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
+    expect(screen.getByTestId('run-settings-summary')).toHaveTextContent('antigravity~effort=high');
     await userEvent.type(screen.getByLabelText('Extra context'), 'Keep this scoped.');
     await userEvent.click(within(beta).getAllByRole('button', { name: 'Claim' })[0]);
     expect(createSlashdoTask.mock.calls[2].slice(0, 2)).toEqual(['next', 'app-beta']);
@@ -402,6 +422,7 @@ describe('AppsMaintenance', () => {
   it('does not send a saved reviewer override when the chosen PR policy skips review', async () => {
     renderAt('/apps/issues');
     const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
     await userEvent.selectOptions(screen.getByLabelText('Add local / CLI'), 'antigravity');
     await userEvent.selectOptions(screen.getByLabelText('After opening PR'), 'merge-on-green');
@@ -412,6 +433,40 @@ describe('AppsMaintenance', () => {
     await userEvent.selectOptions(screen.getByLabelText('After opening PR'), 'review-then-merge');
     await userEvent.click(within(alpha).getByRole('button', { name: 'Claim' }));
     expect(createSlashdoTask.mock.calls[1][2]).toMatchObject({ prCompletion: 'review-then-merge', reviewers: ['antigravity'] });
+  });
+
+  it('discards an emptied aggregate draft on Done, but keeps a non-empty invalid override locked', async () => {
+    api.getAppIssues.mockImplementation(id => Promise.resolve({
+      forge: 'github', issues: id === 'app-alpha' ? [issue(2, 'Alpha issue')] : [],
+    }));
+    renderAt('/apps/issues');
+    const alpha = await screen.findByRole('region', { name: 'Alpha' });
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
+
+    // Add then remove a reviewer -> edited to empty triggers alert and disables Claim.
+    await userEvent.selectOptions(screen.getByLabelText('Add local / CLI'), 'antigravity');
+    await userEvent.click(screen.getByRole('button', { name: /Remove Antigravity/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Add an AI reviewer or a GitHub/GitLab user.');
+    expect(within(alpha).getByRole('button', { name: 'Claim' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
+
+    // Clicking Done with an empty draft discards it and restores inherited app reviewers.
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing reviewers' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Use each app’s configured reviewers')).toBeInTheDocument();
+    expect(within(alpha).getByRole('button', { name: 'Claim' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
+
+    // Selecting only Copilot is a non-empty invalid roster and stays locked after Done.
+    await userEvent.click(screen.getByRole('button', { name: 'Override reviewers for all apps' }));
+    await userEvent.selectOptions(screen.getByLabelText('Add local / CLI'), 'copilot');
+    expect(screen.getByRole('alert')).toHaveTextContent('Add an AI reviewer or a GitHub/GitLab user.');
+    expect(within(alpha).getByRole('button', { name: 'Claim' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Done editing reviewers' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Add an AI reviewer or a GitHub/GitLab user.');
+    expect(within(alpha).getByRole('button', { name: 'Claim' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
   });
 
   it('does not fetch providers when visiting only Pull Requests', async () => {
@@ -481,6 +536,7 @@ describe('AppsMaintenance', () => {
     try {
       getProviders.mockRejectedValueOnce(new Error('Provider service down'));
       renderAt('/apps/issues');
+      await userEvent.click(screen.getByRole('button', { name: 'Change' }));
 
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent(/Could not load AI providers/);

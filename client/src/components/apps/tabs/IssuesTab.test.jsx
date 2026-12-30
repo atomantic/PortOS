@@ -601,13 +601,17 @@ describe('IssuesTab', () => {
     expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
   });
 
-  it('opens the settings automatically once a code-review override is active', async () => {
+  it('keeps Hide available for a valid code-review override and shows the override in the collapsed summary', async () => {
     await renderTab({ open: true });
     fireEvent.click(await screen.findByRole('button', { name: 'Edit reviewers' }));
     fireEvent.change(await screen.findByLabelText('Reasoning effort for Antigravity'), { target: { value: 'high' } });
 
-    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
+    const hideButton = screen.getByRole('button', { name: 'Hide' });
+    expect(hideButton).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Use configured reviewers' })).toBeInTheDocument();
+    fireEvent.click(hideButton);
+    expect(screen.getByTestId('run-settings-summary')).toHaveTextContent('antigravity~effort=high');
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('shows a failed issues load above the run settings', async () => {
