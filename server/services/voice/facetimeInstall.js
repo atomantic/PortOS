@@ -25,8 +25,8 @@ import { acquireSoftwareJob } from '../softwareJobLock.js';
 import { emitToOperatorsOn } from '../socketIo.js';
 import { voiceHome } from './config.js';
 
-export const FACETIME_SOFTWARE_EVENT = 'software:facetime';
-export const FACETIME_HELPER_NAME = 'facetime-ax-v4';
+const FACETIME_SOFTWARE_EVENT = 'software:facetime';
+const FACETIME_HELPER_NAME = 'facetime-ax-v4';
 // Earlier builds. Nothing runs them; install and uninstall delete any left behind.
 const SUPERSEDED_HELPER_NAMES = ['facetime-ax', 'facetime-ax-v2', 'facetime-ax-v3'];
 const NATIVE_DIR = join(import.meta.dirname, '../../native/facetime-ax/');

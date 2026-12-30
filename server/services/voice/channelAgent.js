@@ -13,7 +13,7 @@ import { getVoiceConfig } from './config.js';
 import { synthesize } from './tts.js';
 
 /** The active channel's sparse agent overrides (`{}` when it inherits everything). */
-export async function getActiveChannelAgent() {
+async function getActiveChannelAgent() {
   const { active, channels } = normalizeChannels((await getSettings())?.[VOICE_CHANNELS_SETTINGS_KEY]);
   return channels[active]?.agent ?? {};
 }

@@ -34,8 +34,8 @@ import { readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'n
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-export const VOICE_ASSET_RECEIPT_VERSION = 1;
-export const VOICE_ASSET_KINDS = Object.freeze(['whisper', 'piper']);
+const VOICE_ASSET_RECEIPT_VERSION = 1;
+const VOICE_ASSET_KINDS = Object.freeze(['whisper', 'piper']);
 
 export const voiceAssetReceiptPath = (primaryPath) => `${primaryPath}.portos-complete.json`;
 const piperSidecarPath = (onnxPath) => `${onnxPath}.json`;

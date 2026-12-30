@@ -15,7 +15,7 @@ export const voiceGoalHref = (id) =>
 export const voiceInboxHref = (id) =>
   isVoiceSourceId(id) ? `/brain/inbox?item=${encodeURIComponent(id)}` : undefined;
 
-export const voiceMemoryHref = (id) =>
+const voiceMemoryHref = (id) =>
   isVoiceSourceId(id) ? `/cos/memory/${encodeURIComponent(id)}` : undefined;
 
 export function voiceBrainRecordHref(type, id) {

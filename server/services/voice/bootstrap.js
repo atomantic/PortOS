@@ -200,7 +200,7 @@ const parseVoiceName = (voicePath) => basename(voicePath || '').replace(/\.onnx$
 // different configured paths targeting the same managed voice file serialize.
 const piperVoiceLockKey = (voicePath) => parseVoiceName(expandHome(voicePath || '')) || DEFAULT_SETUP_VOICE_NAME;
 
-export const runSetupScript = async (cfg) => {
+const runSetupScript = async (cfg) => {
   const modelName = basename(expandHome(cfg.stt.modelPath));
   const voiceName = cfg.tts.engine === 'piper' ? parseVoiceName(expandHome(cfg.tts.piper.voicePath)) : '';
   const sttEngine = cfg.stt?.engine || 'whisper';
