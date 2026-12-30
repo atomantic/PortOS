@@ -190,6 +190,39 @@ describe('RenderHistory render state', () => {
     expect(screen.queryByText('Render removed')).toBeNull();
     expect(screen.queryByText(/no longer available/)).toBeNull();
   });
+
+  it('shows Unavailable and keeps runs out of removed grouping when project hydration failed', () => {
+    mount({ projectsLoading: false, projectsById: new Map(), projectsError: new Error('offline'), projectsReady: false });
+    expect(screen.getAllByText('Unavailable')).toHaveLength(3);
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText('Project deleted')).toBeNull();
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it('does not collapse runs into removed grouping when sketch loading failed', () => {
+    mount({ sketchesByRun: null, sketchesError: new Error('sketches offline') });
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it('shows Sketches unavailable instead of Loading sketches… when a sketch-set read failed', () => {
+    render(
+      <MemoryRouter>
+        <RenderHistory
+          runs={[{ id: 'run-set', ranAt: now, status: 'completed', projectId: null, sketchIds: ['s-1', 's-2'] }]}
+          feedback={[]}
+          projectsById={new Map()}
+          projectsLoading={false}
+          sketchesByRun={null}
+          sketchesLoading={false}
+          sketchesError={new Error('sketches offline')}
+          onRate={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Sketches unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Loading sketches…')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show 2 sketches/i })).toBeNull();
+  });
 });
 
 it('links directly to the native editor for a commissioned film', () => {
