@@ -4,7 +4,7 @@ import { join } from 'node:path';
 const doubles = vi.hoisted(() => ({
   files: new Map(),
   send: vi.fn(), list: vi.fn(), get: vi.fn(), trash: vi.fn(), modify: vi.fn(),
-  fetch: vi.fn(), token: vi.fn(), evaluate: vi.fn()
+  fetch: vi.fn(), token: vi.fn(), evaluate: vi.fn(), tabUrl: ''
 }));
 vi.mock('../lib/fileUtils.js', async (original) => ({
   ...await original(),
@@ -40,8 +40,8 @@ vi.mock('./gmailApi.js', () => ({
 vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: doubles.fetch }));
 vi.mock('./messageTokenExtractor.js', () => ({ getToken: doubles.token, clearTokenCache: () => {} }));
 vi.mock('./browserService.js', () => ({
-  findOrOpenPage: async () => ({ url: 'https://outlook.office.com/mail/', webSocketDebuggerUrl: 'ws://example.invalid' }),
-  listCdpPages: async () => [{ url: 'https://outlook.office.com/mail/', webSocketDebuggerUrl: 'ws://example.invalid' }],
+  findOrOpenPage: async url => ({ url, webSocketDebuggerUrl: 'ws://example.invalid' }),
+  listCdpPages: async () => [{ url: doubles.tabUrl, webSocketDebuggerUrl: 'ws://example.invalid' }],
   isAuthPage: () => false,
   evaluateOnPage: doubles.evaluate
 }));
@@ -81,6 +81,7 @@ function seedMessage(account) {
 }
 
 beforeEach(() => {
+  doubles.tabUrl = 'https://outlook.office.com/mail/';
   vi.clearAllMocks();
   doubles.files.clear();
   doubles.send.mockResolvedValue({ id: 'api-message-1' });
@@ -158,6 +159,7 @@ describe('mailbox operational log privacy', () => {
     }
     const message = seedMessage(account);
     delete message.apiId;
+    doubles.tabUrl = 'https://mail.google.com/mail/u/0/';
     doubles.files.set(join('/mock/messages/cache', account.id + '.json'), JSON.stringify({ messages: [message] }));
     doubles.evaluate.mockResolvedValueOnce({ success: true, messageId: message.id });
     expect(await executeAction(account.id, message.id, 'delete')).toMatchObject({ success: true });
