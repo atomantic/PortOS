@@ -20,20 +20,13 @@ const sortedCollectionKeys = items => (items || [])
   .map(item => ({ key: keyForRef(item), ts: time(item.addedAt) }))
   .sort((a, b) => b.ts - a.ts)
   .map(entry => entry.key);
-const rowSearchText = (row, searchTextOf) => {
-  const { kind, data } = row;
-  let base;
-  if (kind === 'video' && searchTextOf) {
-    const cached = searchTextOf(data);
-    if (typeof cached === 'string') base = cached.toLowerCase();
-  }
-  if (base === undefined) base = JSON.stringify(data).toLowerCase();
-  let suffix = ` ${kind}`;
-  if (data.width && data.height) suffix += ` ${data.width}x${data.height}`;
-  if (data.extractedFromVideoId) suffix += ' extracted frame';
-  if (data.stitchedFrom) suffix += ' stitched';
-  if (data.upscaledFrom) suffix += ' upscaled 2x';
-  return `${base}${suffix}`;
+const rowSearchText = ({ kind, data }) => {
+  let haystack = `${JSON.stringify(data)} ${kind}`;
+  if (data.width && data.height) haystack += ` ${data.width}x${data.height}`;
+  if (data.extractedFromVideoId) haystack += ' extracted frame';
+  if (data.stitchedFrom) haystack += ' stitched';
+  if (data.upscaledFrom) haystack += ' upscaled 2x';
+  return haystack.toLowerCase();
 };
 function createTopKCollector(k, compare) {
   if (k <= 0) return { push() {}, toSortedArray: () => [] };
@@ -179,7 +172,7 @@ export async function listGalleryPage({
   if (sizeFiltered) {
     // Compact history's full search text is cached by row identity; measured
     // copies must still search the original (including text beyond the preview).
-    if (q.trim() && searchTextOf) {
+    if (!fileBackend && q.trim() && searchTextOf) {
       const originals = new Map(videos.map(video => [video.id, video]));
       searchTextOf = video => videoReader.videoSearchText(originals.get(video.id));
     }
@@ -246,7 +239,7 @@ export async function listGalleryPage({
         if (!(ts < beforeMs)) continue;
       }
       if (tokens.length > 0) {
-        const haystack = rowSearchText(row, searchTextOf);
+        const haystack = rowSearchText(row);
         let matchedAll = true;
         for (let t = 0; t < tokens.length; t++) {
           if (!haystack.includes(tokens[t])) { matchedAll = false; break; }

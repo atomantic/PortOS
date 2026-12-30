@@ -121,6 +121,8 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
   }
 }
 
+const MAX_DATE_MS = 8.64e15;
+
 const parseSortableTimestamp = (value) => {
   if (typeof value === 'string') {
     const parsed = Date.parse(value);
@@ -131,7 +133,10 @@ const parseSortableTimestamp = (value) => {
     return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
   }
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
+    if (!Number.isFinite(value) || Math.abs(value) > MAX_DATE_MS) {
+      return Number.NEGATIVE_INFINITY;
+    }
+    return Math.trunc(value) || 0;
   }
   return Number.NEGATIVE_INFINITY;
 };

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { listGalleryPage, listGalleryFacets, listGalleryCollectionSummaries, listImageVariants, listUnsortedGalleryFiles } from './gallery.js';
-import { imageToRow } from './logic.js';
+import { imageToRow, recordSearchText } from './logic.js';
 import { query } from '../../lib/db.js';
 import { reconcileMediaAssets } from './db.js';
 
@@ -539,22 +539,27 @@ describe('file-mode sorting, search, pagination and summary equivalence', () => 
     expect((await listGalleryPage({ before: 'invalid-date' }, disk)).items).toEqual([]);
   });
 
-  it('reuses cached video searchTextOf in file mode without calling JSON.stringify on videos', async () => {
-    const video = { id: 'vid-cached', filename: 'v.mp4', prompt: 'ignored-raw', createdAt: '2026-01-02T00:00:00.000Z' };
+  it('serializes full file-mode video rows in compact JSON once without calling pretty-printing videoSearchText', async () => {
+    const video = { id: 'v', filename: 'v.mp4', prompt: 'neon fox portrait', createdAt: '2026-01-02T00:00:00.000Z' };
     setHistory([video]);
-    searchText.mockImplementation(row => (row === video ? '{"prompt":"secret needle cached"} video' : undefined));
+    searchText.mockImplementation(row => recordSearchText('video', row));
     const stringifySpy = vi.spyOn(JSON, 'stringify');
     try {
       const page = await listGalleryPage({
-        q: 'secret needle cached video',
+        q: '"id":"v" neon fox portrait',
         kind: 'video',
         media: true,
+        compact: true,
+        summary: true,
         limit: 10,
       }, async () => []);
 
-      expect(page.items).toEqual([{ kind: 'video', data: video }]);
-      expect(searchText).toHaveBeenCalledTimes(1);
-      expect(stringifySpy).not.toHaveBeenCalled();
+      expect(page.total).toBe(1);
+      expect(page.items).toHaveLength(1);
+      expect(page.items[0]).toMatchObject({ kind: 'video', data: { id: 'v', compact: true } });
+      expect(searchText).not.toHaveBeenCalled();
+      expect(stringifySpy).toHaveBeenCalledTimes(1);
+      expect(stringifySpy).toHaveBeenCalledWith(video);
     } finally {
       stringifySpy.mockRestore();
     }

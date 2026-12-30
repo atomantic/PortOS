@@ -87,4 +87,48 @@ describe('localGallery listGallery', () => {
     // Subtract the 2*(N-1) Date.parse calls from the assertion loop above by capturing before it:
     expect(parseSpy.mock.calls.length - 2 * (N - 1)).toBeLessThanOrEqual(N);
   });
+
+  it('preserves Date TimeClip range and truncation toward zero for numeric timestamps', async () => {
+    existsSync.mockReturnValue(true);
+    const base = Date.parse('2026-01-01T00:00:00.000Z');
+    const entries = [
+      { f: 'oor-pos.png', createdAt: 1e20, size: 10 },
+      { f: 'just-past-max.png', createdAt: 8.64e15 + 1, size: 11 },
+      { f: 'frac-low.png', createdAt: 1700000000000.1, size: 12 },
+      { f: 'frac-high.png', createdAt: 1700000000000.9, size: 13 },
+      { f: 'max-boundary.png', createdAt: 8.64e15, size: 14 },
+      { f: 'neg-zero-frac.png', createdAt: -0.5, size: 15 },
+      { f: 'zero.png', createdAt: 0, size: 16 },
+      { f: 'neg-frac-a.png', createdAt: -1000.1, size: 17 },
+      { f: 'neg-frac-b.png', createdAt: -1000.9, size: 18 },
+      { f: 'min-boundary.png', createdAt: -8.64e15, size: 19 },
+      { f: 'just-past-min.png', createdAt: -8.64e15 - 1, size: 20 },
+      { f: 'nan.png', createdAt: Number.NaN, size: 21 },
+    ];
+    readImageSidecar.mockImplementation(async (filename) => {
+      const entry = entries.find((e) => e.f === filename);
+      return { metadata: { createdAt: entry.createdAt } };
+    });
+    listDirectoryByExtension.mockImplementation(async (_dir, { mapEntry }) =>
+      Promise.all(entries.map((entry) => mapEntry(entry.f, `/tmp/${entry.f}`, {
+        size: entry.size,
+        birthtime: new Date(base),
+      }))));
+
+    const result = await listGallery();
+    expect(result.map((item) => item.filename)).toEqual([
+      'max-boundary.png',
+      'frac-low.png',
+      'frac-high.png',
+      'neg-zero-frac.png',
+      'zero.png',
+      'neg-frac-a.png',
+      'neg-frac-b.png',
+      'min-boundary.png',
+      'oor-pos.png',
+      'just-past-max.png',
+      'just-past-min.png',
+      'nan.png',
+    ]);
+  });
 });
