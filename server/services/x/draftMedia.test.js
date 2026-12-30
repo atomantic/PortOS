@@ -94,6 +94,15 @@ describe('xDraftMedia', () => {
     ]);
   });
 
+  it('retains manually authored image alt text with the local reference, including on missing media', async () => {
+    await writeFile(join(PATHS.images, 'hero.png'), makePngBuffer(1280, 720));
+    const stored = await validateDraftAttachments([{ kind: 'image', ref: 'hero.png', altText: ' Two figures in a frame. ' }]);
+    expect(stored[0].altText).toBe('Two figures in a frame.');
+    expect((await hydrateDraftAttachments(stored))[0].altText).toBe('Two figures in a frame.');
+    await unlink(join(PATHS.images, 'hero.png'));
+    expect((await hydrateDraftAttachments(stored))[0]).toMatchObject({ missing: true, altText: 'Two figures in a frame.' });
+  });
+
   it('validates and hydrates local gallery videos with dimensions, duration, and thumbnail', async () => {
     await writeFile(join(PATHS.videos, 'cut-01.mp4'), Buffer.from('00000018ftypmp42', 'ascii'));
     await writeFile(join(PATHS.videoThumbnails, 'cut-01.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));

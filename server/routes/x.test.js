@@ -143,11 +143,24 @@ describe('X routes', () => {
     expect(cleared.status).toBe(200);
     expect(x.updateDraft).toHaveBeenCalledWith(draftId, { attachments: [] });
 
+    x.createDraft.mockResolvedValueOnce({ id: draftId, accountId, body: 'With alt text', attachments: [{ kind: 'image', ref: 'a.png', altText: 'A frame' }], state: 'draft' });
+    const withAltCreate = await request(app).post('/api/x/drafts').send({ accountId, body: 'With alt text', attachments: [{ kind: 'image', ref: 'a.png', altText: ' A frame ' }] });
+    expect(withAltCreate.status).toBe(201);
+    expect(x.createDraft).toHaveBeenCalledWith({ accountId, body: 'With alt text', attachments: [{ kind: 'image', ref: 'a.png', altText: 'A frame' }] });
+
+    x.updateDraft.mockResolvedValueOnce({ id: draftId, accountId, attachments: [{ kind: 'image', ref: 'a.png', altText: 'A frame' }], state: 'draft' });
+    const withAlt = await request(app).patch(`/api/x/drafts/${draftId}`).send({ attachments: [{ kind: 'image', ref: 'a.png', altText: ' A frame ' }] });
+    expect(withAlt.status).toBe(200);
+    expect(x.updateDraft).toHaveBeenCalledWith(draftId, { attachments: [{ kind: 'image', ref: 'a.png', altText: 'A frame' }] });
+
     const invalidAttachments = [
       [{ kind: 'image', ref: '../secret.png' }],
       [{ kind: 'image', ref: '/Users/example/a.png' }],
       [{ kind: 'image', ref: 'https://example.com/a.png' }],
       [{ kind: 'image', ref: 'vector.svg' }],
+      [{ kind: 'image', ref: 'a.png', altText: 'x'.repeat(1001) }],
+      [{ kind: 'image', ref: 'a.png', altText: 'a\0b' }],
+      [{ kind: 'video', ref: 'vid-1', altText: 'Image only' }],
       [{ kind: 'video', ref: 'file:///tmp/cut.mp4' }],
       [{ kind: 'image', ref: 'a.png' }, { kind: 'video', ref: 'vid-1' }],
       [{ kind: 'video', ref: 'vid-1' }, { kind: 'video', ref: 'vid-2' }],
@@ -158,8 +171,8 @@ describe('X routes', () => {
       expect((await request(app).post('/api/x/drafts').send({ accountId, body: 'Bad', attachments })).status).toBe(400);
       expect((await request(app).patch(`/api/x/drafts/${draftId}`).send({ attachments })).status).toBe(400);
     }
-    expect(x.createDraft).toHaveBeenCalledTimes(1);
-    expect(x.updateDraft).toHaveBeenCalledTimes(1);
+    expect(x.createDraft).toHaveBeenCalledTimes(2);
+    expect(x.updateDraft).toHaveBeenCalledTimes(2);
   });
 
   it('keeps browser handoffs behind the named destination allowlist', async () => {

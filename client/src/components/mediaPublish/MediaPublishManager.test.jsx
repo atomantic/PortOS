@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
+const xApi = vi.hoisted(() => ({ getXAccounts: vi.fn(), createXDraft: vi.fn() }));
+vi.mock('../../services/apiX.js', () => xApi);
+
 const api = vi.hoisted(() => ({
   getMusicVideoFestivalPacket: vi.fn(),
   getMusicVideoFestivalVariants: vi.fn(),
@@ -26,12 +29,14 @@ const board = { project: { id: 'mv-publish', renderHistoryId: 'render-a' }, lock
 const renderStage = () => render(<MemoryRouter><PublishStage board={board} /></MemoryRouter>);
 const toggle = (name) => screen.getByRole('button', { name });
 
-const FOLDED = ['Export editable cut (OTIO)', 'Cinema DCP', 'Festival packet', 'Festival variants', 'Promotion plan'];
+const FOLDED = ['X campaign planner', 'Export editable cut (OTIO)', 'Cinema DCP', 'Festival packet', 'Festival variants', 'Promotion plan'];
 
 describe('Publish stage delivery cards', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    xApi.getXAccounts.mockResolvedValue({ accounts: [{ id: 'account-1', label: 'Example', username: 'example', enabled: true }] });
+    xApi.createXDraft.mockResolvedValue({ id: 'draft-1' });
     api.getMusicVideoFestivalPacket.mockResolvedValue({
       packet: { version: 1, fields: {}, include: [], festivals: [], rights: 'unknown', musicRights: 'unknown', consent: 'unknown' },
       fields: [], festivalFields: [], rightsLabels: {}, suggestions: [], measurements: null, assets: {},
@@ -40,13 +45,26 @@ describe('Publish stage delivery cards', () => {
     api.getMusicVideoPromotionPlan.mockResolvedValue({ steps: [] });
   });
 
-  it('opens the five delivery cards folded on a first visit and makes no request for them', async () => {
+  it('opens the delivery cards folded on a first visit and makes no request for them', async () => {
     renderStage();
     for (const name of FOLDED) expect(toggle(new RegExp(`^${name.replace(/[()]/g, '\\$&')}`))).toHaveAttribute('aria-expanded', 'false');
     await Promise.resolve();
+    expect(xApi.getXAccounts).not.toHaveBeenCalled();
     expect(api.getMusicVideoFestivalPacket).not.toHaveBeenCalled();
     expect(api.getMusicVideoFestivalVariants).not.toHaveBeenCalled();
     expect(api.getMusicVideoPromotionPlan).not.toHaveBeenCalled();
+  });
+
+  it('opens the shared campaign planner from the publish manager and saves only an explicit local draft', async () => {
+    renderStage();
+    fireEvent.click(toggle(/^X campaign planner/));
+    await screen.findByRole('option', { name: 'Example (@example)' });
+    expect(xApi.createXDraft).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('X account for this draft'), { target: { value: 'account-1' } });
+    fireEvent.change(screen.getByLabelText('Release draft text'), { target: { value: 'Example release' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save to X drafts' }));
+    await screen.findByText(/Draft saved locally/);
+    expect(xApi.createXDraft.mock.calls[0][0]).toMatchObject({ body: 'Example release', attachments: [{ kind: 'video', ref: 'render-a' }] });
   });
 
   it('loads a card on its first open only, and a remembered open state wins over the folded default', async () => {

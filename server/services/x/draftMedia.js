@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { isSafeFilename, resolveContainedRegularFile } from '../../lib/pathSafety.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { X_DRAFT_IMAGE_EXTENSIONS, X_DRAFT_VIDEO_EXTENSIONS } from '../../lib/xValidation.js';
+import { X_DRAFT_ALT_TEXT_MAX, X_DRAFT_IMAGE_EXTENSIONS, X_DRAFT_VIDEO_EXTENSIONS } from '../../lib/xValidation.js';
 
 const MIME_BY_EXT = Object.freeze({
   '.png': 'image/png',
@@ -20,6 +20,7 @@ const MIME_BY_EXT = Object.freeze({
 });
 
 const HEADER_READ_BYTES = 65_536;
+const imageAltText = (value) => typeof value === 'string' && value.trim() && !value.includes('\0') && value.trim().length <= X_DRAFT_ALT_TEXT_MAX ? value.trim() : null;
 const positiveNumber = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null);
 const positiveInt = (value) => (Number.isInteger(value) && value > 0 ? value : null);
 const mimeTypeFor = (filename, fallback) => MIME_BY_EXT[extname(String(filename || '')).toLowerCase()] || fallback;
@@ -150,6 +151,7 @@ export async function validateDraftAttachments(attachments = []) {
         ref: item.ref,
         mediaKey: `image:${item.ref}`,
         filename: item.ref,
+        ...(imageAltText(item.altText) ? { altText: imageAltText(item.altText) } : {}),
       });
       continue;
     }
@@ -181,6 +183,7 @@ async function hydrateImageAttachment(entry) {
     ref,
     mediaKey: `image:${ref}`,
     filename,
+    ...(imageAltText(entry.altText) ? { altText: imageAltText(entry.altText) } : {}),
     mimeType: mimeTypeFor(filename, 'image/png'),
     mediaUrl: null,
     previewUrl: null,

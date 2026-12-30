@@ -95,6 +95,12 @@ Music Video's **Publish** step uses the same manager and keeps the project's
 existing kit. Tools that need the original shot sequence, including editable
 cut export and festival variant editing, stay in the source project.
 
+### X campaign planner
+
+Open **X campaign planner** on Music Video Publish or a film/timeline release in Media Publish. Prepare four independent drafts: Release (the selected native master), Visual craft (a process breakdown), Proof / receipt (actual production evidence), and Discussion (a focused conversation). The release starter uses the saved X hook, or the project title if no hook exists; other drafts begin blank. Choose saved Making-Of images or local gallery files, explicitly reuse the saved X story or written making-of notes, then arrange up to four images and describe each with alt text. The first-image preview lets you check whether the lead is legible at a smaller feed size; X may crop differently.
+
+Select an enabled X account and save each draft to its existing X draft list. The planner does not publish, render, schedule, or spend credits. Unsaved text and selections are scratch work in the open planner; continue saved drafts from **X → Drafts**, where the existing review and manual compose handoff apply. Download/attach the approved media and copy the saved alt text manually in X. A stale music-video final cannot start a native release draft; the film/timeline release keeps its chosen render. No publishing-kit files or existing release copy are replaced.
+
 ## Order of work
 
 The project's steps are listed in this order. Each one says when it is done.
