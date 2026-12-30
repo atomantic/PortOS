@@ -146,10 +146,19 @@ it('accepts DB-native prose/review directories with no legacy metadata or marker
   expect(await exists('pipeline-series/ser-a/manuscript-review.json')).toBe(true);
 });
 
-it('ignores orphaned atomic-write files and invalid record directory names in the universe walk', async () => {
-  await put('universes/uni-a/index.json', { id: 'uni-a' });
-  await put('universes/index.json.123.example.tmp', '{');
-  await put('universes/not.a.record/readme.txt', 'unrelated');
-  expect(await migrateUniversesToDB()).toMatchObject({ reason: 'imported', imported: 1 });
-  expect(await exists('universes.imported/index.json.123.example.tmp')).toBe(true);
+it.each([
+  ['pipeline-series', 'ser', false, migrateSeriesToDB],
+  ['pipeline-issues', 'iss', true, migrateIssuesToDB],
+  ['story-builder', 'stb', true, migrateStoryBuilderToDB],
+  ['universes', 'uni', true, migrateUniversesToDB],
+])('%s ignores orphaned atomic-write files, stray record-named files, and invalid record directory names', async (domain, prefix, renamesDir, migrate) => {
+  const id = `${prefix}-a`;
+  await put(`${domain}/${id}/index.json`, { id, seriesId: 'ser-parent' });
+  await put(`${domain}/index.json.123.example.tmp`, '{');
+  await put(`${domain}/${prefix}-stray`, 'not a directory');
+  await put(`${domain}/not.a.record/readme.txt`, 'unrelated');
+  expect(await migrate()).toMatchObject({ reason: 'imported', imported: 1 });
+  const strayDir = renamesDir ? `${domain}.imported` : domain;
+  expect(await exists(`${strayDir}/index.json.123.example.tmp`)).toBe(true);
+  expect(await exists(`${strayDir}/${prefix}-stray`)).toBe(true);
 });

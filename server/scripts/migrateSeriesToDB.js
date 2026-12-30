@@ -30,12 +30,8 @@
  *     retry safe; an already-renamed record is simply skipped on re-read).
  */
 
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { PATHS } from '../lib/fileUtils.js';
-import { markerExists, writeMarker } from '../lib/migrationMarker.js';
 import { query } from '../lib/db.js';
-import { readLegacyJSON, legacyDirectory, parkLegacyFile, incompleteImport } from './legacyImport.js';
+import { migrateLegacyCollectionDir } from './legacyImport.js';
 import { mirrorTimestamp } from '../lib/pgTimestamp.js';
 import { toPgJson } from '../lib/pgJson.js';
 
@@ -71,44 +67,15 @@ export async function importRecord(record, execute = query) {
 }
 
 export async function migrateSeriesToDB() {
-  if (await markerExists(MARKER_FILENAME)) return { ok: true, reason: 'already-applied', imported: 0 };
-
-  const legacyDir = join(PATHS.data, LEGACY_DIRNAME);
-  const dirStat = await legacyDirectory(legacyDir);
-
-  // Fresh install (no legacy dir): no-op WITHOUT stamping the marker (keeps the
-  // recovery escape hatch open — see migrateUniversesToDB).
-  if (!dirStat) {
-    return { ok: true, reason: 'fresh-install', imported: 0 };
-  }
-
-  const entries = await readdir(legacyDir);
-  let imported = 0;
-  let skipped = 0;
-  const incomplete = [];
-  for (const name of entries) {
-    if (!RECORD_RE.test(name)) continue; // skip index.json, hidden, non-record dirs
-    const recordPath = join(legacyDir, name, 'index.json');
-    const source = await readLegacyJSON(recordPath);
-    if (source.status === 'missing') {
-      // Current DB-backed records may own file-primary siblings without legacy
-      // metadata. Confirm the row instead of treating those directories as loss.
-      const existing = await query('SELECT id FROM pipeline_series WHERE id = $1', [name]);
-      if (!existing.rows.length) incomplete.push(recordPath);
-      skipped += 1;
-      continue;
-    }
-    if (source.status !== 'valid' || source.value?.id !== name) { incomplete.push(recordPath); continue; }
-    const inserted = await importRecord(source.value);
-    if (inserted === null) { incomplete.push(recordPath); continue; }
-    if (inserted) imported += 1;
-    else skipped += 1;
-    if (!await parkLegacyFile(recordPath, `${recordPath}.imported`)) incomplete.push(recordPath);
-  }
-
-  if (incomplete.length) return incompleteImport('Series', { imported, skipped }, incomplete);
-
-  await writeMarker(MARKER_FILENAME, { migratedAt: new Date().toISOString(), imported, skipped, reason: 'imported' });
-  console.log(`🎬 pipeline-series→DB import: imported ${imported} series (${skipped} skipped); index.json renamed aside in place (review siblings kept)`);
-  return { ok: true, reason: 'imported', imported, skipped };
+  return migrateLegacyCollectionDir({
+    domain: 'Series',
+    legacyDirname: LEGACY_DIRNAME,
+    markerFilename: MARKER_FILENAME,
+    table: 'pipeline_series',
+    recordPattern: RECORD_RE,
+    importRecord,
+    parkEachRecord: true,
+    formatImportedLog: ({ imported, skipped }) =>
+      `🎬 pipeline-series→DB import: imported ${imported} series (${skipped} skipped); index.json renamed aside in place (review siblings kept)`,
+  });
 }
