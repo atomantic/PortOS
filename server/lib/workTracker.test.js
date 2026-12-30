@@ -410,6 +410,42 @@ describe('resolveAppForgeTarget', () => {
     expect(readOriginRemoteUrl).toHaveBeenCalledWith('/app-repo');
   });
 
+  it('reuses a single getOriginInfo call and skips readOriginRemoteUrl when repoPath is not overridden', async () => {
+    const { tracker, target } = await resolveAppForgeTarget({ repoPath: '/repo', workTracker: 'auto' });
+    expect(tracker).toBe('github');
+    expect(target).toMatchObject({ forge: 'github', fullName: 'acme/widget' });
+    expect(getOriginInfo).toHaveBeenCalledTimes(1);
+    expect(getOriginInfo).toHaveBeenCalledWith('/repo');
+    expect(readOriginRemoteUrl).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    useOrigin({ host: 'github.com', fullName: 'acme/widget', url: 'git@github.com:acme/widget.git', isGithub: true });
+    await resolveAppForgeTarget({ repoPath: '/repo', workTracker: 'auto' }, { repoPath: '/repo' });
+    expect(getOriginInfo).toHaveBeenCalledTimes(1);
+    expect(readOriginRemoteUrl).not.toHaveBeenCalled();
+  });
+
+  it('classifies nested GitLab subgroup remotes from originUrl when getOriginInfo returns null host', async () => {
+    getOriginInfo.mockResolvedValue({
+      hasOrigin: true,
+      originUrl: 'https://gitlab.example.com/org/team/widget.git',
+      host: null,
+      fullName: null,
+      isGithub: false,
+    });
+
+    const { tracker, target } = await resolveAppForgeTarget({ repoPath: '/repo', workTracker: 'auto' });
+    expect(tracker).toBe('gitlab');
+    expect(target).toMatchObject({
+      forge: 'gitlab',
+      fullName: 'org/team/widget',
+      webHost: 'gitlab.example.com',
+      repoSpec: null,
+    });
+    expect(getOriginInfo).toHaveBeenCalledTimes(1);
+    expect(readOriginRemoteUrl).not.toHaveBeenCalled();
+  });
+
   it('degrades to plan + null target when the app has no repo at all', async () => {
     const { tracker, target } = await resolveAppForgeTarget({});
     expect(tracker).toBe('plan');

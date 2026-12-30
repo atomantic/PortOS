@@ -87,11 +87,11 @@ describe('listAppIssues — GitHub', () => {
 
   it('does not re-read the origin remote inside the forge resolver', async () => {
     await listAppIssues(APP);
-    // `getOriginInfo` already carries the URL, so `resolveRepoForgeTarget` must
-    // not spawn a second `git remote get-url`. The one call here is the
-    // independent work-tracker probe.
+    // `resolveAppForgeTarget` shares a single `getOriginInfo` lookup across both
+    // `resolveAppWorkTracker` and `resolveRepoForgeTarget`, so no separate
+    // `readOriginRemoteUrl` (`git remote get-url`) call is spawned.
     expect(getOriginInfo).toHaveBeenCalledTimes(1);
-    expect(readOriginRemoteUrl).toHaveBeenCalledTimes(1);
+    expect(readOriginRemoteUrl).not.toHaveBeenCalled();
   });
 
   it('targets the host-qualified repo selector and asks only for OPEN issues', async () => {
