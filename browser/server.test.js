@@ -208,7 +208,7 @@ describe('browser Chrome supervise loop', () => {
   ])('starts Chrome %s in the time zone of the system, not in that of the Node process', async (_how, options, command) => {
     vi.stubEnv('TZ', 'UTC');
     vi.stubEnv('PATH', '/example/bin');
-    // Server-held secrets must not reach Chrome, which is not one of PortOS's own children.
+    // Chrome runs untrusted pages, so server-held secrets must not reach it.
     vi.stubEnv('OPENAI_API_KEY', 'sk-example-not-real');
     vi.stubEnv('PGPASSWORD', 'example-password');
     vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault-key');
