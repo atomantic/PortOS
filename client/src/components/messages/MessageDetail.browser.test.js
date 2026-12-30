@@ -22,6 +22,7 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 const TINY_DATA_PNG = `data:image/png;base64,${TINY_PNG.toString('base64')}`;
+const TINY_2X_DATA_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAQAAADYv8WvAAAADklEQVR4nGNg+A+EIAIAEfgD/eWkY78AAAAASUVORK5CYII=';
 
 async function installInterceptedHttpsRoutes(context, viteOrigin) {
   const interceptedRequests = [];
@@ -96,8 +97,8 @@ async function installInterceptedHttpsRoutes(context, viteOrigin) {
   return { interceptedRequests, sameOriginPopupRequests };
 }
 
-async function openFixturePage(fixture) {
-  const context = await fixture.browser.newContext();
+async function openFixturePage(fixture, contextOptions = {}) {
+  const context = await fixture.browser.newContext(contextOptions);
   await context.addCookies([SYNTHETIC_SESSION_COOKIE]);
   const { interceptedRequests, sameOriginPopupRequests } = await installInterceptedHttpsRoutes(context, fixture.origin);
   const page = await context.newPage();
@@ -324,6 +325,116 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
       await page.getByRole('button', { name: 'Load remote images' }).click();
       await page.getByText('Remote images blocked').waitFor({ state: 'hidden' });
       await expect.poll(() => interceptedRequests.map(r => r.url)).toContain(expectedUrl);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('blocks CSS relative and same-origin URLs from issuing authenticated app-origin GETs even after remote images are opted in', async () => {
+    const { context, page, interceptedRequests, sameOriginPopupRequests } = await openFixturePage(fixture);
+    try {
+      await page.evaluate(({ sameOrigin }) => {
+        window.__renderEmailHtml([
+          '<style>',
+          '.css-rel { width: 16px; height: 16px; background-image: url(/synthetic-popup-css-rel.png); }',
+          '.css-bare { width: 16px; height: 16px; background-image: url("synthetic-popup-css-bare.png"); }',
+          '.css-proto { width: 16px; height: 16px; background-image: url(//portos.invalid/synthetic-popup-css-proto.png); }',
+          `.css-abs { width: 16px; height: 16px; background-image: url("${sameOrigin}/synthetic-popup-css-abs.png"); }`,
+          '.css-esc { width: 16px; height: 16px; background-image: \\75 rl(\\2f synthetic-popup-css-esc.png); }',
+          '</style>',
+          '<div class="css-rel"></div>',
+          '<div class="css-bare"></div>',
+          '<div class="css-proto"></div>',
+          '<div class="css-abs"></div>',
+          '<div class="css-esc"></div>',
+          '<div id="inline-css-rel" style="width:16px;height:16px;background-image:url(/synthetic-popup-css-inline.png)"></div>',
+          '<div id="inline-css-set" style="width:16px;height:16px;background-image:image-set(\'/synthetic-popup-css-set.png\' 1x)"></div>',
+          '<img id="remote-control" src="https://cdn.invalid/opt-in-control.png" alt="control">',
+        ].join(''));
+      }, { sameOrigin: PORTOS_HTTPS_ORIGIN });
+
+      // Opt in to remote images so img-src widens to data: cid: https:.
+      await page.getByText('Remote images blocked').waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: 'Load remote images' }).click();
+      await page.getByText('Remote images blocked').waitFor({ state: 'hidden' });
+
+      // External HTTPS control image must load, proving remote opt-in is active.
+      await expect.poll(() => interceptedRequests.map(r => r.url)).toContain('https://cdn.invalid/opt-in-control.png');
+
+      // Zero authenticated same-origin requests or forwarded session cookies from CSS URLs.
+      expect(sameOriginPopupRequests).toEqual([]);
+      expect(interceptedRequests.filter(r => r.url.startsWith(PORTOS_HTTPS_ORIGIN))).toEqual([]);
+      expect(interceptedRequests.filter(r => r.cookie.includes(SYNTHETIC_SESSION_COOKIE.name))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('preserves and renders valid inline data-URI srcset while stripping same-origin srcset candidates', async () => {
+    const { context, page, interceptedRequests, sameOriginPopupRequests } = await openFixturePage(fixture);
+    try {
+      await page.evaluate(({ dataPng, dataPng2x }) => {
+        window.__renderEmailHtml([
+          `<img id="inline-srcset" srcset="${dataPng} 1x, ${dataPng2x} 2x" alt="Inline srcset">`,
+          `<picture><source id="inline-source" srcset="${dataPng} 1x, ${dataPng2x} 2x"><img id="inline-pic-img" src="${dataPng}" alt="Pic"></picture>`,
+          `<img id="mixed-srcset" srcset="/synthetic-popup-srcset.png 1x, ${dataPng2x} 2x" alt="Mixed srcset">`,
+        ].join(''));
+      }, { dataPng: TINY_DATA_PNG, dataPng2x: TINY_2X_DATA_PNG });
+
+      const frame = page.frameLocator('iframe[title="Email content"]');
+      await frame.locator('#inline-srcset').waitFor({ state: 'visible' });
+
+      expect(await frame.locator('#inline-srcset').getAttribute('srcset')).toBe(`${TINY_DATA_PNG} 1x, ${TINY_2X_DATA_PNG} 2x`);
+      expect(await frame.locator('#inline-source').getAttribute('srcset')).toBe(`${TINY_DATA_PNG} 1x, ${TINY_2X_DATA_PNG} 2x`);
+      expect(await frame.locator('#mixed-srcset').getAttribute('srcset')).toBe(`${TINY_2X_DATA_PNG} 2x`);
+
+      await expect.poll(() => frame.locator('#inline-srcset').evaluate((img) => ({
+        complete: img.complete,
+        naturalWidth: img.naturalWidth,
+        loadedDataUri: img.currentSrc.startsWith('data:image/png;base64,'),
+      }))).toEqual({
+        complete: true,
+        naturalWidth: 1,
+        loadedDataUri: true,
+      });
+
+      await expect.poll(() => frame.locator('#mixed-srcset').evaluate((img) => ({
+        complete: img.complete,
+        naturalWidth: img.naturalWidth,
+        currentSrc: img.currentSrc,
+      }))).toEqual({
+        complete: true,
+        naturalWidth: 1,
+        currentSrc: TINY_2X_DATA_PNG,
+      });
+
+      expect(await page.getByText('Remote images blocked').count()).toBe(0);
+      expect(sameOriginPopupRequests).toEqual([]);
+      expect(interceptedRequests).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('detects and gates a DPR2 bare HTTPS candidate in CSS image-set before loading it after opt-in', async () => {
+    const { context, page, interceptedRequests } = await openFixturePage(fixture, { deviceScaleFactor: 2 });
+    try {
+      await page.evaluate(({ dataPng }) => {
+        window.__renderEmailHtml(
+          `<div id="dpr2-probe" style='width:32px;height:32px;background-image:image-set("${dataPng}" 1x, "https://cdn.invalid/dpr2-bare.png" 2x)'></div>`,
+        );
+      }, { dataPng: TINY_DATA_PNG });
+
+      // Before opt-in: detector must show the notice and Chromium must not request the DPR2 HTTPS image.
+      await page.getByText('Remote images blocked').waitFor({ state: 'visible' });
+      const frame = page.frameLocator('iframe[title="Email content"]');
+      await frame.locator('#dpr2-probe').waitFor({ state: 'visible' });
+      expect(interceptedRequests).toEqual([]);
+
+      // After opt-in: notice hides and DPR2 Chromium loads the bare HTTPS image-set candidate.
+      await page.getByRole('button', { name: 'Load remote images' }).click();
+      await page.getByText('Remote images blocked').waitFor({ state: 'hidden' });
+      await expect.poll(() => interceptedRequests.map(r => r.url)).toContain('https://cdn.invalid/dpr2-bare.png');
     } finally {
       await context.close();
     }

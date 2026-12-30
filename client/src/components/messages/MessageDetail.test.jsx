@@ -380,11 +380,55 @@ describe('MessageDetail SafeHtmlBody', () => {
     ['HTTPS video poster', '<video poster="https://example.invalid/poster.jpg"></video>'],
     ['picture source srcset', '<picture><source srcset="https://example.invalid/hero.webp 1x"><img src="data:image/png;base64,AAAA" alt=""></picture>'],
     ['image input src', '<input type="image" src="https://example.invalid/btn.png" alt="Go">'],
+    ['DPR2 bare HTTPS candidate in image-set()', '<div style=\'background-image: image-set("data:image/png;base64,AAAA" 1x, "https://example.invalid/dpr2.png" 2x)\'>Hi</div>'],
+    ['DPR2 bare HTTPS candidate in <style> -webkit-image-set()', '<style>.dpr { background-image: -webkit-image-set(url("data:image/png;base64,AAAA") 1x, "https://example.invalid/dpr2.png" 2x); }</style><div class="dpr">Hi</div>'],
   ])('shows the opt-in notice for %s admitted by img-src https:', async (_label, bodyHtml) => {
     renderMessage({ ...baseMessage, bodyHtml });
 
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     expect(await screen.findByText('Remote images blocked')).toBeInTheDocument();
+  });
+
+  it('preserves valid inline data-URI srcset while stripping same-origin srcset candidates', async () => {
+    const dataPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        `<img id="inline-srcset" srcset="${dataPng} 1x, ${dataPng} 2x" alt="Inline">`,
+        `<picture><source id="inline-source" srcset="${dataPng} 1x, ${dataPng} 2x"><img src="${dataPng}" alt="Pic"></picture>`,
+        `<img id="mixed-srcset" srcset="/api/secret.png 1x, ${dataPng} 2x" alt="Mixed">`,
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+    expect(body.querySelector('#inline-srcset').getAttribute('srcset')).toBe(`${dataPng} 1x, ${dataPng} 2x`);
+    expect(body.querySelector('#inline-source').getAttribute('srcset')).toBe(`${dataPng} 1x, ${dataPng} 2x`);
+    expect(body.querySelector('#mixed-srcset').getAttribute('srcset')).toBe(`${dataPng} 2x`);
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
+  it('neutralizes relative and same-origin CSS url() and image-set() references in inline and <style> CSS', async () => {
+    const sameOriginUrl = `${window.location.origin}/api/secret.png`;
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        `<style>.rel { background-image: url(/api/secret.png); } .abs { background-image: url("${sameOriginUrl}"); } .esc { background-image: \\75 rl(\\2f api/escaped.png); }</style>`,
+        '<div id="inline-rel" style="color: red; background-image: url(/api/inline.png)">Rel</div>',
+        '<div id="inline-set" style="background-image: image-set(\'/api/set.png\' 1x)">Set</div>',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+    const styleText = body.querySelector('style').textContent;
+    expect(styleText).not.toContain('/api/secret.png');
+    expect(styleText).not.toContain('escaped.png');
+    expect(body.querySelector('#inline-rel').getAttribute('style')).toContain('none');
+    expect(body.querySelector('#inline-rel').getAttribute('style')).not.toContain('/api/inline.png');
+    expect(body.querySelector('#inline-set').getAttribute('style')).toContain('none');
+    expect(body.querySelector('#inline-set').getAttribute('style')).not.toContain('/api/set.png');
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
   });
 
   it.each([
