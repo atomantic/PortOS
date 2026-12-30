@@ -17,7 +17,7 @@ export { assertFlux3Inputs };
 const isNonBlank = (v) => typeof v === 'string' && v.trim().length > 0;
 
 const exec = promisify(execFile);
-export const flux3Venv = () => join(PATHS.data, 'python', 'venv-flux3');
+const flux3Venv = () => join(PATHS.data, 'python', 'venv-flux3');
 export const flux3Python = () => join(flux3Venv(), 'bin', 'python3');
 // Every transitive package is version- and hash-pinned in the lock so a repair
 // cannot resolve a newly published (or tampered) release. The probe asserts the
