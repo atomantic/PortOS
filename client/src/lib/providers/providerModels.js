@@ -318,10 +318,10 @@ export const effortLevelsForProvider = (provider, model = null) => {
   if (!provider) return null;
   const known = serverEffortLevelsForProvider(provider, model);
   if (known || isAntigravityProvider(provider)) return known;
-  const modelLevels = model ? provider.effortLevelsByModel?.[model] : null;
-  if (Array.isArray(modelLevels)) return modelLevels.length ? modelLevels : null;
-  if (Array.isArray(provider.effortLevels)) return provider.effortLevels.length ? provider.effortLevels : null;
-  return null;
+  // A published per-model `null` means no effort control, not "use the default".
+  const byModel = provider.effortLevelsByModel;
+  const levels = model && byModel && Object.hasOwn(byModel, model) ? byModel[model] : provider.effortLevels;
+  return Array.isArray(levels) && levels.length ? levels : null;
 };
 
 /**

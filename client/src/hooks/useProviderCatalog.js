@@ -28,7 +28,7 @@ let listenersInstalled = false;
 const subscribers = new Set();
 
 const EMPTY_CATALOG = Object.freeze({
-  harnesses: [], services: [], bootstraps: [], compatibility: {}, effortLevels: {}, effortLevelsByModel: {}, presets: [],
+  harnesses: [], services: [], bootstraps: [], compatibility: {}, effortLevels: {}, effortLevelsByModel: {}, effortLevelsByService: {}, presets: [],
 });
 
 function fetchCatalog() {
@@ -69,6 +69,15 @@ function listenForProviderChanges() {
   listenersInstalled = true;
 }
 
+// The ladders for a composed route: the service's own, else (no service named,
+// or a server that publishes none) the harness-wide maps.
+function laddersFor(catalog, harnessId, serviceSlug) {
+  const scoped = serviceSlug ? catalog.effortLevelsByService?.[harnessId]?.[serviceSlug] : null;
+  return scoped
+    ? { effortLevels: scoped.default, effortLevelsByModel: scoped.byModel }
+    : { effortLevels: catalog.effortLevels?.[harnessId] || null, effortLevelsByModel: catalog.effortLevelsByModel?.[harnessId] || null };
+}
+
 /**
  * The composition catalog behind the preset-first `ProviderModelSelector` and
  * `ProviderComposePopover` (#7566): one fetch of `GET /api/providers/catalog`
@@ -82,15 +91,16 @@ function listenForProviderChanges() {
  * - `methodsFor(harnessId)` — the execution modes (`cli`/`tui`/`api`) that
  *   harness supports.
  * - `modelsFor(serviceSlug)` — the service's own model catalog.
- * - `effortLevelsFor(harnessId, model)` — the per-model ladder when one
- *   narrows the harness's own (Codex, Antigravity), else the harness ladder.
+ * - `effortLevelsFor(harnessId, model, serviceSlug)` — the per-model ladder
+ *   when one is published (an explicit `null` is "no effort control"), else
+ *   the default; scoped to the service when one is named.
  * - `resolveRef(id)` — a preset record for a preset id, or a SYNTHESIZED
  *   display record for a composite id (`{ id, name, type, harnessId, method,
  *   serviceSlug, bootstrapId, models, effortLevels, effortLevelsByModel,
  *   enabled, unavailableReason, composite: true }` — `enabled` is false and
  *   `unavailableReason` names the switched-off harness or service so a saved
  *   pin renders with its reason; the ladders are the catalog's for that
- *   harness), named `"<harness label> · <METHOD> · <service label>"`,
+ *   harness on that service), named `"<harness label> · <METHOD> · <service label>"`,
  *   `" (free)"` suffixed for a free-plan service — `null` when the id resolves to
  *   neither grammar or the composite names a harness/service this catalog
  *   doesn't know. Never contacts the server: a pure lookup over the fetched
@@ -112,7 +122,7 @@ function listenForProviderChanges() {
  *   compatiblePairs: (harnessId: string) => object[],
  *   methodsFor: (harnessId: string) => string[],
  *   modelsFor: (serviceSlug: string) => Array<string|object>,
- *   effortLevelsFor: (harnessId: string, model?: string|null) => string[],
+ *   effortLevelsFor: (harnessId: string, model?: string|null, serviceSlug?: string|null) => string[],
  *   resolveRef: (id: string) => object|null,
  *   savePreset: (input: object) => Promise<object>,
  * }}
@@ -170,9 +180,10 @@ export default function useProviderCatalog(enabled = true) {
     [catalog],
   );
 
-  const effortLevelsFor = useCallback((harnessId, model = null) => {
-    const perModel = model ? catalog.effortLevelsByModel?.[harnessId]?.[model] : null;
-    return perModel || catalog.effortLevels?.[harnessId] || [];
+  const effortLevelsFor = useCallback((harnessId, model = null, serviceSlug = null) => {
+    const { effortLevels, effortLevelsByModel } = laddersFor(catalog, harnessId, serviceSlug);
+    const published = model && effortLevelsByModel && Object.hasOwn(effortLevelsByModel, model);
+    return (published ? effortLevelsByModel[model] : effortLevels) || [];
   }, [catalog]);
 
   const resolveRef = useCallback((id) => {
@@ -205,8 +216,7 @@ export default function useProviderCatalog(enabled = true) {
       // The published ladders ride on the record, so `effortLevelsForProvider`'s
       // sanitized-record rung answers for a harness the client predicates
       // don't recognize — the server's catalog is the authority either way.
-      effortLevels: catalog.effortLevels?.[ref.harnessId] || null,
-      effortLevelsByModel: catalog.effortLevelsByModel?.[ref.harnessId] || null,
+      ...laddersFor(catalog, ref.harnessId, ref.serviceSlug),
       enabled: !unavailableReason,
       unavailableReason,
       composite: true,
