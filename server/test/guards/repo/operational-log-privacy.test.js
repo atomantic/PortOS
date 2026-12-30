@@ -148,7 +148,11 @@ const FORBIDDEN = {
   'server/services/tabletop/render.js': [/game\.name/],
   'server/services/musicVideo/coverArtShared.js': [/style\.name/],
   'server/services/requestedCollectionHook.js': [/target\.name/],
-  'server/services/featureAgents.js': [/\.name\}/]
+  'server/services/featureAgents.js': [/\.name\}/],
+  // Screenshot refs and host paths are logged as an index or an error code; the vision answer is logged by length only.
+  'server/lib/aiToolkit/internal/apiStreamExecutor.js': [/screenshotPath/, /Failed to load screenshot.*\$\{err\.message\}/],
+  'server/services/visionTest.js': [/imagePath/, /responseContent(?!\.length)/],
+  'server/lib/ffmpeg/transforms.js': [/\${videoPath}/, /installed\.reason/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')
