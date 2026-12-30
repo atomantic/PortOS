@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApps } from '../../services/apiApps.js';
 import { createRun, stopRun } from '../../services/apiRuns.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
@@ -26,6 +26,8 @@ export default function useProviderQuickRun(providers, activeProviderId) {
   const [runOutput, setRunOutput] = useState('');
   // Short state for the panel's live status line; the streamed output stays in runOutput.
   const [runStatus, setRunStatus] = useState(null);
+  // The completion event of a stopped run can arrive before the stop response, and it reports a failure.
+  const stoppingRun = useRef(null);
 
   useEffect(() => {
     if (!activeRun) return;
@@ -36,7 +38,8 @@ export default function useProviderQuickRun(providers, activeProviderId) {
 
     const handleComplete = (metadata) => {
       setActiveRun(null);
-      setRunStatus(metadata?.success === false ? 'failed' : 'finished');
+      if (stoppingRun.current === activeRun) setRunStatus('stopped');
+      else setRunStatus(metadata?.success === false ? 'failed' : 'finished');
     };
 
     const stopActiveRunData = subscribeSocketEvent(`run:${activeRun}:data`, handleData);
@@ -73,11 +76,16 @@ export default function useProviderQuickRun(providers, activeProviderId) {
   });
 
   const handleStopRun = async () => {
-    if (activeRun) {
+    if (!activeRun) return;
+    stoppingRun.current = activeRun;
+    try {
       await stopRun(activeRun);
-      setActiveRun(null);
-      setRunStatus('stopped');
+    } catch {
+      stoppingRun.current = null;
+      return; // apiCore already reported the failure.
     }
+    setActiveRun(null);
+    setRunStatus('stopped');
   };
 
   return {

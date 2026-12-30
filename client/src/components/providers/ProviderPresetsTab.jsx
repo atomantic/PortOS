@@ -264,8 +264,8 @@ export default function ProviderPresetsTab({
             </div>
           )}
 
-          {/* The status region stays mounted so each change is announced; the streamed output is not. */}
-          <p role="status" className="text-xs text-gray-400 empty:hidden">
+          {/* Mounted and never hidden while empty, so the first change is announced too; the streamed output is not. */}
+          <p role="status" className="text-xs text-gray-400">
             {runStatus && runStatus !== 'failed' ? RUN_STATUS_TEXT[runStatus] : ''}
           </p>
           {runStatus === 'failed' && <p role="alert" className="text-xs text-port-error">{RUN_STATUS_TEXT.failed}</p>}
