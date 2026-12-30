@@ -300,6 +300,18 @@ describe('ProviderHarnessesTab', () => {
     expect(await screen.findByTestId('install-modal')).toHaveTextContent('claude · uninstall');
   });
 
+  it('dismisses the removal question with Escape', async () => {
+    api.getHarnesses.mockResolvedValue({
+      harnesses: [{ id: 'claude', label: 'Claude Code CLI', command: 'claude', installed: true, removable: true, providers: [] }],
+    });
+    renderTab();
+    const claude = await screen.findByRole('article', { name: /Claude Code/ });
+    fireEvent.click(await within(claude).findByRole('button', { name: /Remove/ }));
+    fireEvent.keyDown(within(claude).getByRole('group', { name: 'Remove Claude Code CLI' }), { key: 'Escape' });
+    expect(within(claude).queryByRole('group', { name: 'Remove Claude Code CLI' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('install-modal')).not.toBeInTheDocument();
+  });
+
   it('refreshes harness models and renders the report banner', async () => {
     api.getHarnesses.mockResolvedValue({
       harnesses: [{
@@ -385,6 +397,50 @@ describe('credential bootstraps section', () => {
     await act(async () => { resolveTable({ bootstraps: {} }); });
     expect(header).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'Add bootstrap' })).toBeInTheDocument();
+  });
+
+  const twoBootstraps = () => api.getProviderBootstraps.mockResolvedValue({
+    bootstraps: {
+      'corp-auth': { label: 'Corp auth', command: 'corp-auth' },
+      'lab-auth': { label: 'Lab auth', command: 'lab-auth' },
+    },
+  });
+  const inRow = async (label) => within((await screen.findByText(label)).closest('li'));
+
+  it.each(['Escape', 'Cancel'])('returns focus to the same row\'s Remove after %s', async (how) => {
+    twoBootstraps();
+    renderTab();
+    const lab = await inRow('Lab auth');
+    fireEvent.click(lab.getByRole('button', { name: 'Remove' }));
+    const row = lab.getByRole('group', { name: 'Confirm removing the Lab auth bootstrap' });
+    expect(document.activeElement).toBe(row);
+
+    if (how === 'Escape') fireEvent.keyDown(row, { key: 'Escape' });
+    else fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
+
+    expect(document.activeElement).toBe(lab.getByRole('button', { name: 'Remove' }));
+  });
+
+  it('moves focus into the bootstrap form and back to the button that opened it', async () => {
+    twoBootstraps();
+    renderTab();
+    const lab = await inRow('Lab auth');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add bootstrap' }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/Slug/));
+    // A held Enter that opened the form is cancelled, so it cannot submit it.
+    expect(fireEvent.keyDown(screen.getByLabelText(/Slug/), { key: 'Enter', repeat: true })).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add bootstrap' }));
+
+    const edit = lab.getByRole('button', { name: 'Edit' });
+    fireEvent.click(edit);
+    expect(document.activeElement).toBe(screen.getByLabelText(/Label/));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
+    expect(document.activeElement).toBe(edit);
   });
 
   it('refuses a slug the composite grammar cannot carry', async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addServiceCredentialPoolKey,
@@ -178,5 +178,18 @@ describe('ProviderCredentialPool', () => {
     await waitFor(() => expect(screen.queryByText('Backup key')).not.toBeInTheDocument());
     expect(removeServiceCredentialPoolKey).toHaveBeenCalledExactlyOnceWith(SERVICE.slug, BACKUP.id);
     expect(screen.getByRole('region', { name: 'Credential pool (1 key)' })).toBeVisible();
+  });
+
+  it.each(['Escape', 'Cancel'])('focuses the removal question and returns to Remove after %s', async (how) => {
+    await renderPool();
+    fireEvent.click(backupRow().getByRole('button', { name: 'Remove' }));
+    const row = backupRow().getByRole('group', { name: 'Confirm removing Backup key ••••5678' });
+    expect(document.activeElement).toBe(row);
+
+    if (how === 'Escape') fireEvent.keyDown(row, { key: 'Escape' });
+    else fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
+
+    expect(document.activeElement).toBe(backupRow().getByRole('button', { name: 'Remove' }));
   });
 });

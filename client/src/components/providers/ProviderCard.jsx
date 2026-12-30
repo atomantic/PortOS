@@ -108,7 +108,7 @@ export default function ProviderCard({
       className={`@container ${
         isCardDefault ? 'bg-port-accent/10' : 'bg-port-card'
       } border border-l-4 rounded-xl p-4 transition-colors duration-200 ${style.border} ${style.surface || ''} ${
-        isCardDefault ? 'ring-1 ring-port-accent/60' : ''
+        isCardDefault ? 'ring-1 ring-port-accent/60 focus:outline-2 focus:outline-port-accent' : ''
       }`}
     >
       <div className="flex flex-col @2xl:flex-row @2xl:items-start justify-between gap-3">
@@ -161,6 +161,7 @@ export default function ProviderCard({
             question={`Delete ${displayName}?${unified ? ' Both its CLI and TUI modes are removed.' : ''} Its saved settings and model defaults are gone for good.${isCardDefault ? ' This is your default provider. Features without their own provider stop until you set another default.' : ''}`}
             confirmText="Delete provider"
             autoFocus
+            dismissOnEscape
             aria-label={`Confirm deleting ${displayName}`}
             onConfirm={() => {
               setConfirmingDelete(false);

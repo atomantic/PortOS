@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from '../../lib/router/index.js';
 import useProviderCatalog, { __resetProviderCatalogCache } from '../../hooks/useProviderCatalog';
 
@@ -287,6 +287,20 @@ describe('ProviderServicesTab', () => {
     await waitFor(() => expect(api.deleteProviderService).toHaveBeenCalledWith('nvidia-nim', { silent: true }));
     await waitFor(() => expect(screen.queryByRole('article', { name: /NVIDIA NIM/ })).not.toBeInTheDocument());
     expect(screen.getByTestId('location')).toHaveTextContent('/ai/services');
+  });
+
+  it.each(['Escape', 'Cancel'])('returns focus to Delete when the confirmation is dismissed with %s', async (how) => {
+    renderTab('/ai/services/nvidia-nim');
+    const card = await screen.findByRole('article', { name: /NVIDIA NIM/ });
+    fireEvent.click(within(card).getByRole('button', { name: /Delete/ }));
+    const row = within(card).getByRole('group', { name: /Confirm deleting/ });
+    expect(document.activeElement).toBe(row);
+
+    if (how === 'Escape') fireEvent.keyDown(row, { key: 'Escape' });
+    else fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
+
+    expect(document.activeElement).toBe(within(card).getByRole('button', { name: /Delete/ }));
   });
 
   it('bounces a deep link to an unknown service back to the list', async () => {
