@@ -23,7 +23,7 @@ import { streamStoredZip } from '../../lib/streamingZip.js';
 import { planBeats } from '../../lib/worldBuilder/sceneBeats.js';
 import { readWorldScene } from './sceneAssembly.js';
 
-export const WORLD_MANIFEST_FORMAT = 'portos.world-manifest';
+const WORLD_MANIFEST_FORMAT = 'portos.world-manifest';
 
 const fileName = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'world';
 

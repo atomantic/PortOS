@@ -160,7 +160,7 @@ async function waitForModel(modelId, read, signal) {
 }
 
 /** Wait for one build of a Blender model to leave `running`; resolves to its record. */
-export async function waitForBlenderBuild(modelId, buildId, signal) {
+async function waitForBlenderBuild(modelId, buildId, signal) {
   const store = await import('../blenderModels/store.js');
   return waitForModel(modelId, async () => {
     const build = (await store.getModel(modelId))?.builds?.find((b) => b.id === buildId);
@@ -194,7 +194,7 @@ export async function readRenders(modelId, buildId, what, views = null) {
  * build, so wait for its jobs to settle. Returns `[{ label, path }]`, empty when
  * none rendered (no ffmpeg is fine; a failed render leaves none).
  */
-export async function buildRenders(modelId, buildId, signal) {
+async function buildRenders(modelId, buildId, signal) {
   const { blenderModelJobsSettled } = await import('../blenderModels/jobs.js');
   signal.throwIfAborted();
   await new Promise((resolve, reject) => {
@@ -206,7 +206,7 @@ export async function buildRenders(modelId, buildId, signal) {
 }
 
 /** The reviewer's images: the concept's view images (and the model before a change), then renders of the built model. */
-export const modelReviewImages = (context, renders) => [
+const modelReviewImages = (context, renders) => [
   ...context.images.filter((image) => !image.type).map((image) => (image.mediaKey ? { label: `${image.label} (reference)`, path: image.path } : image)),
   ...renders,
 ];
@@ -219,7 +219,7 @@ const MOVING = [
 ].join('\n');
 
 /** The reviewer prompt for `modelReviewImages(context, renders)`. */
-export function buildModelReviewPrompt(context, renders) {
+function buildModelReviewPrompt(context, renders) {
   return [
     'You are the reviewer for a 3D world. Compare a built 3D model with the reference views it was built from.',
     ...subjectLines(context),

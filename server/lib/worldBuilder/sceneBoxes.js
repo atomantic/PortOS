@@ -14,7 +14,7 @@ const rad = (deg) => (deg * Math.PI) / 180;
 const sideways = (tip) => tip.toward === 'left' || tip.toward === 'right';
 
 /** An asset's box once it has tipped over, not yet turned. */
-export function tippedSize(size, tip) {
+function tippedSize(size, tip) {
   if (!tip) return size;
   const along = sideways(tip) ? 'x' : 'y';
   const cos = Math.abs(Math.cos(rad(tip.deg)));

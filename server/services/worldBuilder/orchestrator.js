@@ -47,7 +47,7 @@ const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 // room above that: a run cut off at the limit loses the finished work. The person can stop the run at any time.
 const MODEL_TIMEOUT_MS = 45 * 60 * 1000;
 // Builds running at once across all projects; the rest wait queued (each build runs Blender and an agent).
-export const WORLD_BUILD_CONCURRENCY = 2;
+const WORLD_BUILD_CONCURRENCY = 2;
 // Queued builds in start order, and the build runs holding a slot (running, or admitted and about to run).
 // Admission decides and reserves synchronously, so overlapping requests cannot exceed the cap or build one concept twice.
 const buildQueue = [];
