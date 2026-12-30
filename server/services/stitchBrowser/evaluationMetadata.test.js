@@ -15,14 +15,36 @@ const decide = assessmentId => ({ decisions: [{ workspaceId: entry.workspaceId, 
 
 describe('app-wide Stitch assessment decisions', () => {
   it('retains all exact ranks, accepts an alternative or skip rather than assuming rank one', () => {
-    const cohort = parseEvaluationAssessments(entry, [insight], [solution(2), solution(1)]);
-    expect(cohort[0].assessments.map(item => item.rank)).toEqual([1, 2]);
+    const cohort = parseEvaluationAssessments(entry, [insight], [solution(3), solution(2), solution(1)]);
+    expect(cohort[0].assessments.map(item => item.rank)).toEqual([1, 2, 3]);
+    expect(validateStitchEvaluationOutput(decide('item-3'), cohort)).toEqual(decide('item-3').decisions);
     expect(validateStitchEvaluationOutput(decide('item-2'), cohort)).toEqual(decide('item-2').decisions);
     expect(validateStitchEvaluationOutput(decide(null), cohort)).toEqual(decide(null).decisions);
     expect(validateStitchEvaluationOutput(decide('unknown'), cohort)).toBeNull();
     expect(validateStitchEvaluationOutput({ decisions: [...decide(null).decisions, ...decide('item-2').decisions] }, cohort)).toBeNull();
     expect(validateStitchEvaluationOutput({ decisions: [] }, cohort)).toBeNull();
     expect(stitchEvaluationFingerprint(cohort)).not.toBe(stitchEvaluationFingerprint(parseEvaluationAssessments(entry, [insight], [solution(1), solution(2, { title: 'Changed' })])));
+  });
+  it('preserves every option in a realistic multi-loop-sized cohort without embedding full implementation plans', () => {
+    const insights = Array.from({ length: 36 }, (_, index) => ({
+      ...insight, name: `${root}/insights/insight-${index}`, title: `Improve area ${index}`,
+    }));
+    const markdown = 'A detailed implementation plan. '.repeat(190);
+    const options = insights.flatMap((value, index) => [1, 2].map(rank => solution(rank, {
+      name: `${root}/assessments/item-${index}-${rank}`, insights: [value.name],
+      spec: { summary: `Focused improvement for area ${index}, alternative ${rank}`, specMarkdown: markdown },
+    })));
+    const cohort = parseEvaluationAssessments(entry, insights, options);
+    expect(cohort).toHaveLength(36);
+    expect(cohort.flatMap(item => item.assessments)).toHaveLength(72);
+    expect(Buffer.byteLength(JSON.stringify(cohort))).toBeLessThan(96_000);
+    expect(cohort[0].assessments[0]).toMatchObject({ summary: expect.any(String), specSha256: expect.stringMatching(/^[a-f0-9]{64}$/), axes: expect.any(Object) });
+    expect(cohort[0].assessments[0]).not.toHaveProperty('spec');
+    const amended = structuredClone(options);
+    amended[0].spec.specMarkdown += '\nA late edit to the plan';
+    expect(stitchEvaluationFingerprint(parseEvaluationAssessments(entry, insights, amended))).not.toBe(stitchEvaluationFingerprint(cohort));
+    const decisions = cohort.map(item => ({ workspaceId: item.workspaceId, insightId: item.insightId, assessmentId: item.assessments[1].itemId, rationale: 'Prefer smaller scope' }));
+    expect(validateStitchEvaluationOutput({ decisions }, cohort)).toEqual(decisions);
   });
   it('rejects mixed generations, missing/duplicate ranks, wrong insight and duplicate names', () => {
     for (const options of [[solution(2)], [solution(1), solution(1)], [solution(1), solution(2, { solutionSetInfo: { generationId: 'different', recommendedRank: 2 } })],

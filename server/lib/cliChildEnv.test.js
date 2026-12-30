@@ -229,6 +229,19 @@ describe('buildCliChildEnv — public-review profile', () => {
     expect(env).not.toHaveProperty('PRIVATE_APP_SETTING');
   });
 
+  it('strips ambient, provider and inherited PortOS/forge credentials from Stitch evaluation', () => {
+    const env = buildCliChildEnv({
+      baseEnv: { PATH: '/usr/bin', HOME: '/home/example', PORTOS_API_TOKEN: 'ambient', GH_TOKEN: 'ambient-gh' },
+      before: { PORTOS_API_TOKEN: 'session', GITHUB_TOKEN: 'forge' },
+      provider: { command: 'claude', envVars: { PORTOS_API_TOKEN: 'override', GH_TOKEN: 'provider-forge', ANTHROPIC_BASE_URL: 'http://127.0.0.1:11434', ANTHROPIC_AUTH_TOKEN: 'local-only' } },
+      cwd: '/tmp/stitch-evaluation',
+      safetyProfile: 'stitch-evaluation',
+    });
+    expect(env.PWD).toBe('/tmp/stitch-evaluation');
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('local-only');
+    for (const name of ['PORTOS_API_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN']) expect(env).not.toHaveProperty(name);
+  });
+
   it('applies the same allowlist after all provider and inherited layers are composed', () => {
     const env = buildCliChildEnv({
       baseEnv: { PATH: '/usr/bin', GH_TOKEN: 'ambient' },

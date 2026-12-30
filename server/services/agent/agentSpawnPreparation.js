@@ -18,6 +18,7 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isDeepStrictEqual } from 'node:util';
+import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 
 const ROOT_DIR = PATHS.root;
 
@@ -38,6 +39,10 @@ export function createAgentSpawnContext(task) {
   };
 
   context.cleanupOnError = async (error) => {
+    if (isStitchEvaluationTask(context.task)) await import('../stitchBrowser/evaluationTask.js')
+      .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.task))
+      .catch(err => emitLog('warn', `Failed to retire Stitch evaluation preparation: ${err.message}`, { taskId: context.task.id }));
+
     if (context.claimAcquired) {
       await updateTask(context.task.id, { metadata: buildRelease() }, context.task.taskType || 'user').catch((err) => {
         emitLog('warn', `Failed to release claim for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });

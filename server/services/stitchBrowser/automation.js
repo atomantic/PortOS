@@ -322,16 +322,21 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         if (!Array.isArray(metadata.cohort) || metadata.workspaceLabel !== workspace.label) throw problem('Stitch cohort could not be verified.');
         loops.push({ workspaceId: binding.workspaceId, loopId: loop.loopId, loopName: loop.loopName, mode: metadata.mode });
         for (const item of metadata.cohort) {
-          const eligible = metadata.mode === 'CREATE_SUGGESTIONS' && !related.some(saved => saved.startedInsightIds?.includes(item.insightId)
+          const attempted = related.some(saved => saved.startedInsightIds?.includes(item.insightId)
             || saved.lastStart?.insightId === item.insightId || item.assessments.some(assessment => saved.startedIds.includes(assessment.itemId)));
-          const candidate = { ...item, assessments: item.assessments.map(assessment => ({ ...assessment, selectable: eligible && assessment.selectable })) };
+          const unavailableReason = attempted || item.assessments.some(assessment => assessment.taskCreated) ? 'A task already exists or a Start was attempted for this insight.'
+            : metadata.mode !== 'CREATE_SUGGESTIONS' ? 'Native Stitch automation is active; PortOS cannot Start this loop.'
+              : !item.assessments.length ? 'No assessment generation is available yet.'
+                : !item.assessments.some(assessment => assessment.selectable) ? 'Every assessment has high or unverified risk.' : null;
+          const candidate = { ...item, ...(unavailableReason ? { unavailableReason } : {}),
+            assessments: item.assessments.map(assessment => ({ ...assessment, selectable: !unavailableReason && assessment.selectable })) };
           const key = `${item.workspaceId}/${item.insightId}`;
           const previous = byInsight.get(key);
           if (previous) {
             // A shared insight must have exactly the same generation and
             // proposal data in both loops. Keep the first verified loop that
             // can legally Start it; native-active loops cannot grant authority.
-            const comparable = ({ loopId, loopName, assessments, ...rest }) => ({ ...rest, assessments: assessments.map(({ selectable, ...assessment }) => assessment) });
+            const comparable = ({ loopId, loopName, unavailableReason, assessments, ...rest }) => ({ ...rest, assessments: assessments.map(({ selectable, ...assessment }) => assessment) });
             if (stitchEvaluationFingerprint(comparable(previous)) !== stitchEvaluationFingerprint(comparable(candidate))) throw problem('Shared insight assessments disagree across loops.');
             if (!previous.assessments.some(value => value.selectable) && candidate.assessments.some(value => value.selectable)) byInsight.set(key, candidate);
           } else byInsight.set(key, candidate);
@@ -350,7 +355,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     try {
       const snapshot = await readEvaluationCohort(grant);
       if (!snapshot.cohort.length) {
-        await recordEvaluation(grant, 'held', 'No active insights to evaluate in the current app roster.', []);
+        await recordEvaluation(grant, 'held', `No active insights to evaluate in ${snapshot.loops.length} loops.`, []);
         return null;
       }
       return { grant, ...snapshot };
@@ -393,9 +398,10 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
       const assessment = item.assessments.find(value => value.itemId === decision.assessmentId);
       const recommended = item.assessments.find(value => value.rank === 1);
-      return { ...decision, loopId: item.loopId, selection: assessment ? assessment.rank === 1 ? 'default' : 'alternative' : 'skip',
-        ...(recommended ? { recommendedAssessmentId: recommended.itemId, recommendedTitle: scrubSecretTokens(recommended.solutionTitle).slice(0, 500) } : {}), rationale: scrubSecretTokens(decision.rationale).slice(0, 1000), loopName: item.loopName, insightTitle: scrubSecretTokens(item.insightTitle).slice(0, 500),
-        ...(assessment ? { solutionTitle: scrubSecretTokens(assessment.solutionTitle).slice(0, 500), chosenRank: assessment.rank } : {}), outcome: assessment ? 'selected' : 'skipped' };
+      const unavailable = !item.assessments.some(option => option.selectable);
+      return { ...decision, loopId: item.loopId, selection: unavailable ? 'held' : assessment ? assessment.rank === 1 ? 'default' : 'alternative' : 'skip',
+        ...(recommended ? { recommendedAssessmentId: recommended.itemId, recommendedTitle: scrubSecretTokens(recommended.solutionTitle).slice(0, 500) } : {}), rationale: unavailable ? item.unavailableReason || 'No selectable assessment.' : scrubSecretTokens(decision.rationale).slice(0, 1000), loopName: item.loopName, insightTitle: scrubSecretTokens(item.insightTitle).slice(0, 500),
+        ...(assessment ? { solutionTitle: scrubSecretTokens(assessment.solutionTitle).slice(0, 500), chosenRank: assessment.rank } : {}), outcome: unavailable ? 'held' : assessment ? 'selected' : 'skipped' };
     });
     try {
       const fresh = await readEvaluationCohort(grant);
@@ -416,7 +422,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         if (decision.outcome === 'uncertain' || decision.outcome === 'held') break;
       }
       for (const decision of decisions) if (decision.outcome === 'selected') decision.outcome = 'held';
-      const outcome = decisions.some(d => d.outcome === 'uncertain') ? 'uncertain' : decisions.some(d => d.outcome === 'held') ? 'held' : grant.dryRun ? 'dry-run' : 'completed';
+      const outcome = decisions.some(d => d.outcome === 'uncertain') ? 'uncertain' : decisions.some(d => d.outcome === 'held' && d.selection !== 'held') ? 'held' : grant.dryRun ? 'dry-run' : 'completed';
       await recordEvaluation(grant, outcome, 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
       return outcome !== 'held' && outcome !== 'uncertain';
     } catch (error) {

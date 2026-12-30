@@ -125,6 +125,16 @@ import { creativeDirectorScratchCwd, doReviewScratchCwd } from '../../lib/spawnC
 
 beforeEach(() => { vi.clearAllMocks(); recoveryCheck.mockReset().mockResolvedValue(null); pendingGuardCheck.mockReset().mockResolvedValue(null); listWorktrees.mockResolvedValue([]); });
 
+it('isolates a Stitch evaluation from its managed checkout even with conflicting worktree options', async () => {
+  const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
+  const agentId = 'agent-stitch-fixture';
+  const result = await prepareAgentWorkspace({ agentId, task: { id: 'stitch-fixture', metadata: { app: 'app-123', analysisType: 'stitch-evaluation', useWorktree: true, openPR: true } } });
+  expect(result).toMatchObject({ outcome: 'ready', workspacePath: privateSecurityScratchCwd(agentId), worktreeInfo: null, resolvedApp: null });
+  expect(ensureDir).toHaveBeenCalledWith(privateSecurityScratchCwd(agentId));
+  expect(getAppWorkspace).not.toHaveBeenCalled();
+  expect(createWorktree).not.toHaveBeenCalled();
+  expect(ensureLatest).not.toHaveBeenCalled();
+});
 describe('Feature Agent manual-task workspace', () => {
   it('pulls the latest source checkout before creating distinct standard worktrees without adopting the old feature checkout', async () => {
     ensureLatest.mockResolvedValue({ success: true, branch: 'main', conflict: false, upToDate: false });

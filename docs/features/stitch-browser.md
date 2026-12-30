@@ -109,11 +109,11 @@ task. The task is on-demand by default. Changing back to Direct explicitly
 resumes any previously enabled direct schedules.
 
 Each task gathers a complete current CLI roster and all active insight
-assessment options across that app's loops, screens external text and evaluates
+assessment options across that app's loops, screens the complete candidate summaries, comparison axes and insight context (the full implementation plans are fingerprinted for freshness, not transmitted to the model) and evaluates
 one app-wide cohort in a tool-free model invocation. It sees a bounded subset
 of relevant committed repository files (not working-tree changes, credentials,
 or an unrestricted repository agent). Unrecognized, oversized, incomplete or
-changed metadata holds the cohort rather than guessing. The model returns
+changed metadata holds the cohort rather than guessing. A cohort with no eligible assessment records the held insights without invoking a model. The model returns
 one exact assessment ID or a local skip with a reason for each insight. A
 skip is a local report, never a remote dismissal. Medium- and low-risk
 alternatives may be selected; high/unknown-risk, ambiguous and already-started

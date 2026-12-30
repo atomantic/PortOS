@@ -679,6 +679,10 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
   }
   await consumeInterruptedBreadcrumb(agentId, agentMetadata, wasInterrupted);
   if (isPrivateSecurityTask({ metadata: agentMetadata }) || isStitchEvaluationTask({ metadata: agentMetadata })) await removePrivateSecurityScratch(agentId);
+  if (isStitchEvaluationTask(task)) await import('../stitchBrowser/evaluationTask.js')
+    .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(task))
+    .catch(err => emitLog('warn', `Failed to retire orphaned Stitch evaluation: ${err.message}`, { taskId, agentId }));
+
 
   if (guard) return ORPHAN_GUARD_HANDLERS[guard](ctx);
   // A commit alone cannot prove a merged release PR, including for an older

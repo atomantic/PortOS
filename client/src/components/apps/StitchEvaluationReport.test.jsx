@@ -42,6 +42,20 @@ describe('Stitch evaluation report', () => {
     expect(screen.getByText('Start confirmed')).toBeInTheDocument();
   });
 
+  it('separates a deterministic held insight from one voluntary skip and displays rank C exactly', () => {
+    show({ lastResult, lastDecisions: [
+      decision('ineligible', 'held', 'held', { assessmentId: null, chosenRank: undefined, rationale: 'Native mode active' }),
+      decision('skip', 'skip', 'skipped'),
+      decision('third', 'alternative', 'dry-run', { chosenRank: 3 }),
+    ] });
+    const choices = within(screen.getByLabelText('Evaluation choices'));
+    expect(choices.getByText('1 skipped')).toBeInTheDocument();
+    expect(choices.getByText('1 held or invalid')).toBeInTheDocument();
+    expect(choices.getByText('1 alternative')).toBeInTheDocument();
+    expect(screen.getByText('Chosen C: Chosen third')).toBeInTheDocument();
+    expect(screen.getByText('Reason: Native mode active')).toBeInTheDocument();
+  });
+
   it('shows an invalid latest report without attaching old decisions, with history accessible on deliberate selection', () => {
     const previous = { ...lastResult, id: 'previous', decisions: [decision('legacy-alt', 'alternative', 'started')] };
     const invalid = { at: '2026-01-03T00:00:00Z', outcome: 'invalid', message: 'Invalid model output' };

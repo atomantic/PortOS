@@ -22,6 +22,9 @@ import { finalizeMalwareScan } from '../malwareScanReports.js';
  * Shared between handleAgentCompletion (runner mode) and spawnDirectly (direct mode).
  */
 export async function processAgentCompletion(agentId, task, success) {
+  if (isStitchEvaluationTask(task)) await import('../stitchBrowser/evaluationTask.js')
+    .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(task))
+    .catch(err => emitLog('warn', `Failed to retire Stitch evaluation preparation: ${err.message}`, { taskId: task.id }));
   // Private findings must not reach a later cloud prompt.
   if (isPrivateSecurityTask(task) || isStitchEvaluationTask(task)) {
     const { rm } = await import('node:fs/promises');

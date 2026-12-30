@@ -1,5 +1,6 @@
 /** Strict machine-local Stitch browser loop configuration and persisted outcome schemas. */
 import { z } from './schema/index.js';
+import { STITCH_EVALUATION_MAX_INSIGHTS } from './stitchEvaluationPolicy.js';
 
 const safeId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 const repoSlug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/);
@@ -34,7 +35,7 @@ export const stitchEvaluationConfigSchema = z.object({
 }).strict();
 const evaluationDecisionSchema = z.object({
   workspaceId: safeId, insightId: safeId, assessmentId: safeId.nullable(),
-  rationale: z.string().max(1000), loopId: safeId.optional(), recommendedAssessmentId: safeId.optional(), recommendedTitle: z.string().max(500).optional(), chosenRank: z.number().int().min(1).max(26).optional(), selection: z.enum(['default', 'alternative', 'skip']).optional(), loopName: z.string().max(160).optional(),
+  rationale: z.string().max(1000), loopId: safeId.optional(), recommendedAssessmentId: safeId.optional(), recommendedTitle: z.string().max(500).optional(), chosenRank: z.number().int().min(1).max(26).optional(), selection: z.enum(['default', 'alternative', 'skip', 'held']).optional(), loopName: z.string().max(160).optional(),
   insightTitle: z.string().max(500).optional(), solutionTitle: z.string().max(500).optional(),
   outcome: z.enum(['skipped', 'selected', 'dry-run', 'started', 'held', 'uncertain']).optional(),
 }).strict();
@@ -44,8 +45,8 @@ const evaluationAppSchema = z.object({
   ownerInstanceId: safeId, revision: z.number().int().min(1),
   bindings: z.array(z.object({ workspaceId: safeId, workspaceSlug: safeId, repoSlug }).strict()).max(32),
   lastResult: evaluationResultSchema.nullable(),
-  lastDecisions: z.array(evaluationDecisionSchema).max(80),
-  reports: z.array(evaluationResultSchema.extend({ id: safeId, decisions: z.array(evaluationDecisionSchema).max(80) })).max(10).default([]),
+  lastDecisions: z.array(evaluationDecisionSchema).max(STITCH_EVALUATION_MAX_INSIGHTS),
+  reports: z.array(evaluationResultSchema.extend({ id: safeId, decisions: z.array(evaluationDecisionSchema).max(STITCH_EVALUATION_MAX_INSIGHTS) })).max(10).default([]),
   rateLimitUntil: timestamp.optional(),
 }).strict();
 const outcomeSchema = z.object({

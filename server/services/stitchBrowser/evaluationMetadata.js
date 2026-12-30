@@ -1,4 +1,5 @@
 /** Parse a complete official assessment generation for each active Stitch insight. */
+import { createHash } from 'node:crypto';
 import { STITCH_EVALUATION_MAX_INSIGHTS, STITCH_EVALUATION_MAX_COHORT_BYTES } from '../../lib/stitchEvaluationPolicy.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -9,6 +10,14 @@ const text = (value, max, optional = false) => {
   if (optional && value == null) return '';
   if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) fail();
   return value;
+};
+// Keep exact full specification identity without multiplying the model's input
+// by every generated implementation plan. The complete summary, insight and
+// comparison axes remain decision evidence; the markdown is not excerpted or
+// silently represented as content the evaluator read.
+const specFingerprint = value => {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) fail();
+  return createHash('sha256').update(value, 'utf8').digest('hex');
 };
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : fail();
 
@@ -59,7 +68,7 @@ export function parseEvaluationAssessments(entry, insights, assessments) {
     if (!item || assessment.insights[0] !== `${root}/insights/${insightId}`) fail();
     const axes = parseAxes(assessment.comparisonData);
     item.assessments.push({ itemId, rank, generation, solutionTitle: text(assessment.title, 500),
-      summary: text(assessment.spec?.summary, 8000), spec: text(assessment.spec?.specMarkdown, 24000), axes,
+      summary: text(assessment.spec?.summary, 8000), specSha256: specFingerprint(assessment.spec?.specMarkdown), axes,
       createdAt: date(assessment.createTime), updatedAt: date(assessment.updateTime), taskCreated: assessment.taskCreated === true,
       selectable: ['LOW', 'MEDIUM'].includes(axes.risk.level) });
   }

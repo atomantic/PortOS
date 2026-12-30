@@ -660,6 +660,17 @@ describe('app-wide scheduled evaluator', () => {
     expect(next.reports).toHaveLength(2);
     expect(next.reports[1].decisions).toHaveLength(2);
   });
+  it('distinguishes deterministic ineligible insights from voluntary model skips', async () => {
+    await setupEvaluation();
+    readMetadata.mockImplementation(async entry => ({ mode: entry.loopId === 'loop-2' ? 'CREATE_ASSETS' : 'CREATE_SUGGESTIONS',
+      workspaceLabel: 'Example repo', cohort: cohortFor(entry.loopId) }));
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    const decisions = (await store.read()).evaluationApps[0].lastDecisions;
+    expect(decisions[0]).toMatchObject({ selection: 'alternative', outcome: 'dry-run' });
+    expect(decisions[1]).toMatchObject({ selection: 'held', outcome: 'held', rationale: expect.stringContaining('Native Stitch') });
+    expect(browser).toHaveBeenCalledTimes(1);
+  });
   it('holds a changed cohort, and local dry-run revocation does not need discovery', async () => {
     const discover = await setupEvaluation(false);
     const snapshot = await service.prepareEvaluation(target.appId);
@@ -684,6 +695,25 @@ describe('app-wide scheduled evaluator', () => {
     expect(state.entries[0].lastStart).toBeNull();
     expect(state.entries[0].startedIds).toEqual([]);
     expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe('held');
+  });
+  it('stops a multi-loop delivery on rate-limit, preserving the first confirmed receipt and install-wide cooldown', async () => {
+    await setupEvaluation(false);
+    const second = structuredClone(payload);
+    second.decisions[1].assessmentId = 'item-4';
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => {
+      if (args[0].loopId === 'loop-2') throw Object.assign(new Error('429'), { stitchReason: 'browser-rate-limited' });
+      return actualBrowser(...args);
+    });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(await service.executeEvaluation(snapshot, second)).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    const state = await store.read();
+    expect(state.entries.find(entry => entry.loopId === target.loopId).lastStart).toMatchObject({ state: 'confirmed', itemId: 'item-2' });
+    expect(state.entries.find(entry => entry.loopId === 'loop-2').lastStart).toBeNull();
+    expect(state.evaluationApps[0].lastDecisions.map(decision => decision.outcome)).toEqual(['started', 'held']);
+    expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
+    expect(await service.prepareEvaluation(target.appId)).toBeNull();
   });
   it('rejects direct enable and native mutation while app mode is evaluate; confirms exact B once', async () => {
     await setupEvaluation(false);

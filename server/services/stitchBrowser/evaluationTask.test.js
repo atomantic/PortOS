@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execGit } from '../../lib/execGit.js';
-import { buildTaskInput, collectStitchEvaluationContext, processTaskOutput } from './evaluationTask.js';
+import { abandonStitchEvaluation, buildTaskInput, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, processTaskOutput } from './evaluationTask.js';
 import { getTaskInputHook, getTaskOutputHook, isProgrammaticIoTaskType } from '../taskTypeHooks.js';
 import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
 
@@ -31,7 +31,8 @@ describe('Stitch scheduled task input and output boundary', () => {
     expect(screen).toHaveBeenCalledTimes(1);
     expect(screen.mock.calls[0][0]).toMatchObject({ source: 'stitch-recommendation', policy: { classifierMode: 'required' } });
     expect(collect).toHaveBeenCalledExactlyOnceWith(app.repoPath, snapshot.cohort);
-    const task = { metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    const task = { id: 'task-fixture', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    await prepareStitchEvaluationPrompt(task, { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }) });
     const execute = vi.fn(async () => true);
     const deps = { execute, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
     const output = { appId: app.id, task, success: true, payload };
@@ -41,16 +42,72 @@ describe('Stitch scheduled task input and output boundary', () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it('records nonempty but entirely ineligible cohorts without screening or invoking a model', async () => {
+    const screen = vi.fn();
+    const collect = vi.fn();
+    const report = vi.fn();
+    const ineligible = { ...snapshot, cohort: snapshot.cohort.map(item => ({
+      ...item, assessments: item.assessments.map(assessment => ({ ...assessment, selectable: false })),
+    })) };
+    expect(await buildTaskInput({ app }, { prepare: async () => ineligible, screen, collect, record: report })).toMatchObject({ skip: { reason: 'stitch-evaluation-no-selectable-options' } });
+    expect(screen).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledWith(ineligible.grant, 'held', expect.stringContaining('No eligible assessments'), [
+      expect.objectContaining({ loopId: 'loop', insightId: 'insight', assessmentId: null, recommendedAssessmentId: 'rank-one', outcome: 'held' }),
+    ]);
+  });
+
   it('holds incomplete or malicious decisions, records invalid, never dispatches', async () => {
     const input = await buildTaskInput({ app }, { prepare: async () => snapshot,
       screen: async () => ({ ok: true, safe: true }), collect: async () => ({ commit, files: [], omitted: 0 }) });
-    const task = { metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    const task = { id: 'task-fixture', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    await prepareStitchEvaluationPrompt(task, { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }) });
     const execute = vi.fn();
     const report = vi.fn();
     expect(await processTaskOutput({ appId: app.id, task, success: true,
       payload: { decisions: [{ ...payload.decisions[0], assessmentId: 'unknown' }] } }, { execute, report })).toMatchObject({ accepted: false });
     expect(report).toHaveBeenCalledWith(snapshot.grant, 'invalid', expect.any(String));
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('does not expire the active model after long inference, but reports expired unclaimed input and refuses stale output', async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const deps = { prepare: async () => snapshot, screen: async () => ({ ok: true, safe: true }), collect: async () => ({ commit, files: [], omitted: 0 }) };
+      const promptDeps = { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
+      const input = await buildTaskInput({ app }, deps);
+      const task = { id: 'long-task', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+      await prepareStitchEvaluationPrompt(task, promptDeps);
+      clock.mockReturnValue(now + 3 * 60 * 60_000);
+      expect(await buildTaskInput({ app }, deps)).toMatchObject({ skip: { reason: 'stitch-evaluation-already-prepared' } });
+      const execute = vi.fn(async () => true);
+      expect(await processTaskOutput({ appId: app.id, success: true, payload, task }, { ...promptDeps, execute })).toMatchObject({ accepted: true });
+      expect(execute).toHaveBeenCalledTimes(1);
+      const stale = await buildTaskInput({ app }, deps);
+      const queued = { id: 'queued-task', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...stale.hookMetadata } };
+      clock.mockReturnValue(now + 4 * 60 * 60_000);
+      await expect(prepareStitchEvaluationPrompt(queued, promptDeps)).rejects.toThrow(/unavailable/);
+      expect(promptDeps.report).toHaveBeenCalledWith(snapshot.grant, 'held', expect.stringContaining('expired'));
+      expect(await processTaskOutput({ appId: app.id, success: true, payload, task: queued }, { ...promptDeps, execute })).toMatchObject({ accepted: false });
+      expect(execute).toHaveBeenCalledTimes(1);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('retires an abandoned active snapshot and allows a new app preparation', async () => {
+    const deps = { prepare: async () => snapshot, screen: async () => ({ ok: true, safe: true }), collect: async () => ({ commit, files: [], omitted: 0 }) };
+    const input = await buildTaskInput({ app }, deps);
+    const task = { id: 'abandoned', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    const promptDeps = { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
+    await prepareStitchEvaluationPrompt(task, promptDeps);
+    expect(await abandonStitchEvaluation(task, promptDeps)).toBe(true);
+    expect(promptDeps.report).toHaveBeenCalledWith(snapshot.grant, 'held', expect.stringContaining('before a validated decision'));
+    const execute = vi.fn();
+    expect(await processTaskOutput({ appId: app.id, success: true, payload, task }, { ...promptDeps, execute })).toMatchObject({ accepted: false });
+    expect(execute).not.toHaveBeenCalled();
+    const next = await buildTaskInput({ app }, deps);
+    expect(next.hookMetadata.stitchEvaluationId).not.toBe(input.hookMetadata.stitchEvaluationId);
+    await abandonStitchEvaluation({ ...task, metadata: { ...task.metadata, ...next.hookMetadata } }, promptDeps);
   });
 
   it('reads committed relevant content only, excluding secret filenames and untracked edits', async () => {

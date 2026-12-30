@@ -1,10 +1,10 @@
-/** Stitch app-wide decision contract, bounded cohort identity,. */
+/** Stitch app-wide decision contract, bounded cohort identity. */
 import { createHash } from 'node:crypto';
 import { z } from './schema/index.js';
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
-export const STITCH_EVALUATION_MAX_INSIGHTS = 80;
-export const STITCH_EVALUATION_MAX_COHORT_BYTES = 96_000;
+export const STITCH_EVALUATION_MAX_INSIGHTS = 256;
+export const STITCH_EVALUATION_MAX_COHORT_BYTES = 384_000;
 // A complete response must cover every insight in the prepared cohort. A skip
 // is only a local judgment; never a remote dismiss or mutation.
 export const stitchEvaluationOutputSchema = z.object({
