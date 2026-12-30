@@ -40,6 +40,7 @@ function configValues(agent) {
     providerId: agent?.providerId || '',
     model: agent?.model || '',
     effort: agent?.effort || '',
+    executionOptions: agent?.executionOptions || {},
     review: agent?.review || {},
     autonomyLevel: agent?.autonomyLevel || 'assistant',
     priority: agent?.priority || 'MEDIUM',
@@ -288,7 +289,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
       <div className="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-medium text-port-text-muted uppercase tracking-wider">AI Provider Override</h2>
         <AgentJobProviderFields
-          data={{ providerId: form.providerId, model: form.model, effort: form.effort }}
+          data={{ providerId: form.providerId, model: form.model, effort: form.effort, executionOptions: form.executionOptions }}
           providers={providers}
           activeProviderId={activeProviderId}
           onChange={setAiProvider}
