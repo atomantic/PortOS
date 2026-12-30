@@ -1,4 +1,5 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
+import { pinPlatform } from '../lib/testHelper.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
@@ -214,11 +215,11 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
     const oldBinary = join(NVM_DIR, 'versions', 'node', running, 'bin', 'node');
     const agentPath = join(TMP, 'Library', 'LaunchAgents', `pm2.${userInfo().username}.plist`);
     const oldAgent = `<string>${dirname(oldBinary)}:/usr/bin</string>`;
-    const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
     let completion;
+    let restorePlatform;
 
     beforeEach(() => {
-      Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' });
+      restorePlatform = pinPlatform('darwin');
       mkdirSync(dirname(agentPath), { recursive: true });
       writeFileSync(agentPath, oldAgent);
       writeFileSync(ENV_PATH, `PORTOS_NODE_INTERPRETER=${oldBinary}\n`);
@@ -229,7 +230,7 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
     });
 
     afterEach(() => {
-      Object.defineProperty(process, 'platform', realPlatform);
+      restorePlatform();
       rmSync(agentPath, { force: true });
       vi.restoreAllMocks();
     });
