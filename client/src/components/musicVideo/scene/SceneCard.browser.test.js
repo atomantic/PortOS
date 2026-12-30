@@ -451,7 +451,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' }).click();
       const still = page.getByRole('region', { name: 'Still' });
       await still.getByRole('button', { name: 'Image model for this start frame take', exact: true }).click();
-      await still.getByRole('button', { name: 'Refine', exact: true }).first().click();
+      await still.getByRole('button', { name: 'Edit', exact: true }).first().click();
       await still.getByLabel('Render on').first().selectOption('codex');
       await still.getByRole('textbox', { name: 'What to change' }).waitFor();
       const outside = await still.evaluate(region => [...region.querySelectorAll('button, select, input, textarea')]
