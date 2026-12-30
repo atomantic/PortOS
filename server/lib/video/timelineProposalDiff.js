@@ -3,7 +3,8 @@
  *
  * It compares the two lanes as they play, not the operations, so an operation that ends up changing nothing is not
  * listed and a fade that had to shrink with its clip is. Overlays, audio tracks and scene looks keep their absolute
- * times in every video-lane edit, so each is checked for a different picture under it and for the end of the cut.
+ * times in a video-lane edit unless they are attached to a clip, so each is checked for a new start, for a different
+ * picture under it and for the end of the cut.
  */
 
 import { isWholeShotSignal } from '../musicVideo/signalTuning.js';
@@ -38,18 +39,22 @@ function shotAt(spans, sec) {
 
 const sameShot = (a, b) => a?.index === b?.index && Math.abs((a?.sourceSec ?? 0) - (b?.sourceSec ?? 0)) < SAME_SEC;
 
-/** The parts of the program, up to the end of the shorter cut, in which the two cuts show another picture. */
-function differingRanges(before, after) {
-  const end = Math.min(totalOf(before), totalOf(after));
-  const edges = [...new Set([0, end, ...[...before, ...after].flatMap(({ startSec, heldFromSec }) => [startSec, heldFromSec])])]
-    .filter((sec) => sec <= end).sort((a, b) => a - b);
-  return edges.slice(1).flatMap((to, i) => {
-    const from = edges[i];
-    if (to - from < SAME_SEC) return [];
+/**
+ * How far into an entry of `durationSec` the two cuts first show another picture under it, or null. The entry starts at
+ * `wasSec` in one cut and at `nowSec` in the other. Only the part inside both cuts counts.
+ */
+function firstOtherPicture(before, after, { wasSec, nowSec, durationSec }) {
+  const end = Math.min(durationSec, totalOf(before) - wasSec, totalOf(after) - nowSec);
+  const edgesOf = (spans, startSec) => spans.flatMap((span) => [span.startSec - startSec, span.heldFromSec - startSec]);
+  const edges = [...new Set([0, end, ...edgesOf(before, wasSec), ...edgesOf(after, nowSec)])]
+    .filter((sec) => sec >= 0 && sec <= end).sort((a, b) => a - b);
+  const at = edges.findIndex((from, i) => {
+    const to = edges[i + 1];
+    if (to === undefined || to - from < SAME_SEC) return false;
     const inset = (to - from) / 1000;
-    const same = [from + inset, to - inset].every((sec) => sameShot(shotAt(before, sec), shotAt(after, sec)));
-    return same ? [] : [{ from, to }];
+    return [from + inset, to - inset].some((sec) => !sameShot(shotAt(before, wasSec + sec), shotAt(after, nowSec + sec)));
   });
+  return at < 0 ? null : edges[at];
 }
 
 function clipChanges(base, parts, after) {
@@ -137,30 +142,40 @@ function clipEffects(base, parts, before, after) {
   return affected;
 }
 
-/** How a video-lane edit reaches the entries that keep their own program time. */
-function freeLaneEffects(project, before, after) {
+/** How a video-lane edit reaches the other lanes. `proposed` has the overlays and audio with attached entries moved. */
+function freeLaneEffects(project, proposed, before, after) {
   const [originalSec, proposedSec] = [totalOf(before), totalOf(after)];
-  const ranges = differingRanges(before, after);
+  const timed = (lane, entries, moved) => (entries || []).map(({ startSec, durationSec, attachment }, index) => (
+    { lane, index, wasSec: startSec || 0, nowSec: moved?.[index].startSec || 0, durationSec, attached: Boolean(attachment) }));
   const entries = [
-    ...(project.overlays || []).map((entry, index) => ({ lane: 'overlay', index, startSec: entry.startSec || 0, durationSec: entry.durationSec })),
-    ...(project.audio?.tracks || []).map((entry, index) => ({ lane: 'audio', index, startSec: entry.startSec || 0, durationSec: entry.durationSec })),
-    ...(project.finishing?.scenes || []).map((entry, index) => ({ lane: 'look', index, startSec: entry.startSec, durationSec: entry.endSec - entry.startSec })),
+    ...timed('overlay', project.overlays, proposed.overlays),
+    ...timed('audio', project.audio?.tracks, proposed.audio?.tracks),
+    ...(project.finishing?.scenes || []).map(({ startSec, endSec }, index) => (
+      { lane: 'look', index, wasSec: startSec, nowSec: startSec, durationSec: endSec - startSec, attached: false })),
   ];
-  return entries.flatMap(({ lane, index, startSec, durationSec }) => {
-    const endSec = startSec + durationSec;
+  return entries.flatMap(({ lane, index, wasSec, nowSec, durationSec, attached }) => {
+    const [wasEndSec, endSec] = [wasSec + durationSec, nowSec + durationSec];
     const effects = [];
-    const add = (kind, text, atSec) => effects.push({ lane, index, kind, text, atSec: round3(atSec) });
-    const played = startSec < originalSec - SAME_SEC;
-    if (startSec >= proposedSec - SAME_SEC) {
-      if (played) add('past-end', `Starts at ${round3(startSec)} s, after the end of the proposed cut, so it no longer plays`, proposedSec);
+    const moved = differs(wasSec, nowSec);
+    // `atSec` is a time of the proposed cut. A moved entry has the same moment elsewhere in the original one.
+    const add = (kind, text, atSec) => effects.push({
+      lane, index, kind, text, atSec: round3(atSec), ...(moved ? { originalAtSec: round3(atSec - nowSec + wasSec) } : {}),
+    });
+    if (moved) add('moves', `Moves with its clip from ${round3(wasSec)} s to ${round3(nowSec)} s`, nowSec);
+    const played = wasSec < originalSec - SAME_SEC;
+    if (nowSec >= proposedSec - SAME_SEC) {
+      if (played) add('past-end', `Starts at ${round3(nowSec)} s, after the end of the proposed cut, so it no longer plays`, proposedSec);
       return effects;
     }
-    if (!played) add('now-plays', `Starts at ${round3(startSec)} s, which is now inside the cut, so it plays`, startSec);
-    const other = ranges.find(({ from, to }) => to > startSec + SAME_SEC && from < endSec - SAME_SEC);
-    if (other) add('other-picture', `Plays over another picture from ${round3(Math.max(other.from, startSec))} s`, Math.max(other.from, startSec));
-    if (endSec > proposedSec + SAME_SEC && originalSec > proposedSec + SAME_SEC) {
-      add('cut-short', `Ends with the proposed cut, ${round3(Math.min(endSec, originalSec) - proposedSec)} s earlier than now`, proposedSec);
-    } else if (played && endSec >= originalSec - SAME_SEC && proposedSec > endSec + SAME_SEC) {
+    if (!played) add('now-plays', `Starts at ${round3(nowSec)} s, which is now inside the cut, so it plays`, nowSec);
+    const other = firstOtherPicture(before, after, { wasSec, nowSec, durationSec });
+    if (other !== null) add('other-picture', `Plays over another picture from ${round3(nowSec + other)} s`, nowSec + other);
+    const playsUntil = Math.min(wasEndSec, originalSec) - wasSec;
+    if (endSec > proposedSec + SAME_SEC && playsUntil > proposedSec - nowSec + SAME_SEC) {
+      add('cut-short', attached
+        ? `Ends with the proposed cut and plays ${round3(playsUntil - (proposedSec - nowSec))} s less than now`
+        : `Ends with the proposed cut, ${round3(playsUntil - (proposedSec - nowSec))} s earlier than now`, proposedSec);
+    } else if (!attached && played && endSec >= originalSec - SAME_SEC && proposedSec > endSec + SAME_SEC) {
       add('stops-short', `Ends at ${round3(endSec)} s, ${round3(proposedSec - endSec)} s before the proposed cut does`, endSec);
     }
     return effects;
@@ -169,9 +184,10 @@ function freeLaneEffects(project, before, after) {
 
 /**
  * `items` are the applied operations (`applyTimelineOperations`). Indexes count the clips of the original cut from 0.
- * Times are program seconds: `originalAtSec` and `proposedAtSec` are the same edge in each cut.
+ * Times are program seconds: `originalAtSec` and `proposedAtSec` are the same edge in each cut. `proposed` is
+ * `settleProposedLanes`' answer for these items.
  */
-export function describeTimelineProposal(project, items, metaFor) {
+export function describeTimelineProposal(project, items, metaFor, proposed) {
   const before = laneSpans(project.segments.map((segment, index) => ({ index, part: null, segment })), metaFor);
   const after = laneSpans(items, metaFor);
   const clips = before.map((base) => {
@@ -185,7 +201,7 @@ export function describeTimelineProposal(project, items, metaFor) {
     changes: clips.flatMap(({ base, parts }) => clipChanges(base, parts, after)),
     affected: [
       ...clips.flatMap(({ base, parts }) => clipEffects(base, parts, before, after)),
-      ...freeLaneEffects(project, before, after),
+      ...freeLaneEffects(project, proposed, before, after),
     ],
   };
 }

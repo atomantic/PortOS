@@ -29,6 +29,19 @@ const cutRow = project => ({
   createdAt: project.createdAt, updatedAt: project.updatedAt, canvas: project.canvas,
 });
 
+// What an update could not keep as it was, for the toast. Empty when it kept everything.
+function cutUpdateNotes(overlaysPastEnd, detached) {
+  const past = overlaysPastEnd.length;
+  const names = entries => entries.map(({ label, assetFile }) => label || assetFile).join(', ');
+  const removed = detached.filter(({ reason }) => reason === 'removed');
+  const pinned = detached.filter(({ reason }) => reason !== 'removed');
+  return [
+    past && `${plural(past, 'overlay')} now run${past === 1 ? 's' : ''} past the end`,
+    pinned.length && `No longer attached to a shot, now pinned to program time: ${names(pinned)}`,
+    removed.length && `Attached, but no longer in the film's sound: ${names(removed)}`,
+  ].filter(Boolean).join('. ');
+}
+
 export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, frame = revision?.finishing?.frame, onEditFrame, cuts, updateCuts, onChange, onJump, onHoldShots = null, summaryRef }) {
   const formId = useId();
   const mounted = useMounted();
@@ -65,7 +78,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     if (cutBlocked) return;
     setCut({ pending: true });
     try {
-      const { project, overlaysPastEnd, lastRender } = await updateFilmCut(workId, item.projectId, {
+      const { project, overlaysPastEnd, detached = [], lastRender } = await updateFilmCut(workId, item.projectId, {
         draftId: revision.id, contentHash: revision.contentHash,
         soundtrackRevision: revision.soundtrack?.revision ?? null, finishingRevision: revision.finishing?.revision ?? null,
         expectedUpdatedAt: item.updatedAt,
@@ -77,8 +90,9 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
         const latest = lastRender ?? (row.lastRender && { ...row.lastRender, olderCut: true });
         return { ...cutRow(project), lastRender: latest, ...(latest && latest.historyId === row.lastRender?.historyId ? { review: row.review } : {}) };
       }));
-      const past = overlaysPastEnd.length;
-      if (past) toast.info(`${past} overlay${past === 1 ? '' : 's'} now run${past === 1 ? 's' : ''} past the end`);
+      const notes = cutUpdateNotes(overlaysPastEnd, detached);
+      if (detached.length) toast.info(notes, { duration: 15_000 });
+      else if (notes) toast.info(notes);
       else toast.success('Cut updated');
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });

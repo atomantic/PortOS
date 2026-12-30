@@ -25,6 +25,7 @@ let cdProject;
 const updateProjectCalls = [];
 const addCollectionItemMock = vi.fn();
 const createTimelineProjectMock = vi.fn();
+const updateTimelineProjectMock = vi.fn();
 const getTimelineProjectMock = vi.fn();
 const renderTimelineMock = vi.fn();
 let renderJobStatus = { status: 'running' };
@@ -51,7 +52,7 @@ vi.mock('./orchestrator.js', () => ({
 
 vi.mock('../videoTimeline/local.js', () => ({
   createProject: (...a) => createTimelineProjectMock(...a),
-  updateProject: async () => {},
+  updateProject: async (...a) => updateTimelineProjectMock(...a),
   renderProject: (...a) => renderTimelineMock(...a),
   getProject: (...a) => getTimelineProjectMock(...a),
   getRenderJobStatus: () => renderJobStatus,
@@ -114,6 +115,7 @@ beforeEach(async () => {
   addCollectionItemMock.mockResolvedValue(undefined);
   createTimelineProjectMock.mockReset();
   createTimelineProjectMock.mockResolvedValue({ id: 'timeline-1' });
+  updateTimelineProjectMock.mockReset();
   getTimelineProjectMock.mockReset();
   getTimelineProjectMock.mockResolvedValue(null);
   renderTimelineMock.mockReset();
@@ -222,6 +224,24 @@ describe('runStitch — timeline reuse, failure handling, and audio modes', () =
     expect(createTimelineProjectMock).not.toHaveBeenCalled();
     expect(updateProjectCalls.some(patch => 'timelineProjectId' in patch)).toBe(false);
     expect(updateProjectCalls.at(-1)).toMatchObject({ finalVideoId: FINAL_ENTRY.id, status: 'complete' });
+  });
+
+  it('keeps the placement of each scene in a reused timeline, by take and else by place, so attachments hold', async () => {
+    cdProject.timelineProjectId = 'timeline-1';
+    getTimelineProjectMock.mockResolvedValue({ id: 'timeline-1', segments: [
+      { type: 'clip', clipId: 'clip-2', placementId: 'second' }, { type: 'clip', clipId: 'an-older-take', placementId: 'other' },
+    ] });
+    await runStitch('cd-1');
+    expect(updateTimelineProjectMock).toHaveBeenCalledWith('timeline-1', { segments: [
+      { type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 5 },
+      { type: 'clip', clipId: 'clip-2', inSec: 0, outSec: 5, placementId: 'second' },
+    ] });
+
+    getTimelineProjectMock.mockResolvedValue({ id: 'timeline-1', segments: [
+      { type: 'clip', clipId: 'an-older-take', placementId: 'first' }, { type: 'clip', clipId: 'clip-2', placementId: 'second' },
+    ] });
+    await runStitch('cd-1');
+    expect(updateTimelineProjectMock.mock.lastCall[1].segments.map((segment) => segment.placementId)).toEqual(['first', 'second']);
   });
 
   it('fast-fails the stitch when the timeline render reports an error', async () => {

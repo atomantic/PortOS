@@ -105,7 +105,7 @@ function ProposalReview({ proposal, stale, preview }) {
       <div className={`grid grid-cols-1 items-start gap-4 ${stale ? '' : '@[760px]/proposal:grid-cols-2'}`}>
         {!stale && (
           <div className="min-w-0 @[760px]/proposal:sticky @[760px]/proposal:top-0">
-            <TimelineProposalCompare {...preview} segments={proposal.segments} cue={cue} />
+            <TimelineProposalCompare {...preview} proposed={proposal} cue={cue} />
           </div>
         )}
         <div className="min-w-0 space-y-3">

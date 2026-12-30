@@ -89,7 +89,7 @@ describe('updateProject — lane writes', () => {
     const updated = await updateProject('p1', { clips: [{ clipId: CLIP_A, inSec: 0, outSec: 2 }] });
 
     expect(updated.segments).toEqual([
-      { type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 2, fadeInSec: 0, fadeOutSec: 0, volume: 1 },
+      { type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 2, fadeInSec: 0, fadeOutSec: 0, volume: 1, placementId: expect.any(String) },
     ]);
     expect(onDisk()[0].schemaVersion).toBe(2);
   });

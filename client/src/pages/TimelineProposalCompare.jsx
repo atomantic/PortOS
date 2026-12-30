@@ -15,18 +15,17 @@ import { useTimelinePlayback } from './useTimelinePlayback';
 const SIDES = [['original', 'Original'], ['proposed', 'Proposed']];
 
 /**
- * `segments` is the proposed video lane; every other lane of `lanes` belongs to both cuts. `cue` ({ side, atSec }), a new
+ * `proposed` has the proposed `segments`, and the `overlays` and `audio` with attached entries at their new times. `cue` ({ side, atSec }), a new
  * object for each press, plays one cut across the edit at that time. Playing and switching save nothing.
  */
 export default function TimelineProposalCompare({
-  lanes, segments, resolveLanes, canvas, finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration, cue,
+  lanes, proposed, resolveLanes, canvas, finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration, cue,
 }) {
-  const { overlays, audio } = lanes;
-  const sides = useMemo(() => compareSides(lanes, segments, resolveLanes), [lanes, segments, resolveLanes]);
+  const { audio } = lanes;
+  const sides = useMemo(() => compareSides(lanes, proposed, resolveLanes), [lanes, proposed, resolveLanes]);
   const [sideName, setSideName] = useState('proposed');
   const side = sides[sideName];
-  const cuts = { original: lanes.segments, proposed: segments };
-  const authored = cuts[sideName];
+  const authored = side.authored.segments;
   const rootRef = useRef(null);
   const playheadRef = useRef(0);
   const onFrameRef = useRef(null);
@@ -122,7 +121,7 @@ export default function TimelineProposalCompare({
   const cropStyle = pictureCropStyle(activeSegment.crop, activeSegment.mirror);
   const mirrorClass = activeSegment.mirror ? '-scale-x-100' : '';
   const scrim = 1 - fadeMultiplier(segment.fadeInSec || 0, segment.fadeOutSec || 0, segmentDuration(segment), within);
-  const aspectOf = (name) => canvasAspectRatio(cuts[name], metaFor, canvas);
+  const aspectOf = (name) => canvasAspectRatio(sides[name].authored.segments, metaFor, canvas);
   const aspect = aspectOf(sideName);
   const renderOnly = renderOnlyEffects(authored, finishing);
   const boosted = authored.some(({ volume }) => (volume ?? 1) * (audio.clipVolume ?? 1) > 1) || audio.tracks.some(({ volume }) => volume > 1);
@@ -165,7 +164,7 @@ export default function TimelineProposalCompare({
         )}
         {/* Under the overlays, as in the render: a fade dims the clip and not what lies over it. */}
         {scrim > 0 && <div aria-hidden="true" style={{ opacity: scrim }} className="pointer-events-none absolute inset-0 bg-black" />}
-        {!segment.pastEnd && overlays.map((overlay) => {
+        {!segment.pastEnd && side.authored.overlays.map((overlay) => {
           const src = assetUrl(overlay.assetKind, overlay.assetFile);
           return src && (
             <img

@@ -8,12 +8,19 @@ const AUDITION_SEC = 1;
 
 /**
  * Both cuts as they play, on a clock as long as the longer one, so one program time can be shown in either.
+ * `candidate` has the proposed `segments`, and `overlays` and `audio` in the order of `lanes` with attached entries at
+ * their new start. Each cut keeps its lanes as `authored`.
  * `resolveLanes` gives the editor's own playback lanes. The shorter cut gets an empty `pastEnd` entry for the rest.
  */
-export function compareSides(lanes, segments, resolveLanes) {
-  const cuts = [lanes.segments, segments].map((entries) => {
-    const playback = resolveLanes({ ...lanes, segments: entries });
-    return { segments: playback.segments, tracks: playback.audio.tracks, totalSec: timelineDuration(playback.segments) };
+export function compareSides(lanes, candidate, resolveLanes) {
+  const restarted = (entries, moved) => entries.map((entry, index) => ({ ...entry, startSec: moved[index].startSec }));
+  const cuts = [lanes, {
+    segments: candidate.segments,
+    overlays: restarted(lanes.overlays, candidate.overlays),
+    audio: { ...lanes.audio, tracks: restarted(lanes.audio.tracks, candidate.audio.tracks) },
+  }].map((authored) => {
+    const { segments, audio } = resolveLanes(authored);
+    return { authored, segments, tracks: audio.tracks, totalSec: timelineDuration(segments) };
   });
   const totalSec = Math.max(...cuts.map((cut) => cut.totalSec));
   const [original, proposed] = cuts.map((cut) => {

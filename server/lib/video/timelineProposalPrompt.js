@@ -36,7 +36,7 @@ Return only one JSON object with exactly these two keys: "reason", one to three 
 - {"op": "volume", "index": N, "fingerprint": F, "volume": V} sets the clip's own sound, from 0 to ${MAX_VOLUME}. 1 is unchanged. Stills have no sound.
 - {"op": "fades", "index": N, "fingerprint": F, "fadeInSec": S, "fadeOutSec": S} sets one or both fades. Together they cannot be longer than the clip.
 
-Use each kind of edit at most once per clip. Overlays, audio tracks and scene looks keep their times and cannot be edited, so mention in the reason when an edit moves the picture under them. One edit that breaks a rule rejects the whole answer.`;
+Use each kind of edit at most once per clip. Overlays, audio tracks and scene looks cannot be edited. They keep their times, so mention in the reason when an edit moves the picture under them. An overlay or audio track with "attachedToClip" belongs to a moment of the clip with that index and moves with it: keep that moment in the cut, and do not make the entry start before the cut begins or after it ends. One edit that breaks a rule rejects the whole answer.`;
 
 const lines = (rows) => rows.map((row) => JSON.stringify(row)).join('\n');
 
@@ -67,13 +67,20 @@ function clipRow(segment, index, startSec, { name, metaFor }) {
   };
 }
 
-const freeRows = ({ overlays = [], audio, finishing }) => [
-  { clipSoundVolume: round3(audio?.clipVolume ?? 1) },
-  ...(audio?.tracks || []).map(({ label, startSec = 0, durationSec, volume = 1 }) => (
-    { lane: 'audio', ...(label ? { name: label } : {}), startSec: round3(startSec), lengthSec: round3(durationSec), volume: round3(volume) })),
-  ...overlays.map(({ startSec = 0, durationSec }) => ({ lane: 'overlay', startSec: round3(startSec), lengthSec: round3(durationSec) })),
-  ...(finishing?.scenes || []).map(({ startSec, endSec }) => ({ lane: 'look', startSec: round3(startSec), lengthSec: round3(endSec - startSec) })),
-];
+function freeRows({ segments, overlays = [], audio, finishing }) {
+  const attachedTo = (attachment) => {
+    const index = attachment ? segments.findIndex(({ placementId }) => placementId === attachment.parentId) : -1;
+    return index < 0 ? {} : { attachedToClip: index };
+  };
+  return [
+    { clipSoundVolume: round3(audio?.clipVolume ?? 1) },
+    ...(audio?.tracks || []).map(({ label, startSec = 0, durationSec, volume = 1, attachment }) => (
+      { lane: 'audio', ...(label ? { name: label } : {}), startSec: round3(startSec), lengthSec: round3(durationSec), volume: round3(volume), ...attachedTo(attachment) })),
+    ...overlays.map(({ startSec = 0, durationSec, attachment }) => (
+      { lane: 'overlay', startSec: round3(startSec), lengthSec: round3(durationSec), ...attachedTo(attachment) })),
+    ...(finishing?.scenes || []).map(({ startSec, endSec }) => ({ lane: 'look', startSec: round3(startSec), lengthSec: round3(endSec - startSec) })),
+  ];
+}
 
 /**
  * `{ sentPrompt, promptAdditions }` for one request. `nameFor(segment)` gives a clip's own name or an empty string.
@@ -92,7 +99,7 @@ export function buildTimelineProposalPrompt(project, { direction, selectedIndex,
   const context = [
     promptAddition('timeline-edit-instructions', 'Instructions', INSTRUCTIONS),
     promptAddition('timeline-edit-clips', 'Clip list', fence('Clips in playing order', lines(rows))),
-    promptAddition('timeline-edit-lanes', 'Audio, overlays and looks', fence('Entries that keep their own times', lines(freeRows(project)))),
+    promptAddition('timeline-edit-lanes', 'Audio, overlays and looks', fence('Other entries of the cut', lines(freeRows(project)))),
     segments[selectedIndex] ? promptAddition('timeline-edit-selection', 'Selected clip', `The director has the clip with index ${selectedIndex} selected. "This clip" means that one.`) : null,
   ].filter(Boolean);
   return {

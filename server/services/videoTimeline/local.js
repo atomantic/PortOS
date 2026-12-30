@@ -16,6 +16,7 @@
  */
 
 import { checkAudioTrackGrowth } from './audioTrackLimit.js';
+import { assertKeepsAttachments, settlePlacements } from './placements.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { fileOwnedMediaBestEffort, videoItem } from '../mediaCollectionRules.js';
@@ -70,6 +71,7 @@ import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 import { timelineCanvasDiffers, timelineFitFilter, timelinePictureFields, validTimelineCanvas, DEFAULT_CANVAS } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
+import { renderedEntry } from '../../lib/video/videoTimelineAttachments.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 import { stillInputOptions } from '../../lib/ffmpeg/stillInput.js';
@@ -188,7 +190,9 @@ const announceFilmCuts = (project) => {
 async function createProjectNow(name, { segments: input, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
-  const segments = input == null ? [] : validateSegments(input);
+  const { segments, ...freeLanes } = await settlePlacements(null, {
+    segments: input == null ? [] : validateSegments(input), overlays: [], audio: validateAudio(audio),
+  });
   const finishing = validateFinishing(finishingInput);
   const source = sourceInput == null ? null : timelineSourceSchema.parse(sourceInput);
   const projects = await loadProjects();
@@ -200,8 +204,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     updatedAt: now,
     schemaVersion: TIMELINE_SCHEMA_VERSION,
     segments,
-    overlays: [],
-    audio: validateAudio(audio),
+    ...freeLanes,
     clips: deriveLegacyClips(segments),
     ...(finishing ? { finishing } : {}),
     ...(validTimelineCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
@@ -229,7 +232,8 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   const projects = await loadProjects();
   const idx = projects.findIndex((p) => p.id === id);
   if (idx === -1) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  const project = projects[idx];
+  const before = projects[idx];
+  const project = { ...before };
   // Treat any explicitly-provided value (including '' or wrong type) as a
   // concurrency assertion — only `undefined` skips the check. A truthy guard
   // would silently let an empty-string `expectedUpdatedAt` clobber a
@@ -241,6 +245,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
       });
     }
   }
+  assertKeepsAttachments(before, patch);
   if (patch.name != null) {
     const trimmed = String(patch.name).trim();
     if (!trimmed) throw new ServerError('Project name cannot be empty', { status: 400, code: 'VALIDATION_ERROR' });
@@ -266,7 +271,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     // segment with its rebuilt self rather than listing fields, so a field added
     // to the segment model is covered too.
     const wouldDrop = (project.segments || []).filter((s) => s.type !== 'clip'
-      || !isDeepStrictEqual(s, validateSegments([{ type: 'clip', clipId: s.clipId, inSec: s.inSec, outSec: s.outSec }])[0]));
+      || !isDeepStrictEqual(renderedEntry(s), validateSegments([{ type: 'clip', clipId: s.clipId, inSec: s.inSec, outSec: s.outSec }])[0]));
     if (wouldDrop.length > 0) {
       throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills or clip settings', {
         status: 409,
@@ -281,6 +286,9 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     const audio = validateAudio(patch.audio);
     await checkAudioTrackGrowth(project.audio?.tracks?.length ?? 0, audio.tracks.length);
     project.audio = audio;
+  }
+  if (['segments', 'clips', 'overlays', 'audio'].some((key) => patch[key] != null)) {
+    Object.assign(project, await settlePlacements(before, project, patch));
   }
   if (patch.finishing !== undefined) {
     const finishing = validateFinishing(patch.finishing);

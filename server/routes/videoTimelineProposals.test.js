@@ -34,12 +34,12 @@ app.use(errorMiddleware);
 const PROJECTS_FILE = join(tempRoot, 'video-projects.json');
 const PROPOSALS_FILE = join(tempRoot, 'video-timeline-proposals', 'cut-1.json');
 const CLIPS = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
-const clip = (n, outSec, over = {}) => ({ type: 'clip', clipId: CLIPS[n], inSec: 0, outSec, fadeInSec: 0, fadeOutSec: 0, volume: 1, ...over });
+const clip = (n, outSec, over = {}) => ({ type: 'clip', clipId: CLIPS[n], inSec: 0, outSec, fadeInSec: 0, fadeOutSec: 0, volume: 1, placementId: `shot-${n + 1}`, ...over });
 const SHOTS = [clip(0, 4), clip(1, 4, { fadeOutSec: 1 }), clip(2, 4)];
 const BASE = '2026-01-01T00:00:00.000Z';
 const project = (over = {}) => ({
   id: 'cut-1', name: 'Example cut', createdAt: BASE, updatedAt: BASE, schemaVersion: 2,
-  segments: SHOTS, overlays: [], audio: { clipVolume: 1, tracks: [{ assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 12, volume: 1, fadeInSec: 0, fadeOutSec: 0 }] },
+  segments: SHOTS, overlays: [], audio: { clipVolume: 1, tracks: [{ assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 12, volume: 1, fadeInSec: 0, fadeOutSec: 0, placementId: 'bed-1' }] },
   clips: SHOTS.map(({ clipId, inSec, outSec }) => ({ clipId, inSec, outSec })), ...over,
 });
 const on = (index, over = {}) => ({ index, fingerprint: timelineFingerprint(SHOTS[index]), ...over });
@@ -231,6 +231,49 @@ describe('accepting and dismissing', () => {
     expect(saved.updatedAt).not.toBe(BASE);
     expect(readFileSync(join(tempRoot, 'videos', `${CLIPS[0]}.mp4`), 'utf8')).toBe('master');
     expect((await list())[0]).toMatchObject({ status: 'accepted', acceptedAt: saved.updatedAt });
+  });
+
+  describe('overlays and sounds attached to a clip', () => {
+    // On the third shot, one second into it.
+    const logo = {
+      type: 'image', assetKind: 'images', assetFile: 'logo.png', startSec: 9, durationSec: 1, x: 0, y: 0, width: 0.25, opacity: 1,
+      fadeInSec: 0, fadeOutSec: 0, placementId: 'logo-1', attachment: { parentId: 'shot-3', offsetSec: 1 },
+    };
+    beforeEach(() => writeFileSync(PROJECTS_FILE, JSON.stringify([project({ overlays: [logo] })])));
+
+    it('are reviewed at the time the save gives them', async () => {
+      const { body: proposal } = await ask();
+      expect(proposal.affected[0]).toMatchObject({ lane: 'overlay', index: 0, kind: 'moves', originalAtSec: 9, atSec: 1 });
+      expect(proposal.overlays).toEqual([{ ...logo, startSec: 1 }]);
+      const { body } = await accept(proposal.id);
+      expect(body.project.overlays).toEqual(proposal.overlays);
+      expect(body.project.audio).toEqual(proposal.audio);
+    });
+
+    it('follow their moment into the second part of a split', async () => {
+      answerWith({ reason: 'Two halves.', operations: [
+        { op: 'split', ...on(2), atSec: 0.5 }, { op: 'move', ...on(2), part: 'second', after: null },
+      ] });
+      const { body: proposal } = await ask();
+      const { body } = await accept(proposal.id);
+      expect(body.project.overlays[0].startSec).toBe(0.5);
+      expect(body.project.overlays[0].startSec).toBe(proposal.overlays[0].startSec);
+      expect(body.project.overlays[0].attachment.parentId).toBe(body.project.segments[0].placementId);
+    });
+
+    it.each([
+      ['lose their moment', { op: 'trim', ...on(2), inSec: 2 }, 'Overlay 1 is attached to a moment of clip 3 that the edits cut out.'],
+      ['leave the cut', { op: 'move', ...on(2), after: null }, 'Overlay 1 is attached to clip 3 and would start before the cut begins.', { startSec: 7, attachment: { parentId: 'shot-3', offsetSec: -1 } }],
+    ])('refuse edits that would make them %s', async (_what, operation, reason, over = {}) => {
+      writeFileSync(PROJECTS_FILE, JSON.stringify([project({ overlays: [{ ...logo, ...over }] })]));
+      const before = projectBytes();
+      answerWith({ reason: 'Shorter.', operations: [operation] });
+      const { status, body } = await ask();
+      expect([status, body.code]).toEqual([502, 'INVALID_PROPOSAL']);
+      expect(body.error).toContain(reason);
+      expect(await list()).toEqual([]);
+      expect(projectBytes()).toBe(before);
+    });
   });
 
   it('applies a double accept once', async () => {

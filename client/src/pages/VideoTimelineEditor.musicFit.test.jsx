@@ -28,8 +28,10 @@ vi.mock('../services/apiImageVideo', () => ({
 
 const VideoTimelineEditor = (await import('./VideoTimelineEditor')).default;
 
-const other = { assetKind: 'music', assetFile: 'rain.wav', label: 'Rain', startSec: 0, offsetSec: 0, durationSec: 24, volume: 0.4, fadeInSec: 0, fadeOutSec: 0 };
-const bed = { assetKind: 'music', assetFile: 'score.wav', label: 'Evening Theme', startSec: 0, offsetSec: 1, durationSec: 30, volume: 0.6, fadeInSec: 0.5, fadeOutSec: 2 };
+// Both are attached to the picture, so a fit that lost an id or a link would show in what is saved.
+const attachment = { parentId: 'plate', offsetSec: 0 };
+const other = { placementId: 'rain', attachment, assetKind: 'music', assetFile: 'rain.wav', label: 'Rain', startSec: 0, offsetSec: 0, durationSec: 24, volume: 0.4, fadeInSec: 0, fadeOutSec: 0 };
+const bed = { placementId: 'theme', attachment, assetKind: 'music', assetFile: 'score.wav', label: 'Evening Theme', startSec: 0, offsetSec: 1, durationSec: 30, volume: 0.6, fadeInSec: 0.5, fadeOutSec: 2 };
 const seams = [
   { id: '1-2', outSec: 9, inSec: 16, fadeSec: 0.06, curve: 'tri', durationSec: 24, removedSec: 7, offBySec: 0, removedBeats: 16, wholeBars: true, confidence: 1, rating: 'strong' },
   { id: '3-4', outSec: 11, inSec: 18.4, fadeSec: 0.06, curve: 'qsin', durationSec: 23.6, removedSec: 7.4, offBySec: -0.4, removedBeats: 17, wholeBars: false, confidence: 0.7, rating: 'fair' },
@@ -44,7 +46,7 @@ beforeEach(() => {
   api.music = [{ filename: 'score.wav' }, { filename: 'rain.wav' }];
   api.project = {
     id: 'p1', name: 'Example Project', updatedAt: 'u1', schemaVersion: 2,
-    segments: [{ type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 24, fadeInSec: 0, fadeOutSec: 0 }],
+    segments: [{ type: 'still', placementId: 'plate', assetKind: 'images', assetFile: 'plate.png', durationSec: 24, fadeInSec: 0, fadeOutSec: 0 }],
     overlays: [], audio: { clipVolume: 1, tracks: [other, bed] }, clips: [],
   };
   api.plan.mockReset().mockResolvedValue(planned);

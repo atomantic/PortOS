@@ -13,7 +13,7 @@ describe('compareSides', () => {
   it('puts both cuts on the clock of the longer one, each resolved against the real sources', () => {
     // Clip two asks for 5 s of a 3 s source, so the original plays 4 + 3 + 6 s.
     const base = lanes([clip('one', 4), clip('two', 5), clip('three', 6)]);
-    const sides = compareSides(base, [clip('three', 6), clip('one', 2)], resolveLanes);
+    const sides = compareSides(base, lanes([clip('three', 6), clip('one', 2)]), resolveLanes);
     expect(sides).toMatchObject({ totalSec: 13, original: { totalSec: 13, clipCount: 3 }, proposed: { totalSec: 8, clipCount: 2 } });
     expect(sides.original.segments).toHaveLength(3);
     expect(sides.proposed.segments.at(-1)).toEqual({ type: 'still', durationSec: 5, pastEnd: true });
@@ -36,7 +36,8 @@ describe('auditionRange', () => {
 
 describe('compareFrame', () => {
   const frame = (segments, sec, over = {}, tracks = []) => {
-    const { original } = compareSides(lanes(segments, tracks), [clip('one', 9)], resolveLanes);
+    const base = lanes(segments, tracks);
+    const { original } = compareSides(base, { ...base, segments: [clip('one', 9)] }, resolveLanes);
     return compareFrame(original, sec, { ...state, ...over });
   };
 

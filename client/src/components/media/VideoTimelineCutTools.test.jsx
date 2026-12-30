@@ -111,6 +111,42 @@ describe('a refused cut effect', () => {
   });
 });
 
+describe('an overlay attached to the second clip', () => {
+  // 1 s into the second clip, which starts at 3 s.
+  const logo = { type: 'image', assetKind: 'images', assetFile: 'plate.png', startSec: 4, durationSec: 1, placementId: 'logo-1', attachment: { parentId: 'shot-2', offsetSec: 1 } };
+  const starts = () => api.updateTimelineProject.mock.lastCall[1].overlays.map(({ startSec }) => startSec);
+  beforeEach(() => {
+    api.project = { ...project([clip(CLIP_A, 2, 5), clip(CLIP_B, 1, 4, { placementId: 'shot-2' }), still]), overlays: [logo] };
+  });
+
+  it('stays over its picture when the cut before it rolls, once the user agrees', async () => {
+    await open(/^second/);
+    press('Roll cut before');
+    type('12');
+    press('Apply');
+    const question = () => screen.queryByRole('group', { name: /attached overlays and sounds/ });
+    fireEvent.click(within(question()).getByRole('button', { name: /Cancel/ }));
+    // The planned roll is still there to change or apply.
+    expect(offset()).toHaveValue(12);
+    press('Apply');
+    fireEvent.click(within(question()).getByRole('button', { name: /^Apply/ }));
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    expect(trims()).toEqual([[2, 5.5], [1.5, 4], 3]);
+    expect(starts()).toEqual([4]);
+    expect(screen.queryByRole('spinbutton', { name: 'Offset (frames)' })).toBeNull();
+  });
+
+  it('keeps its time when its clip slips, without a question', async () => {
+    await open(/^second/);
+    press('Slip source');
+    type('12');
+    press('Apply');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    expect(trims()).toEqual([[2, 5], [1.5, 4.5], 3]);
+    expect(starts()).toEqual([4]);
+  });
+});
+
 describe('slip', () => {
   it('steps with the keyboard and saves the moved source window', async () => {
     const user = userEvent.setup();

@@ -15,6 +15,7 @@ import { canonicalStringify } from '../objects.js';
 import { sha256Text } from '../fileCore.js';
 import { FINGERPRINT_CHARS } from './timelineProposalValidation.js';
 import { clampTrim, cutTimelineClip, fitFadePatch, resolvePlaybackSegment, segmentDuration, timelineFps } from './videoTimelineEdits.js';
+import { resolveAttachments } from './videoTimelineAttachments.js';
 import { historySourceDuration, minTrimSec, MIN_MEDIA_SEC } from './videoTimelineSourceSpans.js';
 import { MAX_SEGMENTS } from './videoTimelineConstraints.js';
 import { round3 } from '../primitives/roundNumber.js';
@@ -139,4 +140,33 @@ export function applyTimelineOperations(segments, operations, metaFor) {
     return refuse('NO_CHANGE', 'The edits change nothing in this cut.');
   }
   return { items };
+}
+
+const ENTRY_NAMES = { overlay: 'Overlay', audio: 'Audio track' };
+const PLACE_PROBLEMS = {
+  'before-start': 'would start before the cut begins',
+  'past-end': 'would start after the cut ends',
+};
+
+/**
+ * The overlays and audio of `project` once its video lane is `segments`: attached entries move with their clip, by the
+ * same rules as a save. Returns `{ overlays, audio }`, or a `{ refusal }` when an entry would lose the moment it is
+ * attached to or leave the cut. Only the director can say what should happen to it then.
+ */
+export function settleProposedLanes(project, segments, metaFor) {
+  const { overlays, audio } = project;
+  let made = 0;
+  const { lanes, unresolved, refused } = resolveAttachments(project, { segments, overlays, audio }, {
+    // The save gives the real ids. These only have to be the same each time the proposal is checked.
+    newId: () => `proposed-${made += 1}`,
+    sourceDurationFor: (clipId) => historySourceDuration(metaFor(clipId)),
+  });
+  const [lost] = [...unresolved, ...refused];
+  if (!lost) return { overlays: lanes.overlays, audio: lanes.audio };
+  const entries = lost.lane === 'audio' ? audio.tracks : overlays;
+  const name = `${ENTRY_NAMES[lost.lane]} ${entries.findIndex(({ placementId }) => placementId === lost.id) + 1}`;
+  const parent = project.segments.findIndex(({ placementId }) => placementId === lost.entry.attachment.parentId) + 1;
+  return refuse('ATTACHMENT_CONFLICT', lost.reason
+    ? `${name} is attached to clip ${parent} and ${PLACE_PROBLEMS[lost.reason]}. Detach it first, or ask for edits that keep it in the cut.`
+    : `${name} is attached to a moment of clip ${parent} that the edits cut out. Detach it first, or ask for edits that keep that moment.`);
 }

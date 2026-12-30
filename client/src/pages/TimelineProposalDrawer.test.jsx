@@ -47,7 +47,7 @@ vi.mock('../services/apiTimelineProposals.js', () => ({
     server.accepts.push(expectedUpdatedAt);
     const proposal = server.proposals.find(({ id }) => id === proposalId);
     if (reviewed(proposal).stale || expectedUpdatedAt !== proposal.base.updatedAt) throw Object.assign(new Error('The cut changed after these edits were suggested.'), { code: 'PROPOSAL_STALE' });
-    server.project = { ...server.project, segments: proposal.candidate, updatedAt: nextRevision() };
+    server.project = { ...server.project, segments: proposal.candidate, ...proposal.moved, updatedAt: nextRevision() };
     server.proposals = server.proposals.map((entry) => (entry === proposal ? { ...entry, status: 'accepted' } : entry));
     return { project: structuredClone(server.project) };
   }),
@@ -65,7 +65,8 @@ const { acceptTimelineProposal } = await import('../services/apiTimelineProposal
 const nextRevision = () => `r${Number(server.project.updatedAt.slice(1)) + 1}`;
 const reviewed = ({ candidate, ...proposal }) => {
   const stale = proposal.base.updatedAt !== server.project.updatedAt;
-  return { ...proposal, stale, ...(stale ? {} : { segments: structuredClone(candidate) }) };
+  const { overlays, audio } = server.project;
+  return { ...proposal, stale, ...(stale ? {} : structuredClone({ segments: candidate, overlays, audio, ...proposal.moved })) };
 };
 
 const IDS = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
@@ -200,6 +201,19 @@ describe('asking', () => {
 });
 
 describe('comparing', () => {
+  it('shows an attached overlay at its own time in each cut', async () => {
+    const [logo] = server.project.overlays;
+    stage({ moved: { overlays: [{ ...logo, startSec: 1 }] } });
+    const { user, panel } = await openPanel();
+    const region = within(await panel.findByRole('region', { name: /Compare the original/ }));
+    fireEvent.change(slider(panel), { target: { value: '2' } });
+    expect(region.getByTestId('compare-overlay')).toHaveStyle({ opacity: '1' });
+    await user.click(region.getByRole('radio', { name: /Original/ }));
+    expect(region.getByTestId('compare-overlay')).toHaveStyle({ opacity: '0' });
+    fireEvent.change(slider(panel), { target: { value: '10' } });
+    expect(region.getByTestId('compare-overlay')).toHaveStyle({ opacity: '1' });
+  });
+
   it('shows both cuts at the same time, with their lengths and what is not there', async () => {
     stage();
     const before = JSON.stringify(server.project);
@@ -367,7 +381,8 @@ describe('deciding', () => {
 
     await user.click(screen.getByRole('button', { name: 'Undo suggested edits' }));
     await waitFor(() => expect(server.saves).toHaveLength(1));
-    expect(server.project.segments).toEqual(cut.project.segments);
+    // The page also gave the clips of this older project their placement ids.
+    expect(server.project.segments).toMatchObject(cut.project.segments);
     expect(clipOrder()).toEqual(['Sunrise', HOSTILE, 'Harbor']);
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
   });

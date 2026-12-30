@@ -254,6 +254,13 @@ device’s share sheet. If the cut or the film has changed, the previous file is
 labeled **Download older MP4**. Update a stale cut and render it again for
 the current film.
 
+The videos rendered from a film's cuts go to one media collection. The
+collections that older cuts had stay. Deleting one deletes it on your other
+machines too.
+
+Preparing or rendering a cut uploads nothing. Publish the film yourself, then add
+the release link to the project.
+
 ### Cut a marked range into the timeline
 
 **Add to timeline** in the Video Timeline library places a whole take. To use
@@ -273,9 +280,12 @@ one moment of it:
 5. Check the change in length, the sync note and the pictures at each cut, then
    apply it or cancel. Undo takes the whole edit back in one step.
 
-Overlays and audio tracks keep their time in both edits. After an insert, move
-the ones that belong to later picture yourself. The take brings its own sound
-unless you choose **Picture only**.
+Overlays and audio tracks keep their time in both edits, unless they are
+[attached to a clip](#keep-an-overlay-or-sound-with-a-clip). Attached ones move
+with their clip, and the editor asks first when the edit takes away or divides
+the picture they belong to. After an insert, move the others that belong to later
+picture yourself. The take brings its own sound unless you choose
+**Picture only**.
 
 | Key | In the source monitor |
 | --- | --- |
@@ -298,9 +308,10 @@ Select a clip in Video Timeline to finish its cuts a frame at a time.
   past either end of the file is refused.
 - **Roll cut before** and **Roll cut after** move one cut. One clip grows and
   the other shortens by the same number of timeline frames, so the total length,
-  later clips, music, sound effects and overlays keep their times. Each clip's
-  speed and direction is followed. A large offset stops at the tighter side,
-  and the panel says which one.
+  later clips, music, sound effects and overlays keep their times. One that is
+  attached to a rolled clip stays with its picture, and the editor asks first
+  when the roll trims around it. Each clip's speed and direction is followed. A
+  large offset stops at the tighter side, and the panel says which one.
 
 Two pictures show the planned edit at the source times the render reads.
 **Apply** saves it as one edit, and one Undo takes both clips back. **Cancel**,
@@ -317,12 +328,45 @@ shortened to fit. These are not offered or are refused, with the reason shown:
 - a roll offset at which a retimed clip would change the rendered length by a
   frame (the panel names the nearest offset that keeps it)
 
-The videos rendered from a film's cuts go to one media collection. The
-collections that older cuts had stay. Deleting one deletes it on your other
-machines too.
+### Keep an overlay or sound with a clip
 
-Preparing or rendering a cut uploads nothing. Publish the film yourself, then add
-the release link to the project.
+In Video Timeline, an overlay or sound is pinned to program time: moving or
+trimming clips does not move it. To keep it with a clip, select it and choose
+**Attach to clip at playhead**, or pick a **Clip** and choose **Attach to this
+clip**. It stays where it is and from then on moves with that clip. PortOS
+attaches nothing by itself, so the film's score and mix stay put. **Detach and
+keep this time** pins it again. When you trim, split or remove a clip around
+something attached to it, or a move would put it outside the timeline, the
+editor asks before it changes anything: stay with the clip, detach, or remove
+it from the timeline. **Update cut** keeps attachments to the shots that the
+film still has and names the ones it had to detach.
+
+### Search the dialogue of a take
+
+To find a spoken moment in a long take, open it in the source monitor and
+choose **Search dialogue**.
+
+- A take that has captions is searched at once. For any other take, choose
+  **Attach caption file** and pick a UTF-8 `.srt` or `.vtt` file of up to 2 MB.
+  The file stays in the browser tab, for this take only. It is not uploaded or
+  saved, and opening another take removes it. PortOS does not transcribe the
+  take.
+- Type words in the order they are spoken. Case, punctuation and accents on
+  Latin and Greek letters do not count. A phrase can run from one caption into
+  the next, but not across a pause longer than 1.5 seconds. Whole words match,
+  not parts of words. Chinese, Japanese, Thai and other text written without
+  spaces matches by character.
+- **Seek** moves the source to the match. **Mark range** also sets Source In
+  and Out to the whole frames that hold the captions of the match, not only the
+  words searched for. Neither changes the cut: place the range with **Insert**
+  or **Overwrite**.
+- A range that runs past the end of the take is clipped, and one that starts
+  after it cannot be marked. Marking also waits until the length of the take is
+  known.
+
+A caption file with a time or a line that cannot be read is refused, with the
+line to fix. This search does not change the screenplay or the SRT export of a
+film.
 
 ### Fit music to cut
 
@@ -363,8 +407,8 @@ volumes in the timeline. It gets no picture and no sound.
 
 The answer waits for your review and the timeline stays as it is. The panel
 lists every edit and what else it reaches: overlays, audio tracks and scene looks
-that now play over another picture or past the end, and cut effects that join
-another clip. **Original** and **Proposed** switch the preview between the two
+that now play over another picture or past the end, those that move with the clip
+they are attached to, and cut effects that join another clip. **Original** and **Proposed** switch the preview between the two
 cuts at the same time. The same two buttons beside an edit play each cut from a
 second before the edit to a second after it.
 
@@ -481,7 +525,9 @@ still or take. It only reads and calls no model.
 - **Suggest edits** can move, trim and split clips, and change their volume and
   fades. It cannot add, replace or remove a clip, or change overlays, audio
   tracks, looks and effects. One edit that breaks a rule, such as a trim past the
-  end of its source, rejects the whole answer.
+  end of its source, rejects the whole answer. So does one that cuts out the
+  moment an overlay or sound is attached to: detach it first, or ask for edits
+  that keep that moment.
 - Suggested edits need an API provider, or a command-line provider that can run
   without tools. PortOS sends no second request when an answer cannot be used.
 - The newest five suggestions of a timeline are kept, only on this machine.

@@ -12,7 +12,7 @@ import { sha256Text } from '../../lib/fileCore.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
-import { applyTimelineOperations, timelineLanesHash } from '../../lib/video/timelineProposal.js';
+import { applyTimelineOperations, settleProposedLanes, timelineLanesHash } from '../../lib/video/timelineProposal.js';
 import { describeTimelineProposal } from '../../lib/video/timelineProposalDiff.js';
 import { buildTimelineProposalPrompt, readTimelineProposalAnswer, TIMELINE_PROPOSAL_PROMPT_MAX } from '../../lib/video/timelineProposalPrompt.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
@@ -35,7 +35,7 @@ const staleError = (project) => new ServerError(STALE, { status: 409, code: 'PRO
 const unusable = (problem) => new ServerError(`The model's edits cannot be used, and nothing was changed. ${problem}`, { status: 502, code: 'INVALID_PROPOSAL' });
 
 const announce = (id) => modelLifecycleEvents.emit('video-timeline-proposals:changed', { id });
-const laneHash = (segments) => sha256Text(canonicalStringify(segments));
+const candidateHashOf = (lanes) => sha256Text(canonicalStringify(lanes));
 
 async function loadTimeline(projectId) {
   const project = await getProject(projectId);
@@ -44,25 +44,31 @@ async function loadTimeline(projectId) {
   return { project, metaFor: (clipId) => history.get(clipId) ?? null };
 }
 
-/** The candidate lane of `operations`, in the exact form a save would store, or the reason there is none. */
-function candidateLane({ project, metaFor }, operations) {
+/**
+ * The cut that `operations` make, as `{ items, lanes: { segments, overlays, audio } }`, or the reason there is none. The
+ * lanes are the ones a save of `segments` stores, attached overlays and sounds at their new times included.
+ */
+function candidateCut({ project, metaFor }, operations) {
   const { items, refusal } = applyTimelineOperations(project.segments, operations, metaFor);
-  return refusal ? { refusal } : { items, segments: validateSegments(items.map(({ segment }) => segment)) };
+  if (refusal) return { refusal };
+  const segments = validateSegments(items.map(({ segment }) => segment));
+  const settled = settleProposedLanes(project, segments, metaFor);
+  return settled.refusal ? settled : { items, lanes: { segments, ...settled } };
 }
 
-/** A staged proposal's candidate lane, or null once its cut or one of its sources is no longer what was reviewed. */
+/** A staged proposal's candidate lanes, or null once its cut or one of its sources is no longer what was reviewed. */
 function currentCandidate(proposal, timeline) {
   const { project } = timeline;
   if (project.updatedAt !== proposal.base.updatedAt || timelineLanesHash(project) !== proposal.base.lanesHash) return null;
-  const { segments } = candidateLane(timeline, proposal.operations);
-  return segments && laneHash(segments) === proposal.candidateHash ? segments : null;
+  const { lanes } = candidateCut(timeline, proposal.operations);
+  return lanes && candidateHashOf(lanes) === proposal.candidateHash ? lanes : null;
 }
 
-/** What a client reviews. `segments` is there only while the proposal can be accepted. */
+/** What a client reviews. The proposed `segments`, `overlays` and `audio` are there only while the proposal can be accepted. */
 function reviewView({ candidateHash, ...proposal }, timeline) {
   if (proposal.status !== 'draft') return proposal;
-  const segments = currentCandidate({ ...proposal, candidateHash }, timeline);
-  return { ...proposal, stale: !segments, ...(segments ? { segments } : {}) };
+  const lanes = currentCandidate({ ...proposal, candidateHash }, timeline);
+  return { ...proposal, stale: !lanes, ...lanes };
 }
 
 const clipName = (meta) => meta?.prompt?.trim() || meta?.title?.trim() || '';
@@ -124,7 +130,7 @@ export async function proposeTimelineEdits(projectId, input, { signal } = {}) {
     });
     const { reason, operations, problem } = readTimelineProposalAnswer(answer.text);
     if (problem) throw unusable(problem);
-    const { items, segments, refusal } = candidateLane(timeline, operations);
+    const { items, lanes, refusal } = candidateCut(timeline, operations);
     if (refusal) throw unusable(refusal.message);
 
     const { project, metaFor } = timeline;
@@ -134,11 +140,11 @@ export async function proposeTimelineEdits(projectId, input, { signal } = {}) {
       status: 'draft',
       createdAt: new Date().toISOString(),
       base: { updatedAt: project.updatedAt, lanesHash: timelineLanesHash(project) },
-      candidateHash: laneHash(segments),
+      candidateHash: candidateHashOf(lanes),
       direction: input.direction,
       reason,
       operations,
-      ...describeTimelineProposal(project, items, metaFor),
+      ...describeTimelineProposal(project, items, metaFor, lanes),
       providerId: provider.id,
       model: answer.model || selectedModel || null,
       runId: answer.runId || null,
@@ -174,9 +180,10 @@ export async function acceptTimelineProposal(projectId, proposalId, expectedUpda
     const proposal = findProposal(proposals, proposalId);
     if (proposal.status !== 'draft') throw new ServerError('These edits were already applied.', { status: 409, code: 'PROPOSAL_ALREADY_APPLIED' });
     const timeline = await loadTimeline(projectId);
-    const segments = expectedUpdatedAt === proposal.base.updatedAt ? currentCandidate(proposal, timeline) : null;
-    if (!segments) throw staleError(timeline.project);
-    saved = await updateProject(projectId, { segments }, proposal.base.updatedAt).catch((err) => {
+    const lanes = expectedUpdatedAt === proposal.base.updatedAt ? currentCandidate(proposal, timeline) : null;
+    if (!lanes) throw staleError(timeline.project);
+    // The save moves attached overlays and sounds itself, by the rules that made the reviewed lanes.
+    saved = await updateProject(projectId, { segments: lanes.segments }, proposal.base.updatedAt).catch((err) => {
       throw err.code === 'CONFLICT' ? staleError({ updatedAt: err.context?.current }) : err;
     });
     return { proposals: proposals.map((entry) => (entry === proposal ? { ...proposal, status: 'accepted', acceptedAt: saved.updatedAt } : entry)) };

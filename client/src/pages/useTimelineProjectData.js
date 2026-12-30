@@ -16,6 +16,9 @@ import { arrayMove } from '../lib/dnd/sortable.js';
 import { libraryAudioName } from '../lib/formatters';
 import { historySourceDuration, imageLabel, laneKey, segmentName, shortName, timelinePatch, withKeys } from '../lib/videoTimelineModel';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
+import { uuidv4 } from '../lib/uuid.js';
+import useAttachmentEdits from '../components/media/useAttachmentEdits.js';
+import { withPlacementIds } from '../../../server/lib/video/videoTimelineAttachments.js';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
 // Default lengths for a newly-added still/overlay/bed. The bed length is for a
@@ -44,6 +47,17 @@ const withLaneEntries = (lanes, lane, next) => {
   if (lane === 'audio') return { ...lanes, audio: { ...lanes.audio, tracks: next } };
   return { ...lanes, segments: next };
 };
+
+// The page's lanes of a saved project. One from before placement ids gets them here, so that every undo step has the
+// same ones. The first save keeps them.
+const lanesOf = (project) => withPlacementIds({
+  segments: withKeys(project.segments, 'seg'),
+  overlays: withKeys(project.overlays, 'ov'),
+  audio: {
+    clipVolume: project.audio?.clipVolume == null ? 1 : project.audio.clipVolume,
+    tracks: withKeys(project.audio?.tracks, 'bed'),
+  },
+}, uuidv4);
 
 const hasEntry = (lanes, selection) => !!selection && laneEntries(lanes, selection.lane).some((e) => e._key === selection.key);
 
@@ -167,14 +181,7 @@ export function useTimelineProjectData(projectId) {
       setCheckedClipIds(new Set(clipIds));
     }
     if (proj) {
-      const nextLanes = {
-        segments: withKeys(proj.segments, 'seg'),
-        overlays: withKeys(proj.overlays, 'ov'),
-        audio: {
-          clipVolume: proj.audio?.clipVolume == null ? 1 : proj.audio.clipVolume,
-          tracks: withKeys(proj.audio?.tracks, 'bed'),
-        },
-      };
+      const nextLanes = lanesOf(proj);
       setProject(proj);
       updatedAtRef.current = proj.updatedAt;
       outdatedRef.current = false;
@@ -428,11 +435,11 @@ export function useTimelineProjectData(projectId) {
   }, [saveTimeline]);
 
   /**
-   * Every edit of the lanes. `label` names it on the Undo button, and the id of its undo entry is returned. An edit that
+   * Applies an edit of the lanes. `label` names it on the Undo button, and the id of its undo entry is returned. An edit that
    * changes nothing is neither saved nor undoable. `select` is what its undo selects, for a removed or moved clip.
    * `held` marks the repeats of a held key: they belong to the edit that the first press made.
    */
-  const updateLanes = useCallback((updater, label, { select, held = false } = {}) => {
+  const commitLanes = useCallback((updater, label, { select, held = false } = {}) => {
     const before = lanesRef.current;
     const next = updater(before);
     if (JSON.stringify(next) === JSON.stringify(before)) return null;
@@ -449,6 +456,12 @@ export function useTimelineProjectData(projectId) {
     toast("This is no longer the last change, so it can't be undone here.");
     return false;
   }, [undo]);
+
+  // Every edit of the lanes goes through this, so attached overlays and sounds move with their clip in the same undo step.
+  const sourceDurationFor = useCallback((clipId) => historySourceDuration(metaFor(clipId)), [metaFor]);
+  const { updateLanes, pending: attachmentEdit, applyPending: applyAttachmentEdit, cancelPending: cancelAttachmentEdit } = useAttachmentEdits({
+    lanesRef, lanes, sourceDurationFor, commit: commitLanes,
+  });
 
   // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
   const entryName = useCallback((lane, entry, record) => {
@@ -470,20 +483,25 @@ export function useTimelineProjectData(projectId) {
 
   const moveSegment = useCallback((from, to, options) => {
     const { segments } = lanesRef.current;
-    if (!segments[from] || !segments[to]) return;
-    updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, from, to) }), `move of ${entryName('segment', segments[from])}`, options);
+    if (!segments[from] || !segments[to]) return false;
+    return updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, from, to) }), `move of ${entryName('segment', segments[from])}`, options);
   }, [updateLanes, entryName]);
 
   // Puts `clips` (from `cutClip`) in the place of one segment and selects the last, the one under the playhead.
-  const cutSegment = useCallback((key, clips, what) => {
+  const cutSegment = useCallback((key, clips, what, onApplied) => {
     const entry = lanesRef.current.segments.find((e) => e._key === key);
     if (!entry) return;
     updateLanes(
       (prev) => ({ ...prev, segments: prev.segments.flatMap((e) => (e === entry ? clips : [e])) }),
       `${what} of ${entryName('segment', entry)}`,
-      { select: { lane: 'segment', key, inPlace: true } },
+      {
+        select: { lane: 'segment', key, inPlace: true },
+        onApplied: () => {
+          setSelection({ lane: 'segment', key: clips.at(-1)._key, inPlace: true });
+          onApplied?.();
+        },
+      },
     );
-    setSelection({ lane: 'segment', key: clips.at(-1)._key, inPlace: true });
   }, [updateLanes, entryName]);
 
   // A clip or still goes after the selected clip, so a run of adds keeps its order. Anything else goes to the end of its lane.
@@ -511,14 +529,18 @@ export function useTimelineProjectData(projectId) {
 
   const removeFromLane = useCallback((lane, key) => {
     const removed = laneEntries(lanesRef.current, lane).find((entry) => entry._key === key);
-    if (!removed) return;
-    const id = updateLanes(
+    if (!removed) return false;
+    return updateLanes(
       (prev) => withLaneEntries(prev, lane, laneEntries(prev, lane).filter((e) => e !== removed)),
       `removal of ${entryName(lane, removed)}`,
-      { select: { lane, key, inPlace: true } },
+      {
+        select: { lane, key, inPlace: true },
+        onApplied: (id) => {
+          setSelection((sel) => (sel && sel.key === key ? null : sel));
+          showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, () => undoFromToast(id));
+        },
+      },
     );
-    setSelection((sel) => (sel && sel.key === key ? null : sel));
-    showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, () => undoFromToast(id));
   }, [updateLanes, entryName, undoFromToast]);
 
   // Keep the metadata for placed clips across searches and tab changes.
@@ -662,7 +684,8 @@ export function useTimelineProjectData(projectId) {
     if (lanesRef.current !== before) return true;
     updatedAtRef.current = saved.updatedAt;
     setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
-    showLanes({ ...before, segments: withKeys(saved.segments, 'seg') });
+    // All lanes: the save also moved the overlays and sounds attached to an edited clip.
+    showLanes(lanesOf(saved));
     setSelection(null);
     const id = recordUndo('suggested edits', { lanes: before });
     showBoardUndoToast('Suggested edits applied', () => undoFromToast(id));
@@ -681,6 +704,8 @@ export function useTimelineProjectData(projectId) {
     selected,
     setSelection,
     updateLanes,
+    attachmentEdit: { pending: attachmentEdit, apply: applyAttachmentEdit, cancel: cancelAttachmentEdit },
+    entryName,
     patchLane,
     moveSegment,
     cutSegment,

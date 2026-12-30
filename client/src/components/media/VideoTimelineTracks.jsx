@@ -45,7 +45,8 @@ const SortableVideoLane = memo(function SortableVideoLane({
   const count = playSegments.length;
   const moveAndAnnounce = useCallback((oldIdx, newIdx, focusKey = null) => {
     if (oldIdx < 0 || newIdx < 0 || oldIdx === newIdx) return;
-    moveSegment(oldIdx, newIdx);
+    // False: the move waits for a decision about what is attached to the clip.
+    if (moveSegment(oldIdx, newIdx) === false) return;
     announceMove(`Moved clip to position ${newIdx + 1} of ${count}.`, focusKey);
   }, [moveSegment, count, announceMove]);
 

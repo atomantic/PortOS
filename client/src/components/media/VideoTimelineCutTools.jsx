@@ -141,17 +141,15 @@ export default function VideoTimelineCutTools({ segments, segmentKey, metaFor, i
   };
 
   const apply = () => {
-    let applied = false;
     const name = segmentName(segments[selected], metaFor(segments[selected].clipId), imageFor(segments[selected].assetFile));
     updateLanes((prev) => {
       // Planned again from the newest lane: anything that changed it since the panel opened refuses the edit.
       if (cutEditBasis(prev.segments, metaFor) !== open.basis) return prev;
       const plan = planFor(playLanes(prev.segments, metaFor), active, Number(text));
       if (plan.reason || plan.refusal || !plan.delta) return prev;
-      applied = true;
       return { ...prev, segments: prev.segments.map((segment, index) => plan.changes[index] ?? segment) };
-    }, `${active.kind} of ${name}`);
-    if (applied) close();
+      // The panel stays while the user decides about attached overlays and sounds, and after they cancel.
+    }, `${active.kind} of ${name}`, { onApplied: close });
   };
 
   let panel = null;

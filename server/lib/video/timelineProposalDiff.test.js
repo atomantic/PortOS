@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyTimelineOperations, timelineFingerprint } from './timelineProposal.js';
+import { applyTimelineOperations, settleProposedLanes, timelineFingerprint } from './timelineProposal.js';
 import { describeTimelineProposal } from './timelineProposalDiff.js';
 import shared from '../fixtures/timelineProposalReview.json' with { type: 'json' };
 
@@ -11,11 +11,14 @@ const still = (durationSec, over = {}) => ({ type: 'still', assetKind: 'images',
 const project = (segments, over = {}) => ({ segments, overlays: [], audio: { clipVolume: 1, tracks: [] }, ...over });
 const threeShots = () => [clip(0, 0, 4), clip(1, 0, 4), clip(2, 0, 4)];
 
+const describeItems = (base, items, meta) => (
+  describeTimelineProposal(base, items, meta, settleProposedLanes(base, items.map(({ segment }) => segment), meta)));
+
 function describeEdits(base, ...edits) {
   const operations = edits.map(({ index, ...edit }) => ({ index, fingerprint: timelineFingerprint(base.segments[index]), ...edit }));
   const { items, refusal } = applyTimelineOperations(base.segments, operations, metaFor);
   expect(refusal).toBeUndefined();
-  return describeTimelineProposal(base, items, metaFor);
+  return describeItems(base, items, metaFor);
 }
 const after = (base, index) => ({ index, fingerprint: timelineFingerprint(base.segments[index]) });
 
@@ -25,7 +28,7 @@ describe('describeTimelineProposal', () => {
     const { operations, candidate, ...review } = reviews[name];
     const { items } = applyTimelineOperations(base.segments, operations, () => source);
     expect(items.map(({ segment }) => segment)).toEqual(candidate);
-    expect(describeTimelineProposal(base, items, () => source)).toEqual(review);
+    expect(describeItems(base, items, () => source)).toEqual(review);
   });
 
   it('lists each change of a three-shot cut with the same edge in both cuts, and both lengths', () => {
@@ -103,6 +106,20 @@ describe('describeTimelineProposal', () => {
       const base = project(threeShots(), lanes);
       expect(describeEdits(base, { op: 'volume', index: 0, volume: 0 }, { op: 'split', index: 1, atSec: 2 }).affected).toEqual([]);
     });
+  });
+
+  it('moves attached entries with their clip, and compares the picture they are over at both places', () => {
+    const attached = (startSec, offsetSec, over = {}) => ({ startSec, durationSec: 1, attachment: { parentId: 'shot-3', offsetSec }, ...over });
+    const base = project([clip(0, 0, 4), clip(1, 0, 4), clip(2, 0, 4, { placementId: 'shot-3' })], {
+      overlays: [attached(9, 1, { placementId: 'over-1' }), { startSec: 9, durationSec: 1, placementId: 'over-2' }],
+      audio: { clipVolume: 1, tracks: [attached(11, 3, { placementId: 'sound-1', durationSec: 4 })] },
+    });
+    expect(describeEdits(base, { op: 'move', index: 2, after: null }).affected).toEqual([
+      { lane: 'overlay', index: 0, kind: 'moves', text: 'Moves with its clip from 9 s to 1 s', atSec: 1, originalAtSec: 9 },
+      // Pinned at the same time, so another clip is under it now.
+      { lane: 'overlay', index: 1, kind: 'other-picture', text: 'Plays over another picture from 9 s', atSec: 9 },
+      { lane: 'audio', index: 0, kind: 'moves', text: 'Moves with its clip from 11 s to 3 s', atSec: 3, originalAtSec: 11 },
+    ]);
   });
 
   it('names effects that now join another clip, and timed effects of a clip trimmed at its start', () => {
