@@ -15,6 +15,7 @@ import MediaImage from '../MediaImage';
 import { X, Film, Link2, Plus, Pause, Play } from '../icons';
 import SourceWaveform from './waveform/SourceWaveform.jsx';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { releaseMediaLevel } from '../../lib/mediaLevel.js';
 import usePointerDrag from '../../hooks/usePointerDrag.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
@@ -441,6 +442,7 @@ export function BedAudio({ trackKey, assetId, src, registry, onDuration }) {
     registry.set(trackKey, el);
     return () => {
       el.pause();
+      releaseMediaLevel(el);
       registry.delete(trackKey);
     };
   }, [trackKey, registry, src]);

@@ -487,6 +487,26 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Balance a voiceover
+
+Stop recording to review a new take. For a voiceover already in the film,
+select its timeline row and choose **Touch up** beside **Gain**. Start with
+**Normalize** if the voice is quiet. You can combine the three adjustments.
+
+- **Normalize** aims for −16 LUFS. It leaves about 2 dB of peak headroom
+  and adds at most 36 dB, so a take with a loud transient may stay quieter.
+- **Clean up** reduces low rumble and sharp S sounds.
+- **Even out speech** lifts softer syllables by up to 6 dB.
+
+Switch between **Hear original** and **Hear edit**. Choose **Hear in film**
+to check either version against the soundtrack. Saving an edit keeps the
+original under **Takes** in **Soundtrack**. The adjustments preserve timing.
+
+For a final balance, **Gain** goes up to +12 dB on voiceover and dialogue
+tracks. Start at 0 dB after normalizing. Previewing a boost requires Web
+Audio. Prepare the timeline again and render a new export to include changes
+in an existing cut.
+
 ## Waveforms on the timelines
 
 The Film, Music Video and Video Timeline lanes draw the waveform of each placed

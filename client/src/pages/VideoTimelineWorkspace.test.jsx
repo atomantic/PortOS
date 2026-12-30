@@ -35,6 +35,25 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+it('keeps a prepared voiceover boost in the preview and follows the fade through unity', () => {
+  const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+  vi.stubGlobal('AudioContext', function Context() {
+    this.createGain = () => gain;
+    this.createMediaElementSource = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  });
+  try {
+    const { container, unmount } = render(<VideoTimelineWorkspace {...fixture()} playTracks={[{ ...bed, volume: 3, fadeOutSec: 0.5 }]} />);
+    const slider = screen.getByRole('slider', { name: 'Playhead position' });
+    fireEvent.change(slider, { target: { value: '2' } });
+    fireEvent.play(container.querySelector('audio'));
+    expect(gain.gain.value).toBe(3);
+    fireEvent.change(slider, { target: { value: '2.9' } });
+    expect(gain.gain.value).toBeCloseTo(0.6);
+    unmount();
+    expect(gain.disconnect).toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('scrubs across a still-to-video seam and mixes the overlay and bed at project time', () => {
   const props = fixture();
   const { container } = render(<VideoTimelineWorkspace {...props} />);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { filmCuePicture } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import { filmScript } from '../../lib/filmScript.js';
 import { createDockPane } from '../../lib/dockLayout.js';
@@ -38,6 +38,47 @@ function mount(tracks) {
 }
 
 describe('Film soundtrack <audio> lifecycle (#24896)', () => {
+  it('plays both tracks on one audio clock, boosts only the voice and releases its node when removed', () => {
+    const gains = [];
+    const opened = vi.fn();
+    const createSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+    vi.stubGlobal('AudioContext', function Context() {
+      opened();
+      this.createGain = () => {
+        const node = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+        gains.push(node);
+        return node;
+      };
+      this.createMediaElementSource = createSource;
+    });
+    try {
+      const voice = { ...track, id: 'line', role: 'voiceover', filename: 'mic.wav', gain: 3.981 };
+      const score = { ...track, gain: 0.35 };
+      const { setTracks } = mount([score, voice]);
+      const audio = playback.current.trackMedia.current.get('line');
+      expect(audio.volume).toBe(1);
+      expect(opened).not.toHaveBeenCalled();
+      act(() => playback.current.preview(0, true));
+      expect(opened).toHaveBeenCalledOnce();
+      fireEvent.play(audio);
+      expect(createSource).toHaveBeenCalledExactlyOnceWith(audio);
+      const scoreAudio = playback.current.trackMedia.current.get('score');
+      fireEvent.play(scoreAudio);
+      expect(createSource).toHaveBeenLastCalledWith(scoreAudio);
+      expect(opened).toHaveBeenCalledOnce();
+      const [gain, scoreGain] = gains;
+      expect(scoreGain.gain.value).toBe(0.35);
+      expect(gain.gain.value).toBe(3.981);
+      setTracks([score, { ...voice, gain: 0.5, muted: true }]);
+      expect(audio.muted).toBe(true);
+      expect(gain.gain.value).toBe(0.5);
+      expect(gain.disconnect).not.toHaveBeenCalled();
+      setTracks([score]);
+      expect(gain.disconnect).toHaveBeenCalledOnce();
+      expect(scoreGain.disconnect).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('clears a track\'s missing-audio error once its metadata loads', () => {
     const { container } = mount([track]);
     const audio = container.querySelector('audio[data-soundtrack="score"]');

@@ -199,7 +199,7 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
  * and isolates the voice in its file ("Use original" switches back; `tools.isolation` is the job slot).
  * A layer playing its isolated stem is marked "voice only".
  */
-export function TimelineAudioLayerPanel({ layer, playheadSec, beforeSong = false, songStartSec = 0, onChange, onRemove, onClose, tools = null, maxVolume = MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME, showVoiceEnhance = false }) {
+export function TimelineAudioLayerPanel({ layer, playheadSec, beforeSong = false, songStartSec = 0, onChange, onRemove, onClose, tools = null, maxVolume = MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME, showVoiceEnhance = false, voice = null }) {
   const controls = useRef(null);
   useEffect(() => { controls.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -245,6 +245,13 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, beforeSong = false
           }} onPointerUp={volumeDraft.onBlur} onKeyUp={volumeDraft.onBlur} onBlur={volumeDraft.onBlur}
           className="w-32" />
       </div>
+      {voice?.touchUp && (
+        <button type="button" className={buttonCls} disabled={voice.phase !== 'idle' || !!voice.take || !!voice.targetBlocked}
+          title={voice.targetBlocked || 'Clean up, level or normalize a copy of this voiceover'}
+          onClick={() => voice.touchUp(layer)}>
+          <AudioLines size={13} aria-hidden="true" /> Touch up
+        </button>
+      )}
       {showVoiceEnhance && (
         <label className={buttonCls} title="Reduce low rumble and lift quiet speech without changing the source recording or music">
           <input type="checkbox" checked={layer.voiceEnhance === true}

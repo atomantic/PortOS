@@ -20,7 +20,7 @@ describe('buildAudioBedMix peak guard', () => {
   it('ends the mix with an alimiter at the ceiling and no gain stage', () => {
     const { filters } = mix({ limitPeak: true });
     expect(filters.at(-2)).toMatch(/normalize=0\[bedmix\]$/);
-    expect(filters.at(-1)).toBe(`[bedmix]alimiter=limit=${PEAK_CEILING_LINEAR}:level=disabled,${AUDIO_NORM}[mixa]`);
+    expect(filters.at(-1)).toBe(`[bedmix]alimiter=limit=${PEAK_CEILING_LINEAR}:level=disabled:latency=1,${AUDIO_NORM}[mixa]`);
     expect(filters.join(';')).not.toMatch(/loudnorm|volume=/);
   });
 });

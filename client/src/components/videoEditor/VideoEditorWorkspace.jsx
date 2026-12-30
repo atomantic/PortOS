@@ -7,23 +7,52 @@ import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import { EditorAudioContext, useEditorAudio } from '../../hooks/useEditorMonitor.js';
 import { passPointerFocusProps } from '../../lib/a11yKeyboard';
 import useVoiceover from './useVoiceover.js';
+import useVoiceoverEdit from './useVoiceoverEdit.js';
 import GlitchPreview from './GlitchPreview.jsx';
 
 const small = 'port-studio-btn min-h-7 pointer-coarse:min-h-11';
 const strip = 'flex min-w-0 shrink-0 flex-wrap items-center gap-2 rounded border border-port-border bg-port-card px-2 py-1.5 text-xs text-port-text';
 
-function TakeReview({ voice, seek }) {
+const adjustments = [
+  ['normalize', 'Normalize', 'Aim for −16 LUFS and leave 2 dB of peak headroom'],
+  ['clean', 'Clean up', 'Reduce low rumble and harsh S sounds'],
+  ['level', 'Even out speech', 'Lift quieter syllables by up to 6 dB'],
+];
+
+function ReviewLevel({ pending, edit, compare, peak, retry }) {
+  if (pending) return 'Adjusting audio…';
+  if (edit?.error) return <>{edit.error} <button type="button" className={small} onClick={retry}>Retry</button></>;
+  if (edit?.file && !compare) return `${edit.lufs.toFixed(1)} LUFS · ${edit.peak.toFixed(1)} dBTP`;
+  if (!peak) return 'No signal. Check your microphone.';
+  return `Original peak ${(20 * Math.log10(peak)).toFixed(1)} dBFS${peak < 0.1 ? ' · Try Normalize' : ''}`;
+}
+
+function TakeReview({ voice, seek, mix }) {
   const id = useId();
-  const { file, startSec, target, durationSec } = voice.take;
-  const url = useFileObjectUrl(file);
+  const { file, startSec, target, durationSec, channels, peak } = voice.take;
+  const existing = !!target?.sourceFilename;
+  const { settings, setSettings, edit, pending } = useVoiceoverEdit(channels);
+  const [compare, setCompare] = useState(false);
+  const original = useFileObjectUrl(file);
+  const adjusted = useFileObjectUrl(edit?.file);
+  const url = compare || !edit?.file ? original : adjusted;
   const player = useRef(null);
-  const [name, setName] = useState((target ? 'Recording ' : 'Voiceover ') + formatTimecode(startSec).replaceAll(':', '-'));
+  const playing = !!url && mix?.url === url;
+  const track = target?.key ? mix?.trackFor(target.key) : null;
+  const stale = !!target?.key && !!mix && (!track || (existing && track.filename !== target.sourceFilename));
+  const stop = () => {
+    player.current?.pause();
+    if (playing) mix.stop();
+  };
+  const [name, setName] = useState(existing ? target.label.replace(/\.wav$/i, '').slice(0, 100) + ' (edit)'
+    : (target ? 'Recording ' : 'Voiceover ') + formatTimecode(startSec).replaceAll(':', '-'));
   const saving = voice.phase === 'saving';
-  const save = (keep) => { player.current?.pause(); void voice.save(name, keep); };
+  const disabled = saving || !!voice.blocked || stale || pending || !!edit?.error || compare || ((existing || !!edit?.file) && !adjusted);
+  const save = (keep) => { stop(); void voice.save(name, keep, edit?.file); };
   const lengthNote = target?.lengthNote?.(durationSec);
   return (
-    <div className={strip}>
-      <label htmlFor={id}>{target ? `Take for ${target.label}` : `Take at ${formatTimecode(startSec)}`}</label>
+    <div className={strip + ' max-h-[50dvh] overflow-y-auto'}>
+      <label className="min-w-0 break-words" htmlFor={id}>{existing ? 'Touch up voiceover' : target ? `Take for ${target.label}` : `Take at ${formatTimecode(startSec)}`}</label>
       <input id={id} className="min-h-8 w-40 max-w-full rounded border border-port-border bg-port-bg px-2" value={name}
         disabled={saving} maxLength={110} onChange={e => setName(e.target.value)} />
       <CaptionedAudio
@@ -35,15 +64,37 @@ function TakeReview({ voice, seek }) {
         aria-label="Review recording"
         controls
         showUnavailableNotice
-        wrapperClassName="flex flex-wrap items-center gap-2"
+        wrapperClassName="flex min-w-0 max-w-full flex-wrap items-center gap-2"
         className="h-9 w-56 max-w-full"
-        onPlay={() => seek(startSec, false)}
+        onPlay={() => { if (playing) mix.stop(); seek(startSec, false); }}
       />
-      <button type="button" className="port-btn port-btn-primary" disabled={saving || !!voice.blocked}
+      {mix && <button type="button" className={small} disabled={!playing && (!url || stale || saving || pending || !!edit?.error)}
+        onClick={() => { stop(); if (!playing) mix.play(voice.take, url); }}>{playing ? 'Stop preview' : 'Hear in film'}</button>}
+      <div role="group" aria-label="Voice adjustments" className="flex min-w-0 flex-wrap items-center gap-1">
+        {adjustments.map(([key, label, hint]) => (
+          <label className={small} title={hint} key={key} htmlFor={id + key}>
+            <input type="checkbox" id={id + key} aria-description={hint} className="accent-port-accent" disabled={saving} checked={!!settings[key]}
+              onChange={event => { stop(); setCompare(false); setSettings({ ...settings, [key]: event.target.checked }); }} />
+            {label}
+          </label>
+        ))}
+        {edit?.file && <button type="button" className={small} disabled={saving} aria-pressed={compare}
+          onClick={() => { stop(); setCompare(!compare); }}>{compare ? 'Hear edit' : 'Hear original'}</button>}
+      </div>
+      <span role="status" className="text-port-text-muted tabular-nums">
+        <ReviewLevel pending={pending} edit={edit} compare={compare} peak={peak} retry={() => setSettings({ ...settings })} />
+      </span>
+      <button type="button" className="port-btn port-btn-primary" disabled={disabled}
         onClick={() => save(false)}>{saving ? 'Saving…' : !target ? 'Save as new track' : target.key ? 'Use this take' : 'Add to soundtrack'}</button>
-      {target?.key && <button type="button" disabled={saving || !!voice.blocked} className={small} onClick={() => save(true)}>Keep as alternative</button>}
-      {target && <button type="button" disabled={saving || !!voice.blocked} className={small} onClick={voice.retry}>Record again</button>}
-      <button type="button" disabled={saving} className={small} onClick={voice.discard}>Discard take</button>
+      {target?.key && <button type="button" disabled={disabled} className={small} onClick={() => save(true)}>Keep as alternative</button>}
+      {target && !existing && <button type="button" disabled={saving || !!voice.blocked} className={small} onClick={() => { stop(); voice.retry(); }}>Record again</button>}
+      <button type="button" disabled={saving} className={small} onClick={() => { stop(); voice.discard(); }}>{existing ? 'Cancel' : 'Discard take'}</button>
+      {edit?.file && (voice.keepOriginal ? <span className="text-port-text-muted">Saving keeps the original in Takes.</span>
+        : <a className="text-port-accent underline" href={original} download={name + ' (original).wav'}>Download original</a>)}
+      {stale && <span role="status" className="text-port-warning">The cue changed. Open the current take to edit it.</span>}
+      {edit?.file && edit.peak + 20 * Math.log10(track?.gain ?? 1) > 0 && (
+        <span role="status" className="text-port-warning">This track’s gain could clip the edit. Lower Gain before playback.</span>
+      )}
       {lengthNote && <span role="status" className="text-port-warning">{lengthNote}</span>}
       {voice.blocked && <span role="status">{voice.blocked}</span>}
     </div>
@@ -140,7 +191,7 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
         </div>
       )}
       {voice.phase === 'encoding' && <div className={strip} role="status">Preparing recording…</div>}
-      {voice.take && <TakeReview key={voice.take.startSec + (voice.take.target?.label ?? '')} voice={voice} seek={recording.seek} />}
+      {voice.take && <TakeReview key={voice.take.startSec + (voice.take.target?.label ?? '')} voice={voice} seek={recording.seek} mix={recording.mix} />}
       {voice.error && <div className={strip} role="alert">{voice.error}<button type="button" className={small} onClick={voice.dismiss}>Dismiss</button></div>}
       {/* A mouse press leaves no control holding Space or the arrows; Tab still continues from the clicked control. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" {...passPointerFocusProps}>

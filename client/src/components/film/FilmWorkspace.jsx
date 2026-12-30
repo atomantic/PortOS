@@ -1,7 +1,8 @@
 // Dockable Film Editor workspace composing Stage, Ingredients, Timeline, Shots, Shot Inspector, Script, Cast, Soundtrack, Guide, and Development panes.
 
 import { filmShotLabel } from './filmShotLabel.js';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { releaseMediaLevel, setMediaLevel } from '../../lib/mediaLevel.js';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { formatDurationSec, } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
@@ -93,6 +94,21 @@ const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available:
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, studies: [], count: null, busy: false, error: null });
+
+function SoundtrackAudio({ trackKey, registry, gain, ...props }) {
+  const media = useRef(null);
+  useLayoutEffect(() => {
+    const element = media.current;
+    registry.set(trackKey, element);
+    return () => {
+      element.pause();
+      releaseMediaLevel(element);
+      registry.delete(trackKey);
+    };
+  }, [registry, trackKey]);
+  useLayoutEffect(() => { setMediaLevel(media.current, gain, { mix: true }); }, [gain]);
+  return <CaptionedAudio ref={media} data-soundtrack={trackKey} {...props} />;
+}
 
 function cueSheet(plan) {
   return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) =>
@@ -237,7 +253,7 @@ export default function FilmWorkspace({
   // A generated candidate is heard until it changes or goes stale; a take while the track it stands in for exists.
   const auditionLives = audition && (audition.candidateId ? candidate?.id === audition.candidateId && !filmCuePictureStale(candidate, plan.scenes, finishing)
     : !audition.replaces || soundtrack.tracks.some(track => soundtrackTrackKey(track) === audition.replaces));
-  const activeAudition = auditionLives ? audition : null;
+  const activeAudition = auditionLives && (!audition.local || audition.draftId === activeDraftId) ? audition : null;
   const follow = useFollowShots({ workId, draft: stillsRevision, plan, shots: finishing.shots, tracks: soundtrack.tracks });
   const listeningTracks = useMemo(() => (!activeAudition ? soundtrack.tracks
     : activeAudition.replaces ? soundtrack.tracks.map(track => soundtrackTrackKey(track) === activeAudition.replaces ? activeAudition.track : track)
@@ -286,12 +302,20 @@ export default function FilmWorkspace({
     auditionFrom(anchor.startSec);
   };
   // Hear a take where its cue plays, in place of the current one. Nothing is saved.
-  const auditionTake = (target, take) => {
-    const current = soundtrack.tracks.find((track) => soundtrackTrackKey(track) === target.key);
+  const trackFor = key => soundtrack.tracks.find(track => soundtrackTrackKey(track) === key);
+  const auditionTake = (target, take, local = false) => {
+    const current = trackFor(target.key);
     const track = current ? selectTrackTake({ ...current, takes: [] }, take)
-      : { ...take, ...target.cue, id: 'audition-take', role: target.role, offsetSec: 0, gain: 1 };
-    setAudition({ file: take.filename, replaces: current ? target.key : null, track: { ...track, followShots: undefined, muted: false, endSec: track.endSec ?? take.durationSec } });
+      : { ...take, ...target.cue, id: 'audition-take', role: target.role, offsetSec: target.cue?.offsetSec ?? 0, gain: 1 };
+    setAudition({ file: take.filename, local, draftId: activeDraftId, replaces: current ? target.key : null,
+      track: { ...track, followShots: undefined, muted: false, endSec: track.endSec ?? take.durationSec } });
     auditionFrom(target.startSec);
+  };
+  const recordingMix = {
+    url: activeAudition?.local ? activeAudition.file : null, stop: stopAudition, trackFor,
+    play: ({ target, startSec, durationSec }, url) => auditionTake(
+      target ? { ...target, startSec } : { role: 'voiceover', startSec, cue: { offsetSec: startSec } },
+      { filename: url, durationSec }, true),
   };
   useEffect(() => {
     if (audition && (!activeAudition || (!playback.position.playing && playback.position.t >= auditionEnd))) {
@@ -1247,7 +1271,7 @@ export default function FilmWorkspace({
       <VideoEditorWorkspace
         key={activeDraftId}
         monitor={monitor}
-        recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked, targetBlocked: retakeBlocked,
+        recording={{ read: playback.read, seek: playback.preview, duration: plan.duration, blocked: recordBlocked, targetBlocked: retakeBlocked, keepOriginal: true, mix: recordingMix,
           prepare: () => openPanel('stage'), add: soundtrack.addLayer }}
         layout={dockLayout}
         panelRequest={panelRequest}
@@ -1331,24 +1355,16 @@ export default function FilmWorkspace({
         />
       )}
       {listeningTracks.map((track) => (
-        <CaptionedAudio
+        <SoundtrackAudio
           key={`${soundtrackTrackKey(track)}:${track.filename}`}
-          data-soundtrack={soundtrackTrackKey(track)}
-          ref={(element) => {
-            // React detaches before it reattaches in one commit, so a replacement
-            // element re-registers right after this delete.
-            if (!element) {
-              playback.trackMedia.current.delete(soundtrackTrackKey(track));
-              return;
-            }
-            element.volume = track.gain;
-            element.muted = monitor.quiet('layer:' + soundtrackTrackKey(track), track.muted);
-            playback.trackMedia.current.set(soundtrackTrackKey(track), element);
-          }}
-          src={trackAudioUrl(track.filename)}
+          trackKey={soundtrackTrackKey(track)}
+          registry={playback.trackMedia.current}
+          gain={activeAudition?.local && activeAudition.track === track ? trackFor(activeAudition.replaces)?.gain ?? track.gain : track.gain}
+          muted={monitor.quiet('layer:' + soundtrackTrackKey(track), track.muted)}
+          src={activeAudition?.local && activeAudition.track === track ? activeAudition.file : trackAudioUrl(track.filename)}
           preload="auto"
           onLoadedMetadata={(e) => {
-            audio.setDuration(track.filename, e.currentTarget.duration);
+            if (!activeAudition?.local || activeAudition.track !== track) audio.setDuration(track.filename, e.currentTarget.duration);
             playback.clearTrackError(track.filename);
             playback.syncTrack(e.currentTarget, placedTracks.find((placed) => soundtrackTrackKey(placed) === soundtrackTrackKey(track)) ?? track);
           }}

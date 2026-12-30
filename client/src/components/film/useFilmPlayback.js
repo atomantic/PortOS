@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 import { soundtrackTrackKey } from '../../lib/filmScript.js';
 import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { prepareMediaMix } from '../../lib/mediaLevel.js';
 
 // Elapsed editorial time keeps advancing over missing footage and short takes.
 // Narration, the saved soundtrack and the current picture all follow that clock.
@@ -38,6 +39,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   // The stretches `playRanges` still has to play; any other seek, play or pause drops them.
   const queue = useRef([]);
   const move = useCallback((time, playing) => {
+    if (playing && trackMedia.current.size) prepareMediaMix();
     const t = playing && time >= duration ? 0 : Math.min(duration, time);
     clock.current = { t, since: playing ? performance.now() : null };
     setPosition({ t, playing });

@@ -811,7 +811,7 @@ describe('what the preview leaves out', () => {
     expect(screen.queryByText(/Only the render shows/)).toBeNull();
   });
 
-  it('says at the control when a clip or song is louder than the preview can play', async () => {
+  it('explains the clip preview cap and the Web Audio requirement for boosted beds', async () => {
     api.project = project({ segments: [{ ...clipSegment, volume: 0.8 }], audio: { clipVolume: 1.5, tracks: [{ ...bedEntry, volume: 2 }] } });
     await renderEditor();
     const note = 'The preview plays at most 100%. The render is louder.';
@@ -820,7 +820,7 @@ describe('what the preview leaves out', () => {
     // 0.8 on the clip, 1.5 on all clips.
     expect(screen.getByRole('spinbutton', { name: 'Volume (×)' })).toHaveAccessibleDescription(note);
     fireEvent.click(screen.getByRole('button', { name: /^Bed/ }));
-    expect(screen.getByRole('spinbutton', { name: 'Volume (×)' })).toHaveAccessibleDescription(note);
+    expect(screen.getByRole('spinbutton', { name: 'Volume (×)' })).toHaveAccessibleDescription('Previewing a boost requires Web Audio.');
   });
 });
 

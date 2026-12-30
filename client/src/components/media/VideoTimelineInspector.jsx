@@ -387,7 +387,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             hint="Clamped to the file's real length at render"
             onCommit={(n) => commitDuration('audio', selectedBed._key, n)} />
           <NumberField id="bed-volume" label="Volume (×)" value={selectedBed.volume ?? 1} max={MAX_VOLUME}
-            hint={louderThanPreview(selectedBed.volume)}
+            hint={selectedBed.volume > 1 ? 'Previewing a boost requires Web Audio.' : undefined}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ volume: n }), 'volume change')} />
           <FadeFields
             idPrefix="bed"

@@ -18,7 +18,7 @@ import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
  * Looks, fades and effects are not exported; OTIO has no portable form for them. A held last frame is a gap after its clip with a marker.
  * A shot the cut retimes, reverses, mirrors or crops is listed in `bakes`: its target is a file the caller renders at the played length.
  */
-export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, generatedAudio = [] }, audioDurations = new Map(), gainAdjusted = new Map()) {
+export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, bakeAudioGain = [] }, audioDurations = new Map(), gainAdjusted = new Map()) {
   const { fps, segments } = resolved;
   const files = new Map();
   const stage = (path, prefix) => {
@@ -68,7 +68,7 @@ export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames, 
       name: audioNames[index] ?? `A${index + 1}`,
       clips: [{
         label: audioNames[index] ?? `Audio ${index + 1}`, target: stage(gainAdjusted.get(index) ?? track.assetPath, 'audio'), sourceStart, frames,
-        ...(generatedAudio[index] ? { metadata: { portos: { bakedGain: track.volume } } } : {}),
+        ...(bakeAudioGain[index] ? { metadata: { portos: { bakedGain: track.volume } } } : {}),
         availableFrames: probed ? available : sourceStart + frames, startFrame: Math.round(track.startSec * fps),
       }],
     }];
@@ -105,11 +105,11 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
   const cut = await resolveFilmCut(workId, input);
   const paths = [...new Set(cut.resolved.audioTracks.map(track => track.assetPath))];
   const audioDurations = new Map(await mapWithConcurrency(paths, 4, async path => [path, await probeVideoDuration(path)]));
-  // OTIO has no portable volume control. Bake the generated cue's level into an export-only
+  // OTIO has no portable volume control. Bake spoken and generated cues' levels into an export-only
   // copy of its audio; preserve the source range and leave the library file untouched.
   const adjusted = new Map();
   const gainTracks = cut.resolved.audioTracks.map((track, index) => ({ track, index }))
-    .filter(({ track, index }) => cut.generatedAudio[index] && track.volume !== 1);
+    .filter(({ track, index }) => cut.bakeAudioGain[index] && track.volume !== 1);
   const dir = await mkdtemp(join(tmpdir(), 'portos-film-otio-'));
   try {
     let bin = null;
@@ -120,8 +120,8 @@ export async function streamFilmOtioExport(workId, input, res, { signal } = {}) 
     for (const { track, index } of gainTracks) {
       const path = join(dir, `cue-${index}.wav`);
       const encoded = await runFfmpegProcess({ bin: await ffmpeg(), args: ['-nostdin', '-v', 'error', '-i', track.assetPath,
-        '-map', '0:a:0', '-af', `volume=${track.volume}`, '-c:a', 'pcm_s24le', '-y', path], signal, timeoutMs: 120_000 });
-      if (!encoded.ok) throw new ServerError('Could not export a generated cue at its saved level.', { status: 422 });
+        '-map', '0:a:0', '-af', `volume=${track.volume}`, '-c:a', track.volume > 1 ? 'pcm_f32le' : 'pcm_s24le', '-y', path], signal, timeoutMs: 120_000 });
+      if (!encoded.ok) throw new ServerError('Could not export a cue at its saved level.', { status: 422 });
       adjusted.set(index, path);
     }
     const { timeline, files, bakes } = filmOtioPlan(cut, audioDurations, adjusted);

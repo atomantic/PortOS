@@ -32,6 +32,7 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
   const [voiceReport, setVoiceReport] = useState(null);
   const mounted = useMounted();
   const waitingForTake = useRef(null);
+  const uploadedOriginals = useRef(new WeakMap());
   // A report belongs to the draft it was rendered for.
   const [reportDraftId, setReportDraftId] = useState(draftId);
   if (reportDraftId !== draftId) {
@@ -120,20 +121,26 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
    * Put a take where the source chooser was opened: `target` is `{ key }` for a track that exists, or `{ role, cue }` for a new one.
    * With `keep` it joins the track's alternatives and the current take keeps playing. Returns whether anything was applied.
    */
-  const applyTake = (target, take, { keep = false } = {}) => {
+  const applyTake = (target, take, { keep = false, original = null } = {}) => {
     const { tracks: current, placeTake: place, update: change } = bindRef.current;
     const refused = target.key ? '' : placementRefusal(current, target);
     // A role's film-wide track can be filled while its chooser is open. Then the take joins that track.
     const track = current.find((item) => soundtrackTrackKey(item) === (target.key ?? (target.cue ? null : target.role)));
-    const problem = refused || (target.key && !track ? 'That cue is gone. The audio is in your library.' : track ? takeLimitReason(track, take.filename) : '');
+    const withOriginal = track && original ? keepTrackTake(track, original) : track;
+    const problem = refused || (target.key && !track ? 'That cue is gone. The audio is in your library.'
+      : target.sourceFilename && track?.filename !== target.sourceFilename ? 'The playing take changed. Open the current take to edit it.'
+        : withOriginal ? takeLimitReason(withOriginal, take.filename) : '');
     if (problem) {
       toast.error(problem);
       return false;
     }
     const named = { ...take, label: (take.label || take.filename).slice(0, 200) };
     const add = keep ? keepTrackTake : selectTrackTake;
-    if (!track) place(target.role, named, target.cue);
-    else change((list) => list.map((item) => (soundtrackTrackKey(item) === soundtrackTrackKey(track) ? add(item, named) : item)));
+    if (!track) place(target.role, original ? keepTrackTake(named, original) : named, target.cue);
+    else change((list) => list.map((item) => {
+      if (soundtrackTrackKey(item) !== soundtrackTrackKey(track)) return item;
+      return add(original ? keepTrackTake(item, original) : item, named);
+    }));
     return true;
   };
 
@@ -231,16 +238,32 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     // Another surface put a file in the audio library.
     libraryChanged: () => setLibraryEpoch((epoch) => epoch + 1),
     // A recording is a new voiceover at `startSec`, or a take for the cue it was recorded for.
-    addLayer: async (file, startSec, { target, keep, durationSec } = {}) => {
-      if (!target) {
+    addLayer: async (file, startSec, recording) => {
+      if (!recording) {
         const layer = await upload('voiceover', file, { id: newCueId(), offsetSec: startSec });
         if (!layer) throw new Error('Could not attach audio to this draft. Check the soundtrack and try again.');
         return layer;
       }
-      const take = await importTake(file, 'microphone');
-      const outcome = take && await saved(() => applyTake(target, { ...take, label: take.label.replace(/\.wav$/, ''), ...(durationSec ? { durationSec } : {}) }, { keep }));
+      const { target, keep, durationSec, original } = recording;
+      const destination = target ?? { role: 'voiceover', cue: { id: newCueId(), offsetSec: startSec } };
+      const importRecording = async audio => {
+        const take = await importTake(audio, target?.sourceFilename ? target.origin ?? 'file' : 'microphone');
+        if (!take) throw new Error('Could not attach this take. The current audio is unchanged.');
+        return { ...take, label: take.label.replace(/\.wav$/, ''), ...(durationSec ? { durationSec } : {}) };
+      };
+      // Bind both files in the same draft save. An existing cue's source is already
+      // in the library and selectTrackTake keeps it when switching to the edit.
+      // A second upload may fail. Reuse the original while the review still owns its File.
+      let raw = original && uploadedOriginals.current.get(original);
+      if (original && !raw) {
+        const name = file.name.replace(/\.wav$/i, ' (original).wav');
+        raw = await importRecording(new File([original], name, { type: original.type }));
+        uploadedOriginals.current.set(original, raw);
+      }
+      const take = await importRecording(file);
+      const outcome = await saved(() => applyTake(destination, take, { keep, original: raw }));
       if (outcome !== 'saved') throw new Error('Could not attach this take. The current audio is unchanged.');
-      return {};
+      return { id: destination.key ?? destination.cue?.id };
     },
     setVoice,
     renderVoices,

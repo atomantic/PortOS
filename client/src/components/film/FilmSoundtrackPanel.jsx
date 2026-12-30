@@ -16,6 +16,7 @@ import FilmAudioSources from './soundtrack/FilmAudioSources.jsx';
 import FilmFollowShots from './soundtrack/FilmFollowShots.jsx';
 import FilmTakes from './soundtrack/FilmTakes.jsx';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
+import { soundtrackGainLimit } from '../../../../server/lib/film/soundtrack/cues.js';
 import VoicePicker from '../voice/VoicePicker';
 
 const NO_BROKEN_FILES = Object.freeze({});
@@ -105,7 +106,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
               <input
                 type="range"
                 min="0"
-                max="1"
+                max={soundtrackGainLimit(track.role)}
                 step="0.05"
                 aria-label={`${label} level`}
                 disabled={locked}

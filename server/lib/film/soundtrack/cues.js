@@ -1,6 +1,10 @@
-// Film soundtrack cues (#25002): score and effects entries that may repeat and anchor to a shot.
+// Film soundtrack levels and placement of cues that may repeat and anchor to a shot.
 
 // Pure and shared by the prepared cut, the OTIO export and the rehearsal player, so each places a cue on the same film second.
+import { MAX_VOLUME } from '../../video/videoTimelineConstraints.js';
+
+// A prepared cut must be able to reproduce every level offered by Film.
+export const soundtrackGainLimit = role => role === 'voiceover' || role === 'dialogue' ? MAX_VOLUME : 1;
 
 /** A cue that stops before its file ends fades out over this long. */
 const CUE_FADE_OUT_SEC = 0.5;

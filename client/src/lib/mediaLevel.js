@@ -5,9 +5,19 @@ import { getAudioContext, resumeAudioContext } from './audioContext.js';
 // An element can feed only one source node in its lifetime, so its nodes stay with it.
 const levels = new WeakMap();
 
+// Opening the output device can block the first play event. Do that inside the
+// play gesture, before the picture clock starts counting elapsed seconds.
+export function prepareMediaMix() {
+  try {
+    resumeAudioContext(getAudioContext()).catch(() => {});
+  } catch { /* Without Web Audio, playback uses the element's own volume. */ }
+}
+
 // Called while the element plays, which follows the user's press of play: a suspended context would silence what it carries.
 function route(media, state) {
-  if (state.level > 1 && !state.gain && !state.unavailable) {
+  // Tracks in one mix need the same output clock. A native element can start
+  // hundreds of milliseconds behind another routed through Web Audio.
+  if ((state.mix || state.level > 1) && !state.gain && !state.unavailable) {
     try {
       const context = getAudioContext();
       const gain = context.createGain();
@@ -18,20 +28,22 @@ function route(media, state) {
       state.unavailable = true;
     }
   }
-  if (state.gain) {
+  if (state.gain && !state.connected) {
     state.source.connect(state.gain);
     state.gain.connect(getAudioContext().destination);
-    resumeAudioContext(getAudioContext()).catch(() => {});
+    state.connected = true;
   }
+  if (state.gain) prepareMediaMix();
 }
 
 function apply(media, state) {
-  if (state.gain) state.gain.gain.value = state.level;
-  media.volume = state.gain ? 1 : Math.min(1, state.level);
+  if (state.gain && state.gain.gain.value !== state.level) state.gain.gain.value = state.level;
+  const volume = state.gain ? 1 : Math.min(1, state.level);
+  if (media.volume !== volume) media.volume = volume;
 }
 
-/** Set how loud `media` plays: 1 is its recorded level, and more is louder. The gain node is made only once it plays above 1. */
-export function setMediaLevel(media, level) {
+/** 1 is the recorded level. Create a gain node on play for boosts and tracks in a synchronized mix. */
+export function setMediaLevel(media, level, { mix = false } = {}) {
   let state = levels.get(media);
   if (!state) {
     state = { level: 1, gain: null };
@@ -41,8 +53,10 @@ export function setMediaLevel(media, level) {
       apply(media, state);
     });
   }
+  if (state.level === level && state.connected) return;
+  state.mix = mix;
   state.level = Math.max(0, level);
-  if (!media.paused) route(media, state);
+  if (!media.paused && !state.connected) route(media, state);
   apply(media, state);
 }
 
@@ -51,4 +65,5 @@ export function releaseMediaLevel(media) {
   const state = levels.get(media);
   state?.source?.disconnect();
   state?.gain?.disconnect();
+  if (state) state.connected = false;
 }
