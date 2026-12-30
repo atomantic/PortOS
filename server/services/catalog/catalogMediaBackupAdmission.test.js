@@ -16,6 +16,11 @@ vi.mock('../../lib/databaseMaintenanceJournal.js', async (importOriginal) => ({
 vi.mock('./catalogDB.js', () => ({ getIngredient: vi.fn(), attachMedia: vi.fn(), createChunkedScrap: vi.fn() }));
 vi.mock('./catalogExtraction.js', () => ({ extractIngredientsForScrap: vi.fn() }));
 vi.mock('../voice/stt.js', () => ({ transcribe: vi.fn() }));
+// The location check spawns ffprobe, which can outlast the settle window below.
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  withoutStoredLocation: async (path) => ({ path, checked: true }),
+}));
 vi.mock('../browserService.js', () => ({ navigateToUrlPinned: vi.fn() }));
 vi.mock('../rounds.js', () => ({ attachReferenceAudio: vi.fn() }));
 vi.mock('../../lib/safeUrlFetch.js', () => ({ assertPublicHttpUrl: vi.fn(async () => {}) }));

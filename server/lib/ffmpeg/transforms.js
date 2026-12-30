@@ -2,7 +2,7 @@
 
 import { existsSync } from 'node:fs';
 import { chmod, unlink } from 'node:fs/promises';
-import { dirname, join, resolve as resolvePath } from 'node:path';
+import { dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
@@ -205,6 +205,7 @@ export const trimVideoFromFrame = async (videoPath, outPath, { startFrame, endFr
         : ['-an']),
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
+      ...STRIP_METADATA_ARGS,
       '-movflags', '+faststart',
       '-y', encodePath,
     ],
@@ -246,6 +247,7 @@ export const filterVideoFrames = async (videoPath, outPath, { filter, filterComp
       ...(audio ? ['-c:a', 'copy'] : ['-an']),
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
+      ...STRIP_METADATA_ARGS,
       '-movflags', '+faststart',
       '-y', outPath,
     ],
@@ -282,6 +284,7 @@ export const cutVideoSegment = async (videoPath, outPath, { startSec, endSec } =
       ...(audio ? ['-af', `atrim=${span},asetpts=PTS-STARTPTS`, ...AAC_ENCODE_ARGS] : ['-an']),
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
+      ...STRIP_METADATA_ARGS,
       '-movflags', '+faststart',
       '-y', outPath,
     ],
@@ -387,6 +390,7 @@ export const buildTrimConcatArgs = ({ inputs, outPath, width, height, fps, withA
     ...H264_ENCODE_ARGS,
     ...BT709_CONTAINER_ARGS,
     ...(audio ? AAC_ENCODE_ARGS : ['-an']),
+    ...STRIP_METADATA_ARGS,
     '-movflags', '+faststart',
     '-y', outPath,
   ];
@@ -448,9 +452,10 @@ const extendOutputs = ({ audio, videoLabel, videoCodecArgs, outPath, masterOutPa
   ...(audio === 'none' ? [] : ['-map', '[outa]']),
   ...videoCodecArgs,
   ...(audio === 'none' ? ['-an'] : AAC_ENCODE_ARGS),
+  ...STRIP_METADATA_ARGS,
   '-movflags', '+faststart',
   '-y', outPath,
-  ...(masterOutPath && audio !== 'none' ? ['-map', '[outm]', ...MASTER_AUDIO_ARGS, '-y', masterOutPath] : []),
+  ...(masterOutPath && audio !== 'none' ? ['-map', '[outm]', ...MASTER_AUDIO_ARGS, ...STRIP_METADATA_ARGS, '-y', masterOutPath] : []),
 ];
 
 // Build the argv that joins the ORIGINAL source of a native extend render to the
@@ -604,6 +609,7 @@ export const upscaleVideo2x = async (videoPath) => {
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
       '-c:a', 'copy',
+      ...STRIP_METADATA_ARGS,
       '-movflags', '+faststart',
       '-y', tmpPath,
     ],
@@ -653,9 +659,10 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   }
   const ffmpeg = requireFfmpeg(await findFfmpeg());
   await ensureDir(dirname(outPath));
+  // `V`, unlike `v`, leaves out an attached cover picture, whose own EXIF would survive the copy.
   const args = kind === 'audio'
     ? ['-v', 'error', '-i', sourcePath, '-vn', '-map', '0:a:0', '-c:a', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath]
-    : ['-v', 'error', '-i', sourcePath, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath];
+    : ['-v', 'error', '-i', sourcePath, '-map', '0:V?', '-map', '0:a?', '-c', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath];
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args,
@@ -682,3 +689,22 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
 export const withoutLocationTag = async (sourcePath, outPath, { kind = 'video', signal } = {}) => (
   await mediaNamesLocation(sourcePath) === false ? sourcePath : stripMediaContainerMetadata(sourcePath, outPath, { kind, signal })
 );
+
+/**
+ * The file to keep in the media library, as `{ path, checked }`: the source when it names no filming location, else a
+ * stripped copy at `outPath` (or beside it). A confirmed location that cannot be stripped rejects. When the location can
+ * be neither read nor stripped, the source comes back with `checked: false`, since a missing ffmpeg/ffprobe never
+ * blocks an upload; the caller must say so.
+ */
+export const withoutStoredLocation = async (sourcePath, outPath, { kind = 'video' } = {}) => {
+  const named = await mediaNamesLocation(sourcePath);
+  if (named === false) return { path: sourcePath, checked: true };
+  const strip = (target) => stripMediaContainerMetadata(sourcePath, target, { kind });
+  return strip(outPath)
+    // An MKV kept under a `.webm` name can hold codecs the WebM muxer refuses. Matroska takes them.
+    .catch((err) => (extname(outPath) === '.webm' ? strip(`${outPath}.mkv`) : Promise.reject(err)))
+    .then((path) => ({ path, checked: true }), (err) => {
+      if (named) throw err;
+      return { path: sourcePath, checked: false };
+    });
+};

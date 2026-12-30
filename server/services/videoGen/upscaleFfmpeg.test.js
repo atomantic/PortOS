@@ -5,7 +5,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 // suite depend on a binary CI does not guarantee.
 const ffmpeg = vi.hoisted(() => ({ runs: [] }));
 
-vi.mock('../../lib/ffmpeg.js', () => ({
+vi.mock('../../lib/ffmpeg.js', async () => ({
+  STRIP_METADATA_ARGS: (await vi.importActual('../../lib/ffmpeg/transforms.js')).STRIP_METADATA_ARGS,
   findFfmpeg: vi.fn(async () => '/fixture/bin/ffmpeg'),
   runFfmpegProcess: vi.fn(async (call) => { ffmpeg.runs.push(call); return { ok: true }; }),
   bt709TagFilter: vi.fn(async () => null),

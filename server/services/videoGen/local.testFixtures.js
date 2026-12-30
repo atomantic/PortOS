@@ -364,6 +364,7 @@ export const ffmpegFactory = async () => ({
   // The real builder is pure and covered by ffmpeg.test.js; keep it real here
   // so the chain tests assert on the argv that actually reaches ffmpeg.
   buildTrimConcatArgs: (await vi.importActual('../../lib/ffmpeg.js')).buildTrimConcatArgs,
+  STRIP_METADATA_ARGS: (await vi.importActual('../../lib/ffmpeg.js')).STRIP_METADATA_ARGS,
   // Also real: it spawns through the mocked lib/childProcess.js, so the anchor
   // tests still read the argv off the shared spawn mock. Stubbing it would hide
   // the very args they assert on.

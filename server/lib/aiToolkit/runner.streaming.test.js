@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
+import sharp from 'sharp';
 import { closeLoopbackServer, startLoopbackServer } from '../testHelper.js';
 
 const { providerRequest } = vi.hoisted(() => ({ providerRequest: vi.fn() }));
@@ -774,5 +775,37 @@ it('bounds a run whose provider-readiness hook never resolves (fetch never reach
     expect(result.success).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][0]).toBe('https://custom-llm.example.com/v1/chat/completions');
+  });
+it('sends a tagged photo upright and without its tags, and fails the run over one it cannot clean', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const photo = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#804020' } })
+      .withExif({ IFD0: { Make: 'SyntheticCamera' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    // Named .png on purpose: the data URL is labelled by the bytes.
+    const good = join(dataDir, 'photo.png');
+    const corrupt = join(dataDir, 'corrupt.jpg');
+    await writeFile(good, photo);
+    await writeFile(corrupt, photo.subarray(0, 20));
+    const fetch = stubStreamingFetch();
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
+    const run = async (runId, screenshot) => {
+      const { promise, resolve } = Promise.withResolvers();
+      await runner.executeApiRun({
+        runId, provider: runReady(), model: null, prompt: 'hi', workspacePath: process.cwd(), screenshots: [screenshot], onComplete: resolve,
+      });
+      return promise;
+    };
+
+    expect(await run('run-tagged-photo', good)).toMatchObject({ success: true });
+    const { url } = JSON.parse(fetch.mock.calls[0][1].body).messages[0].content[0].image_url;
+    expect(url.startsWith('data:image/jpeg;base64,')).toBe(true);
+    const sent = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+    expect(sent.includes('SyntheticCamera')).toBe(false);
+    expect(await sharp(sent).metadata()).toMatchObject({ width: 20, height: 40 });
+
+    const refused = await run('run-corrupt-photo', corrupt);
+    expect(refused.success).toBe(false);
+    expect(refused.error).not.toContain(dataDir);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

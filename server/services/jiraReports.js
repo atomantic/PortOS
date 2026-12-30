@@ -3,20 +3,24 @@
  * Generates weekly status reports from JIRA for JIRA-enabled projects
  */
 
-import { readdir } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../lib/fileUtils.js';
-import { isLoopbackEndpoint } from '../lib/localEndpoint.js';
-import { getInstances, createJiraClient, resolveCustomFieldIds, escapeJql } from './jira.js';
+import { isPrivateNetworkEndpoint } from '../lib/localEndpoint.js';
+import { isLocalOnlyModel } from '../lib/provider/localOnlyModel.js';
+import { getInstances, createJiraClient, resolveCustomFieldIds, escapeJql, runWhileInstanceExists } from './jira.js';
 import { getActiveApps } from './apps.js';
 import { callProviderAISimple } from './aiProvider.js';
 import { getActiveProvider, getAllProviders } from './provider/providers.js';
 import { getUserTimezone } from './userTimezone.js';
+import { purgeStoredRunsBySource } from './privacy/runPurge.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { ServerError } from '../lib/errorHandler.js';
 
 const REPORTS_DIR = join(PATHS.data, 'jira-reports');
 const isEnabledApiProvider = (p) => p?.type === 'api' && p.enabled !== false;
+const summaryModel = (p) => p.lightModel || p.defaultModel;
+const instanceGone = (instanceId) => new ServerError(`JIRA instance ${instanceId} not found. Choose another instance in this app's JIRA settings.`, { status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
 
 function mapIssue(issue, baseUrl, storyPointsField) {
   return {
@@ -108,24 +112,20 @@ async function generateNarrativeSummary(appName, completed, inProgress, blocked,
 
   const ticketData = sections.join('\n\n');
 
-  // Collect enabled candidate API providers (active first, then all others).
-  // Keep local-LLM Jira summaries off external cloud providers if the active local endpoint fails.
+  // Tickets go only to the active provider and its fallbacks: with no enabled API provider active, to nobody.
+  // An active endpoint on this machine or its private network never falls back to anything that is not local-only.
+  const active = await getActiveProvider().catch(() => null);
   const candidates = [];
-  const [active, providersResult] = await Promise.all([
-    getActiveProvider().catch(() => null),
-    getAllProviders().catch(() => ({ providers: [] }))
-  ]);
-  if (isEnabledApiProvider(active)) candidates.push(active);
-  const localOnly = active?.type === 'api' && isLoopbackEndpoint(active.endpoint);
-  const allProviders = Array.isArray(providersResult) ? providersResult : (providersResult?.providers || []);
-  for (const p of allProviders) {
-    if (
-      isEnabledApiProvider(p)
-      && (!localOnly || isLoopbackEndpoint(p.endpoint))
-      && !candidates.some(c => c.id === p.id)
-    ) {
-      candidates.push(p);
-    }
+  let privateActive = false;
+  if (isEnabledApiProvider(active)) {
+    privateActive = isPrivateNetworkEndpoint(active.endpoint);
+    const providersResult = await getAllProviders().catch(() => ({ providers: [] }));
+    const allProviders = Array.isArray(providersResult) ? providersResult : (providersResult?.providers || []);
+    candidates.push(active, ...allProviders.filter(p =>
+      p.id !== active.id
+      && isEnabledApiProvider(p)
+      && (!privateActive || isLocalOnlyModel(p, summaryModel(p)))
+    ));
   }
 
   if (candidates.length === 0) {
@@ -150,8 +150,10 @@ ${ticketData}`;
 
   // Try each provider until one succeeds
   for (const provider of candidates) {
-    const aiResult = await callProviderAISimple(provider, provider.lightModel || provider.defaultModel, prompt, {
+    const aiResult = await callProviderAISimple(provider, summaryModel(provider), prompt, {
       source: 'jira-status-report',
+      // Model recovery may pick any installed model, including an Ollama cloud one.
+      allowModelRecovery: !privateActive,
       temperature: 0.3,
       max_tokens: 1500,
       // Associate this call with the app it's reporting on so the OpenWorld AI Core aims
@@ -208,7 +210,7 @@ export async function generateReport(appId, app) {
   const instance = config.instances[jiraConfig.instanceId];
   if (!Object.hasOwn(config.instances, jiraConfig.instanceId) || !instance) {
     console.log(`📊 JIRA instance ${jiraConfig.instanceId} not found for app ${appId}; skipping report`);
-    throw new ServerError(`JIRA instance ${jiraConfig.instanceId} not found. Choose another instance in this app's JIRA settings.`, { status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
+    throw instanceGone(jiraConfig.instanceId);
   }
 
   const [sprintTickets, recentlyCompleted] = await Promise.all([
@@ -229,6 +231,8 @@ export async function generateReport(appId, app) {
     t.status?.toLowerCase().includes('block') ||
     (t.priority === 'Highest' && t.statusCategory === 'To Do')
   );
+  // Deleted while JIRA answered: send nothing, so no run is saved after the erasure.
+  if (!await runWhileInstanceExists(jiraConfig.instanceId, () => true)) throw instanceGone(jiraConfig.instanceId);
   const statusSummary = await generateNarrativeSummary(app.name, recentlyCompleted, inProgress, blocked, todo, appId);
 
   const report = {
@@ -261,9 +265,12 @@ export async function generateReport(appId, app) {
     }
   };
 
-  await ensureDir(REPORTS_DIR);
-  const filename = `${appId}-${report.date}.json`;
-  await atomicWrite(join(REPORTS_DIR, filename), report);
+  const saved = await runWhileInstanceExists(jiraConfig.instanceId, async () => {
+    await ensureDir(REPORTS_DIR);
+    await atomicWrite(join(REPORTS_DIR, `${appId}-${report.date}.json`), report);
+    return true;
+  });
+  if (!saved) throw instanceGone(jiraConfig.instanceId);
   console.log(`📊 JIRA status report generated for ${app.name} (${jiraConfig.projectKey})`);
 
   return report;
@@ -323,6 +330,35 @@ async function reportFiles(appId) {
     .map(parseReportFilename)
     .filter(entry => entry && (!appId || entry.appId === appId))
     .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * Erase the reports stored for one JIRA instance, judged by each report's own `instanceId`. A file that cannot
+ * be attributed is kept and counted. A saved AI run records neither app nor instance, so runs are purged only
+ * once no instance remains.
+ */
+export async function deleteReportsForInstance(instanceId, { noInstancesRemain = false } = {}) {
+  const names = await readdir(REPORTS_DIR).catch(err => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
+  let removed = 0;
+  let unattributed = 0;
+  for (const { filename } of names.map(parseReportFilename).filter(Boolean)) {
+    const filepath = join(REPORTS_DIR, filename);
+    const report = await readJSONFile(filepath, null, { logError: false });
+    if (typeof report?.instanceId !== 'string') {
+      unattributed++;
+      continue;
+    }
+    if (report.instanceId !== instanceId) continue;
+    await rm(filepath, { force: true });
+    removed++;
+  }
+  if (unattributed > 0) console.warn(`⚠️ Kept ${unattributed} unreadable JIRA report file(s) during instance deletion`);
+  const runs = noInstancesRemain ? await purgeStoredRunsBySource('jira-status-report') : 0;
+  console.log(`🧹 Removed ${removed} JIRA status report(s) and ${runs} report run(s)`);
+  return { removed, unattributed, runs };
 }
 
 /**

@@ -50,6 +50,7 @@ describe('finalizeEraseOutput', () => {
   it('lays the erased picture over the original only through the painted mask', async () => {
     await finalizeEraseOutput(base);
     const args = lastArgs();
+    expect(args.join(' ')).toContain('-map_metadata -1');
     expect(args).toContain('/example/mask.png');
     const parts = chains(args);
     expect(parts.some((p) => p.startsWith('[2:v]') && p.includes('format=gray'))).toBe(true);

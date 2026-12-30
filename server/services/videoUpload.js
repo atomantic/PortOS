@@ -19,7 +19,8 @@
  * from the stem resolves identically on the sender and on every peer.
  */
 
-import { open, stat, rename } from 'node:fs/promises';
+import { mkdtemp, open, rm, stat, rename } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
@@ -27,7 +28,7 @@ import { PATHS, ensureDir, atomicWrite, unlinkGuarded, copyFileGuarded } from '.
 import { detectImageFormat } from '../lib/mimeTypes.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { readMp4TrackSize } from '../lib/video/mp4TrackSize.js';
-import { generateThumbnail, probeVideoDuration, probeVideoGeometry, probeMediaTags } from '../lib/ffmpeg.js';
+import { generateThumbnail, probeVideoDuration, probeVideoGeometry, probeMediaTags, withoutStoredLocation } from '../lib/ffmpeg.js';
 import { extractGenerationMetadataEntries } from '../lib/pngMetadata.js';
 import { mutateVideoHistory } from './videoGen/history.js';
 import { videoGenEvents } from './videoGen/events.js';
@@ -88,18 +89,11 @@ export async function saveUploadedGalleryVideoFile(tempPath, originalName = '', 
     .then((result) => result.bytesRead).finally(() => file.close());
   const { size } = await stat(tempPath);
   return persistGalleryVideo(header.subarray(0, bytesRead), originalName, size,
-    async (outPath) => {
-      const staging = `${outPath}.tmp`;
-      try {
-        await copyFileGuarded(tempPath, staging);
-        await rename(staging, outPath);
-      } finally {
-        await unlinkGuarded(staging).catch(() => {});
-      }
-    }, generationPrompt, archiveSource, generation);
+    (outPath) => copyFileGuarded(tempPath, outPath), generationPrompt, archiveSource, generation, tempPath);
 }
 
-async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource, generation) {
+// `write` puts the uploaded bytes at a path; `uploadedPath` names them when they are already on disk.
+async function persistGalleryVideo(header, originalName, size, write, generationPrompt, archiveSource, generation, uploadedPath) {
   if (detectImageFormat(header)?.format === 'gif') {
     const { withGifClip } = await import('./videoGen/gifImport.js');
     return withGifClip(size, write, (path) => saveUploadedGalleryVideoFile(path, originalName, { generationPrompt, archiveSource, generation }));
@@ -112,53 +106,73 @@ async function persistGalleryVideo(header, originalName, size, write, generation
   const filename = `${id}.${ext}`;
   await ensureDir(PATHS.videos);
   const outPath = join(PATHS.videos, filename);
-  // Take admission before the first byte and before the shared history tail.
-  // Rollback belongs to the same lease; notifications follow the durable commit.
-  const entry = await withBackupAssetPublication(async () => {
-    try {
-      await write(outPath);
-      // Geometry includes duration. Keep the duration-only fallback for streams
-      // without a usable frame rate. Missing ffmpeg/ffprobe never prevents upload.
-      const [thumbnail, geometry, tags, display] = await Promise.all([
-        generateThumbnail(outPath, id).catch(() => null),
-        probeVideoGeometry(outPath).catch(() => null),
-        probeMediaTags(outPath).catch(() => null),
-        ext === 'webm' ? null : readMp4TrackSize(outPath).catch(() => null),
-      ]);
-      // Track dimensions account for phone rotation, unlike the raw video stream.
-      const dimensions = display ?? geometry;
-      const durationSec = geometry?.durationSec ?? await probeVideoDuration(outPath).catch(() => null);
-      if (!thumbnail) await unlinkGuarded(join(PATHS.videoThumbnails, `${id}.jpg`)).catch(() => {});
-      const title = typeof originalName === 'string' && originalName.trim()
-        ? originalName.trim().slice(0, 200)
-        : '';
-      const metadata = extractGenerationMetadataEntries(Object.entries(tags || {}).map(([keyword, text]) => ({ keyword, text })));
-      const entry = {
-        ...buildUploadHistoryEntry({ id, filename, thumbnail, durationSec, title }),
-        ...metadata,
-        ...(archiveSource ? { archiveSource } : {}),
-        ...(generationPrompt ? { prompt: generationPrompt, sentPrompt: generationPrompt } : {}),
-        ...(metadata.model ? { modelId: metadata.model } : {}),
-        ...(metadata.cfgScale != null ? { guidanceScale: metadata.cfgScale } : {}),
-        ...generation,
-        // The imported file can be a different size from its embedded generation settings.
-        ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}),
-        ...(tags === null ? { importWarnings: ['Embedded prompt metadata could not be inspected (ffprobe unavailable or invalid media).'] } : {}),
-      };
-      await mutateVideoHistory((history) => { history.unshift(entry); return history; });
-      return entry;
-    } catch (err) {
-      // A throw between the byte write and the history write would orphan a
-      // large file in data/videos with nothing pointing at it — mirror
-      // downloadVideoIntoLibrary's cleanup-then-rethrow.
-      await unlinkGuarded(outPath).catch(() => {});
-      await unlinkGuarded(join(PATHS.videoThumbnails, `${id}.jpg`)).catch(() => {});
-      throw err;
-    }
-  });
+  // Uploaded bytes can name a filming location, so they are read and stripped outside the library.
+  const staging = await mkdtemp(join(tmpdir(), 'portos-upload-'));
+  let entry;
+  let storedBytes;
+  try {
+    const source = uploadedPath ?? join(staging, filename);
+    if (!uploadedPath) await write(source);
+    // Read from the upload itself: stripping drops the embedded generation tags.
+    // Geometry includes duration. Keep the duration-only fallback for streams
+    // without a usable frame rate. Missing ffmpeg/ffprobe never prevents upload.
+    const [geometry, tags, display] = await Promise.all([
+      probeVideoGeometry(source).catch(() => null),
+      probeMediaTags(source).catch(() => null),
+      ext === 'webm' ? null : readMp4TrackSize(source).catch(() => null),
+    ]);
+    const stored = await withoutStoredLocation(source, join(staging, `clean-${filename}`), { kind: 'video' });
+    // Take admission before the first library byte and before the shared history tail.
+    // Rollback belongs to the same lease; notifications follow the durable commit.
+    entry = await withBackupAssetPublication(async () => {
+      const partial = `${outPath}.tmp`;
+      try {
+        await copyFileGuarded(stored.path, partial);
+        await rename(partial, outPath);
+        storedBytes = (await stat(outPath)).size;
+        const thumbnail = await generateThumbnail(outPath, id).catch(() => null);
+        // Track dimensions account for phone rotation, unlike the raw video stream.
+        const dimensions = display ?? geometry;
+        const durationSec = geometry?.durationSec ?? await probeVideoDuration(outPath).catch(() => null);
+        if (!thumbnail) await unlinkGuarded(join(PATHS.videoThumbnails, `${id}.jpg`)).catch(() => {});
+        const title = typeof originalName === 'string' && originalName.trim()
+          ? originalName.trim().slice(0, 200)
+          : '';
+        const metadata = extractGenerationMetadataEntries(Object.entries(tags || {}).map(([keyword, text]) => ({ keyword, text })));
+        const importWarnings = [
+          ...(tags === null ? ['Embedded prompt metadata could not be inspected (ffprobe unavailable or invalid media).'] : []),
+          ...(stored.checked ? [] : ['Location data could not be checked or removed (ffmpeg/ffprobe unavailable or unreadable media).']),
+        ];
+        const record = {
+          ...buildUploadHistoryEntry({ id, filename, thumbnail, durationSec, title }),
+          ...metadata,
+          ...(archiveSource ? { archiveSource } : {}),
+          ...(generationPrompt ? { prompt: generationPrompt, sentPrompt: generationPrompt } : {}),
+          ...(metadata.model ? { modelId: metadata.model } : {}),
+          ...(metadata.cfgScale != null ? { guidanceScale: metadata.cfgScale } : {}),
+          ...generation,
+          // The imported file can be a different size from its embedded generation settings.
+          ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}),
+          ...(importWarnings.length ? { importWarnings } : {}),
+        };
+        await mutateVideoHistory((history) => { history.unshift(record); return history; });
+        return record;
+      } catch (err) {
+        // A throw between the byte write and the history write would orphan a
+        // large file in data/videos with nothing pointing at it — mirror
+        // downloadVideoIntoLibrary's cleanup-then-rethrow.
+        await unlinkGuarded(partial).catch(() => {});
+        await unlinkGuarded(outPath).catch(() => {});
+        await unlinkGuarded(join(PATHS.videoThumbnails, `${id}.jpg`)).catch(() => {});
+        throw err;
+      }
+    });
+  } finally {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
   // A throwing listener must not roll back bytes already named by history.
   videoGenEvents.emit('completed', { generationId: id, filename, path: `/data/videos/${filename}`, thumbnail: entry.thumbnail });
-  console.log(`📥 Saved uploaded gallery video: ${filename} (${(size / 1024 / 1024).toFixed(1)}MB)`);
+  console.log(`📥 Saved uploaded gallery video: ${filename} (${(storedBytes / 1024 / 1024).toFixed(1)}MB)`);
   return entry;
 }
 

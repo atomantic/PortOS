@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -22,13 +22,17 @@ vi.mock('./jira.js', () => ({
   createJiraClient: () => ({ search }),
   resolveCustomFieldIds: () => ({ storyPoints: 'customfield_1' }),
   escapeJql: (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"'),
+  runWhileInstanceExists: vi.fn(async (id, task) => (id === 'jira' ? task() : null)),
 }));
 vi.mock('./apps.js', () => ({ getActiveApps, getAppById }));
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn() }));
 vi.mock('./provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null), getAllProviders: vi.fn(async () => ({ providers: [] })) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'America/Los_Angeles') }));
 
-const { generateAllReports, generateReport, getReport, listReports } = await import('./jiraReports.js');
+const { deleteReportsForInstance, generateAllReports, generateReport, getReport, listReports } = await import('./jiraReports.js');
+const { runWhileInstanceExists } = await import('./jira.js');
+const { callProviderAISimple } = await import('./aiProvider.js');
+const { getActiveProvider, getAllProviders } = await import('./provider/providers.js');
 const { default: jiraRoutes } = await import('../routes/jira.js');
 
 const app = (id) => ({ id, name: `App ${id}`, jira: { enabled: true, instanceId: 'jira', projectKey: 'EX' } });
@@ -199,5 +203,80 @@ describe('stored reports', () => {
     expect((await listReports('site')).map(r => r.appId)).toEqual(['site']);
     expect((await listReports('site'))[0]).toMatchObject({ appId: 'site', date: '2026-03-01' });
     expect((await listReports()).map(r => r.appId)).toEqual(['site-admin', 'site']);
+  });
+});
+
+describe('narrative provider choice', () => {
+  const api = (id, endpoint, extra = {}) => ({ id, type: 'api', enabled: true, endpoint, defaultModel: 'example-model', ...extra });
+  const local = api('ollama', 'http://127.0.0.1:11434/v1');
+  const localBackup = api('local-backup', 'http://localhost:8080/v1');
+  const keyedProxy = api('proxy', 'http://127.0.0.1:4000/v1', { apiKey: 'example-key' });
+  const cloudModel = api('ollama-hosted', 'http://127.0.0.1:11434/v1', { defaultModel: 'example-model:cloud' });
+  const cloud = api('cloud', 'https://api.example.com/v1', { apiKey: 'example-key' });
+  const cloudBackup = api('cloud-backup', 'https://backup.example.com/v1', { apiKey: 'example-key' });
+  const everyone = [cloud, keyedProxy, cloudModel, localBackup, local, cloudBackup];
+
+  async function calledProviders(active) {
+    getActiveProvider.mockResolvedValueOnce(active);
+    getAllProviders.mockResolvedValueOnce({ providers: everyone });
+    search.mockImplementation(async ({ jql }) => ({ data: { issues: jql.includes('openSprints()') ? [] : [
+      { key: 'PROJ-1', fields: { summary: 'Sample work', status: { name: 'Done' } } },
+    ] } }));
+    callProviderAISimple.mockReset().mockResolvedValue({ error: 'unavailable' });
+    const report = await generateReport('one', app('one'));
+    expect(report.statusSummary).toContain('- Sample work (PROJ-1)');
+    return callProviderAISimple.mock.calls.map(([provider]) => provider.id);
+  }
+
+  it.each([
+    ['local-only', local],
+    ['on the private network', api('lan', 'http://192.168.0.10:11434/v1')],
+  ])('falls back only to local-only providers when the active one is %s', async (_kind, active) => {
+    const expected = [active.id, 'local-backup', ...(active.id === 'ollama' ? [] : ['ollama'])];
+    expect(await calledProviders(active)).toEqual(expected);
+    expect(callProviderAISimple.mock.calls.every(([, , , options]) => options.allowModelRecovery === false)).toBe(true);
+  });
+
+  it('keeps fallback between hosted API providers', async () => {
+    expect(await calledProviders(cloud)).toEqual(['cloud', 'proxy', 'ollama-hosted', 'local-backup', 'ollama', 'cloud-backup']);
+  });
+
+  it.each([
+    ['a CLI provider', { id: 'cli', type: 'cli', enabled: true }],
+    ['a disabled provider', { ...cloud, enabled: false }],
+    ['absent', null],
+  ])('sends the tickets to nobody when the active provider is %s', async (_kind, active) => {
+    expect(await calledProviders(active)).toEqual([]);
+  });
+});
+
+describe('erasing an instance\'s reports', () => {
+  const store = (name, content) => {
+    mkdirSync(REPORTS_DIR, { recursive: true });
+    writeFileSync(join(REPORTS_DIR, name), typeof content === 'string' ? content : JSON.stringify(content));
+  };
+
+  it('accepts a missing report directory', async () => {
+    await expect(deleteReportsForInstance('jira')).resolves.toEqual({ removed: 0, unattributed: 0, runs: 0 });
+  });
+
+  it('removes exact matches and keeps other instances and unreadable files', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store('one-2026-03-01.json', '{ broken');
+    store('two-2026-03-01.json', { instanceId: 'jira' });
+    store('two-2026-03-08.json', { instanceId: 'jira-2' });
+    store('three-2026-03-01.json', { instanceId: 'jira' });
+
+    await expect(deleteReportsForInstance('jira')).resolves.toEqual({ removed: 2, unattributed: 1, runs: 0 });
+
+    expect(readdirSync(REPORTS_DIR).sort()).toEqual(['one-2026-03-01.json', 'two-2026-03-08.json']);
+    expect(console.warn).toHaveBeenCalledWith('⚠️ Kept 1 unreadable JIRA report file(s) during instance deletion');
+  });
+
+  it('does not write back a report whose instance was deleted during generation', async () => {
+    callProviderAISimple.mockReset();
+    runWhileInstanceExists.mockImplementationOnce(async (_id, task) => task()).mockImplementationOnce(async () => null);
+    await expect(generateReport('one', app('one'))).rejects.toMatchObject({ code: 'JIRA_INSTANCE_NOT_FOUND' });
+    expect(await listReports('one')).toEqual([]);
   });
 });
