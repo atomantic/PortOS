@@ -797,6 +797,9 @@ export default function FilmWorkspace({
   };
   const editTake = (item) => {
     if (item.video) return setRefining({ shotId: shot.sceneId, source: item.filename });
+    // Stop on this shot first: during playback the editor would follow the next one.
+    select(shot);
+    setVersionCompare(null);
     setEditingStill(item.filename);
     setEditorSection('takes');
   };
