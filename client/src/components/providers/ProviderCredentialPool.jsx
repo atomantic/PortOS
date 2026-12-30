@@ -178,9 +178,9 @@ export default function ProviderCredentialPool({ service, onRevision }) {
   return (
     <section aria-labelledby={`pool-${service.id}-title`} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id={`pool-${service.id}-title`} className="text-xs uppercase tracking-wide text-gray-500">
+        <h3 id={`pool-${service.id}-title`} className="text-xs uppercase tracking-wide text-gray-500">
           Credential pool ({formatCount(entries.length, { fallback: '0' })} {entries.length === 1 ? 'key' : 'keys'})
-        </h4>
+        </h3>
         {entries.some((entry) => entry.cooldown || entry.dead || entry.cooledModels.length > 0) && (
           <button type="button" disabled={busy} onClick={() => run(() => resetServiceCredentialPoolCooldowns(slug), 'Cooldowns cleared')} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-200 hover:text-white disabled:opacity-50">
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Reset all cooldowns

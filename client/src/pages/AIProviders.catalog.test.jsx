@@ -1142,9 +1142,9 @@ describe('compatibility matrix', () => {
     // Claude × NVIDIA: not in the compatibility map → unreachable, not blocked.
     expect(screen.getByRole('img', { name: 'Claude Code cannot reach NVIDIA NIM' })).toBeInTheDocument();
     // Pi is switched off → blocked with that reason, even on a ready service.
-    expect(screen.getByRole('img', { name: 'Pi on Ollama: Pi is switched off' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pi on Ollama: Pi is switched off' })).toBeInTheDocument();
     // Direct × NVIDIA: compatible and on, but the service still needs a key.
-    expect(screen.getByRole('img', { name: 'Direct API on NVIDIA NIM: NVIDIA NIM needs a credential' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Direct API on NVIDIA NIM: NVIDIA NIM needs a credential' })).toBeInTheDocument();
   });
 
   it('opens the compose flow on the clicked pair with only "Save as preset" as its exit, then lands on the new preset', async () => {

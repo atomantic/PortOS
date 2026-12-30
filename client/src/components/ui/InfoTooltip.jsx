@@ -24,7 +24,8 @@ import useClickOutside from '../../hooks/useClickOutside';
 // sync with the hover/focus reveal. `visible` is the single source of truth for
 // whether the panel shows; `pinned` only records that a click latched it open so
 // it survives blur. Pass `children` as the help text and `label` as the button's
-// accessible name.
+// accessible name. `trigger` replaces the Info icon and `triggerClassName` its
+// sizing and color classes, for callers whose own glyph is the thing to explain.
 //
 // Panels portal to body so glass-card stacking contexts and content scrollers
 // cannot obscure help. Placement flips and clamps to the viewport.
@@ -38,6 +39,8 @@ export default function InfoTooltip({
   align = 'center',
   placement = 'above',
   flush = false,
+  trigger,
+  triggerClassName,
 }) {
   const [pinned, setPinned] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -102,9 +105,9 @@ export default function InfoTooltip({
         }}
         onFocus={onFocus}
         onBlur={onBlur}
-        className={`inline-flex shrink-0 items-center justify-center min-h-[44px] min-w-[44px] ${flush ? '' : '-my-[15px] '}rounded text-gray-500 transition-colors hover:text-gray-300 focus:text-gray-300 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent`}
+        className={`inline-flex shrink-0 items-center justify-center rounded transition-colors focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent ${triggerClassName ?? `min-h-[44px] min-w-[44px] ${flush ? '' : '-my-[15px] '}text-gray-500 hover:text-gray-300 focus:text-gray-300`}`}
       >
-        <Info size={iconSize} aria-hidden="true" />
+        {trigger ?? <Info size={iconSize} aria-hidden="true" />}
       </button>
       {visible && createPortal(
         <div
