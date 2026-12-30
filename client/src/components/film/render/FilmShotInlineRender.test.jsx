@@ -458,6 +458,19 @@ describe('A shot\'s own references, end frame and loop', () => {
     }), { silent: true }));
   });
 
+  it('says when a loop would run too long or stack too many pictures, before it is made', async () => {
+    await show({ shot: { ...ENTRY_SHOT, endSec: 60 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
+    expect(screen.getByRole('button', { name: 'Make loop' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Photo stack layout' }));
+    expect(screen.getByText(/changes pictures too often/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Make loop' })).toBeDisabled();
+    cleanup();
+    await show({ shot: { ...ENTRY_SHOT, endSec: 70 }, entry: { speedFps: 24 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
+    expect(screen.getByText('This loop would run 140 s. It can be up to 120 s.')).toBeInTheDocument();
+  });
+
   it('asks for a second picture before a loop', async () => {
     await show({ shot: SHOT });
     fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));

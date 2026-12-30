@@ -263,7 +263,7 @@ export function FilmTakesPromptPanel({
   shotLength = null,
   workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
-  onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onKeep, onStoryboardTake,
+  onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onStartFrame = null, onEndFrame = null, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
   onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
@@ -392,7 +392,7 @@ export function FilmTakesPromptPanel({
           {take.file && onKeep && (
             <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => onKeep(take)}>Keep this take</button>
           )}
-          <FilmFrameRole shot={shot} take={take} roles={frameRoles} onStart={onStartFrame} onEnd={onPatchFinishing && ((endFrame) => onPatchFinishing(shot.sceneId, { endFrame }))} />
+          <FilmFrameRole shot={shot} take={take} roles={frameRoles} onStart={onStartFrame} onEnd={onEndFrame} />
           {!take.file && take.filename && !take.video && onSetPoster && (
             take.filename === posterFile
               ? <button type="button" className="port-studio-btn" onClick={() => onSetPoster('')}>Clear poster</button>

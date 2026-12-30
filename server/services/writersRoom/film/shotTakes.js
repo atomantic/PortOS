@@ -1,7 +1,11 @@
 /** The saved shot a locally made take belongs to, and filing that take after the shot's others. Frame loops and image treatments share them. */
 import { ServerError } from '../../../lib/errorHandler.js';
 import { filmScript, filmTakeLabel, insertFilmTake } from '../../../lib/film/filmScript.js';
+import { resolveGalleryImage, resolveImageRef } from '../../../lib/pathSafety.js';
 import { ERR_DRAFT_CONFLICT, editDescendantDraftBody, getWorkWithBody } from '../local.js';
+
+/** Where a picture a director can pick is stored: the gallery, or the reference store that holds catalog sheets. Null when it is in neither. */
+export const savedPicturePath = (filename) => resolveGalleryImage(filename) || resolveImageRef(filename);
 
 /** `shotId` of the active draft the editor read, as `{ draft, shot }`. `code` prefixes the refusals. */
 export async function savedFilmShot(workId, shotId, { draftVersionId, expectedContentHash }, code) {

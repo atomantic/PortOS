@@ -16,9 +16,8 @@ import { stillInputOptions } from '../../../lib/ffmpeg/stillInput.js';
 import { frameSize, generationFrame } from '../../../lib/film/filmFrame.js';
 import { FRAME_LOOP_FPS, FRAME_LOOP_MAX_SEC, frameLoopLength, loopCycle, loopSequence } from '../../../lib/film/frameLoop.js';
 import { filmShotSourceWindow } from '../../../lib/film/retime/shotSourceWindow.js';
-import { resolveImageInputPath } from '../../../lib/pathSafety.js';
 import { saveUploadedGalleryVideoFile } from '../../videoUpload.js';
-import { fileFilmTake, savedFilmShot } from './shotTakes.js';
+import { fileFilmTake, savedFilmShot, savedPicturePath } from './shotTakes.js';
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
 
@@ -56,7 +55,7 @@ export async function createFilmFrameLoop(workId, shotId, { draftVersionId, expe
   const { draft, shot } = await savedFilmShot(workId, shotId, { draftVersionId, expectedContentHash }, 'FILM_LOOP');
   const rejected = shot.takes.find((take) => take.review === 'rejected' && frames.includes(take.filename));
   if (rejected) throw refuse(`${rejected.filename} is rejected on shot ${shotId}. Clear the rejection first.`, 'FILM_LOOP_NOT_A_STILL', 400);
-  const files = new Map(frames.map((filename) => [filename, resolveImageInputPath(filename)]));
+  const files = new Map(frames.map((filename) => [filename, savedPicturePath(filename)]));
   const missing = frames.find((filename) => !files.get(filename));
   if (missing) throw refuse(`${missing} is not on this machine.`, 'FILM_LOOP_STILL_MISSING');
   const { requiredEndSec } = filmShotSourceWindow(shot, draft.finishing?.shots?.[shotId]);

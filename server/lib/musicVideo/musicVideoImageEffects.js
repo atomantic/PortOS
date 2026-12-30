@@ -66,6 +66,8 @@ export const PHOTO_SEQUENCE_INTERVAL_MAX_FRAMES = 720;
 export const PHOTO_SEQUENCE_RATES = Object.freeze(['frames', 'beat', 'half']);
 /** How long (frames) an outgoing photo stays beneath the photos after it; 0 is a plain sequence. */
 export const PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES = 240;
+/** One overlay per photo arrival is the exact stacking order; past this many in one rendered section the graph is refused rather than thinned. */
+export const PHOTO_STACK_RENDER_LIMIT = 240;
 /**
  * A laid-out photo is drawn whole (fitted inside the frame) at `scale`, its centre
  * offset by `x`/`y` frame widths/heights, turned `rotation` degrees clockwise, at

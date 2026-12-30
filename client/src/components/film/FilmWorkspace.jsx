@@ -855,6 +855,7 @@ export default function FilmWorkspace({
           onSetPoster={onSetPoster}
           onUseDefault={disabled ? null : setDefaultTake}
           onStartFrame={disabled || !stableIds.has(shot.sceneId) ? null : setStartFrame}
+          onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
           shotLength={shotLength}
@@ -1277,6 +1278,7 @@ export default function FilmWorkspace({
           onNote={disabled ? null : noteTake}
           onRejectUnused={disabled ? null : rejectTakes}
           onStartFrame={disabled || !stableIds.has(shot.sceneId) ? null : setStartFrame}
+          onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
           onRefine={disabled ? null : editTake}

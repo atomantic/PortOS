@@ -295,7 +295,7 @@ export default function FilmShotEditor({
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
-  onTrimTake = null, onStartFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
+  onTrimTake = null, onStartFrame = null, onEndFrame = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
 }) {
@@ -606,10 +606,9 @@ export default function FilmShotEditor({
                 {preview && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
-                    {/* Edit sits with the render buttons above, and the baseline in Compare, where takes are checked against it. */}
-                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} repair={null} {...(inlineRender && workId ? { onRefine: null, onRefineStill: null } : {})} />
-                    <FilmFrameRole shot={shot} take={preview} roles={frameRoles} onStart={onStartFrame} disabled={busy} className="port-btn port-btn-secondary"
-                      onEnd={onPatchFinishing && ((endFrame) => onPatchFinishing(shot.sceneId, { endFrame }))} />
+                    {/* Edit sits with the render buttons above, and the baseline in Compare, where takes are checked against it, once there are two takes to compare. */}
+                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} repair={compareChoices.length < 2 ? actions.repair : null} {...(inlineRender && workId ? { onRefine: null, onRefineStill: null } : {})} />
+                    <FilmFrameRole shot={shot} take={preview} roles={frameRoles} onStart={onStartFrame} onEnd={onEndFrame} disabled={busy} className="port-btn port-btn-secondary" />
                     {preview.video && preview.filename && !preview.file && (
                       <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
                     )}
