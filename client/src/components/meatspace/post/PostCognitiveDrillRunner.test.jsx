@@ -177,6 +177,17 @@ describe('buildNBackQuestions', () => {
     const q = questions.find(q => q.index === 4);
     expect(q.correct).toBe(true);
   });
+
+  it('slices to reached decision trials when maxIndex is provided', () => {
+    const answers = seq.map(() => ({ answered: null, responseMs: 0 }));
+    answers[2] = { answered: 'match', responseMs: 280 };
+    const partial = buildNBackQuestions(seq, n, answers, 3);
+    expect(partial.map(q => q.index)).toEqual([2, 3]);
+    expect(partial[0]).toMatchObject({ index: 2, answered: 'match', correct: true });
+    expect(partial[1]).toMatchObject({ index: 3, answered: null, correct: true });
+    // Before first decision index: returns empty array.
+    expect(buildNBackQuestions(seq, n, answers, n - 1)).toEqual([]);
+  });
 });
 
 describe('scoreDigitSpanRecall', () => {
@@ -1596,7 +1607,7 @@ describe('PostCognitiveDrillRunner — mid-drill Finish & save', () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
-  it('schulte-table: preserves wrong-click questions recorded before finding #1 on Finish & save', () => {
+  it('schulte-table: skips saving a 0% drill when only wrong clicks happened before finding #1 on Finish & save', () => {
     markDrillTutorialSeen('schulte-table');
     const onComplete = vi.fn();
     const onFinishEarly = vi.fn();
@@ -1625,16 +1636,47 @@ describe('PostCognitiveDrillRunner — mid-drill Finish & save', () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(onComplete).not.toHaveBeenCalled();
     expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly).toHaveBeenCalledWith();
+  });
+
+  it('schulte-table: still submits partial drill result when user misclicks and then finds #1 before Finish & save', () => {
+    markDrillTutorialSeen('schulte-table');
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    const drill = {
+      type: 'schulte-table',
+      config: { size: 2 },
+      cells: [2, 1, 4, 3],
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={1}
+        drillCount={2}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        hasCompletedDrills
+        isTraining={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
     expect(onFinishEarly.mock.calls[0][0]).toMatchObject({
       type: 'schulte-table',
       module: 'cognitive',
+      answeredCount: 1,
+      totalCount: 4,
+      errorCount: 1,
+      completion: 0.25,
     });
-    expect(onFinishEarly.mock.calls[0][0].questions).toHaveLength(1);
-    expect(onFinishEarly.mock.calls[0][0].questions[0]).toMatchObject({
-      correct: false,
-      expected: 1,
-      answered: 2,
-    });
+    expect(onFinishEarly.mock.calls[0][0].questions).toHaveLength(2);
   });
 
   it('flanker: cancels pending advance timer on Finish & save and submits partial results once', () => {
@@ -1708,7 +1750,7 @@ describe('PostCognitiveDrillRunner — mid-drill Finish & save', () => {
     ]);
   });
 
-  it('n-back: cancels pending stimulus timers on Finish & save and emits partial results once', () => {
+  it('n-back: cancels pending stimulus timers on Finish & save and emits only reached trials once', () => {
     markDrillTutorialSeen('n-back');
     const onComplete = vi.fn();
     const onFinishEarly = vi.fn();
@@ -1737,7 +1779,53 @@ describe('PostCognitiveDrillRunner — mid-drill Finish & save', () => {
     act(() => { vi.advanceTimersByTime(5000); });
     expect(onComplete).not.toHaveBeenCalled();
     expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onFinishEarly.mock.calls[0][0].questions).toHaveLength(1);
     expect(onFinishEarly.mock.calls[0][0].questions[0]).toMatchObject({ index: 1, answered: 'match', correct: true });
+  });
+
+  it('n-back: slices Finish & save payload to completed decisions when current stimulus is unanswered', () => {
+    markDrillTutorialSeen('n-back');
+    const onComplete = vi.fn();
+    const onFinishEarly = vi.fn();
+    // n=2 with 22 letters -> 20 planned decisions (indices 2..21).
+    const sequence = [
+      'A', 'B', 'A', 'C', 'A', 'D', 'E', 'F', 'G', 'H', 'I',
+      'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T',
+    ];
+    const drill = {
+      type: 'n-back',
+      config: { n: 2, stimulusMs: 1000 },
+      sequence,
+    };
+
+    render(
+      <PostCognitiveDrillRunner
+        drill={drill}
+        drillIndex={0}
+        drillCount={1}
+        onComplete={onComplete}
+        onFinishEarly={onFinishEarly}
+        isTraining={false}
+      />,
+    );
+
+    // Pre-roll 800ms -> pos=0; +1000 -> pos=1; +1000 -> pos=2 (target);
+    // +1000 -> pos=3 (non-target); +1000 -> pos=4 (target); +1000 -> pos=5 (unanswered).
+    act(() => { vi.advanceTimersByTime(800 + 2 * 1000 + 100); });
+    fireEvent.click(screen.getByRole('button', { name: 'Match' })); // hit at index 2
+    act(() => { vi.advanceTimersByTime(2 * 1000); }); // advance through index 3 to index 4
+    fireEvent.click(screen.getByRole('button', { name: 'Match' })); // hit at index 4
+    act(() => { vi.advanceTimersByTime(1000); }); // advance to index 5 (3 decisions completed)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish & save' }));
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    const payload = onFinishEarly.mock.calls[0][0];
+    expect(payload.questions.map(q => q.index)).toEqual([2, 3, 4]);
+    expect(payload.questions[0]).toMatchObject({ index: 2, answered: 'match', correct: true });
+    expect(payload.questions[1]).toMatchObject({ index: 3, answered: null, correct: true });
+    expect(payload.questions[2]).toMatchObject({ index: 4, answered: 'match', correct: true });
   });
 
   it('schulte-table: clears pending miss-flash timer on unmount', () => {

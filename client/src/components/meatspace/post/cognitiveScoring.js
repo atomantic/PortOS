@@ -182,10 +182,11 @@ export function buildCognitiveResult({ type, drill, questions, totalMs }) {
 // Only positions `i >= n` have a defined target (there's no "n back" before
 // that), so the first `n` letters are excluded — the off-by-one this guards
 // against is including/excluding the boundary position `i === n` itself.
-export function buildNBackQuestions(seq, n, answers) {
+export function buildNBackQuestions(seq, n, answers, maxIndex = seq.length - 1) {
+  const upperBound = maxIndex ?? seq.length - 1;
   return seq
     .map((letter, i) => ({ letter, i }))
-    .filter(({ i }) => i >= n)
+    .filter(({ i }) => i >= n && i <= upperBound)
     .map(({ letter, i }) => {
       const a = answers[i] || {};
       const isTarget = seq[i] === seq[i - n];
