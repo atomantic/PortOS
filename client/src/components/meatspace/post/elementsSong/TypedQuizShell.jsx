@@ -11,7 +11,7 @@ export default function TypedQuizShell({
 }) {
   const {
     idx, answer, setAnswer, showResult, results, inputRef, verdictRef,
-    isDone, saveError, save, next, finishEarly, correctCount, pct, scoreColor,
+    isDone, saveError, save, next, finishEarly, correctCount, scoredCount, pct, scoreColor,
   } = session;
 
   const inputElement = (
@@ -55,7 +55,7 @@ export default function TypedQuizShell({
         <>
           <div className="bg-port-card border border-port-border rounded-lg p-6 text-center">
             <div className={`text-5xl font-bold font-mono ${scoreColor} mb-2`}>{pct}%</div>
-            <div className="text-gray-400 text-sm">{correctCount} of {results.length}{resultUnit ? ` ${resultUnit}` : ''} correct</div>
+            <div className="text-gray-400 text-sm">{correctCount} of {scoredCount}{resultUnit ? ` ${resultUnit}` : ''} correct</div>
           </div>
           {completionExtra}
           {saveError && <p role="alert" className="text-sm text-port-error">{saveError}</p>}

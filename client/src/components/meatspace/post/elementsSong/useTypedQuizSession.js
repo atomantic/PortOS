@@ -98,12 +98,14 @@ export default function useTypedQuizSession({ itemId, mode, totalCount, mapResul
     setShowResult(result.correct ? 'correct' : 'wrong');
   }
 
-  const correctCount = results.filter(r => r.correct).length;
-  const pct = results.length ? Math.round((correctCount / results.length) * 100) : 0;
+  const firstAttempts = results.filter(r => r.retry !== true);
+  const scoredCount = firstAttempts.length;
+  const correctCount = firstAttempts.filter(r => r.correct).length;
+  const pct = scoredCount ? Math.round((correctCount / scoredCount) * 100) : 0;
   const scoreColor = pct >= 80 ? 'text-port-success' : pct >= 50 ? 'text-port-warning' : 'text-port-error';
 
   return {
     idx, answer, setAnswer, showResult, results, inputRef, verdictRef,
-    isDone, saveError, save, next, finishEarly, submit, correctCount, pct, scoreColor,
+    isDone, saveError, save, next, finishEarly, submit, correctCount, scoredCount, pct, scoreColor,
   };
 }

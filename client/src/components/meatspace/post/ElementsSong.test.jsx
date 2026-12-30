@@ -362,6 +362,48 @@ describe('Element Flash learning cadence', () => {
     expect(attempts.filter(r => r.element === missed).map(r => r.correct)).toEqual([false, true]);
   });
 
+  it('scores completion percentage and totals from first attempts only when retries succeed', async () => {
+    const deck = { ...item, content: { ...item.content, elementMap: {
+      ...item.content.elementMap,
+      Li: { name: 'Lithium', atomicNumber: 3 },
+      Be: { name: 'Beryllium', atomicNumber: 4 },
+    } } };
+    render(<ElementsSong item={deck} mode="element-flash" onBack={() => {}} />);
+    await settle();
+    const current = () => {
+      const label = screen.getByText(/What (symbol|element)\?/);
+      const prompt = label.previousElementSibling.textContent;
+      const [symbol, info] = Object.entries(deck.content.elementMap).find(([sym, info]) =>
+        prompt === info.name || prompt.startsWith(`${sym} (`));
+      return { symbol, answer: label.textContent === 'What symbol?' ? symbol : info.name };
+    };
+    const missed = current().symbol;
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    for (let i = 0; i < 3; i++) {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: current().answer } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    }
+    // Retry the missed element and answer it correctly.
+    expect(current().symbol).toBe(missed);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: current().answer } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(screen.getByText('Element Flash Complete')).toBeInTheDocument();
+    expect(screen.getByText('75%')).toBeInTheDocument();
+    expect(screen.getByText('3 of 4 correct')).toBeInTheDocument();
+    expect(screen.queryByText('80%')).not.toBeInTheDocument();
+    expect(screen.queryByText('4 of 5 correct')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Save Progress'));
+    await settle();
+    const attempts = submitMemoryPractice.mock.calls[0][1].results;
+    expect(attempts).toHaveLength(5);
+    expect(attempts.filter(r => r.retry === true)).toHaveLength(1);
+  });
+
   it('finishes within 45 turns even when every answer is missed', async () => {
     render(<ElementsSong item={item} mode="element-flash" onBack={() => {}} />);
     await settle();
