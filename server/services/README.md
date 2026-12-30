@@ -97,6 +97,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `spaceRecovery/` | Free-space monitoring, allowlisted host-cache cleanup, and simulator storage recovery. |
 | `spotify/` | Spotify Web API reads and the local, read-only Liked Songs shelf. |
 | `sprites/` | Sprite assets, animation tracks, and animation workflows. |
+| `stitchBrowser/` | Stitch loop store, opt-in scheduled and manual browser Starts, official-UI selectors, pinned CLI verification and mode changes, and CoS evaluation tasks. |
 | `storyBuilder/` | Story Builder session CRUD, cross-machine sync and hash reconciliation, and LLM step generation. |
 | `storyBuilderStore/` | Story Builder record storage and persistence. |
 | `taskLearning/` | Task outcome correlation, duration metrics, and learning insights. |
