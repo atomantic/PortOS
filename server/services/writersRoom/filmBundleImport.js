@@ -15,7 +15,7 @@ import { sanitizeBibleList } from '../../lib/story/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
 import { filmBundleAssetLocalName, publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';
-import { filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, remapFilmTakeReferences } from './filmBundleReferences.js';
+import { FILM_PICTURE_AREAS, filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, remapFilmTakeReferences, renameFilmFinishingPictures } from './filmBundleReferences.js';
 import { createImportedFilmWork } from './local.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { publishFilmCollection } from './filmBundleCollection.js';
@@ -173,13 +173,14 @@ export async function importFilmBundlePlan(plan, archiveHash) {
             return mapped ? { ...shot, take: `/data/${match[1]}/${mapped.filename}` } : shot;
           }) } } : {}),
           ...(audio.followShots?.pieces ? { followShots: { pieces: audio.followShots.pieces.map(piece => (piece.take ? { ...piece, take: takeOf(piece.take) } : piece)) } } : {}) });
+        const pictureOf = filename => FILM_PICTURE_AREAS.map(area => published.get(sourceKey(area, filename))).find(Boolean)?.filename ?? filename;
         const soundtrack = source.soundtrack ? { revision: fileBackend ? randomUUID() : stableId('soundtrack', source.id),
           tracks: source.soundtrack.tracks.map(track => ({ ...remapAudio(track), ...(track.takes ? { takes: track.takes.map(remapAudio) } : {}) })),
           ...(source.soundtrack.voices ? { voices: source.soundtrack.voices } : {}) } : undefined;
         return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),
-          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: finishingWithDesignsOff(source.finishing) } : {}),
+          ...(soundtrack ? { soundtrack } : {}), ...(source.finishing ? { finishing: renameFilmFinishingPictures(finishingWithDesignsOff(source.finishing), pictureOf) } : {}),
           ...(source.previz ? { previz: remapFilmPrevizIngredients(source.previz, identityMap) } : {}), body };
       });
       const media = [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(sourceKey(asset.area, asset.filename)).filename }));

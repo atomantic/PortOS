@@ -430,3 +430,56 @@ it('carries a credits card\'s background picture through a bundle so the importe
     await closeLoopbackServer(server);
   }
 });
+
+it('restores the reference pictures and end frame that shot settings name on another install', async () => {
+  await Promise.all([PATHS.images, PATHS.imageRefs].map(path => mkdir(path, { recursive: true })));
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference');
+  await writeFile(join(PATHS.images, 'pick-start.png'), 'fictional start');
+  await writeFile(join(PATHS.images, 'pick-end.png'), 'fictional end');
+  await writeFile(join(PATHS.images, 'pick-hero.png'), 'fictional hero');
+  await writeFile(join(PATHS.imageRefs, 'pick-set.png'), 'fictional set');
+  await writeFile(join(PATHS.images, 'unpicked.png'), 'fictional unpicked');
+  const work = await createWork({ title: 'Fictional picks film', kind: 'screenplay' });
+  await saveDraftBody(work.id, '[[SHOT s1 3s]]\n[[TAKE pick-start.png]]\n[[TAKE pick-end.png]]');
+  const hero = { filename: 'pick-hero.png', name: 'Hero', role: 'character' };
+  const set = { filename: 'pick-set.png', name: 'Station', role: 'set' };
+  const gone = { filename: 'pick-gone.png', name: 'Lost case' };
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/writers-room/works`;
+  try {
+    const finished = await fetch(`${base}/${work.id}/versions/${work.activeDraftVersionId}/finishing`, { method: 'PUT',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null,
+        shots: { s1: { frameReferences: [set, hero, gone], clipReferences: [hero], endFrame: 'pick-end.png' } } }) });
+    expect(finished.status).toBe(200);
+    const exported = await fetch(`${base}/${work.id}/film-bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const { manifest, bytesByHash } = readFilmBundleArchive(zip);
+    expect(manifest.assets.map(asset => `${asset.area}/${asset.filename}`).filter(name => name.includes('pick')).sort())
+      .toEqual(['imageRefs/pick-set.png', 'images/pick-end.png', 'images/pick-hero.png', 'images/pick-start.png']);
+    expect(manifest.assets.some(asset => asset.filename === 'unpicked.png')).toBe(false);
+    // Older importers only accept media they can account for: takes, or the retained list.
+    expect(manifest.project.work.filmBundle.media.map(item => item.localFilename).sort()).toEqual(['pick-hero.png', 'pick-set.png']);
+    // Bundles from before the retained list named these pictures still validate.
+    const earlier = structuredClone(manifest);
+    delete earlier.project.work.filmBundle;
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(earlier, bytesByHash))).not.toThrow();
+    // Another install has none of the source files.
+    await Promise.all(['pick-start.png', 'pick-end.png', 'pick-hero.png'].map(name => unlink(join(PATHS.images, name))));
+    await unlink(join(PATHS.imageRefs, 'pick-set.png'));
+    const form = new FormData();
+    form.append('file', new Blob([zip]), 'film.zip');
+    const imported = await fetch(`${base}/import-film-bundle`, { method: 'POST', body: form });
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    const shot = result.work.drafts[0].finishing.shots.s1;
+    expect(shot.frameReferences).toEqual([expect.objectContaining({ name: 'Station', role: 'set' }), expect.objectContaining({ name: 'Hero' }), gone]);
+    expect(await readFile(join(PATHS.imageRefs, shot.frameReferences[0].filename), 'utf8')).toBe('fictional set');
+    expect(await readFile(join(PATHS.images, shot.frameReferences[1].filename), 'utf8')).toBe('fictional hero');
+    expect(shot.clipReferences).toEqual([shot.frameReferences[1]]);
+    expect(await readFile(join(PATHS.images, shot.endFrame), 'utf8')).toBe('fictional end');
+    const body = (await (await fetch(`${base}/${result.work.id}`)).json()).activeDraftBody;
+    expect(body).toContain(`[[TAKE ${shot.endFrame}]]`);
+    expect((await fetch(`${base}/${result.work.id}/film-bundle`)).status).toBe(200);
+  } finally { await closeLoopbackServer(server); }
+});

@@ -47,6 +47,10 @@ warnings. Resolve any missing selections or timing gaps, then refresh the
 preview. **Create Film copy** saves an import snapshot and a separate editable
 Film draft. **Open Film** returns to that copy for the same source revision.
 
+Picked frame and clip references, the end frame and its prompt go to each Film
+shot. A list on Automatic stays on Automatic. The preview warns when a picked
+image is unavailable, or when an end frame has no start frame.
+
 The Film links to existing gallery media. Its song is a score cue attached
 to the first shot on the music. Moving that shot in Film moves the cue.
 Source approvals are recorded for reference. Review and later edits are

@@ -4,6 +4,7 @@ import { filmDefaultTake, filmScript } from '../film/filmScript.js';
 import { FILM_SHOT_ID_PATTERN } from '../film/filmPrevizVocabulary.js';
 import { FILM_SHOT_PROMPT_MAX } from '../film/shotEffectsValidation.js';
 import { cleanShotFinishing } from '../film/shotFinishing.js';
+import { FILM_PICTURE_FILE, FILM_REFERENCE_ROLES, FILM_SHOT_REFERENCE_LIMIT } from '../film/shotFrames.js';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { round3 } from '../primitives/roundNumber.js';
 import { normalizeTakeReasons } from '../productionRules/takeReasons.js';
@@ -13,9 +14,12 @@ import { historySourceDuration, minTrimSec } from '../video/videoTimelineSourceS
 import { filmIngredientKind, writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../writersRoomValidation.js';
 import { filmTimeline } from './filmTimeline.js';
 import { musicVideoAspect } from './musicVideoAspect.js';
+import { MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT, musicVideoClipConditioningReferences, musicVideoConditioningReferences,
+  resolvedFramePickIds } from './musicVideoConditioning.js';
 import { audioLayerSpanSec } from './musicVideoAudioLayerTrim.js';
 import { normalizePreMusic, preMusicEffect } from './musicVideoColdOpen.js';
 import { plannedTransitions, sceneCutEffect } from './musicVideoCutEffects.js';
+import { sceneActiveEndImageId } from './musicVideoEndFrame.js';
 import { endingParts } from './musicVideoEnding.js';
 import { shotCamera } from './musicVideoFilmLook.js';
 import { sceneFinalApproved } from './musicVideoFinalApproval.js';
@@ -39,7 +43,8 @@ function shotTakes(scene, played, selectedKind, approved, context) {
   const slot = (kind, assetId) => takes.find(t => t.kind === kind && t.assetId === assetId) ?? { kind, assetId };
   const clip = slot('video', played.videoHistoryId);
   const frame = slot('image', played.referenceImageId);
-  const ordered = [selectedKind === 'video' ? clip : frame, frame, slot('endImage', scene.endImageId), clip, ...takes];
+  const endTake = slot('endImage', scene.endImageId);
+  const ordered = [selectedKind === 'video' ? clip : frame, frame, endTake, clip, ...takes];
   let selection;
   for (const [i, take] of ordered.entries()) {
     const { kind, assetId } = take;
@@ -65,25 +70,79 @@ function shotTakes(scene, played, selectedKind, approved, context) {
     const role = take.use === 'motion-reference' ? 'Motion reference' : roles[kind];
     const label = note([role, i === 0 && approved && 'MV final approved', take.note].filter(Boolean).join(' · '));
     const tags = normalizeTakeReasons(take.reasons).map(reason => ' #' + reason).join('');
-    rows.push(`[[TAKE ${filename} | ${label}${tags}${rejected ? ' | rejected' : ''}]]`);
+    rows.push({ filename, start: !video && !rejected, endImage: kind === 'endImage',
+      text: `[[TAKE ${filename} | ${label}${tags}${rejected ? ' | rejected' : ''}]]` });
   }
+  const endFrame = placeEndFrame(scene, rows, endTake, context);
   report.takeCount += rows.length;
-  return { selection, rows };
+  return { selection, endFrame, rows: rows.map(row => row.text) };
 }
 
-function shotSettings(shot, played, edit, video, context) {
+// Film starts a shot on its first usable still, so the end frame follows a start frame or stays out of the takes.
+function placeEndFrame(scene, rows, endTake, { project, warnings }) {
+  const at = rows.findIndex(row => row.filename === scene.endImageId);
+  if (at >= 0 && rows[at].endImage && rows.find(row => row.start) === rows[at]) {
+    const [end] = rows.splice(at, 1);
+    const next = rows.findIndex(row => row.start && !row.endImage);
+    if (next >= 0) rows.splice(next + 1, 0, end);
+  }
+  const filename = sceneActiveEndImageId(scene);
+  if (!filename) return null;
+  const refused = endTake.status === 'rejected' || project.assetMarks?.['image:' + filename] === 'bad';
+  // A clip that ends on its start frame (a loop) has that one still as both.
+  if (!refused && !rows.some(row => row.start && (!row.endImage || row.filename === filename))) {
+    warnings.add('An end frame without a usable start frame stays in Music Video.');
+  } else if (refused || !rows.some(row => row.filename === filename) || !FILM_PICTURE_FILE.test(filename)) {
+    warnings.add('Unavailable or rejected end frames are not set.');
+  } else return filename;
+  return null;
+}
+
+// A list the scene leaves automatic stays absent; a picked one is resolved as Music Video would send it.
+function shotReferences(scene, { conditioning, castMedia, hasFile, warnings }) {
+  const available = ref => {
+    const inGallery = hasFile('images', ref.imageId), inStore = hasFile('imageRefs', ref.imageId);
+    return FILM_PICTURE_FILE.test(ref.imageId) && (inGallery || inStore);
+  };
+  const list = (ids, sent) => {
+    const source = { ...scene, frameReferenceIds: ids };
+    const resolved = musicVideoConditioningReferences(conditioning, source, castMedia, null,
+      { limit: MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT });
+    // Check every pick, so a missing file the send list omits is still reported.
+    if (resolved.length < resolvedFramePickIds(conditioning, source, castMedia).length || !resolved.map(available).every(Boolean)) {
+      warnings.add('Some picked reference images are unavailable and are left out.');
+    }
+    const kept = (sent ?? resolved).filter(available);
+    if (kept.length > FILM_SHOT_REFERENCE_LIMIT) warnings.add(`Film keeps the first ${FILM_SHOT_REFERENCE_LIMIT} picked references in each list.`);
+    return kept.map(ref => ({ filename: ref.imageId, name: ref.label,
+      ...(FILM_REFERENCE_ROLES.includes(ref.role) ? { role: ref.role } : {}) }));
+  };
+  const picks = {};
+  if (Array.isArray(scene.frameReferenceIds)) picks.frameReferences = list(scene.frameReferenceIds);
+  if (Array.isArray(scene.clipReferenceIds)) {
+    picks.clipReferences = list(scene.clipReferenceIds, musicVideoClipConditioningReferences(conditioning, scene, castMedia));
+  }
+  return picks;
+}
+
+function shotSettings(shot, played, edit, video, endFrame, context) {
   const { project, history, planned, warnings, report } = context;
   const { scene, number } = shot;
   const camera = shotCamera(project, scene);
   const shotDefaults = applyCameraCutDefaults(scene, project.cameras);
   const prompt = authoredShotPrompt(scene);
-  if (prompt.length > FILM_SHOT_PROMPT_MAX) warnings.add('Long prompts are shortened to the Film prompt limit.');
+  if (Math.max(prompt.length, scene.endFramePrompt?.length ?? 0) > FILM_SHOT_PROMPT_MAX) {
+    warnings.add('Long prompts are shortened to the Film prompt limit.');
+  }
   if (camera?.frame || camera?.osd || project.overscan) warnings.add('Camera masks, on-screen displays and overscan need to be set up again in Film.');
   if (scene.imageEffect || (!video && scene.stillMove && scene.stillMove !== 'none')) warnings.add('Animated stills become still images.');
   const settings = {
     ...shotDefaults, camera: null, filmLook: scene.filmLook ?? camera?.filmLook,
     cutEffect: sceneCutEffect(shotDefaults, planned.get(scene.sceneId)),
     prompt: prompt.slice(0, FILM_SHOT_PROMPT_MAX),
+    // A shot that plays another scene's take still keeps its own render inputs.
+    ...shotReferences(scene, context),
+    endFrame, endFramePrompt: scene.endFramePrompt?.slice(0, FILM_SHOT_PROMPT_MAX),
   };
   if (video) {
     const inSec = round3((edit?.inSec ?? 0) + clipOffsetSec(scene));
@@ -137,8 +196,11 @@ function addEffects(cues, layers, anchor, durationSec, context) {
   }
 }
 
-/** Read-only. The service supplies the current music-library and video-history records and checks gallery files. */
-export function planMusicVideoFilmCopy(project, { history = [], tracks = [], hasFile = () => true } = {}) {
+/**
+ * Read-only. The service supplies the current music-library and video-history records and checks media files.
+ * Picked references resolve against `conditioning` (the project with its catalog check-in) and `castMedia`.
+ */
+export function planMusicVideoFilmCopy(project, { history = [], tracks = [], hasFile = () => true, conditioning = project, castMedia = null } = {}) {
   const timeline = filmTimeline(project);
   const { shots, off, songCue, songDurationSec, songStartSec } = timeline;
   const endings = endingParts(project);
@@ -148,7 +210,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
   const blockers = [], warnings = new Set();
   const report = { title, shotCount: shots.length, clipCount: 0, stillCount: 0, takeCount: 0, approvedCount: 0,
     songStartSec, creditsSec, durationSec: round3(timeline.durationSec + creditsSec), blockers };
-  const context = { project, hasFile, report, warnings, ratings: {}, effects: [], unavailable: new Set(),
+  const context = { project, conditioning, castMedia, hasFile, report, warnings, ratings: {}, effects: [], unavailable: new Set(),
     planned: plannedTransitions(project.productionReview?.draft?.storyboard),
     history: new Map(history.filter(entry => entry?.id).map(entry => [entry.id, entry])),
     tracks: new Map(tracks.filter(track => track && !track.deletedAt).map(track => [track.id, track])) };
@@ -189,11 +251,11 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
     if (!video && seconds > MAX_STILL_SEC) blockers.push(`Split the still in shot ${number} into shorter shots.`);
     const approved = sceneFinalApproved(scene);
     if (approved) report.approvedCount++;
-    const { selection, rows } = shotTakes(scene, played, video ? 'video' : 'image', approved, context);
+    const { selection, endFrame, rows } = shotTakes(scene, played, video ? 'video' : 'image', approved, context);
     if (!selection || (!resolved && isContinuingScene(scene))) blockers.push(`Choose an available, usable ${video ? 'clip' : 'still'} for shot ${number}.`);
     selections.push(selection);
     const edit = resolved ?? selectedPerformanceInstruction(scene)?.edit;
-    const finish = shotSettings(shot, played, edit, video, context);
+    const finish = shotSettings(shot, played, edit, video, endFrame, context);
     if (finish) settings.push([sceneId, finish]);
     addEffects(cues, normalizePreMusic(scene.preMusic)?.layers, { anchorShotId: sceneId, anchorAtSec: startSec }, seconds, context);
     // Keep the music edit navigable in Film even when the same section title recurs.
