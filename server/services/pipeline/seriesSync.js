@@ -17,6 +17,8 @@ import { unlinkCollectionsForSeries } from '../mediaCollections.js';
 import { isStr } from '../../lib/textUtils.js';
 import { seriesStore as store, sanitizeSeries, SERIES_ID_RE } from './seriesSanitize.js';
 
+const SYNC_BATCH_CHUNK_SIZE = 100;
+
 /**
  * Cascade orphan cleanup for a series whose soft-delete arrived via peer
  * sync. Mirrors the post-queue cleanup in deleteSeries so a synced delete on
@@ -86,6 +88,10 @@ export const preserveAbsentAdditiveFields = (sanitized, rawRemote, local) => {
  */
 export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync', peerId: null } } = {}) {
   if (!Array.isArray(remoteSeries)) return { applied: false, count: 0 };
+  const s = store();
+  const validRemotes = remoteSeries.filter(
+    (remote) => remote && typeof remote === 'object' && isStr(remote.id) && SERIES_ID_RE.test(remote.id),
+  );
   // Series IDs that transitioned to deleted via this merge — cascade fires
   // after the write queue releases (mirrors local-delete contract).
   //
@@ -94,31 +100,34 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
   // peer-sync push owns sync-time edit emits).
   const transitionedToDeleted = [];
   let changed = 0;
-  for (const remote of remoteSeries) {
-    if (!remote || typeof remote !== 'object' || !isStr(remote.id)) continue;
-    if (!SERIES_ID_RE.test(remote.id)) continue;
-    await store().queueRecordWrite(remote.id, async () => {
-      const sanitized = sanitizeSeries(remote);
-      if (!sanitized) return;
-      // Strip inbound `ephemeral` — see mergeUniversesFromSync.
-      if ('ephemeral' in sanitized) delete sanitized.ephemeral;
-      // Strip inbound `importDraft` (issue #727) — local-only GC marker; a peer
-      // must not be able to mark our records GC-eligible.
-      if ('importDraft' in sanitized) delete sanitized.importDraft;
-      const local = await store().loadOne(sanitized.id);
-      if (!local) {
-        // See universeBuilder.mergeUniversesFromSync — no local means no
-        // cascade work, regardless of inbound tombstone state.
-        await store().saveOneNow(sanitized.id, sanitized);
-        // Seed the base hash so a FUTURE divergence on this record is detected.
-        await setSyncBaseHash('series', sanitized.id, contentHashForRecord('series', sanitized));
-        changed++;
-      } else if (local.ephemeral === true) {
-        // Local-ephemeral series are immune to inbound merges. See
-        // mergeUniversesFromSync for the contract.
-        return;
-      } else {
-        if (compareNewerWins(sanitized.updatedAt, local.updatedAt)) {
+  for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
+    const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+    const chunkIds = [...new Set(chunk.map((r) => r.id))];
+    await s.queueRecordBatch(chunkIds, async () => {
+      const currentById = new Map(await s.loadMany(chunkIds));
+      const toWrite = new Map();
+      const insertedForBaseHash = new Set();
+      for (const remote of chunk) {
+        const sanitized = sanitizeSeries(remote);
+        if (!sanitized) continue;
+        // Strip inbound `ephemeral` — see mergeUniversesFromSync.
+        if ('ephemeral' in sanitized) delete sanitized.ephemeral;
+        // Strip inbound `importDraft` (issue #727) — local-only GC marker; a peer
+        // must not be able to mark our records GC-eligible.
+        if ('importDraft' in sanitized) delete sanitized.importDraft;
+        const local = currentById.get(sanitized.id) ?? null;
+        if (!local) {
+          // See universeBuilder.mergeUniversesFromSync — no local means no
+          // cascade work, regardless of inbound tombstone state.
+          currentById.set(sanitized.id, sanitized);
+          toWrite.set(sanitized.id, sanitized);
+          insertedForBaseHash.add(sanitized.id);
+          changed++;
+        } else if (local.ephemeral === true) {
+          // Local-ephemeral series are immune to inbound merges. See
+          // mergeUniversesFromSync for the contract.
+          continue;
+        } else if (compareNewerWins(sanitized.updatedAt, local.updatedAt)) {
           // As sent: the restores below write into the record and its arc.
           const received = { ...sanitized, arc: sanitized.arc && { ...sanitized.arc } };
           // Hierarchy invariant on the sync path: an older peer (or a peer that
@@ -143,10 +152,19 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
           // Non-blocking conflict journal — archive the losing local version on
           // a true 3-way divergence; always advances the base hash. Never throws.
           await maybeJournalBeforeOverwrite({ kind: 'series', id: stored.id, local, remote: stored, source });
-          await store().saveOneNow(stored.id, stored);
+          currentById.set(stored.id, stored);
+          toWrite.set(stored.id, stored);
+          insertedForBaseHash.delete(stored.id);
           if (sanitized.deleted && !local.deleted) transitionedToDeleted.push(sanitized.id);
           changed++;
         }
+      }
+      if (toWrite.size === 0) return;
+      await s.saveManyNow(toWrite);
+      // Seed the base hash for newly inserted records so a FUTURE divergence is detected.
+      for (const id of insertedForBaseHash) {
+        const rec = toWrite.get(id);
+        await setSyncBaseHash('series', id, contentHashForRecord('series', rec));
       }
     });
   }
@@ -189,28 +207,37 @@ export async function pruneTombstonedSeries(beforeMs) {
   // file escape hatch. The sweep almost never finds a tombstone, so this must
   // not pay for every series' JSONB body just to find zero candidates.
   const candidates = await s.listTombstoneIdsBefore(beforeMs);
-  // Re-check the tombstone status INSIDE each per-id queue. A concurrent
-  // mergeSeriesFromSync could have un-deleted the record (newer remote
+  if (candidates.length === 0) return { pruned: 0 };
+  // Re-check the tombstone status INSIDE each sorted batch queue. A concurrent
+  // mergeSeriesFromSync could have un-deleted a record (newer remote
   // `updatedAt`, `deleted: false`) between our out-of-queue snapshot and the
   // queued delete; without the re-check we'd rm -rf a freshly un-deleted
-  // record. Mirrors pruneTombstonedUniverses. Uses deleteOneNow (not deleteOne —
-  // that re-enters queueRecordWrite for the same id and would deadlock).
-  const results = await withBaseHashFlushBatch(() =>
-    Promise.allSettled(candidates.map((id) =>
-      s.queueRecordWrite(id, async () => {
-        const fresh = await s.loadOne(id);
-        if (!fresh?.deleted) return false; // un-deleted between snapshot and queue
-        const t = Date.parse(fresh.deletedAt || '');
-        if (!Number.isFinite(t) || t >= beforeMs) return false;
-        await s.deleteOneNow(id);
-        await deleteSyncBaseHash('series', id);
-        return true;
-      })
-    )));
+  // record. Uses deleteManyNow inside queueRecordBatch to avoid re-entrancy.
   let pruned = 0;
-  for (const r of results) {
-    if (r.status === 'fulfilled' && r.value === true) pruned += 1;
-    else if (r.status === 'rejected') console.log(`⚠️ pruneTombstonedSeries: delete failed: ${r.reason?.message || r.reason}`);
-  }
+  await withBaseHashFlushBatch(async () => {
+    for (let start = 0; start < candidates.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = candidates.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      try {
+        const removedIds = await s.queueRecordBatch(chunk, async () => {
+          const loaded = await s.loadMany(chunk);
+          const toDelete = [];
+          for (const id of chunk) {
+            const fresh = loaded.get(id);
+            if (!fresh?.deleted) continue; // un-deleted between snapshot and queue
+            const t = Date.parse(fresh.deletedAt || '');
+            if (!Number.isFinite(t) || t >= beforeMs) continue;
+            toDelete.push(id);
+          }
+          if (toDelete.length === 0) return [];
+          await s.deleteManyNow(toDelete);
+          return toDelete;
+        });
+        for (const id of removedIds) await deleteSyncBaseHash('series', id);
+        pruned += removedIds.length;
+      } catch (err) {
+        console.log(`⚠️ pruneTombstonedSeries: delete failed: ${err?.message || err}`);
+      }
+    }
+  });
   return { pruned };
 }

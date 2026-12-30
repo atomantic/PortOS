@@ -32,7 +32,15 @@ const { get: store, reset } = createMemoizedDualStore(() => join(PATHS.data, 'fa
       listSummaries: async () => (await listRaw()).map((fileRecord) => ({ fileRecord })),
       withMediaReferences: (work) => queueMediaWrite(async () => work((await listRaw()).filter(r => r?.deleted !== true))),
       writeRaw: (id, record) => queueMediaWrite(() => cs.saveOneNow(id, record)),
+      writeRawMany: (entries) => queueMediaWrite(async () => {
+        const deduped = new Map(entries);
+        for (const [id, record] of deduped) await cs.saveOneNow(id, record);
+        return [...deduped.values()];
+      }),
       deleteRaw: (id) => queueMediaWrite(() => cs.deleteOneNow(id)),
+      deleteRawMany: (ids) => queueMediaWrite(async () => {
+        for (const id of new Set(ids)) await cs.deleteOneNow(id);
+      }),
     };
   },
   extendPgBackend: (db) => ({
@@ -45,10 +53,14 @@ const { get: store, reset } = createMemoizedDualStore(() => join(PATHS.data, 'fa
 }));
 
 export const readRaw = async (id) => store().readRaw(id);
+export const readRawMany = async (ids) => store().readRawMany(ids);
 export const listRaw = async () => store().listRaw();
 export const writeRaw = async (id, record) => store().saveOneNow(id, record);
+export const writeRawMany = async (entries) => store().saveManyNow(entries);
 export const deleteRaw = async (id) => store().deleteOneNow(id);
+export const deleteRawMany = async (ids) => store().deleteManyNow(ids);
 export const queueLoomWrite = (id, fn) => store().queueRecordWrite(id, fn);
+export const queueLoomBatch = (ids, fn) => store().queueRecordBatch(ids, fn);
 
 /** All records, including tombstones, for the tombstone sweep. */
 export const listIds = async () => store().listIds();

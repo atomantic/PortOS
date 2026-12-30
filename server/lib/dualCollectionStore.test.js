@@ -170,6 +170,48 @@ describe('createDualCollectionStore — file backend', () => {
     await s.saveOneNow('itm-2', { id: 'itm-2', title: 'A' });
     expect(await s.listTitles()).toEqual(['A', 'B']);
   });
+
+  it('supports batch reads, writes, deletes, queueRecordBatch, and fires onMutate once per non-empty batch', async () => {
+    const onMutate = vi.fn();
+    const s = makeStore({ onMutate });
+
+    // Empty batches are no-ops and do not trigger onMutate.
+    expect(await s.saveManyNow([])).toEqual([]);
+    expect(await s.readRawMany([])).toEqual(new Map());
+    expect(await s.loadMany([])).toEqual(new Map());
+    await s.deleteManyNow([]);
+    expect(onMutate).not.toHaveBeenCalled();
+
+    await s.saveManyNow([
+      ['itm-1', { id: 'itm-1', title: 'One' }],
+      ['itm-2', { id: 'itm-2', title: 'Two' }],
+    ]);
+    expect(onMutate).toHaveBeenCalledTimes(1);
+
+    const rawMap = await s.readRawMany(['itm-1', 'itm-2', 'itm-missing']);
+    expect(rawMap).toEqual(new Map([
+      ['itm-1', { id: 'itm-1', title: 'One' }],
+      ['itm-2', { id: 'itm-2', title: 'Two' }],
+    ]));
+
+    // loadMany ignores invalid ids and applies sanitizer.
+    const loaded = await s.loadMany(['itm-1', 'bad/id', 'itm-2']);
+    expect(loaded).toEqual(new Map([
+      ['itm-1', { id: 'itm-1', title: 'One', _sanitized: true }],
+      ['itm-2', { id: 'itm-2', title: 'Two', _sanitized: true }],
+    ]));
+
+    // readRawMany / saveManyNow / deleteManyNow enforce idPattern.
+    await expect(s.readRawMany(['bad/id'])).rejects.toThrow(/invalid record id/);
+    await expect(s.saveManyNow([['bad/id', { id: 'bad/id' }]])).rejects.toThrow(/invalid record id/);
+    await expect(s.deleteManyNow(['bad/id'])).rejects.toThrow(/invalid record id/);
+
+    await s.queueRecordBatch(['itm-2', 'itm-1'], async () => {
+      await s.deleteManyNow(['itm-1', 'itm-2']);
+    });
+    expect(onMutate).toHaveBeenCalledTimes(2);
+    expect(await s.listIds()).toEqual([]);
+  });
 });
 
 describe('createDualCollectionStore — PostgreSQL backend', () => {
@@ -248,6 +290,23 @@ describe('createDualCollectionStore — PostgreSQL backend', () => {
 
     await s.deleteOneNow('pg-1');
     expect(onMutate).toHaveBeenCalledTimes(2);
+
+    // Batch primitives delegate to PG backend (falling back when db omits batch methods)
+    // and invoke onMutate once per non-empty batch (skipped inside PG tx client).
+    await s.writeRawMany([
+      ['pg-3', { id: 'pg-3', name: 'Three' }],
+      ['pg-4', { id: 'pg-4', name: 'Four' }],
+    ]);
+    expect(onMutate).toHaveBeenCalledTimes(3);
+    await s.writeRawMany([['pg-5', { id: 'pg-5', name: 'Five' }]], { client: fakeClient });
+    expect(onMutate).toHaveBeenCalledTimes(3);
+    expect(await s.loadMany(['pg-3', 'bad', 'pg-4'])).toEqual(new Map([
+      ['pg-3', { id: 'pg-3', name: 'Three', clean: true }],
+      ['pg-4', { id: 'pg-4', name: 'Four', clean: true }],
+    ]));
+    await s.deleteRawMany(['pg-3', 'pg-4']);
+    expect(onMutate).toHaveBeenCalledTimes(4);
+    expect(await s.readRawMany(['pg-3', 'pg-4'])).toEqual(new Map());
   });
 
   it('throws the requirement error when PostgreSQL is unreachable', async () => {
@@ -317,6 +376,16 @@ describe('createSoftDeleteFileOverrides', () => {
     expect(await ops.listPrunable(cutoff)).toEqual(['b']);
     expect(await ops.isPrunable('b', cutoff)).toBe(true);
     expect(await ops.isPrunable('c', cutoff)).toBe(false);
+    expect(await ops.filterPrunableIds(['a', 'b', 'c', 'missing'], cutoff)).toEqual(['b']);
+    expect(await ops.readRawMany(['a', 'b'])).toEqual(new Map([['a', { id: 'a', deleted: false }]]));
+    expect(await ops.readRawMany(['a', 'b'], { includeDeleted: true })).toEqual(new Map([
+      ['a', { id: 'a', deleted: false }],
+      ['b', { id: 'b', deleted: true, deletedAt: '2026-01-01T00:00:00.000Z' }],
+    ]));
+    await ops.writeRawMany([['d', { id: 'd', deleted: false }]]);
+    expect(store.has('d')).toBe(true);
+    await ops.deleteRawMany(['d']);
+    expect(store.has('d')).toBe(false);
     expect(await ops.pruneTombstoned(Number.NaN)).toEqual({ pruned: 0, ids: [] });
     expect(await ops.pruneTombstoned(cutoff)).toEqual({ pruned: 1, ids: ['b'] });
     expect(store.has('b')).toBe(false);

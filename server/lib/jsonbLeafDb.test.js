@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { query } from './db.js';
+import { query, withTransaction } from './db.js';
 import { createJsonbLeafDb } from './jsonbLeafDb.js';
 
-vi.mock('./db.js', () => ({ query: vi.fn().mockResolvedValue({ rows: [] }) }));
+vi.mock('./db.js', () => ({
+  query: vi.fn().mockResolvedValue({ rows: [] }),
+  withTransaction: vi.fn(async (fn) => fn({ query })),
+}));
 
 afterEach(() => vi.useRealTimers());
 
@@ -108,12 +111,102 @@ describe('createJsonbLeafDb', () => {
     await db.listIds({ includeDeleted: false });
     await db.writeRaw('example', record);
     await db.deleteRaw('example');
-    expect(Object.keys(db)).toEqual(['readRaw', 'listRaw', 'listIds', 'writeRaw', 'deleteRaw']);
+    expect(Object.keys(db)).toEqual([
+      'readRaw', 'readRawMany', 'listRaw', 'listIds', 'writeRaw', 'writeRawMany', 'deleteRaw', 'deleteRawMany',
+    ]);
     expect(query.mock.calls).toEqual([
       ['SELECT id FROM example_records'],
       [expect.stringMatching(/INSERT INTO example_records \(id, data, created_at, updated_at\)/),
         ['example', JSON.stringify(record), '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z']],
       ['DELETE FROM example_records WHERE id = $1', ['example']],
+    ]);
+  });
+
+  it('readRawMany fetches matching rows as a Map, respects liveOnly and client, and no-ops on empty input', async () => {
+    const db = createJsonbLeafDb({
+      table: 'example_records',
+      softDelete: { includeDeletedByDefault: false },
+    });
+    expect(await db.readRawMany([])).toEqual(new Map());
+    expect(query).not.toHaveBeenCalled();
+
+    const r1 = { id: 'a', v: 1 };
+    const r2 = { id: 'b', v: 2 };
+    query.mockResolvedValueOnce({ rows: [{ id: 'a', data: r1 }, { id: 'b', data: r2 }] });
+    const liveMap = await db.readRawMany(['a', 'b', 'a']);
+    expect(liveMap).toEqual(new Map([['a', r1], ['b', r2]]));
+    expect(query).toHaveBeenCalledWith(
+      'SELECT id, data FROM example_records WHERE id = ANY($1::text[]) AND deleted = FALSE',
+      [['a', 'b']],
+    );
+
+    const client = { query: vi.fn().mockResolvedValue({ rows: [{ id: 'a', data: r1 }] }) };
+    const allMap = await db.readRawMany(['a'], { client, includeDeleted: true });
+    expect(allMap).toEqual(new Map([['a', r1]]));
+    expect(client.query).toHaveBeenCalledWith(
+      'SELECT id, data FROM example_records WHERE id = ANY($1::text[])',
+      [['a']],
+    );
+  });
+
+  it('writeRawMany chunks multi-row upserts in withTransaction, applies mirrors and fillDeletedAt, and deduplicates ids', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-02-01'));
+    const db = createJsonbLeafDb({
+      table: 'example_records',
+      softDelete: { fillDeletedAt: true },
+      mirrorColumns: {
+        name: record => record.name,
+        summary: { jsonb: record => ({ n: record.name }) },
+      },
+    });
+    expect(await db.writeRawMany([])).toEqual([]);
+    expect(withTransaction).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+
+    const entries = [
+      ['id-1', { name: 'Old', createdAt: '2026-01-01', deleted: false }],
+      ['id-1', { name: 'New', createdAt: '2026-01-01', deleted: false, deletedAt: '2026-01-05' }],
+      ['id-2', { name: 'Two', createdAt: '2026-01-02', deleted: true }],
+      ['id-3', { name: 'Three', createdAt: '2026-01-03', deleted: false }],
+    ];
+    const written = await db.writeRawMany(entries, { chunkSize: 2 });
+    expect(written).toHaveLength(3);
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(2);
+
+    const [sql1, params1] = query.mock.calls[0];
+    expect(sql1).toBe(
+      'INSERT INTO example_records (id, data, created_at, updated_at, name, summary, deleted, deleted_at) '
+      + 'VALUES ($1, $2::jsonb, $3, $4, $5, $6::jsonb, $7, $8), ($9, $10::jsonb, $11, $12, $13, $14::jsonb, $15, $16) '
+      + 'ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at, '
+      + 'name = EXCLUDED.name, summary = EXCLUDED.summary, deleted = EXCLUDED.deleted, deleted_at = EXCLUDED.deleted_at',
+    );
+    expect(params1.slice(0, 8)).toEqual([
+      'id-1', JSON.stringify(entries[1][1]), '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z',
+      'New', '{"n":"New"}', false, null,
+    ]);
+    expect(params1.slice(8, 16)).toEqual([
+      'id-2', JSON.stringify(entries[2][1]), '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z',
+      'Two', '{"n":"Two"}', true, '2026-02-01T00:00:00.000Z',
+    ]);
+
+    // Explicit client bypasses withTransaction.
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    await db.writeRawMany([['id-4', { name: 'Four', createdAt: '2026-01-04' }]], { client });
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(client.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('deleteRawMany chunks ANY($1::text[]) deletes, deduplicates ids, and no-ops on empty input', async () => {
+    const db = createJsonbLeafDb({ table: 'example_records' });
+    await db.deleteRawMany([]);
+    expect(query).not.toHaveBeenCalled();
+
+    await db.deleteRawMany(['a', 'b', 'a', 'c'], { chunkSize: 2 });
+    expect(query.mock.calls).toEqual([
+      ['DELETE FROM example_records WHERE id = ANY($1::text[])', [['a', 'b']]],
+      ['DELETE FROM example_records WHERE id = ANY($1::text[])', [['c']]],
     ]);
   });
 });

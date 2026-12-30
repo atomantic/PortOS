@@ -110,6 +110,52 @@ describe('createRecordWriteQueue', () => {
     // A valid id queues without throwing.
     expect(() => queue('ok', () => Promise.resolve())).not.toThrow();
   });
+
+  it('queueRecordBatch deduplicates, sorts lexicographically, and avoids deadlocks across overlapping batches and single-id writes', async () => {
+    const queue = createRecordWriteQueue();
+    const active = new Set();
+    let overlapDetected = false;
+    const ran = [];
+
+    const runWork = (label, ids) => async () => {
+      for (const id of ids) {
+        if (active.has(id)) overlapDetected = true;
+        active.add(id);
+      }
+      await tick();
+      ran.push(label);
+      for (const id of ids) active.delete(id);
+      return label;
+    };
+
+    const results = await Promise.all([
+      queue.queueRecordBatch(['c', 'a', 'b', 'a'], runWork('batch-1', ['a', 'b', 'c'])),
+      queue.queueRecordBatch(['b', 'c', 'a'], runWork('batch-2', ['a', 'b', 'c'])),
+      queue('b', runWork('single-b', ['b'])),
+      queue('a', runWork('single-a', ['a'])),
+      queue.queueRecordBatch(['d', 'e'], runWork('disjoint', ['d', 'e'])),
+    ]);
+
+    expect(overlapDetected).toBe(false);
+    expect(results).toEqual(['batch-1', 'batch-2', 'single-b', 'single-a', 'disjoint']);
+    expect(ran).toHaveLength(5);
+  });
+
+  it('queueRecordBatch validates all ids synchronously before queueing, handles empty ids, and isolates rejections', async () => {
+    const queue = createRecordWriteQueue((id) => {
+      if (!id.startsWith('ok-')) throw new Error(`bad id ${id}`);
+    });
+    expect(() => queue.queueRecordBatch(['ok-1', 'bad'], () => {})).toThrow('bad id bad');
+    expect(await queue.queueRecordBatch([], () => 'empty-ok')).toBe('empty-ok');
+
+    const bad = queue.queueRecordBatch(['ok-b', 'ok-a'], async () => {
+      await tick();
+      throw new Error('batch-boom');
+    });
+    const good = queue('ok-b', async () => 'recovered');
+    await expect(bad).rejects.toThrow('batch-boom');
+    await expect(good).resolves.toBe('recovered');
+  });
 });
 
 describe('createFileWorkFence', () => {

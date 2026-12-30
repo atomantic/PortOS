@@ -44,10 +44,14 @@ const { get: store } = createMemoizedDualStore(() => join(PATHS.data, 'storyboar
 }));
 
 export const readRaw = async (id) => store().readRaw(id);
+export const readRawMany = async (ids) => store().readRawMany(ids);
 export const listRaw = async () => store().listRaw();
 export const writeRaw = async (id, record) => store().saveOneNow(id, record);
+export const writeRawMany = async (entries) => store().saveManyNow(entries);
 export const deleteRaw = async (id) => store().deleteOneNow(id);
+export const deleteRawMany = async (ids) => store().deleteManyNow(ids);
 export const queueStoryboardWrite = (id, fn) => store().queueRecordWrite(id, fn);
+export const queueStoryboardBatch = (ids, fn) => store().queueRecordBatch(ids, fn);
 
 /** All records, including tombstones, for the tombstone sweep. */
 export const listIds = async () => store().listIds();
