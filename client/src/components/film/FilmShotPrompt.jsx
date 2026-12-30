@@ -298,7 +298,6 @@ export function FilmTakesPromptPanel({
     const chosen = normalized.raw;
     if (!chosen || chosen.file || chosen.review === 'rejected' || !onUseDefault) return;
     onUseDefault(chosen);
-    changeTakes([chosen, ...choices.filter((other) => other !== chosen)]);
   };
 
   return (

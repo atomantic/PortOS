@@ -234,6 +234,27 @@ describe('Film', () => {
       expect(saveScriptButton()).not.toBeInTheDocument();
     });
 
+    it('undoes nothing once the script was typed on after an approval', async () => {
+      const field = await editPierShot();
+      pickMotionTake();
+      approve();
+      await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalled());
+      typeOne(field);
+      fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+      expect(await savedBody()).toBe(typed(reordered));
+    });
+
+    it('puts a double-clicked take in the cut as an approval, and shows the earlier take again after Undo', async () => {
+      await editPierShot();
+      fireEvent.click(motionTake());
+      fireEvent.doubleClick(motionTake());
+      await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)?.[1]).toBe(reordered));
+      expect(motionClip()).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+      await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)[1]).toBe(draft.activeDraftBody));
+      expect(motionClip()).not.toBeInTheDocument();
+    });
+
     it('keeps "Keep this take" when the next keystroke lands in the open editor', async () => {
       const field = await editPierShot();
       tryClip(new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' }));

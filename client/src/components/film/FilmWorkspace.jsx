@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { approveFilmTake, chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { approveFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -401,20 +401,15 @@ export default function FilmWorkspace({
     playback.preview(shot.startSec);
     setTakes((prev) => ({ ...prev, [shot.sceneId]: list }));
   };
+  // A local file is tried on the Stage; a saved take goes into the cut, which is what approving it does.
   const choose = (item) => {
-    if (!item.file) onChange(chooseFilmTake(body, shot, item.src), 'Choose take');
-    changeTakes([item, ...choices.filter(other => other !== item)]);
+    if (item.file) changeTakes([item, ...choices.filter(other => other !== item)]);
+    else reviewTake(item, 'approved');
     setStage3d(false);
   };
   const onTryFiles = (event) => {
     const files = Array.from(event.target.files, (file) => ({ file, name: file.name, video: file.type.startsWith('video/') }));
     if (files.length) changeTakes([...files, ...choices]);
-  };
-  // The Take select and buttons only preview. This writes the on-screen saved take to the top of the shot's TAKE notes.
-  const setDefaultTake = (saved) => {
-    if (!shot || !saved.filename) return;
-    const next = moveFilmTakeFirst(body, shot.sceneId, saved.filename);
-    if (next !== body) onChange(next, 'Use take in cut');
   };
   // The start still of the shot's clips; the take in the cut stays.
   const setStartFrame = (saved) => {
@@ -500,12 +495,16 @@ export default function FilmWorkspace({
     if (next !== bodyRef.current) onChange(next, 'Start from previous shot');
     toast.success('Frame added to the script.');
   };
-  // Approving a take also puts it in the cut, so the Stage stops trying another one.
+  // Approving a take also puts it in the cut. The Stage then follows the script again, so undoing it shows the earlier
+  // take; only files tried from this computer stay listed.
   const reviewTake = (saved, review, reasons) => {
     const next = review === 'approved' ? approveFilmTake(body, shot, saved) : setFilmTakeReview(body, saved, review, reasons);
     if (next === null || next === body) return;
     if (review === 'approved' && takes[shot.sceneId]?.length) {
-      setTakes((prev) => ({ ...prev, [shot.sceneId]: [saved, ...prev[shot.sceneId].filter((item) => item.src !== saved.src)] }));
+      setTakes((prev) => {
+        const files = prev[shot.sceneId].filter((item) => item.file);
+        return { ...prev, [shot.sceneId]: files.length ? [saved, ...files] : [] };
+      });
     }
     onChange(next, { approved: 'Approved and in the cut', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
   };
@@ -862,7 +861,7 @@ export default function FilmWorkspace({
           onTryFiles={onTryFiles}
           posterFile={posterFile}
           onSetPoster={onSetPoster}
-          onUseDefault={disabled ? null : setDefaultTake}
+          onUseDefault={disabled ? null : choose}
           onStartFrame={disabled || !stableIds.has(shot.sceneId) ? null : setStartFrame}
           onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onKeep={disabled || keeping ? null : keepTake}

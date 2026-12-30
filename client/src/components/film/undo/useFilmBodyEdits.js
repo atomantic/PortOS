@@ -34,14 +34,13 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   if (base.draftId !== activeDraftVersionId || (base.savedBody !== savedBody && savedBody !== sent.current)) base.moves += 1;
   base.draftId = activeDraftVersionId;
   base.savedBody = savedBody;
-  // The text the newest listed edit left. Typing after it would be lost by an undo, so the shot editor's button leaves then.
-  const result = useRef(null);
-  const bodyUndo = useUndoStack({ baseline: base.moves, restore: (value) => { result.current = value; savesItself(value); replaceBodyRaw(value); } });
+  // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it left.
+  const bodyUndo = useUndoStack({ baseline: base.moves,
+    applies: ({ after }) => bodyRef.current === after, restore: ({ before }) => { savesItself(before); replaceBodyRaw(before); } });
   const { record, undo, clear } = bodyUndo;
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
   const recordEdit = useCallback((next, label, announce) => {
-    const id = record(label, bodyRef.current);
-    result.current = next;
+    const id = record(label, { before: bodyRef.current, after: next });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
       toast('That edit can no longer be undone.', { icon: 'ℹ️' });
@@ -57,12 +56,12 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   const dropDeletedTake = useCallback((next) => { clear(); savesItself(next); setBody(next); }, [clear, savesItself, setBody]);
   const replaceBody = (next, label, { save = false, announce = true } = {}) => {
     if (label) recordEdit(next, label, announce);
-    else { record('Edit script', bodyRef.current); result.current = next; }
+    else record('Edit script', { before: bodyRef.current, after: next });
     if (save) savesItself(next);
     replaceBodyRaw(next);
   };
   const undoEdit = () => { bodyUndo.undo(); };
   useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit });
-  const lastEdit = bodyUndo.count && body === result.current ? { label: bodyUndo.label, undo: undoEdit } : null;
+  const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
   return { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit };
 }
