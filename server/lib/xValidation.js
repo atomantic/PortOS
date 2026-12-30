@@ -25,6 +25,7 @@ export const xObservationSchema = z.object({
 }).strict().refine(value => [value.impressions, value.replies, value.reposts, value.bookmarks].some(metric => metric != null), 'Enter at least one observed count');
 
 export const X_DRAFT_MAX_IMAGES = 4;
+export const X_DRAFT_ALT_TEXT_MAX = 1_000;
 const X_DRAFT_MAX_VIDEOS = 1;
 export const X_DRAFT_IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 export const X_DRAFT_VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.m4v', '.mov', '.webm']);
@@ -67,6 +68,7 @@ export const xDraftLinkSchema = z.object({
 const xDraftAttachmentRefSchema = z.object({
   kind: z.enum(['image', 'video']),
   ref: z.string().trim().min(1).max(256),
+  altText: z.string().trim().max(X_DRAFT_ALT_TEXT_MAX).refine((text) => !text.includes('\0'), 'must not contain null characters').optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.ref === '.' || value.ref === '..' || value.ref.includes('/') || value.ref.includes('\\') || value.ref.includes(':') || value.ref.includes('\0')) {
     ctx.addIssue({ code: 'custom', path: ['ref'], message: 'must be a local PortOS media reference, not a path or URL' });
@@ -74,6 +76,9 @@ const xDraftAttachmentRefSchema = z.object({
   }
   if (value.kind === 'image' && !hasSupportedImageExtension(value.ref)) {
     ctx.addIssue({ code: 'custom', path: ['ref'], message: 'must reference a supported PNG, JPEG, WebP, or GIF gallery image' });
+  }
+  if (value.kind === 'video' && value.altText) {
+    ctx.addIssue({ code: 'custom', path: ['altText'], message: 'alt text is supported on image attachments only' });
   }
   if (value.kind === 'video' && !VIDEO_HISTORY_ID_PATTERN.test(value.ref)) {
     ctx.addIssue({ code: 'custom', path: ['ref'], message: 'must reference a PortOS video history ID' });

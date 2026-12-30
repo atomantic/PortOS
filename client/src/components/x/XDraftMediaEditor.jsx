@@ -9,7 +9,7 @@ import { importGalleryFile } from '../../services/apiMedia';
 import XDraftAttachments, { X_DRAFT_MAX_IMAGES } from './XDraftAttachments';
 
 const IMPORT_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.m4v';
-const controlButton = 'inline-flex min-h-[38px] items-center gap-1.5 rounded border border-port-border px-2.5 py-1.5 text-xs text-gray-200 hover:border-port-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40';
+const controlButton = 'inline-flex min-h-[38px] items-center gap-1.5 rounded border border-port-border px-2.5 py-1.5 text-xs text-port-text hover:border-port-accent hover:text-port-text disabled:cursor-not-allowed disabled:opacity-40';
 
 function durationFromVideo(item) {
   const raw = item?.raw || item;
@@ -211,7 +211,7 @@ export default function XDraftMediaEditor({ attachments = [], onChange, disabled
         >
           {importing ? <><RefreshCw size={14} className="animate-spin" /> Importing…</> : <><Upload size={14} /> Import media</>}
         </FilePickerButton>
-        <span className="text-xs text-gray-500">
+        <span className="text-xs text-port-text-muted">
           {hasVideo
             ? '1 video attached (max 1 video per post)'
             : `${imageCount}/${X_DRAFT_MAX_IMAGES} images · or 1 video`}
@@ -227,6 +227,7 @@ export default function XDraftMediaEditor({ attachments = [], onChange, disabled
         onReplace={handleReplace}
         onRemove={handleRemove}
         onMove={handleMove}
+        onAltTextChange={(index, altText) => onChange(attachments.map((item, i) => i === index ? { ...item, altText } : item))}
       />
 
       <GalleryImagePicker

@@ -74,6 +74,7 @@ describe.skipIf(!executablePath)('X draft media browser lifecycle', () => {
         ref: item.ref,
         mediaKey: `image:${item.ref}`,
         filename: item.ref,
+        ...(item.altText ? { altText: item.altText } : {}),
         mimeType: 'image/png',
         mediaUrl: img ? `/data/images/${item.ref}` : null,
         previewUrl: img ? `/data/images/${item.ref}` : null,
@@ -316,21 +317,33 @@ describe.skipIf(!executablePath)('X draft media browser lifecycle', () => {
       await page.getByLabel('X draft text').fill('Shipping the new cut today');
       await page.getByRole('button', { name: 'Attach image' }).click();
       await page.getByRole('dialog', { name: 'Pick an image from your gallery' }).getByRole('img').first().click();
-      await page.getByText('hero.png').waitFor();
+      await page.getByText('hero.png', { exact: true }).waitFor();
       await page.getByText(/Image · PNG · 1280×720/).waitFor();
+      await page.getByLabel('Alt text for hero.png').fill('A blue opening frame.');
       await page.getByRole('button', { name: 'Save draft' }).click();
 
       // 2. Reload and verify the saved draft + image preview round-trip.
       const card = page.locator('article').filter({ hasText: 'Shipping the new cut today' });
       await card.waitFor();
       await page.reload();
-      await card.getByRole('img', { name: 'hero.png' }).waitFor();
+      await card.getByRole('img', { name: 'A blue opening frame.' }).waitFor();
+      await card.getByRole('button', { name: 'Copy alt text' }).waitFor();
+      expect(state.drafts[0].attachmentRefs).toEqual([{ kind: 'image', ref: 'hero.png', altText: 'A blue opening frame.' }]);
 
       // 3. Edit: remove image and cancel — unsaved edits must be discarded.
       await card.getByRole('button', { name: 'Edit' }).click();
       await card.getByRole('button', { name: 'Remove hero.png' }).click();
       await card.getByRole('button', { name: 'Cancel' }).click();
-      await card.getByRole('img', { name: 'hero.png' }).waitFor();
+      await card.getByRole('img', { name: 'A blue opening frame.' }).waitFor();
+
+      // Edit only alt text and verify the existing draft retains it after reload.
+      await card.getByRole('button', { name: 'Edit' }).click();
+      await card.getByLabel('Alt text for hero.png').fill('A revised blue opening frame.');
+      await card.getByRole('button', { name: 'Save changes' }).click();
+      await card.getByRole('img', { name: 'A revised blue opening frame.' }).waitFor();
+      await page.reload();
+      await card.getByRole('img', { name: 'A revised blue opening frame.' }).waitFor();
+      expect(state.drafts[0].attachmentRefs).toEqual([{ kind: 'image', ref: 'hero.png', altText: 'A revised blue opening frame.' }]);
 
       // 4. Edit: replace image with a video cut, save, and reload.
       await card.getByRole('button', { name: 'Edit' }).click();

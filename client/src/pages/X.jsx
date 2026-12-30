@@ -22,7 +22,7 @@ import {
 } from '../services/apiX.js';
 import Drawer from '../components/Drawer';
 import XSavedPanel from '../components/x/XSavedPanel';
-import XDraftAttachments, { attachmentsEqual, toAttachmentRefs } from '../components/x/XDraftAttachments';
+import XDraftAttachments, { attachmentsEqual, hasOverLimitAltText, toAttachmentRefs } from '../components/x/XDraftAttachments';
 import XDraftMediaEditor from '../components/x/XDraftMediaEditor';
 import XDraftTagsFields, { XDraftTagBadges, draftTagsEqual, emptyDraftTags, tagsFromDraft } from '../components/x/XDraftTagsFields';
 import XGrowthPanel from '../components/x/XGrowthPanel';
@@ -100,7 +100,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
 
   const saveEdit = (event) => {
     event.preventDefault();
-    if (busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)) return;
+    if (busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT) || hasOverLimitAltText(editAttachments)) return;
     const payload = { body: editBody.trim() };
     if (!attachmentsEqual(editAttachments, draft.attachments)) {
       payload.attachments = toAttachmentRefs(editAttachments);
@@ -145,7 +145,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
           <XDraftTagsFields value={editTags} onChange={setEditTags} suggestions={tagSuggestions} disabled={busy} />
           <XDraftMediaEditor attachments={editAttachments} onChange={setEditAttachments} disabled={busy} />
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" className={buttonClass} disabled={busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)}>Save changes</button>
+            <button type="submit" className={buttonClass} disabled={busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT) || hasOverLimitAltText(editAttachments)}>Save changes</button>
             <button type="button" className={secondaryButton} disabled={busy} onClick={closeEditor}>Cancel</button>
           </div>
         </form>
@@ -498,7 +498,7 @@ export default function XPage() {
 
   const createDraft = (event) => {
     event.preventDefault();
-    if (!selected || !draftBody.trim()) return;
+    if (!selected || !draftBody.trim() || isTextOverLimit(draftBody, DRAFT_LIMIT) || hasOverLimitAltText(draftAttachments)) return;
     const payload = {
       accountId: selected.id,
       body: draftBody.trim(),
@@ -657,7 +657,7 @@ export default function XPage() {
           <XDraftTagsFields value={draftTags} onChange={setDraftTags} suggestions={tagSuggestions} disabled={Boolean(busy)} />
           <XDraftMediaEditor attachments={draftAttachments} onChange={setDraftAttachments} disabled={Boolean(busy)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button type="submit" className={buttonClass} disabled={!draftBody.trim() || Boolean(busy) || isTextOverLimit(draftBody, DRAFT_LIMIT)}>Save draft</button>
+            <button type="submit" className={buttonClass} disabled={!draftBody.trim() || Boolean(busy) || isTextOverLimit(draftBody, DRAFT_LIMIT) || hasOverLimitAltText(draftAttachments)}>Save draft</button>
           </div>
         </form>
       </section>

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import XDraftAttachments from './XDraftAttachments';
+import XDraftAttachments, { attachmentsEqual, toAttachmentRefs } from './XDraftAttachments';
+import { copyToClipboard } from '../../lib/clipboard.js';
+vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
 import ActionQueueRow from '../review/ActionQueueRow';
 import ActionDetailDrawer from '../review/ActionDetailDrawer';
 
@@ -51,6 +53,22 @@ describe('XDraftAttachments', () => {
     expect(video).toHaveAttribute('poster', '/data/video-thumbnails/launch-cut.jpg');
     expect(screen.getByText('launch-cut.mp4')).toBeInTheDocument();
     expect(screen.getByText(/Video · MP4 · 1920×1080 · 12\.5s/)).toBeInTheDocument();
+  });
+
+  it('keeps image alt text with the attachment during reorder/edit and exposes manual copying', async () => {
+    const user = userEvent.setup();
+    const withAlt = { ...imageAttachment, altText: 'Two people on a hill.' };
+    expect(toAttachmentRefs([withAlt])).toEqual([{ kind: 'image', ref: 'hero.png', altText: 'Two people on a hill.' }]);
+    expect(attachmentsEqual([withAlt], [imageAttachment])).toBe(false);
+    const onAltTextChange = vi.fn();
+    const { rerender } = render(<XDraftAttachments attachments={[withAlt]} editable onAltTextChange={onAltTextChange} />);
+    expect(screen.getByRole('img', { name: withAlt.altText })).toBeInTheDocument();
+    expect(screen.getByLabelText('Alt text for hero.png')).toHaveValue(withAlt.altText);
+    await user.type(screen.getByLabelText('Alt text for hero.png'), '!');
+    expect(onAltTextChange).toHaveBeenCalledWith(0, `${withAlt.altText}!`);
+    rerender(<XDraftAttachments attachments={[withAlt]} state="approved" showHandoffAccess />);
+    await user.click(screen.getByRole('button', { name: 'Copy alt text' }));
+    expect(copyToClipboard).toHaveBeenCalledWith(withAlt.altText, 'Alt text copied');
   });
 
   it('shows missing-file recovery controls in edit and read-only states', async () => {

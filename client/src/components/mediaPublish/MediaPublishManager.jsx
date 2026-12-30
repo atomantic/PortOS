@@ -8,6 +8,7 @@ import PublishKitPanel from '../musicVideo/publish/PublishKitPanel.jsx';
 import PublishPostingPanel from '../musicVideo/publish/PublishPostingPanel.jsx';
 import PublishPlatformsPanel from '../musicVideo/publish/PublishPlatformsPanel.jsx';
 import PublishCrossLinksPanel from '../musicVideo/publish/PublishCrossLinksPanel.jsx';
+import CampaignPlannerPanel from '../musicVideo/publish/CampaignPlannerPanel.jsx';
 import PromotionPlanPanel from '../musicVideo/publish/PromotionPlanPanel.jsx';
 import FlyerPanel from '../musicVideo/FlyerPanel.jsx';
 import { formatCount } from '../../lib/formatters.js';
@@ -50,6 +51,7 @@ export default function MediaPublishManager({ board }) {
           </div>
         </PublishCard>
       )}
+      <CampaignPlannerPanel key={`campaign-${project?.id}`} project={project} />
       <FlyerPanel key={`flyer-${project?.id}`} project={project} publishKit={publishKit} />
       {project && !project.source?.timelineId && <OtioExportPanel key={`otio-${project.id}`} projectId={project.id} defaultOpen={false} />}
       <DcpPanel project={project} dcp={publishKit.dcp} defaultOpen={false} />

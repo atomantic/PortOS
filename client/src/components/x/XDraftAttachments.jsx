@@ -2,12 +2,17 @@
 
 import { AlertTriangle, ArrowDown, ArrowUp, Download, ExternalLink, Image as ImageIcon, Replace, Trash2, Video as VideoIcon } from '../icons';
 import { formatBytes } from '../../lib/formatters';
+import { copyToClipboard } from '../../lib/clipboard.js';
+import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 
 export const X_DRAFT_MAX_IMAGES = 4;
+export const X_DRAFT_ALT_TEXT_MAX = 1_000;
+
+export const hasOverLimitAltText = attachments => (attachments || []).some(item => item.kind === 'image' && (item.altText?.length || 0) > X_DRAFT_ALT_TEXT_MAX);
 
 export const toAttachmentRefs = (attachments) => (
   Array.isArray(attachments)
-    ? attachments.map(({ kind, ref }) => ({ kind, ref }))
+    ? attachments.map(({ kind, ref, altText }) => ({ kind, ref, ...(kind === 'image' && altText?.trim() ? { altText: altText.trim() } : {}) }))
     : []
 );
 
@@ -15,7 +20,7 @@ export const attachmentsEqual = (left, right) => {
   const a = toAttachmentRefs(left);
   const b = toAttachmentRefs(right);
   if (a.length !== b.length) return false;
-  return a.every((item, index) => item.kind === b[index].kind && item.ref === b[index].ref);
+  return a.every((item, index) => item.kind === b[index].kind && item.ref === b[index].ref && item.altText === b[index].altText);
 };
 
 export function formatVideoDuration(seconds) {
@@ -53,7 +58,7 @@ function attachmentMetaText(attachment) {
   return parts.join(' · ');
 }
 
-const smallButton = 'inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-gray-200 hover:border-port-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40';
+const smallButton = 'inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-2 py-1 text-xs text-port-text hover:border-port-accent hover:text-port-text disabled:cursor-not-allowed disabled:opacity-40';
 
 export default function XDraftAttachments({
   attachments = [],
@@ -66,6 +71,7 @@ export default function XDraftAttachments({
   onRemove,
   onMove,
   onStartEdit,
+  onAltTextChange,
 }) {
   if (!Array.isArray(attachments) || attachments.length === 0) return null;
   const canReorder = editable && attachments.length > 1;
@@ -74,8 +80,8 @@ export default function XDraftAttachments({
   return (
     <div className={compact ? 'mt-2 space-y-2' : 'mt-3 space-y-2'} aria-label="Draft media attachments">
       {showHandoffAccess && (
-        <div className="rounded border border-port-accent/30 bg-port-accent/10 p-2.5 text-xs text-gray-200">
-          <strong className="font-medium text-white">Manual media step:</strong> X compose opens with your approved text only. Attach the approved media {attachments.length === 1 ? 'file' : 'files'} below manually in X before posting. PortOS never attaches files or publishes automatically.
+        <div className="rounded border border-port-accent/30 bg-port-accent/10 p-2.5 text-xs text-port-text">
+          <strong className="font-medium text-port-text">Manual media step:</strong> X compose opens with your approved text only. Attach the approved media {attachments.length === 1 ? 'file' : 'files'} below manually in X before posting, and copy any saved alt text onto each image. PortOS never attaches files or publishes automatically.
         </div>
       )}
       <ul className={`grid gap-2 ${attachments.length > 1 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
@@ -95,7 +101,7 @@ export default function XDraftAttachments({
                     <AlertTriangle size={16} className="shrink-0" />
                     <div className="min-w-0">
                       <p className="font-medium">Missing local file</p>
-                      <p className="mt-0.5 text-gray-300">This file is no longer in local PortOS storage.</p>
+                      <p className="mt-0.5 text-port-text-muted">This file is no longer in local PortOS storage.</p>
                     </div>
                   </div>
                 ) : isVideo && attachment.mediaUrl ? (
@@ -104,24 +110,39 @@ export default function XDraftAttachments({
                     poster={attachment.thumbnailUrl || undefined}
                     controls
                     preload="metadata"
-                    className={`w-full rounded border border-port-border bg-black object-contain ${compact ? 'max-h-40' : 'max-h-56'}`}
+                    className={`w-full rounded border border-port-border bg-port-bg object-contain ${compact ? 'max-h-40' : 'max-h-56'}`}
                     aria-label={`Video preview: ${label}`}
                   />
                 ) : attachment.previewUrl || attachment.mediaUrl ? (
                   <img
                     src={attachment.previewUrl || attachment.mediaUrl}
-                    alt={label}
-                    className={`w-full rounded border border-port-border bg-black/40 object-contain ${compact ? 'max-h-36' : 'max-h-52'}`}
+                    alt={attachment.altText || label}
+                    className={`w-full rounded border border-port-border bg-port-bg object-contain ${compact ? 'max-h-36' : 'max-h-52'}`}
                   />
                 ) : null}
 
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-port-text">
                     {isVideo ? <VideoIcon size={14} className="shrink-0 text-port-accent" /> : <ImageIcon size={14} className="shrink-0 text-port-accent" />}
                     <span className="truncate" title={label}>{label}</span>
                   </div>
-                  <p className="mt-0.5 text-xs text-gray-400">{meta}</p>
+                  <p className="mt-0.5 text-xs text-port-text-muted">{meta}</p>
                 </div>
+
+                {!isVideo && editable && onAltTextChange && (
+                  <label className="block space-y-1 text-xs text-port-text-muted">
+                    <span>Alt text for {label}</span>
+                    <LimitedTextarea aria-label={`Alt text for ${label}`} rows={2} limit={X_DRAFT_ALT_TEXT_MAX} value={attachment.altText || ''} disabled={disabled}
+                      onChange={event => onAltTextChange(index, event.target.value)}
+                      className="w-full rounded border border-port-border bg-port-bg p-2 text-port-text" />
+                  </label>
+                )}
+                {!isVideo && !editable && attachment.altText && (
+                  <div className="space-y-1 text-xs text-port-text-muted">
+                    <p className="whitespace-pre-wrap wrap-anywhere">Alt text: {attachment.altText}</p>
+                    <button type="button" className={smallButton} onClick={() => copyToClipboard(attachment.altText, 'Alt text copied')}>Copy alt text</button>
+                  </div>
+                )}
 
                 {editable && (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -147,7 +168,7 @@ export default function XDraftAttachments({
                         </button>
                       </>
                     )}
-                    <button
+                    {onReplace && <button
                       type="button"
                       className={smallButton}
                       disabled={disabled}
@@ -155,7 +176,7 @@ export default function XDraftAttachments({
                       aria-label={`Replace ${label}`}
                     >
                       <Replace size={13} /> {isMissing ? 'Replace missing file' : 'Replace'}
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       className={smallButton}
