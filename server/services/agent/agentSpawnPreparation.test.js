@@ -241,6 +241,19 @@ describe('createAgentSpawnContext — failed bookkeeping writes', () => {
     expect(cosEvents.emit).toHaveBeenCalledWith('agent:error', expect.objectContaining({ taskId: 'task-9' }));
   });
 
+  it('retires stale Stitch input using the exact dispatch fence', async () => {
+    updateTask.mockReset().mockResolvedValue({}); releaseAppReviewMarker.mockResolvedValue();
+    const metadata = { analysisType: 'stitch-evaluation', stitchEvaluationId: 'expired' };
+    const context = createAgentSpawnContext({ id: 'sys-stitch', taskType: 'internal', status: 'pending', metadata });
+    await context.blockAndBail({ reason: 'Expired input.', category: 'stitch-evaluation-preparation-unavailable',
+      expectedDispatch: { status: 'pending', metadata } });
+    expect(updateTask).toHaveBeenCalledWith('sys-stitch', expect.objectContaining({
+      status: 'completed', metadata: expect.objectContaining({
+        taskOutcome: expect.objectContaining({ status: 'incomplete', reason: expect.stringContaining('fresh app evaluation') }),
+      }),
+    }), 'internal', { expectedStatus: 'pending', expectedTask: { metadata } });
+  });
+
   it('records why an unpersisted hold leaves the task pending (#16177)', async () => {
     updateTask.mockReset().mockResolvedValue({}); releaseAppReviewMarker.mockResolvedValue(); emitLog.mockClear();
     const context = createAgentSpawnContext({ id: 'task-10', taskType: 'internal', status: 'pending', metadata: {} });

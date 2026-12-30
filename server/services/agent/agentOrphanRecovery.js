@@ -13,7 +13,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { completeAgentRun } from './agentRunTracking.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
-import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
+import { isStitchEvaluationTask, retireStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { completeAgent, updateAgent, getAgents, AGENT_RECORD_UNREADABLE, isLiveAgentRecord, readAgentRecordOrUnreadable } from '../cos/cosAgentLifecycle.js';
 import { updateTask, getTaskById } from '../cos/cosTaskStore.js';
@@ -679,11 +679,20 @@ export async function handleOrphanedTask(taskId, agentId, getTaskByIdFn, { agent
   }
   await consumeInterruptedBreadcrumb(agentId, agentMetadata, wasInterrupted);
   if (isPrivateSecurityTask({ metadata: agentMetadata }) || isStitchEvaluationTask({ metadata: agentMetadata })) await removePrivateSecurityScratch(agentId);
-  if (isStitchEvaluationTask(task)) await import('../stitchBrowser/evaluationTask.js')
-    .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(task))
-    .catch(err => emitLog('warn', `Failed to retire orphaned Stitch evaluation: ${err.message}`, { taskId, agentId }));
-
-
+  if (isStitchEvaluationTask(task)) {
+    // No orphan guard may grant a replay of a one-use preparation. Only its
+    // latest dispatch may close the row or release the prepared evidence.
+    if (task.status === 'completed' || !agentStartedAt || !matchesLatestTaskDispatch({ taskId, metadata: agentMetadata }, task)) return;
+    const saved = await updateTask(taskId, retireStitchEvaluationTask(task, 'Stitch evaluator was interrupted.', 'stitch-evaluation-interrupted'),
+      task.taskType || 'user', {
+        expectedStatus: task.status, expectedTask: { description: task.description, priority: task.priority, metadata: task.metadata },
+        recoveryOwner: { id: agentId, startedAt: agentStartedAt },
+      });
+    if (!saved?.error && !saved?.statusChanged) await import('../stitchBrowser/evaluationTask.js')
+      .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(task))
+      .catch(err => emitLog('warn', `Failed to retire orphaned Stitch evaluation: ${err.message}`, { taskId, agentId }));
+    return;
+  }
   if (guard) return ORPHAN_GUARD_HANDLERS[guard](ctx);
   // A commit alone cannot prove a merged release PR, including for an older
   // release that ran in the shared checkout. Preserve its same-task recovery.

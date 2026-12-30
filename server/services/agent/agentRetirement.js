@@ -1,6 +1,7 @@
 /** Settles and records an interrupted agent’s delivery before releasing its recovery work. */
 
 import { isCleanupOnlyRecovery, verifyCleanupCompletion } from '../cleanupOnlyCompletion.js';
+import { isStitchEvaluationTask, retireStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { DELIVERY_RECOVERY_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 import { join } from 'node:path';
@@ -136,9 +137,13 @@ async function prepareRetiredAgent({ agent, task, success, exitCode, errorMessag
 async function settleRetiredDelivery(state) {
   const { agent, task, reportedOutcome, mergedReviewFollowUp, claimDisposition, refused, isPrivateSecurity, deliveryHeld } = state;
   let { effectiveSuccess } = state;
-  const recoveredHook = await dispatchRecoveredTaskOutputHook({
+  const stitchEvaluation = isStitchEvaluationTask(task) || isStitchEvaluationTask(agent);
+  // Interrupted evaluations cannot recover a one-use in-memory submission.
+  // Retire without dispatching a speculative recovered Start.
+  const recoveredHook = stitchEvaluation ? null : await dispatchRecoveredTaskOutputHook({
     agentId: agent.id, task, success: effectiveSuccess, workspacePath: agent.metadata?.workspacePath || null,
   });
+  if (stitchEvaluation) effectiveSuccess = false;
   if (Number(task?.metadata?.auditDispositionVersion) === 1 && recoveredHook?.auditDisposition?.status !== 'complete') effectiveSuccess = false;
   const retirementCompletion = isCleanupOnlyRecovery(task) ? await verifyCleanupCompletion(task) : null;
   const validationPassed = resolveRecoveredValidation({ task, agent, effectiveSuccess, recoveredHook,
@@ -149,9 +154,12 @@ async function settleRetiredDelivery(state) {
     success: effectiveSuccess, validationPassed, noCommitDeclared: declaresNoCommitCriterion(task),
   }) : null;
   if (['blocked', 'incomplete'].includes(taskOutcome?.status)) effectiveSuccess = false;
-  let recoveryUpdate = deliveryHeld && !refused && !isPrivateSecurity && task?.id && task.status !== 'completed'
+  let recoveryUpdate = stitchEvaluation && task?.id && task.status !== 'completed'
+    ? retireStitchEvaluationTask(task, 'Stitch evaluator was interrupted.', 'stitch-evaluation-interrupted')
+    : deliveryHeld && !refused && !isPrivateSecurity && task?.id && task.status !== 'completed'
     ? await resolveDeliveryRecoveryUpdate(task, taskOutcome, agent.id) : null;
   await stampBlockedClaimIssue(task, recoveryUpdate, agent);
+  if (stitchEvaluation && recoveryUpdate) taskOutcome = recoveryUpdate.metadata.taskOutcome;
   if (recoveryUpdate?.runtimeRecoveryContext) taskOutcome = recoveryUpdate.metadata.taskOutcome;
   return { ...state, recoveredHook, retirementCompletion, validationPassed, taskOutcome, deliveryHeld, effectiveSuccess, recoveryUpdate };
 }
@@ -169,6 +177,9 @@ async function recordRetiredAgent(state, { exitCode, duration, errorMessage, age
     );
   }
   const recoveryUpdate = await persistRecoveredTaskUpdate({ task, agent, recoveryUpdate: state.recoveryUpdate });
+  if (recoveryUpdate && isStitchEvaluationTask(task)) await import('../stitchBrowser/evaluationTask.js')
+    .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(task))
+    .catch(err => emitLog('warn', `Failed to retire interrupted Stitch evaluation: ${err.message}`, { taskId: task.id }));
   await completeAgent(agent.id, {
     success: effectiveSuccess,
     executionSuccess,

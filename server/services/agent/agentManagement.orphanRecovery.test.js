@@ -278,6 +278,17 @@ describe('handleOrphanedTask — persisted outcome shapes and guard precedence (
     expect(addTask).not.toHaveBeenCalled();
   });
 
+  it('retires the latest interrupted Stitch evaluation without scheduling a replay', async () => {
+    await run(taskWith({ analysisType: 'stitch-evaluation', stitchEvaluationId: 'one-use' }));
+    expect(updateTask).toHaveBeenCalledWith('task-foo', expect.objectContaining({
+      status: 'completed', metadata: expect.objectContaining({
+        taskOutcome: expect.objectContaining({ status: 'incomplete', reason: expect.stringContaining('fresh app evaluation') }),
+      }),
+    }), 'user', expect.objectContaining({ recoveryOwner: expect.objectContaining({ id: 'agent-dead' }) }));
+    expect(resolveTaskResumePatch).not.toHaveBeenCalled();
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
   it('requeues a genuine orphan: charges a retry, stamps the orphan breadcrumb, clears interruptedByRestart', async () => {
     resolveTaskResumePatch.mockResolvedValueOnce({ resumeBranch: 'branch-a' });
     await run(taskWith({ keep: 'x', orphanRetryCount: 1, totalSpawnCount: 2, interruptedByRestart: true }));

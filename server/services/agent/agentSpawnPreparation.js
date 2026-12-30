@@ -18,7 +18,7 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isDeepStrictEqual } from 'node:util';
-import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
+import { isStitchEvaluationTask, retireStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 
 const ROOT_DIR = PATHS.root;
 
@@ -39,7 +39,7 @@ export function createAgentSpawnContext(task) {
   };
 
   context.cleanupOnError = async (error) => {
-    if (isStitchEvaluationTask(context.task)) await import('../stitchBrowser/evaluationTask.js')
+    if (isStitchEvaluationTask(context.task) && !context.stitchOwnershipLost) await import('../stitchBrowser/evaluationTask.js')
       .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.task))
       .catch(err => emitLog('warn', `Failed to retire Stitch evaluation preparation: ${err.message}`, { taskId: context.task.id }));
 
@@ -101,7 +101,12 @@ export function createAgentSpawnContext(task) {
     // line is its only record; without it the lane cycles silently (#16177).
     if (!persist) emitLog('info', `⏸️ Task ${context.task.id} stays pending: ${reason}`, { taskId: context.task.id });
     if (persist) {
-      const blocked = await updateTask(context.task.id, {
+      // Closing a one-shot task is terminal; fence even early setup refusals.
+      if (isStitchEvaluationTask(context.task) && !expectedDispatch) {
+        expectedDispatch = context.stitchExpectedDispatch ?? { status: context.task.status || 'pending', metadata: context.task.metadata };
+      }
+      const taskUpdate = isStitchEvaluationTask(context.task)
+        ? retireStitchEvaluationTask(context.task, reason, category) : {
         status: 'blocked',
         metadata: {
           ...context.task.metadata,
@@ -109,7 +114,8 @@ export function createAgentSpawnContext(task) {
           blockedCategory: category,
           blockedAt: new Date().toISOString(),
         },
-      }, context.task.taskType || 'user', ...(expectedDispatch ? [{ expectedStatus: expectedDispatch.status, expectedTask: { metadata: expectedDispatch.metadata } }] : [])).catch((err) => {
+      };
+      const blocked = await updateTask(context.task.id, taskUpdate, context.task.taskType || 'user', ...(expectedDispatch ? [{ expectedStatus: expectedDispatch.status, expectedTask: { metadata: expectedDispatch.metadata } }] : [])).catch((err) => {
         emitLog('warn', `Failed to persist blocked state for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });
         return { error: err.message || 'blocked write failed' };
       });
@@ -119,8 +125,10 @@ export function createAgentSpawnContext(task) {
       if (expectedDispatch && (!blocked || blocked.error || blocked.statusChanged)) {
         // A concurrent task edit/claim owns the row now; do not release it.
         context.claimAcquired = false;
+        context.stitchOwnershipLost = true;
       } else if (!blocked?.error || isExpectedUnpersistedMiss(context.task, blocked.error)) {
         await context.retireRegisteredRun(reason);
+        if (taskUpdate.status === 'completed') setImmediate(() => cosEvents.emit('cos:dequeue-requested'));
       }
     }
     await context.cleanupOnError(reason);
