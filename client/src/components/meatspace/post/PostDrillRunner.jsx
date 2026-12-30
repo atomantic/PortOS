@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
 import { LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
-import { formatSequenceFirstLetterHint, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
+import { formatSequenceFirstLetterHint, isMemorySequenceSelfPaced, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
@@ -101,15 +101,16 @@ export default function PostDrillRunner({ session }) {
   const timerRef = useRef(null);
   const timeExpiredRef = useRef(timeExpired);
 
+  const isSequenceDrill = currentDrill?.type === 'memory-sequence';
   // Training and self-paced drills run untimed and show the answer after each question.
-  const selfPaced = isTraining || currentDrill?.selfPaced === true;
+  const selfPaced = isTraining || (isSequenceDrill ? isMemorySequenceSelfPaced(currentDrill) : currentDrill?.selfPaced === true);
   const timeLimitMs = (currentDrill?.timeLimitSec || 120) * 1000;
   const totalQuestions = currentDrill?.questions?.length || 0;
   const question = currentDrill?.questions?.[currentQuestionIndex];
   const isFillBlankQuestion = currentDrill?.type === 'memory-fill-blank'
     && Array.isArray(question?.answers)
     && question.answers.length > 0;
-  const isSequenceDrill = currentDrill?.type === 'memory-sequence';
+  const spotCheckDue = isSequenceDrill && currentDrill?.spotCheckDue === true;
 
   // Keep ref current to avoid stale closure in timer
   useEffect(() => {
@@ -198,13 +199,13 @@ export default function PostDrillRunner({ session }) {
       return;
     }
     if (inputValue.trim() === '') return;
-    if (isSequenceDrill && hintRevealed) {
+    if (isSequenceDrill && !spotCheckDue && hintRevealed) {
       submitAnswer(inputValue.trim(), { hintUsed: true });
     } else {
       submitAnswer(inputValue.trim());
     }
     clearAnswer();
-  }, [clearAnswer, blankValues, hintRevealed, inputValue, isFillBlankQuestion, isSequenceDrill, question, submitAnswer]);
+  }, [clearAnswer, blankValues, hintRevealed, inputValue, isFillBlankQuestion, isSequenceDrill, question, spotCheckDue, submitAnswer]);
 
   if (state === 'loading') {
     return (
@@ -265,9 +266,19 @@ export default function PostDrillRunner({ session }) {
                 <div className="space-y-1 text-left font-mono text-port-success">
                   {structuredAnswers.map(answer => <div key={answer.index}>{answer.value}</div>)}
                 </div>
+              ) : sequenceEval ? (
+                <SequenceExpectedFeedback
+                  expected={lastAnswer.expected}
+                  missedWords={sequenceEval.missedWords}
+                  className={answerClass}
+                />
               ) : <div className={`${answerClass} text-port-success`}>{lastAnswer.answered}</div>}
               <div className="text-sm text-port-text-muted">
-                {structuredAnswers ? `${structuredCorrect} of ${structuredAnswers.length} blanks correct` : 'Correct'}
+                {structuredAnswers
+                  ? `${structuredCorrect} of ${structuredAnswers.length} blanks correct`
+                  : sequenceEval
+                    ? `Correct · ${sequenceCreditPct}% word credit (${sequenceEval.matchedWords} of ${sequenceEval.totalWords} words)`
+                    : 'Correct'}
               </div>
             </div>
           ) : (
@@ -290,7 +301,7 @@ export default function PostDrillRunner({ session }) {
               {sequenceEval && (
                 <div className="text-sm text-port-text-muted">
                   {lastAnswer.hintUsed
-                    ? `${sequenceCreditPct}% word credit (capped — hint used)`
+                    ? `${sequenceCreditPct}% session score credit (capped at 50% — hint used · 0% mastery & SRS review credit)`
                     : `${sequenceCreditPct}% word credit (${sequenceEval.matchedWords} of ${sequenceEval.totalWords} words)`}
                 </div>
               )}
@@ -402,10 +413,10 @@ export default function PostDrillRunner({ session }) {
         <div className={`${promptClass} text-port-text`}>
           {question?.prompt}
         </div>
-        {isSequenceDrill && hintRevealed && question?.expected && (
+        {isSequenceDrill && !spotCheckDue && hintRevealed && question?.expected && (
           <div className="mt-4 rounded-lg border border-port-accent/30 bg-port-bg px-4 py-3 text-left">
             <div className="text-xs font-semibold text-port-accent mb-1">
-              First-letter hint · credit capped at 50%
+              First-letter hint · session score capped at 50% · 0% mastery &amp; SRS review credit
             </div>
             <div className="text-base font-mono break-words whitespace-pre-wrap text-port-text">
               {formatSequenceFirstLetterHint(question.expected)}
@@ -481,7 +492,7 @@ export default function PostDrillRunner({ session }) {
 
       {/* Skip / Hint / Finish early */}
       <div className="flex flex-wrap items-center justify-center gap-3">
-        {isSequenceDrill && question?.expected && !hintRevealed && (
+        {isSequenceDrill && !spotCheckDue && question?.expected && !hintRevealed && (
           <button
             type="button"
             onClick={() => { setHintRevealed(true); inputRef.current?.focus(); }}
@@ -507,6 +518,17 @@ export default function PostDrillRunner({ session }) {
           </button>
         )}
       </div>
+      {isSequenceDrill && question?.expected && (
+        spotCheckDue ? (
+          <p className="text-center text-xs text-port-text-muted">
+            Recall check due — hints are hidden so your first attempt counts cleanly.
+          </p>
+        ) : !hintRevealed ? (
+          <p className="text-center text-xs text-port-text-muted">
+            Hints cap session score at 50% and earn 0% mastery or SRS review credit.
+          </p>
+        ) : null
+      )}
 
       {/* Progress bar */}
       <div className="space-y-1">

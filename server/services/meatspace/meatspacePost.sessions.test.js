@@ -178,6 +178,48 @@ describe('submitPostSession — memory post-processing never 500s a saved sessio
     expect(task.accuracy).toBeCloseTo(0.6875, 4);
     expect(task.score).toBe(67);
   });
+
+  it('preserves config.selfPaced through postSessionSubmitSchema and rescores true/false/missing modes consistently', async () => {
+    const slowQuestions = [
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        correct: false,
+        responseMs: 180000,
+        chunkId: 'verse-1',
+      },
+    ];
+
+    const runRoundTrip = async (config) => {
+      const parsed = postSessionSubmitSchema.parse({
+        cadence: 'daily',
+        modules: ['memory'],
+        tasks: [{
+          module: 'memory',
+          type: 'memory-sequence',
+          memoryItemId: 'elements-song',
+          config,
+          questions: slowQuestions,
+          score: 0,
+          totalMs: 180000,
+        }],
+      });
+      return submitPostSession(parsed);
+    };
+
+    const selfPacedSession = await runRoundTrip({ count: 1, timeLimitSec: 90, selfPaced: true });
+    expect(selfPacedSession.tasks[0].config.selfPaced).toBe(true);
+    expect(selfPacedSession.tasks[0].score).toBe(88);
+
+    const explicitTimedSession = await runRoundTrip({ count: 1, timeLimitSec: 90, selfPaced: false });
+    expect(explicitTimedSession.tasks[0].config.selfPaced).toBe(false);
+    expect(explicitTimedSession.tasks[0].score).toBe(70);
+
+    const legacyMissingSession = await runRoundTrip({ count: 1, timeLimitSec: 90 });
+    expect(legacyMissingSession.tasks[0].config.selfPaced).toBeUndefined();
+    expect(legacyMissingSession.tasks[0].score).toBe(70);
+  });
 });
 
 // =============================================================================

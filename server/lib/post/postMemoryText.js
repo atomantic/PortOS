@@ -212,11 +212,28 @@ export function scoreSequenceRecall(answered, expected, { hintUsed = false } = {
 }
 
 /**
+ * Resolve whether a memory-sequence drill, task, or training attempt uses
+ * self-paced (untimed) mode. Explicit boolean markers on the object or its
+ * `config`/`difficulty` win; missing markers default to `false` (legacy timed)
+ * so pre-upgrade active and completed-unsaved runs stay consistent across
+ * runner UI, client scoring, and server rescoring.
+ */
+export function isMemorySequenceSelfPaced(source) {
+  if (!source || typeof source !== 'object') return false;
+  if (typeof source.selfPaced === 'boolean') return source.selfPaced;
+  if (typeof source.config?.selfPaced === 'boolean') return source.config.selfPaced;
+  if (typeof source.difficulty?.selfPaced === 'boolean') return source.difficulty.selfPaced;
+  return false;
+}
+
+/**
  * Score a completed memory-sequence drill deterministically from its questions.
  * Shared by client buildDrillResult and server rescoring so both produce
- * identical per-question wordCredit, accuracy, completion, and blended score.
+ * identical per-question wordCredit, accuracy, completion, and score.
+ * Passing `{ selfPaced: true }` scores on pure word-credit accuracy with no
+ * speed bonus; omitted or `{ selfPaced: false }` preserves legacy timed scoring.
  */
-export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000) {
+export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, { selfPaced = false } = {}) {
   const list = Array.isArray(questions) ? questions : [];
   const limitMs = Number.isFinite(timeLimitMs) && timeLimitMs > 0 ? timeLimitMs : 120000;
 
@@ -247,11 +264,13 @@ export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000) {
   const avgResponseMs = answered.length > 0 ? Math.round(totalResponseMs / answered.length) : null;
   const effectiveAvgMs = answered.length > 0 ? totalResponseMs / answered.length : limitMs;
   const speedBonus = Math.max(0, 1 - effectiveAvgMs / limitMs);
-  // Scaling the 20% speed bonus by accuracy ensures skipped/empty/zero-match
-  // runs score 0 and hint-capped runs stay within the 50% credit ceiling.
+  // Self-paced sequence recall is untimed, so score is pure word-credit accuracy.
+  // Legacy timed runs scale the 20% speed bonus by accuracy so 0% accuracy yields 0.
   const score = accuracy <= 0
     ? 0
-    : Math.min(100, Math.max(0, Math.round(accuracy * (0.8 + speedBonus * 0.2) * 100)));
+    : selfPaced
+      ? Math.min(100, Math.max(0, Math.round(accuracy * 100)))
+      : Math.min(100, Math.max(0, Math.round(accuracy * (0.8 + speedBonus * 0.2) * 100)));
 
   return {
     questions: rescoredQuestions,

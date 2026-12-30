@@ -388,6 +388,9 @@ describe('generateMemoryDrill', () => {
     const drill = await generateMemoryDrill({ mode: 'sequence', count: 3 });
     expect(drill).toBeTruthy();
     expect(drill.type).toBe('memory-sequence');
+    expect(drill.selfPaced).toBe(true);
+    expect(drill.config.selfPaced).toBe(true);
+    expect(drill.spotCheckDue).toBe(false);
     expect(drill.questions.length).toBeGreaterThan(0);
     expect(drill.questions.length).toBeLessThanOrEqual(3);
 
@@ -396,6 +399,43 @@ describe('generateMemoryDrill', () => {
       expect(q.expected).toBeTruthy();
       expect(q.promptLabel).toBe('What comes next?');
     }
+  });
+
+  it('flags spotCheckDue on sequence drills when a retention audit is due', async () => {
+    const now = new Date('2026-12-29T12:00:00.000Z');
+    readJSONFile.mockResolvedValue({
+      items: [{
+        id: 'due-audit-poem',
+        title: 'Due Audit Poem',
+        type: 'poem',
+        content: {
+          lines: [
+            { text: 'First line of the poem' },
+            { text: 'Second line of the poem' },
+          ],
+          chunks: [{ id: 'verse-1', lineRange: [0, 1] }],
+        },
+        mastery: {
+          overallPct: 100,
+          chunks: { 'verse-1': { attempts: 3, correct: 3, recent: [1, 1, 1], masteredAt: '2026-11-01T00:00:00.000Z' } },
+          elements: {},
+          retention: {
+            status: 'mastered',
+            masteredAt: '2026-11-01T00:00:00.000Z',
+            spotCheckAt: '2026-12-28T00:00:00.000Z',
+            spotCheckCompletedAt: null,
+            lapsedAt: null,
+          },
+        },
+      }],
+    });
+
+    const drill = await generateMemoryDrill({ mode: 'sequence', count: 1, memoryItemId: 'due-audit-poem' }, null, now);
+    expect(drill).toBeTruthy();
+    expect(drill.type).toBe('memory-sequence');
+    expect(drill.selfPaced).toBe(true);
+    expect(drill.config.selfPaced).toBe(true);
+    expect(drill.spotCheckDue).toBe(true);
   });
 
   it('generates element-flash drill for elements song', async () => {

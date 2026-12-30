@@ -3,6 +3,7 @@ import {
   SEQUENCE_HINT_CREDIT_CAP,
   SEQUENCE_MAX_ALIGNMENT_WORDS,
   formatSequenceFirstLetterHint,
+  isMemorySequenceSelfPaced,
   isRecallMatch,
   scoreMemorySequenceDrill,
   scoreSequenceRecall,
@@ -158,6 +159,64 @@ describe('scoreMemorySequenceDrill', () => {
     expect(hinted.accuracy).toBe(SEQUENCE_HINT_CREDIT_CAP);
     expect(hinted.score).toBeLessThanOrEqual(50);
     expect(hinted.questions[0].correct).toBe(false);
+
+    const hintedSelfPaced = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        hintUsed: true,
+        responseMs: 180000,
+      },
+    ], 90000, { selfPaced: true });
+    expect(hintedSelfPaced.score).toBe(50);
+  });
+
+  it('scores self-paced sequence drills on pure word-credit accuracy and treats missing/false as legacy timed', () => {
+    const fastQuestions = [
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        responseMs: 1000,
+      },
+    ];
+    const slowQuestions = [
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        responseMs: 180000,
+      },
+    ];
+
+    const selfPacedFast = scoreMemorySequenceDrill(fastQuestions, 90000, { selfPaced: true });
+    const selfPacedSlow = scoreMemorySequenceDrill(slowQuestions, 90000, { selfPaced: true });
+    expect(selfPacedFast.accuracy).toBeCloseTo(0.875, 4);
+    expect(selfPacedFast.score).toBe(88);
+    expect(selfPacedSlow.score).toBe(88);
+
+    const missingModeSlow = scoreMemorySequenceDrill(slowQuestions, 90000);
+    const explicitFalseSlow = scoreMemorySequenceDrill(slowQuestions, 90000, { selfPaced: false });
+    expect(missingModeSlow.score).toBe(70);
+    expect(explicitFalseSlow.score).toBe(70);
+  });
+});
+
+describe('isMemorySequenceSelfPaced', () => {
+  it('resolves explicit true/false markers and treats missing markers as legacy timed (false)', () => {
+    expect(isMemorySequenceSelfPaced(null)).toBe(false);
+    expect(isMemorySequenceSelfPaced({})).toBe(false);
+    expect(isMemorySequenceSelfPaced({ config: { count: 2 } })).toBe(false);
+    expect(isMemorySequenceSelfPaced({ selfPaced: true })).toBe(true);
+    expect(isMemorySequenceSelfPaced({ selfPaced: false })).toBe(false);
+    expect(isMemorySequenceSelfPaced({ config: { selfPaced: true } })).toBe(true);
+    expect(isMemorySequenceSelfPaced({ config: { selfPaced: false } })).toBe(false);
+    expect(isMemorySequenceSelfPaced({ difficulty: { selfPaced: true } })).toBe(true);
+    expect(isMemorySequenceSelfPaced({ difficulty: { selfPaced: false } })).toBe(false);
+    // Top-level explicit boolean takes precedence over nested config.
+    expect(isMemorySequenceSelfPaced({ selfPaced: false, config: { selfPaced: true } })).toBe(false);
+    expect(isMemorySequenceSelfPaced({ selfPaced: true, config: { selfPaced: false } })).toBe(true);
   });
 });
 

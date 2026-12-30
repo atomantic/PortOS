@@ -511,6 +511,72 @@ describe('submitTrainingRun — memory-sequence generated long-line round-trip',
     });
   });
 
+  it('rescores memory-sequence training attempts consistently for explicit true, explicit false, and missing selfPaced', async () => {
+    let trainingStore = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) trainingStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    const slowQuestions = [{
+      prompt: "There's antimony, arsenic, aluminum, selenium,",
+      expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+      answered: 'And hydrogen and oxygen and nitrogen and',
+      responseMs: 180000,
+    }];
+
+    const runPayload = trainingRunSubmitSchema.parse({
+      id: '77777777-7777-4777-8777-777777777777',
+      attempts: [
+        {
+          id: 'attempt-seq-self-paced',
+          module: 'memory',
+          drillType: 'memory-sequence',
+          difficulty: { count: 1, timeLimitSec: 90, selfPaced: true },
+          questionCount: 1,
+          correctCount: 0,
+          latencyMs: 180000,
+          questions: slowQuestions,
+        },
+        {
+          id: 'attempt-seq-explicit-timed',
+          module: 'memory',
+          drillType: 'memory-sequence',
+          difficulty: { count: 1, timeLimitSec: 90, selfPaced: false },
+          questionCount: 1,
+          correctCount: 0,
+          latencyMs: 180000,
+          questions: slowQuestions,
+        },
+        {
+          id: 'attempt-seq-legacy-missing',
+          module: 'memory',
+          drillType: 'memory-sequence',
+          difficulty: { count: 1, timeLimitSec: 90 },
+          questionCount: 1,
+          correctCount: 0,
+          latencyMs: 180000,
+          questions: slowQuestions,
+        },
+      ],
+    });
+
+    const result = await submitTrainingRun(runPayload);
+    expect(result.attempts).toHaveLength(3);
+    expect(result.attempts[0]).toMatchObject({ id: 'attempt-seq-self-paced', score: 88 });
+    expect(result.attempts[0].difficulty.selfPaced).toBe(true);
+    expect(result.attempts[1]).toMatchObject({ id: 'attempt-seq-explicit-timed', score: 70 });
+    expect(result.attempts[1].difficulty.selfPaced).toBe(false);
+    expect(result.attempts[2]).toMatchObject({ id: 'attempt-seq-legacy-missing', score: 70 });
+    expect(result.attempts[2].difficulty.selfPaced).toBeUndefined();
+  });
+
   it('applies gated normal practice to the review schedule on first-attempt training runs', async () => {
     let trainingStore = { entries: [] };
     let reviewStore = {
