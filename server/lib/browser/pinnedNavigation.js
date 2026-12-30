@@ -23,6 +23,11 @@ const hostOf = (raw) => {
   try { return unbracket(new URL(raw).hostname); } catch { return null; }
 };
 
+// `'null'` (what WHATWG reports for an opaque origin) also covers an unparseable URL.
+const originOf = (raw) => {
+  try { return new URL(raw).origin; } catch { return 'null'; }
+};
+
 // One main-frame hop from a CDP `Network.Response` (a `responseReceived`
 // payload or the `redirectResponse` riding on the next request).
 const toHop = (r, requestId) => ({
@@ -114,7 +119,10 @@ export function pickMainFrameHops(messages, topFrameId = null) {
   // `topFrameId` (a frameId-format surprise), retain the `requestId === loaderId`
   // classification so the gate can never regress to refuse-all. Sub-frame /
   // sub-resource IPs are still fully verified by `collectConnectedIps`.
-  const useFrameId = topFrameId != null && messages.some((m) => (
+  // Events from an attached child target (`sessionId`) never describe the top
+  // document, whichever classification applies.
+  const pageMessages = messages.filter((m) => !m?.sessionId);
+  const useFrameId = topFrameId != null && pageMessages.some((m) => (
     m?.method === 'Network.requestWillBeSent' && m.params?.type === 'Document' && m.params?.frameId === topFrameId
   ));
   const isMainDocRequest = (p) => p.type === 'Document' && p.requestId
@@ -128,7 +136,7 @@ export function pickMainFrameHops(messages, topFrameId = null) {
   const hops = [];
   let finalUrl = null;
   let responseStatus = null;
-  for (const msg of messages) {
+  for (const msg of pageMessages) {
     const p = msg?.params;
     if (!p) continue;
     if (msg.method === 'Network.requestWillBeSent') {
@@ -172,10 +180,10 @@ export function pickMainFrameHops(messages, topFrameId = null) {
   };
 }
 // Every address Chrome ACTUALLY dialed across the capture window — the main
-// document, its redirects, AND every sub-resource / XHR / fetch the page issued
-// (any request type), each with a non-empty `remoteIPAddress`. Empty IPs
-// (data:/blob:/cache/service-worker responses — no network connection) are
-// omitted so legit pages aren't false-refused. Pure; exported for testing.
+// document, its redirects, AND every sub-resource / XHR / fetch the page or one of
+// its child targets issued (any request type), each with a non-empty
+// `remoteIPAddress`. Empty IPs (data:/blob:/cache/service-worker responses — no
+// network connection) are omitted so legit pages aren't false-refused. Pure; exported for testing.
 export function collectConnectedIps(messages) {
   const out = [];
   for (const msg of messages) {
@@ -203,6 +211,18 @@ export function collectWebSocketHosts(messages) {
     out.push({ url: raw, host: hostOf(raw) });
   }
   return out;
+}
+
+// The browser endpoint reports the SharedWorkers of EVERY open tab. A page can only
+// start one from its own origin or from an opaque `data:` URL, so keep those and
+// leave the user's other tabs out of this page's verdict. `workerEvents` are Network
+// events annotated with the `workerUrl` of the worker that made them.
+export function pageSharedWorkerEvents(messages, workerEvents) {
+  const origins = new Set(['null']);
+  for (const msg of messages) {
+    if (msg?.method === 'Network.responseReceived' && msg.params?.type === 'Document') origins.add(originOf(msg.params.response?.url));
+  }
+  return workerEvents.filter(({ workerUrl }) => origins.has(originOf(workerUrl)));
 }
 
 // Pure gate over a captured CDP message stream: returns a refusal reason string,

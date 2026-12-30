@@ -164,10 +164,12 @@ export async function listCdpPages({ strict = false } = {}) {
 
 /**
  * A request/response CDP session over one target's websocket. `send(method,
- * params)` resolves with the command's `result` or rejects (the rejection
- * carries the raw CDP error as `cdpError`, never in its message); `on(method,
- * fn)` subscribes to events; `close()` tears it down and rejects anything
- * pending. Rejects when the socket cannot open within `commandTimeoutMs`.
+ * params, sessionId)` resolves with the command's `result` or rejects (the
+ * rejection carries the raw CDP error as `cdpError`, never in its message);
+ * `on(method, fn)` subscribes to events as `fn(params, sessionId)`; `isOpen()`
+ * tells whether events can still arrive; `close()` tears it down and rejects
+ * anything pending. `sessionId` names a flattened child session and is absent for
+ * the target itself. Rejects when the socket cannot open within `commandTimeoutMs`.
  */
 export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = CDP_DEFAULT_TIMEOUT_MS } = {}) {
   if (!usesInstallSidecars()) assertBrowserAllowed(canUseBrowserCdp(await loadConfig()));
@@ -193,7 +195,7 @@ export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = 
       else entry.resolve(msg.result ?? {});
       return;
     }
-    if (msg.method) for (const fn of listeners.get(msg.method) ?? []) fn(msg.params ?? {});
+    if (msg.method) for (const fn of listeners.get(msg.method) ?? []) fn(msg.params ?? {}, msg.sessionId);
   });
   ws.on('close', () => { closed = true; failPending(new Error('CDP session closed')); });
   ws.on('error', () => { closed = true; failPending(new Error('CDP session failed')); });
@@ -217,7 +219,7 @@ export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = 
     ws.once('close', onClose);
   });
   return {
-    send(method, params = {}) {
+    send(method, params = {}, sessionId = undefined) {
       if (closed) return Promise.reject(new Error('CDP session closed'));
       const id = nextId++;
       return new Promise((resolve, reject) => {
@@ -231,7 +233,7 @@ export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = 
         const timer = setTimeout(() => failSend(new Error(`CDP ${method} timed out`)), commandTimeoutMs);
         pending.set(id, { method, resolve, reject, timer });
         try {
-          ws.send(JSON.stringify({ id, method, params }), (err) => {
+          ws.send(JSON.stringify({ id, method, params, sessionId }), (err) => {
             if (err) failSend(new Error(`CDP ${method} send failed`));
           });
         } catch {
@@ -243,6 +245,7 @@ export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = 
       if (!listeners.has(method)) listeners.set(method, []);
       listeners.get(method).push(fn);
     },
+    isOpen: () => !closed,
     close() {
       closed = true;
       failPending(new Error('CDP session closed'));

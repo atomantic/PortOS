@@ -7,7 +7,7 @@
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { readResponseJson } from '../../lib/readResponseJson.js';
 import { scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
-import { pickMainFrameHops, ssrfPinRefusalReason } from '../../lib/browser/pinnedNavigation.js';
+import { pageSharedWorkerEvents, pickMainFrameHops, ssrfPinRefusalReason } from '../../lib/browser/pinnedNavigation.js';
 import {
   browserEvents, cdpRequest, openCdpSession, listCdpPages, getCdpVersion,
   HEALTH_TIMEOUT_MS, NAVIGATE_TIMEOUT_MS, CDP_EVALUATE_TIMEOUT_MS,
@@ -33,6 +33,42 @@ const PIN_SETUP_COMMANDS = [
 ];
 const PIN_SETUP_ID_BASE = 10;
 
+// Site isolation gives a cross-origin iframe, a worker and a service worker a CDP
+// target of their own, and what they request is reported only there. Attaching to
+// each one while it is still paused means it cannot dial anywhere unobserved.
+// `setAutoAttach` covers direct children only, so every child session gets it too.
+const AUTO_ATTACH = {
+  method: 'Target.setAutoAttach',
+  params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+};
+const PAGE_SETUP_COMMANDS = [...PIN_SETUP_COMMANDS, AUTO_ATTACH];
+const RESUME = { method: 'Runtime.runIfWaitingForDebugger' };
+const OBSERVE_COMMANDS = [{ method: 'Network.enable' }, ...PIN_SETUP_COMMANDS];
+const CHILD_COMMANDS = [...OBSERVE_COMMANDS, AUTO_ATTACH, RESUME];
+const CHILD_ID_BASE = 1000;
+
+/**
+ * Collect what SharedWorkers request. They attach to no page session; only the
+ * browser endpoint reports them, for every open tab, so each event carries the
+ * `workerUrl` that `pageSharedWorkerEvents` attributes to a page. Returns the live
+ * event list, and rejects when Chrome won't attach.
+ */
+async function watchSharedWorkers(browser) {
+  const events = [];
+  const workerUrls = new Map();
+  browser.on('Target.attachedToTarget', ({ sessionId, targetInfo }) => {
+    workerUrls.set(sessionId, targetInfo?.url);
+    // The worker may belong to another tab: a rejected command must not strand it,
+    // and the cache bypass it gets here ends with this browser session.
+    for (const { method, params } of [...OBSERVE_COMMANDS, RESUME]) browser.send(method, params, sessionId).catch(() => {});
+  });
+  for (const method of ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.webSocketCreated']) {
+    browser.on(method, (params, sessionId) => events.push({ method, params, sessionId, workerUrl: workerUrls.get(sessionId) }));
+  }
+  await browser.send(AUTO_ATTACH.method, { ...AUTO_ATTACH.params, filter: [{ type: 'shared_worker' }] });
+  return events;
+}
+
 // Close a CDP tab by target id (best-effort). Used by `navigateToUrlPinned` to
 // fail closed after an SSRF-pin refusal (a tab that connected to a disallowed
 // address is torn down rather than left open for the DOM reader) AND to tear
@@ -45,9 +81,8 @@ export async function closeCdpPage(id) {
   await cdpRequest(`/json/close/${id}`, { timeout: HEALTH_TIMEOUT_MS }).catch(() => {});
   browserEvents.emit('pages:changed');
 }
-async function withDisposableBrowserTarget(read, commandTimeoutMs) {
-  const version = await getCdpVersion();
-  const browser = await openCdpSession(version?.webSocketDebuggerUrl, { commandTimeoutMs });
+
+async function withDisposableBrowserTarget(browser, read) {
   let browserContextId;
   try {
     ({ browserContextId } = await browser.send('Target.createBrowserContext', { disposeOnDetach: true }));
@@ -65,8 +100,6 @@ async function withDisposableBrowserTarget(read, commandTimeoutMs) {
     } catch {
       // Chrome also disposes this context when its owning session detaches.
       console.warn('⚠️ CDP could not explicitly dispose the temporary browser context');
-    } finally {
-      browser.close();
     }
   }
 }
@@ -83,7 +116,8 @@ async function withDisposableBrowserTarget(read, commandTimeoutMs) {
  * `remoteIPAddress` Chrome actually dialed for each hop. The tab also bypasses
  * the site's service worker and disables its cache (`PIN_SETUP_COMMANDS`), so
  * the main document is fetched by Chrome itself and therefore carries a
- * pinnable peer IP instead of arriving from a store we can't verify.
+ * pinnable peer IP instead of arriving from a store we can't verify. Connections
+ * made by the page's iframes and workers, at any depth, are verified the same way.
  *
  * `verifyRemoteIp(ip)` returns false to refuse. On ANY refusal (unverifiable /
  * empty IP, a navigation that never yields a document response, or a top-level
@@ -133,11 +167,22 @@ export async function navigateToUrlPinned(url, {
     throw new Error('navigateToUrlPinned requires a verifyRemoteIp(ip) predicate');
   }
 
-  const read = target => readPinnedTarget(target, url, {
-    verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
-  });
-  if (disposableContext) return withDisposableBrowserTarget(read, navigateTimeoutMs);
+  const version = await getCdpVersion();
+  const browser = await openCdpSession(version?.webSocketDebuggerUrl, { commandTimeoutMs: navigateTimeoutMs });
+  try {
+    const sharedWorkerEvents = await watchSharedWorkers(browser);
+    const read = target => readPinnedTarget(target, url, {
+      browser, sharedWorkerEvents, verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
+    });
+    return disposableContext
+      ? await withDisposableBrowserTarget(browser, read)
+      : await withBrowserTab(read, { navigateTimeoutMs, closeAfterRead });
+  } finally {
+    browser.close();
+  }
+}
 
+async function withBrowserTab(read, { navigateTimeoutMs, closeAfterRead }) {
   // Open a BLANK tab first so Network listeners attach BEFORE the target URL is
   // fetched — `/json/new?<url>` would navigate immediately and we'd miss the
   // document request (and its remoteIPAddress).
@@ -164,11 +209,15 @@ export async function navigateToUrlPinned(url, {
 }
 
 async function readPinnedTarget(target, url, {
-  verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
+  browser, sharedWorkerEvents, verifyRemoteIp, dispatchRequest, settleMs, navigateTimeoutMs, evaluateExpression, evaluateTimeoutMs,
 }) {
   const READ_ID = 3;
   const { default: WebSocket } = await import('ws');
   const messages = [];
+  const refusalReason = (topFrameId) => {
+    if (!browser.isOpen()) return 'CDP browser session closed during navigation';
+    return ssrfPinRefusalReason([...messages, ...pageSharedWorkerEvents(messages, sharedWorkerEvents)], verifyRemoteIp, url, topFrameId);
+  };
   const result = await new Promise((resolve) => {
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     let settled = false;
@@ -180,6 +229,7 @@ async function readPinnedTarget(target, url, {
     let overallTimer;
     let settleTimer = null;
     let evalTimer = null;
+    let nextChildCommandId = CHILD_ID_BASE;
     const finish = (value) => {
       if (settled) return;
       settled = true;
@@ -198,7 +248,7 @@ async function readPinnedTarget(target, url, {
     // Settle expired: verify everything captured so far, then either read the DOM
     // on THIS same session (so no monitoring gap) or resolve for a separate read.
     const onSettleEnd = () => {
-      const bad = ssrfPinRefusalReason(messages, verifyRemoteIp, url, topFrameId);
+      const bad = refusalReason(topFrameId);
       if (bad) return finish({ ok: false, reason: bad });
       if (!evaluateExpression) {
         const { finalUrl } = pickMainFrameHops(messages, topFrameId);
@@ -222,7 +272,7 @@ async function readPinnedTarget(target, url, {
     ws.on('open', async () => {
       try {
         ws.send(JSON.stringify({ id: 1, method: 'Network.enable' }));
-        PIN_SETUP_COMMANDS.forEach((cmd, i) => ws.send(JSON.stringify({ id: PIN_SETUP_ID_BASE + i, ...cmd })));
+        PAGE_SETUP_COMMANDS.forEach((cmd, i) => ws.send(JSON.stringify({ id: PIN_SETUP_ID_BASE + i, ...cmd })));
         const navigate = () => {
           if (!settled) ws.send(JSON.stringify({ id: 2, method: 'Page.navigate', params: { url } }));
         };
@@ -244,29 +294,41 @@ async function readPinnedTarget(target, url, {
         return;
       }
       const setupIndex = msg.id - PIN_SETUP_ID_BASE;
-      if (setupIndex >= 0 && setupIndex < PIN_SETUP_COMMANDS.length) {
+      if (setupIndex >= 0 && setupIndex < PAGE_SETUP_COMMANDS.length) {
+        if (!msg.error) return;
+        const command = PAGE_SETUP_COMMANDS[setupIndex];
+        // Nothing else would reveal what an unattached child connected to.
+        if (command === AUTO_ATTACH) return finish({ ok: false, reason: 'CDP rejected auto-attach to child targets' });
         // Non-fatal: a Chrome that rejects one of these just keeps its service
         // worker / cache in front of the document, and the empty-IP gate still
         // fails closed on the unpinnable response — never under-verifies.
-        if (msg.error) console.warn(`⚠️ CDP ${PIN_SETUP_COMMANDS[setupIndex].method} rejected`);
+        console.warn(`⚠️ CDP ${command.method} rejected`);
         return;
       }
       if (msg.id === READ_ID) {
         // DOM read returned. RE-verify over ALL events captured up to now: any
         // top-level navigation that committed during the read is in `messages`,
         // so a late rebind that changed the page under us fails closed here.
-        const bad = ssrfPinRefusalReason(messages, verifyRemoteIp, url, topFrameId);
+        const bad = refusalReason(topFrameId);
         if (bad) return finish({ ok: false, reason: bad });
         const evalResult = (msg.error || msg.result?.exceptionDetails) ? null : scrubEphemeralSecretsDeep(msg.result?.result?.value ?? null);
         const { finalUrl, responseStatus } = pickMainFrameHops(messages, topFrameId);
         return finish({ ok: true, finalUrl, responseStatus, evalResult });
       }
       if (!msg.method) return;
+      if (msg.method === 'Target.attachedToTarget') {
+        // Replies are ignored: some target types have no Network domain, and the
+        // resume that follows must reach the child whatever was rejected.
+        for (const command of CHILD_COMMANDS) {
+          ws.send(JSON.stringify({ id: nextChildCommandId++, sessionId: msg.params?.sessionId, ...command }));
+        }
+        return;
+      }
       messages.push(msg);
       // First main-frame document RESPONSE (type 'Document', emitted before any
       // sub-frame doc) starts the settle window; keep capturing across it so a
       // client-side navigation during settle is pinned too.
-      if (phase === 'nav' && msg.method === 'Network.responseReceived' && msg.params?.type === 'Document' && !settleTimer) {
+      if (phase === 'nav' && !msg.sessionId && msg.method === 'Network.responseReceived' && msg.params?.type === 'Document' && !settleTimer) {
         clearTimeout(overallTimer);
         settleTimer = setTimeout(onSettleEnd, settleMs);
       }
