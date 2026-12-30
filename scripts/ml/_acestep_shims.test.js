@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { resolveTestPython, PY_TEST_TIMEOUT_MS, PY_SUBPROCESS_TIMEOUT_MS } from '../../server/lib/testHelper.js';
 
-// torch is only needed by the numeric Normalize test, which skips without it.
+// torch is only needed by the Normalize and audio transform tests, which skip without it.
 const python = resolveTestPython({ modules: ['torch'] }) ?? resolveTestPython();
 const contract = join(import.meta.dirname, './_acestep_shims_test.py');
 
