@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hopMadeNoConnection, navigationWasCanceled, pickMainFrameHops,
-  collectConnectedIps, collectWebSocketHosts, ssrfPinRefusalReason,
+  collectConnectedIps, collectWebSocketHosts, pageSharedWorkerEvents, ssrfPinRefusalReason,
 } from './pinnedNavigation.js';
 import { isPublicPinnedHost } from '../safeUrlFetch.js';
 
@@ -147,5 +147,44 @@ describe('strict pin over bracketed IPv6 and blocked hostnames (#27760)', () => 
     ssrfPinRefusalReason([...cachedHop('http://[::1]/'), xhr('[::1]'), socket('ws://[::1]/')], record);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.filter((host) => /[[\]]/.test(host))).toEqual([]);
+  });
+});
+
+describe('child-session events (#27761)', () => {
+  const page = [req('1', 'https://example.com/'), resp('1', 'https://example.com/', '93.184.216.34')];
+  const onChild = (msg) => ({ ...msg, sessionId: 'child-session' });
+
+  it('keeps child documents out of the main-frame verdict, with or without a top frame id', () => {
+    const msgs = [
+      ...page,
+      onChild(req('2', 'https://frame.example/slow')),
+      onChild(req('3', 'https://frame.example/cached')),
+      onChild(resp('3', 'https://frame.example/cached', '', { fromDiskCache: true })),
+    ];
+    for (const topFrameId of ['top', null]) {
+      expect(pickMainFrameHops(msgs, topFrameId)).toMatchObject({ finalUrl: 'https://example.com/', mainRequestIds: ['1'] });
+      expect(ssrfPinRefusalReason(msgs, allowPublic, null, topFrameId)).toBeNull();
+    }
+  });
+
+  it('never accepts a child document as the main-frame response', () => {
+    const msgs = [onChild(req('1', 'https://frame.example/')), onChild(resp('1', 'https://frame.example/', '93.184.216.34'))];
+    expect(ssrfPinRefusalReason(msgs, allowPublic)).toMatch(/no main-frame document response/);
+  });
+
+  it('refuses a disallowed connection or WebSocket made by a child', () => {
+    const fetched = onChild({ method: 'Network.responseReceived', params: { requestId: 'x', type: 'Fetch', response: { url: 'https://frame.example/probe', remoteIPAddress: '169.254.169.254' } } });
+    const socket = onChild({ method: 'Network.webSocketCreated', params: { url: 'ws://127.0.0.1/x' } });
+    expect(ssrfPinRefusalReason([...page, fetched], allowPublic)).toMatch(/disallowed address/);
+    expect(ssrfPinRefusalReason([...page, socket], allowPublic)).toMatch(/WebSocket/);
+  });
+
+  it('attributes shared workers by the origins the page loaded documents from', () => {
+    const worker = (workerUrl) => ({ method: 'Network.responseReceived', params: {}, workerUrl });
+    const msgs = [...page, resp('2', 'https://frame.example/a', '93.184.216.34'),
+      { method: 'Network.responseReceived', params: { type: 'Script', response: { url: 'https://cdn.example/lib.js' } } }];
+    const own = ['https://example.com/w.js', 'https://frame.example/w.js', 'blob:https://example.com/id', 'data:text/javascript,1', undefined].map(worker);
+    const foreign = ['https://other-tab.example/w.js', 'http://example.com/w.js', 'https://cdn.example/w.js'].map(worker);
+    expect(pageSharedWorkerEvents(msgs, [...own, ...foreign])).toEqual(own);
   });
 });
