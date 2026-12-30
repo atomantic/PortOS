@@ -649,10 +649,12 @@ export function hostFromOriginUrl(url) {
  * Never throws — missing repo/origin data, config errors, and unknown hosts
  * degrade to PLAN.md.
  */
-export async function resolveAppWorkTracker(app) {
+export async function resolveAppWorkTracker(app, { origin } = {}) {
   const configured = app?.workTracker;
   let host = null;
-  if (app?.repoPath) {
+  if (origin !== undefined) {
+    host = origin?.host || hostFromOriginUrl(origin?.originUrl) || null;
+  } else if (app?.repoPath) {
     const url = await readOriginRemoteUrl(app.repoPath).catch(() => null);
     host = hostFromOriginUrl(url);
   }
@@ -728,39 +730,39 @@ function gitlabProjectPath(originUrl) {
  * @param {{preferredForge?: 'github'|'gitlab'|null}} [options]
  * @returns {Promise<{forge:'github'|'gitlab', fullName:string, repoSpec:string|null, apiHost:string|null}|null>}
  */
-export async function resolveRepoForgeTarget(repoPath, { preferredForge = null } = {}) {
+export async function resolveRepoForgeTarget(repoPath, { preferredForge = null, origin } = {}) {
   if (!repoPath) return null;
-  const origin = await getOriginInfo(repoPath).catch(() => null);
-  const githubSpec = githubRepoSpec(origin);
+  const resolvedOrigin = origin !== undefined ? origin : await getOriginInfo(repoPath).catch(() => null);
+  const githubSpec = githubRepoSpec(resolvedOrigin);
   if (githubSpec) {
     return {
       forge: 'github',
-      fullName: origin.fullName,
+      fullName: resolvedOrigin.fullName,
       repoSpec: githubSpec,
-      apiHost: githubApiHost(origin.host),
-      webHost: githubApiHost(origin.host),
+      apiHost: githubApiHost(resolvedOrigin.host),
+      webHost: githubApiHost(resolvedOrigin.host),
     };
   }
   // Reuse the URL `getOriginInfo` already read rather than spawning a second
   // `git remote get-url`. Its copy is credential-redacted (`://user:tok@` →
   // `://***@`), which both consumers below tolerate — each matches the userinfo
   // segment and discards it before reading the host / path.
-  const originUrl = origin?.originUrl || null;
-  const host = origin?.host || hostFromOriginUrl(originUrl);
+  const originUrl = resolvedOrigin?.originUrl || null;
+  const host = resolvedOrigin?.host || hostFromOriginUrl(originUrl);
   if (hostToWorkTracker(host) === 'gitlab' || (preferredForge === 'gitlab' && host)) {
     return {
       forge: 'gitlab',
-      fullName: origin?.fullName || gitlabProjectPath(originUrl) || host,
+      fullName: resolvedOrigin?.fullName || gitlabProjectPath(originUrl) || host,
       repoSpec: null,
       apiHost: null,
       webHost: host,
     };
   }
-  if (preferredForge === 'github' && origin?.fullName && host) {
+  if (preferredForge === 'github' && resolvedOrigin?.fullName && host) {
     return {
       forge: 'github',
-      fullName: origin.fullName,
-      repoSpec: `${host}/${origin.fullName}`,
+      fullName: resolvedOrigin.fullName,
+      repoSpec: `${host}/${resolvedOrigin.fullName}`,
       apiHost: githubApiHost(host),
       webHost: githubApiHost(host),
     };
@@ -821,8 +823,12 @@ export function repoIssueUrlBase(target) {
  * @returns {Promise<{tracker:string, target:object|null}>}
  */
 export async function resolveAppForgeTarget(app, { repoPath = null } = {}) {
-  const { resolved: tracker } = await resolveAppWorkTracker(app).catch(() => ({ resolved: 'plan' }));
+  const targetRepoPath = repoPath || app?.repoPath || null;
+  const sameRepo = typeof app?.repoPath === 'string' && app.repoPath.length > 0
+    && (!repoPath || (typeof repoPath === 'string' && path.resolve(repoPath) === path.resolve(app.repoPath)));
+  const sharedOrigin = sameRepo ? await getOriginInfo(app.repoPath).catch(() => null) : undefined;
+  const { resolved: tracker } = await resolveAppWorkTracker(app, { origin: sharedOrigin }).catch(() => ({ resolved: 'plan' }));
   const preferredForge = (tracker === 'github' || tracker === 'gitlab') ? tracker : null;
-  const target = await resolveRepoForgeTarget(repoPath || app?.repoPath, { preferredForge });
+  const target = await resolveRepoForgeTarget(targetRepoPath, { preferredForge, origin: sharedOrigin });
   return { tracker, target };
 }
