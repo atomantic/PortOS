@@ -401,6 +401,55 @@ sync_cuda_lock_venv() {
   portos_uv pip sync --require-hashes --only-binary :all: ${sync_args[@]+"${sync_args[@]}"} --index-strategy unsafe-best-match --python "$py" "$lock"
 }
 
+# Install an ACE-Step checkout from a temporary staged copy whose dependency
+# metadata is PortOS's inference requirements, so pip/uv check validates the
+# installed profile instead of upstream's training/GUI stack. The git checkout
+# is only archived, never edited. Args: python, checkout dir, parent dir for the
+# temp copy, requirements file, manifest (requirements.txt | pyproject.toml),
+# temp dir prefix, then the install command; the staged source dir is appended.
+install_staged_acestep() {
+  local py="$1" checkout="$2" parent="$3" requirements="$4" manifest="$5" prefix="$6"
+  local install=("${@:7}")
+  (
+    build_dir="$(mktemp -d "${parent}/${prefix}.XXXXXXXX")"
+    trap 'rm -rf -- "$build_dir"' EXIT
+    git -C "$checkout" archive --format=zip HEAD > "$build_dir/source.zip"
+    # hatchling and setuptools/wheel are build backends, not runtime dependencies.
+    # Requirement lines pass through verbatim, so markers and pins are kept.
+    "$py" - "$build_dir" "$requirements" "$manifest" <<'PY'
+from pathlib import Path
+import json
+import re
+import sys
+import tomllib
+from zipfile import ZipFile
+
+build_dir, requirements, manifest = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+source = build_dir / "source"
+with ZipFile(build_dir / "source.zip") as archive:
+    archive.extractall(source)
+build_only = {"setuptools", "wheel", "hatchling"}
+dependencies = [
+    line for line in map(str.strip, requirements.read_text(encoding="utf-8").splitlines())
+    if line and not line.startswith("#") and line not in build_only
+]
+if manifest == "requirements.txt":
+    # setup.py reads requirements.txt, which otherwise declares the upstream
+    # GUI/training stack and older pins.
+    (source / "requirements.txt").write_text("\n".join(dependencies) + "\n", encoding="utf-8")
+else:
+    path = source / "pyproject.toml"
+    text = path.read_text(encoding="utf-8")
+    updated, count = re.subn(r"^dependencies\s*=\s*\[.*?^\]", lambda _: "dependencies = " + json.dumps(dependencies),
+                             text, flags=re.MULTILINE | re.DOTALL)
+    if count != 1 or tomllib.loads(updated)["project"]["dependencies"] != dependencies:
+        raise SystemExit(f"{manifest} project dependency metadata changed upstream")
+    path.write_text(updated, encoding="utf-8")
+PY
+    "${install[@]}" "$build_dir/source"
+  )
+}
+
 # True when $1 is a Python 3.10+ interpreter. Mirrors MIN_VENV_PYTHON in
 # server/lib/pythonSetup.js, and for the same reason: below 3.10 pip resolves an
 # old setuptools (<77) inside its build isolation, which rejects the PEP 639
@@ -1360,8 +1409,8 @@ if [[ "$INSTALL_ACESTEP" == "1" ]]; then
     # docopt/unidic-lite are source-only; mojimoji also builds on newer Python.
     # Bootstrap their tools from a hash lock, then disable build resolution.
     portos_uv pip install --require-hashes --no-deps --only-binary :all: --python "$ACESTEP_PY" -r "$SCRIPT_DIR/ml/requirements/requirements-acestep-mlx-build.lock.txt"
-    portos_uv pip sync --require-hashes --no-build-isolation --python "$ACESTEP_PY" "$SCRIPT_DIR/ml/requirements/requirements-acestep-mlx.lock.txt"
-    portos_uv pip install --no-deps --no-build-isolation --python "$ACESTEP_PY" "${ACESTEP_DIR}"
+    portos_uv pip sync --require-hashes --no-build-isolation --only-binary :all: --no-binary docopt --no-binary unidic-lite --no-binary mojimoji --python "$ACESTEP_PY" "$SCRIPT_DIR/ml/requirements/requirements-acestep-mlx.lock.txt"
+    install_staged_acestep "$ACESTEP_PY" "$ACESTEP_DIR" "${ACESTEP_VENV%/*}" "$SCRIPT_DIR/ml/requirements/requirements-acestep-mlx.txt" requirements.txt acestep-build portos_uv pip install --no-deps --no-build-isolation --python "$ACESTEP_PY"
   else
     # Direct pins: scripts/ml/requirements/requirements-acestep-cuda.txt. docopt and unidic-lite
     # publish only (hashed) source distributions, so exactly those two may build.
@@ -1378,29 +1427,7 @@ if [[ "$INSTALL_ACESTEP" == "1" ]]; then
       git -C "${ACESTEP_DIR}" fetch --progress origin
     fi
     git_checkout_pin "${ACESTEP_DIR}" "${ACESTEP_PIN}"
-    (
-      build_dir="$(mktemp -d "${ACESTEP_VENV%/*}/acestep-build.XXXXXXXX")"
-      trap 'rm -rf -- "$build_dir"' EXIT
-      git -C "$ACESTEP_DIR" archive --format=zip HEAD > "$build_dir/source.zip"
-      # setup.py reads requirements.txt, which otherwise declares the upstream
-      # GUI/training stack and older pins. Change only the staged inference build.
-      "$ACESTEP_PY" - "$build_dir" "$SCRIPT_DIR/ml/requirements/requirements-acestep-cuda.txt" <<'PY'
-from pathlib import Path
-import sys
-from zipfile import ZipFile
-
-build_dir, requirements = map(Path, sys.argv[1:])
-source = build_dir / "source"
-with ZipFile(build_dir / "source.zip") as archive:
-    archive.extractall(source)
-dependencies = [
-    line for line in map(str.strip, requirements.read_text(encoding="utf-8").splitlines())
-    if line and not line.startswith("#") and line not in {"setuptools", "wheel"}
-]
-(source / "requirements.txt").write_text("\n".join(dependencies) + "\n", encoding="utf-8")
-PY
-      portos_uv pip install --no-deps --no-build-isolation --python "$ACESTEP_PY" "$build_dir/source"
-    )
+    install_staged_acestep "$ACESTEP_PY" "$ACESTEP_DIR" "${ACESTEP_VENV%/*}" "$SCRIPT_DIR/ml/requirements/requirements-acestep-cuda.txt" requirements.txt acestep-build portos_uv pip install --no-deps --no-build-isolation --python "$ACESTEP_PY"
   fi
   pin_venv_arm64 "$ACESTEP_VENV"
   # Verify the pipeline class imports — a clean import means generation only
@@ -1458,7 +1485,7 @@ if [[ "$INSTALL_ACESTEP15" == "1" ]]; then
     fi
     git_checkout_pin "${ACESTEP15_DIR}" "${ACESTEP15_PIN}"
     "$ACESTEP15_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"
-    "$ACESTEP15_PY" -m pip install --no-deps --no-build-isolation --ignore-requires-python "${ACESTEP15_DIR}"
+    install_staged_acestep "$ACESTEP15_PY" "$ACESTEP15_DIR" "${ACESTEP15_VENV%/*}" "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.txt" pyproject.toml acestep15-build "$ACESTEP15_PY" -m pip install --no-deps --no-build-isolation --ignore-requires-python
   else
     # Sync dependencies before building the pinned source with the locked backend.
     sync_cuda_lock_venv "ACE-Step 1.5" "$ACESTEP15_VENV" requirements-acestep15-cuda
@@ -1470,39 +1497,7 @@ if [[ "$INSTALL_ACESTEP15" == "1" ]]; then
       git -C "${ACESTEP15_DIR}" fetch --progress origin
     fi
     git_checkout_pin "${ACESTEP15_DIR}" "${ACESTEP15_PIN}"
-    (
-      build_dir="$(mktemp -d "${ACESTEP15_VENV%/*}/acestep15-build.XXXXXXXX")"
-      trap 'rm -rf -- "$build_dir"' EXIT
-      git -C "$ACESTEP15_DIR" archive --format=zip HEAD > "$build_dir/source.zip"
-      # Use the inference dependencies as wheel metadata so pip check can
-      # validate the installed profile. Leave the upstream checkout intact.
-      "$ACESTEP15_PY" - "$build_dir" "$SCRIPT_DIR/ml/requirements/requirements-acestep15-cuda.txt" <<'PY'
-import json
-from pathlib import Path
-import re
-import sys
-import tomllib
-from zipfile import ZipFile
-
-build_dir, requirements = map(Path, sys.argv[1:])
-source = build_dir / "source"
-with ZipFile(build_dir / "source.zip") as archive:
-    archive.extractall(source)
-
-dependencies = [
-    line for line in map(str.strip, requirements.read_text(encoding="utf-8").splitlines())
-    if line and not line.startswith("#") and line != "hatchling"
-]
-manifest = source / "pyproject.toml"
-text = manifest.read_text(encoding="utf-8")
-updated, count = re.subn(r"^dependencies\s*=\s*\[.*?^\]", lambda _: "dependencies = " + json.dumps(dependencies),
-                         text, flags=re.MULTILINE | re.DOTALL)
-if count != 1 or tomllib.loads(updated)["project"]["dependencies"] != dependencies:
-    raise SystemExit("ACE-Step 1.5 project dependency metadata changed upstream")
-manifest.write_text(updated, encoding="utf-8")
-PY
-      portos_uv pip install --no-deps --no-build-isolation --python "$ACESTEP15_PY" "$build_dir/source"
-    )
+    install_staged_acestep "$ACESTEP15_PY" "$ACESTEP15_DIR" "${ACESTEP15_VENV%/*}" "$SCRIPT_DIR/ml/requirements/requirements-acestep15-cuda.txt" pyproject.toml acestep15-build portos_uv pip install --no-deps --no-build-isolation --python "$ACESTEP15_PY"
   fi
   pin_venv_arm64 "$ACESTEP15_VENV"
   probe_or_fail \
