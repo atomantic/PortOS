@@ -900,3 +900,240 @@ describe('Runway Creative — RenderPracticeOffer', () => {
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
   });
 });
+
+describe('Runway Creative scoped controls, task dismissal, and audio validation', () => {
+  const audioModel = {
+    id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000,
+    videoReference: { min: 4, max: 360, localUpload: true },
+  };
+  const videoModel = { id: 'gen-4.5', label: 'Gen-4.5' };
+
+  it('requires inline confirmation before dismissing a running task, flags stale tasks, and frees a 20-task slot', async () => {
+    const staleAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const twentyRunning = Array.from({ length: 20 }, (_, i) => ({
+      id: `running-${i}`, kind: 'video', status: 'running', ...(i === 0 ? { createdAt: staleAt } : {}),
+    }));
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(twentyRunning));
+    api.mockImplementation(async (path) => ({
+      status: { connected: true },
+      models: { catalog: { status: 'ready' }, models: { video: [videoModel] } },
+      generate: { id: 'fresh-task', kind: 'video' },
+    })[path.split('/').at(-1)]);
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    await screen.findByRole('textbox', { name: 'Prompt' });
+    expect(screen.getByText('May have expired — check status or dismiss.')).toBeInTheDocument();
+
+    // All 20 slots are occupied by running tasks, so generation is blocked initially.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'New shot' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(false);
+
+    // Dismiss requires confirmation; canceling keeps the running task in storage.
+    const dismissButtons = screen.getAllByRole('button', { name: 'Dismiss' });
+    expect(dismissButtons).toHaveLength(20);
+    fireEvent.click(dismissButtons[0]);
+    expect(screen.getByText(/Runway may still complete it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks'))).toHaveLength(20);
+
+    // Confirming dismissal removes the task and frees a slot for generate (which records createdAt).
+    fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, dismiss' }));
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks'))).toHaveLength(19);
+    expect(screen.queryByText('May have expired — check status or dismiss.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await waitFor(() => expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(true));
+    const stored = JSON.parse(localStorage.getItem('portos-runway-creative-tasks'));
+    expect(stored).toHaveLength(20);
+    expect(stored[0].id).toBe('fresh-task');
+    expect(typeof stored[0].createdAt).toBe('string');
+    expect(Number.isFinite(Date.parse(stored[0].createdAt))).toBe(true);
+  });
+
+  it('scopes loading feedback to the active card action while keeping other cards and workspace controls enabled', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
+      { id: 'task-a', kind: 'video', status: 'running' },
+      { id: 'task-b', kind: 'video', status: 'running' },
+      { id: 'task-c', kind: 'video', status: 'ready', prompt: 'Ready clip', model: 'gen-4.5' },
+    ]));
+    let resolveStatusA;
+    let resolveImportC;
+    api.mockImplementation((path, options) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/task')) {
+        const id = new URL(path, 'http://localhost').searchParams.get('id');
+        if (id === 'task-a' || options?.body?.includes('task-a')) {
+          return new Promise((resolve) => { resolveStatusA = resolve; });
+        }
+        return Promise.resolve({ status: 'ready' });
+      }
+      if (path.endsWith('/import')) {
+        return new Promise((resolve) => { resolveImportC = resolve; });
+      }
+      return Promise.resolve({});
+    });
+    page();
+    const checkButtons = await screen.findAllByRole('button', { name: 'Check status' });
+    expect(checkButtons).toHaveLength(2);
+
+    // Trigger Check status on card A: only card A disables and shows loading feedback.
+    fireEvent.click(checkButtons[0]);
+    const checkingButton = await screen.findByRole('button', { name: 'Checking status…' });
+    expect(checkingButton).toBeDisabled();
+    expect(checkingButton).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Check status' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Check connection and load models' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+
+    // Concurrently trigger Save to Media History on card C while card A is still checking.
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Media History' }));
+    const savingButton = await screen.findByRole('button', { name: 'Saving…' });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Check status' })).toBeEnabled();
+
+    // Card B can also run concurrently and complete before A and C.
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    expect(await screen.findByRole('button', { name: 'Save to Media History' })).toBeEnabled();
+
+    await act(async () => {
+      resolveStatusA({ status: 'ready' });
+      resolveImportC({ key: 'video:imported-c' });
+    });
+    expect(await screen.findByRole('link', { name: 'Open result' })).toBeInTheDocument();
+  });
+
+  it('shows inline loading states for model refresh, preview, and generate', async () => {
+    let resolveModels;
+    let resolvePreview;
+    let resolveGenerate;
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/models')) return new Promise((resolve) => { resolveModels = resolve; });
+      if (path.endsWith('/preview')) return new Promise((resolve) => { resolvePreview = resolve; });
+      if (path.endsWith('/generate')) return new Promise((resolve) => { resolveGenerate = resolve; });
+      return Promise.resolve({});
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    const loadingModels = await screen.findByRole('button', { name: 'Loading models…' });
+    expect(loadingModels).toBeDisabled();
+    expect(loadingModels).toHaveAttribute('aria-busy', 'true');
+    await act(async () => resolveModels({ catalog: { status: 'ready' }, models: { video: [videoModel] } }));
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'Harbor fog' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    const previewing = await screen.findByRole('button', { name: 'Previewing…' });
+    expect(previewing).toBeDisabled();
+    expect(previewing).toHaveAttribute('aria-busy', 'true');
+    // Generate remains enabled while preview is in flight.
+    expect(screen.getByRole('button', { name: 'Generate with Runway credits' })).toBeEnabled();
+    await act(async () => resolvePreview({ kind: 'video', model: 'gen-4.5', prompt: 'Harbor fog', settings: { duration: 5, ratio: '16:9' } }));
+    expect(await screen.findByRole('button', { name: 'Preview exact request' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    const generating = await screen.findByRole('button', { name: 'Generating…' });
+    expect(generating).toBeDisabled();
+    expect(generating).toHaveAttribute('aria-busy', 'true');
+    await act(async () => resolveGenerate({ id: 'gen-1', kind: 'video' }));
+    expect(await screen.findByText('Submitted to Runway.')).toBeInTheDocument();
+  });
+
+  it('requires confirmation before disconnecting Runway Creative and shows busy state while disconnecting', async () => {
+    let resolveDisconnect;
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/disconnect')) return new Promise((resolve) => { resolveDisconnect = resolve; });
+      return Promise.resolve({});
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(screen.getByText('Disconnect Runway Creative?')).toBeInTheDocument();
+    expect(api.mock.calls.some(([path]) => path.endsWith('/disconnect'))).toBe(false);
+
+    // Canceling keeps the session connected.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+    expect(api.mock.calls.some(([path]) => path.endsWith('/disconnect'))).toBe(false);
+
+    // Confirming invokes disconnect and shows busy text until resolved.
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, disconnect' }));
+    const disconnectingBtn = await screen.findByRole('button', { name: 'Disconnecting…' });
+    expect(disconnectingBtn).toBeDisabled();
+    expect(api.mock.calls.filter(([path]) => path.endsWith('/disconnect'))).toHaveLength(1);
+
+    await act(async () => resolveDisconnect({ connected: false }));
+    expect(await screen.findByRole('button', { name: 'Connect Runway Creative' })).toBeEnabled();
+  });
+
+  it('clears a selected MP4 via Clear file, resets the file input on Remix, and validates Runway video task IDs inline', async () => {
+    const clip = {
+      id: 'upload-ab12cd34', modelId: 'runway-creative:gen-4.5', prompt: 'Dawn over the platform', aspectRatio: '16:9',
+    };
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
+      { id: 'done-clip', kind: 'video', key: 'video:upload-ab12cd34', status: 'imported' },
+    ]));
+    api.mockImplementation(async (path) => {
+      if (path.startsWith('/video-gen/history/')) return clip;
+      return ({
+        status: { connected: true },
+        models: { catalog: { status: 'ready' }, models: { video: [videoModel], audio: [audioModel] } },
+      })[path.split('/').at(-1)];
+    });
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+
+    const upload = screen.getByLabelText('Upload an MP4 to Runway');
+    const refInput = screen.getByLabelText(/Runway video task ID/);
+    let domFileValue = '';
+    Object.defineProperty(upload, 'value', {
+      configurable: true,
+      get: () => domFileValue,
+      set: (next) => { domFileValue = next; },
+    });
+
+    // Selecting an MP4 disables task ID and shows Clear file.
+    const file = new File(['mp4-bytes'], 'scene.mp4', { type: 'video/mp4' });
+    domFileValue = 'C:\\fakepath\\scene.mp4';
+    fireEvent.change(upload, { target: { files: [file] } });
+    expect(refInput).toBeDisabled();
+    const clearBtn = screen.getByRole('button', { name: 'Clear file' });
+
+    // Clicking Clear file clears both state and the underlying file input DOM value and re-enables task ID.
+    fireEvent.click(clearBtn);
+    expect(domFileValue).toBe('');
+    expect(screen.queryByRole('button', { name: 'Clear file' })).not.toBeInTheDocument();
+    expect(refInput).toBeEnabled();
+
+    // Entering an invalid task ID displays an accessible inline alert and sets aria-invalid="true".
+    fireEvent.change(screen.getByRole('textbox', { name: 'Script or sound description' }), { target: { value: 'Quiet strings' } });
+    fireEvent.change(refInput, { target: { value: 'bad!' } });
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/8 to 120/);
+    expect(refInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Generate with Runway credits' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Preview exact request' })).toBeDisabled();
+
+    // Entering a valid task ID clears the alert and re-enables submit.
+    fireEvent.change(refInput, { target: { value: 'task_valid_123456' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(refInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('button', { name: 'Generate with Runway credits' })).toBeEnabled();
+
+    // Selecting an MP4 again and triggering Remix resets both referenceFile state and the file input DOM value.
+    domFileValue = 'C:\\fakepath\\scene.mp4';
+    fireEvent.change(upload, { target: { files: [file] } });
+    expect(screen.getByRole('button', { name: 'Clear file' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remix' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue('Dawn over the platform'));
+    expect(domFileValue).toBe('');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    expect(screen.queryByRole('button', { name: 'Clear file' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Runway video task ID/)).toBeEnabled();
+  });
+});

@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { Loader2 } from '../components/icons';
+import ConfirmButtonPair from '../components/ui/ConfirmButtonPair.jsx';
 import LimitedTextarea from '../components/ui/LimitedTextarea.jsx';
 import { useInRouterContext, useSearchParams } from '../lib/router/index.js';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
@@ -15,10 +18,11 @@ import RunwayCreativeTaskCard from './RunwayCreativeTaskCard.jsx';
 import RunwayCreativeCreditUsage from './RunwayCreativeCreditUsage.jsx';
 
 function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRouterSearchParams = null } = {}) {
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const routing = { routerSearchParams, setRouterSearchParams, routerHasOAuth: hasRunwayOAuthParams(routerSearchParams) };
   const session = useRunwayCreativeSession(routing);
   const {
-    connected, models, catalogStatus, usage, busy, error, setError, act,
+    connected, models, catalogStatus, usage, isBusy, error, setError, act,
     connect, disconnect, loadModels, refreshModels, refreshUsage,
   } = session;
   const { tasks, changeTask, retrieve, generate } = useRunwayCreativeTasks({ act, refreshUsage });
@@ -27,10 +31,20 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
   const { remixPending, remixNote, clearRemixNote, remixResult } = useRunwayCreativeRemix({
     ...routing, connected, models, act, loadModels, refreshModels, setError, hydrateForm: form.hydrateForm,
   });
-  const actionsDisabled = busy || !canGenerate;
+  const connecting = isBusy('connect');
+  const refreshingModels = isBusy('refreshModels');
+  const disconnecting = isBusy('disconnect');
+  const previewing = isBusy('preview');
+  const generating = isBusy('generate');
+  const previewDisabled = previewing || disconnecting || !canGenerate;
+  const generateDisabled = generating || disconnecting || !canGenerate;
   const submit = (event) => {
     event.preventDefault();
-    if (!actionsDisabled) void generate(form.input, form.videoFile);
+    if (!generateDisabled) void generate(form.input, form.videoFile);
+  };
+  const confirmDisconnect = async () => {
+    try { await disconnect(); }
+    finally { setConfirmingDisconnect(false); }
   };
 
   return (
@@ -46,12 +60,34 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
       </div>
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
       {connected === null && <p role="status">Checking Runway connection…</p>}
-      {connected === false && <div><button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={connect}>Connect Runway Creative</button></div>}
+      {connected === false && (
+        <div>
+          <button type="button" disabled={connecting} aria-busy={connecting} className="port-btn port-btn-secondary gap-1.5" onClick={connect}>
+            {connecting && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            {connecting ? 'Connecting…' : 'Connect Runway Creative'}
+          </button>
+        </div>
+      )}
       {connected === true && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={refreshModels}>{catalogStatus ? 'Refresh models' : 'Check connection and load models'}</button>
-            <button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={disconnect}>Disconnect</button>
+            <button type="button" disabled={refreshingModels || disconnecting} aria-busy={refreshingModels} className="port-btn port-btn-secondary gap-1.5" onClick={refreshModels}>
+              {refreshingModels && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+              {refreshingModels ? (catalogStatus ? 'Refreshing models…' : 'Loading models…') : (catalogStatus ? 'Refresh models' : 'Check connection and load models')}
+            </button>
+            {confirmingDisconnect ? (
+              <ConfirmButtonPair
+                prompt="Disconnect Runway Creative?"
+                confirmText="Yes, disconnect"
+                busy={disconnecting}
+                busyText="Disconnecting…"
+                ariaLabel="Confirm disconnect Runway Creative"
+                onConfirm={confirmDisconnect}
+                onCancel={() => setConfirmingDisconnect(false)}
+              />
+            ) : (
+              <button type="button" disabled={disconnecting} className="port-btn port-btn-secondary" onClick={() => setConfirmingDisconnect(true)}>Disconnect</button>
+            )}
           </div>
           {catalogStatus === 'stale' && <p role="status">Runway returned an out-of-date model catalog. Refresh models to check current access.</p>}
           {catalogStatus === 'unavailable' && <p role="status">Runway could not verify which models this workspace can use. Refresh models to try again.</p>}
@@ -78,17 +114,22 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
               <label className="space-y-1" htmlFor="runway-creative-prompt">{kind === 'audio' ? soundtrack ? 'Soundtrack direction' : 'Script or sound description' : 'Prompt'}
                 <LimitedTextarea id="runway-creative-prompt" rows={4} limit={promptLimit} className={field} value={prompt} onChange={(event) => form.setPrompt(event.target.value)} />
               </label>
-              <RunwayCreativePreviewPanel preview={form.preview} disabled={actionsDisabled} onPreview={form.showPreview} />
-              <div><button type="submit" className="port-btn port-btn-secondary" disabled={actionsDisabled}>Generate with Runway credits</button></div>
+              <RunwayCreativePreviewPanel preview={form.preview} disabled={previewDisabled} busy={previewing} onPreview={form.showPreview} />
+              <div>
+                <button type="submit" className="port-btn port-btn-secondary gap-1.5" disabled={generateDisabled} aria-busy={generating}>
+                  {generating && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                  {generating ? 'Generating…' : 'Generate with Runway credits'}
+                </button>
+              </div>
             </form>
           )}
           <GalleryImagePicker {...form.picker} />
           {tasks.map(item => (
-            <RunwayCreativeTaskCard key={item.id} task={item} busy={busy} act={act} onChange={(value) => changeTask(item.id, value)} onRemix={() => remixResult(item)} />
+            <RunwayCreativeTaskCard key={item.id} task={item} isBusy={isBusy} act={act} onChange={(value) => changeTask(item.id, value)} onRemix={() => remixResult(item)} />
           ))}
         </>
       )}
-      <RunwayCreativeCreditUsage usage={usage} listedIds={tasks.map(({ id }) => id)} busy={busy} onRetrieve={connected ? retrieve : null} />
+      <RunwayCreativeCreditUsage usage={usage} listedIds={tasks.map(({ id }) => id)} isBusy={isBusy} onRetrieve={connected ? retrieve : null} />
     </section>
   );
 }

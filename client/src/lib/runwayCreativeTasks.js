@@ -6,11 +6,18 @@ export const TASKS_KEY = 'portos-runway-creative-tasks';
 // Pre-list builds kept one task in session storage; it is folded into the list on first read.
 const LEGACY_SESSION_KEY = 'portos-runway-creative-task';
 const MAX_TASKS = 20;
+export const STALE_RUNNING_MS = 60 * 60 * 1000;
 
 const isTask = (value) => !!value && typeof value === 'object' && typeof value.id === 'string' && !!value.id;
 
 // An unsaved finished result exists only in the Runway workspace, so it is never evicted.
 export const isUnsaved = (task) => task.status === 'running' || (task.status === 'ready' && !Object.keys(task.savedAudio ?? {}).length);
+
+export const isStaleRunningTask = (task, now = Date.now()) => {
+  if (task?.status !== 'running' || !task.createdAt) return false;
+  const created = Date.parse(task.createdAt);
+  return Number.isFinite(created) && now - created >= STALE_RUNNING_MS;
+};
 
 export function loadTasks() {
   const stored = safeReadJsonStorage(TASKS_KEY, null);

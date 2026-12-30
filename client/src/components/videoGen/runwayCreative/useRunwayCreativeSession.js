@@ -18,9 +18,9 @@ export default function useRunwayCreativeSession({ routerSearchParams, setRouter
     const land = (value) => { if (read === usageRead.current) setUsage(value); };
     return runwayCreativeStatus(OPTIONS).then((status) => land(status.credits ?? null), () => land(null));
   }, []);
-  const [busy, setBusy] = useState(false);
+  const [busyKeys, setBusyKeys] = useState(() => new Set());
   const [error, setError] = useState(null);
-  const pending = useRef(false);
+  const pendingKeys = useRef(new Set());
   const initialRoute = useRef({ routerSearchParams, setRouterSearchParams, routerHasOAuth });
   const initial = useRef(null);
   useEffect(() => {
@@ -55,20 +55,27 @@ export default function useRunwayCreativeSession({ routerSearchParams, setRouter
     return () => { current = false; };
   }, []);
 
-  const act = useCallback(async (action) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
+  const act = useCallback(async (keyOrAction, maybeAction) => {
+    const key = typeof keyOrAction === 'string' ? keyOrAction : 'default';
+    const action = typeof keyOrAction === 'string' ? maybeAction : keyOrAction;
+    if (pendingKeys.current.has(key)) return;
+    pendingKeys.current.add(key);
+    setBusyKeys(new Set(pendingKeys.current));
     setError(null);
     try { await action(); }
     catch (err) {
       if (err.code === 'RUNWAY_CREATIVE_RECONNECT') { setConnected(false); setModels(null); }
       setError(err.message);
     }
-    finally { pending.current = false; setBusy(false); }
+    finally {
+      pendingKeys.current.delete(key);
+      setBusyKeys(new Set(pendingKeys.current));
+    }
   }, []);
 
-  const connect = () => act(async () => {
+  const isBusy = useCallback((key) => (key ? busyKeys.has(key) : busyKeys.size > 0), [busyKeys]);
+
+  const connect = () => act('connect', async () => {
     const { authorizationUrl } = await runwayCreativeConnect({ origin: window.location.origin }, OPTIONS);
     const url = new URL(authorizationUrl);
     if (url.origin !== 'https://mcp.runwayml.com' || url.pathname !== '/authorize') throw new Error('Runway returned an unexpected sign-in address.');
@@ -81,12 +88,15 @@ export default function useRunwayCreativeSession({ routerSearchParams, setRouter
     setCatalogStatus(result.catalog?.status ?? 'unavailable');
     if (result.catalog?.status === 'ready') setModels(result.models);
   }, []);
-  const refreshModels = useCallback(() => act(loadModels), [act, loadModels]);
-  const disconnect = () => act(async () => {
+  const refreshModels = useCallback(() => act('refreshModels', loadModels), [act, loadModels]);
+  const disconnect = () => act('disconnect', async () => {
     await runwayCreativeDisconnect(OPTIONS);
     setConnected(false);
     setModels(null);
     setCatalogStatus(null);
   });
-  return { connected, models, catalogStatus, usage, busy, error, setError, act, connect, disconnect, loadModels, refreshModels, refreshUsage };
+  return {
+    connected, models, catalogStatus, usage, busy: busyKeys.size > 0, isBusy, error, setError,
+    act, connect, disconnect, loadModels, refreshModels, refreshUsage,
+  };
 }

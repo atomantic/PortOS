@@ -38,10 +38,13 @@ export default function useRunwayCreativeTasks({ act, refreshUsage }) {
     return room;
   };
   // Lists a task this browser never recorded (a lost submit response, another browser). Nothing is submitted.
-  const retrieve = ({ taskId, kind: taskKind, model: taskModel }) => act(async () => {
-    commitTasks([{ id: taskId, kind: taskKind, model: taskModel, status: 'running' }, ...requireRoom()]);
+  const retrieve = ({ taskId, kind: taskKind, model: taskModel, at }) => act(`retrieve:${taskId}`, async () => {
+    commitTasks([{
+      id: taskId, kind: taskKind, model: taskModel, status: 'running',
+      createdAt: at || new Date().toISOString(),
+    }, ...requireRoom()]);
   });
-  const generate = (input, videoFile) => act(async () => {
+  const generate = (input, videoFile) => act('generate', async () => {
     requireRoom();
     let body = input;
     if (videoFile) {
@@ -53,7 +56,7 @@ export default function useRunwayCreativeTasks({ act, refreshUsage }) {
     const result = await runwayCreativeGenerate(body, OPTIONS).finally(() => { void refreshUsage(); });
     // Re-read after the await so a card changed meanwhile is kept.
     const current = makeRoom(tasksRef.current) ?? tasksRef.current;
-    const task = { ...input, id: result.id, kind: result.kind, status: 'running' };
+    const task = { ...input, id: result.id, kind: result.kind, status: 'running', createdAt: new Date().toISOString() };
     if (videoFile) task.uploadedReference = true;
     commitTasks([task, ...current.filter(item => item.id !== result.id)]);
   });
