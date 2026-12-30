@@ -431,4 +431,76 @@ describe('StoryboardPlayer', () => {
     expect(scrub.value).toBe('6');
     expect(screen.getByText('0:06.00 / 0:06.00')).toBeTruthy();
   });
+
+  it('keeps Pause enabled during playing temp-track replacement on an audio-only board with provisional duration 0', () => {
+    let now = 0;
+    let frame = null;
+    let paused = true;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frame = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { frame = null; });
+
+    const makeAudioOnlyBoard = (filename, name) => ({
+      aspectRatio: '16:9',
+      tempTrack: {
+        filename,
+        name,
+        sections: [{ id: 'sec-intro', label: 'Intro', at: 2 }],
+        lines: [],
+      },
+      beats: [],
+    });
+
+    const { container, rerender } = render(<StoryboardPlayer board={makeAudioOnlyBoard('audio-v1.mp3', 'Audio v1')} onTempTrack={() => {}} />);
+    const audio = container.querySelector('audio');
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 12 });
+    vi.spyOn(audio, 'paused', 'get').mockImplementation(() => paused);
+    const play = vi.spyOn(audio, 'play').mockImplementation(() => {
+      paused = false;
+      return Promise.resolve();
+    });
+    vi.spyOn(audio, 'pause').mockImplementation(() => { paused = true; });
+    fireEvent.loadedMetadata(audio);
+
+    const tick = (ms) => act(() => {
+      now = ms;
+      frame(now);
+    });
+
+    const scrub = screen.getByLabelText('Playhead');
+    fireEvent.change(scrub, { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(play).toHaveBeenCalledTimes(1);
+
+    audio.currentTime = 5.4;
+    tick(400);
+    expect(screen.getByText('0:05.40 / 0:12.00')).toBeTruthy();
+
+    // Replace temp track while playing on an empty-panel board: provisional duration is 0,
+    // playback continues, and Pause must stay enabled so the user can pause immediately.
+    rerender(<StoryboardPlayer board={makeAudioOnlyBoard('audio-v2.mp3', 'Audio v2')} onTempTrack={() => {}} />);
+    const pauseButton = screen.getByRole('button', { name: 'Pause' });
+    expect(pauseButton.disabled).toBe(false);
+    expect(scrub.max).toBe('0');
+    expect(screen.getByText('0:05.40 / 0:00.00')).toBeTruthy();
+
+    // Advance one pending frame, then click Pause before replacement metadata arrives.
+    tick(700);
+    expect(screen.getByText('0:05.70 / 0:00.00')).toBeTruthy();
+    fireEvent.click(pauseButton);
+
+    const playButton = screen.getByRole('button', { name: 'Play' });
+    expect(playButton.disabled).toBe(true);
+    expect(frame).toBeNull();
+
+    // Once replacement metadata resolves at 12s, playhead restores at 5.7s, Play re-enables,
+    // and playback stays paused instead of auto-resuming.
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 12 });
+    fireEvent.loadedMetadata(audio);
+    expect(screen.getByRole('button', { name: 'Play' }).disabled).toBe(false);
+    expect(scrub.max).toBe('12');
+    expect(scrub.value).toBe('5.7');
+    expect(screen.getByText('0:05.70 / 0:12.00')).toBeTruthy();
+    expect(play).toHaveBeenCalledTimes(1);
+  });
 });
