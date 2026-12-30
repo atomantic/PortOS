@@ -39,6 +39,10 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       resolve(CLIENT_ROOT, '../lint-no-file-url-to-path-import-meta.grit'),
       join(fixture, 'lint-no-file-url-to-path-import-meta.grit'),
     );
+    copyFileSync(
+      resolve(CLIENT_ROOT, '../lint-no-playwright-discouraged-waits.grit'),
+      join(fixture, 'lint-no-playwright-discouraged-waits.grit'),
+    );
     for (const name of BIOME_CONFIG_FILES) {
       copyFileSync(join(CLIENT_ROOT, name), join(root, name));
     }
@@ -317,6 +321,33 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       expect(diagnosticText(twDiagnostics[6])).toContain('(--...)');
       expect(diagnosticText(twDiagnostics[7])).toContain("trailing '!'");
       expect(diagnosticText(twDiagnostics[8])).toContain("trailing '!'");
+
+      const pwTestFile = `playwrightWaits.browser.test.${extension}`;
+      writeFileSync(
+        join(fixtureDir, pwTestFile),
+        [
+          'await page.waitForTimeout(250);',
+          "await page['waitForTimeout'](500);",
+          "await page.goto(url, { waitUntil: 'networkidle' });",
+          'await page.goto(url, { waitUntil: "networkidle" });',
+          "await page.goto(url, { waitUntil: 'load' });",
+          'await page.clock.runFor(500);',
+        ].join('\n'),
+      );
+      const pwResult = spawnSync(process.execPath, [
+        biome, 'lint', '--only=plugin', '--reporter=json', `src/components/${pwTestFile}`,
+      ], { cwd: root, encoding: 'utf8' });
+      expect(pwResult.error).toBeUndefined();
+      expect(pwResult.status, pwResult.stderr).toBe(1);
+      const { diagnostics: pwDiagnostics } = JSON.parse(pwResult.stdout);
+      expect(pwDiagnostics.map(({ category, severity, location }) => [
+        category, severity, location?.start?.line,
+      ])).toEqual([
+        ['plugin', 'error', 1],
+        ['plugin', 'error', 2],
+        ['plugin', 'error', 3],
+        ['plugin', 'error', 4],
+      ]);
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });
