@@ -2,6 +2,8 @@ import SHIPPED_PROVIDERS from '../../../../data.reference/providers.json';
 import { apiGenerationOptions } from '../../../../server/lib/aiToolkit/internal/generationOptions.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
 import { PROVIDER_GATEWAY_IDS } from '../../../../server/lib/provider/providerGateways.js';
+import { buildAgentGeneration } from '../../../../server/lib/opencodeConfig.js';
+import { CUSTOM_OPENAI_NAMESPACE } from '../../../../server/lib/serviceDefinitions.js';
 import { describe, it, expect } from 'vitest';
 import {
   ANTIGRAVITY_CONFIGURED_DEFAULT,
@@ -212,6 +214,26 @@ describe('generationControlsFor', () => {
     ['OpenCode Atlara', { id: 'opencode-atlara', type: 'tui', command: 'opencode', gatewayBacked: 'atlara' }, { temperature: true, topP: true, thinking: false }],
     ['cloud API provider', { id: 'anthropic', type: 'api', endpoint: 'https://api.anthropic.com/v1' }, null],
     ['vendor CLI', { id: 'claude-code', type: 'cli', command: 'claude' }, null],
+    // Codex, Hermes and Pi never read temperature, top_p or thinking from the
+    // provider record (no harness branch in server/lib/cliChildEnv.js or
+    // opencodeConfig.js), so a local or gateway record must not offer them.
+    ['shipped Codex Ollama', SHIPPED_PROVIDERS.providers['codex-ollama'], null],
+    ['shipped Codex LM Studio', SHIPPED_PROVIDERS.providers['codex-lmstudio'], null],
+    ['materialized Hermes on Ollama', { id: 'hermes.cli@ollama', type: 'cli', command: 'hermes', ollamaBacked: true }, null],
+    ['materialized Pi on a hosted gateway', { id: 'pi.cli@nvidia-nim', type: 'cli', command: 'pi', gatewayBacked: 'nvidia-nim' }, null],
+    // OpenCode on a custom OpenAI-compatible service forwards temperature and
+    // top_p; the gateway-style posture (no thinking toggle) applies to it.
+    ['OpenCode custom OpenAI-compatible', { id: 'opencode.cli@custom-openai', type: 'cli', command: 'opencode', customOpenaiBacked: true }, { temperature: true, topP: true, thinking: false }],
+    // Direct API sampling is forwarded only from a local backend
+    // (apiGenerationOptions returns {} otherwise), so neither a hosted gateway
+    // nor a custom OpenAI-compatible endpoint offers controls.
+    ['direct API on a hosted gateway', { id: 'openrouter-api', type: 'api', gatewayBacked: 'openrouter' }, null],
+    ['direct API on a custom OpenAI-compatible service', { id: 'custom-openai-api', type: 'api', customOpenaiBacked: true, endpoint: 'https://models.example.test/v1' }, null],
+    // Plain OpenCode with no backend marker has no namespace for buildAgentGeneration to key on.
+    ['plain OpenCode', { id: 'opencode', type: 'tui', command: 'opencode' }, null],
+    // The Claude harness forwards a thinking signal only through the persisted
+    // ollamaBacked marker (cliChildEnv.js); an endpoint alone does not qualify.
+    ['Claude harness on an Ollama endpoint without the marker', { id: 'claude-ollama-endpoint', type: 'tui', command: 'claude', endpoint: 'http://127.0.0.1:11434' }, null],
   ])('%s', (_label, provider, expected) => {
     expect(generationControlsFor(provider)).toEqual(expected);
   });
@@ -233,6 +255,29 @@ describe('generation controls match direct API forwarding', () => {
       temperature: options.temperature === generation.temperature,
       topP: options.top_p === generation.topP,
       thinking: typeof (options.think ?? options.chat_template_kwargs?.enable_thinking) === 'boolean',
+    };
+
+    expect(generationControlsFor(provider)).toEqual(Object.values(controls).some(Boolean) ? controls : null);
+  });
+});
+
+describe('generation controls match OpenCode forwarding', () => {
+  // buildAgentGeneration keys on the OpenCode namespace; a namespace with no
+  // THINKING_STYLE row forwards nothing, so the editor must hide the block.
+  const generation = { temperature: 0.73, topP: 0.91, thinking: false };
+  const providerFor = (id, marker) => ({ id: `opencode-${id}`, type: 'tui', command: 'opencode', ...marker });
+  const cases = [
+    ...Object.keys(LOCAL_RUNTIME_MANAGE_URLS).map((id) => [id, providerFor(id, { [`${id}Backed`]: true })]),
+    ...PROVIDER_GATEWAY_IDS.map((id) => [id, providerFor(id, { gatewayBacked: id })]),
+    ['portos-custom', providerFor(CUSTOM_OPENAI_NAMESPACE, { customOpenaiBacked: true })],
+  ];
+
+  it.each(cases)('OpenCode namespace %s', (key, provider) => {
+    const build = buildAgentGeneration(generation, key);
+    const controls = {
+      temperature: build?.temperature === generation.temperature,
+      topP: build?.topP === generation.topP,
+      thinking: typeof (build?.think ?? build?.chat_template_kwargs?.enable_thinking) === 'boolean',
     };
 
     expect(generationControlsFor(provider)).toEqual(Object.values(controls).some(Boolean) ? controls : null);
