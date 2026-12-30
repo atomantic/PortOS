@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   previewFilmClips: vi.fn(),
   queueFilmClips: vi.fn(),
   createFilmFrameLoop: vi.fn(),
+  setFilmEndFrameFromNextShot: vi.fn(),
+  tradeFilmShotFrames: vi.fn(),
   getVideoGenModelContext: vi.fn(async () => ({
     usableBackends: ['grok', 'gemini', 'local', 'fal', 'reactor', 'google'],
     models: [{ id: 'text', name: 'Text only', supportedModes: ['text'] }, { id: 'local-video', name: 'Local clip', supportedModes: ['image'] }],
@@ -23,6 +25,8 @@ vi.mock('../../../services/apiFilm', () => ({
   previewFilmClips: mocks.previewFilmClips,
   queueFilmClips: mocks.queueFilmClips,
   createFilmFrameLoop: mocks.createFilmFrameLoop,
+  setFilmEndFrameFromNextShot: mocks.setFilmEndFrameFromNextShot,
+  tradeFilmShotFrames: mocks.tradeFilmShotFrames,
 }));
 const collectPaidMediaJob = vi.hoisted(() => vi.fn(async (jobId) => ({ jobId })));
 vi.mock('../../../services/apiMediaJobs.js', () => ({ collectPaidMediaJob }));
@@ -430,5 +434,47 @@ describe('A shot\'s own references, end frame and loop', () => {
     await show({ shot: SHOT });
     fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
     expect(screen.getByText(/A loop needs two frames/)).toBeInTheDocument();
+  });
+});
+
+describe('FilmShotInlineRender frame joins (#27770)', () => {
+  it('sends the frames on screen, adopts the saved shot settings, and saves layout only with the shot', async () => {
+    const end = { filename: 'end.png', name: 'Ending', src: '/data/images/end.png' };
+    const shot = { ...SHOT, takes: [...SHOT.takes, end] };
+    const work = { id: 'wr-1' };
+    mocks.setFilmEndFrameFromNextShot.mockResolvedValue({ filename: 'next.png', work });
+    mocks.tradeFilmShotFrames.mockResolvedValue({ filename: 'end.png', work });
+    mocks.previewFilmClips.mockResolvedValue({
+      lane: 'grok', model: null, estimateUsd: null, skipped: [],
+      shots: [{ shotId: 'shot-18', clipSec: 6, prompt: 'Push', sentPrompt: 'Push', promptAdditions: [], layoutSkipped: 'Grok needs a clip reference to use the start frame for layout only' }],
+    });
+    const onSaved = vi.fn();
+    const onPatch = vi.fn();
+    const view = (entry) => (
+      <MemoryRouter>
+        <FilmShotInlineRender workId="wr-1" shot={shot} revision={{ ...REVISION, finishing: { revision: 'f1' } }} stable
+          entry={entry} onPatch={onPatch} onSaved={onSaved} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view({ endFrame: 'end.png' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    await chooseRenderer('grok');
+    const base = { id: REVISION.id, contentHash: REVISION.contentHash };
+    const seen = { draftVersionId: REVISION.id, expectedContentHash: REVISION.contentHash, expectedFinishingRevision: 'f1' };
+
+    fireEvent.click(screen.getByRole('button', { name: 'End frame from next shot' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(work, base, { finishing: true }));
+    expect(mocks.setFilmEndFrameFromNextShot).toHaveBeenCalledExactlyOnceWith('wr-1', 'shot-18', seen, { silent: true });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Trade start and end' }));
+    await waitFor(() => expect(mocks.tradeFilmShotFrames).toHaveBeenCalledExactlyOnceWith('wr-1', 'shot-18', { ...seen, startStill: 'shot18.png' }, { silent: true }));
+    // The old end frame is now the one the clip starts from.
+    await waitFor(() => expect(screen.getByLabelText('Start frame')).toHaveValue('end.png'));
+
+    fireEvent.click(screen.getByLabelText(/Start frame for layout only/));
+    expect(onPatch).toHaveBeenCalledWith({ startFrameLayout: true });
+    rerender(view({ endFrame: 'end.png', startFrameLayout: true }));
+    expect(screen.getByLabelText(/Start frame for layout only/)).toBeChecked();
+    expect(await screen.findByText(/The clip starts on the start frame\. Grok needs a clip reference/)).toBeInTheDocument();
   });
 });

@@ -679,4 +679,33 @@ describe('A clip\'s own references and end frame', () => {
     expect(sent).not.toHaveProperty('lastImageFile');
     expect(shot.skippedReferences).toEqual([]);
   });
+
+  it('leads a Grok clip with the references and sends the start frame for layout only, and does not retry it once that changes', async () => {
+    const { shot, sent } = await directed({ clipReferences: references.slice(0, 1), startFrameLayout: true }, { lane: 'grok' });
+    expect(sent).toMatchObject({ sourceImageFile: 'lamp.png', referenceImageFiles: ['stairs.png'], grokOpening: 'layout' });
+    expect(sent.promptAdditions).toContainEqual(expect.objectContaining({ label: 'Start frame for layout only' }));
+    expect(shot).toMatchObject({ layoutSkipped: null, startFrameGuides: true });
+
+    const { workId, draftId } = sent.filmShot;
+    const snapshot = { draftVersionId: draftId };
+    const job = videoJob('fail', 'failed', workId, snapshot, 'A1');
+    job.params = { ...job.params, modelId: LOCAL, filmShot: sent.filmShot };
+    state.jobs = [job];
+    expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 1, changed: [] });
+    const work = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+    const changed = await request(app).put(`/api/writers-room/works/${workId}/versions/${draftId}/finishing`)
+      .send({ baseRevision: work.drafts.find((d) => d.id === draftId).finishing.revision, shots: { A1: { clipReferences: references.slice(0, 1) } } });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 0, changed: ['A1'] });
+  });
+
+  it('ignores layout only on another lane, or with no reference to lead, and says so', async () => {
+    const veo = await directed({ clipReferences: references.slice(0, 1), startFrameLayout: true }, { lane: 'google', model: 'veo-3.1-generate-001' });
+    expect(veo.sent).not.toHaveProperty('grokOpening');
+    expect(veo.shot.layoutSkipped).toMatch(/Only Grok/);
+    state.submit.mockClear();
+    const bare = await directed({ startFrameLayout: true }, { lane: 'grok' });
+    expect(bare.sent).not.toHaveProperty('grokOpening');
+    expect(bare.shot.layoutSkipped).toMatch(/needs a clip reference/);
+  });
 });

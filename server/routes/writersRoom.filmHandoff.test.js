@@ -3,7 +3,7 @@
  * for a shot is the last frame the cut shows of the previous shot's default video take.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
@@ -21,6 +21,7 @@ vi.mock('../services/instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknow
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
+const { filmScript } = await import('../lib/film/filmScript.js');
 const { filmShotSourceWindow } = await import('../lib/film/retime/shotSourceWindow.js');
 const { resolveFilmCut } = await import('../services/writersRoom/filmChapterCut.js');
 const { buildFfmpegArgs } = await import('../services/videoTimeline/local.js');
@@ -172,4 +173,103 @@ describe.skipIf(!ffmpeg)('Film handoff frame of a retimed shot', () => {
     const window = filmShotSourceWindow({ startSec: 0, endSec: 2 }, settings, { durationSec: TAKES[take].seconds, fps });
     expect(nearest(shown[0], source)).toBe(Math.round(window.firstFrameSec * fps));
   }, 120_000);
+});
+
+describe('Joining Film shots by their frames (#27770)', () => {
+  // J1 has its two frames, J2 opens on a still, J3 on a clip from 1 s in, J4 has nothing and the credits follow.
+  const JOINS = [
+    'INT. ROOM - DAY',
+    '[[SHOT J1 2s]]', '[[TAKE open.png | Still]]', '[[TAKE close.png | Still]]', 'One.',
+    '[[SHOT J2 2s]]', '[[TAKE next.png | Still]]', 'Two.',
+    '[[SHOT J3 2s]]', '[[TAKE walk.mp4 | Clip]]', '[[TAKE third.png | Still]]', 'Three.',
+    '[[SHOT J4 2s]]', 'Four.',
+  ].join('\n');
+
+  beforeAll(async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    for (const name of ['open', 'close', 'next', 'third']) await writeFile(join(PATHS.images, `${name}.png`), 'png');
+  });
+
+  const read = async (workId) => (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+  async function film(script = JOINS, shots = null) {
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
+    await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: script });
+    if (shots) {
+      const saved = await request(app).put(`/api/writers-room/works/${work.id}/versions/${(await read(work.id)).activeDraftVersionId}/finishing`)
+        .send({ baseRevision: null, shots });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    }
+    return work.id;
+  }
+  // What the page holds: the saved draft it read.
+  async function seen(workId) {
+    const work = await read(workId);
+    const draft = work.drafts.find((item) => item.id === work.activeDraftVersionId);
+    return { draftVersionId: draft.id, expectedContentHash: draft.contentHash, expectedFinishingRevision: draft.finishing?.revision ?? null };
+  }
+  const joinFrames = async (workId, shotId, action, extra = {}) => request(app)
+    .post(`/api/writers-room/works/${workId}/film/shots/${shotId}/${action}`).send({ ...await seen(workId), ...extra });
+  async function after(workId, shotId) {
+    const work = await read(workId);
+    const draft = work.drafts.find((item) => item.id === work.activeDraftVersionId);
+    return {
+      takes: filmScript(work.activeDraftBody).scenes.find((shot) => shot.sceneId === shotId).takes.map((take) => take.filename),
+      finishing: draft.finishing?.shots?.[shotId] ?? null,
+    };
+  }
+
+  it('files the next shot\'s still after the shot\'s takes and ends the clip on it, in one save', async () => {
+    const workId = await film();
+    const res = await joinFrames(workId, 'J1', 'end-from-next');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.filename).toBe('next.png');
+    expect(res.body.work.activeDraftBody).toContain('[[TAKE next.png | From next shot]]');
+    expect(await after(workId, 'J1')).toEqual({ takes: ['open.png', 'close.png', 'next.png'], finishing: { endFrame: 'next.png' } });
+  });
+
+  it.skipIf(!ffmpeg)('takes the first picture the cut shows of the next shot\'s clip', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24:duration=3', '-pix_fmt', 'yuv420p', join(PATHS.videos, 'walk.mp4')] });
+    expect(made.ok).toBe(true);
+    const workId = await film(JOINS, { J3: { clipStartSec: 0.5 } });
+    const res = await joinFrames(workId, 'J2', 'end-from-next');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.filename).toBe('handoff-walk-500.png');
+    expect(await after(workId, 'J2')).toEqual({ takes: ['next.png', 'handoff-walk-500.png'], finishing: { endFrame: 'handoff-walk-500.png' } });
+  });
+
+  it('refuses with a plain reason and saves nothing', async () => {
+    const workId = await film(`${JOINS}\n[[SHOT J5 2s]]\n[[TAKE lost.png | Still]]\n[[SHOT J6 2s]]\n[[TAKE open.png | Still]]\nSix.`);
+    const before = (await read(workId)).activeDraftBody;
+    for (const [shotId, reason] of [['J3', /J4 has no usable take/], ['J4', /start frame first/], ['J6', /last shot/]]) {
+      const res = await joinFrames(workId, shotId, 'end-from-next');
+      expect([res.status, res.body.error]).toEqual([409, expect.stringMatching(reason)]);
+    }
+    const missing = await joinFrames(await film(JOINS.replace('next.png', 'lost.png')), 'J1', 'end-from-next');
+    expect([missing.status, missing.body.error]).toEqual([409, expect.stringMatching(/lost\.png is not in the gallery/)]);
+    expect((await read(workId)).activeDraftBody).toBe(before);
+  });
+
+  it('refuses a picture seen before the shot settings changed', async () => {
+    const workId = await film();
+    const res = await joinFrames(workId, 'J1', 'end-from-next', { expectedFinishingRevision: 'stale' });
+    expect([res.status, res.body.code]).toEqual([409, 'FINISHING_CONFLICT']);
+    expect(await after(workId, 'J1')).toEqual({ takes: ['open.png', 'close.png'], finishing: null });
+  });
+
+  it('trades the start and end frames, and the cut keeps playing its clip', async () => {
+    const script = JOINS.replace('[[TAKE open.png | Still]]', '[[TAKE walk.mp4 | Clip]]\n[[TAKE open.png | Still]]');
+    const workId = await film(script, { J1: { endFrame: 'close.png', mirror: true } });
+    const res = await joinFrames(workId, 'J1', 'trade-frames', { startStill: 'open.png' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await after(workId, 'J1')).toEqual({ takes: ['walk.mp4', 'close.png', 'open.png'], finishing: { endFrame: 'open.png', mirror: true } });
+  });
+
+  it('makes the old end frame the shot\'s picture when its still is what the cut shows', async () => {
+    const workId = await film(JOINS, { J1: { endFrame: 'close.png' } });
+    expect((await joinFrames(workId, 'J1', 'trade-frames', { startStill: 'open.png' })).status).toBe(200);
+    expect(await after(workId, 'J1')).toEqual({ takes: ['close.png', 'open.png'], finishing: { endFrame: 'open.png' } });
+    const none = await joinFrames(await film(), 'J1', 'trade-frames', { startStill: 'open.png' });
+    expect([none.status, none.body.code]).toEqual([409, 'FILM_TRADE_NO_END_FRAME']);
+  });
 });

@@ -1,46 +1,126 @@
 /**
- * Film "Start from previous shot" (#24998): the last frame the cut shows of the previous shot's clip,
- * extracted into the gallery so the open shot can list it as a still take and render its clip from it.
+ * Joining Film shots by their frames: "Start from previous shot" (#24998), "End frame from next shot" and
+ * "Trade start and end" (#27770).
  *
  * Sibling of Music Video's Continue from previous (services/musicVideo/continueShot.js); both extract through
- * lib/video/handoffFrame.js. The previous shot is the one before it in the active draft; its clip is its default
- * video take, and the frame follows its finishing start, speed and reverse (`filmShotSourceWindow`).
+ * lib/video/handoffFrame.js. A neighbour is the shot before or after it in the active draft, and a clip frame
+ * follows that shot's finishing start, speed and reverse (`filmShotSourceWindow`).
  */
 import { existsSync } from 'node:fs';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../../lib/ffmpeg.js';
-import { filmScript } from '../../../lib/film/filmScript.js';
+import {
+  filmDefaultTake, filmScript, insertFilmTake, moveFilmTakeFirst, setFilmStartStill, stableFilmShotIds,
+} from '../../../lib/film/filmScript.js';
+import { shotEndFrame } from '../../../lib/film/shotFrames.js';
+import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { filmShotSourceWindow } from '../../../lib/film/retime/shotSourceWindow.js';
 import { extractHandoffFrame } from '../../../lib/video/handoffFrame.js';
 import { writeLocalImageSidecarIfMissing } from '../../imageGen/imageRecords.js';
-import { getWorkWithBody } from '../local.js';
+import { getWorkWithBody, saveDraftShotTakes } from '../local.js';
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
+
+// The gallery frame the cut shows first or last (`edge`) of `shot`'s clip `take`.
+async function clipFrame(shot, take, finishing, edge) {
+  const videoPath = safeUnder(PATHS.videos, take.filename);
+  if (!videoPath || !existsSync(videoPath)) throw refuse(`Shot ${shot.sceneId}'s clip ${take.filename} is not in the gallery.`, 'FILM_HANDOFF_CLIP_MISSING');
+  const geometry = await probeVideoGeometry(videoPath);
+  if (!(geometry?.durationSec > 0)) throw refuse(`Could not read the length of shot ${shot.sceneId}'s clip.`, 'FILM_HANDOFF_CLIP_UNREADABLE', 422);
+  const window = filmShotSourceWindow(shot, finishing?.shots?.[shot.sceneId], { durationSec: geometry.durationSec, fps: geometry.fps });
+  const atSec = edge === 'first' ? window.firstFrameSec : window.lastFrameSec;
+  const filename = await extractHandoffFrame({
+    videoPath, clipId: take.filename.replace(/\.[^.]+$/, ''), atSec, stampSidecar: writeLocalImageSidecarIfMissing,
+    source: { handoffFrom: { clip: take.filename, atSec } },
+    describe: `shot ${shot.sceneId}'s ${edge} frame`, failureCode: 'FILM_HANDOFF_FRAME_FAILED',
+  });
+  console.log(`🎞️ Film handoff frame: ${shot.sceneId} clip at ${atSec}s of ${geometry.durationSec.toFixed(2)}s`);
+  return { filename, atSec };
+}
+
+const activeFinishing = (manifest) => manifest.drafts?.find(draft => draft.id === manifest.activeDraftVersionId)?.finishing;
+
+function savedShot(scenes, shotId) {
+  const index = scenes.findIndex(shot => shot.sceneId === shotId);
+  if (index < 0) throw refuse(`Shot ${shotId} is not in the saved script. Save the script first.`, 'FILM_HANDOFF_SHOT_NOT_FOUND', 404);
+  return index;
+}
 
 /** Extract the previous shot's out-frame for `shotId` of the work's active draft. Resolves `{ filename, atSec, fromShotId }`. */
 export async function createFilmHandoffFrame(workId, shotId) {
   const { manifest, body } = await getWorkWithBody(workId);
   const { scenes } = filmScript(body);
-  const index = scenes.findIndex(shot => shot.sceneId === shotId);
-  if (index < 0) throw refuse(`Shot ${shotId} is not in the saved script. Save the script first.`, 'FILM_HANDOFF_SHOT_NOT_FOUND', 404);
-  const previous = scenes[index - 1];
+  const previous = scenes[savedShot(scenes, shotId) - 1];
   if (!previous) throw refuse('This is the first shot, so there is no previous shot to start from.', 'FILM_HANDOFF_NO_PREVIOUS_SHOT');
   const take = previous.takes.find(item => item.video && item.review !== 'rejected');
   if (!take) throw refuse(`Shot ${previous.sceneId} has no video take yet. Render or keep its clip first.`, 'FILM_HANDOFF_NO_PREVIOUS_CLIP');
-  const videoPath = safeUnder(PATHS.videos, take.filename);
-  if (!videoPath || !existsSync(videoPath)) throw refuse(`Shot ${previous.sceneId}'s clip ${take.filename} is not in the gallery.`, 'FILM_HANDOFF_CLIP_MISSING');
-  const geometry = await probeVideoGeometry(videoPath);
-  if (!(geometry?.durationSec > 0)) throw refuse(`Could not read the length of shot ${previous.sceneId}'s clip.`, 'FILM_HANDOFF_CLIP_UNREADABLE', 422);
-  const active = manifest.drafts?.find(draft => draft.id === manifest.activeDraftVersionId);
-  const { lastFrameSec: atSec } = filmShotSourceWindow(previous, active?.finishing?.shots?.[previous.sceneId], {
-    durationSec: geometry.durationSec, fps: geometry.fps,
+  return { ...await clipFrame(previous, take, activeFinishing(manifest), 'last'), fromShotId: previous.sceneId };
+}
+
+// A take is filed under a shot by its SHOT note, so the shot needs one of its own.
+function filableShot(body, shotId) {
+  const { scenes } = filmScript(body);
+  const shot = scenes[savedShot(scenes, shotId)];
+  if (!stableFilmShotIds(scenes).has(shotId)) throw refuse(`Shot ${shotId} needs its own [[SHOT]] note first.`, 'FILM_HANDOFF_SHOT_UNSTABLE');
+  return shot;
+}
+
+const saved = (filename, { manifest, body }) => ({ filename, work: { ...manifest, activeDraftBody: body } });
+
+/**
+ * List the first picture the next shot shows in the cut as a still take of `shotId`, and end this shot's clip on it.
+ * The still goes after the existing takes, so the cut and the start still stay. Resolves `{ filename, work }`.
+ */
+export async function setFilmEndFrameFromNextShot(workId, shotId, input) {
+  const { manifest, body } = await getWorkWithBody(workId);
+  const { scenes } = filmScript(body);
+  const index = savedShot(scenes, shotId);
+  // Without a start still of its own, the new frame would become both ends.
+  if (!filmDefaultTake(filableShot(body, shotId), { kind: 'still' })) {
+    throw refuse('Give this shot a start frame first.', 'FILM_HANDOFF_NO_START_STILL');
+  }
+  const next = scenes[index + 1];
+  if (!next) throw refuse('This is the last shot, so there is no next shot to end on.', 'FILM_HANDOFF_NO_NEXT_SHOT');
+  if (next.creditsCard) throw refuse(`Shot ${next.sceneId} is a credits card, so it has no frame to end on.`, 'FILM_HANDOFF_NEXT_CREDITS');
+  const take = filmDefaultTake(next);
+  if (!take) throw refuse(`Shot ${next.sceneId} has no usable take yet. Render or attach one first.`, 'FILM_HANDOFF_NO_NEXT_TAKE');
+  if (!take.video && !resolveGalleryImage(take.filename)) {
+    throw refuse(`Shot ${next.sceneId}'s still ${take.filename} is not in the gallery.`, 'FILM_HANDOFF_STILL_MISSING');
+  }
+  const filename = take.video ? (await clipFrame(next, take, activeFinishing(manifest), 'first')).filename : take.filename;
+  return saved(filename, await saveDraftShotTakes(workId, shotId, input, (current, entry) => {
+    const listedBody = insertFilmTake(current, shotId, filename, 'From next shot');
+    const shot = filableShot(listedBody, shotId);
+    if (shot.takes.find(item => item.filename === filename)?.review === 'rejected') {
+      throw refuse('You rejected this picture on this shot. Clear its rejection first.', 'FILM_HANDOFF_FRAME_REJECTED');
+    }
+    if (filmDefaultTake(shot, { kind: 'still' }).filename === filename) {
+      throw refuse('The next shot opens on this shot\'s start frame.', 'FILM_HANDOFF_SAME_FRAME');
+    }
+    return { body: listedBody, entry: { ...entry, endFrame: filename } };
+  }));
+}
+
+/**
+ * Swap the start still on screen (`startStill`) with the saved end frame, in one save. A clip the cut plays stays
+ * first. With no clip in the cut the cut shows the start still, so it shows the new one. Resolves `{ filename, work }`.
+ */
+export async function tradeFilmShotFrames(workId, shotId, { startStill, ...input }) {
+  let filename;
+  const result = await saveDraftShotTakes(workId, shotId, input, (body, entry) => {
+    const shot = filableShot(body, shotId);
+    const end = shotEndFrame(shot, entry);
+    if (!end) throw refuse('Choose an end frame first.', 'FILM_TRADE_NO_END_FRAME');
+    const start = shot.takes.find(item => !item.video && item.filename === startStill && item.review !== 'rejected');
+    if (!start) throw refuse('The start frame is missing or rejected on this shot.', 'FILM_TRADE_NO_START_STILL');
+    if (start.filename === end.filename) throw refuse('The start and end frames are the same picture.', 'FILM_TRADE_SAME_FRAME');
+    const missing = [start, end].find(item => !resolveGalleryImage(item.filename));
+    if (missing) throw refuse(`${missing.filename} is not in the gallery.`, 'FILM_TRADE_FRAME_MISSING');
+    filename = end.filename;
+    // `setFilmStartStill` keeps the playing take first; when that take is a still, the new start replaces it.
+    const traded = filmDefaultTake(shot).video ? setFilmStartStill(body, shotId, filename) : moveFilmTakeFirst(body, shotId, filename);
+    return { body: traded, entry: { ...entry, endFrame: start.filename } };
   });
-  const filename = await extractHandoffFrame({
-    videoPath, clipId: take.filename.replace(/\.[^.]+$/, ''), atSec, stampSidecar: writeLocalImageSidecarIfMissing,
-    source: { handoffFrom: { clip: take.filename, atSec } },
-    describe: `shot ${previous.sceneId}'s last frame`, failureCode: 'FILM_HANDOFF_FRAME_FAILED',
-  });
-  console.log(`🎞️ Film handoff frame for ${shotId}: ${previous.sceneId} clip at ${atSec}s of ${geometry.durationSec.toFixed(2)}s`);
-  return { filename, atSec, fromShotId: previous.sceneId };
+  return saved(filename, result);
 }

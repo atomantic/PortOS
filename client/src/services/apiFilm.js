@@ -39,6 +39,15 @@ export const saveFilmStartFrame = (id, shotId, input, options = {}) => request(`
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
+// Join shots by their frames: end on the next shot's first picture, or trade the start and end frames. Both resolve `{ filename, work }`.
+export const setFilmEndFrameFromNextShot = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/end-from-next`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
+export const tradeFilmShotFrames = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/trade-frames`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 // A silent looping clip of the shot's own stills, encoded on this machine. Resolves `{ filename, seconds, work }`.
 export const createFilmFrameLoop = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/frame-loop`, {
   ...options, method: 'POST', body: JSON.stringify(input),

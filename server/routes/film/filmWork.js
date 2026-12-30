@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmStillCheckSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, writersRoomFilmNextFrameSchema, writersRoomFilmTradeFramesSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -220,6 +220,23 @@ router.post('/works/:id/film/shots/:shotId/handoff-frame', asyncHandler(async (r
   validateRequest(emptyQuerySchema, req.query);
   const { createFilmHandoffFrame } = await import('../../services/writersRoom/film/handoff.js');
   res.json(await createFilmHandoffFrame(req.params.id, req.params.shotId));
+}));
+
+// Join shots by their frames (#27770): the next shot's opening picture becomes this shot's end frame, or the two frames trade places.
+router.post('/works/:id/film/shots/:shotId/end-from-next', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(writersRoomFilmNextFrameSchema, req.body ?? {});
+  const { setFilmEndFrameFromNextShot } = await import('../../services/writersRoom/film/handoff.js');
+  res.json(await setFilmEndFrameFromNextShot(req.params.id, shotId, input));
+}));
+
+router.post('/works/:id/film/shots/:shotId/trade-frames', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(writersRoomFilmTradeFramesSchema, req.body ?? {});
+  const { tradeFilmShotFrames } = await import('../../services/writersRoom/film/handoff.js');
+  res.json(await tradeFilmShotFrames(req.params.id, shotId, input));
 }));
 
 // Film start check (#27727): compare each played clip's first picture with its start still. Local and read-only.

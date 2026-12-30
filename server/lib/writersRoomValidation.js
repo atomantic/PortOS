@@ -374,6 +374,18 @@ export const writersRoomFilmStartFrameSchema = z.object({
   signature: z.string().min(1).max(FILM_START_SIGNATURE_MAX),
 }).strict();
 
+// Join shots by their frames (services/writersRoom/film/handoff.js): the saved draft and shot settings the director saw.
+export const writersRoomFilmNextFrameSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedFinishingRevision: z.string().max(128).nullable(),
+}).strict();
+
+// Trading needs the start still on screen too, which may differ from the shot's default one.
+export const writersRoomFilmTradeFramesSchema = writersRoomFilmNextFrameSchema.extend({
+  startStill: z.string().max(500).regex(FILM_PICTURE_FILE),
+});
+
 // A loop of one shot's own stills (services/writersRoom/film/frameLoop.js): which ones in order, and how long each stays up.
 export const writersRoomFilmLoopSchema = z.object({
   draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),

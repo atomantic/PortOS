@@ -36,6 +36,7 @@ export function cleanShotFinishing(entry) {
   if (clipReferences?.length) cleaned.clipReferences = clipReferences;
   if (typeof entry.endFrame === 'string' && FILM_PICTURE_FILE.test(entry.endFrame)) cleaned.endFrame = entry.endFrame;
   if (typeof entry.endFramePrompt === 'string' && entry.endFramePrompt.trim()) cleaned.endFramePrompt = entry.endFramePrompt;
+  if (entry.startFrameLayout === true) cleaned.startFrameLayout = true;
   // Absent means 0 (or off) for these, so a zero or false is dropped rather than stored.
   if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(MAX_VOLUME, entry.clipVolume);
   if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;
