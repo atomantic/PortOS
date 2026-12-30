@@ -3,11 +3,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./childProcess.js', async importOriginal => ({ ...await importOriginal(), spawn: vi.fn() }));
-vi.mock('./bufferedSpawn.js', async importOriginal => ({
-  ...await importOriginal(), killProcessTree: vi.fn(),
-}));
 const { spawn } = await import('./childProcess.js');
-const { killProcessTree } = await import('./bufferedSpawn.js');
 const { runCliProviderPrompt } = await import('./cliProviderRun.js');
 
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
@@ -18,7 +14,7 @@ describe('review process progress at the CLI boundary', () => {
   it.each(['no-output', 'output-open', 'exit-drain'])('reports %s at the deadline without accepting partial output', async phase => {
     vi.useFakeTimers();
     const child = Object.assign(new EventEmitter(), {
-      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), killed: false,
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(),
     });
     spawn.mockReturnValue(child);
     const pending = runCliProviderPrompt({ provider: { id: 'grok-cli', type: 'cli', command: 'grok' }, model: 'grok-4.7',
@@ -41,13 +37,13 @@ describe('review process progress at the CLI boundary', () => {
     expect(result.error).toContain('timed out');
     expect(result.exitCode).toBeUndefined();
     expect(JSON.stringify(result.diagnostics)).not.toContain('private transcript');
-    expect(killProcessTree).toHaveBeenCalledOnce();
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
     child.emit('close', 0); // a late close must not turn failure into a verdict
   });
   it('lets active reasoning exceed the wall clock and stops only after a full silence window', async () => {
     vi.useFakeTimers();
     const child = Object.assign(new EventEmitter(), {
-      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), killed: false,
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(),
     });
     spawn.mockReturnValue(child);
     const onActivity = vi.fn();
@@ -59,14 +55,14 @@ describe('review process progress at the CLI boundary', () => {
       await vi.advanceTimersByTimeAsync(1799999);
       child.stdout.emit('data', Buffer.from(JSON.stringify({ type: 'thought', data: 'private reasoning' }) + '\n'));
     }
-    expect(killProcessTree).not.toHaveBeenCalled();
+    expect(child.kill).not.toHaveBeenCalled();
     expect(onActivity).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(1800000);
     const result = await pending;
     expect(result).toMatchObject({ code: 'REVIEWER_PROCESS_TIMEOUT', error: 'Provider call inactive for 1800000ms',
       diagnostics: { cli: { phase: 'output-open', idleMs: 1800000, inactivityTimeoutMs: 1800000, thoughtEvents: 3 } } });
     expect(result.diagnostics.cli.elapsedMs).toBeGreaterThan(600000);
-    expect(killProcessTree).toHaveBeenCalledOnce();
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM');
     expect(JSON.stringify(result.diagnostics)).not.toContain('private reasoning');
   });
 

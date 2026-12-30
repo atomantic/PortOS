@@ -54,6 +54,37 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('pushes in a repository with a pre-push 
     await vi.waitFor(() => expect(isPidAlive(pid, { ignoreLinuxZombies: true })).toBe(false), { timeout: 5000 });
   });
 
+  // Git and its pipes close at once, which must not call off the SIGKILL. Only the grace period is simulated.
+  it('kills a hook that ignores SIGTERM and closed its output', async () => {
+    await commitFile('local.txt');
+    const pidFile = join(scratch, 'hook.pid');
+    await installHook(`trap "" TERM; echo $$ > '${pidFile}'; exec sleep 60 >/dev/null 2>&1`);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const controller = new AbortController();
+    const alive = pid => isPidAlive(pid, { ignoreLinuxZombies: true });
+    let pid;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const push = execGit(['push', 'origin', 'main'], repo, { ...GIT_PUSH_OPTIONS, signal: controller.signal });
+      const stopped = expect(push).rejects.toMatchObject({ code: 'ABORT_ERR' });
+      pid = await vi.waitFor(async () => {
+        const written = Number(await readFile(pidFile, 'utf8'));
+        expect(written).toBeGreaterThan(0);
+        return written;
+      }, { timeout: 5000 });
+      controller.abort();
+      await stopped;
+      vi.advanceTimersByTime(19_999);
+      expect(alive(pid)).toBe(true);
+      vi.advanceTimersByTime(1);
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('git push ignored SIGTERM'));
+    } finally {
+      vi.useRealTimers();
+      if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
+    }
+  });
+
   it('reports the reason a hook gives, wherever it prints it and however long its log is', async () => {
     await commitFile('local.txt');
     const log = 'i=0; while [ $i -lt 60 ]; do echo "checking file number $i"; i=$((i+1)); done';

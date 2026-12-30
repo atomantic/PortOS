@@ -11,7 +11,7 @@ import { spawn } from './childProcess.js';
 import { safeChildProcessEnv, safeChildProcessOptions, withoutServerSecretsEnv } from './processEnv.js';
 import { createLineReader, createOutputTail } from './streamLines.js';
 import { basename } from 'node:path';
-import { killProcessTree, terminateWithEscalation } from './bufferedSpawn.js';
+import { killProcessTree, terminateWithEscalation, waitForGroupExit } from './bufferedSpawn.js';
 import { trackDetachedGroup } from './credentialBootstrap.js';
 
 /** How often `isCancelled` is asked: a second is under human perception for "I closed it and it stopped" and costs nothing against a command running minutes or hours. */
@@ -19,24 +19,6 @@ const CANCEL_POLL_MS = 1_000;
 
 /** Past the SIGKILL escalation, how long a cancelled group may take to disappear before the caller is released anyway. */
 const GROUP_EXIT_SLACK_MS = 1_000;
-const GROUP_EXIT_POLL_MS = 50;
-
-/** Resolve true once no process remains in the group (`kill(-pid, 0)` reports ESRCH), or false at the deadline. */
-function waitForGroupExit(pid, deadlineMs) {
-  const until = Date.now() + deadlineMs;
-  return new Promise((resolve) => {
-    const poll = () => {
-      try {
-        process.kill(-pid, 0);
-      } catch (err) {
-        if (err.code === 'ESRCH') return resolve(true);
-      }
-      if (Date.now() >= until) return resolve(false);
-      setTimeout(poll, GROUP_EXIT_POLL_MS);
-    };
-    poll();
-  });
-}
 
 /**
  * @param {string} cmd

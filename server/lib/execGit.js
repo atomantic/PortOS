@@ -47,8 +47,8 @@ globalThis.__portosAssertGitWorkSettled = assertGitWorkSettled;
 /** Loaded on demand: only a push that is stopped needs it, and most modules reach this file. */
 async function stopGroup(child) {
   try {
-    const { terminateWithEscalation } = await import('./bufferedSpawn.js');
-    child.once('close', terminateWithEscalation(child, { processGroup: true, graceMs: GROUP_STOP_GRACE_MS, label: 'git push' }));
+    const { terminateInBackground } = await import('./bufferedSpawn.js');
+    terminateInBackground(child, { processGroup: true, graceMs: GROUP_STOP_GRACE_MS, label: 'git push' });
   } catch (error) { console.error(`❌ Could not stop the Git process group: ${error.message}`); }
 }
 

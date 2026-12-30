@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+import { once } from 'node:events';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { isProcessAlive } from '../test/processAlive.js';
 
 // Wrap the REAL resolveWindowsExecutable in a spy (not a stub) so every
@@ -9,7 +10,13 @@ vi.mock('./bufferedSpawn.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, resolveWindowsExecutable: vi.fn(actual.resolveWindowsExecutable) };
 });
+// The real spawn, spied so a test can await the child's own `close`.
+vi.mock('./childProcess.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, spawn: vi.fn(actual.spawn) };
+});
 
+const { spawn } = await import('./childProcess.js');
 const { pickCliProvider, runCliProviderPrompt } = await import('./cliProviderRun.js');
 const { resolveWindowsExecutable } = await import('./bufferedSpawn.js');
 const { resolveBootstrapEnv } = await import('./credentialBootstrap.js');
@@ -554,6 +561,94 @@ describe('runCliProviderPrompt — credential-bootstrap process-group teardown',
       .then(() => true, () => false);
     if (!reaped) process.kill(grandchildPid, 'SIGKILL');
     expect(reaped).toBe(true);
+  });
+});
+
+// #27848. Real processes on a fake clock: only the grace period is simulated.
+describe.skipIf(process.platform === 'win32')('runCliProviderPrompt — SIGKILL escalation', () => {
+  const GRACE_MS = 5000;
+  // Each harness prints its pid once its SIGTERM behavior is in place, then lets
+  // go of the output pipes, so a wrapper that dies first closes the child while
+  // the harness is still in the group.
+  const IGNORES_SIGTERM = 'trap "" TERM; echo $$; exec sleep 30 >/dev/null 2>&1';
+  const EXITS_ON_SIGTERM = 'echo $$; exec sleep 30 >/dev/null 2>&1';
+  const EXITS_AFTER_CLEANUP = 'sleep 30 >/dev/null 2>&1 & trap "sleep 0.2; exit" TERM; echo $$; exec >/dev/null 2>&1; wait';
+  // Forks the harness before anything installs a trap, and dies on SIGTERM.
+  const wrapper = { credentialBootstrap: { command: 'sh', args: ['-c', '"$0" "$@" & wait'] } };
+
+  let warn;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // Runs the harness and ends the call. The clock does not move after that, so
+  // awaiting the result here proves it did not wait for the grace period.
+  async function endCall(script, wrapped, reason) {
+    const controller = new AbortController();
+    const started = Promise.withResolvers();
+    let output = '';
+    const call = runCliProviderPrompt({
+      provider: cli('example-cli', { command: 'sh', args: ['-c', script], ...(wrapped ? wrapper : {}) }),
+      prompt: 'example prompt', signal: controller.signal, timeoutMs: 1000,
+      onData: (chunk, stream) => {
+        if (stream !== 'stdout') return;
+        output += chunk;
+        if (output.includes('\n')) started.resolve(Number(output.trim()));
+      },
+    });
+    const closed = once(vi.mocked(spawn).mock.results.at(-1).value, 'close');
+    const pid = await started.promise;
+    if (reason === 'abort') controller.abort();
+    else vi.advanceTimersByTime(1000);
+    return { pid, closed, result: await call };
+  }
+
+  it.each([
+    ['unwrapped CLI', 'timeout', false],
+    ['unwrapped CLI', 'abort', false],
+    ['wrapped harness', 'timeout', true],
+    ['wrapped harness', 'abort', true],
+  ])('kills the %s that ignores SIGTERM when the grace period ends (%s)', async (_kind, reason, wrapped) => {
+    const { pid, closed, result } = await endCall(IGNORES_SIGTERM, wrapped, reason);
+    try {
+      expect(result.error).toBe(reason === 'abort' ? 'Provider call cancelled' : 'Provider call timed out after 1000ms');
+      if (wrapped) await closed;
+      vi.advanceTimersByTime(GRACE_MS - 1);
+      expect(isProcessAlive(pid)).toBe(true);
+      expect(warn).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await vi.waitFor(() => expect(isProcessAlive(pid)).toBe(false));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('sh ignored SIGTERM'));
+    } finally {
+      if (isProcessAlive(pid)) process.kill(pid, 'SIGKILL');
+    }
+  });
+
+  it.each([
+    ['unwrapped CLI', EXITS_ON_SIGTERM, false],
+    ['wrapped harness', EXITS_ON_SIGTERM, true],
+    ['wrapped harness, after its wrapper,', EXITS_AFTER_CLEANUP, true],
+  ])('never sends SIGKILL when the %s exits on SIGTERM', async (_kind, script, wrapped) => {
+    const kill = vi.spyOn(process, 'kill');
+    const { pid, closed } = await endCall(script, wrapped, 'timeout');
+    try {
+      await closed;
+      // Each retry moves the clock 50ms, so this must end within the grace period.
+      await vi.waitFor(() => {
+        expect(isProcessAlive(pid)).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+      }, { timeout: 4000, interval: 50 });
+      vi.advanceTimersByTime(GRACE_MS);
+      expect(kill).not.toHaveBeenCalledWith(expect.anything(), 'SIGKILL');
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      if (isProcessAlive(pid)) process.kill(pid, 'SIGKILL');
+    }
   });
 });
 
