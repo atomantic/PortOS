@@ -23,7 +23,7 @@
 // route — which inspects every registered model — doesn't block the Node
 // event loop while walking large snapshot directories.
 
-import { promises as fs } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import {
   join, dirname, resolve as resolvePath, relative, sep, posix, win32,
