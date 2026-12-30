@@ -4,6 +4,7 @@ import { getGalleryImages, getTimelineProject, getVideoHistoryByIds, updateTimel
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import toast from '../components/ui/Toast';
+import socket from '../services/socket';
 import { MemoryRouter } from '../lib/router/index.js';
 import { useTimelineProjectData } from './useTimelineProjectData';
 
@@ -350,5 +351,126 @@ describe('useTimelineProjectData', () => {
     expect(result.current.lanes.audio.tracks).toHaveLength(20);
     expect(result.current.save.routeGuard.dirty).toBe(false);
     expect(updateTimelineProject).not.toHaveBeenCalled();
+  });
+});
+
+describe('insert and overwrite from the source monitor', () => {
+  const take = { id: 'take-1', filename: 'take.mp4', prompt: 'A ferry leaves', fps: 24, numFrames: 288 };
+  const lane = [{ ...clip, outSec: 10 }];
+  const source = { clip: take, inSec: 2, outSec: 5, pictureOnly: false };
+  const open = () => true;
+  let history;
+
+  beforeEach(() => {
+    history = [{ id: clip.clipId, filename: 'clip.mp4', fps: 24, numFrames: 240 }, take];
+    getTimelineProject.mockResolvedValue({ ...project, segments: lane });
+    getVideoHistoryByIds.mockImplementation(async (ids) => history.filter(({ id }) => ids.includes(id)));
+  });
+  const spans = (result) => result.current.lanes.segments.map(({ clipId, inSec, outSec }) => [clipId, inSec, outSec]);
+  const unchanged = async (result) => {
+    expect(spans(result)).toEqual([['clip-1', 0, 10]]);
+    expect(result.current.undoList.count).toBe(0);
+    expect(result.current.save.unsaved).toBe(false);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).not.toHaveBeenCalled();
+  };
+
+  it('inserts 3 s of a take inside a clip as one edit, saves it once and undoes it whole', async () => {
+    const { result } = await mountProject();
+    const { overlays, audio } = result.current.lanes;
+    const plan = result.current.sourceEdit.plan('insert', source, 4);
+    // The bed ends at 3 s and the overlay at 2 s, so nothing plays on past the insert.
+    expect(plan).toMatchObject({ durationChange: 3, sync: { overlays: 0, tracks: 0 } });
+    expect(spans(result)).toEqual([['clip-1', 0, 10]]);
+
+    let refusal;
+    await act(async () => { refusal = await result.current.sourceEdit.apply(plan, 4, open); });
+    expect(refusal).toBeNull();
+    expect(spans(result)).toEqual([['clip-1', 0, 4], ['take-1', 2, 5], ['clip-1', 4, 10]]);
+    expect(result.current.lanes).toMatchObject({ overlays, audio });
+    expect(result.current.selected.clipId).toBe('take-1');
+    expect(result.current.metaFor('take-1')).toEqual(take);
+    expect(result.current.undoList).toMatchObject({ count: 1, label: 'insert of A ferry leaves' });
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenCalledOnce();
+
+    act(() => result.current.undoList.undo());
+    expect(spans(result)).toEqual([['clip-1', 0, 10]]);
+    expect(result.current.undoList.count).toBe(0);
+    expect(result.current.selected.clipId).toBe('clip-1');
+  });
+
+  it('overwrites without changing the length, the overlays or the audio', async () => {
+    const { result } = await mountProject();
+    const { overlays, audio } = result.current.lanes;
+    const plan = result.current.sourceEdit.plan('overwrite', { ...source, pictureOnly: true }, 4);
+    expect(plan).toMatchObject({ durationChange: 0, sync: null, replaced: [{ name: 'clip', sec: 3 }] });
+    await act(async () => { await result.current.sourceEdit.apply(plan, 4, open); });
+    expect(spans(result)).toEqual([['clip-1', 0, 4], ['take-1', 2, 5], ['clip-1', 7, 10]]);
+    expect(result.current.lanes.segments[1].volume).toBe(0);
+    expect(result.current.lanes.overlays).toBe(overlays);
+    expect(result.current.lanes.audio).toBe(audio);
+    expect(result.current.undoList.label).toBe('overwrite with A ferry leaves');
+  });
+
+  it('neither edits nor saves for a refused plan, a canceled one, or a playhead that moved', async () => {
+    const { result } = await mountProject();
+    const { plan, apply } = result.current.sourceEdit;
+    expect(plan('overwrite', source, 8).reason).toMatch(/the cut has 2\.00s after/);
+    expect(plan('insert', { ...source, clip: { id: 'x', filename: 'x.mp4' } }, 4).reason).toMatch(/not known/);
+    const planned = plan('insert', source, 4);
+    expect(await apply(planned, 4, () => false)).toEqual({ canceled: true });
+    expect((await apply(planned, 6, open)).reason).toMatch(/changed after this preview/);
+    await unchanged(result);
+  });
+
+  it('refuses a plan made before another edit of the cut or before a reload', async () => {
+    const { result } = await mountProject();
+    const edited = result.current.sourceEdit.plan('insert', source, 4);
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ volume: 0.5 })));
+    expect((await result.current.sourceEdit.apply(edited, 4, open)).reason).toMatch(/changed after this preview/);
+    expect(spans(result)).toEqual([['clip-1', 0, 10]]);
+
+    const reloaded = result.current.sourceEdit.plan('insert', source, 4);
+    await act(async () => { await result.current.save.loadSavedVersion(); });
+    expect((await result.current.sourceEdit.apply(reloaded, 4, open)).reason).toMatch(/changed after this preview/);
+    await unchanged(result);
+  });
+
+  it('refuses a take that is gone, that cannot be checked, or whose record got shorter', async () => {
+    const { result } = await mountProject();
+    const planned = result.current.sourceEdit.plan('insert', source, 4);
+    getVideoHistoryByIds.mockRejectedValueOnce(new Error('offline'));
+    expect((await result.current.sourceEdit.apply(planned, 4, open)).reason).toMatch(/Could not check the source take/);
+    history = [history[0], { ...take, numFrames: 72 }];
+    expect((await result.current.sourceEdit.apply(planned, 4, open)).reason).toMatch(/Out is past the end of the take/);
+    history = [history[0]];
+    expect((await result.current.sourceEdit.apply(planned, 4, open)).reason).toMatch(/no longer in Media History/);
+    await unchanged(result);
+  });
+
+  it('refuses while a save conflict is open, and adds nothing to the edits kept for it', async () => {
+    const { result } = await mountProject();
+    updateTimelineProject.mockRejectedValueOnce(conflict);
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ volume: 0.5 })));
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(result.current.save.hasConflict).toBe(true);
+    const planned = result.current.sourceEdit.plan('insert', source, 4);
+    expect(await result.current.sourceEdit.apply(planned, 4, open)).toMatchObject({ outdated: true });
+    expect(spans(result)).toEqual([['clip-1', 0, 10]]);
+    expect(updateTimelineProject).toHaveBeenCalledOnce();
+  });
+
+  it('refuses while the saved cut is newer than this page, and works after loading it', async () => {
+    const { result } = await mountProject();
+    const planned = result.current.sourceEdit.plan('insert', source, 4);
+    await act(async () => { socket.listeners('video-timeline:changed').forEach((notify) => notify({ id: project.id, updatedAt: 'revision-9' })); });
+    expect(await result.current.sourceEdit.apply(planned, 4, open)).toMatchObject({ outdated: true, reason: expect.stringMatching(/Load the saved version/) });
+    await unchanged(result);
+
+    await act(async () => { await result.current.save.loadSavedVersion(); });
+    const again = result.current.sourceEdit.plan('insert', source, 4);
+    await act(async () => { expect(await result.current.sourceEdit.apply(again, 4, open)).toBeNull(); });
+    expect(result.current.lanes.segments).toHaveLength(3);
   });
 });

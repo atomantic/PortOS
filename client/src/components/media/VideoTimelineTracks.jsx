@@ -22,7 +22,7 @@ const TIMELINE_KEYBOARD_CODES = {
 };
 
 const SortableVideoLane = memo(function SortableVideoLane({
-  playSegments, metaFor, imageFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, moveSegment,
+  playSegments, metaFor, imageFor, selectedKey, isSegmentMissing, clipVolume, pxPerSec, selectSegment, removeSegment, moveSegment,
 }) {
   // Reordering segments by dragging is the only clip-reorder path on this page,
   // so the KeyboardSensor is what makes the timeline orderable without a mouse.
@@ -115,6 +115,7 @@ const SortableVideoLane = memo(function SortableVideoLane({
             index={index}
             isSelected={segment._key === selectedKey}
             isMissing={isSegmentMissing(segment)}
+            clipVolume={clipVolume}
             pxPerSec={pxPerSec}
             onSelect={selectSegment}
             onRemove={removeSegment}
@@ -231,7 +232,7 @@ function useLaneScroll({ laneRef, scrubRef, scrollFollowRef, playheadRef, total,
 
 const VideoTimelineTracks = memo(function VideoTimelineTracks({
   playSegments, overlays, playTracks, selection, setSelection, patchLane, removeFromLane, moveSegment,
-  playheadRef, playheadLineRef, rulerRef, scrollFollowRef, scrubRef: externalScrubRef,
+  playheadRef, playheadLineRef, rulerRef, scrollFollowRef, scrubRef: externalScrubRef, clipVolume,
   metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
 }) {
   // Stable, so the overlay blocks do not re-render while the playhead moves.
@@ -289,6 +290,7 @@ const VideoTimelineTracks = memo(function VideoTimelineTracks({
                   imageFor={imageFor}
                   selectedKey={selection?.lane === 'segment' ? selection.key : null}
                   isSegmentMissing={isSegmentMissing}
+                  clipVolume={clipVolume}
                   pxPerSec={pxPerSec}
                   selectSegment={selectSegment}
                   removeSegment={removeSegment}

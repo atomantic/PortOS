@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { spliceFilter } from '../../lib/ffmpeg/audioSplice.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 import { importUploadedTrack } from '../pipeline/musicLibrary.js';
 
@@ -21,9 +22,7 @@ function cutFilter({ startSec, endSec, durationSec, tail }) {
   const source = '[0:a]asetpts=N/SR/TB';
   if (startSec === 0) return `${source},atrim=start=${endSec},asetpts=PTS-STARTPTS,afade=t=in:d=0.01[out]`;
   if (tail) return `${source},atrim=end=${startSec},afade=t=out:st=${Math.max(0, durationSec - CROSSFADE_SEC)}:d=${CROSSFADE_SEC}[out]`;
-  const half = CROSSFADE_SEC / 2;
-  return `${source},asplit[a][b];[a]atrim=end=${startSec + half}[head];[b]atrim=start=${endSec - half},asetpts=PTS-STARTPTS[rest];`
-    + `[head][rest]acrossfade=d=${CROSSFADE_SEC}:c1=tri:c2=tri[out]`;
+  return spliceFilter({ source, outSec: startSec, inSec: endSec, fadeSec: CROSSFADE_SEC, curve: 'tri' });
 }
 
 /** Write `sourcePath` without `cut` to a new lossless library file and answer its filename; the source stays. */

@@ -261,6 +261,39 @@ machines too.
 Preparing or rendering a cut uploads nothing. Publish the film yourself, then add
 the release link to the project.
 
+### Cut a marked range into the timeline
+
+**Add to timeline** in the Video Timeline library places a whole take. To use
+one moment of it:
+
+1. Choose **Mark a range** on a take. It opens in the source monitor above the
+   library. To start from a picture already in the cut, move the playhead there
+   and choose **Match Frame**: the take behind it opens at the same frame, also
+   for a slowed, reversed or held clip.
+2. Find the moment. Play, step a frame or shuttle, then choose **Mark In** and
+   **Mark Out**, or type both times. The range starts with the frame at In and
+   ends before the frame at Out. Without marks it is the whole take.
+3. Move the playhead in the cut to where the range must start.
+4. Choose **Insert** to add the range and move later picture, or **Overwrite**
+   to replace the picture there and keep the length of the cut. An overwrite
+   must fit in what is left of the cut.
+5. Check the change in length, the sync note and the pictures at each cut, then
+   apply it or cancel. Undo takes the whole edit back in one step.
+
+Overlays and audio tracks keep their time in both edits. After an insert, move
+the ones that belong to later picture yourself. The take brings its own sound
+unless you choose **Picture only**.
+
+| Key | In the source monitor |
+| --- | --- |
+| J, K, L | Rewind, stop, play. Press J or L again to go faster |
+| , and . | Previous and next frame |
+| I, O | Mark In, Mark Out |
+| Space | Play the source while the keyboard is in the monitor, else the cut |
+
+The marks belong to one take, and opening another take clears them. They are not
+saved and never change the take in Media History.
+
 ### Search the dialogue of a take
 
 To find a spoken moment in a long take, open it in the source monitor and
@@ -287,6 +320,35 @@ choose **Search dialogue**.
 A caption file with a time or a line that cannot be read is refused, with the
 line to fix. This search does not change the screenplay or the SRT export of a
 film.
+
+### Fit music to cut
+
+When a score is longer than the picture, a plain trim loses its ending. In Video
+Timeline, select the audio track and choose **Fit music to cut**. PortOS listens
+to the score on this machine and offers up to five places where whole beats can
+leave its middle. The start and end you keep are not touched, and nothing is
+stretched or repeated.
+
+- **Fitted length** is the picture left after the track starts. **Keep start**
+  and **Keep end** protect the opening and the ending, and **Join fade** sets
+  the crossfade. Each change plans again.
+- **Hear the join** plays three seconds on each side of the join. **Hear it all**
+  plays the whole score. Switch between **Fitted** and **Original** to compare.
+  Both play your original file, so nothing is written yet.
+- **Apply** writes a new WAV to the music library and puts it on the track from
+  its source offset 0. The track keeps its start, volume and fades. One **Undo**
+  brings the original back, and the new file stays in the library. The WAV's
+  comment tag records the source, ranges and join it was made from.
+
+A fit ends up to half a second early and never more than one frame (1/24 s) late.
+The written file is within 0.01 s of its plan. A join that removes whole bars is
+rated **strong** when both sides match closely. One that shifts the bar is only
+**fair**.
+
+PortOS refuses, and says why, when the score is silent, has no steady beat, holds
+no two places that sound alike, is five minutes or longer, or has no readable
+length. It also refuses when the fit would run into the next audio track. Set
+**Duration** and **Fade out** by hand in those cases.
 
 ## Review and generate
 
@@ -357,6 +419,19 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Waveforms on the timelines
+
+The Film, Music Video and Video Timeline lanes draw the waveform of each placed
+sound: audio beds, audio layers, and a clip's own soundtrack. It follows the
+block's offset, trim, speed and reverse setting, and a held last frame draws as
+silence. It shows the source file's signal, not its level in the mix, so it does
+not promise that a sound will be heard.
+
+A block also says when it is muted, silent, has no audio stream, is missing its
+file, or could not be read. None of these stop editing. Waveforms load only for
+the part of a timeline in view. Turn them off with **Waveforms** beside the zoom
+control; the choice is remembered in this browser and is not saved with the cut.
+
 ## Review an exported cut
 
 A good take does not prove the cut is good. Open a review on a prepared cut's
@@ -373,9 +448,12 @@ still or take. It only reads and calls no model.
 
 - Rehearsal auditions are temporary until you keep them. Keep your original
   files outside the browser.
-- Undo goes back 30 script edits. There is no redo, and saving clears the list.
-- In the Video Timeline, Undo goes back 30 edits of the cut, saved ones too.
-  **Update cut** in Film, or a save from another tab, clears the list.
+- Undo goes back 30 script edits, and Redo makes undone ones again until you make
+  another edit. Saving the script clears both, and typing blocks both. Redo is in
+  the shot editor and on Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS).
+- In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
+  cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
+  both.
 - After **Update cut**, the last MP4 still shows the cut before the update. Film
   marks it **Open older render** and offers **Render** until the new cut is
   rendered.

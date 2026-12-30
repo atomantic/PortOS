@@ -17,10 +17,10 @@ const takes = [
   { id: 'take-2', filename: 'take-2.mp4', prompt: 'A ferry leaves', thumbnail: 'take-2.jpg', createdAt: '2026-01-02T03:09:00.000Z' },
 ];
 
-function renderLibrary({ tab = 'audio', items = tab === 'clips' ? takes : [], collections = [], collectionId = '' } = {}) {
+function renderLibrary({ tab = 'audio', items = tab === 'clips' ? takes : [], collections = [], collectionId = '', monitor } = {}) {
   const addBed = vi.fn();
   const addClip = vi.fn();
-  const playersRef = { current: { stopCut: vi.fn() } };
+  const playersRef = { current: { stopCut: vi.fn(), stopFit: vi.fn() } };
   const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 
@@ -48,6 +48,7 @@ function renderLibrary({ tab = 'audio', items = tab === 'clips' ? takes : [], co
         playheadRef={{ current: 3 }}
         playersRef={playersRef}
         total={10}
+        monitor={monitor}
       />
     );
   }
@@ -249,6 +250,26 @@ describe('Timeline clip library playback (#26655)', () => {
     expect(playersRef.current.stopCut).toHaveBeenCalledTimes(1);
     act(() => playersRef.current.stopLibrary());
     expect(screen.getByRole('button', { name: 'Play Morning Walk' })).toBeVisible();
+  });
+
+  it('plays only one of the cut, a clip, the source monitor and a fitted score at a time', () => {
+    const { container, pause, playersRef } = renderLibrary({ tab: 'clips', monitor: {
+      source: { clip: { ...takes[1], fps: 24, numFrames: 48 }, inSec: null, outSec: null, seek: null, matchedSec: null },
+      markSource: vi.fn(), closeSource: vi.fn(), metaFor: vi.fn(), sourceEdit: {},
+    } });
+    const source = screen.getByLabelText(/^Source picture of/);
+    start(takes[0]);
+    expect(playersRef.current.stopFit).toHaveBeenCalledTimes(1);
+    expect(pause.mock.instances).toContain(source);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play source' }));
+    expect(playersRef.current.stopCut).toHaveBeenCalledTimes(2);
+    expect(playersRef.current.stopFit).toHaveBeenCalledTimes(2);
+    expect([...container.querySelectorAll('video')]).toEqual([source]);
+
+    // The cut and the fitted score both stop the library, which stops the source with it.
+    act(() => playersRef.current.stopLibrary());
+    expect(screen.getByRole('button', { name: 'Play source' })).toBeVisible();
   });
 
   it('uses the same bordered full-width Show more button on Clips and Stills tabs', () => {
