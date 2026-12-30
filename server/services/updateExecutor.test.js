@@ -9,6 +9,8 @@ import { canonicalStringify } from '../lib/objects.js';
 
 vi.mock('../lib/fileUtils.js', () => ({
 tryReadFile: vi.fn().mockResolvedValue(null),
+  atomicWrite: vi.fn().mockResolvedValue(undefined),
+  readJSONFile: vi.fn().mockResolvedValue(null),
   PATHS: { root: '/mock', data: '/mock/data' }
 }));
 

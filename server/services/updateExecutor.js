@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { canonicalStringify } from '../lib/objects.js';
 import { assertPeerExecutionCapability } from '../lib/maintenanceExclusive.js';
 import { basename, join } from 'node:path';
-import { PATHS } from '../lib/fileUtils.js';
-import { NODE_INTERPRETER_ENV_KEY, resolvePinnedNodeInterpreter, withNodeBinOnPath } from '../lib/nodeInterpreterPin.js';
+import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
+import { NODE_INTERPRETER_ENV_KEY, resolvePinnedNodeInterpreter, restoreNodePin, withNodeBinOnPath } from '../lib/nodeInterpreterPin.js';
 import { spawnDetached, isDetachedRunning } from '../lib/detachedSpawn.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { maintenanceRefusalMessage, processAbsent, reconcileReusedLaunch } from '../lib/maintenanceDeferredUpdate.js';
@@ -16,6 +16,8 @@ import { isUpdateControlTracked, trackUpdateControl, withUpdateControlLock } fro
 
 const UPDATE_SH = join(PATHS.root, 'update.sh');
 const UPDATE_PS1 = join(PATHS.root, 'update.ps1');
+// Holds a Node.js update's `nodePinRestore` in its control directory, for a takeover by a process that did not launch it.
+const NODE_PIN_RECORD = 'node-pin-restore.json';
 
 // Workspaces update.sh / update.ps1 know how to clean-reinstall — the env
 // passthrough is allowlisted to these so nothing arbitrary reaches the scripts.
@@ -88,6 +90,12 @@ function inheritNodePin(own, inherited) {
   return { ...inherited, pinned: own.pinned, launchAgent: inherited.launchAgent ?? own.launchAgent };
 }
 
+/** The `nodePinRestore` of the update that owns a control directory; null when it has none that can be read. */
+async function readNodePinRecord(controlDir) {
+  const record = await readJSONFile(join(controlDir, NODE_PIN_RECORD), null, { allowArray: false });
+  return typeof record?.pinned === 'string' ? record : null;
+}
+
 /**
  * Launch the PortOS update script.
  *
@@ -148,16 +156,21 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   let ticket = null;
   const emit = (...args) => { if (!isSuperseded(ticket)) report(...args); };
   const targetVersion = tag.replace(/^v/, '');
-  const pinnedNode = resolvePinnedNodeInterpreter();
-  const command = resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption });
 
   emit('starting', 'running', `Starting update (target: ${tag})...`);
 
   // The receiver supplies frozen evidence. The environment takes its verified
   // revisions now, while capability ownership must still be current after the process check.
   const peer = resolvePeerUpdate(peerExecution);
-  const childEnv = buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy,
-    peerOperation: peer?.operation, peerTarget: peer?.target, localHead, releaseTag, targetCommit });
+  const resolveLaunch = () => {
+    const pinnedNode = resolvePinnedNodeInterpreter();
+    return {
+      command: resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption }),
+      childEnv: buildUpdateChildEnv({ pinnedNode, forceCleanWorkspaces, acknowledgePersistentMindImageBackup, applyPm2Privacy,
+        peerOperation: peer?.operation, peerTarget: peer?.target, localHead, releaseTag, targetCommit }),
+    };
+  };
+  let { command, childEnv } = resolveLaunch();
 
   // spawnDetached launches the script outside this process's tree (POSIX
   // double-fork, Windows supervisor) so it survives the pm2 TreeKill its own
@@ -170,12 +183,23 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
     ? join(PATHS.data, 'peer-execution', peer.operation.operationId)
     : join(PATHS.data, 'update-detached');
 
-  const { cmd, args } = command;
   const slot = await reserveLaunchSlot({ admission, peerExecution, peer, legacyControlDir, command, targetVersion,
     automatic, expectedRefusalId, supervisorSnapshot, finalOutcome });
   if (slot.refusal) return refuseStart(emit, slot.refusal);
   ticket = slot.ticket;
-  const pinRestore = inheritNodePin(nodePinRestore, slot.replaced?.nodePinRestore);
+  let inherited = slot.replaced?.nodePinRestore;
+  if (slot.unobservedDir) {
+    const record = await readNodePinRecord(slot.unobservedDir);
+    if (nodePinRestore) inherited = record;
+    else if (record) {
+      // The process that launched the replaced update gives its Node switch up, or is gone and never puts the pin
+      // back. Undo the switch before the script starts, so it builds for the Node that `.env` names.
+      await restoreNodePin(record);
+      ({ command, childEnv } = resolveLaunch());
+    }
+  }
+  const { cmd, args } = command;
+  const pinRestore = inheritNodePin(nodePinRestore, inherited);
   if (pinRestore && pinRestore !== nodePinRestore) onNodePinInherited?.(pinRestore);
   if (pinRestore && !peer) childEnv.PORTOS_UPDATE_NODE_RESTORE = JSON.stringify(pinRestore);
   const takenOver = Promise.withResolvers();
@@ -187,7 +211,7 @@ async function launchUpdateLocked(tag, report, { forceCleanWorkspaces, peerExecu
   }
   const cancelLaunch = () => admission.deferredUpdate.cancelLaunch(ticket);
   const controlDir = ticket ? join(legacyControlDir, ticket) : legacyControlDir;
-  const { child, untrackControl } = await spawnUpdate({ cmd, args, env: childEnv, controlDir, ticket, cancelLaunch });
+  const { child, untrackControl } = await spawnUpdate({ cmd, args, env: childEnv, controlDir, ticket, cancelLaunch, pinRestore });
   const observedAt = Date.now();
   if (ticket && isProbeablePid(child.pid)) {
     const childPid = child.pid;
@@ -260,7 +284,9 @@ async function reserveLaunchSlot({ admission, peerExecution, peer, legacyControl
     replaced.replacement = finalOutcome;
     replaced.takenOver.resolve();
   }
-  return { ticket, replaced };
+  // Another process launched it, so only its control directory tells whether it switched Node.
+  const unobservedDir = ticket && waiting && !replaced ? join(legacyControlDir, previous.id) : null;
+  return { ticket, replaced, unobservedDir };
 }
 
 function resolveUpdateCommand({ peerExecution, pinnedNode, automatic, acknowledgeInterruption }) {
@@ -290,19 +316,22 @@ function refuseStart(emit, errorMessage) {
   return { started: false, result: { success: false, failedStep: 'starting', errorMessage } };
 }
 
-async function spawnUpdate({ cmd, args, env, controlDir, ticket, cancelLaunch }) {
+async function spawnUpdate({ cmd, args, env, controlDir, ticket, cancelLaunch, pinRestore }) {
   const untrackControl = trackUpdateControl(controlDir);
   let child;
-  try { child = await spawnDetached(cmd, args, {
-    cwd: PATHS.root,
-    env,
-    controlDir,
-    ...(ticket ? { onLaunchTimeout: cancelLaunch } : {}),
-    // The default 250ms cadence is calibrated for trainer/render output; this
-    // job emits one human-paced `STEP:` line per multi-second stage, so a
-    // quarter of the syscalls buys the same perceived progress.
-    pollMs: 1000
-  }); } catch (error) {
+  try {
+    if (ticket && pinRestore) await atomicWrite(join(controlDir, NODE_PIN_RECORD), pinRestore);
+    child = await spawnDetached(cmd, args, {
+      cwd: PATHS.root,
+      env,
+      controlDir,
+      ...(ticket ? { onLaunchTimeout: cancelLaunch } : {}),
+      // The default 250ms cadence is calibrated for trainer/render output; this
+      // job emits one human-paced `STEP:` line per multi-second stage, so a
+      // quarter of the syscalls buys the same perceived progress.
+      pollMs: 1000
+    });
+  } catch (error) {
     untrackControl();
     if (ticket) {
       try { cancelLaunch(); }

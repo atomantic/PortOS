@@ -1,8 +1,8 @@
 // test-memo: git-fixture — git only runs in temporary repositories created for this suite.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { installUpdateTestSupervisor } from '../../scripts/lib/updateTestSupervisor.js';
@@ -272,6 +272,97 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
       expect((await takeOver({}, {})).record).toBeNull();
       expect((await takeOver({}, { nodePinRestore: second, onNodePinInherited })).record).toEqual(second);
       expect(onNodePinInherited).not.toHaveBeenCalled();
+    });
+
+    // As from the Command Runner, or from a server that restarted while the update waited: a module instance that
+    // did not launch the waiting update. Nothing but that takeover restores `.env` here.
+    describe('from another process', () => {
+      const KEY = 'PORTOS_NODE_INTERPRETER';
+      let previous, pinned, agentFile;
+
+      const nodeBinary = version => {
+        const binary = join(root, version, 'node');
+        mkdirSync(dirname(binary));
+        symlinkSync(process.execPath, binary);
+        return binary;
+      };
+      const pin = async node => {
+        await writeFile(join(root, '.env'), `PGMODE=docker\n${KEY}=${node}\n`);
+        vi.stubEnv(KEY, node);
+      };
+      const savedPin = async () => (await readFile(join(root, '.env'), 'utf8')).split('\n').find(line => line.startsWith(KEY));
+
+      beforeEach(async () => {
+        [previous, pinned] = ['v1', 'v2'].map(nodeBinary);
+        agentFile = join(root, 'pm2.plist');
+        await writeFile(agentFile, 'v2');
+        await pin(pinned);
+      });
+      afterEach(() => vi.unstubAllEnvs());
+
+      const switched = saved => ({ pinned, saved, exported: saved, launchAgent: { file: agentFile, contents: 'v1' } });
+
+      // What the script of an update launched by another process ran on, after it replaced `waiting`.
+      async function takeOverElsewhere(waiting, options, beforeTakeover = () => {}) {
+        installAdmittedUpdateFixture(root, `writeFileSync('ran-on', JSON.stringify({ pin: process.env.${KEY} ?? null,
+          path: process.env.PATH, record: JSON.parse(process.env.PORTOS_UPDATE_NODE_RESTORE || 'null') }));`);
+        const render = admission.admit('render:example', 'project-example');
+        try {
+          const replaced = await launchUpdate('v0.0.0', vi.fn(), { automatic: true, ...waiting });
+          expect(replaced.started, JSON.stringify(replaced.result)).toBe(true);
+          await vi.waitFor(() => expect(admission.deferredUpdate.operation()?.phase).toBe('waiting'), { timeout: 10000 });
+          await beforeTakeover(join(root, 'data', 'update-detached', admission.deferredUpdate.operation().id));
+          vi.resetModules();
+          const { launchUpdate: launchElsewhere } = await import('./updateExecutor.js');
+          const manual = await launchElsewhere('v0.0.0', vi.fn(), { admission, monitorIntervalMs: 50, acknowledgeInterruption: true, ...options });
+          expect(manual.started, JSON.stringify(manual.result)).toBe(true);
+          completions.push(manual.completion);
+          await expectSuccessfulCompletion(manual);
+          const { path, ...ran } = JSON.parse(await readFile(join(root, 'ran-on'), 'utf8'));
+          return { ...ran, bin: path.split(delimiter)[0], saved: await savedPin() };
+        } finally { await render.finish(); }
+      }
+
+      it('runs on the Node it puts back in .env', async () => {
+        expect(await takeOverElsewhere({ nodePinRestore: switched(previous) })).toEqual({
+          pin: previous, bin: dirname(previous), record: null, saved: `${KEY}=${previous}`,
+        });
+        expect(await readFile(agentFile, 'utf8')).toBe('v1');
+      });
+
+      it('runs without a pin when there was none before the Node.js update', async () => {
+        const ran = await takeOverElsewhere({ nodePinRestore: switched(null) });
+        expect(ran).toMatchObject({ pin: null, record: null, saved: `${KEY}=` });
+        expect(ran.bin).not.toBe(dirname(pinned));
+      });
+
+      it.each([
+        ['did not switch Node', undefined],
+        ['left an unreadable record', control => writeFile(join(control, 'node-pin-restore.json'), '{')],
+      ])('keeps the pin when the waiting update %s', async (_name, beforeTakeover) => {
+        expect(await takeOverElsewhere({}, {}, beforeTakeover)).toEqual({
+          pin: pinned, bin: dirname(pinned), record: null, saved: `${KEY}=${pinned}`,
+        });
+      });
+
+      it('keeps a pin that was set while the update waited', async () => {
+        const newer = nodeBinary('v3');
+        expect(await takeOverElsewhere({ nodePinRestore: switched(previous) }, {}, () => pin(newer))).toEqual({
+          pin: newer, bin: dirname(newer), record: null, saved: `${KEY}=${newer}`,
+        });
+        expect(await readFile(agentFile, 'utf8')).toBe('v2');
+      });
+
+      it('runs another Node.js update on its own Node, with the runtime from before the first to go back to', async () => {
+        const newer = nodeBinary('v3');
+        const own = { pinned: newer, saved: pinned, exported: pinned, launchAgent: { file: agentFile, contents: 'v2' } };
+        const onNodePinInherited = vi.fn();
+        const inherited = { ...switched(previous), pinned: newer };
+        expect(await takeOverElsewhere({ nodePinRestore: switched(previous) }, { nodePinRestore: own, onNodePinInherited }, () => pin(newer))).toEqual({
+          pin: newer, bin: dirname(newer), record: inherited, saved: `${KEY}=${newer}`,
+        });
+        expect(onNodePinInherited).toHaveBeenCalledExactlyOnceWith(inherited);
+      });
     });
   });
 

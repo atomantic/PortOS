@@ -39,6 +39,7 @@ import { shellQuote } from '../lib/shellQuote.js';
 import {
   NODE_INTERPRETER_ENV_KEY,
   resolvePinnedNodeInterpreter,
+  restoreNodePin,
   withNodeBinOnPath,
 } from '../lib/nodeInterpreterPin.js';
 import { readPortosEnvValue, upsertPortosEnvLine } from '../lib/portosEnv.js';
@@ -459,20 +460,6 @@ async function installGlobalPm2(emit, nodeBinary, version) {
 
 const nodeVersionOf = (nodeBinary) => nodeBinary.match(/(v\d+\.\d+\.\d+)/)?.[1] || 'current';
 
-/**
- * Put back the runtime a restore record names (`scripts/lib/nodePinRestore.js` reads the same one). Runs
- * outside the request lifecycle too, so it logs each failed step and never rejects.
- */
-async function rollbackPin({ pinned, saved, exported, launchAgent }) {
-  const warn = (what) => (error) => console.warn(`⚠️ Could not restore ${what}: ${error.message}`);
-  // A later update may have pinned another Node since; its pin and boot script stay.
-  if (readPortosEnvValue(NODE_INTERPRETER_ENV_KEY) !== pinned) return;
-  if (exported === null) delete process.env[NODE_INTERPRETER_ENV_KEY];
-  else process.env[NODE_INTERPRETER_ENV_KEY] = exported;
-  await upsertPortosEnvLine(NODE_INTERPRETER_ENV_KEY, saved ?? '').catch(warn('the previous Node pin'));
-  if (launchAgent) await atomicWrite(launchAgent.file, launchAgent.contents).catch(warn('the pm2 LaunchAgent'));
-}
-
 /** How a launch ended; for one that was taken over, how the update that replaced it ended. */
 async function settledOutcome(completion) {
   let outcome = await completion;
@@ -510,7 +497,7 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
     : null;
   const { startPortosSelfUpdate } = await import('./portosSelfUpdate.js');
   let nodePinRestore = nodeBinary ? { pinned: nodeBinary, saved: previous, exported: previousExported ?? null, launchAgent } : null;
-  const rollback = async () => { if (nodePinRestore) await rollbackPin(nodePinRestore); };
+  const rollback = async () => { if (nodePinRestore) await restoreNodePin(nodePinRestore); };
   const launch = await startPortosSelfUpdate({
     io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh',
     ...(nodePinRestore ? { nodePinRestore, onNodePinInherited: (record) => { nodePinRestore = record; } } : {}),

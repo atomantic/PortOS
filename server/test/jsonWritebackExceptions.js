@@ -136,6 +136,10 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "No failed-read write-back: updateTool returns on null; registerTool is an explicit complete replacement."
   },
   {
+    "key": "updateExecutor.js :: join ( controlDir , NODE_PIN_RECORD )",
+    "reason": "No read-write pair: each launch writes its own complete record once, in its own ticket directory; a takeover only reads the replaced update's."
+  },
+  {
     "key": "usage/usageBackfill.js :: correction . metadataPath",
     "reason": "No failed-read write-back: null metadata skips this correction, preserving bytes for repair and retry."
   },
