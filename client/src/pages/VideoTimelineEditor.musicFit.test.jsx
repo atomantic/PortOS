@@ -13,6 +13,7 @@ vi.mock('../services/apiMusicFit.js', () => ({
   planMusicFit: (...args) => api.plan(...args), applyMusicFit: (...args) => api.apply(...args),
 }));
 vi.mock('../lib/musicFitPlayback.js', () => ({ createFitPlayer: () => ({ play: api.play, stop: api.stop }) }));
+vi.mock('./TimelineProposalDrawer', () => ({ default: () => null }));
 vi.mock('../services/apiImageVideo', () => ({
   listImageGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 24 }),
   listMediaCollectionSummaries: async () => [],
@@ -114,6 +115,16 @@ describe('Fit music to cut', () => {
     await screen.findByRole('button', { name: 'Stop' });
     expect(api.play.mock.lastCall[0].parts).toEqual([{ atSec: 0, sourceSec: 1, durationSec: 31 }]);
     expect(api.saved).toEqual([]);
+  });
+
+  it('stops the audition when the Suggest edits panel opens, which plays the cut itself', async () => {
+    await openFit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Hear it all' }));
+    await screen.findByRole('button', { name: 'Stop' });
+    api.stop.mockClear();
+    press('Suggest edits');
+    await waitFor(() => expect(api.stop).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
   it('puts the fitted score on the track as one edit, which one Undo takes back exactly', async () => {

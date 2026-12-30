@@ -443,6 +443,13 @@ export function useTimelineProjectData(projectId) {
     return null;
   }, [showLanes, queueSave, recordUndo, forgetRedo]);
 
+  // The Undo button of a toast takes back only the edit it names.
+  const undoFromToast = useCallback(async (id) => {
+    if (undo(id)) return true;
+    toast("This is no longer the last change, so it can't be undone here.");
+    return false;
+  }, [undo]);
+
   // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
   const entryName = useCallback((lane, entry, record) => {
     if (lane === 'segment') return segmentName(entry, record ?? metaFor(entry.clipId), entry.type === 'still' ? imageFor(entry.assetFile) : null);
@@ -498,13 +505,9 @@ export function useTimelineProjectData(projectId) {
     // `inPlace`: the add is pressed in the library, so the page stays where the user is. The lanes and the preview still follow `show`.
     setSelection({ lane, key: entry._key, show: true, inPlace: true });
     // Same confirmation a removal gets, so the add is visible without the inspector scrolling into view.
-    showBoardUndoToast(`${LANE_ENTRY[lane]} added`, async () => {
-      if (undo(id)) return true;
-      toast("This is no longer the last change, so it can't be undone here.");
-      return false;
-    });
+    showBoardUndoToast(`${LANE_ENTRY[lane]} added`, () => undoFromToast(id));
     return true;
-  }, [audioLimit, updateLanes, entryName, undo]);
+  }, [audioLimit, updateLanes, entryName, undoFromToast]);
 
   const removeFromLane = useCallback((lane, key) => {
     const removed = laneEntries(lanesRef.current, lane).find((entry) => entry._key === key);
@@ -515,12 +518,8 @@ export function useTimelineProjectData(projectId) {
       { select: { lane, key, inPlace: true } },
     );
     setSelection((sel) => (sel && sel.key === key ? null : sel));
-    showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, async () => {
-      if (undo(id)) return true;
-      toast("This is no longer the last change, so it can't be undone here.");
-      return false;
-    });
-  }, [updateLanes, entryName, undo]);
+    showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, () => undoFromToast(id));
+  }, [updateLanes, entryName, undoFromToast]);
 
   // Keep the metadata for placed clips across searches and tab changes.
   const keepClip = useCallback((clip) => {
@@ -648,6 +647,28 @@ export function useTimelineProjectData(projectId) {
     return saveTimeline(pendingLanesRef.current ?? lanes);
   };
 
+  // The revision to ask for suggested edits of, with every edit of this page in it. Null when one could not be saved.
+  const savedRevision = async () => ((await flushForRender()) ? updatedAtRef.current : null);
+
+  /**
+   * Shows the suggested edits that the user accepted, as one undoable edit. `accept(expectedUpdatedAt)` applies them on
+   * the server and returns the saved project. Resolves false, without calling it, while this page has an unsaved edit.
+   */
+  const applySuggestedEdits = (accept) => queueWrite(async () => {
+    if (pendingLanesRef.current) return false;
+    const before = lanesRef.current;
+    const saved = await accept(updatedAtRef.current);
+    // An edit made meanwhile keeps the old revision, so its save reports the conflict instead of overwriting these.
+    if (lanesRef.current !== before) return true;
+    updatedAtRef.current = saved.updatedAt;
+    setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
+    showLanes({ ...before, segments: withKeys(saved.segments, 'seg') });
+    setSelection(null);
+    const id = recordUndo('suggested edits', { lanes: before });
+    showBoardUndoToast('Suggested edits applied', () => undoFromToast(id));
+    return true;
+  });
+
   const selected = selection ? laneEntries(lanes, selection.lane)?.find((entry) => entry._key === selection.key) : null;
 
   return {
@@ -685,6 +706,7 @@ export function useTimelineProjectData(projectId) {
     },
     save: {
       saveError, hasConflict: conflict !== null, unsaved: pendingLanes !== null, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender,
+      savedRevision, applySuggestedEdits,
     },
   };
 }

@@ -26,8 +26,10 @@ import {
   cancelRender,
   attachSseClient,
 } from '../services/videoTimeline/local.js';
+import videoTimelineProposals from './videoTimelineProposals.js';
 
 const router = Router();
+router.use(videoTimelineProposals);
 
 // Publishing reads one immutable history item. The existing kit, artwork and browser routes
 // use that same owner id, so no parallel path can skip their posting and review checks.

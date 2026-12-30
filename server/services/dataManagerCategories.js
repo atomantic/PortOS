@@ -245,6 +245,7 @@ export const CATEGORIES = {
   'video-poster-thumbnails': { label: 'Video Poster Thumbnails', description: 'Regenerable WebP previews for video posters', archivable: false, deletable: true, purgeScope: 'category' },
   'image-covers': { label: 'Image Covers', description: 'Regenerable 1920px WebP covers for generated images', archivable: false, deletable: true, purgeScope: 'category' },
   'image-thumbnails': { label: 'Image Thumbnails', description: 'Regenerable WebP previews for generated images', archivable: false, deletable: true, purgeScope: 'category' },
+  'video-timeline-proposals': { label: 'Video Timeline Edit Suggestions', description: 'AI edit suggestions waiting for review, a few per timeline project — machine-local; the edits you applied are in the projects themselves', archivable: false, deletable: true, purgeScope: 'category' },
   'videos': { label: 'Videos', description: 'Locally generated videos — delete individually; the render is the only copy and re-rendering costs provider spend', archivable: true, deletable: true, purgeScope: 'items' },
   'voice-profiles': { label: 'Voice Profiles', description: 'Machine-local voice profile source recordings, benchmarks, and local engine artifacts', archivable: true, deletable: false },
   'workflow-maintenance': { label: 'Workflow Maintenance', description: 'Machine-local workflow drain and maintenance admission journal', archivable: false, deletable: false },
