@@ -1,10 +1,10 @@
 /**
- * Shared plumbing for the pipeline sub-routers: the service-error → HTTP
- * status map and the canon
- * extraction count helper used by both the arc and issue routers.
+ * Shared plumbing for the pipeline sub-routers: service-error → HTTP status
+ * map, canon extraction count helper, and series SSE route registration.
  */
 
-import { createServiceErrorMapper } from '../../lib/errorHandler.js';
+import { asyncHandler, createServiceErrorMapper, ServerError } from '../../lib/errorHandler.js';
+import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
 import * as seasonsSvc from '../../services/pipeline/seasons.js';
@@ -60,3 +60,61 @@ export const countExtractedCanon = (results) => ({
   places: results.places?.extracted?.length || 0,
   objects: results.objects?.extracted?.length || 0,
 });
+
+/**
+ * Mount the standard series SSE workflow lifecycle routes on `router`:
+ *   POST ${startPath}            — validate, verify series, start runner, return `{ ...result, sseUrl }`
+ *   GET  ${basePath}/progress    — attach SSE client (404 with `notActiveMessage` when inactive)
+ *   GET  ${basePath}/status      — `{ active: boolean }`
+ *   POST ${basePath}/cancel      — `{ canceled: boolean }` (mounted only when `cancel` is provided)
+ */
+export const mountSeriesSseRoutes = (router, {
+  basePath,
+  startPath = basePath,
+  schema,
+  validateBeforeLookup = true,
+  beforeLookup,
+  mapBody,
+  start,
+  attach,
+  isActive,
+  cancel,
+  notActiveMessage,
+}) => {
+  router.post(startPath, asyncHandler(async (req, res) => {
+    let body;
+    if (validateBeforeLookup) {
+      body = schema ? validateRequest(schema, req.body ?? {}) : (req.body ?? {});
+      if (beforeLookup) await beforeLookup(body, req);
+      await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
+    } else {
+      if (beforeLookup) await beforeLookup(req.body ?? {}, req);
+      await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
+      body = schema ? validateRequest(schema, req.body ?? {}) : (req.body ?? {});
+    }
+    const options = mapBody ? mapBody(body) : body;
+    const result = await start(req.params.id, options);
+    res.json({
+      ...result,
+      sseUrl: `/api/pipeline${basePath.replace(':id', () => req.params.id)}/progress`,
+    });
+  }));
+
+  router.get(`${basePath}/progress`, (req, res) => {
+    const attached = attach(req.params.id, res);
+    if (!attached) {
+      throw new ServerError(notActiveMessage, { status: 404 });
+    }
+  });
+
+  // Lightweight probe so a (re)mounting client can re-attach to an in-flight run.
+  router.get(`${basePath}/status`, (req, res) => {
+    res.json({ active: isActive(req.params.id) });
+  });
+
+  if (cancel) {
+    router.post(`${basePath}/cancel`, asyncHandler(async (req, res) => {
+      res.json({ canceled: await cancel(req.params.id) });
+    }));
+  }
+};
