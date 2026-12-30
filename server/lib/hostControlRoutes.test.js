@@ -47,7 +47,7 @@ describe('isHostControlRoute (#16018)', () => {
     }
     expect(isHostControlRoute('OPTIONS', '/api/daw/sessions/example/suno/sources')).toBe(false);
   });
-  it.each(['config', 'logs', 'update-preflight'])('classifies managed browser %s reads as host control', (endpoint) => {
+  it.each(['config', 'health', 'logs', 'update-preflight'])('classifies managed browser %s reads as host control', (endpoint) => {
     const path = `/api/browser/${endpoint}`;
     expect(hostControlGetRouteFor('GET', path)).toBe(`GET ${path}`);
     expect(isHostControlRoute('HEAD', path)).toBe(true);

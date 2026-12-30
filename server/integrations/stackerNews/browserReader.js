@@ -14,7 +14,7 @@
 // The returned shapes deliberately mirror `executeStackerNewsOperation`'s so a
 // browser-sourced item is indistinguishable downstream from an API-sourced one:
 // same hashing, same `inspectUntrustedContent` treatment, same columns.
-import { isPrivateAddress } from '../../lib/safeUrlFetch.js';
+import { isPublicPinnedHost } from '../../lib/safeUrlFetch.js';
 import { navigateToUrlPinned } from '../../services/browserService.js';
 import { STACKER_NEWS_IDENTITY_EXPRESSION, stackerNewsBrowserOrigin as ORIGIN, verifyFinalOrigin } from '../../services/stackerNewsBrowser.js';
 
@@ -119,7 +119,7 @@ const verifyFinalLocation = (requestedUrl, finalUrl) => {
 // paths too. `page.id` therefore names a closed tab; do not reuse it.
 async function readPage(url, evaluateExpression) {
   const page = await navigateToUrlPinned(url, {
-    verifyRemoteIp: (ip) => !isPrivateAddress(ip),
+    verifyRemoteIp: isPublicPinnedHost,
     settleMs: SETTLE_MS,
     evaluateExpression,
   });

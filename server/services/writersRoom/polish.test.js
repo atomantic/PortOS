@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -19,7 +19,7 @@ const { runProsePass } = await import('./evaluator.js');
 const polish = await import('./polish.js');
 const local = await import('./local.js');
 const { mergeWorksFromSync } = await import('./sync.js');
-const { wrDraftPath } = await import('./_shared.js');
+const { wrDraftPath, wrWorkDir } = await import('./_shared.js');
 const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');
 
 const {
@@ -535,5 +535,20 @@ describe('startPolish runner', () => {
     expect(frames.some((f) => f.type === 'complete' || f.type === 'cycle' || f.type === 'error')).toBe(false);
     // Revert refused to clobber the author's manual edit.
     expect(await getDraftBody(work.id, d1)).toBe(manualEdit);
+  });
+});
+
+describe('listSnapshots', () => {
+  it('returns no snapshots for a fresh work and does not create a snapshots directory', async () => {
+    const work = await local.createWork({ title: 'Fresh subject', kind: 'short-story' });
+    expect(await listSnapshots(work.id)).toEqual([]);
+    expect(existsSync(join(wrWorkDir(work.id), 'snapshots'))).toBe(false);
+  });
+
+  it('rethrows a listing error other than a missing directory', async () => {
+    const work = await local.createWork({ title: 'Blocked subject', kind: 'short-story' });
+    // A regular file where the directory belongs makes readdir fail with ENOTDIR, not ENOENT.
+    writeFileSync(join(wrWorkDir(work.id), 'snapshots'), 'not a directory');
+    await expect(listSnapshots(work.id)).rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 });

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseGuardSource, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
+import { guardCorpus, parseGuardSource, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 import { collectServerSources, readServerSource } from '../../guardSources.js';
 
 const CHILD_CALLS = new Set([
@@ -23,6 +23,21 @@ const RAW_ENV_EXCEPTIONS = new Map([
   ['services/databaseMaintenanceCutover.js: env', 'Evaluate the local ecosystem with the same configuration as the replacement PortOS process.'],
 ]);
 
+const TEST_SOURCE = /\.test[./]|\.testFixtures\./;
+// Sidecars run beside the server under the same ambient environment, so their production sources are scanned too.
+const SIDECAR_ROOTS = ['browser', 'autofixer'];
+
+// Keys are server-relative for server/ and repo-relative for the sidecars.
+function productionSources() {
+  const server = collectServerSources()
+    .filter((file) => !file.startsWith('test/') && !TEST_SOURCE.test(file))
+    .map((file) => ({ key: file, source: readServerSource(file) }));
+  const sidecars = guardCorpus().tracked(SIDECAR_ROOTS)
+    .filter((file) => /\.m?js$/.test(file) && !file.split('/').includes('node_modules') && !TEST_SOURCE.test(file))
+    .map((file) => ({ key: file, source: guardCorpus().read(file) }));
+  return [...server, ...sidecars];
+}
+
 function rawChildEnvs(source) {
   const calls = [];
   const scopes = [];
@@ -30,11 +45,17 @@ function rawChildEnvs(source) {
   const within = (node, scope) => node.start >= scope.start && node.end <= scope.end;
   walkBabelAst(parseGuardSource(source), (node) => {
     if (node.type === 'Program' || node.type === 'BlockStatement' || node.params) scopes.push(node);
-    if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init) {
-      const values = bindings.get(node.id.name) ?? [];
-      const scope = scopes.findLast(scope => within(node, scope));
-      values.push({ scope, value: node.init });
-      bindings.set(node.id.name, values);
+    if (node.type === 'VariableDeclarator' && node.init) {
+      // A rest element keeps every key the pattern did not name, so `{ TZ, ...env } = process.env` binds the whole environment.
+      const targets = node.id.type === 'ObjectPattern'
+        ? node.id.properties.filter(property => property.type === 'RestElement').map(property => property.argument)
+        : [node.id];
+      for (const target of targets.filter(id => id.type === 'Identifier')) {
+        const values = bindings.get(target.name) ?? [];
+        const scope = scopes.findLast(scope => within(node, scope));
+        values.push({ scope, value: node.init });
+        bindings.set(target.name, values);
+      }
     }
     if (node.type === 'CallExpression') calls.push(node);
   });
@@ -97,6 +118,16 @@ it('rejects raw process.env when passed to a child', () => {
   expect(rawChildEnvs(source).map(({ line }) => line)).toEqual([1, 2, 4, 6]);
 });
 
+it('binds the rest element of a destructured process.env', () => {
+  const source = [
+    "const { TZ: _processZone, ...env } = process.env;",
+    "spawn('tool', [], { env });",
+    "const { TZ: _scrubbedZone, ...scrubbed } = withoutServerSecretsEnv();",
+    "spawn('tool', [], { env: scrubbed });",
+  ].join('\n');
+  expect(rawChildEnvs(source)).toEqual([{ line: 2, expression: 'env' }]);
+});
+
 it.each([
   ["const execute = promisify(execFile); execute('tool', [], { env: { ...process.env } });", '{ ...process.env }'],
   ["const execute = util.promisify(exec); execute('tool', { env: process.env });", 'process.env'],
@@ -109,13 +140,11 @@ it.each([
 });
 
 it('requires subprocesses to use the scrubbed default or a purpose-built environment', () => {
-  const offenders = collectServerSources().flatMap((file) => {
-    if (file.startsWith('test/') || /\.test[./]|\.testFixtures\./.test(file)) return [];
-    const source = readServerSource(file);
+  const offenders = productionSources().flatMap(({ key, source }) => {
     if (!/\bprocess\s*(?:\.\s*env|\[\s*['"]env['"]\s*\])/.test(source)) return [];
     return rawChildEnvs(source)
-      .filter(({ expression }) => !RAW_ENV_EXCEPTIONS.has(`${file}: ${expression}`))
-      .map(({ line, expression }) => `${file}:${line} ${expression}`);
+      .filter(({ expression }) => !RAW_ENV_EXCEPTIONS.has(`${key}: ${expression}`))
+      .map(({ line, expression }) => `${key}:${line} ${expression}`);
   });
   expect(offenders, 'Remove ambient server secrets before supplying a child environment').toEqual([]);
 });

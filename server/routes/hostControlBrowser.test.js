@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { request } from '../lib/testHelper.js';
-import { expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -26,6 +26,7 @@ const svc = vi.hoisted(() => ({
   navigateToUrlPinned: vi.fn(async (url) => ({ id: 'tab-1', url })),
   getRecentLogs: vi.fn(async () => ({ stdout: 'browser ok', stderr: '' })),
   resolveDownload: vi.fn(async () => null),
+  getHealthStatus: vi.fn(async () => ({ connected: true, processRunning: true, status: 'healthy' })),
 }));
 vi.mock('../services/browserService.js', () => ({ browserEvents: new EventEmitter(), ...svc }));
 const browserSnapshot = {
@@ -50,6 +51,7 @@ const mounts = [['/api/browser', (await import('./browser.js')).default]];
 const listings = [
   ['get', '/api/browser/downloads/secret.json', undefined, svc.resolveDownload, 404],
   ['get', '/api/browser/logs', undefined, svc.getRecentLogs, 200],
+  ['get', '/api/browser/health', undefined, svc.getHealthStatus, 200],
 ];
 
 beforeEach(() => {
@@ -60,6 +62,14 @@ beforeEach(() => {
 describe('managed browser profile authority (#12488)', () => {
   it.each(listings)('refuses %s %s to a remote password-free caller before the browser is read', async (...listing) => {
     await expectRemoteRefusal(mounts, listing);
+  });
+
+  it('refuses the live health probe to an unauthenticated remote caller once a password is set (#27763)', async () => {
+    auth.enabled = true;
+    const app = await hostControlApp(REMOTE_ADDRESS, mounts);
+    const response = await callRoute(app, ['get', '/api/browser/health']);
+    expect([response.status, response.body.code]).toEqual([401, 'AUTH_REQUIRED']);
+    expect(svc.getHealthStatus).not.toHaveBeenCalled();
   });
 
   it('still navigates and lists for a local operator and a delegated agent session', async () => {

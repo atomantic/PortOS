@@ -24,6 +24,7 @@
  */
 
 import dns from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { ServerError } from './errorHandler.js';
 import { awaitWithAbort } from './abortTimeout.js';
 import { pinnedHttpRequest } from './pinnedHttpRequest.js';
@@ -31,35 +32,51 @@ import { pinnedHttpRequest } from './pinnedHttpRequest.js';
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_MAX_BYTES = 12 * 1024 * 1024; // 12 MB — generous for a single image/feed
 
+// Leading six hextets of the IPv6 forms whose last 32 bits are an IPv4 address.
+const EMBEDDED_V4_PREFIXES = new Set([
+  '0:0:0:0:0:ffff', // IPv4-mapped
+  '0:0:0:0:0:0', // IPv4-compatible (deprecated)
+  '0:0:0:0:ffff:0', // IPv4-translated (SIIT)
+  '64:ff9b:0:0:0:0', // NAT64
+  '64:ff9b:1:0:0:0', // NAT64, local use
+]);
+
 /**
- * Decode an IPv4 embedded in an IPv6 literal — IPv4-mapped (::ffff:…) OR the
- * deprecated IPv4-compatible (::…) form, either dotted (::ffff:1.2.3.4) or the
- * two-hextet form URL parsing normalizes to (::ffff:c0a8:101 AND the ffff-less
- * ::c0a8:101). Returns the dotted quad, or null when `lowerHost` isn't one.
+ * Decode the IPv4 address carried by an IPv6 literal in one of the forms above
+ * or in 6to4 (2002::/16, right after the prefix). Returns the dotted quad, or
+ * null when `address` (a `canonicalHost` result) is not one.
  * Shared by isBlockedIngestHost and isPrivateAddress so neither can drift.
  */
-function embeddedIPv4(lowerHost) {
-  const embedded = /^::(?:ffff:)?(.+)$/i.exec(lowerHost);
-  if (!embedded) return null;
-  const tail = embedded[1];
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(tail)) return tail;
-  const parts = tail.split(':');
-  if (parts.length === 2 && parts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) {
-    const hi = parseInt(parts[0], 16);
-    const lo = parseInt(parts[1], 16);
-    return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
-  }
-  return null;
+function embeddedIPv4(address) {
+  if (isIP(address) !== 6) return null;
+  const [head, tail] = address.split('::').map((side) => (side ? side.split(':') : []));
+  const words = tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
+  const at = words[0] === '2002' ? 1 : 6;
+  if (at === 6 && !EMBEDDED_V4_PREFIXES.has(words.slice(0, 6).join(':'))) return null;
+  return words.slice(at, at + 2).flatMap((word) => {
+    const value = parseInt(word, 16);
+    return [value >> 8, value & 255];
+  }).join('.');
 }
 
-// A host (bracket-stripped, lowercased) that the URL ingest must refuse:
+// One spelling per host for the classifiers below: lowercased, without brackets
+// or trailing FQDN dots; IPv6 also loses its %zone and takes the WHATWG
+// compressed form, so `0:0:0:0:0:0:0:1` and `::1` compare equal.
+function canonicalHost(host) {
+  const h = host.toLowerCase().replace(/\.+$/, '').replace(/^\[|\]$/g, '');
+  if (!h.includes(':')) return h;
+  const address = h.replace(/%.*$/, '');
+  return isIP(address) === 6 ? new URL(`http://[${address}]`).hostname.slice(1, -1) : h;
+}
+
+// A host that the URL ingest must refuse:
 // loopback, link-local (incl. the 169.254.169.254 cloud-metadata endpoint),
 // the named cloud-metadata endpoints that hide inside allowed private ranges
 // (Alibaba 100.100.100.200, AWS IPv6 IMDS fd00:ec2::254 — see inline note),
 // and the unspecified address — in plain IPv4, IPv6, IPv4-mapped-IPv6
-// (`::ffff:127.0.0.1` → WHATWG-hex `::ffff:7f00:1`), AND the deprecated
-// IPv4-compatible-IPv6 form (`::127.0.0.1` → `::7f00:1`), so the guard can't be
-// bypassed by embedding a blocked v4 address inside an IPv6 literal. A trailing
+// (`::ffff:127.0.0.1` → WHATWG-hex `::ffff:7f00:1`), AND the other forms
+// `embeddedIPv4` decodes, so the guard can't be bypassed by embedding a blocked
+// v4 address inside an IPv6 literal. A trailing
 // FQDN dot (`localhost.`, `127.0.0.1.`) is stripped first since resolvers treat
 // it as equivalent. NOTE: decimal / hex / octal / shorthand IPv4 (`2130706433`,
 // `0x7f000001`, `127.1`) need no special handling — `new URL()` already
@@ -70,9 +87,9 @@ function embeddedIPv4(lowerHost) {
 // post-redirect check — a hostname that RESOLVES to loopback, or a redirect to
 // a blocked host, is not caught here.
 export const isBlockedIngestHost = (host) => {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const h = canonicalHost(host);
   if (h === 'localhost' || h.endsWith('.localhost') || h === 'metadata.google.internal') return true;
-  if (h === '::1' || h === '::' || h === '0.0.0.0') return true;
+  if (h === '::1' || h === '::') return true;
   // Named cloud-metadata endpoints that live INSIDE otherwise-allowed private
   // ranges, so the "allow LAN" posture would leak them without an explicit
   // literal block: Alibaba ECS metadata `100.100.100.200` sits in the CGNAT
@@ -83,12 +100,12 @@ export const isBlockedIngestHost = (host) => {
   // these two exact IPs does NOT meaningfully shrink the Tailscale/ULA space a
   // real peer could occupy (a peer landing on exactly 100.100.100.200 is a
   // 1-in-4M collision), and a PortOS install has no reason to fetch cloud IMDS.
-  if (h === '100.100.100.200' || h === 'fd00:ec2::254') return true;
+  if (h === 'fd00:ec2::254') return true;
   // IPv6 link-local fe80::/10 (first hextet fe80–febf), e.g. [fe80::1].
   if (h.includes(':') && /^fe[89ab][0-9a-f]?:/i.test(h)) return true;
-  const v4Blocked = (ip) => /^127\./.test(ip) || /^169\.254\./.test(ip) || ip === '0.0.0.0';
+  const v4Blocked = (ip) => /^127\./.test(ip) || /^169\.254\./.test(ip) || ip === '0.0.0.0' || ip === '100.100.100.200';
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return v4Blocked(h);
-  // A blocked v4 address embedded in an IPv6 literal (mapped or compatible form).
+  // A blocked v4 address embedded in an IPv6 literal.
   const embeddedV4 = embeddedIPv4(h);
   if (embeddedV4) return v4Blocked(embeddedV4);
   return false;
@@ -109,37 +126,40 @@ export const isSafeIngestUrl = (raw) => {
  * strict `blockPrivate` posture. `isBlockedIngestHost` only covers
  * loopback/link-local/metadata (the default posture ALLOWS LAN); this widens the
  * net to the full RFC1918 / CGNAT-adjacent / IPv6-ULA ranges so a feed URL can't
- * reach the home network. An unparseable / empty value fails closed (private).
+ * reach the home network. Brackets and %zone are accepted. Anything that is not
+ * an IP literal (empty, a hostname) fails closed (private).
  */
 export function isPrivateAddress(ip) {
   if (!ip) return true;
-  const lower = ip.toLowerCase();
-  if (lower.includes(':')) {
-    if (lower === '::1' || lower === '::') return true;
+  const literal = canonicalHost(ip);
+  const family = isIP(literal);
+  if (!family) return true;
+  if (family === 6) {
+    if (literal === '::1' || literal === '::') return true;
     // A private v4 embedded in an IPv6 literal can't slip past: decode and re-check as IPv4.
-    const embeddedV4 = embeddedIPv4(lower);
+    const embeddedV4 = embeddedIPv4(literal);
     if (embeddedV4) return isPrivateAddress(embeddedV4);
-    const firstGroup = lower.split(':')[0];
-    if (firstGroup) {
-      const firstWord = parseInt(firstGroup, 16);
-      if (Number.isFinite(firstWord)) {
-        if ((firstWord & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
-        if ((firstWord & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-      }
-    }
-    return false;
+    const firstWord = parseInt(literal.split(':')[0], 16); // NaN for a leading `::`
+    return (firstWord & 0xfe00) === 0xfc00 // ULA fc00::/7
+      || (firstWord & 0xffc0) === 0xfe80; // link-local fe80::/10
   }
-  const parts = lower.split('.').map(Number);
-  if (parts.length === 4 && parts.every((p) => !isNaN(p) && p >= 0 && p <= 255)) {
-    if (parts[0] === 10) return true;
-    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
-    if (parts[0] === 192 && parts[1] === 168) return true;
-    if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true; // CGNAT 100.64/10 (Tailscale et al.)
-    if (parts[0] === 169 && parts[1] === 254) return true;
-    if (parts[0] === 127) return true;
-    if (parts[0] === 0) return true;
-  }
-  return false;
+  const [a, b] = literal.split('.').map(Number);
+  return a === 0 || a === 10 || a === 127
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+    || (a === 100 && b >= 64 && b <= 127) // CGNAT 100.64/10 (Tailscale et al.)
+    || (a === 169 && b === 254);
+}
+
+/**
+ * The strict `verifyRemoteIp` predicate for pinned browser navigation, which
+ * receives both connected IPs and bare URL hosts (WebSockets, cached hops).
+ * Public hostnames pass; blocked names and private IP literals do not.
+ */
+export function isPublicPinnedHost(host) {
+  if (!host || isBlockedIngestHost(host)) return false;
+  const h = canonicalHost(host);
+  return isIP(h) ? !isPrivateAddress(h) : true;
 }
 
 /**
@@ -168,8 +188,7 @@ export async function resolvePublicHttpUrl(target, { blockPrivate = false } = {}
   if (isIpLiteral) {
     // Strict posture must still reject a private LITERAL (e.g. http://192.168.1.5)
     // that isSafeIngestUrl deliberately allows in the default LAN-friendly gate.
-    const literal = hostname.replace(/^\[|\]$/g, '');
-    if (blockPrivate && isPrivateAddress(literal)) return { safe: false };
+    if (blockPrivate && isPrivateAddress(hostname)) return { safe: false };
     return { safe: true, address: null };
   }
   const resolved = await dns.lookup(hostname).catch(() => null);

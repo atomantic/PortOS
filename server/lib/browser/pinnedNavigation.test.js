@@ -3,6 +3,7 @@ import {
   hopMadeNoConnection, navigationWasCanceled, pickMainFrameHops,
   collectConnectedIps, collectWebSocketHosts, ssrfPinRefusalReason,
 } from './pinnedNavigation.js';
+import { isPublicPinnedHost } from '../safeUrlFetch.js';
 
 const req = (requestId, url, extra = {}) => ({
   method: 'Network.requestWillBeSent',
@@ -100,5 +101,51 @@ describe('browserPinnedNavigation (pure SSRF gate)', () => {
       req('2', 'https://frame.example/', { frameId: 'child' }),
     ];
     expect(pickMainFrameHops(msgs, 'top').pendingMainRequestIds).toEqual([]);
+  });
+});
+
+describe('strict pin over bracketed IPv6 and blocked hostnames (#27760)', () => {
+  const PUBLIC_V6 = '2606:4700:4700::1111';
+  const page = [req('1', 'https://example.com/'), resp('1', 'https://example.com/', '93.184.216.34')];
+  const socket = (url) => ({ method: 'Network.webSocketCreated', params: { url } });
+  const xhr = (remoteIPAddress) => ({
+    method: 'Network.responseReceived',
+    params: { requestId: 'x', type: 'XHR', response: { url: 'https://example.com/api', remoteIPAddress } },
+  });
+  const cachedHop = (url) => [
+    req('1', 'https://example.com/a'),
+    req('1', url, { redirectResponse: { url: 'https://example.com/a', remoteIPAddress: '93.184.216.34', status: 302 } }),
+    resp('1', url, '', { fromDiskCache: true }),
+  ];
+
+  it.each(['[::1]', '[fe80::1]', '[fd00:ec2::254]', '[::ffff:127.0.0.1]'])('refuses a connection to %s', (ip) => {
+    expect(ssrfPinRefusalReason([...page, xhr(ip)], isPublicPinnedHost)).toMatch(/disallowed address/);
+  });
+
+  it.each([
+    'ws://[::1]:9/x', 'ws://[fe80::1]/', 'ws://[fd00:ec2::254]/', 'ws://[0:0:0:0:0:ffff:127.0.0.1]/',
+    'ws://localhost:9/x', 'ws://sub.localhost/', 'ws://metadata.google.internal/x',
+  ])('refuses a WebSocket to %s', (url) => {
+    expect(ssrfPinRefusalReason([...page, socket(url)], isPublicPinnedHost)).toMatch(/WebSocket/);
+  });
+
+  it.each(['http://[::1]/', 'http://localhost/'])('refuses a cached hop to %s', (url) => {
+    expect(ssrfPinRefusalReason(cachedHop(url), isPublicPinnedHost)).toMatch(/unverifiable address/);
+  });
+
+  it('admits public IPv6 connections, cached hops and WebSockets', () => {
+    const msgs = [
+      ...page, xhr(`[${PUBLIC_V6}]`), socket('wss://x.com/live'), socket(`wss://[${PUBLIC_V6}]/live`),
+    ];
+    expect(ssrfPinRefusalReason(msgs, isPublicPinnedHost)).toBeNull();
+    expect(ssrfPinRefusalReason(cachedHop(`https://[${PUBLIC_V6}]/`), isPublicPinnedHost)).toBeNull();
+  });
+
+  it('hands custom predicates unbracketed addresses and hosts', () => {
+    const seen = [];
+    const record = (ip) => { seen.push(ip); return true; };
+    ssrfPinRefusalReason([...cachedHop('http://[::1]/'), xhr('[::1]'), socket('ws://[::1]/')], record);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter((host) => /[[\]]/.test(host))).toEqual([]);
   });
 });
