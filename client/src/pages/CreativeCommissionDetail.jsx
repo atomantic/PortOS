@@ -23,6 +23,7 @@ import { ArrowLeft, Sparkles, Clock, Cpu, Zap, Pause, Play, Trash2 } from '../co
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
+import ListLoadError from '../components/ui/ListLoadError';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { timeAgo } from '../lib/formatters';
@@ -105,7 +106,12 @@ function CommissionDetail({ id }) {
   }, [commission]);
 
   const latestRunId = commission?.runs?.at(-1)?.id || '';
-  const { data: projects, loading: projectsLoading } = useSocketResource(
+  const {
+    data: projects,
+    loading: projectsLoading,
+    error: projectsError,
+    refetch: refetchProjects,
+  } = useSocketResource(
     () => projectIdsKey ? getCreativeDirectorProjectsByIds(projectIdsKey.split(','), { silent: true }) : [],
     {
       events: PROJECT_EVENTS,
@@ -121,7 +127,13 @@ function CommissionDetail({ id }) {
 
   // The newest sketches of this commission in one read; an older sketch set loads its own on request.
   // A finished render is a sketch too, so rating it here and in the Ideas feed is one reaction.
-  const { data: sketches, error: sketchesError, updateData: setSketches } = useSocketResource(
+  const {
+    data: sketches,
+    loading: sketchesLoading,
+    error: sketchesError,
+    refetch: refetchSketches,
+    updateData: setSketches,
+  } = useSocketResource(
     () => listSketches({ source: 'commission', sourceId: id, limit: 100 }, { silent: true }),
     {
       events: SKETCH_EVENTS,
@@ -129,12 +141,35 @@ function CommissionDetail({ id }) {
       enabled: !!commission?.runs?.length,
     },
   );
+  const [retryingProjects, setRetryingProjects] = useState(false);
+  const [retryingSketches, setRetryingSketches] = useState(false);
+  const projectsReady = Array.isArray(projects) && !projectsLoading && !retryingProjects && !projectsError;
+  const sketchesReady = Array.isArray(sketches) && !sketchesLoading && !retryingSketches && !sketchesError;
+  const handleRetryProjects = useCallback(async () => {
+    if (retryingProjects) return;
+    setRetryingProjects(true);
+    try {
+      await refetchProjects();
+    } finally {
+      setRetryingProjects(false);
+    }
+  }, [retryingProjects, refetchProjects]);
+  const handleRetrySketches = useCallback(async () => {
+    if (retryingSketches) return;
+    setRetryingSketches(true);
+    try {
+      await refetchSketches();
+    } finally {
+      setRetryingSketches(false);
+    }
+  }, [retryingSketches, refetchSketches]);
+
   const [olderSketches, setOlderSketches] = useState([]);
   const sketchesByRun = useMemo(() => {
-    if (!sketches && !sketchesError) return null;
+    if (!sketches && olderSketches.length === 0) return null;
     const byId = new Map([...olderSketches, ...(sketches || [])].map((sketch) => [sketch.id, sketch]));
     return Map.groupBy(byId.values(), (sketch) => sketch.run_id);
-  }, [sketches, sketchesError, olderSketches]);
+  }, [sketches, olderSketches]);
   const handleRateSketch = useCallback(async (sketchId, rating, note, tags) => {
     try {
       const { rating: saved, note: savedNote, rated_at, run_id: runId } = await rateSketch(sketchId, { rating: rating && (rating === 'up' ? 'good' : 'bad'), note, tags }, { silent: true });
@@ -401,15 +436,38 @@ function CommissionDetail({ id }) {
         {/* Renders — the headline: what this commission has actually produced. */}
         <section className="flex-1 space-y-3 min-w-0">
           <h2 className="text-base font-semibold text-port-text">{commission.sketchSet ? 'Sketches' : 'Renders'}</h2>
+          {projectsError && (
+            <ListLoadError
+              what="render details"
+              verb={projects ? 'refresh' : 'load'}
+              error={projectsError}
+              onRetry={handleRetryProjects}
+              retrying={retryingProjects}
+            />
+          )}
+          {sketchesError && (
+            <ListLoadError
+              what="sketches"
+              verb={sketches ? 'refresh' : 'load'}
+              error={sketchesError}
+              onRetry={handleRetrySketches}
+              retrying={retryingSketches}
+            />
+          )}
           <RenderHistory
             runs={commission.runs}
             feedback={commission.feedback}
             projectsById={projectsById}
-            projectsLoading={projectsLoading}
+            projectsLoading={projectsLoading || retryingProjects}
+            projectsError={projectsError}
+            projectsReady={projectsReady}
             focusRunId={focusRunId}
             onRate={handleRate}
             onRemoveRun={handleRemoveRun}
             sketchesByRun={sketchesByRun}
+            sketchesLoading={sketchesLoading || retryingSketches}
+            sketchesError={sketchesError}
+            sketchesReady={sketchesReady}
             onRateSketch={handleRateSketch}
             onSketchesLoaded={(rows) => setOlderSketches((prev) => [...prev, ...rows])}
           />
