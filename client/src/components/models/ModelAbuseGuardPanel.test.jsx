@@ -212,9 +212,41 @@ describe('ModelAbuseGuardPanel', () => {
     });
     getHfTokenStatus.mockResolvedValueOnce({ hfTokenPresent: false, source: 'none' });
     await renderPanel();
-    expect(screen.getByRole('button', { name: 'Repair Prompt Guard' })).toBeEnabled();
+    const repairButton = screen.getByRole('button', { name: 'Repair Prompt Guard' });
+    expect(repairButton).toBeEnabled();
+    expect(repairButton).toHaveAttribute('aria-describedby', 'guard-install-note');
+    expect(repairButton).toHaveAccessibleDescription(/Reuses cached weights/);
     expect(screen.getByText(/Reuses cached weights/)).toBeInTheDocument();
+    expect(screen.queryByText(/Save a Hugging Face read token below before installing/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Downloads Python packages and model weights/)).not.toBeInTheDocument();
+  });
+
+  it('shows a missing-token reason on the disabled install button via aria-describedby', async () => {
+    getHfTokenStatus.mockResolvedValueOnce({ hfTokenPresent: false, source: 'none' });
+    await renderPanel();
+    const missingButton = screen.getByRole('button', { name: 'Install Prompt Guard' });
+    expect(missingButton).toBeDisabled();
+    expect(missingButton).toHaveAttribute('aria-describedby', 'guard-install-note');
+    expect(missingButton).toHaveAccessibleDescription(/Save a Hugging Face read token below before installing\./);
+  });
+
+  it('shows a checking reason on the disabled install button while token status is loading', async () => {
+    getHfTokenStatus.mockReturnValueOnce(new Promise(() => {}));
+    await renderPanel();
+    const installButton = screen.getByRole('button', { name: 'Install Prompt Guard' });
+    expect(installButton).toBeDisabled();
+    expect(installButton).toHaveAttribute('aria-describedby', 'guard-install-note');
+    expect(installButton).toHaveAccessibleDescription(/Checking Hugging Face token status before enabling installation\./);
+    expect(screen.queryByText(/Save a Hugging Face read token below before installing/)).not.toBeInTheDocument();
+  });
+
+  it('shows a verification error reason on the disabled install button when token lookup fails', async () => {
+    getHfTokenStatus.mockRejectedValueOnce(new Error('Token status offline'));
+    await renderPanel();
+    const installButton = screen.getByRole('button', { name: 'Install Prompt Guard' });
+    expect(installButton).toBeDisabled();
+    expect(installButton).toHaveAttribute('aria-describedby', 'guard-install-note');
+    expect(installButton).toHaveAccessibleDescription(/Could not verify Hugging Face token status\. Retry below before installing\./);
   });
 
   it('tracks each install stage separately from the chat catalog', async () => {

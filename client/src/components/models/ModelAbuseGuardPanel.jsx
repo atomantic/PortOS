@@ -94,6 +94,10 @@ function GuardStatus({ guardStatus, statusError, loadGuardStatus, scanField }) {
   // Runtime repair reuses the pinned files. Only a new download needs gated access.
   const cached = guardStatus?.modelCached === true;
   const needsAccess = !cached && (tokenPresent !== true || Boolean(tokenError));
+  const installAccessReason = !needsAccess ? null
+    : tokenError ? 'Could not verify Hugging Face token status. Retry below before installing.'
+    : tokenPresent === null ? 'Checking Hugging Face token status before enabling installation.'
+    : 'Save a Hugging Face read token below before installing.';
   const showAccess = Boolean(tokenError || (guardStatus && !ready && needsAccess));
   const canInstall = !needsAccess && guardStatus?.pythonAvailable === true && !statusError;
 
@@ -153,13 +157,14 @@ function GuardStatus({ guardStatus, statusError, loadGuardStatus, scanField }) {
             <a href="https://www.python.org/downloads/" target="_blank" rel="noopener noreferrer" className="underline">Install Python 3.11 or newer</a> and refresh status.
           </p>}
           <div className="flex items-center gap-3 flex-wrap">
-            <button ref={swapRef} type="button" onClick={install} disabled={!canInstall}
+            <button ref={swapRef} type="button" onClick={install} disabled={!canInstall} aria-describedby="guard-install-note"
               className="port-btn port-btn-tint whitespace-normal">
               <Download size={15} aria-hidden="true" /> {incomplete ? 'Repair' : 'Install'} Prompt Guard
             </button>
-            <p className="text-xs text-port-text-muted">
+            <p id="guard-install-note" className="text-xs text-port-text-muted">
               {cached ? 'Reuses cached weights. May download Python packages.' : 'Downloads Python packages and model weights.'}
-              {!cached && tokenPresent && <> <a href={modelUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent underline">Accept model terms</a> first.</>}
+              {installAccessReason && <> {installAccessReason}</>}
+              {!cached && !needsAccess && <> <a href={modelUrl} target="_blank" rel="noopener noreferrer" className="text-port-accent underline">Accept model terms</a> first.</>}
             </p>
           </div>
         </div>

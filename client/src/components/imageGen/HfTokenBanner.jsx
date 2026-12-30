@@ -42,9 +42,9 @@ export function GatedModelList({ models, linkClassName = 'underline text-port-te
             href={m.url}
             target="_blank"
             rel="noreferrer"
-            className={`inline-flex items-center gap-1 ${linkClassName}`}
+            className={`inline-flex items-center gap-1 min-h-11 sm:min-h-0 pointer-coarse:min-h-11 ${linkClassName}`}
           >
-            <ExternalLink className="h-3 w-3" /> {m.linkLabel || m.label}
+            <ExternalLink className="h-3 w-3 shrink-0" /> {m.linkLabel || m.label}
           </a>
         </li>
       ))}
@@ -83,7 +83,12 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved,
   const list = models?.length ? models : (modelLabel ? [{ label: modelLabel, url: licenseUrl }] : []);
 
   const tokenLink = (
-    <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer" className="underline text-port-text">
+    <a
+      href="https://huggingface.co/settings/tokens"
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center min-h-11 sm:min-h-0 pointer-coarse:min-h-11 underline text-port-text"
+    >
       {compact ? 'create a read token' : 'huggingface.co/settings/tokens'}
     </a>
   );
@@ -99,7 +104,7 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved,
         <GatedModelList models={list} />
       </div>
       <div className={compact ? 'flex flex-wrap gap-2 items-center' : 'flex flex-col sm:flex-row gap-2 items-stretch sm:items-center'}>
-        <div className={`flex items-center gap-1.5 flex-1 bg-port-bg border border-port-border rounded-lg px-2 py-1.5 focus-within:border-port-accent ${compact ? 'min-w-[min(100%,12rem)] pointer-coarse:min-h-11' : ''}`}>
+        <div className={`flex items-center gap-1.5 flex-1 bg-port-bg border border-port-border rounded-lg px-2 focus-within:border-port-accent ${compact ? 'min-w-[min(100%,12rem)]' : ''}`}>
           <Key size={14} className="text-port-text-muted shrink-0" />
           <input
             type="password"
@@ -111,14 +116,14 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved,
             aria-label="Hugging Face read token"
             autoComplete="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-port-text text-xs pointer-coarse:text-base focus:outline-hidden disabled:opacity-50"
+            className="min-w-0 flex-1 min-h-11 sm:min-h-9 pointer-coarse:min-h-11 bg-transparent text-port-text text-xs pointer-coarse:text-base focus:outline-hidden disabled:opacity-50"
           />
         </div>
         <button
           type="button"
           onClick={handleSave}
           disabled={saving || !token.trim()}
-          className={compact ? 'port-btn port-btn-tint text-xs whitespace-normal' : 'port-studio-btn port-studio-btn-primary whitespace-nowrap gap-1.5'}
+          className={compact ? 'port-btn port-btn-tint min-h-11 sm:min-h-9 pointer-coarse:min-h-11 text-xs whitespace-normal' : 'port-studio-btn port-studio-btn-primary whitespace-nowrap gap-1.5'}
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Key size={14} />}
           {saving ? 'Saving…' : 'Save token'}
