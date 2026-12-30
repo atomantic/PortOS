@@ -27,37 +27,11 @@ import dns from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { ServerError } from './errorHandler.js';
 import { awaitWithAbort } from './abortTimeout.js';
+import { embeddedIPv4 } from './ipv6EmbeddedV4.js';
 import { pinnedHttpRequest } from './pinnedHttpRequest.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const DEFAULT_MAX_BYTES = 12 * 1024 * 1024; // 12 MB — generous for a single image/feed
-
-// Leading six hextets of the IPv6 forms whose last 32 bits are an IPv4 address.
-const EMBEDDED_V4_PREFIXES = new Set([
-  '0:0:0:0:0:ffff', // IPv4-mapped
-  '0:0:0:0:0:0', // IPv4-compatible (deprecated)
-  '0:0:0:0:ffff:0', // IPv4-translated (SIIT)
-  '64:ff9b:0:0:0:0', // NAT64
-  '64:ff9b:1:0:0:0', // NAT64, local use
-]);
-
-/**
- * Decode the IPv4 address carried by an IPv6 literal in one of the forms above
- * or in 6to4 (2002::/16, right after the prefix). Returns the dotted quad, or
- * null when `address` (a `canonicalHost` result) is not one.
- * Shared by isBlockedIngestHost and isPrivateAddress so neither can drift.
- */
-function embeddedIPv4(address) {
-  if (isIP(address) !== 6) return null;
-  const [head, tail] = address.split('::').map((side) => (side ? side.split(':') : []));
-  const words = tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
-  const at = words[0] === '2002' ? 1 : 6;
-  if (at === 6 && !EMBEDDED_V4_PREFIXES.has(words.slice(0, 6).join(':'))) return null;
-  return words.slice(at, at + 2).flatMap((word) => {
-    const value = parseInt(word, 16);
-    return [value >> 8, value & 255];
-  }).join('.');
-}
 
 // One spelling per host for the classifiers below: lowercased, without brackets
 // or trailing FQDN dots; IPv6 also loses its %zone and takes the WHATWG
