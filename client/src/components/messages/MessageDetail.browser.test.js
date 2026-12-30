@@ -1,0 +1,298 @@
+// @vitest-environment node
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import react from '../../../vite.react.js';
+import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
+import { BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../../test/browserFixture.js';
+
+const chrome = resolveTestChrome();
+const root = join(import.meta.dirname, '../../..');
+const fixturePath = 'message-detail-security-fixture';
+const PORTOS_HTTPS_ORIGIN = 'https://portos.invalid';
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+const TINY_DATA_PNG = `data:image/png;base64,${TINY_PNG.toString('base64')}`;
+
+async function installInterceptedHttpsRoutes(context, viteOrigin) {
+  const interceptedRequests = [];
+  await context.route('**/*', async (route) => {
+    const reqUrl = new URL(route.request().url());
+
+    // Serve the local Vite fixture under an HTTPS PortOS origin without DNS or live network.
+    if (reqUrl.origin === PORTOS_HTTPS_ORIGIN) {
+      const response = await route.fetch({
+        url: `${viteOrigin.replace(/\/$/, '')}${reqUrl.pathname}${reqUrl.search}`,
+      });
+      await route.fulfill({ response });
+      return;
+    }
+
+    // Intercept all synthetic *.invalid external requests locally.
+    if (reqUrl.hostname.endsWith('.invalid')) {
+      interceptedRequests.push({
+        url: reqUrl.href,
+        resourceType: route.request().resourceType(),
+        referer: route.request().headers().referer || '',
+      });
+      if (route.request().resourceType() === 'document') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><html><head><title>Synthetic Target</title></head><body>'
+            + '<script>window.__popupState = { hasOpener: window.opener !== null, referrer: document.referrer, scriptRan: true };</script>'
+            + '</body></html>',
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG });
+      return;
+    }
+
+    // Fail closed on any unexpected network request.
+    await route.abort('blockedbyclient');
+  });
+  return interceptedRequests;
+}
+
+async function openFixturePage(fixture) {
+  const context = await fixture.browser.newContext();
+  const interceptedRequests = await installInterceptedHttpsRoutes(context, fixture.origin);
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(`${PORTOS_HTTPS_ORIGIN}/${fixturePath}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof window.__renderEmailHtml === 'function');
+  return { context, page, interceptedRequests };
+}
+
+describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressions', () => {
+  let fixture;
+
+  beforeAll(async () => {
+    fixture = await startBrowserFixture({
+      name: 'message-detail-security',
+      createServer,
+      chromium,
+      launchOptions: { executablePath: chrome, args: ['--mute-audio'] },
+      viteConfig: (temp) => ({
+        configFile: false,
+        root,
+        cacheDir: join(temp, 'vite-cache'),
+        optimizeDeps: {
+          entries: ['src/components/messages/MessageDetail.jsx'],
+          include: ['react', 'react-dom/client'],
+        },
+        plugins: [react(), {
+          name: 'message-detail-security-fixture',
+          enforce: 'pre',
+          resolveId(id) {
+            if (id === '/message-detail-fixture.jsx') return '\0message-detail-fixture.jsx';
+            if (/\/services\/apiMessages(?:\.js)?$/.test(id)) return '\0mock-api-messages';
+            if (/\/services\/apiSystem(?:\.js)?$/.test(id)) return '\0mock-api-system';
+            if (/\/ui\/Toast(?:\.jsx)?$/.test(id)) return '\0mock-toast';
+          },
+          load(id) {
+            if (id === '\0mock-api-messages') {
+              return `
+                export const getMessageThread = async () => ({ messages: [] });
+                export const refreshMessage = async () => null;
+                export const generateMessageDraft = async () => null;
+                export const updateMessageDraft = async () => null;
+                export const createMessageDraft = async () => null;
+                export const executeMessageAction = async () => null;
+              `;
+            }
+            if (id === '\0mock-api-system') {
+              return 'export const getSettings = async () => ({});';
+            }
+            if (id === '\0mock-toast') {
+              return 'const toast = Object.assign(() => {}, { error() {}, success() {} }); export default toast;';
+            }
+            if (id !== '\0message-detail-fixture.jsx') return;
+            return `
+              import React, { useState } from 'react';
+              import { createRoot } from 'react-dom/client';
+              import MessageDetail from '/src/components/messages/MessageDetail.jsx';
+
+              const ACCOUNTS = [{ id: 'acct-1', name: 'Personal', type: 'outlook', supportsBodyRefresh: true }];
+
+              function Harness() {
+                const [seq, setSeq] = useState(0);
+                const [bodyHtml, setBodyHtml] = useState('<p>Ready</p>');
+                window.__renderEmailHtml = (nextHtml) => {
+                  setBodyHtml(nextHtml);
+                  setSeq((n) => n + 1);
+                };
+                return React.createElement(MessageDetail, {
+                  message: {
+                    id: 'msg-' + seq,
+                    accountId: 'acct-1',
+                    subject: 'Security Test',
+                    from: { name: 'Sender', email: 'sender@example.invalid' },
+                    to: [{ email: 'user@example.invalid' }],
+                    date: '2026-12-30T10:00:00.000Z',
+                    bodyFull: true,
+                    bodyHtml,
+                  },
+                  accounts: ACCOUNTS,
+                  onBack: () => {},
+                });
+              }
+
+              createRoot(document.getElementById('root')).render(React.createElement(Harness));
+            `;
+          },
+          configureServer(vite) {
+            vite.middlewares.use(`/${fixturePath}`, async (_req, res) => {
+              res.setHeader('Content-Type', 'text/html');
+              res.end(await vite.transformIndexHtml(
+                `/${fixturePath}`,
+                '<!doctype html><html><head><title>MessageDetail Security</title></head><body><div id="root"></div><script type="module" src="/message-detail-fixture.jsx"></script></body></html>',
+              ));
+            });
+          },
+        }],
+        server: { host: '127.0.0.1', port: 0, hmr: false },
+      }),
+    });
+  }, BROWSER_FIXTURE_STARTUP_MS);
+
+  afterAll(async () => { await fixture?.close(); });
+
+  it('prevents window.opener and escaped popups from protocol-relative, relative, same-origin, credentialed, and area links on HTTPS PortOS', async () => {
+    const { context, page, interceptedRequests } = await openFixturePage(fixture);
+    try {
+      await page.evaluate(({ dataPng, sameOrigin }) => {
+        window.__renderEmailHtml([
+          '<a id="abs-https" href="https://attacker.invalid/abs" target="_blank" rel="opener">Abs HTTPS</a>',
+          '<a id="proto-rel" href="//attacker.invalid/proto" target="_blank" rel="opener">Proto Rel</a>',
+          '<a id="rel-path" href="/api/secret" target="_blank" rel="opener">Rel Path</a>',
+          `<a id="same-origin" href="${sameOrigin}/settings" target="_blank" rel="opener">Same Origin</a>`,
+          '<a id="cred-link" href="https://user:pass@attacker.invalid/cred" target="_blank" rel="opener">Cred</a>',
+          '<a id="frag-link" href="#anchor-target" target="_blank" rel="opener">Frag</a>',
+          '<div id="anchor-target">Anchor</div>',
+          '<map name="email-map">',
+          '<area id="abs-area" shape="rect" coords="0,0,40,40" href="https://attacker.invalid/area" target="_blank" rel="opener" alt="Area">',
+          '<area id="proto-area" shape="rect" coords="40,0,80,40" href="//attacker.invalid/area-proto" target="_blank" rel="opener" alt="ProtoArea">',
+          '</map>',
+          `<img id="map-img" usemap="#email-map" src="${dataPng}" width="80" height="40" alt="Map">`,
+        ].join(''));
+      }, { dataPng: TINY_DATA_PNG, sameOrigin: PORTOS_HTTPS_ORIGIN });
+
+      const frame = page.frameLocator('iframe[title="Email content"]');
+      await frame.locator('#abs-https').waitFor({ state: 'visible' });
+
+      // Control 1: normalized absolute external HTTPS <a> opens unsandboxed popup with window.opener === null.
+      const absPopupPromise = context.waitForEvent('page');
+      await frame.locator('#abs-https').click();
+      const absPopup = await absPopupPromise;
+      await absPopup.waitForLoadState('domcontentloaded');
+      const absState = await absPopup.evaluate(() => window.__popupState);
+      expect(absPopup.url()).toBe('https://attacker.invalid/abs');
+      expect(absState).toEqual({ hasOpener: false, referrer: '', scriptRan: true });
+      await absPopup.close();
+
+      // Control 2: normalized absolute external HTTPS <area> opens unsandboxed popup with window.opener === null.
+      const areaPopupPromise = context.waitForEvent('page');
+      await frame.locator('#map-img').click({ position: { x: 20, y: 20 } });
+      const areaPopup = await areaPopupPromise;
+      await areaPopup.waitForLoadState('domcontentloaded');
+      const areaState = await areaPopup.evaluate(() => window.__popupState);
+      expect(areaPopup.url()).toBe('https://attacker.invalid/area');
+      expect(areaState).toEqual({ hasOpener: false, referrer: '', scriptRan: true });
+      await areaPopup.close();
+
+      // Unapproved links & areas must be inert and stripped of target/rel; clicking them opens no popup.
+      let unexpectedPopups = 0;
+      context.on('page', () => { unexpectedPopups += 1; });
+
+      for (const selector of ['#proto-rel', '#rel-path', '#same-origin', '#cred-link']) {
+        const locator = frame.locator(selector);
+        expect(await locator.getAttribute('href')).toBeNull();
+        expect(await locator.getAttribute('target')).toBeNull();
+        expect(await locator.getAttribute('rel')).toBeNull();
+        await locator.click();
+      }
+
+      // Fragment link retains #anchor-target but has target/rel stripped so it never opens a popup.
+      expect(await frame.locator('#frag-link').getAttribute('href')).toBe('#anchor-target');
+      expect(await frame.locator('#frag-link').getAttribute('target')).toBeNull();
+      expect(await frame.locator('#frag-link').getAttribute('rel')).toBeNull();
+      await frame.locator('#frag-link').click();
+
+      // Protocol-relative <area> is stripped and clicking its hotspot opens no popup.
+      expect(await frame.locator('#proto-area').getAttribute('href')).toBeNull();
+      expect(await frame.locator('#proto-area').getAttribute('target')).toBeNull();
+      expect(await frame.locator('#proto-area').getAttribute('rel')).toBeNull();
+      await frame.locator('#map-img').click({ position: { x: 60, y: 20 } });
+
+      expect(unexpectedPopups).toBe(0);
+      expect(interceptedRequests.map(r => r.url)).toEqual([
+        'https://attacker.invalid/abs',
+        'https://attacker.invalid/area',
+      ]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it.each([
+    [
+      'protocol-relative img',
+      '<img id="probe" src="//cdn.invalid/proto-img.png" alt="proto">',
+      'https://cdn.invalid/proto-img.png',
+    ],
+    [
+      'HTTPS video poster',
+      '<video id="probe" poster="https://cdn.invalid/poster.png" width="32" height="32"></video>',
+      'https://cdn.invalid/poster.png',
+    ],
+    [
+      'HTTPS picture source srcset',
+      `<picture><source srcset="https://cdn.invalid/picture-source.png"><img id="probe" src="${TINY_DATA_PNG}" alt="pic"></picture>`,
+      'https://cdn.invalid/picture-source.png',
+    ],
+  ])('aligns remote-image consent notice with real Chromium CSP loading for %s on HTTPS PortOS', async (_label, bodyHtml, expectedUrl) => {
+    const { context, page, interceptedRequests } = await openFixturePage(fixture);
+    try {
+      await page.evaluate((html) => window.__renderEmailHtml(html), bodyHtml);
+
+      // Before opt-in: notice is shown and zero synthetic external requests are made.
+      await page.getByText('Remote images blocked').waitFor({ state: 'visible' });
+      const frame = page.frameLocator('iframe[title="Email content"]');
+      await frame.locator('#probe').waitFor({ state: 'attached' });
+      expect(interceptedRequests).toEqual([]);
+
+      // After clicking "Load remote images": notice hides and Chromium actually loads the expected HTTPS resource.
+      await page.getByRole('button', { name: 'Load remote images' }).click();
+      await page.getByText('Remote images blocked').waitFor({ state: 'hidden' });
+      await expect.poll(() => interceptedRequests.map(r => r.url)).toContain(expectedUrl);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('shows no notice and makes zero requests for resources blocked even after img-src https: opt-in', async () => {
+    const { context, page, interceptedRequests } = await openFixturePage(fixture);
+    try {
+      await page.evaluate(() => {
+        window.__renderEmailHtml([
+          '<p id="ready-marker">Non-image remote refs</p>',
+          '<img src="http://cdn.invalid/insecure.png" alt="">',
+          '<style>@import url(https://cdn.invalid/track.css);</style>',
+          '<video src="https://cdn.invalid/clip.mp4"><source src="https://cdn.invalid/clip.webm"></video>',
+        ].join(''));
+      });
+
+      const frame = page.frameLocator('iframe[title="Email content"]');
+      await frame.locator('#ready-marker').waitFor({ state: 'visible' });
+      expect(await page.getByText('Remote images blocked').count()).toBe(0);
+      expect(interceptedRequests).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+});

@@ -25,28 +25,120 @@ import { isGmailMessage } from '../../lib/aiPrivate';
 const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 const CSS_AT_IMPORT_RE = /@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*')[^;]*(?:;|$)/gi;
 const CSS_AT_FONT_FACE_RE = /@font-face\s*\{[^}]*\}/gi;
-const CSS_HTTPS_URL_RE = /\burl\(\s*["']?https:\/\//i;
+const CSS_HTTPS_URL_RE = /(?:\burl|\bimage-set)\(\s*["']?https:\/\//i;
+const CSS_PROTOCOL_RELATIVE_URL_RE = /(?:\burl|\bimage-set)\(\s*["']?\/\//i;
 
 const BLOCKED_EMAIL_TAGS = 'base, embed, fencedframe, frame, frameset, iframe, link, math, meta, object, portal, script, svg, template';
-const BLOCKED_EMAIL_ATTRIBUTES = new Set(['attributionsrc', 'ping', 'referrerpolicy']);
-const EMAIL_URL_ATTRIBUTES = new Set(['action', 'formaction', 'href', 'src']);
+const BLOCKED_EMAIL_ATTRIBUTES = new Set(['attributionsrc', 'formtarget', 'ping', 'referrerpolicy']);
+const EMAIL_URL_ATTRIBUTES = new Set(['action', 'background', 'formaction', 'href', 'poster', 'src']);
+const NAVIGABLE_LINK_TAGS = new Set(['A', 'AREA']);
 const EXTERNAL_LINK_PROTOCOLS = new Set(['http:', 'https:']);
+const DIRECT_LINK_PROTOCOLS = new Set(['mailto:', 'tel:']);
 
-function isHttpsUrl(value) {
-  return Boolean(value) && URL.parse(value)?.protocol === 'https:';
+function getDocumentBaseUrl(baseHref = globalThis.location?.href) {
+  if (!baseHref) return null;
+  const parsed = URL.parse(baseHref);
+  if (!parsed || !EXTERNAL_LINK_PROTOCOLS.has(parsed.protocol)) return null;
+  return parsed;
 }
 
-function hasHttpsSrcset(srcset) {
-  if (!srcset) return false;
-  return srcset.split(',').some(candidate => isHttpsUrl(candidate.trim().split(/\s+/)[0]));
+function isSameOriginUrl(url, baseUrl) {
+  return Boolean(baseUrl && baseUrl.origin !== 'null' && url.origin === baseUrl.origin);
 }
 
-function sanitizeEmailHtml(html) {
+function isCredentialedUrl(url) {
+  return Boolean(url.username || url.password);
+}
+
+function resolveImageUrl(value, baseUrl) {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return baseUrl ? URL.parse(trimmed, baseUrl) : URL.parse(trimmed);
+}
+
+function isRemoteHttpsImageUrl(value, baseUrl) {
+  const parsed = resolveImageUrl(value, baseUrl);
+  return Boolean(parsed && parsed.protocol === 'https:');
+}
+
+function parseSrcsetUrls(srcset) {
+  if (!srcset) return [];
+  const urls = [];
+  for (const candidate of srcset.split(',')) {
+    const url = candidate.trim().split(/\s+/)[0];
+    if (url) urls.push(url);
+  }
+  return urls;
+}
+
+function hasRemoteHttpsSrcset(srcset, baseUrl) {
+  return parseSrcsetUrls(srcset).some(url => isRemoteHttpsImageUrl(url, baseUrl));
+}
+
+function sanitizeImageAttribute(node, attr, baseUrl) {
+  const value = node.getAttribute(attr);
+  if (!value) return;
+  const parsed = resolveImageUrl(value, baseUrl);
+  if (parsed && isSameOriginUrl(parsed, baseUrl)) {
+    node.removeAttribute(attr);
+  }
+}
+
+function sanitizeSrcsetAttribute(node, baseUrl) {
+  const srcset = node.getAttribute('srcset');
+  if (!srcset) return;
+  if (parseSrcsetUrls(srcset).some((url) => {
+    const parsed = resolveImageUrl(url, baseUrl);
+    return Boolean(parsed && isSameOriginUrl(parsed, baseUrl));
+  })) {
+    node.removeAttribute('srcset');
+  }
+}
+
+function sanitizeNavigableLink(node, baseUrl) {
+  // Always strip sender-supplied target/rel so unapproved or relative links
+  // can never open an escaped popup or retain window.opener.
+  node.removeAttribute('target');
+  node.removeAttribute('rel');
+
+  const rawHref = node.getAttribute('href');
+  if (rawHref === null) return;
+  const trimmed = rawHref.trim();
+  if (!trimmed) {
+    node.removeAttribute('href');
+    return;
+  }
+  if (trimmed.startsWith('#')) return;
+
+  // Parse without a base URL so protocol-relative (//...) and relative paths
+  // are rejected and made inert rather than resolving against PortOS.
+  const parsed = URL.parse(trimmed);
+  if (!parsed) {
+    node.removeAttribute('href');
+    return;
+  }
+  if (DIRECT_LINK_PROTOCOLS.has(parsed.protocol)) return;
+  if (
+    EXTERNAL_LINK_PROTOCOLS.has(parsed.protocol)
+    && !isCredentialedUrl(parsed)
+    && !isSameOriginUrl(parsed, baseUrl)
+  ) {
+    node.setAttribute('href', parsed.href);
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+    return;
+  }
+  node.removeAttribute('href');
+}
+
+function sanitizeEmailHtml(html, baseHref) {
   // Template parsing is inert. Discard sender-controlled metadata and embedded
   // documents here, then move the sanitized nodes without parsing them again.
   const template = document.createElement('template');
   template.innerHTML = html;
   const { content } = template;
+  const baseUrl = getDocumentBaseUrl(baseHref);
   content.querySelectorAll(BLOCKED_EMAIL_TAGS).forEach(node => node.remove());
   for (const node of content.querySelectorAll('*')) {
     for (const { name, value } of Array.from(node.attributes)) {
@@ -55,35 +147,65 @@ function sanitizeEmailHtml(html) {
         node.removeAttribute(name);
       }
     }
-    if (node.tagName === 'A') {
-      const href = node.getAttribute('href');
-      if (href && EXTERNAL_LINK_PROTOCOLS.has(URL.parse(href)?.protocol)) {
-        node.setAttribute('target', '_blank');
-        node.setAttribute('rel', 'noopener noreferrer');
-      }
+    if (NAVIGABLE_LINK_TAGS.has(node.tagName)) {
+      sanitizeNavigableLink(node, baseUrl);
+    } else if (node.tagName === 'FORM') {
+      node.removeAttribute('target');
+    } else if (node.tagName === 'IMG') {
+      sanitizeImageAttribute(node, 'src', baseUrl);
+      sanitizeSrcsetAttribute(node, baseUrl);
+    } else if (node.tagName === 'SOURCE' && node.parentElement?.tagName === 'PICTURE') {
+      sanitizeSrcsetAttribute(node, baseUrl);
+    } else if (node.tagName === 'VIDEO') {
+      sanitizeImageAttribute(node, 'poster', baseUrl);
+    } else if (node.tagName === 'INPUT' && node.getAttribute('type')?.toLowerCase() === 'image') {
+      sanitizeImageAttribute(node, 'src', baseUrl);
+    }
+    if (node.hasAttribute('background')) {
+      sanitizeImageAttribute(node, 'background', baseUrl);
     }
   }
   return content;
 }
 
-function hasRemoteHttpsImages(html) {
+function hasCssRemoteHttpsImage(css, isHttpsBase) {
+  return CSS_HTTPS_URL_RE.test(css) || (isHttpsBase && CSS_PROTOCOL_RELATIVE_URL_RE.test(css));
+}
+
+function hasRemoteHttpsImages(html, baseHref) {
   if (!html) return false;
-  const content = sanitizeEmailHtml(html);
+  const baseUrl = getDocumentBaseUrl(baseHref);
+  const isHttpsBase = baseUrl?.protocol === 'https:';
+  const content = sanitizeEmailHtml(html, baseHref);
   for (const img of content.querySelectorAll('img')) {
-    if (isHttpsUrl(img.getAttribute('src')) || hasHttpsSrcset(img.getAttribute('srcset'))) {
+    if (isRemoteHttpsImageUrl(img.getAttribute('src'), baseUrl) || hasRemoteHttpsSrcset(img.getAttribute('srcset'), baseUrl)) {
       return true;
     }
   }
+  for (const source of content.querySelectorAll('picture source[srcset]')) {
+    if (hasRemoteHttpsSrcset(source.getAttribute('srcset'), baseUrl)) return true;
+  }
+  for (const video of content.querySelectorAll('video[poster]')) {
+    if (isRemoteHttpsImageUrl(video.getAttribute('poster'), baseUrl)) return true;
+  }
+  for (const input of content.querySelectorAll('input[src]')) {
+    if (input.getAttribute('type')?.toLowerCase() === 'image' && isRemoteHttpsImageUrl(input.getAttribute('src'), baseUrl)) {
+      return true;
+    }
+  }
+  for (const node of content.querySelectorAll('[background]')) {
+    if (isRemoteHttpsImageUrl(node.getAttribute('background'), baseUrl)) return true;
+  }
   for (const node of content.querySelectorAll('[style]')) {
     const inlineCss = (node.getAttribute('style') || '').replace(CSS_COMMENT_RE, '');
-    if (CSS_HTTPS_URL_RE.test(inlineCss)) return true;
+    if (hasCssRemoteHttpsImage(inlineCss, isHttpsBase)) return true;
   }
   for (const style of content.querySelectorAll('style')) {
     const css = (style.textContent || '')
       .replace(CSS_COMMENT_RE, '')
       .replace(CSS_AT_IMPORT_RE, '')
       .replace(CSS_AT_FONT_FACE_RE, '');
-    if (CSS_HTTPS_URL_RE.test(css)) return true;
+    if (hasCssRemoteHttpsImage(css, isHttpsBase)) return true;
   }
   return false;
 }

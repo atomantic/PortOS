@@ -329,52 +329,71 @@ describe('MessageDetail SafeHtmlBody', () => {
     expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
   });
 
-  it('normalizes external http/https anchors to open in a new tab while leaving fragment, mailto, tel, and stripped links untouched', async () => {
+  it('normalizes external http/https anchors and areas while stripping target/rel and neutralizing unapproved links', async () => {
+    const sameOriginUrl = `${window.location.origin}/settings`;
     renderMessage({
       ...baseMessage,
       bodyHtml: [
-        '<a id="https-link" href="https://example.com/docs" target="_self" rel="opener">Docs</a>',
-        '<a id="http-link" href="http://example.com/legacy">Legacy</a>',
-        '<a id="fragment-link" href="#section-1">Jump</a>',
-        '<a id="mailto-link" href="mailto:alice@example.com">Email</a>',
-        '<a id="tel-link" href="tel:+15551234567">Call</a>',
-        '<a id="js-link" href="javascript:alert(1)">Bad</a>',
+        '<a id="https-link" href="https://example.invalid/docs" target="_self" rel="opener">Docs</a>',
+        '<a id="http-link" href="http://example.invalid/legacy" target="named" rel="opener">Legacy</a>',
+        '<a id="proto-rel-link" href="//attacker.invalid/pwn" target="_blank" rel="opener">ProtoRel</a>',
+        '<a id="rel-link" href="/api/settings" target="_blank" rel="opener">Rel</a>',
+        `<a id="same-origin-link" href="${sameOriginUrl}" target="_blank" rel="opener">SameOrigin</a>`,
+        '<a id="cred-link" href="https://user:pass@attacker.invalid/pwn" target="_blank" rel="opener">Cred</a>',
+        '<a id="data-link" href="data:text/html,hi" target="_blank" rel="opener">Data</a>',
+        '<a id="fragment-link" href="#section-1" target="_blank" rel="opener">Jump</a>',
+        '<a id="mailto-link" href="mailto:alice@example.invalid" target="_blank" rel="opener">Email</a>',
+        '<a id="tel-link" href="tel:+15551234567" target="_blank" rel="opener">Call</a>',
+        '<a id="js-link" href="javascript:alert(1)" target="_blank" rel="opener">Bad</a>',
+        '<map name="m">',
+        '<area id="https-area" shape="rect" coords="0,0,10,10" href="https://example.invalid/map" target="_self" rel="opener">',
+        '<area id="proto-rel-area" shape="rect" coords="10,0,20,10" href="//attacker.invalid/map" target="_blank" rel="opener">',
+        '<area id="cred-area" shape="rect" coords="20,0,30,10" href="https://user@attacker.invalid/map" target="_blank" rel="opener">',
+        '</map>',
       ].join(''),
     });
 
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     const { body } = emailFrame().contentDocument;
 
-    for (const id of ['#https-link', '#http-link']) {
+    for (const id of ['#https-link', '#http-link', '#https-area']) {
       const link = body.querySelector(id);
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     }
-    for (const id of ['#fragment-link', '#mailto-link', '#tel-link', '#js-link']) {
+    for (const id of ['#fragment-link', '#mailto-link', '#tel-link']) {
       const link = body.querySelector(id);
+      expect(link.hasAttribute('href')).toBe(true);
       expect(link.hasAttribute('target')).toBe(false);
       expect(link.hasAttribute('rel')).toBe(false);
     }
-    expect(body.querySelector('#js-link').hasAttribute('href')).toBe(false);
+    for (const id of ['#proto-rel-link', '#rel-link', '#same-origin-link', '#cred-link', '#data-link', '#js-link', '#proto-rel-area', '#cred-area']) {
+      const link = body.querySelector(id);
+      expect(link.hasAttribute('href')).toBe(false);
+      expect(link.hasAttribute('target')).toBe(false);
+      expect(link.hasAttribute('rel')).toBe(false);
+    }
   });
 
-  it('detects https: CSS background images in <style> blocks for the opt-in notice', async () => {
-    renderMessage({
-      ...baseMessage,
-      bodyHtml: '<style>.hero { background-image: url("https://example.com/hero.png"); }</style><div class="hero">Hello</div>',
-    });
+  it.each([
+    ['<style> https: background image', '<style>.hero { background-image: url("https://example.invalid/hero.png"); }</style><div class="hero">Hello</div>'],
+    ['HTTPS video poster', '<video poster="https://example.invalid/poster.jpg"></video>'],
+    ['picture source srcset', '<picture><source srcset="https://example.invalid/hero.webp 1x"><img src="data:image/png;base64,AAAA" alt=""></picture>'],
+    ['image input src', '<input type="image" src="https://example.invalid/btn.png" alt="Go">'],
+  ])('shows the opt-in notice for %s admitted by img-src https:', async (_label, bodyHtml) => {
+    renderMessage({ ...baseMessage, bodyHtml });
 
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     expect(await screen.findByText('Remote images blocked')).toBeInTheDocument();
   });
 
   it.each([
-    ['http:// image', '<img src="http://example.com/pixel.gif" alt="">'],
-    ['protocol-relative image', '<img src="//example.com/pixel.gif" alt="">'],
-    ['http:// CSS background', '<div style="background:url(http://example.com/bg.png)">hi</div>'],
-    ['remote stylesheet link', '<link rel="stylesheet" href="https://example.com/style.css"><p>Hi</p>'],
-    ['CSS @import rule', '<style>@import url(https://example.com/track.css);</style><p>Hi</p>'],
-    ['remote video/source/poster media', '<video src="https://example.com/clip.mp4" poster="https://example.com/poster.jpg"><source src="https://example.com/clip.webm"></video>'],
+    ['http:// image', '<img src="http://example.invalid/pixel.gif" alt="">'],
+    ['protocol-relative image on HTTP origin', '<img src="//example.invalid/pixel.gif" alt="">'],
+    ['http:// CSS background', '<div style="background:url(http://example.invalid/bg.png)">hi</div>'],
+    ['remote stylesheet link', '<link rel="stylesheet" href="https://example.invalid/style.css"><p>Hi</p>'],
+    ['CSS @import rule', '<style>@import url(https://example.invalid/track.css);</style><p>Hi</p>'],
+    ['remote video/source media without poster', '<video src="https://example.invalid/clip.mp4"><source src="https://example.invalid/clip.webm"></video>'],
   ])('does not show the remote-images notice for %s that opt-in does not unblock', async (_label, bodyHtml) => {
     renderMessage({ ...baseMessage, bodyHtml });
 
