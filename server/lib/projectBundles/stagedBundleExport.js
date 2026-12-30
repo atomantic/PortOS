@@ -64,14 +64,38 @@ export async function assertBundleMedia(references, { status = 500, concurrency 
 export async function withStagedBundleExport(operation, { signal, omitLocations = false, totalLimit = TOTAL_LIMIT } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'portos-bundle-export-'));
   let reserved = 0;
+  let outstandingSpace = 0;
+  const pending = new Set();
+  const track = promise => {
+    pending.add(promise);
+    promise.finally(() => pending.delete(promise)).catch(() => {});
+    return promise;
+  };
+  const reserveSpace = async bytes => {
+    outstandingSpace += bytes;
+    const required = outstandingSpace;
+    try {
+      await assertBundleSpace(directory, required, 'Insufficient temporary space for bundle export');
+    } catch (error) {
+      outstandingSpace -= bytes;
+      throw error;
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      outstandingSpace -= bytes;
+    };
+  };
   try {
     const stage = async path => {
       signal?.throwIfAborted();
       const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw missingMedia([{ filename: basename(path) }], 500); throw error; });
       if (!before.isFile() || !Number.isSafeInteger(before.size) || before.size > ENTRY_LIMIT || reserved + before.size > totalLimit) throw fail('A media file is unsafe or exceeds export limits', 413);
       reserved += before.size;
+      let releaseSpace;
       try {
-        await assertBundleSpace(directory, before.size, 'Insufficient temporary space for bundle export');
+        releaseSpace = await reserveSpace(before.size);
         const input = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(error => {
           if (error.code === 'ENOENT') throw missingMedia([{ filename: basename(path) }], 500);
           throw error;
@@ -111,31 +135,40 @@ export async function withStagedBundleExport(operation, { signal, omitLocations 
       } catch (error) {
         reserved -= before.size;
         throw error;
+      } finally {
+        releaseSpace?.();
       }
     };
-    const snapshot = async path => {
+    const snapshot = path => track((async () => {
       const staged = await stage(path);
       const kind = omitLocations ? sharedMediaKind(path) : null;
       if (!kind) return staged;
-      await assertBundleSpace(directory, staged.size, 'Insufficient temporary space for bundle export');
-      const shared = await withoutLocation(staged.path, join(directory, `${randomUUID()}${extname(path)}`), { kind, signal }).catch(error => {
-        signal?.throwIfAborted();
-        // A 500 for the same reason as assertBundleMedia.
-        throw new ServerError(`${basename(path)}: ${error.message}`, { status: 500, code: error.code || 'BUNDLE_EXPORT_FAILED' });
-      });
-      if (shared === staged.path) return staged;
-      const { size } = await stat(shared);
-      const delta = size - staged.size;
-      if (delta > 0 && reserved + delta > totalLimit) {
-        await rm(shared, { force: true }).catch(() => {});
-        throw fail('A media file is unsafe or exceeds export limits', 413);
+      const releaseSanitizedSpace = await reserveSpace(staged.size);
+      try {
+        const shared = await withoutLocation(staged.path, join(directory, `${randomUUID()}${extname(path)}`), { kind, signal }).catch(error => {
+          signal?.throwIfAborted();
+          // A 500 for the same reason as assertBundleMedia.
+          throw new ServerError(`${basename(path)}: ${error.message}`, { status: 500, code: error.code || 'BUNDLE_EXPORT_FAILED' });
+        });
+        if (shared === staged.path) return staged;
+        const { size } = await stat(shared);
+        const delta = size - staged.size;
+        if (delta > 0 && reserved + delta > totalLimit) {
+          await rm(shared, { force: true }).catch(() => {});
+          throw fail('A media file is unsafe or exceeds export limits', 413);
+        }
+        reserved += delta;
+        await rm(staged.path);
+        return { path: shared, size, sha256: await sha256File(shared, { signal }), source: staged.source };
+      } finally {
+        releaseSanitizedSpace();
       }
-      reserved += delta;
-      await rm(staged.path);
-      return { path: shared, size, sha256: await sha256File(shared, { signal }), source: staged.source };
-    };
+    })());
     return await operation({ snapshot, signal });
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  } finally {
+    await Promise.allSettled([...pending]);
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 /** Retained media entries with the digests this export packs; a clean copy no longer has the library file's. */

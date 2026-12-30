@@ -225,6 +225,12 @@ async function snapshotFilmWork(workId, { signal, concurrency }) {
   });
 }
 
+async function readImageSidecar(filename, { signal } = {}) {
+  const stem = filename.slice(0, -extname(filename).length);
+  return await readFileSnapshot(join(PATHS.images, `${stem}.metadata.json`), 1024 * 1024, { optional: true, signal })
+    ?? await readFileSnapshot(join(PATHS.images, `${filename}.metadata.json`), 1024 * 1024, { optional: true, signal });
+}
+
 /** Snapshot work state and obtain each media file from the selected staging strategy. */
 async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus, { signal, concurrency = DEFAULT_CONCURRENCY, onStageError } = {}) {
   const snapshot = await snapshotFilmWork(workId, { signal, concurrency });
@@ -242,20 +248,11 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
   const stagedItems = await mapWithConcurrency(uniqueReferences, concurrency, async ({ area, filename, expectedSha, expectedSize, provenance }) => {
     try {
       signal?.throwIfAborted();
-      const sidecarsPromise = area === 'images'
-        ? Promise.all([
-            readFileSnapshot(join(PATHS.images, `${filename.slice(0, -extname(filename).length)}.metadata.json`), 1024 * 1024, { optional: true, signal }),
-            readFileSnapshot(join(PATHS.images, `${filename}.metadata.json`), 1024 * 1024, { optional: true, signal }),
-          ])
-        : Promise.resolve([null, null]);
-      const [staged, [stemSidecar, fullSidecar]] = await Promise.all([
-        readMedia(join(PATHS[area], filename), { budget, signal }),
-        sidecarsPromise,
-      ]);
+      const staged = await readMedia(join(PATHS[area], filename), { budget, signal });
       const { sha256, source } = staged;
       if (expectedSha && (source.sha256 !== expectedSha || source.size !== expectedSize)) throw fail('Retained Film media changed');
       const asset = { area, filename, sha256, size: staged.size };
-      const sidecar = stemSidecar ?? fullSidecar;
+      const sidecar = area === 'images' ? await readImageSidecar(filename, { signal }) : null;
       if (sidecar) {
         try { asset.provenance = JSON.parse(sidecar.toString('utf8')); } catch { throw fail('A Film image provenance sidecar is invalid'); }
       }

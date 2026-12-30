@@ -8,6 +8,8 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-bundle-e
 const hooks = vi.hoisted(() => ({
   onOpen: null,
   onLstat: null,
+  onStatfs: null,
+  onRm: null,
 }));
 
 vi.mock('node:fs/promises', async original => {
@@ -21,6 +23,14 @@ vi.mock('node:fs/promises', async original => {
     lstat: async (path, ...rest) => {
       if (hooks.onLstat) await hooks.onLstat(path, actual);
       return actual.lstat(path, ...rest);
+    },
+    statfs: async (path, ...rest) => {
+      if (hooks.onStatfs) return hooks.onStatfs(path, actual, ...rest);
+      return actual.statfs(path, ...rest);
+    },
+    rm: async (path, ...rest) => {
+      if (hooks.onRm) await hooks.onRm(path, actual, ...rest);
+      return actual.rm(path, ...rest);
     },
   };
 });
@@ -53,6 +63,8 @@ function createMockResponse() {
 afterEach(() => {
   hooks.onOpen = null;
   hooks.onLstat = null;
+  hooks.onStatfs = null;
+  hooks.onRm = null;
   vi.restoreAllMocks();
 });
 afterAll(cleanup);
@@ -255,5 +267,139 @@ describe('filmBundleExport lock split and bounded parallel I/O', () => {
     const { res } = createMockResponse();
     await expect(streamFilmBundle(work.id, res, { signal: abort.signal, concurrency: 2 })).rejects.toMatchObject({ name: 'AbortError' });
     expect(openedMedia).toBeLessThan(files.length);
+  });
+
+  it('reserves aggregate outstanding temporary space across concurrent copies and sanitized copies', async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    const RESERVE = 256 * 1024 * 1024;
+    const rawA = join(PATHS.images, 'space-a.png');
+    const rawB = join(PATHS.images, 'space-b.png');
+    await writeFile(rawA, Buffer.alloc(300, 0x41));
+    await writeFile(rawB, Buffer.alloc(300, 0x42));
+
+    // 444 bytes above the 256 MiB reserve: one 300-byte copy fits, two concurrent 300-byte copies exceed it.
+    let statfsCalls = 0;
+    let releaseBarrier;
+    const barrier = new Promise(resolve => { releaseBarrier = resolve; });
+    hooks.onStatfs = async () => {
+      statfsCalls += 1;
+      if (statfsCalls === 1) await barrier;
+      else if (statfsCalls === 2) releaseBarrier();
+      return { bavail: RESERVE + 444, bsize: 1 };
+    };
+
+    await expect(withStagedBundleExport(async ({ snapshot }) => {
+      await Promise.all([snapshot(rawA), snapshot(rawB)]);
+    })).rejects.toMatchObject({ status: 507, code: 'BUNDLE_NO_SPACE' });
+
+    // Sanitized copies (omitLocations: true) also reserve aggregate outstanding space atomically.
+    const { default: sharp } = await import('sharp');
+    const pngBytes = await sharp({ create: { width: 1, height: 1, channels: 3, background: { r: 255, g: 0, b: 0 } } }).png().toBuffer();
+    const sanA = join(PATHS.images, 'sanitize-space-a.png');
+    const sanB = join(PATHS.images, 'sanitize-space-b.png');
+    await writeFile(sanA, pngBytes);
+    await writeFile(sanB, pngBytes);
+
+    let sanitizeStatfsCalls = 0;
+    let releaseSanitizeBarrier;
+    const sanitizeBarrier = new Promise(resolve => { releaseSanitizeBarrier = resolve; });
+    hooks.onStatfs = async () => {
+      sanitizeStatfsCalls += 1;
+      // First two calls are for stage(); allow both to finish staging so both enter sanitized-copy reservation.
+      if (sanitizeStatfsCalls <= 2) return { bavail: 1024 ** 3, bsize: 1 };
+      if (sanitizeStatfsCalls === 3) await sanitizeBarrier;
+      else if (sanitizeStatfsCalls === 4) releaseSanitizeBarrier();
+      return { bavail: RESERVE + Math.floor(pngBytes.length * 1.5), bsize: 1 };
+    };
+
+    await expect(withStagedBundleExport(async ({ snapshot }) => {
+      await Promise.all([snapshot(sanA), snapshot(sanB)]);
+    }, { omitLocations: true })).rejects.toMatchObject({ status: 507, code: 'BUNDLE_NO_SPACE' });
+  });
+
+  it('preserves lazy sidecar fallback and ignores unreadable/over-limit full-filename alternate when stem sidecar exists', async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'lazy-stem.png'), 'stem-image-bytes');
+    await writeFile(join(PATHS.images, 'lazy-stem.metadata.json'), JSON.stringify({ prompt: 'from-stem' }));
+    // Over-limit (>1 MiB) and invalid JSON full-filename sidecar that would fail if read eagerly.
+    await writeFile(join(PATHS.images, 'lazy-stem.png.metadata.json'), Buffer.alloc(1024 * 1024 + 64, 0x7b));
+
+    await writeFile(join(PATHS.images, 'lazy-fallback.png'), 'fallback-image-bytes');
+    await writeFile(join(PATHS.images, 'lazy-fallback.png.metadata.json'), JSON.stringify({ prompt: 'from-full' }));
+
+    const work = await createWork({ title: 'Lazy Sidecar Film', kind: 'screenplay' });
+    await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 2s]]\n[[TAKE lazy-stem.png]]\n[[SHOT s2 2s]]\n[[TAKE lazy-fallback.png]]');
+
+    const probedPaths = [];
+    hooks.onLstat = async path => { probedPaths.push(String(path)); };
+    hooks.onOpen = async path => { probedPaths.push(String(path)); };
+
+    const zip = await exportFilmBundle(work.id);
+    const { manifest } = readFilmBundleArchive(zip);
+    expect(manifest.assets.find(asset => asset.filename === 'lazy-stem.png')?.provenance).toEqual({ prompt: 'from-stem' });
+    expect(manifest.assets.find(asset => asset.filename === 'lazy-fallback.png')?.provenance).toEqual({ prompt: 'from-full' });
+    expect(probedPaths.some(path => path.endsWith('lazy-stem.png.metadata.json'))).toBe(false);
+
+    probedPaths.length = 0;
+    const { res } = createMockResponse();
+    await streamFilmBundle(work.id, res);
+    expect(probedPaths.some(path => path.endsWith('lazy-stem.png.metadata.json'))).toBe(false);
+  });
+
+  it('drains in-flight sibling media copies before removing the staging directory when a sidecar fails', async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'sidecar-fail.png'), 'image-with-corrupt-sidecar');
+    await writeFile(join(PATHS.images, 'sidecar-fail.metadata.json'), '{not-valid-json');
+    await writeFile(join(PATHS.images, 'late-copy.png'), 'image-with-slow-copy');
+
+    const work = await createWork({ title: 'Drain Before Cleanup Film', kind: 'screenplay' });
+    await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 2s]]\n[[TAKE sidecar-fail.png]]\n[[SHOT s2 2s]]\n[[TAKE late-copy.png]]');
+
+    let lateCopyInFlight = false;
+    let stagingRemoved = false;
+    let removedWhileLateCopyInFlight = false;
+    let signalLateCopyStarted;
+    const lateCopyStarted = new Promise(resolve => { signalLateCopyStarted = resolve; });
+    let releaseLateCopy;
+    const lateCopyGate = new Promise(resolve => { releaseLateCopy = resolve; });
+    let signalBadSidecarOpened;
+    const badSidecarOpened = new Promise(resolve => { signalBadSidecarOpened = resolve; });
+
+    hooks.onOpen = async path => {
+      const p = String(path);
+      if (p.endsWith('late-copy.png')) {
+        lateCopyInFlight = true;
+        signalLateCopyStarted();
+        await lateCopyGate;
+        lateCopyInFlight = false;
+      } else if (p.endsWith('sidecar-fail.metadata.json')) {
+        signalBadSidecarOpened();
+      }
+    };
+    hooks.onRm = async path => {
+      if (String(path).includes('portos-bundle-export-')) {
+        stagingRemoved = true;
+        if (lateCopyInFlight) removedWhileLateCopyInFlight = true;
+      }
+    };
+
+    const { res } = createMockResponse();
+    const exportPromise = streamFilmBundle(work.id, res, { concurrency: 2 });
+    const settledError = exportPromise.then(() => null, error => error);
+
+    await Promise.all([lateCopyStarted, badSidecarOpened]);
+    // Allow sidecar-fail.png worker to parse, reject, and abort while late-copy.png is still paused.
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(stagingRemoved).toBe(false);
+
+    releaseLateCopy();
+    const error = await settledError;
+    expect(error).toMatchObject({
+      status: 409,
+      code: 'FILM_BUNDLE_EXPORT',
+      message: expect.stringContaining('sidecar'),
+    });
+    expect(stagingRemoved).toBe(true);
+    expect(removedWhileLateCopyInFlight).toBe(false);
   });
 });
