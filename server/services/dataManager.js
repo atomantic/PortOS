@@ -24,6 +24,8 @@ const execFileAsync = promisify(execFile);
 const DATA_DIR = PATHS.data;
 const DETAIL_SCAN_CONCURRENCY = 8;
 const OVERVIEW_SCAN_CONCURRENCY = 8;
+const PURGE_CONCURRENCY = 8;
+const BACKUP_STAT_CONCURRENCY = 8;
 const CATEGORY_SCAN_TIMEOUT_MS = 30_000;
 
 // Shown for a directory with no CATEGORIES entry. Phrased as an outcome ("we
@@ -547,7 +549,14 @@ async function purgeCategoryUncached(categoryKey, options) {
     }
 
     const dirPath = join(DATA_DIR, categoryKey);
-    if (!existsSync(dirPath)) {
+    const dirExists = await stat(dirPath).then(
+      () => true,
+      (err) => {
+        if (err?.code === 'ENOENT') return false;
+        throw err;
+      },
+    );
+    if (!dirExists) {
       throw new ServerError(`Category directory not found: ${categoryKey}`, { status: 404, code: 'NOT_FOUND' });
     }
 
@@ -608,7 +617,14 @@ async function purgeCategoryUncached(categoryKey, options) {
     } else {
       const allEntries = await readdir(dirPath).catch(() => []);
       const entries = meta.purgeFilter ? allEntries.filter(meta.purgeFilter) : allEntries;
-      const removals = await Promise.allSettled(entries.map(entry => rmGuarded(join(dirPath, entry), { recursive: true, force: true })));
+      const removals = await mapWithConcurrency(
+        entries,
+        PURGE_CONCURRENCY,
+        entry => rmGuarded(join(dirPath, entry), { recursive: true, force: true }).then(
+          value => ({ status: 'fulfilled', value }),
+          reason => ({ status: 'rejected', reason }),
+        ),
+      );
       const failed = removals.find(result => result.status === 'rejected');
       if (failed) throw failed.reason;
       console.log(`🗑️ Purged ${entries.length} of ${allEntries.length} entries from data/${categoryKey}`);
@@ -639,19 +655,18 @@ async function purgeDataCacheEntry(dirPath, target, name) {
 
 export async function getBackups() {
   const backupDir = join(DATA_DIR, 'backup');
-  if (!existsSync(backupDir)) return [];
 
   const entries = await readdir(backupDir, { withFileTypes: true }).catch(() => []);
   const files = entries.filter(e => e.isFile() && ARCHIVE_FILENAME.test(e.name));
 
-  const backups = await Promise.all(files.map(async (entry) => {
+  const backups = await mapWithConcurrency(files, BACKUP_STAT_CONCURRENCY, async (entry) => {
     const fileStat = await stat(join(backupDir, entry.name)).catch(() => null);
     return {
       name: entry.name,
       size: fileStat?.size || 0,
       created: fileStat?.birthtime?.toISOString() || fileStat?.mtime?.toISOString() || null
     };
-  }));
+  });
 
   backups.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
   return backups;

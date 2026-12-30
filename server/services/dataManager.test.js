@@ -15,11 +15,20 @@ import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-const { execFile, rmGuarded } = vi.hoisted(() => ({
+const { execFile, rmGuarded, statOverride } = vi.hoisted(() => ({
   execFile: vi.fn(),
   rmGuarded: vi.fn().mockResolvedValue(undefined),
+  statOverride: { current: null },
 }));
 const testDataRoot = createTempDataRoot('datamanager-detail-test-');
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    stat: (...args) => (statOverride.current ? statOverride.current(actual.stat, ...args) : actual.stat(...args)),
+  };
+});
 
 vi.mock('../lib/childProcess.js', () => ({ execFile }));
 
@@ -28,7 +37,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   return makePathsProxy(actual, { dataRoot: testDataRoot, overrides: { rmGuarded } });
 });
 
-const { archiveCategory, deleteBackup, getCategoryDetail } = await import('./dataManager.js');
+const { archiveCategory, deleteBackup, getBackups, getCategoryDetail, purgeCategory } = await import('./dataManager.js');
 const realExecFileAsync = promisify(realExecFile);
 
 describe('deleteBackup filename validation (#1822)', () => {
@@ -157,5 +166,135 @@ describe('archiveCategory archive permissions (#23355)', () => {
 
     expect(archiveStat.mode & 0o777).toBe(0o600);
     expect(backupDirStat.mode & 0o777).toBe(0o700);
+  });
+});
+
+describe('purgeCategory bounded concurrency and async directory check', () => {
+  beforeEach(() => {
+    rmGuarded.mockReset();
+    rmGuarded.mockResolvedValue(undefined);
+    statOverride.current = null;
+  });
+
+  it('deletes all matching entries while capping peak concurrent rmGuarded calls at 8', async () => {
+    const categoryKey = 'image-thumbnails';
+    const categoryDir = join(testDataRoot, categoryKey);
+    const names = Array.from({ length: 21 }, (_, index) => `thumb-${index}.webp`);
+    await mkdir(categoryDir, { recursive: true });
+    await Promise.all(names.map(name => writeFile(join(categoryDir, name), 'img')));
+
+    let running = 0;
+    let peak = 0;
+    const removedPaths = [];
+    rmGuarded.mockImplementation(async (targetPath) => {
+      running++;
+      peak = Math.max(peak, running);
+      removedPaths.push(targetPath);
+      await new Promise(resolve => setImmediate(resolve));
+      running--;
+    });
+
+    const result = await purgeCategory(categoryKey);
+
+    expect(result).toEqual({ category: categoryKey, subPath: null });
+    expect(rmGuarded).toHaveBeenCalledTimes(names.length);
+    expect(removedPaths.map(p => p.split('/').pop()).sort()).toEqual(names.sort());
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+  });
+
+  it('returns 404 NOT_FOUND when the category directory does not exist', async () => {
+    const categoryKey = 'composition-proofs';
+    await rm(join(testDataRoot, categoryKey), { recursive: true, force: true });
+
+    await expect(purgeCategory(categoryKey)).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    expect(rmGuarded).not.toHaveBeenCalled();
+  });
+
+  it('re-throws non-ENOENT errors from stat when checking category directory', async () => {
+    const categoryKey = 'composition-proofs';
+    const permissionErr = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    statOverride.current = () => Promise.reject(permissionErr);
+
+    try {
+      await expect(purgeCategory(categoryKey)).rejects.toBe(permissionErr);
+    } finally {
+      statOverride.current = null;
+    }
+    expect(rmGuarded).not.toHaveBeenCalled();
+  });
+});
+
+describe('getBackups bounded stat concurrency and missing directory handling', () => {
+  beforeEach(() => {
+    statOverride.current = null;
+  });
+
+  it('returns [] when the backup directory does not exist', async () => {
+    await rm(join(testDataRoot, 'backup'), { recursive: true, force: true });
+
+    const backups = await getBackups();
+    expect(backups).toEqual([]);
+  });
+
+  it('bounds concurrent stat calls at 8 while preserving shape and descending created sort', async () => {
+    const backupDir = join(testDataRoot, 'backup');
+    await rm(backupDir, { recursive: true, force: true });
+    await mkdir(backupDir, { recursive: true });
+
+    const names = Array.from({ length: 21 }, (_, index) => {
+      const sec = String(index).padStart(2, '0');
+      return `agents-2026-06-30T12-00-${sec}.tar.gz`;
+    });
+    await Promise.all([
+      ...names.map((name, index) => writeFile(join(backupDir, name), 'x'.repeat(index + 1))),
+      writeFile(join(backupDir, 'state.json'), '{}'),
+    ]);
+
+    let running = 0;
+    let peak = 0;
+    let statCalls = 0;
+    statOverride.current = async (realStat, targetPath, ...rest) => {
+      running++;
+      peak = Math.max(peak, running);
+      statCalls++;
+      await new Promise(resolve => setImmediate(resolve));
+      try {
+        const info = await realStat(targetPath, ...rest);
+        const match = targetPath.match(/12-00-(\d{2})\.tar\.gz$/);
+        const sec = match ? Number(match[1]) : 0;
+        const ts = new Date(Date.UTC(2026, 5, 30, 12, 0, sec));
+        return Object.assign(Object.create(Object.getPrototypeOf(info)), info, {
+          birthtime: ts,
+          mtime: ts,
+        });
+      } finally {
+        running--;
+      }
+    };
+
+    try {
+      const backups = await getBackups();
+
+      expect(backups).toHaveLength(names.length);
+      expect(statCalls).toBe(names.length);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(8);
+      expect(backups[0]).toEqual({
+        name: 'agents-2026-06-30T12-00-20.tar.gz',
+        size: 21,
+        created: '2026-06-30T12:00:20.000Z',
+      });
+      expect(backups.at(-1)).toEqual({
+        name: 'agents-2026-06-30T12-00-00.tar.gz',
+        size: 1,
+        created: '2026-06-30T12:00:00.000Z',
+      });
+    } finally {
+      statOverride.current = null;
+    }
   });
 });
