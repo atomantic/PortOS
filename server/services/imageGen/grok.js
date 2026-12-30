@@ -34,7 +34,7 @@ import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/image/imageInputProvenance
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
 import { agentInstructionsAddition, carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
-import { checkCliVersionConnection, createCliImageJobRunner, harvestStagedImage } from './cliJobRunner.js';
+import { checkCliVersionConnection, createCliImageJobRunner } from './cliJobRunner.js';
 
 // 20 minutes — grok's image_gen typically returns in well under a minute, but
 // the agent turn wrapping it (skill load, tool call, file write) has no
@@ -114,7 +114,7 @@ export const noImageReason = (stdoutTail = '') => GROK_TOOL_MISSING.test(String(
 // `GenerateImage` takes them in `reference_image_paths` (#21493). Either way the
 // init image, when present, leads the array and is the one the fidelity phrase
 // describes.
-export function buildGrokPrompt({
+function buildGrokPrompt({
   prompt, negativePrompt, aspectRatio,
   inputImages, initImageStrength, catalog,
 }) {
@@ -296,10 +296,6 @@ async function generateImagePrepared({
 }
 
 export const _internals = {
-  harvestStagedImage,
-  deriveAspectRatio,
-  configuredAspectRatio,
-  buildGrokPrompt,
   setHarvestTimeoutForTests: (timeoutMs = DEFAULT_HARVEST_TIMEOUT_MS) => {
     harvestTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0
       ? timeoutMs

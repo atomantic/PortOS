@@ -179,7 +179,7 @@ const SINGLE_IMAGE_CALL = 'Call image_gen exactly once. Do not call it again aft
  * named as additional visual references so the model doesn't try to edit all of
  * them at once.
  */
-export function buildCodexAttachmentPrefix({ initPath, referenceCount, initImageStrength }) {
+function buildCodexAttachmentPrefix({ initPath, referenceCount, initImageStrength }) {
   if (initPath) {
     // Single attachment keeps the wording it has always shipped with; naming a
     // position only makes sense once there is more than one to disambiguate.
