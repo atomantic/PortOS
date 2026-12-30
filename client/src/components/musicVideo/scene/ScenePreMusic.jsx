@@ -41,8 +41,10 @@ function LayerRow({ fieldId, index, layer, spanSec, tracks, onCommit, onRemove, 
   const value = layer.effect ? `effect:${layer.effect}` : `track:${layer.trackId}`;
   const labels = trackOptionLabels(tracks.items);
   const pick = (next) => {
+    if (next === value) return;
     const [kind, ref] = next.split(/:(.*)/s);
-    onCommit(kind === 'effect' ? { effect: ref, trackId: undefined } : { trackId: ref, effect: undefined });
+    // A split may resume partway into a sound. A replacement starts at its own beginning.
+    onCommit({ sourceInSec: 0, effect: kind === 'effect' ? ref : undefined, trackId: kind === 'track' ? ref : undefined });
   };
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -125,7 +127,7 @@ export function PreMusicSound({ fieldId, scene, onChange, disabled = false }) {
   if (!on) return null;
   const save = (patch) => onChange({ preMusic: { ...settings, ...patch } });
   const layers = settings.layers || [];
-  const saveLayers = (next) => save({ layers: next.map(({ effect, trackId, ...rest }) => ({ ...rest, ...(effect ? { effect } : { trackId }) })) });
+  const saveLayers = (next) => save({ layers: normalizePreMusic({ layers: next }).layers });
   // A new sound lands at the start, the place most cold opens begin.
   const addLayer = () => saveLayers([...layers, { effect: PRE_MUSIC_EFFECTS[0].id, atSec: 0, durationSec: null, volume: 1 }]);
 

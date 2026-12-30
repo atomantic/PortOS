@@ -6,7 +6,7 @@ import TimelineRemoveRange from './TimelineRemoveRange.jsx';
 const button = 'min-h-[44px] rounded border border-port-border px-2 text-xs hover:border-port-accent focus-visible:outline-port-accent disabled:opacity-50 pointer-fine:sm:min-h-7';
 const timecode = (sec) => formatTimecode(sec, 3);
 
-export function TimelineRangeControls({ range, valid, limit, rangeMessage, previewMessage, pointMessage, onSetPoint, onSelectShot, onChange, excerpts, draftUnavailable, removal, projectId }) {
+export function TimelineRangeControls({ range, songRange, valid, limit, rangeMessage, previewMessage, pointMessage, onSetPoint, onSelectShot, onChange, excerpts, draftUnavailable, removal, projectId }) {
   const loopUnavailable = pointMessage || previewMessage;
   const busy = excerpts?.occupied;
   const renderMessage = excerpts?.rendering
@@ -26,9 +26,9 @@ export function TimelineRangeControls({ range, valid, limit, rangeMessage, previ
       <button type="button" className={`${button} ${range?.loop && !loopUnavailable ? 'text-port-accent' : ''}`}
         aria-pressed={!!range?.loop} disabled={!range?.loop && (!valid || !!loopUnavailable)}
         onClick={() => onChange({ ...range, loop: !range.loop })}>Loop Range</button>
-      <button type="button" className={`${button} text-port-accent`} disabled={!!renderMessage}
-        onClick={() => excerpts.startExcerpt(range.start, range.end)}>Render Draft</button>
-      {removal && <TimelineRemoveRange key={`${projectId}:${range?.start}:${range?.end}`} projectId={projectId} range={range} valid={valid}
+      <button type="button" className={`${button} text-port-accent`} disabled={!!renderMessage || !songRange || !excerpts?.startExcerpt}
+        onClick={() => excerpts.startExcerpt(songRange.start, songRange.end)}>Render Draft</button>
+      {removal && <TimelineRemoveRange key={`${projectId}:${songRange?.start}:${songRange?.end}`} projectId={projectId} range={songRange} valid={!!songRange}
         disabled={removal.disabled} onRemoved={removal.onRemoved} className={button} />}
       {(renderMessage || loopUnavailable) && <span role="status" className="text-xs text-port-text-muted">
         {[...new Set([rangeMessage, renderMessage, loopUnavailable])].filter(Boolean).join(' ')}

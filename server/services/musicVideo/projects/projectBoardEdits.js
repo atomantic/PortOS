@@ -13,7 +13,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';
+import { openingCut } from '../../../lib/musicVideo/openingShotEdits.js';
+import { coldOpenScenes, isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';
 import { digitalTwinEvents } from '../../digitalTwin/digitalTwinEvents.js';
 import { plateFrameRole } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { fileAppendedTakes, forgetPoolAssets, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
@@ -95,6 +96,12 @@ export async function updateScene(id, sceneId, patch) {
     }
     return applySceneUpdate(current, sceneId, patch);
   });
+  const before = patch.preMusic && sceneById(edit.before, sceneId);
+  if (isPreMusicShot(before) && before.preMusic.durationSec !== outcome.updated.preMusic.durationSec) {
+    recordEditUndo(id, 'change shot length', edit);
+    const { scene, edit: result } = await moveCutOnBoard(id, { project: outcome.project, scene: outcome.updated }, [outcome.updated], edit);
+    return { scene, edit: result };
+  }
   const { edit: result } = await withEditResult({}, edit);
   return { scene: outcome.updated, edit: result };
 }
@@ -117,6 +124,15 @@ export async function deleteScene(id, sceneId) {
 export async function reorderProjectScenes(id, orderedIds) {
   const { reorderScenes } = await import('./projectsLogic.js');
   const { outcome, edit } = await editWrite(id, (current) => ({ project: reorderScenes(current, orderedIds) }), { undoLabel: 'reorder shots' });
+  if (outcome.project.storyboardSync) {
+    const before = coldOpenScenes(edit.before);
+    const opening = coldOpenScenes(outcome.project);
+    if (opening.some((scene, index) => scene.panelId !== before[index]?.panelId)) {
+      const { applyShotEditToBoard } = await import('../../storyboards/followShots.js');
+      await applyShotEditToBoard(outcome.project, { order: opening.map(scene => scene.panelId).filter(Boolean) });
+      return afterBoardWrite(id, outcome, edit);
+    }
+  }
   return withEditResult(outcome, edit);
 }
 
@@ -257,6 +273,16 @@ const timedNeighbours = (project, sceneId) => {
 // A shot looked up by id after an edit: a retime re-sorts the board, so its old index may name another shot.
 const sceneById = (project, sceneId) => (project.scenes || []).find((scene) => scene.sceneId === sceneId) || null;
 
+// The opening starts at film zero. Only the shot lengths change. The song and its lyrics keep their own clock.
+function moveOpeningEdge(current, sceneId, edge, atSec, applySceneUpdate) {
+  const changes = openingCut(current, sceneId, edge, atSec);
+  let project = current;
+  for (const [id, patch] of changes) project = applySceneUpdate(project, id, patch).project;
+  const neighbor = changes.find(([id]) => id !== sceneId);
+  return { project, scene: sceneById(project, sceneId),
+    [edge === 'start' ? 'previous' : 'next']: neighbor ? sceneById(project, neighbor[0]) : null };
+}
+
 /**
  * Move the cut before a shot: the shot starts at `startSec` and the shot
  * before it ends there, so the two stay joined. Answers `{ project, scene, previous, edit }`.
@@ -266,6 +292,7 @@ export async function moveProjectSceneStart(id, sceneId, { startSec }) {
   const { outcome, edit } = await editWrite(id, (current) => {
     const { scene, previous } = timedNeighbours(current, sceneId);
     if (!scene) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
+    if (isPreMusicShot(scene)) return moveOpeningEdge(current, sceneId, 'start', startSec, applySceneUpdate);
     if (!previous) assertBoardHoldsFirstStart(current, startSec);
     if (typeof scene.endSec === 'number' && startSec >= scene.endSec) {
       throw new ServerError('A shot has to start before it ends', { status: 400, code: 'VALIDATION_ERROR' });
@@ -296,6 +323,7 @@ export async function moveProjectSceneEnd(id, sceneId, { endSec }) {
   const { outcome, edit } = await editWrite(id, (current) => {
     const { scene, following } = timedNeighbours(current, sceneId);
     if (!scene) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
+    if (isPreMusicShot(scene)) return moveOpeningEdge(current, sceneId, 'end', endSec, applySceneUpdate);
     const next = typeof following?.endSec === 'number' ? following : null;
     if (typeof scene.startSec === 'number' && endSec < scene.startSec + MIN_SHOT_SEC) {
       throw new ServerError(`A shot has to run at least ${MIN_SHOT_SEC}s`, { status: 400, code: 'VALIDATION_ERROR' });

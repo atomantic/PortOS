@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
 import { clipCanLoop, clipLoops, clipNeedsMoreFootage, clipPlaybackWindow, clipSpeedRate, sceneUsesAuthoredTiming, sharedTakeExtraSec } from '../../../lib/musicVideoLayers.js';
 import { selectedPerformanceInstruction } from '../../../lib/musicVideoShotTiming.js';
@@ -31,9 +32,9 @@ export default function useSceneClipPlayback(scene, scenes = null) {
   const edit = resolved ? { inSec: resolved.inSec, outSec: resolved.outSec } : selectedPerformanceInstruction(scene)?.edit;
   const canLoop = clipCanLoop(scene, edit);
   const loops = clipLoops(scene, edit);
-  const spanSec = sceneUsesAuthoredTiming(scene) && typeof scene.startSec === 'number' && typeof scene.endSec === 'number'
+  const spanSec = normalizePreMusic(scene.preMusic)?.durationSec ?? (sceneUsesAuthoredTiming(scene) && typeof scene.startSec === 'number' && typeof scene.endSec === 'number'
     ? scene.endSec - scene.startSec
-    : null;
+    : null);
   const need = sourceClipNeedSec(scene, scenes);
   const spanExtraSec = Math.max(
     sharedTakeExtraSec(scene, scenes),

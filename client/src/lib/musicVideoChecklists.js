@@ -11,7 +11,8 @@ import {
 } from './musicVideoStageProgress.js';
 import { supersededStillsCheckpoint } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
 import { stageDoneState, unattendedRunSetUp } from '../../../server/lib/musicVideo/musicVideoStageSelection.js';
-import { coldOpenScenes, normalizePreMusic, shotNumbers, songScenes } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { filmTimeline } from '../../../server/lib/musicVideo/filmTimeline.js';
+import { isPreMusicShot } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { shotCameraLabel } from '../../../server/lib/cameraMovements.js';
 import { shotSheetDoneProgress } from '../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { projectPreviz } from '../../../server/lib/musicVideo/musicVideoPreviz.js';
@@ -159,22 +160,28 @@ export function sceneShotName(scene, { number = null, coldOpen = null } = {}) {
   return [place, scene.label || scene.sectionLabel].filter(Boolean).join(' · ') || `Scene ${(scene.order ?? 0) + 1}`;
 }
 
-/**
- * A checklist row's button to a shot's card, named exactly as that card is:
- * the song number and cold-open place come from the same helpers the card uses.
- * Returns a lookup by scene id, built once per checklist.
- */
-function checklistShotLabeler(scenes) {
-  const project = { scenes };
-  const numbers = shotNumbers(project);
-  const coldNumbers = new Map(coldOpenScenes(project).map((scene, i) => [scene.sceneId, i + 1]));
-  const byId = new Map(scenes.map((scene) => [scene.sceneId, scene]));
-  return (sceneId) => {
-    const scene = byId.get(sceneId);
-    if (!scene) return 'Shot';
-    return sceneShotName(scene, { number: numbers.get(sceneId) ?? null, coldOpen: coldNumbers.get(sceneId) ?? null });
+/** Shared by the board, checklist, drawer and editor. Do not rewrite saved shot labels. */
+export function filmShotNames(project) {
+  const { shots, off, songStartSec } = filmTimeline(project);
+  const byId = new Map(shots.map((shot) => [shot.sceneId, shot]));
+  const numbers = new Map(shots.map((shot) => [shot.sceneId, shot.number]));
+  const shotName = (scene) => {
+    const number = numbers.get(scene.sceneId);
+    if (songStartSec && number && /^(shot|scene)\s+\d+(?:\s+·\s+\d+\/\d+)?$/i.test(scene.label || '')) {
+      return scene.label.replace(/^(shot|scene)\s+\d+/i, 'Shot ' + number);
+    }
+    return sceneShotName(scene, { number, coldOpen: isPreMusicShot(scene) ? number : null });
   };
+  const playOrder = (scene) => numbers.get(scene.sceneId) ?? Infinity;
+  return { numbers, shotName, playOrder, byId, shots, off };
 }
+
+function checklistShotLabeler(scenes) {
+  const { shotName } = filmShotNames({ scenes });
+  const byId = new Map(scenes.map((scene) => [scene.sceneId, scene]));
+  return (sceneId) => byId.has(sceneId) ? shotName(byId.get(sceneId)) : 'Shot';
+}
+
 
 /**
  * The Shot coverage and Shot details rows name each shot they are about (a
@@ -272,22 +279,15 @@ export function planShotRows(project, readiness = project?.productionReadiness) 
     const action = rows.get(scene?.sceneId)?.action?.trim();
     if (action) actionUses.set(action, (actionUses.get(action) || 0) + 1);
   }
-  // Untimed shots (a new scene before its timing is set) follow the timed ones, unnumbered, so their problems stay visible.
-  // Shots before the song (the cold open) lead, in play order, numbered on their own (`coldOpen`).
-  const coldOpen = coldOpenScenes(project);
-  const scenes = songScenes(project);
-  const timed = scenes.filter((scene) => Number.isFinite(scene?.startSec)).sort((a, b) => a.startSec - b.startSec);
-  const untimed = scenes.filter((scene) => scene && !Number.isFinite(scene.startSec));
-  return [...coldOpen, ...timed, ...untimed]
-    .map((scene, at) => {
+  const { shots, off, byId, shotName } = filmShotNames(project);
+  return [...shots.map((shot) => shot.scene), ...off]
+    .map((scene) => {
       const drafted = rows.get(scene.sceneId);
       const row = actionUses.get(drafted?.action?.trim()) > 1 ? null : drafted;
-      const i = at - coldOpen.length;
-      const number = i >= 0 && i < timed.length ? i + 1 : null;
-      const coldOpenNumber = i < 0 ? at + 1 : null;
+      const span = byId.get(scene.sceneId);
       return {
-        scene, number, name: sceneShotName(scene, { number, coldOpen: coldOpenNumber }),
-        ...(coldOpenNumber ? { coldOpen: coldOpenNumber, durationSec: normalizePreMusic(scene.preMusic).durationSec } : {}),
+        scene, number: span?.number ?? null, name: shotName(scene), filmStartSec: span?.startSec,
+        ...(isPreMusicShot(scene) ? { coldOpen: span.number, durationSec: span.endSec - span.startSec } : {}),
         lyric: typeof scene.lyricText === 'string' ? scene.lyricText.trim() : '',
         action: row?.action?.trim() || scene.shotSheet?.action?.trim() || scene.prompt?.trim() || scene.visualIntent?.trim() || scene.framePrompt?.trim() || '',
         camera: row?.camera || shotCameraLabel(scene.camera) || scene.direction?.camera || '',

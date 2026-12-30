@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { snapCutTime } from '../../../lib/musicVideoTimeline.js';
+import { canReorderShot, snapCutTime } from '../../../lib/musicVideoTimeline.js';
 
 // A dragged cut is pulled onto a beat, section edge or lyric line within this many pixels.
 const CUT_SNAP_PX = 6;
@@ -15,7 +15,7 @@ export default function useTimelinePointerInteractions({
   const seekAt = (clientX) => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
-    const x = clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft - live.current.originPx;
+    const x = clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft;
     const t = Math.min(Math.max(0, x / live.current.pxPerSec), live.current.durationSec);
     timeRef.current = t;
     onSeek?.(Math.round(t * 1000) / 1000);
@@ -49,7 +49,8 @@ export default function useTimelinePointerInteractions({
   const commitCut = (cut, t) => {
     if (Math.abs(t - cut.t) < 1e-4) { setCutDrag(null); return; }
     setCutDrag({ id: cut.id, t, snapped: false, saving: true });
-    onSeek?.(t);
+    // The player still uses the old cue until save completes. Park at song zero so it follows the new cue.
+    onSeek?.(cut.movesSong ? cut.t : t);
     Promise.resolve(onMoveCut(cut.sceneId, cut.edge, t)).catch(() => {}).finally(() => {
       setCutDrag((current) => (current?.id === cut.id && current.saving ? null : current));
     });
@@ -88,7 +89,7 @@ export default function useTimelinePointerInteractions({
   const suppressClick = useRef(false);
   const indexAt = (clientX) => {
     const scroller = scrollerRef.current;
-    const t = (clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft - live.current.originPx) / live.current.pxPerSec;
+    const t = (clientX - scroller.getBoundingClientRect().left + scroller.scrollLeft) / live.current.pxPerSec;
     const at = savedShots.findIndex((shot) => t < shot.endSec);
     return at < 0 ? savedShots.length - 1 : at;
   };
@@ -103,7 +104,8 @@ export default function useTimelinePointerInteractions({
     const dx = event.clientX - drag.startX;
     if (!drag.dragging && Math.abs(dx) < REORDER_DRAG_PX) return;
     drag.dragging = true;
-    setReorder({ from: drag.index, to: indexAt(event.clientX), dx });
+    const to = indexAt(event.clientX);
+    setReorder({ from: drag.index, to: canReorderShot(savedShots, drag.index, to) ? to : null, dx });
   };
   const onClipUp = (event, cancelled = false) => {
     const drag = reorderPointer.current;
@@ -115,7 +117,7 @@ export default function useTimelinePointerInteractions({
     suppressClick.current = true;
     requestAnimationFrame(() => { suppressClick.current = false; });
     const to = indexAt(event.clientX);
-    if (!cancelled && to !== drag.index) onReorder(drag.index, to);
+    if (!cancelled && canReorderShot(savedShots, drag.index, to)) onReorder(drag.index, to);
   };
   return { onRulerDown, onRulerMove, onRulerUp, onCutDown, onCutMove, onCutUp, nudgeCut, reorder,
     suppressClick, onClipDown, onClipMove, onClipUp };

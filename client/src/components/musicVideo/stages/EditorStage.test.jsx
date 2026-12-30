@@ -145,7 +145,39 @@ describe('MusicVideo editor page', () => {
     }
   });
 
-  it('seeks and loops a final on its encoded song clock after the cold open', async () => {
+  it('starts at picture zero and seeks both ways across the cue with the same shot open in the drawer', async () => {
+    const opening = [8, 3, 3.5, 4.5].map((durationSec, order) => ({
+      sceneId: 'opening-' + order, order, preMusic: { durationSec }, startSec: null, endSec: null,
+      referenceImageId: 'opening-' + order + '.png',
+    }));
+    const fixture = { ...PROJECT, scenes: [...opening, ...PROJECT.scenes] };
+    listMusicVideoProjects.mockResolvedValue([fixture]);
+    const { container } = renderAt('/music-video/mv-1/editor');
+    const timeline = await timelineRegion.find();
+    const clips = within(within(timeline).getByRole('group', { name: 'Shots' })).getAllByRole('button');
+    const readout = screen.getByLabelText('Playhead time');
+    await waitFor(() => expect(clips[0]).toHaveAttribute('aria-current', 'true'));
+    expect(readout).toHaveTextContent('0:00.00');
+    expect(screen.getByText('Shot 1 / 6')).toBeVisible();
+    expect(songClock(container).dataset.songClock).toBe('-19');
+    const next = within(timeline).getByRole('button', { name: 'Next shot on timeline' });
+    for (const time of ['0:08.00', '0:11.00', '0:14.50', '0:19.00']) {
+      fireEvent.click(next);
+      await waitFor(() => expect(readout).toHaveTextContent(time));
+    }
+    expect(songClock(container).currentTime).toBe(0);
+    expect(screen.getByText('Shot 5 / 6')).toBeVisible();
+    fireEvent.click(within(timeline).getByRole('button', { name: 'Previous shot on timeline' }));
+    await waitFor(() => expect(readout).toHaveTextContent('0:14.50'));
+    expect(songClock(container).currentTime).toBe(14.5);
+    fireEvent.click(clips[1]);
+    const shot = await screen.findByRole('dialog', { name: 'Cold open 2' });
+    expect(await within(shot).findByText(/0:08.00–0:11.00/)).toBeVisible();
+    expect(songClock(container).currentTime).toBe(8);
+    expect(locationReadout.get()).toHaveTextContent('/editor/scene/opening-1');
+  });
+
+  it('seeks and loops a final using the file offset while displaying current film time', async () => {
     const lead = 49 / 24;
     const fixture = {
       ...PROJECT, renderHistoryId: 'fixture-final',
@@ -167,10 +199,10 @@ describe('MusicVideo editor page', () => {
     fireEvent.click(next); // Skip the cold open to the song's first shot.
     fireEvent.click(next);
     expect(video.currentTime).toBeCloseTo(lead + 4, 5);
-    await waitFor(() => expect(playhead).toHaveTextContent('0:04.00'));
+    await waitFor(() => expect(playhead).toHaveTextContent('0:07.00'));
     fireEvent.click(within(group).getByRole('button', { name: 'Set In' }));
     video.currentTime = lead + 5;
-    await waitFor(() => expect(playhead).toHaveTextContent('0:05.00'));
+    await waitFor(() => expect(playhead).toHaveTextContent('0:08.00'));
     fireEvent.click(within(group).getByRole('button', { name: 'Set Out' }));
     const loop = loopRangeButton.get(within(group));
     await waitFor(() => expect(loop).toBeEnabled());
@@ -180,7 +212,7 @@ describe('MusicVideo editor page', () => {
     await waitFor(() => expect(video.currentTime).toBeCloseTo(lead + 4, 5));
   });
 
-  it('sends the displayed song-time range from an offset preview and shares the render slot with Review', async () => {
+  it('sends the song seconds for the displayed film range from an offset preview and shares the render slot with Review', async () => {
     const fixture = {
       ...PROJECT,
       excerpts: [{ id: 'fixture', startSec: 2, endSec: 9, status: 'complete', filename: 'fixture.mp4' }],
@@ -190,7 +222,7 @@ describe('MusicVideo editor page', () => {
     renderAt('/music-video/mv-1/editor?play=excerpt:fixture');
     const video = await draftExcerptPreview.find();
     const playhead = screen.getByLabelText('Playhead time');
-    await waitFor(() => expect(playhead).toHaveTextContent('0:02.00'));
+    await waitFor(() => expect(playhead).toHaveTextContent('0:05.00'));
     const setIn = screen.getByRole('button', { name: 'Set In' });
     const setOut = screen.getByRole('button', { name: 'Set Out' });
     const clear = screen.getByRole('button', { name: 'Clear Range' });
@@ -199,18 +231,18 @@ describe('MusicVideo editor page', () => {
     expect(renderDraft).toBeDisabled();
     fireEvent.click(setIn);
     fireEvent.click(setOut);
-    expect(screen.getByText('Set In before Out and keep both points within the song.')).toBeInTheDocument();
+    expect(screen.getByText('Set In before Out and keep both points on the timeline.')).toBeInTheDocument();
     fireEvent.click(clear);
     expect(screen.queryByRole('slider', { name: 'In point' })).not.toBeInTheDocument();
     fireEvent.click(setIn);
 
     video.currentTime = 4.125;
-    await waitFor(() => expect(playhead).toHaveTextContent('0:06.13'));
+    await waitFor(() => expect(playhead).toHaveTextContent('0:09.13'));
     fireEvent.click(setOut);
     const marker = screen.getByRole('slider', { name: 'Out point' });
     fireEvent.keyDown(marker, { key: 'ArrowRight', shiftKey: true });
-    expect(marker).toHaveAttribute('aria-valuetext', '0:07.125');
-    expect(screen.getByText('In 0:02.000 · Out 0:07.125 · 5.125s')).toBeInTheDocument();
+    expect(marker).toHaveAttribute('aria-valuetext', '0:10.125');
+    expect(screen.getByText('In 0:05.000 · Out 0:10.125 · 5.125s')).toBeInTheDocument();
     expect(loop).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => expect(loop).toBeEnabled());
     fireEvent.click(loop);
@@ -225,7 +257,7 @@ describe('MusicVideo editor page', () => {
     fireEvent.click(screen.getByRole('link', { name: 'View drafts in Review' }));
     expect(await screen.findByRole('button', { name: 'Render excerpt' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-1/editor?play=excerpt:fixture' }));
-    expect(await screen.findByText('In 0:02.000 · Out 0:07.125 · 5.125s')).toBeInTheDocument();
+    expect(await screen.findByText('In 0:05.000 · Out 0:10.125 · 5.125s')).toBeInTheDocument();
     expect(loopRangeButton.get()).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-2/editor' }));
     await screen.findByRole('heading', { level: 2, name: 'Second project' });

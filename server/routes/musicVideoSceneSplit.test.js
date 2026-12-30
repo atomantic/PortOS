@@ -63,6 +63,51 @@ async function approveBoardFixture() {
 }
 
 describe('POST /:id/scenes/:sceneId/split', () => {
+  it('cuts an opening take at film time, rolls its cut, moves the music start and undoes without shifting song edits', async () => {
+    const { scenes: [first, second, third, fourth, song] } = await projects.addProjectScenes(project.id, [
+      { preMusic: { durationSec: 8 } }, { preMusic: { durationSec: 3 } }, { preMusic: { durationSec: 3.5 } },
+      { preMusic: { durationSec: 4.5, clipVolume: 0.7, layers: [{ effect: 'mains-hum' }, { effect: 'play-button', atSec: 2.4 }] } },
+      { startSec: 0, endSec: 6, lyricText: 'Song intro' },
+    ]);
+    const post = (action, body = {}) => request(app).post(`/api/music-video/${project.id}/scenes/${action}`).send(body);
+    await projects.updateScene(project.id, fourth.sceneId, { videoHistoryId: 'clip-bridge', speedFps: 6, offsetFrames: 3 });
+    const original = await projects.getProject(project.id);
+    const stored = async () => (await projects.getProject(project.id)).scenes;
+    expect((await split(fourth.sceneId, { atSec: 2 })).body.code).toBe('MUSIC_VIDEO_SPLIT_OUT_OF_RANGE');
+    expect((await split(fourth.sceneId, { atSec: 14.9 })).body.code).toBe('MUSIC_VIDEO_SPLIT_OUT_OF_RANGE');
+    expect((await post(`${first.sceneId}/start`, { startSec: 1 })).status).toBe(400);
+    expect((await post(`${fourth.sceneId}/merge-next`)).body.code).toBe('MUSIC_VIDEO_MERGE_PRE_MUSIC');
+    const res = await split(fourth.sceneId, { atSec: 16.5 });
+    expect(res.status).toBe(200);
+    const [left, right] = res.body.scenes;
+    expect(left).toMatchObject({ sceneId: fourth.sceneId, videoHistoryId: 'clip-bridge', offsetFrames: 3,
+      preMusic: { durationSec: 2, layers: [{ effect: 'mains-hum', durationSec: 2 }] } });
+    expect(right).toMatchObject({ startSec: null, endSec: null, videoHistoryId: 'clip-bridge', speedFps: 6, offsetFrames: 63,
+      preMusic: { durationSec: 2.5, clipVolume: 0.7, layers: [{ sourceInSec: 2, atSec: 0 }, { effect: 'play-button', atSec: 0.4 }] } });
+    const rolled = await post(`${right.sceneId}/start`, { startSec: 17 });
+    expect(rolled.status).toBe(200);
+    expect(rolled.body.previous.preMusic.durationSec).toBe(2.5);
+    expect(rolled.body.scene).toMatchObject({ offsetFrames: 78, preMusic: { durationSec: 2, layers: [
+      { sourceInSec: 2.5 }, { effect: 'play-button', atSec: 0, sourceInSec: 0.1 },
+    ] } });
+    const joined = await post(`${right.sceneId}/merge-previous`);
+    expect(joined.status).toBe(200);
+    expect(joined.body.scene).toMatchObject({ sceneId: right.sceneId, offsetFrames: 3, preMusic: {
+      durationSec: 4.5, layers: [{ effect: 'mains-hum' }, { effect: 'play-button', atSec: 2.4 }],
+    } });
+    const cue = await post(`${right.sceneId}/end`, { endSec: 20 });
+    expect(cue.status).toBe(200);
+    expect(cue.body).toMatchObject({ next: null, scene: { preMusic: { durationSec: 5.5 } } });
+    const reorder = await post('reorder', { sceneIds: [right, second, third, first, song].map(scene => scene.sceneId) });
+    expect(reorder.status).toBe(200);
+    expect((await stored()).map(scene => scene.preMusic?.durationSec ?? null)).toEqual([5.5, 3, 3.5, 8, null]);
+    expect((await stored()).at(-1)).toMatchObject({ sceneId: song.sceneId, startSec: 0, endSec: 6, lyricText: 'Song intro' });
+    for (const label of ['reorder shots', 'change shot length', 'merge over previous', 'move shot start', 'split shot']) {
+      expect((await post('undo')).body.undone).toBe(label);
+    }
+    expect(await stored()).toEqual(original.scenes);
+  });
+
   it('splits an over-long performance shot at the lyric pauses, keeping the original id, takes and neighbours', async () => {
     const { scenes: [before] } = await projects.addProjectScenes(project.id, [{ label: 'Intro', startSec: 0, endSec: 30 }]);
     const { scenes: [shot] } = await projects.addProjectScenes(project.id, [{

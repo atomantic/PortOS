@@ -9,7 +9,7 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { STORYBOARD_LIMITS, newStoryboardEntityId } from '../../lib/storyboard/storyboardVocabulary.js';
-import { isPreMusicShot } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { isPreMusicShot, normalizePreMusic } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { storyboardFitSong } from '../../lib/storyboard/storyboardFit.js';
 import { STORYBOARD_SYNC_END_SLACK_SEC } from '../../lib/storyboard/storyboardShotSync.js';
 import { getStoryboard, mutateStoryboard } from './index.js';
@@ -33,9 +33,10 @@ export function assertBoardHoldsLastEnd(project, endSec) {
   throw new ServerError(`This video's shots follow its storyboard, where the last shot runs to the song's end unless it stops more than ${STORYBOARD_SYNC_END_SLACK_SEC}s before it. End it at ${songSec.toFixed(2)}s or earlier than ${(songSec - STORYBOARD_SYNC_END_SLACK_SEC).toFixed(2)}s.`, { status: 400, code: 'STORYBOARD_LAST_END' });
 }
 
-/** A linked song shot's panel length, as `[panelId, seconds]`, or null for a cold-open or unlinked shot. */
+/** A linked shot's panel length, as `[panelId, seconds]`, or null for an unlinked or untimed shot. */
 export function panelLength(scene) {
-  if (!scene?.panelId || isPreMusicShot(scene)) return null;
+  if (!scene?.panelId) return null;
+  if (isPreMusicShot(scene)) return [scene.panelId, hundredths(normalizePreMusic(scene.preMusic).durationSec)];
   if (typeof scene.startSec !== 'number' || typeof scene.endSec !== 'number') return null;
   return [scene.panelId, hundredths(scene.endSec - scene.startSec)];
 }
@@ -66,12 +67,20 @@ export async function reservePanelsForSplit(project, sceneId, count) {
  * Give the board a shot edit: `lengths` are `[panelId, seconds]` pairs, `remove`
  * panels whose shot was merged away, and `copies` the new panels of a split
  * (`{ fromPanelId, id, seconds }`, each placed after the last piece before it).
+ * `order` moves the named opening panels among their existing slots.
  * A panel the board no longer has is skipped. Writing the board runs the shot
  * sync, so this waits for it.
  */
-export async function applyShotEditToBoard(project, { lengths = [], remove = [], copies = [] }) {
-  if (!boardFollowsShots(project) || (!lengths.length && !remove.length && !copies.length)) return;
+export async function applyShotEditToBoard(project, { lengths = [], remove = [], copies = [], order = [] }) {
+  if (!boardFollowsShots(project) || (!lengths.length && !remove.length && !copies.length && !order.length)) return;
   await mutateStoryboard(project.storyboardId, (draft) => {
+    if (order.length) {
+      const rank = new Map(order.map((id, index) => [id, index]));
+      const panels = draft.beats.flatMap(beat => beat.panels.filter(panel => rank.has(panel.id)))
+        .sort((a, b) => rank.get(a.id) - rank.get(b.id));
+      let next = 0;
+      for (const beat of draft.beats) beat.panels = beat.panels.map(panel => rank.has(panel.id) ? panels[next++] : panel);
+    }
     const seconds = new Map(lengths);
     for (const beat of draft.beats) {
       for (const panel of beat.panels) if (seconds.has(panel.id)) panel.seconds = seconds.get(panel.id);

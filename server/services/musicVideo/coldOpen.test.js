@@ -21,6 +21,18 @@ const run = (args) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'erro
 const duration = (path, stream) => Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', stream, '-show_entries', 'stream=duration', '-of', 'default=nw=1:nk=1', path]).toString().trim());
 
 describe.skipIf(!hasFfmpeg)('ensureColdOpenAudio', () => {
+  it('resumes a split sound effect mid-wave instead of restarting it', async () => {
+    const render = async (name, layers) => {
+      const scenes = layers.map((layer, i) => ({ sceneId: `s${i}`, order: i, preMusic: { durationSec: layer.seconds, layers: [layer] } }));
+      const shots = await coldOpenAudioShots({ scenes }, scenes.map(scene => ({ sceneId: scene.sceneId, durationSec: scene.preMusic.durationSec })));
+      const path = await ensureColdOpenAudio(shots, join(ROOT(), name));
+      return run(['-i', path, '-f', 's16le', '-']);
+    };
+    const full = await render('full', [{ effect: 'mains-hum', seconds: 1.1 }]);
+    const split = await render('split', [{ effect: 'mains-hum', seconds: 0.51 }, { effect: 'mains-hum', sourceInSec: 0.51, seconds: 0.59 }]);
+    expect(split.equals(full)).toBe(true);
+  });
+
   it('mixes each shot to exactly its length, back to back, and keeps one mix per sound', async () => {
     const dir = join(ROOT(), 'mix');
     mkdirSync(dir, { recursive: true });

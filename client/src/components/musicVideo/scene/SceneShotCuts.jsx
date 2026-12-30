@@ -16,11 +16,11 @@ const frameOf = (sec) => Math.round(sec * CLIP_TIMING_FPS);
 const secOf = (frame) => Math.round((frame / CLIP_TIMING_FPS) * 1000) / 1000;
 
 /** Cut a shot in two at a time the director picks on a slider (default: its middle). */
-function SplitAt({ sceneId, startSec, endSec, onSplit }) {
+function SplitAt({ sceneId, startSec, endSec, minPieceSec, onSplit }) {
   const [open, setOpen] = useState(false);
   const openRef = useSwapFocus(open);
-  const min = Math.ceil((startSec + MIN_PIECE_SEC) * 10) / 10;
-  const max = Math.floor((endSec - MIN_PIECE_SEC) * 10) / 10;
+  const min = Math.ceil((startSec + minPieceSec) * 10 - 1e-6) / 10;
+  const max = Math.floor((endSec - minPieceSec) * 10 + 1e-6) / 10;
   const [atSec, setAtSec] = useState(() => tenth((startSec + endSec) / 2));
   const splitSec = Math.min(max, Math.max(min, atSec));
   if (!open) {
@@ -114,7 +114,7 @@ export function SceneCutField({ label, value, onCommit }) {
 }
 
 /** Split and merge a shot, available on every kind of timed shot. `span` (its start and end) offers a split at a picked time. */
-export default function SceneShotCuts({ timing, sceneId, lipSyncBackend, onSplit, onMergeNext, onMergePrevious = null, span = null }) {
+export default function SceneShotCuts({ timing, sceneId, lipSyncBackend, onSplit, onMergeNext, onMergePrevious = null, span = null, minPieceSec = MIN_PIECE_SEC }) {
   const { timedSpan, canSplit, splitLimit, canMerge, canMergePrevious, mergeBlocked, mergePreviousBlocked } = timing;
   const backend = lipSyncBackend || null;
   return (
@@ -125,8 +125,8 @@ export default function SceneShotCuts({ timing, sceneId, lipSyncBackend, onSplit
           <Scissors size={13} /> Split on lyric boundaries
         </button>
       )}
-      {onSplit && span && span.endSec - span.startSec >= 2 * MIN_PIECE_SEC + 0.1 && (
-        <SplitAt key={`${span.startSec}-${span.endSec}`} sceneId={sceneId} startSec={span.startSec} endSec={span.endSec} onSplit={onSplit} />
+      {onSplit && span && Math.ceil((span.startSec + minPieceSec) * 10 - 1e-6) <= Math.floor((span.endSec - minPieceSec) * 10 + 1e-6) && (
+        <SplitAt key={`${span.startSec}-${span.endSec}`} sceneId={sceneId} startSec={span.startSec} endSec={span.endSec} minPieceSec={minPieceSec} onSplit={onSplit} />
       )}
       {(canMergePrevious || mergePreviousBlocked) && onMergePrevious && (
         <button type="button" onClick={() => onMergePrevious(sceneId, backend)} disabled={!canMergePrevious} className={BUTTON}

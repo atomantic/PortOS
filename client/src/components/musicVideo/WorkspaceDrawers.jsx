@@ -95,6 +95,7 @@ export default function WorkspaceDrawers({
                 project={selected}
                 onRestored={board.replaceProject}
                 cloning={cloning}
+                saving={board.locked || board.videoSettings?.saving || takes.pending?.size > 0 || takes.reconciling}
                 onFork={(options) => onClone(options)}
                 confirmingDelete={deletion.isConfirming(selected.id)}
                 onDeleteRequest={() => deletion.request(selected.id)}

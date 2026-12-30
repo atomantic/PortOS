@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { uuidv4 } from '../../lib/uuid.js';
 import { hasMusicVideoFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
-import { getMusicVideoLyricOverlayPreview, mixMusicVideoColdOpenAudio, musicVideoColdOpenAudioUrl } from '../../services/apiMusicVideo.js';
-import { coldOpenPlan, songScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { getMusicVideoLyricOverlayPreview } from '../../services/apiMusicVideo.js';
+import { songScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { normalizeTitleCard, titleCardSteady, titleCardSteadySupported, titleCardVisible, titleCardWindows } from '../../../../server/lib/musicVideo/musicVideoTitleCard.js';
 import { endingParts } from '../../../../server/lib/musicVideo/musicVideoEnding.js';
 import { steppedClock } from '../../../../server/lib/musicVideo/musicVideoProductionMedium.js';
 import { scenePlayableClipId } from '../../../../server/lib/musicVideo/musicVideoSourceTake.js';
-import toast from '../ui/Toast';
+import useAnimaticTransport from './useAnimaticTransport.js';
 import useMusicVideoStatsOutro from '../../hooks/useMusicVideoStatsOutro.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { playthroughVersion } from './CompositionPreviewPlayer.jsx';
@@ -191,92 +191,6 @@ function useLyricOverlay({ project, enabled, lyricsVisible, withCard = true, car
   };
 }
 
-/**
- * The cold open (shots before the song): its shots on a clock of their own,
- * laid out as `scenes` timed from 0, and the sound the final render mixes
- * under them, fetched when it is played.
- */
-function useColdOpen({ project, songRef }) {
-  const audioRef = useRef(null);
-  const [active, setActive] = useState(false);
-  const [time, setTime] = useState(0);
-  const [src, setSrc] = useState(null);
-  const plan = useMemo(() => coldOpenPlan(project), [project]);
-  const scenes = useMemo(() => plan.map(({ scene, startSec, endSec }) => ({ ...scene, startSec, endSec })), [plan]);
-  const seconds = plan.length ? plan[plan.length - 1].endSec : 0;
-  useShotClock(audioRef, scenes, setTime);
-  // The mix follows the shots' lengths, sound and playback (speed, in-point, reverse, performance
-  // edit); the whole shot is the key, and the server returns its cached WAV when nothing it uses changed.
-  const mixKey = JSON.stringify(plan.map(({ scene, preMusic }) => [scene, preMusic]));
-  // The mix is made ahead (ffmpeg, cached on the server) so Play can start it inside the tap,
-  // which a phone requires before it plays sound.
-  const mixing = useRef(null);
-  const mix = useCallback(() => {
-    if (mixing.current) return mixing.current;
-    const request = mixMusicVideoColdOpenAudio(project.id, { silent: true })
-      .then((mixed) => {
-        const url = mixed?.name ? musicVideoColdOpenAudioUrl(project.id, mixed.name) : null;
-        // A request superseded by a newer edit must not replace the newer mix.
-        if (mixing.current === request) setSrc(url);
-        return url;
-      })
-      .catch((err) => { if (mixing.current === request) mixing.current = null; throw err; });
-    mixing.current = request;
-    return request;
-  }, [project.id]);
-  useEffect(() => {
-    // A playing cold open stops with its now-stale mix, so it cannot hand over to the song later.
-    audioRef.current?.pause?.();
-    setSrc(null);
-    setActive(false);
-    mixing.current = null;
-    if (plan.length) mix().catch(() => {});
-    // Mixed again only when what it plays changes.
-  }, [project.id, mixKey, plan.length, mix]);
-  const stop = useCallback(() => { audioRef.current?.pause?.(); setActive(false); }, []);
-  const start = useCallback(async () => {
-    if (!plan.length) return;
-    songRef.current?.pause?.();
-    setActive(true);
-    setTime(0);
-    const url = src || await mix().catch((err) => {
-      toast.error(err?.message || 'The sound before the song could not be mixed');
-      return null;
-    });
-    if (!url) { setActive(false); return; }
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.getAttribute('src') !== url) audio.src = url;
-    audio.currentTime = 0;
-    audio.play?.()?.catch?.(() => {});
-  }, [plan.length, mix, songRef, src]);
-  // The song's own play from its first note runs the cold open first, except the
-  // handover from the cold open or an explicit song-only range.
-  const skipColdOpen = useRef(false);
-  const playSong = useCallback((song) => {
-    if (song.paused) skipColdOpen.current = true;
-    song.play?.()?.catch?.(() => { skipColdOpen.current = false; });
-  }, []);
-  const onEnded = () => {
-    setActive(false);
-    const song = songRef.current;
-    if (!song) return;
-    song.currentTime = 0;
-    playSong(song);
-  };
-  const claimsPlay = useCallback((song) => {
-    if (skipColdOpen.current) { skipColdOpen.current = false; return false; }
-    if (!plan.length || (song?.currentTime || 0) > 0.05) return false;
-    start();
-    return true;
-  }, [plan.length, start]);
-  const audio = plan.length ? (
-    <audio ref={audioRef} preload="none" aria-label="Sound before the song" className="hidden"
-      onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)} onEnded={onEnded} />
-  ) : null;
-  return { audioRef, scenes, seconds, active, time, audio, start, stop, claimsPlay, playSong };
-}
-
 function computeFilmCutEffect({ film, picture, filmGap, planned, index, timed, shot, stillFps }) {
   if (!film || !picture || filmGap) return null;
   const effect = sceneCutEffect(picture, planned.get(picture.sceneId));
@@ -293,12 +207,9 @@ function computeFilmCutEffect({ film, picture, filmGap, planned, index, timed, s
  */
 export default function useAnimaticPlayback({ project, seekRequest, onEditShot, variant, nativeData, blender, fullSizeStills = false }) {
   const audioRef = useRef(null);
-  const applied = useRef(null);
   const [time, setTime] = useState(0);
   const [lyricsOn, setLyricsOn] = useState(true);
   const [lookOn, toggleLook] = usePreviewFilmLook();
-  // While the song plays the look is the light playback version; paused, the exact render filter.
-  const [playing, setPlaying] = useState(false);
   // A composition document plays here natively; once the viewer has played or
   // moved the song, a paused frame shows the document's own exact frame.
   const documentVariant = variant === 'document';
@@ -314,7 +225,7 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const filmSceneMap = project.blender?.sceneMap;
   const filmClips = useMemo(() => (film ? blenderSceneClips({ shots: filmShots, renders: filmRenders, sceneMap: filmSceneMap }) : null),
     [film, filmShots, filmRenders, filmSceneMap]);
-  // The song's shots; shots before the song play on the cold open's clock (useColdOpen).
+  // The song's effects, lyrics and shot edits keep their original song coordinates.
   const scenes = useMemo(() => songScenes(project), [project]);
   const clockScenes = useMemo(() => (film ? withFilmGaps(scenes) : scenes), [film, scenes]);
   useShotClock(audioRef, clockScenes, setTime);
@@ -355,34 +266,16 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const endingPlan = useMemo(() => endingParts({ statsOutro, creditsOutro }), [statsOutro, creditsOutro]);
   const outro = useMusicVideoStatsOutro({ projectId: project.id, seconds: endingPlan.reduce((sum, part) => sum + part.durationSec, 0), audioRef });
   const songEndSec = Number(project.audioAnalysis?.durationSec) || 0;
-  const cold = useColdOpen({ project, songRef: audioRef });
-  const { stop: stopColdOpen, playSong } = cold;
-
-  useEffect(() => {
-    if (!seekRequest || applied.current === seekRequest.n || !audioRef.current) return;
-    applied.current = seekRequest.n;
-    audioRef.current.currentTime = seekRequest.t;
-    setTime(seekRequest.t);
-    if (seekRequest.play && seekRequest.songOnly) { stopColdOpen(); playSong(audioRef.current); }
-    else if (seekRequest.play) audioRef.current.play?.()?.catch?.(() => {});
-    else if (seekRequest.pause) audioRef.current.pause?.();
-  }, [seekRequest, playSong, stopColdOpen]);
-
-  // Back and Next move the song; it keeps playing or stays paused as it was.
-  const seekTo = useCallback((t) => {
-    if (!audioRef.current) return;
-    audioRef.current.currentTime = t;
-    setTime(t);
-  }, []);
-  // Frame steps pause the song first, so the frame stays on screen to check.
-  const stepFrame = useCallback((t) => {
-    audioRef.current?.pause?.();
-    seekTo(t);
-  }, [seekTo]);
-  // The film look's weave and grain follow the song frame by frame while it plays, as the render steps them.
-  const songFrameAt = useCallback(() => Math.round((audioRef.current?.currentTime || 0) * fps), [fps]);
-  // Edit shot pauses the song so the shot stays on screen while its card opens.
-  const editShot = onEditShot ? (sceneId) => { audioRef.current?.pause?.(); onEditShot(sceneId); } : null;
+  const transport = useAnimaticTransport({
+    project, seekRequest, songRef: audioRef, songTime: time, setSongTime: setTime, setTouched, stopOutro: outro.stop,
+  });
+  const { cold, playing, pause, seekTo } = transport;
+  const stepFrame = useCallback(t => seekTo(t, { pause: true }), [seekTo]);
+  const editShot = onEditShot ? (sceneId) => { pause(); onEditShot(sceneId); } : null;
+  // The look follows the active audio, with frame zero at the first note.
+  const songFrameAt = useCallback(() => Math.round((cold.active
+    ? (cold.audioRef.current?.currentTime || 0) - cold.seconds
+    : audioRef.current?.currentTime || 0) * fps), [cold.active, cold.audioRef, cold.seconds, fps]);
 
   // Cut effects (beat toggles, dissolves, fades through black), on the frames the final
   // render paints them (lib/musicVideoCutEffects.js), storyboard-planned ones included.
@@ -424,7 +317,9 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   const stillShot = picture && layered && (sceneVisualLayer(picture, { layered }) === 'still' || !picture.videoHistoryId);
   // The shot on screen and the next few: each keeps one mounted clip, so the cut to the
   // next shot shows a clip that has already loaded and sits on its first frame.
-  const loadedShots = timed.slice(Math.max(index, 0), Math.max(index, 0) + 1 + CLIP_PRELOAD_SHOTS);
+  // Preload across the cue with the clips' original times, so their keys and decoders survive the handoff.
+  const upcoming = cold.active ? [...timed, ...timedShots(scenes)] : timed;
+  const loadedShots = upcoming.slice(Math.max(index, 0), Math.max(index, 0) + 1 + CLIP_PRELOAD_SHOTS);
   // Their stills too: the base picture and the cut's glitch draw from the still the moment the shot starts.
   useImagePreload(film ? [] : loadedShots.flatMap((scene) => {
     const shown = playedScene(scene, allScenes);
@@ -443,10 +338,11 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
     [film, picture, filmGap, planned, index, timed, shot, stillFps],
   );
   const filmEndSec = film ? timed.reduce((end, scene) => (Number.isFinite(scene.endSec) ? Math.max(end, scene.endSec) : end), 0) || null : null;
-  const label = shot ? shot.label || `Shot ${index + 1}` : 'No shots yet';
+  const number = index + 1 + (cold.active ? 0 : cold.scenes.length);
+  const label = shot ? shot.label || `Shot ${number}` : 'No shots yet';
 
   return {
-    audioRef, time, setTime, playing, setPlaying, touched, setTouched,
+    audioRef, time, setTime, playing, touched, setTouched, transport, number,
     lyricsOn, setLyricsOn, lookOn, toggleLook, lookAvailable,
     documentVariant, nativeDrawing, composite, film, filmClips, documentCamera,
     fps, stillFps, scenes, allScenes, layered, beats, planned,

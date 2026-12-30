@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import { filmTimeline } from '../../../server/lib/musicVideo/filmTimeline.js';
 import {
   TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, reorderedSceneIds, rulerStepSec, rulerTicks, shotsWithCutAt, snapCutTime,
-  timelineCuts, timelineDurationSec, timelineShotAt, timelineShots, timelineSplitAt, waveformPath,
+  timelineCuts, timelineEnding, timelineShotAt, timelineSplitAt, waveformPath,
 } from './musicVideoTimeline.js';
 
 const project = {
@@ -16,26 +17,34 @@ const project = {
   ],
 };
 
-describe('timelineShots', () => {
-  it('places timed song shots in song order and keeps cold-open and untimed shots off the clock', () => {
-    const { shots, off } = timelineShots(project);
-    expect(shots.map((shot) => [shot.sceneId, shot.number, shot.startSec, shot.endSec])).toEqual([['a', 1, 0, 4], ['b', 2, 4, 12]]);
-    expect(off.map((scene) => scene.sceneId)).toEqual(['untimed', 'cold', 'empty']);
+describe('film timeline layout', () => {
+  it('places opening pictures first, ignores their dormant song timestamps and leaves only untimed shots off the clock', () => {
+    const { shots, off } = filmTimeline(project);
+    expect(shots.map((shot) => [shot.sceneId, shot.number, shot.startSec, shot.endSec])).toEqual([
+      ['cold', 1, 0, 3], ['a', 2, 3, 7], ['b', 3, 7, 15],
+    ]);
+    expect(off.map((scene) => scene.sceneId)).toEqual(['untimed', 'empty']);
   });
 
-  it('runs as long as the song, or the last shot when that ends later', () => {
-    expect(timelineDurationSec(project)).toBe(20);
-    expect(timelineDurationSec({ scenes: project.scenes })).toBe(12);
-    expect(timelineDurationSec({ audioAnalysis: { durationSec: 8 }, scenes: project.scenes })).toBe(12);
-    expect(timelineDurationSec({})).toBe(1);
+  it('keeps the full song or the latest picture end, followed by any generated credits', () => {
+    expect(filmTimeline(project).durationSec).toBe(23);
+    expect(filmTimeline({ scenes: project.scenes }).durationSec).toBe(15);
+    expect(filmTimeline({ audioAnalysis: { durationSec: 8 }, scenes: project.scenes }).durationSec).toBe(15);
+    expect(filmTimeline({}).durationSec).toBe(0);
+    expect(timelineEnding(project)).toEqual({ endingSec: 0, tail: [] });
+    const ending = timelineEnding({ ...project, creditsOutro: { enabled: true, title: 'End', durationSec: 15 } });
+    expect(ending.endingSec).toBe(15);
+    expect(ending.tail[0]).toMatchObject({ startSec: 0, endSec: 15 });
   });
 
-  it('names the shot on screen at a time', () => {
-    const { shots } = timelineShots(project);
+  it('names the shot on screen at each cut including the song cue', () => {
+    const { shots } = filmTimeline(project);
     expect(timelineShotAt(shots, -1)).toBeNull();
-    expect(timelineShotAt(shots, 0).sceneId).toBe('a');
-    expect(timelineShotAt(shots, 3.99).sceneId).toBe('a');
-    expect(timelineShotAt(shots, 4).sceneId).toBe('b');
+    expect(timelineShotAt(shots, 0).sceneId).toBe('cold');
+    expect(timelineShotAt(shots, 2.99).sceneId).toBe('cold');
+    expect(timelineShotAt(shots, 3).sceneId).toBe('a');
+    expect(timelineShotAt(shots, 6.99).sceneId).toBe('a');
+    expect(timelineShotAt(shots, 7).sceneId).toBe('b');
   });
 });
 
@@ -83,7 +92,7 @@ describe('cuts', () => {
       { sceneId: 'c', startSec: 14, endSec: 18 },
     ],
   };
-  const { shots } = timelineShots(gapped);
+  const { shots } = filmTimeline(gapped);
   const cuts = timelineCuts(shots, 20);
 
   it('gives every shot an out-point, and an in-point only where nothing is joined before it', () => {
@@ -116,7 +125,58 @@ describe('cuts', () => {
   });
 });
 
+describe('opening shot edits', () => {
+  const scenes = [
+    { sceneId: 'c1', order: 0, preMusic: { durationSec: 2 } },
+    { sceneId: 'c2', order: 1, preMusic: { durationSec: 3 } },
+    { sceneId: 's1', startSec: 0.25, endSec: 3 },
+    { sceneId: 's2', startSec: 3, endSec: 6 },
+  ];
+  const { shots, durationSec } = filmTimeline({ scenes });
+  const [shared, cue, firstSong] = timelineCuts(shots, durationSec);
+  const spans = (list) => list.map(({ startSec, endSec }) => [startSec, endSec]);
+
+  it('shares cuts inside the opening and moves the song with its original gap intact', () => {
+    expect(shared).toMatchObject({ id: 'c1:end', minSec: 0.5, maxSec: 4.5 });
+    expect(cue).toMatchObject({ id: 'c2:end', minSec: 2.5, maxSec: 122 });
+    expect(firstSong).toMatchObject({ id: 's1:start', minSec: 5 });
+    expect(spans(shotsWithCutAt(shots, shared, 3))).toEqual([[0, 3], [3, 5], [5.25, 8], [8, 11]]);
+    expect(spans(shotsWithCutAt(shots, cue, 4))).toEqual([[0, 2], [2, 4], [4.25, 7], [7, 10]]);
+    expect(spans(shotsWithCutAt(shots, firstSong, 6))).toEqual([[0, 2], [2, 5], [6, 8], [8, 11]]);
+    expect(snapCutTime(5.125, cue, [5], 0.2)).toEqual({ t: 5.125, snapped: false });
+    expect(scenes[1].preMusic.durationSec).toBe(3);
+    expect(scenes[2].startSec).toBe(0.25);
+  });
+
+  it('bounds both sides of a cut, respects opening split limits and never reorders across the song cue', () => {
+    const long = filmTimeline({ scenes: scenes.slice(0, 2).map((scene) => ({ ...scene, preMusic: { durationSec: 100 } })) });
+    expect(timelineCuts(long.shots, long.durationSec)[0]).toMatchObject({ minSec: 80, maxSec: 120 });
+    expect(timelineSplitAt(shots, 2.4)).toBeNull();
+    expect(timelineSplitAt(shots, 2.5)).toEqual({ sceneId: 'c2', atSec: 2.5 });
+    expect(timelineSplitAt(shots, 4.6)).toBeNull();
+    expect(timelineSplitAt(shots, 5.375)).toEqual({ sceneId: 's1', atSec: 5.375 });
+    expect(reorderedSceneIds(scenes, shots, 1, 0)).toEqual(['c2', 'c1', 's1', 's2']);
+    expect(reorderedSceneIds(scenes, shots, 3, 2)).toEqual(['c1', 'c2', 's2', 's1']);
+    expect(reorderedSceneIds(scenes, shots, 1, 2)).toBeNull();
+    expect(reorderedSceneIds(scenes, shots, 3, 0)).toBeNull();
+  });
+});
+
 describe('reorderedSceneIds', () => {
+  it('keeps opening, song and untimed slots separate on a legacy interleaved board', () => {
+    const board = [
+      { sceneId: 's1', startSec: 0, endSec: 6 },
+      { sceneId: 'c1', preMusic: { durationSec: 2 }, startSec: 4, endSec: 7 },
+      { sceneId: 'untimed' },
+      { sceneId: 's2', startSec: 6, endSec: 8 },
+      { sceneId: 'c2', preMusic: { durationSec: 1 } },
+    ];
+    const { shots } = filmTimeline({ scenes: board });
+    expect(reorderedSceneIds(board, shots, 0, 1)).toEqual(['s1', 'c2', 'untimed', 's2', 'c1']);
+    expect(reorderedSceneIds(board, shots, 3, 2)).toEqual(['s2', 'c1', 'untimed', 's1', 'c2']);
+    expect(reorderedSceneIds(board, shots, 1, 2)).toBeNull();
+  });
+
   it('moves a shot among the timeline shots and leaves shots off the clock in place', () => {
     const board = [
       { sceneId: 'cold', preMusic: { durationSec: 2 } },
@@ -125,16 +185,16 @@ describe('reorderedSceneIds', () => {
       { sceneId: 'untimed' },
       { sceneId: 'c', startSec: 8, endSec: 12 },
     ];
-    const { shots } = timelineShots({ scenes: board });
-    expect(reorderedSceneIds(board, shots, 2, 0)).toEqual(['cold', 'c', 'a', 'untimed', 'b']);
-    expect(reorderedSceneIds(board, shots, 0, 1)).toEqual(['cold', 'b', 'a', 'untimed', 'c']);
+    const { shots } = filmTimeline({ scenes: board });
+    expect(reorderedSceneIds(board, shots, 3, 1)).toEqual(['cold', 'c', 'a', 'untimed', 'b']);
+    expect(reorderedSceneIds(board, shots, 1, 2)).toEqual(['cold', 'b', 'a', 'untimed', 'c']);
     expect(reorderedSceneIds(board, shots, 1, 1)).toBeNull();
-    expect(reorderedSceneIds(board, shots, 0, 3)).toBeNull();
+    expect(reorderedSceneIds(board, shots, 1, 4)).toBeNull();
   });
 });
 
 describe('timelineSplitAt', () => {
-  const { shots } = timelineShots({ scenes: [{ sceneId: 'a', startSec: 0, endSec: 4 }, { sceneId: 'b', startSec: 4, endSec: 6 }] });
+  const { shots } = filmTimeline({ scenes: [{ sceneId: 'a', startSec: 0, endSec: 4 }, { sceneId: 'b', startSec: 4, endSec: 6 }] });
   // Uniquely catches a split off a frame, or one leaving a sliver the server refuses.
   it('cuts the shot under the playhead on a frame, never within a tenth of a second of its ends', () => {
     expect(timelineSplitAt(shots, 1.01)).toEqual({ sceneId: 'a', atSec: 1 });

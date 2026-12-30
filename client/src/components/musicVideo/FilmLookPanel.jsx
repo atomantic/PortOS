@@ -4,7 +4,8 @@ import FilmLookControls from '../media/FilmLookControls.jsx';
 import FilmLookPreview from '../media/FilmLookPreview.jsx';
 import TemplateEffectsControls from './TemplateEffectsControls.jsx';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';
-import useFilmPlayheadFrame, { usePlayheadScene } from '../../hooks/useFilmPlayheadFrame.js';
+import { filmTimeline } from '../../../../server/lib/musicVideo/filmTimeline.js';
+import useFilmPlayheadFrame, { useFilmClock, usePlayheadScene } from '../../hooks/useFilmPlayheadFrame.js';
 import { useStickyTopOffset } from '../../hooks/useStickyTopOffset';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { scenePosterSrc } from '../../lib/musicVideoPreview.js';
@@ -72,13 +73,14 @@ export default function FilmLookPanel({ project, activeSceneId = null, posters =
       .filter(({ src }) => Boolean(src)),
     [scenes, posters],
   );
-  const playheadHit = usePlayheadScene(scenes, songClock, activeSceneId, Boolean(songClock));
+  const filmClock = useFilmClock(songClock, filmTimeline(project).songStartSec);
+  const playheadHit = usePlayheadScene(scenes, filmClock, activeSceneId, Boolean(songClock));
   const followId = pickedId || playheadHit?.scene?.sceneId || activeSceneId;
   const sample = shots.find(({ scene }) => scene.sceneId === followId) || shots[0] || null;
   const livePlayheadSrc = useFilmPlayheadFrame({
     container: dockedPreviewElement,
     fallbackSrc: sample?.src || null,
-    songClock,
+    songClock: filmClock,
     active: Boolean(songClock) && !pickedId,
     revision: playheadHit?.scene?.sceneId || '',
   });

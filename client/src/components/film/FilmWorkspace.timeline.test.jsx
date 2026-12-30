@@ -68,6 +68,17 @@ describe('Film timeline editing (#24805)', () => {
     expect(soundtrack.remove).toHaveBeenCalledWith('v');
   });
 
+  it('places the score on its current shot even after an earlier picture changes length', () => {
+    const score = { id: 'music', role: 'score', filename: 'song.wav', label: 'Song', anchorShotId: 'b', anchorAtSec: 4, offsetSec: 0, gain: 1 };
+    const soundtrack = { available: true, tracks: [score], voices: {}, patch: vi.fn() };
+    mount(body.replace('a 4s', 'a 7s'), { soundtrack });
+    const [layer] = timeline.props.project.audioLayers;
+    expect(layer).toMatchObject({ id: 'music', role: 'score', startSec: 7 });
+    expect(timeline.props.cueTracks.find(row => row.label === 'Cues').cues[0]).toMatchObject({ id: 'music', startSec: 7 });
+    timeline.props.onEditAudioLayers([{ ...layer, startSec: 7.5 }]);
+    expect(soundtrack.patch).toHaveBeenCalledExactlyOnceWith('music', { offsetSec: 0.5 });
+  });
+
   it('rolls a dragged cut into the script as an unsaved edit', () => {
     const { onReplaceBody } = mount(body);
     timeline.props.onMoveCut('a', 'end', 5);

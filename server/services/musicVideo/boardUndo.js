@@ -96,7 +96,10 @@ function undoShotFields(before, after, now) {
   const merged = { ...now };
   for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (isDeepStrictEqual(before[field], after[field])) continue;
-    if (Object.hasOwn(before, field)) merged[field] = structuredClone(before[field]);
+    // Opening length and sound share one object. Undoing a moved cut must keep later mix edits.
+    if (field === 'preMusic' && before[field] && after[field] && now[field]) {
+      merged[field] = undoShotFields(before[field], after[field], now[field]);
+    } else if (Object.hasOwn(before, field)) merged[field] = structuredClone(before[field]);
     else delete merged[field];
   }
   return merged;

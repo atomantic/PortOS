@@ -40,6 +40,14 @@ describe('Music Video board undo three-way merge', () => {
     return popBoardUndo(projectId);
   };
 
+  it('undoes a changed opening length without undoing later sound edits', () => {
+    const opening = (durationSec, mix = {}) => shot('a', { preMusic: { durationSec, clipVolume: null, layers: [], ...mix } });
+    const entry = undoOf([opening(4)], [opening(6)]);
+    const mix = { clipVolume: 0.4, layers: [{ effect: 'mains-hum', volume: 0.2 }] };
+    const restored = applyBoardUndoEntry({ scenes: [opening(6, mix)] }, entry);
+    expect(restored.scenes).toEqual([expect.objectContaining({ preMusic: { durationSec: 4, ...mix } })]);
+  });
+
   it('keeps a shot added after the edit next to its current neighbour', () => {
     const entry = undoOf([shot('a'), shot('b'), shot('c')], [shot('a'), shot('c')]);
     const current = { scenes: [shot('a'), shot('n'), shot('c', { takes: [{ takeId: 't' }] })] };

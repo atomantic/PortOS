@@ -85,15 +85,16 @@ export async function captureAnimaticFrame({
   captureBasis, audioRef, figureRef, exactRef, outro, cold,
   documentVariant, film, filmClips, layered, scenes, fps, project,
   lyricsAvailable, lyricsOn, cardOnly, cardOverWords, lyricLayer, cardLayer, lyricLayerSteady,
-  setTime, setPlaying, setTouched,
+  setTime, pause, setTouched,
 }) {
   const basis = captureBasis.current;
   const audio = audioRef.current;
-  audio?.pause();
+  pause();
   outro.pause();
   const at = audio?.currentTime || 0;
   setTime(at);
-  setPlaying(false);
+  const filmTime = (basis.cold ? 0 : cold.seconds) + at;
+  const numberOffset = basis.cold ? 0 : cold.scenes.length;
   // The exact frame never shows over the cold open or the ending, so those save the native picture.
   if (documentVariant && !basis.outro && !cold.active) {
     setTouched(true);
@@ -102,8 +103,8 @@ export async function captureAnimaticFrame({
     const exact = await waitForExactDocumentFrame({ exactRef, audio, at });
     if (exact) {
       const selected = shotAt(scenes, at);
-      const number = selected ? timedShots(scenes).indexOf(selected) + 1 : 0;
-      return { blob: exact, time: at, fps: ANIMATIC_FPS, label: [project.name, selected ? sceneShotName(selected, number ? { number } : {}) : null].filter(Boolean).join(' · ') };
+      const number = selected ? timedShots(scenes).indexOf(selected) + 1 + numberOffset : 0;
+      return { blob: exact, time: filmTime, fps: ANIMATIC_FPS, label: [project.name, selected ? sceneShotName(selected, number ? { number } : {}) : null].filter(Boolean).join(' · ') };
     }
   }
   await waitForPreviewSettle(figureRef);
@@ -115,15 +116,15 @@ export async function captureAnimaticFrame({
   const unchanged = () => {
     const current = captureBasis.current;
     return current.project === basis.project && current.lyricsOn === basis.lyricsOn && current.lookOn === basis.lookOn
-      && current.outro === basis.outro && current.outroTime === basis.outroTime && current.outroStats === basis.outroStats
+      && current.cold === basis.cold && current.outro === basis.outro && current.outroTime === basis.outroTime && current.outroStats === basis.outroStats
       && audio?.paused && audio.currentTime === at;
   };
   if (!unchanged()) throw new Error('Preview changed during capture');
   const selected = shotAt(scenes, at);
   const playedSelected = playedScene(selected, project.scenes || []);
   ensureClipReadyForCapture({ basis, figureRef, film, filmClips, layered, selected, playedSelected, at });
-  if (((lyricsAvailable && lyricsOn) || cardOnly) && !lyricLayer.overlay) throw new Error('Lyric frame unavailable');
-  if (cardOverWords && !cardLayer.overlay) throw new Error('Title card frame unavailable');
+  if (!basis.cold && ((lyricsAvailable && lyricsOn) || cardOnly) && !lyricLayer.overlay) throw new Error('Lyric frame unavailable');
+  if (!basis.cold && cardOverWords && !cardLayer.overlay) throw new Error('Title card frame unavailable');
   // A layer inside the film look is frozen with the picture and takes the look; a steady card's
   // layer sits outside it and is laid over the finished picture, as the preview shows it.
   const iframeImages = new Map();
@@ -139,6 +140,6 @@ export async function captureAnimaticFrame({
   const blob = await capturePreviewFrame(figureRef.current?.firstElementChild, { iframeImages, over });
   if (!unchanged()) throw new Error('Preview changed during capture');
   const selectedIndex = selected ? timedShots(scenes).indexOf(selected) : -1;
-  const shotLabel = basis.outro ? 'Ending' : selected ? sceneShotName(selected, selectedIndex >= 0 ? { number: selectedIndex + 1 } : {}) : null;
-  return { blob, time: at, fps, label: [project.name, shotLabel].filter(Boolean).join(' · ') };
+  const shotLabel = basis.outro ? 'Ending' : selected ? sceneShotName(selected, selectedIndex >= 0 ? { number: selectedIndex + 1 + numberOffset } : {}) : null;
+  return { blob, time: filmTime, fps, label: [project.name, shotLabel].filter(Boolean).join(' · ') };
 }

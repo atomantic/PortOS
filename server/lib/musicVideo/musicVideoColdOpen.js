@@ -5,8 +5,8 @@
  * Music Video — the cold open: shots marked "Before the song" (`scene.preMusic`)
  * play first, in storyboard order, before the song's first note. The song's
  * own clock (lyric timing, beats, the Plan timing check, song shots'
- * `startSec`/`endSec`) never moves: the cold open runs on a clock of its own in
- * front of it, the way the ending runs after it. Each cold-open shot has its
+ * `startSec`/`endSec`) stays song-relative. filmTimeline projects these shots
+ * and the song onto a single picture clock. Each cold-open shot has its
  * own length and its own sound: silence, the clip's own audio, and/or sound
  * layers (an effect PortOS synthesizes, or a music-library track) placed in it.
  * Browser-safe.
@@ -48,6 +48,7 @@ function normalizeLayer(layer) {
   return {
     ...(effect ? { effect: effect.id } : { trackId }),
     atSec: finite(layer.atSec) ? round3(Math.max(0, layer.atSec)) : 0,
+    ...(finite(layer.sourceInSec) && layer.sourceInSec > 0 ? { sourceInSec: round3(Math.min(layer.sourceInSec, PRE_MUSIC_DURATION_RANGE.max)) } : {}),
     // null plays the sound to its end (or the shot's end, whichever comes first).
     durationSec: finite(layer.durationSec) && layer.durationSec > 0 ? round3(layer.durationSec) : null,
     volume: finite(layer.volume) ? round3(clamp(layer.volume, PRE_MUSIC_VOLUME_RANGE)) : 1,

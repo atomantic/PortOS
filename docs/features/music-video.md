@@ -19,6 +19,41 @@ header or the **Release assets** card, which also holds **Copy loudness**. On
 **Storyboard**, a video that has shots but no linked board shows a folded **No
 storyboard for this video** section, with link and create inside.
 
+## Opening shots and the music cue
+
+On **Shots** and **Editor**, time starts at the first picture. The preview and
+timeline count all timed shots in playback order. **Music starts** marks the
+first note. Use the **Song at** button in the preview to jump there. If there
+are four shots before the song, the first shot on the song is shot 5.
+
+Open a shot and choose **Timing → Before the song** to set its own length.
+Use **Sound** on that shot for clip audio and sound effects. In the editor,
+drag a cut between two opening shots to change their lengths together. Drag
+the end of the last opening shot to move the song, its shots, beats, lyrics
+and audio layers together. The saved song timings stay in place within the
+track. You can split an opening shot, merge adjacent opening shots and undo
+an edit. Reordering and merging stay on one side of the music cue.
+
+Set **In** and **Out** anywhere in the editable cut to loop an available
+preview. Rendering a draft, removing a range and recording a voiceover use
+the song portion. A draft excerpt can only play the part it contains. Choose
+**Storyboard animatic** to navigate the complete edit. Credits follow the cut.
+
+## Create a Film copy
+
+Choose **Project actions → Project settings → Project → Create Film…**.
+Check the selected clips and stills, linked takes, cue time, running time and
+warnings. Resolve any missing selections or timing gaps, then refresh the
+preview. **Create Film copy** saves an import snapshot and a separate editable
+Film draft. **Open Film** returns to that copy for the same source revision.
+
+The Film links to existing gallery media. Its song is a score cue attached
+to the first shot on the music. Moving that shot in Film moves the cue.
+Source approvals are recorded for reference. Review and later edits are
+independent. Music Video keeps the original project, storyboard, song analysis,
+lyrics and all previous takes. Check the compatibility report for overlays and
+other settings that stay in Music Video.
+
 ## Publishing a film or a combined cut
 
 Use **Publish** next to the current MP4 in Film or Timeline. **Media Gen → Publish**

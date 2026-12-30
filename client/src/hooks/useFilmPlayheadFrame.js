@@ -1,7 +1,8 @@
 // Capture the live media frame at the editor playhead for Film Look and Effects previews, and track the shot under the playhead.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { timelineShotAt, timelineShots } from '../lib/musicVideoTimeline.js';
+import { filmTimeline } from '../../../server/lib/musicVideo/filmTimeline.js';
+import { timelineShotAt } from '../lib/musicVideoTimeline.js';
 
 const MAX_CAPTURE_DIM = 360;
 const PLAY_CAPTURE_INTERVAL_MS = 280;
@@ -121,13 +122,25 @@ export function capturePlayheadFrame(root, videoEl = null, scratchRef = { curren
   return findActiveImageSrc(scope);
 }
 
+/** Adapt the active media's song-relative reading once, including excerpt bounds and unknown clocks. */
+export function useFilmClock(songClock, songStartSec) {
+  return useMemo(() => {
+    if (!songClock || !songStartSec) return songClock;
+    const shift = (t) => Number.isFinite(t) ? t + songStartSec : t;
+    return () => {
+      const reading = songClock();
+      return reading && { ...reading, t: shift(reading.t), start: shift(reading.start), end: shift(reading.end) };
+    };
+  }, [songClock, songStartSec]);
+}
+
 /**
  * Track the shot currently under `songClock()` without re-rendering per frame:
  * updates state only when the playhead crosses into another shot.
  */
 export function usePlayheadScene(scenes, songClock = null, fallbackSceneId = null, active = true) {
   const safeScenes = scenes || [];
-  const shots = useMemo(() => timelineShots({ scenes: safeScenes }).shots, [safeScenes]);
+  const shots = useMemo(() => filmTimeline({ scenes: safeScenes }).shots, [safeScenes]);
   const liveRef = useRef({ shots, songClock });
   liveRef.current = { shots, songClock };
   const [playheadId, setPlayheadId] = useState(null);

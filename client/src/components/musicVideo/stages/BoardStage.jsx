@@ -106,7 +106,7 @@ export default function BoardStage({ board }) {
     assetMarks: project.assetMarks || {},
   };
   const codesById = new Map(scenes.map((scene) => [scene.sceneId, sceneAttention(scene, attentionCtx)]));
-  const { shotName } = shotNamer(project);
+  const { shotName, byId: spans, playOrder } = shotNamer(project);
   const counts = { all: scenes.length, attention: 0, missing: 0, 'stale-frame': 0, 'older-character': 0, 'bad-take': 0 };
   for (const codes of codesById.values()) {
     if (sceneMatchesFilter(codes, 'attention')) counts.attention += 1;
@@ -129,7 +129,8 @@ export default function BoardStage({ board }) {
   // The open scene stays listed while it is edited, even once fixing it drops it from the filter.
   const visible = scenes.filter((scene) => scene.sceneId === activeSceneId || (sceneMatchesFilter(codesById.get(scene.sceneId), filter)
     && onMap.has(scene.sceneId)
-    && (!effectFilter || shotUsesEffect(effectsById.get(scene.sceneId), effectFilter))));
+    && (!effectFilter || shotUsesEffect(effectsById.get(scene.sceneId), effectFilter))))
+    .sort((a, b) => playOrder(a) - playOrder(b));
   const visibleIds = visible.map((scene) => scene.sceneId).join('\n');
   const thumbnailsRef = useRef(new Map());
   const inspectorRef = useRef(null);
@@ -256,11 +257,7 @@ export default function BoardStage({ board }) {
             <span className="mt-1 block truncate text-sm">{shotName(scene)}</span>
             {scene.shotSheet?.checked && <span id={`scene-done-${scene.sceneId}`} className="flex items-center gap-1 text-xs font-medium text-port-success"><CheckCircle2 size={12} aria-hidden="true" />Done</span>}
             <span id={`scene-summary-${scene.sceneId}`}>
-              {/* Run time first, then where it sits in the song. */}
-              <span className="block text-xs text-port-text-muted">
-                {Number.isFinite(scene.startSec) && Number.isFinite(scene.endSec) && <span className="font-medium text-port-text">{(scene.endSec - scene.startSec).toFixed(2)}s · </span>}
-                {formatTimecode(scene.startSec)}–{formatTimecode(scene.endSec)}
-              </span>
+              <ShotTime span={spans.get(scene.sceneId)} />
               {codesById.get(scene.sceneId).length > 0 && <span className="block text-xs text-port-warning">{SCENE_ATTENTION_LABELS[codesById.get(scene.sceneId)[0]]}</span>}
               {PANEL_NOTICES[panelOf(scene)?.state] && <span className="block text-xs text-port-warning">{PANEL_NOTICES[panelOf(scene).state]}</span>}
             </span>
@@ -300,5 +297,16 @@ export default function BoardStage({ board }) {
         </div>
       </Drawer>
     </fieldset>
+  );
+}
+
+function ShotTime({ span }) {
+  return (
+    <span className="block text-xs text-port-text-muted">
+      {span ? <>
+        <span className="font-medium text-port-text">{(span.endSec - span.startSec).toFixed(2)}s · </span>
+        {formatTimecode(span.startSec)}–{formatTimecode(span.endSec)}
+      </> : 'Untimed'}
+    </span>
   );
 }

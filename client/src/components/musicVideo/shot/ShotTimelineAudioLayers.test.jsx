@@ -49,6 +49,64 @@ describe('ShotTimeline audio layers', () => {
     expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, startSec: 3.958 }]);
   });
 
+  it('places audio on the picture clock while saving song-relative offsets and blocking moves into the opening', async () => {
+    const onEditAudioLayers = vi.fn();
+    const audioLayerTools = { onSplit: vi.fn(), onDuplicate: vi.fn() };
+    const onAddAudioLayer = vi.fn();
+    const onOpenShot = vi.fn();
+    const first = { sceneId: 'intro', preMusic: { durationSec: 5, clipVolume: 0.5 }, videoHistoryId: 'vh-0' };
+    const second = { ...project.scenes[0], videoHistoryId: 'vh-1', clipSound: { volume: 1 } };
+    let t = 1;
+    renderTimeline({ project: { ...project, scenes: [first, second] }, onEditAudioLayers, audioLayerTools, onAddAudioLayer, onOpenShot,
+      songClock: () => ({ t, playing: false }) });
+    const [opening, song] = within(screen.getByRole('group', { name: 'Clip sound' })).getAllByRole('button');
+    expect([opening.style.left, song.style.left]).toEqual(['0px', '80px']);
+    fireEvent.click(opening);
+    expect(onOpenShot).toHaveBeenCalledWith(first);
+    const block = screen.getByRole('slider', { name: 'Audio layer sky line' });
+    expect(block.style.left).toBe('144px');
+    expect(block).toHaveAttribute('aria-valuenow', '9');
+    fireEvent.keyDown(block, { key: 'Enter' });
+    const start = screen.getByRole('spinbutton', { name: 'Starts at (seconds)' });
+    expect(start).toHaveValue(9);
+    expect(start).toHaveAttribute('min', '5');
+    fireEvent.change(start, { target: { value: '10' } });
+    fireEvent.blur(start);
+    expect(onEditAudioLayers).toHaveBeenCalledWith([{ ...voice, startSec: 5 }]);
+    const split = screen.getByRole('button', { name: 'Split at playhead' });
+    const duplicate = screen.getByRole('button', { name: 'Duplicate' });
+    const move = screen.getByRole('button', { name: 'Move to playhead' });
+    expect(split).toBeDisabled();
+    expect(duplicate).toBeDisabled();
+    expect(move).toBeDisabled();
+    t = 10.25;
+    await waitFor(() => expect(move).toBeEnabled());
+    fireEvent.click(move);
+    fireEvent.click(split);
+    fireEvent.click(duplicate);
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, startSec: 5.25 }]);
+    expect(audioLayerTools.onSplit).toHaveBeenCalledWith(voice.id, 5.25);
+    expect(audioLayerTools.onDuplicate).toHaveBeenCalledWith(voice.id, 5.25);
+    const file = new File(['RIFF'], 'clip.wav', { type: 'audio/wav' });
+    fireEvent.change(screen.getByLabelText('Add an audio layer at the playhead'), { target: { files: [file] } });
+    await act(async () => {});
+    expect(onAddAudioLayer).toHaveBeenCalledWith(file, 5.25);
+  });
+
+  it('aligns a Film score cue marker with its already resolved layer without shifting the film or the other tracks', () => {
+    const score = { ...voice, id: 'song', role: 'score', label: 'Song', startSec: 5, durationSec: 15 };
+    const effects = { ...voice, id: 'foley', role: 'effects', label: 'Foley', startSec: 1 };
+    renderTimeline({ soundtrack: true, project: { id: 'film', scenes: project.scenes, audioLayers: [score, effects] } });
+    const ruler = screen.getByRole('slider', { name: 'Seek' });
+    expect(ruler).toHaveAttribute('aria-valuemax', '20');
+    expect(screen.getByText('Music starts at 0:05.00')).toBeInTheDocument();
+    expect(ruler.querySelectorAll('[data-music-cue]')).toHaveLength(1);
+    expect(ruler.querySelector('[data-music-cue="song"]').style.left).toBe('100px');
+    expect(screen.getByRole('slider', { name: 'Audio layer Song' }).style.left).toBe('100px');
+    expect(screen.getByRole('slider', { name: 'Audio layer Foley' }).style.left).toBe('20px');
+    expect(screen.queryByText('Pre-music')).not.toBeInTheDocument();
+  });
+
   it('opens a tapped layer\'s controls to change its level, mute it and remove it', () => {
     const onEditAudioLayers = vi.fn();
     renderTimeline({ onEditAudioLayers });
@@ -230,6 +288,28 @@ describe('useAudioLayerPlayback', () => {
     Object.defineProperty(song, 'paused', { configurable: true, value: !playing });
     fireEvent(song, new Event(playing ? 'play' : 'pause'));
   };
+
+  it('stops a playing clip and restores the song when a paused opening takes over the clock', async () => {
+    getVideoHistoryItem.mockResolvedValue({ filename: 'take-1.mp4' });
+    const songRef = { current: null };
+    const shot = { sceneId: 's', startSec: 0, endSec: 3, videoHistoryId: 'vh-1', clipSound: { volume: 1, musicLevel: 0.5 } };
+    render(<Dock songRef={songRef} scenes={[shot]} />);
+    await act(async () => {});
+    const song = songRef.current;
+    song.dataset.songStart = '-3';
+    song.volume = 0.8;
+    songAt(song, 1, true);
+    expect(song.volume).toBeCloseTo(0.4);
+    const opening = document.createElement('audio');
+    opening.dataset.songClock = '-3';
+    opening.volume = 0.6;
+    song.after(opening);
+    delete song.dataset.songClock;
+    songAt(song, 1, false);
+    expect(made[0].paused).toBe(true);
+    expect(song.volume).toBeCloseTo(0.8);
+    expect(opening.volume).toBeCloseTo(0.6);
+  });
 
   it('starts a layer when the song reaches it, from the right point in its file, and stops it with the song', () => {
     const songRef = { current: null };

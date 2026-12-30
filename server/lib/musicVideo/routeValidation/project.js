@@ -711,7 +711,7 @@ export const musicVideoProjectCloneSchema = z.object({
   variant: z.enum(['revision', 'video-generation']).optional(),
 }).strict();
 
-export const musicVideoPacingRecutSchema = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export const musicVideoProjectRevisionSchema = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 
 // Autonomous shot planner (#1855): propose a scene per analyzed audio section.
 // `seedPrompts` (default true) additionally asks the active/given AI provider

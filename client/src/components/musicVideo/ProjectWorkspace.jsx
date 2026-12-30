@@ -20,6 +20,8 @@ import useReviewStageWiring from './stages/useReviewStageWiring.js';
 import usePublishStageWiring, { publishProgress } from './stages/usePublishStageWiring.js';
 import { deriveStages, describeProjectStatus, projectSpend, stageHasChecklist, stepNotes, autopilotStatus, proofReviewInUse } from '../../lib/musicVideoStages.js';
 import { summarizeBlenderShots } from '../../lib/musicVideoBlender.js';
+import { filmTimeline } from '../../../../server/lib/musicVideo/filmTimeline.js';
+import { round3 } from '../../../../server/lib/primitives/roundNumber.js';
 import { shotStartFrameSec } from './shot/ShotStepper.jsx';
 import useMusicVideoPreview from './hooks/useMusicVideoPreview.js';
 import useMusicVideoWorkspaceActions from './hooks/useMusicVideoWorkspaceActions.js';
@@ -170,9 +172,14 @@ export default function ProjectWorkspace({
     setSeekRequest((prev) => ({ t, n: (prev?.n || 0) + 1, play, pause: !play && pause, songOnly }));
   };
   // `play` starts playback from there (a storyboard row), `pause` stops it there; a scene card only cues the shot.
-  const seekToScene = (scene, options) => {
-    if (typeof scene?.startSec !== 'number') return;
-    seekInSong(shotStartFrameSec(scene.startSec), options);
+  const seekToScene = (scene, options, source = selected) => {
+    if (scene?.preMusic) {
+      const { shots, songStartSec } = filmTimeline(source);
+      const shot = shots.find((entry) => entry.sceneId === scene.sceneId);
+      if (shot) seekInSong(round3(shotStartFrameSec(shot.startSec) - songStartSec), options);
+    } else if (Number.isFinite(scene?.startSec)) {
+      seekInSong(shotStartFrameSec(scene.startSec), options);
+    }
   };
 
   const { compositionSavePending, editProjectLocal, saveOwnEdit, saveProjectFields, saveFilmLook } = useMusicVideoWorkspaceActions({

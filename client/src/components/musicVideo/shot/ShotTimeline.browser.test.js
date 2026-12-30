@@ -62,8 +62,15 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
                 ],
               };
 
+              const opening = new URLSearchParams(window.location.search).has('opening');
+              if (opening) {
+                project.scenes.unshift({ sceneId: 'before', preMusic: { durationSec: 5 } });
+                project.audioAnalysis.features = { envelopes: { fps: 1, rms: [0, 0.5, 1] } };
+              }
+
               function App() {
-                const [range, setRange] = React.useState({ start: 6, end: 6 });
+                const [range, setRange] = React.useState(opening ? null : { start: 6, end: 6 });
+                const playhead = React.useRef(0);
                 const [selectedCues, setSelectedCues] = React.useState([]);
                 window.setTimelineRange = (next) => flushSync(() => setRange(next));
                 window.getTimelineState = () => ({ range, selectedCues });
@@ -84,7 +91,8 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
                       activeSceneId: 's1',
                       shotName: (scene) => 'Shot ' + scene.sceneId,
                       onOpenShot: () => {},
-                      onSeek: () => {},
+                      songClock: () => ({ t: playhead.current, playing: false, start: 0, end: opening ? 25 : 20 }),
+                      onSeek: (t) => { playhead.current = t; },
                       onMoveCut: () => Promise.resolve(),
                       range,
                       onRangeChange: setRange,
@@ -111,6 +119,38 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
 
   afterAll(async () => {
     await fixture?.close();
+  });
+
+  it('scrubs opening pictures from the left edge of the ruler and aligns the song waveform with the first musical shot', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 640, height: 420 } });
+    try {
+      await isolateFixturePage(page, fixture.origin);
+      await page.goto(`${fixture.origin}shot-timeline-test?opening`, { waitUntil: 'domcontentloaded' });
+      const ruler = page.getByRole('slider', { name: 'Seek' });
+      const opening = page.getByRole('button', { name: /^Open Shot before,/ });
+      const music = page.getByRole('button', { name: /^Open Shot s1,/ });
+      const playhead = page.getByTestId('shot-timeline-playhead');
+      await page.getByText('Shot 1', { exact: true }).waitFor();
+      const box = await ruler.boundingBox();
+      const before = await opening.boundingBox();
+      expect(Math.abs(before.x - box.x)).toBeLessThan(1);
+      expect(Math.abs((await playhead.boundingBox()).x - box.x)).toBeLessThan(1);
+      const song = await music.boundingBox();
+      expect(Math.abs(song.x - before.x - before.width)).toBeLessThan(1);
+      expect(Math.abs((await page.getByTestId('shot-timeline-waveform').boundingBox()).x - song.x)).toBeLessThan(1);
+      const x = before.x + before.width / 2;
+      await page.mouse.click(x, box.y + box.height / 2);
+      await expect.poll(async () => Math.abs((await playhead.boundingBox()).x - x)).toBeLessThan(1);
+      expect(await opening.getAttribute('aria-current')).toBe('true');
+      await page.getByRole('button', { name: 'Next shot on timeline' }).click();
+      await page.getByText('Shot 2', { exact: true }).waitFor();
+      expect(Math.abs((await playhead.boundingBox()).x - song.x)).toBeLessThan(1);
+      expect(await music.getAttribute('aria-current')).toBe('true');
+      const fit = await page.getByTestId('shot-timeline-scroller').evaluate((node) => node.scrollWidth - node.clientWidth);
+      expect(fit).toBeLessThanOrEqual(1);
+    } finally {
+      await page.close();
+    }
   });
 
   it('keeps coincident and closely spaced range handles independently hittable and draggable', async () => {

@@ -1,7 +1,7 @@
 import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
 import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
-import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
+import { TIMELINE_ZOOM_STEP, canReorderShot, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import FilePickerButton from '../../ui/FilePickerButton.jsx';
 import { AUDIO_LAYER_ACCEPT } from './ShotTimelineAudioLayers.jsx';
@@ -14,11 +14,11 @@ const dangerButtonCls = zoomButtonCls.replace('text-port-text', 'text-port-error
 const labelCls = '@max-[60rem]:sr-only';
 
 export default function ShotTimelineToolbar({
-  playhead, effects, recording, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot, shotActions = null,
+  playhead, effects, recording, musicStartSec, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot, shotActions = null,
   onNavigateShot, previousShot, nextShot, currentShotNumber, onArrangeTracks,
   effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
-  const { readoutRef, playing, canSplit, timeRef } = playhead;
+  const { readoutRef, playing, beforeSong, canSplit, timeRef } = playhead;
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
   return (
     <div className="@container flex min-w-0 flex-wrap items-center gap-2 px-2 py-1">
@@ -30,6 +30,11 @@ export default function ShotTimelineToolbar({
       )}
       <output ref={readoutRef} aria-label="Playhead time" className="text-sm font-medium tabular-nums text-port-text">{formatTimecode(0)}</output>
       <span className="text-xs tabular-nums text-port-text-muted">/ {formatTimecode(durationSec)}</span>
+      {musicStartSec > 0 && (
+        <span className="text-xs tabular-nums text-port-accent" title="Music cue on the timeline">
+          Music starts at {formatTimecode(musicStartSec)}
+        </span>
+      )}
       {savedShots.length > 0 && (
         <span title="Shot at the playhead" className="shrink-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs font-medium tabular-nums text-port-text">
           {currentShotNumber == null ? 'No shot' : `Shot ${currentShotNumber}`}
@@ -86,8 +91,8 @@ export default function ShotTimelineToolbar({
       <RecordButton />
       <div className="contents" inert={recording || undefined}>
       {onAddAudioLayer && (
-        <FilePickerButton accept={AUDIO_LAYER_ACCEPT} disabled={addingLayer} className={zoomButtonCls}
-          ariaLabel="Add an audio layer at the playhead" title={addingLayer ? 'Adding the audio layer…' : 'Add an audio file as a layer at the playhead'}
+        <FilePickerButton accept={AUDIO_LAYER_ACCEPT} disabled={addingLayer || beforeSong} className={zoomButtonCls}
+          ariaLabel="Add an audio layer at the playhead" title={beforeSong ? 'Move the playhead onto the song to add an audio layer' : addingLayer ? 'Adding the audio layer…' : 'Add an audio file as a layer at the playhead'}
           onChange={(event) => addLayer(event.target.files?.[0])}>
           <FilePlus2 size={14} aria-hidden="true" />
         </FilePickerButton>
@@ -96,11 +101,11 @@ export default function ShotTimelineToolbar({
         <div role="group" aria-label="Reorder shot" className="flex max-w-full flex-wrap items-center gap-1">
           <span className={`mr-1 text-xs font-medium text-port-text-muted ${labelCls}`}>Reorder shot</span>
           <button type="button" className={`${zoomButtonCls} gap-1 px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex - 1)}
-            disabled={activeIndex === 0} title="Move shot earlier in the timeline">
+            disabled={!canReorderShot(savedShots, activeIndex, activeIndex - 1)} title="Move shot earlier in the timeline">
             <ArrowLeft size={14} aria-hidden="true" /><span className={labelCls}>Move earlier</span>
           </button>
           <button type="button" className={`${zoomButtonCls} gap-1 px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex + 1)}
-            disabled={activeIndex === savedShots.length - 1} title="Move shot later in the timeline">
+            disabled={!canReorderShot(savedShots, activeIndex, activeIndex + 1)} title="Move shot later in the timeline">
             <ArrowRight size={14} aria-hidden="true" /><span className={labelCls}>Move later</span>
           </button>
         </div>

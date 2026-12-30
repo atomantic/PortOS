@@ -3,6 +3,7 @@ import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { AudioLines, Copy, Crosshair, Mic, Scissors, Trash2, Undo2, Volume2, VolumeX, X } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
+import { preMusicClipSound, preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerTrim } from '../../../../../server/lib/musicVideo/musicVideoAudioLayerTrim.js';
 import { MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
@@ -50,7 +51,7 @@ function snapLayerStart(t, snapPoints, tolerance) {
  * far as the file goes. While a layer is selected or trimmed live, a dashed
  * outline shows the whole file, so how far an edge can come back out is visible.
  */
-export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints, selected, onSelect, onMove, onTrim = null }) {
+export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, songStartSec = 0, snapPoints, selected, onSelect, onMove, onTrim = null }) {
   const [drag, setDrag] = useState(null);
   const pointer = useRef(null);
   const fileSec = layer.durationSec > 0 ? layer.durationSec : null;
@@ -132,7 +133,9 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
 
   const name = layer.label || 'Audio';
   const voiceOnly = Boolean(layer.originalFilename);
-  const left = view.startSec * pxPerSec;
+  // Positions and readouts share the picture clock. Drag math and writes stay on the song.
+  const filmStart = view.startSec + songStartSec;
+  const left = filmStart * pxPerSec;
   const trimming = drag && !drag.saving && (drag.inSec !== trim.inSec || drag.outSec !== trim.outSec);
   const handleCls = 'absolute inset-y-1 z-20 w-2 cursor-ew-resize touch-none rounded-sm bg-port-accent/70 opacity-70 hover:opacity-100 focus:outline-hidden focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:w-4';
   return (
@@ -140,12 +143,12 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
       {fileSec != null && (selected || trimming) && (
         <div aria-hidden="true" data-testid={`audio-layer-file-${layer.id}`}
           className="pointer-events-none absolute inset-y-1 rounded-sm border border-dashed border-port-accent/50"
-          style={{ left: (view.startSec - view.inSec) * pxPerSec, width: fileSec * pxPerSec }} />
+          style={{ left: (filmStart - view.inSec) * pxPerSec, width: fileSec * pxPerSec }} />
       )}
       <div role="slider" tabIndex={0} aria-orientation="horizontal" data-layer-id={layer.id}
         aria-label={`Audio layer ${name}${voiceOnly ? ' (voice only)' : ''}${layer.muted ? ' (muted)' : ''}`}
-        aria-valuemin={0} aria-valuemax={roundMs(maxStart)} aria-valuenow={roundMs(view.startSec)} aria-valuetext={formatTimecode(view.startSec)}
-        title={`${name}${voiceOnly ? ' · voice only' : ''} · starts ${formatTimecode(view.startSec)} · ${spanSec.toFixed(2)}s${onMove ? ' · drag to move' : ''}${onTrim ? ', drag an end to trim' : ''}`}
+        aria-valuemin={songStartSec} aria-valuemax={roundMs(songStartSec + maxStart)} aria-valuenow={roundMs(filmStart)} aria-valuetext={formatTimecode(filmStart)}
+        title={`${name}${voiceOnly ? ' · voice only' : ''} · starts ${formatTimecode(filmStart)} · ${spanSec.toFixed(2)}s${onMove ? ' · drag to move' : ''}${onTrim ? ', drag an end to trim' : ''}`}
         {...pointerProps('move')} onKeyDown={onKeyDown('move')}
         className={`absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-sm border px-1 text-[10px] leading-4 touch-none select-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent ${onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${drag?.snapped ? 'border-port-success' : selected ? 'z-10 border-port-accent ring-2 ring-port-accent' : 'border-port-accent/60'} ${layer.muted ? 'bg-port-border/40 text-port-text-muted opacity-60' : 'bg-port-accent/20 text-port-text'}`}
         style={{ left, width }}>
@@ -186,7 +189,7 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
  * and isolates the voice in its file ("Use original" switches back; `tools.isolation` is the job slot).
  * A layer playing its isolated stem is marked "voice only".
  */
-export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null, maxVolume = MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME, showVoiceEnhance = false }) {
+export function TimelineAudioLayerPanel({ layer, playheadSec, beforeSong = false, songStartSec = 0, onChange, onRemove, onClose, tools = null, maxVolume = MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME, showVoiceEnhance = false }) {
   const controls = useRef(null);
   useEffect(() => { controls.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -205,8 +208,8 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
     const next = text.trim();
     if (next && next !== layer.label) onChange({ label: next });
   });
-  const start = useFieldDraft(layer.startSec, (text) => {
-    const next = Number(text);
+  const start = useFieldDraft(roundMs(songStartSec + layer.startSec), (text) => {
+    const next = Number(text) - songStartSec;
     if (Number.isFinite(next) && next >= 0 && Math.abs(next - layer.startSec) > 1e-4) onChange({ startSec: roundMs(next) });
   });
   return (
@@ -218,7 +221,7 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
       </div>
       <div role="group" aria-label="Starts at (seconds)">
         <label htmlFor={`${id}-start`} className="block text-[10px] text-port-text-muted">Starts at (seconds)</label>
-        <input id={`${id}-start`} type="number" min={0} step={0.01} inputMode="decimal" value={start.value}
+        <input id={`${id}-start`} type="number" min={songStartSec} step={0.01} inputMode="decimal" value={start.value}
           onChange={start.onChange} onBlur={start.onBlur}
           onKeyDown={commitOnEnterToGroup} className={`${fieldCls} w-24 tabular-nums`} />
       </div>
@@ -244,17 +247,17 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
         {layer.muted ? <VolumeX size={13} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
         {layer.muted ? 'Unmute' : 'Mute'}
       </button>
-      <button type="button" className={buttonCls} onClick={() => onChange({ startSec: roundMs(playheadSec()) })}
+      <button type="button" className={buttonCls} disabled={beforeSong} onClick={() => onChange({ startSec: roundMs(playheadSec()) })}
         title="Start this layer where the playhead is">
         <Crosshair size={13} aria-hidden="true" /> Move to playhead
       </button>
       {tools && (
         <>
-          <button type="button" className={buttonCls} onClick={() => tools.onSplit(layer.id, roundMs(playheadSec()))}
+          <button type="button" className={buttonCls} disabled={beforeSong} onClick={() => tools.onSplit(layer.id, roundMs(playheadSec()))}
             title="Cut this layer in two at the playhead (inside the layer, at least 0.1s from either end)">
             <Scissors size={13} aria-hidden="true" /> Split at playhead
           </button>
-          <button type="button" className={buttonCls} onClick={() => tools.onDuplicate(layer.id, roundMs(playheadSec()))}
+          <button type="button" className={buttonCls} disabled={beforeSong} onClick={() => tools.onDuplicate(layer.id, roundMs(playheadSec()))}
             title="Add a copy of this layer that starts at the playhead">
             <Copy size={13} aria-hidden="true" /> Duplicate
           </button>
@@ -309,10 +312,18 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
  * the song, at its normal speed and forwards. A reversed or re-timed clip
  * renders silent (clipSoundMix.js), so it previews and draws silent too.
  */
+function playsOverSong(scene) {
+  return scene?.videoHistoryId && songClipSound(scene) && !clipReversed(scene) && clipSpeedRate(scene) === 1;
+}
+
 export function clipSoundShots(scenes) {
-  return (scenes || []).filter((scene) => scene?.videoHistoryId && songClipSound(scene)
-    && typeof scene.startSec === 'number' && typeof scene.endSec === 'number' && scene.endSec > scene.startSec
-    && !clipReversed(scene) && clipSpeedRate(scene) === 1);
+  return (scenes || []).filter((scene) => playsOverSong(scene)
+    && typeof scene.startSec === 'number' && typeof scene.endSec === 'number' && scene.endSec > scene.startSec);
+}
+
+// Opening clips are heard through their own mix. Never add them to the preview's song mix a second time.
+export function timelineClipSoundShots(shots) {
+  return shots.filter(({ scene }) => playsOverSong(scene) || (scene.videoHistoryId && preMusicClipSound(scene)));
 }
 
 /**
@@ -321,19 +332,20 @@ export function clipSoundShots(scenes) {
  * the shot (`onOpen(scene)`), whose Sound settings hold the level and fades.
  */
 export function TimelineClipSoundRow({ shots, pxPerSec, shotName, activeSceneId, onOpen }) {
-  return shots.map((scene) => {
+  return shots.map(({ scene, startSec, endSec }) => {
     const sound = songClipSound(scene);
-    const span = scene.endSec - scene.startSec;
-    const fadeIn = Math.min(sound.fadeInSec || 0, span / 2);
-    const fadeOut = Math.min(sound.fadeOutSec || 0, span / 2);
+    const summary = clipSoundSummary(scene) ?? preMusicSoundSummary(scene.preMusic);
+    const span = endSec - startSec;
+    const fadeIn = Math.min(sound?.fadeInSec || 0, span / 2);
+    const fadeOut = Math.min(sound?.fadeOutSec || 0, span / 2);
     const width = Math.max(LAYER_MIN_PX, span * pxPerSec);
     const name = shotName ? shotName(scene) : 'Shot';
     const active = scene.sceneId === activeSceneId;
     return (
       <button key={scene.sceneId} type="button" onClick={() => onOpen?.(scene)} aria-pressed={active}
-        aria-label={`Open ${name}: ${clipSoundSummary(scene)}`} title={clipSoundSummary(scene)}
+        aria-label={`Open ${name}: ${summary}`} title={summary}
         className={`absolute inset-y-0.5 overflow-hidden rounded-sm border text-left focus-visible:outline-2 focus-visible:outline-port-accent ${active ? 'border-port-accent bg-port-accent/25' : 'border-port-success/50 bg-port-success/10 hover:border-port-success'}`}
-        style={{ left: scene.startSec * pxPerSec, width }}>
+        style={{ left: startSec * pxPerSec, width }}>
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full text-port-success/40" viewBox={`0 0 ${span} 1`} preserveAspectRatio="none">
           <polygon points={`0,1 ${fadeIn},0 ${span - fadeOut},0 ${span},1`} fill="currentColor" />
         </svg>

@@ -215,6 +215,29 @@ describe('Merge with next (#10810)', () => {
   });
 
   // Uniquely catches the slider offering cuts that leave less than the server's minimum piece at fractional boundaries.
+  it('cuts on film time, sends the correct media time and never merges across the music cue', async () => {
+    const intro = { sceneId: 'before', preMusic: { durationSec: 3 }, takes: [] };
+    const intro2 = { ...intro, sceneId: 'before2', preMusic: { durationSec: 5 } };
+    const project = { scenes: [intro, intro2, scene] };
+    const actions = { ...props.actions, onMove: vi.fn(), onSplit: vi.fn(), onMergeNext: vi.fn(), onMergePrevious: vi.fn() };
+    const card = (index) => <SceneCard key={index} project={project} scene={project.scenes[index]} position={{ index }} actions={actions} />;
+    const { rerender } = render(card(1));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Merge over previous' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Merge with next' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Move later' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Split shot' }));
+    expect(screen.getByRole('slider', { name: 'Split at' })).toHaveAttribute('min', '3.5');
+    fireEvent.click(screen.getByRole('button', { name: 'Split here' }));
+    expect(actions.onSplit).toHaveBeenLastCalledWith('before2', null, 5.5);
+    rerender(card(2));
+    expect(screen.queryByRole('button', { name: 'Merge over previous' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Split shot' }));
+    expect(screen.getByRole('slider', { name: 'Split at' })).toHaveValue('10');
+    fireEvent.click(screen.getByRole('button', { name: 'Split here' }));
+    expect(actions.onSplit).toHaveBeenLastCalledWith('s1', null, 2);
+  });
+
   it('keeps both split slider endpoints inside a fractionally timed shot', () => {
     const onSplit = vi.fn();
     render(<SceneCard scene={{ ...scene, startSec: 0.04, endSec: 0.96 }} {...props} actions={{ ...props.actions, onSplit: onSplit }}/>);

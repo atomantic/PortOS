@@ -6,12 +6,10 @@ import { FullSizeStillsContext, useWiderThanCover } from './scene/PreviewStill.j
 import AnimaticTransportBar from './AnimaticTransportBar.jsx';
 
 /**
- * Something to watch before anything is rendered: the master song under the
- * storyboard, showing each shot's selected video clip (muted, in step with the
- * song) or else its selected frame (or, without either, its label, time and
- * intent) as the song reaches it, with the aligned lyrics drawn over
- * it once the words are timed (a toggle hides them). `seekRequest`
- * (`{ t, n }`) is the scene-card seek the other preview sources honour too.
+ * Preview the whole edit from its first shot, following the opening mix and
+ * then the master song. Show each selected clip, still or shot card, with
+ * optional timed lyrics over the song. External seeks use song time, including
+ * negative seconds for shots that precede the music.
  *
  * The composite of a Blender film (`blender`: the film state) plays each
  * shot's render straight out of Blender instead of a take, black with a label
@@ -31,6 +29,7 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
     project,
     lyricsOn: playback.lyricsOn,
     lookOn: playback.lookOn,
+    cold: playback.cold.active,
     outro: playback.outro.active,
     outroTime: playback.outro.t,
     outroStats: playback.outro.stats,
@@ -38,7 +37,7 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
 
   const captureFrame = () => captureAnimaticFrame({
     captureBasis,
-    audioRef: playback.audioRef,
+    audioRef: playback.clock.ref,
     figureRef,
     exactRef,
     outro: playback.outro,
@@ -47,7 +46,7 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
     film: playback.film,
     filmClips: playback.filmClips,
     layered: playback.layered,
-    scenes: playback.scenes,
+    scenes: playback.clock.scenes,
     fps: playback.fps,
     project,
     lyricsAvailable: playback.lyricsAvailable,
@@ -57,8 +56,8 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
     lyricLayer: playback.lyricLayer,
     cardLayer: playback.cardLayer,
     lyricLayerSteady: playback.lyricLayerSteady,
-    setTime: playback.setTime,
-    setPlaying: playback.setPlaying,
+    setTime: playback.cold.active ? playback.cold.setTime : playback.setTime,
+    pause: playback.transport.pause,
     setTouched: playback.setTouched,
   });
 

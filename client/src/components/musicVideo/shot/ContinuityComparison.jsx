@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import { currentPlateEvidence, selectedPlateTake } from '../../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
 import { shotActionContractProblem } from '../../../../../server/lib/musicVideo/musicVideoActionContract.js';
-import { coldOpenScenes, isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { timelineShots } from '../../../lib/musicVideoTimeline.js';
+import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { takePreviewKey } from '../../../lib/musicVideoTakes.js';
 import { inputXsShrinkClass, shotButtonClass } from '../controlClasses.js';
@@ -11,11 +11,13 @@ import ShotFinalPreviewPlayer from './ShotFinalPreviewPlayer.jsx';
 import TakeMediaImage from '../TakeMediaImage.jsx';
 
 function comparisonShots(project) {
-  const { shots, off } = timelineShots(project);
+  const { shots, off } = filmTimeline(project);
   return [
-    ...coldOpenScenes(project).map((scene, index) => ({ scene, label: 'Cold open ' + (index + 1) })),
-    ...shots.map(({ scene, number, startSec }) => ({ scene, label: 'Shot ' + number + ' · ' + formatTimecode(startSec), timed: true })),
-    ...off.filter((scene) => !isPreMusicShot(scene)).map((scene, index) => ({ scene, label: 'Untimed ' + (index + 1) })),
+    ...shots.map(({ scene, number, startSec }) => ({
+      scene, label: (isPreMusicShot(scene) ? 'Cold open ' : 'Shot ') + number + ' · ' + formatTimecode(startSec),
+      timed: !isPreMusicShot(scene),
+    })),
+    ...off.map((scene, index) => ({ scene, label: 'Untimed ' + (index + 1) })),
   ];
 }
 

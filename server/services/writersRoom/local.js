@@ -220,7 +220,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story',
 }
 
 /** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
-export function createImportedFilmWork({ id, title, kind, status, releaseUrl, posterFile, moodBoardId, universeId, style, filmIngredientRatings, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
+export function createImportedFilmWork({ id, title, kind, status, releaseUrl, posterFile, moodBoardId, universeId, style, filmIngredientRatings, drafts, activeDraftVersionId, bibles, provenance, musicVideoSource, mediaCollectionId, client, timestamp }) {
   return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
     const directory = wrWorkDir(id);
     if (client) {
@@ -230,15 +230,20 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, po
     const now = timestamp ?? nowIso();
     const manifest = { id, folderId: null, title, kind, status, ...(releaseUrl ? { releaseUrl } : {}), ...(posterFile ? { posterFile } : {}), ...(moodBoardId ? { moodBoardId } : {}), ...(universeId ? { universeId } : {}), ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
       ...(filmIngredientRatings && Object.keys(filmIngredientRatings).length ? { filmIngredientRatings } : {}),
-      drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta, kind)), createdAt: now, updatedAt: now, filmBundle: provenance };
+      drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta, kind)), createdAt: now, updatedAt: now,
+      ...(musicVideoSource ? { musicVideoSource } : { filmBundle: provenance }) };
+    // A revision-keyed copy can resume a failed publication only when every file still matches.
+    if (client || musicVideoSource) await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
     if (client) {
-      await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
       const { persistWorkTx } = await import('./db.js');
       await persistWorkTx(client, manifest, { insertOnly: true });
       afterTransactionCommit(client, () => {
         emitRecordUpdated(WRITERS_ROOM_WORK_KIND, id);
         announceWorkChanged(id, activeDraftVersionId, 'meta');
       });
+    } else if (musicVideoSource) {
+      await saveManifest(id, manifest);
+      announceWorkChanged(id, activeDraftVersionId, 'meta');
     } else {
       await ensureDir(dirname(directory));
       try { await mkdir(directory); }
