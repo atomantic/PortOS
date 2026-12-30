@@ -323,7 +323,7 @@ describe('database job', () => {
   it.each([
     'docker-compose.yml', 'server/scripts/init-db.sql', 'server/lib/databaseMaintenanceSchema.js', 'server/lib/schemaVersions/music.js',
     'server/services/catalog/catalogDB.js', 'server/services/backupDatabaseDump.js', 'server/routes/catalogIngest.js',
-    'scripts/rehearsal-scratch-db.js', 'scripts/lib/migrationFiles.js', 'scripts/lib/dbImage.js',
+    'scripts/rehearsal-scratch-db.js', 'scripts/lib/migrationFiles.js', 'scripts/lib/dbImage.js', 'scripts/lib/dbImageParser.js',
     // How the database tests are chosen, started and given their tools.
     'server/vitest.config.db.js', 'server/test/dbRunExclusivity.js', 'server/test/dbPhaseDiagnostics.js', 'scripts/lib/dbTestFiles.js',
     'scripts/setup-db.js', 'scripts/db.sh', 'scripts/lib/dbPgvector.sh', 'scripts/ci-install-db-tools.sh', '.github/actions/db-tools/action.yml',

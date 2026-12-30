@@ -3,8 +3,9 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { moduleSpecifiers } from './moduleGraph.js';
 import {
   LOCAL_MAX_ENTRIES_PER_TEST,
   LOCAL_PRUNE_INTERVAL_MS,
@@ -929,6 +930,114 @@ describe('planTestMemo and recordTestMemo', () => {
     writeMemoEntry(memoDir, 'e'.repeat(64), { test: 'server/lib/a.test.js', workspace: 'server', source: 'ci' });
     expect(pruneTestMemo({ memoDir, repoRoot: root, trustedCi: true })).toMatchObject({ entries: 1, removedEntries: 1 });
     expect(readMemoEntry(memoDir, 'e'.repeat(64), { test: 'server/lib/a.test.js', workspace: 'server' })).not.toBeNull();
+  });
+
+  // Regression guard: importing the memo runner/analyzer in an isolated checkout
+  // whose docker-compose.yml is missing or malformed must never throw at module load,
+  // must keep memo-off and non-DB scopes stable, and must fall back to unmemoizable for DB.
+  it('loads and plans cleanly in an isolated checkout with missing or malformed docker-compose.yml', () => {
+    root = mkdtempSync(join(tmpdir(), 'portos-memo-isolated-compose-'));
+    memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-isolated-store-'));
+
+    // Copy the real transitive module graph of testMemoRunner.js into the isolated root
+    // so import.meta.dirname resolves inside `root` rather than the host checkout.
+    const copied = new Set();
+    const copyReachable = (rel) => {
+      const normalized = rel.split(sep).join('/');
+      if (copied.has(normalized)) return;
+      copied.add(normalized);
+      const src = join(repoRootDir, normalized);
+      const text = readFileSync(src, 'utf8');
+      const dst = join(root, normalized);
+      mkdirSync(dirname(dst), { recursive: true });
+      writeFileSync(dst, text);
+      for (const specifier of moduleSpecifiers(text).statics) {
+        if (!specifier.startsWith('.')) continue;
+        copyReachable(relative(repoRootDir, resolve(dirname(src), specifier)));
+      }
+    };
+
+    const clientTest = 'client/src/a.test.js';
+    const dbTest = 'server/lib/a.db.test.js';
+    writeRepo(root, {
+      ...FILES,
+      'package.json': '{"type":"module"}\n',
+      'server/package.json': '{"name":"server","type":"module"}',
+      'server/vitest.config.db.js': "import { vitestCiPool } from '../scripts/vitestCiPool.js';\nexport default {};\n",
+      'server/scripts/init-db.sql': 'CREATE EXTENSION IF NOT EXISTS vector;\n',
+      'server/scripts/setup-db-test.mjs': 'export const ok = true;\n',
+      [dbTest]: "import { it } from 'vitest';\nimport { a } from './a.js';\nit('db', () => {});\n",
+      'client/vitest.config.js': "import { vitestCiPool } from '../scripts/vitestCiPool.js';\nexport default {};\n",
+      'client/src/test/setup.js': 'export const setup = true;\n',
+      'client/package.json': '{"name":"client","type":"module"}',
+      'client/package-lock.json': '{}',
+      'client/node_modules/vitest/package.json': '{"name":"vitest","version":"5.0.4"}',
+      [clientTest]: "import { it } from 'vitest';\nit('c', () => {});\n",
+    });
+    copyReachable('scripts/lib/testMemoRunner.js');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    writeMemoRecord(memoDir, 'db', dbTest, [dbTest, 'server/lib/a.js']);
+
+    const probeScript = [
+      "const { pathToFileURL } = await import('node:url');",
+      "const { join } = await import('node:path');",
+      'const root = process.env.PROBE_ROOT;',
+      'const memoDir = process.env.PROBE_MEMO_DIR;',
+      "const runner = await import(pathToFileURL(join(root, 'scripts/lib/testMemoRunner.js')).href);",
+      "const memoOff = runner.prepareMemoRun(['server/lib/a.test.js'], { memoDir: null, scope: 'server', repoRoot: root });",
+      "const common = { repoRoot: root, memoDir, mode: 'files', nodeVersion: '24.0.0', platform: 'linux', arch: 'x64', toolVersion: () => null, listFiles: () => [] };",
+      "const server = runner.planTestMemo({ ...common, scope: 'server', repoFiles: ['server/lib/a.test.js'] });",
+      "const client = runner.planTestMemo({ ...common, scope: 'client', repoFiles: ['client/src/a.test.js'] });",
+      "const db = runner.planTestMemo({ ...common, scope: 'db', repoFiles: ['server/lib/a.db.test.js'] });",
+      'console.log(JSON.stringify({',
+      '  memoOffRun: memoOff.run,',
+      "  serverFloor: server.verdicts.get('server/lib/a.test.js').floor,",
+      "  clientFloor: client.verdicts.get('client/src/a.test.js').floor,",
+      '  dbRun: db.run,',
+      '  dbSkipped: db.skipped,',
+      "  dbFloor: db.verdicts.get('server/lib/a.db.test.js').floor,",
+      "  dbRecorded: db.verdicts.get('server/lib/a.db.test.js').recorded,",
+      '}));',
+    ].join('\n');
+
+    const runProbe = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', probeScript], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, PROBE_ROOT: root, PROBE_MEMO_DIR: memoDir },
+    }));
+
+    // 1. Missing docker-compose.yml: memo-off, server, and client stay healthy; db falls back to unmemoizable.
+    const missing = runProbe();
+    expect(missing.memoOffRun).toEqual(['server/lib/a.test.js']);
+    expect(missing.serverFloor).toMatchObject({ memoizable: true });
+    expect(missing.serverFloor.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(missing.clientFloor).toMatchObject({ memoizable: true });
+    expect(missing.clientFloor.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(missing.dbRun).toEqual([dbTest]);
+    expect(missing.dbSkipped).toEqual([]);
+    expect(missing.dbFloor).toMatchObject({ memoizable: false, key: null, declared: false });
+    expect(missing.dbFloor.reason).toContain('missing docker-compose.yml');
+    expect(missing.dbRecorded).toMatchObject({ memoizable: false, key: null, declared: false });
+
+    // 2. Malformed docker-compose.yml (no pgvector image): same non-DB stability and DB unmemoizable fallback.
+    writeFileSync(join(root, 'docker-compose.yml'), 'services:\n  db:\n    image: postgres:17\n');
+    const malformed = runProbe();
+    expect(malformed.memoOffRun).toEqual(['server/lib/a.test.js']);
+    expect(malformed.serverFloor.key).toBe(missing.serverFloor.key);
+    expect(malformed.clientFloor.key).toBe(missing.clientFloor.key);
+    expect(malformed.dbRun).toEqual([dbTest]);
+    expect(malformed.dbSkipped).toEqual([]);
+    expect(malformed.dbFloor).toMatchObject({ memoizable: false, key: null, declared: false });
+    expect(malformed.dbFloor.reason).toContain('no pgvector/pgvector image line');
+    expect(malformed.dbRecorded).toMatchObject({ memoizable: false, key: null, declared: false });
+
+    // 3. Valid pinned docker-compose.yml: db becomes memoizable while server/client keys stay unchanged.
+    writeFileSync(join(root, 'docker-compose.yml'), `services:\n  db:\n    image: pgvector/pgvector:pg17@sha256:${'a'.repeat(64)}\n`);
+    const valid = runProbe();
+    expect(valid.serverFloor.key).toBe(missing.serverFloor.key);
+    expect(valid.clientFloor.key).toBe(missing.clientFloor.key);
+    expect(valid.dbFloor).toMatchObject({ memoizable: true });
+    expect(valid.dbFloor.key).toMatch(/^[0-9a-f]{64}$/);
   });
 
 });

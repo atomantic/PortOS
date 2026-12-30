@@ -6,27 +6,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readPinnedDbImage, readPinnedDbMajor } from './dbImageParser.js';
 import { isDirectlyInvoked } from './directInvocation.js';
+
+export { readPinnedDbImage, readPinnedDbMajor };
 
 const COMPOSE_PATH = join(import.meta.dirname, '..', '..', 'docker-compose.yml');
 const COMPOSE_TEXT = readFileSync(COMPOSE_PATH, 'utf8');
-
-const DB_IMAGE_LINE = /^\s*image:\s*(pgvector\/pgvector:\S+)\s*$/m;
-
-export const readPinnedDbImage = (composeText) => {
-  const ref = composeText.match(DB_IMAGE_LINE)?.[1];
-  if (!ref) throw new Error('docker-compose.yml has no pgvector/pgvector image line');
-  return ref;
-};
-
-export const readPinnedDbMajor = (composeText) => {
-  const image = readPinnedDbImage(composeText);
-  // DB tooling must follow the service image. Changing the pinned major still
-  // requires the dump/restore migration documented in docs/STORAGE.md.
-  const major = image.match(/:pg(\d+)(?:[-@]|$)/)?.[1];
-  if (!major) throw new Error(`Could not determine PostgreSQL major from image ${image}`);
-  return Number(major);
-};
 
 export const PINNED_DB_IMAGE = readPinnedDbImage(COMPOSE_TEXT);
 export const PINNED_DB_MAJOR = readPinnedDbMajor(COMPOSE_TEXT);

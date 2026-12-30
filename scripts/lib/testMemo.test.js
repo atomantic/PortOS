@@ -545,4 +545,101 @@ describe('floor key', () => {
     expect(keyOf({ ...files, 'scripts/tool.js': files['server/lib/a.js'], 'server/lib/a.test.js': "import { it } from 'vitest';\nimport '../../scripts/tool.js';\nit('x', () => {});\n" }).floor)
       .toMatchObject({ memoizable: false, reason: 'spawns git' });
   });
+
+  it('keys the pinned Postgres image from docker-compose.yml for db scope only', () => {
+    const digestA = `sha256:${'a'.repeat(64)}`;
+    const digestB = `sha256:${'b'.repeat(64)}`;
+    const compose = (image, extra = '') => [
+      'services:',
+      '  db:',
+      `    image: ${image}`,
+      '    container_name: portos-db',
+      '    ports:',
+      '      - "127.0.0.1:5561:5432"',
+      extra,
+    ].filter(Boolean).join('\n');
+    const dbTest = 'server/lib/a.test.js';
+    const dbTree = {
+      ...TREE,
+      'server/vitest.config.db.js': "import { vitestCiPool } from '../scripts/vitestCiPool.js';\nexport default {};\n",
+      'server/scripts/init-db.sql': 'CREATE EXTENSION IF NOT EXISTS vector;\n',
+      'server/scripts/setup-db-test.mjs': 'export const ok = true;\n',
+      'docker-compose.yml': compose(`pgvector/pgvector:pg17@${digestA}`),
+    };
+    const records = new Map([[dbTest, [dbTest, 'server/lib/a.js']]]);
+    const dbKeys = (files) => keyOf(files, dbTest, { workspace: 'db', records });
+
+    const baselineDb = dbKeys(dbTree);
+    expect(baselineDb.floor.memoizable).toBe(true);
+    expect(baselineDb.recorded.memoizable).toBe(true);
+
+    // Changing the pgvector tag invalidates both floor and recorded keys.
+    const bumpedTag = dbKeys({ ...dbTree, 'docker-compose.yml': compose(`pgvector/pgvector:pg18@${digestA}`) });
+    expect(bumpedTag.floor.memoizable).toBe(true);
+    expect(bumpedTag.recorded.memoizable).toBe(true);
+    expect(bumpedTag.floor.key).not.toBe(baselineDb.floor.key);
+    expect(bumpedTag.recorded.key).not.toBe(baselineDb.recorded.key);
+
+    // Changing only the @sha256 digest invalidates both floor and recorded keys.
+    const bumpedDigest = dbKeys({ ...dbTree, 'docker-compose.yml': compose(`pgvector/pgvector:pg17@${digestB}`) });
+    expect(bumpedDigest.floor.memoizable).toBe(true);
+    expect(bumpedDigest.recorded.memoizable).toBe(true);
+    expect(bumpedDigest.floor.key).not.toBe(baselineDb.floor.key);
+    expect(bumpedDigest.recorded.key).not.toBe(baselineDb.recorded.key);
+    expect(bumpedDigest.floor.key).not.toBe(bumpedTag.floor.key);
+
+    // Non-image edits (comments, container name, ports, healthcheck) keep both keys identical.
+    const nonImageEdit = dbKeys({
+      ...dbTree,
+      'docker-compose.yml': [
+        '# local dev comment',
+        'services:',
+        '  db:',
+        `    image: pgvector/pgvector:pg17@${digestA}`,
+        '    container_name: portos-db-custom',
+        '    ports:',
+        '      - "127.0.0.1:5599:5432"',
+        '    healthcheck:',
+        '      test: ["CMD-SHELL", "pg_isready"]',
+      ].join('\n'),
+    });
+    expect(nonImageEdit.floor.key).toBe(baselineDb.floor.key);
+    expect(nonImageEdit.recorded.key).toBe(baselineDb.recorded.key);
+
+    // Missing or invalid docker-compose.yml fails closed for both floor and recorded keys.
+    const { 'docker-compose.yml': _omitted, ...withoutCompose } = dbTree;
+    const missing = dbKeys(withoutCompose);
+    expect(missing.floor).toMatchObject({ memoizable: false, key: null, declared: false });
+    expect(missing.recorded).toMatchObject({ memoizable: false, key: null, declared: false });
+
+    const invalid = dbKeys({ ...dbTree, 'docker-compose.yml': 'services:\n  db:\n    image: postgres:17\n' });
+    expect(invalid.floor).toMatchObject({ memoizable: false, key: null, declared: false });
+    expect(invalid.recorded).toMatchObject({ memoizable: false, key: null, declared: false });
+
+    // Server and client keys do not change when docker-compose.yml changes or is absent.
+    const serverBase = keyOf(withoutCompose, dbTest, { workspace: 'server', records });
+    const serverWithCompose = keyOf(dbTree, dbTest, { workspace: 'server', records });
+    const serverBumped = keyOf({ ...dbTree, 'docker-compose.yml': compose(`pgvector/pgvector:pg18@${digestB}`) }, dbTest, { workspace: 'server', records });
+    expect(serverWithCompose.floor.key).toBe(serverBase.floor.key);
+    expect(serverWithCompose.recorded.key).toBe(serverBase.recorded.key);
+    expect(serverBumped.floor.key).toBe(serverBase.floor.key);
+    expect(serverBumped.recorded.key).toBe(serverBase.recorded.key);
+
+    const clientTest = 'client/src/a.test.js';
+    const clientBaseTree = {
+      'client/vitest.config.js': "import { vitestCiPool } from '../scripts/vitestCiPool.js';\nexport default {};\n",
+      'client/src/test/setup.js': 'export const setup = true;\n',
+      'scripts/vitestCiPool.js': 'export const vitestCiPool = () => ({});\n',
+      'client/package.json': '{"name":"client"}',
+      'client/package-lock.json': '{}',
+      'client/node_modules/vitest/package.json': '{"name":"vitest","version":"5.0.4"}',
+      [clientTest]: "import { it } from 'vitest';\nit('c', () => {});\n",
+    };
+    const clientRecords = new Map([[clientTest, [clientTest]]]);
+    const clientBase = keyOf(clientBaseTree, clientTest, { workspace: 'client', records: clientRecords });
+    const clientWithCompose = keyOf({ ...clientBaseTree, 'docker-compose.yml': compose(`pgvector/pgvector:pg18@${digestB}`) }, clientTest, { workspace: 'client', records: clientRecords });
+    expect(clientBase.floor.memoizable).toBe(true);
+    expect(clientWithCompose.floor.key).toBe(clientBase.floor.key);
+    expect(clientWithCompose.recorded.key).toBe(clientBase.recorded.key);
+  });
 });

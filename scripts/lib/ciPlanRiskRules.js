@@ -72,7 +72,7 @@ export const DB_RISK_RULES = [
   /^scripts\/rehearsal-scratch-db(?:[./]|$)/i,
   /^scripts\/generate-init-db-sql(?:[./]|$)/i,
   /^scripts\/lib\/migrationFiles(?:[./]|$)/i,
-  /^scripts\/lib\/dbImage(?:[./]|$)/i,
+  /^scripts\/lib\/dbImage(?:Parser)?(?:[./]|$)/i,
   // DB Vitest runner config, suite selector, lock/diagnostics and CI DB-tool setup.
   /^server\/vitest\.config\.db\.js$/i,
   /^scripts\/lib\/dbTestFiles(?:\.test)?\.js$/i,
