@@ -2,8 +2,9 @@
  * Plan an insert or overwrite of a marked source range at the playhead of a Video Timeline. Pure: nothing changes until the plan is applied.
  *
  * Insert splits the clip under the playhead and moves later picture. Overwrite replaces the picture the range covers and
- * keeps the length of the cut. Overlays and audio that are not attached to a clip stay at their time in both. Positions follow the lanes as they play
- * (`resolvePlaybackLanes`), so the plan, the preview and the export agree. Untouched segments keep their identity.
+ * keeps the length of the cut. Overlays and audio stay at their time in both, unless they are attached to a clip.
+ * Positions follow the lanes as they play (`resolvePlaybackLanes`), so the plan, the preview and the export agree.
+ * Untouched segments keep their identity.
  */
 
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
