@@ -134,6 +134,22 @@ router.get('/jev/heads', asyncHandler(async (_req, res) => {
   res.json({ ...await describeJevHeads(), training: isJevTrainingRunning() })
 }))
 
+// Known refusals from the head trainer, its corpus builder and the head store.
+// Anything not listed here is a fault and stays a 502. The messages are shown
+// verbatim in the Jev panel, so each one says what to do next.
+const jevHeadTrainFailures = new Map([
+  ['jev-head-runtime-unavailable', { status: 503, severity: 'warning', message: `${LOCAL_MODEL_ENGINES.jev.name} must be installed and ready before a project head can be trained. Install it from ${DECISION_CLASSIFIERS_PAGE_BREADCRUMB} → ${LOCAL_MODEL_ENGINES.jev.name}, then train again.` }],
+  ['jev-corpus-no-clauses', { status: 422, severity: 'warning', message: 'This repository has no clauses to train against. Add goals or scope to its PRD.md or GOALS.md, then train again.' }],
+  ['jev-corpus-too-small', { status: 422, severity: 'warning', message: 'This repository has too little merged history to train on yet. Train again once more work has been merged.' }],
+  ['jev-corpus-gold-too-small', { status: 422, severity: 'warning', message: 'The held-out check set is too small to score a head reliably. Train again once more history has been merged.' }],
+  ['jev-corpus-split-overlap', { status: 422, severity: 'warning', message: 'Some examples landed in both the training and the held-out set, so the score could not be trusted. Train again once more work has been merged.' }],
+  ['jev-head-revision-mismatch', { status: 422, severity: 'warning', message: `The trained head is for a different ${LOCAL_MODEL_ENGINES.jev.name} model revision than the one installed, so it was not saved. Check that ${LOCAL_MODEL_ENGINES.jev.name} is up to date, then train again.` }],
+  ['jev-head-invalid', { status: 422, severity: 'warning', message: 'The trained head failed its structure checks, so it was not saved. Choose the other head type, then train again.' }],
+  ['jev-head-too-large', { status: 422, severity: 'warning', message: 'The trained head is larger than PortOS will load, so it was not saved. Choose the linear head, then train again.' }],
+  ['jev-corpus-forge-unavailable', { status: 502, message: 'The repository host could not be read for its history. Check the forge sign-in and network connection, then train again.' }],
+  ['jev-head-training-failed', { status: 502, message: 'Training a project head failed.' }],
+])
+
 // An explicit operator action in the same request, per the AI Provider Usage
 // Policy — and the only path that builds a corpus or starts a training run.
 // Trains against THIS install's own checkout: a head learns the product the
@@ -143,7 +159,13 @@ router.post('/jev/heads/train', asyncHandler(async (req, res) => {
   const { architecture } = validateRequest(jevHeadTrainRequestSchema, req.body || {})
   const { trainScopeAdherenceHead } = await jevTrainer()
   const result = await trainScopeAdherenceHead({ architecture })
-  if (!result?.ok && !result?.cancelled) throw new ServerError('Training a project head failed.', { status: 502, code: result?.code || 'jev-head-training-failed' })
+  if (!result?.ok && !result?.cancelled) {
+    const code = result?.code || 'jev-head-training-failed'
+    const known = jevHeadTrainFailures.get(code)
+    throw new ServerError(known?.message ?? 'Training a project head failed.', {
+      status: known?.status ?? 502, code, ...(known?.severity ? { severity: known.severity } : {}),
+    })
+  }
   res.json(result)
 }))
 
