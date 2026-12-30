@@ -19,6 +19,7 @@ import { MEMORY_PRACTICE_MODES as MODES } from './trainerModes';
 import { isMemorySpotCheckDue } from './constants';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
+import { isPlainObject, POLLUTING_KEYS } from '../../../../../server/lib/objects.js';
 import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '../../../../../server/lib/post/postMemoryText.js';
 
 // Verdict container shared by the three answer-driven modes: it stays mounted for the whole question so the polite live region exists before its text changes, and takes focus (tabIndex -1, never a button) when the answer is submitted so keyboard focus is not dropped to <body>.
@@ -1023,9 +1024,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       chunkId: null,
       results: practiceResults.map((r, line) => {
         const targetIndex = practiceMode === 'sequence' ? line + 1 : line;
-        const targetElements = Array.isArray(lines[targetIndex]?.elements) && lines[targetIndex].elements.length > 0
-          ? [...lines[targetIndex].elements]
-          : null;
+        const targetElements = normalizeTargetElements(item, lines[targetIndex]?.elements);
         return {
           chunkId: findChunkForLine(item, targetIndex) ?? undefined,
           correct: r.correct,
@@ -1234,6 +1233,30 @@ export function fuzzyMatch(input, expected) {
     }).length;
     return matches / words.length >= 0.8;
   });
+}
+
+// Matches practiceResultSchema's `.max(50)` in server/lib/post/postValidation.js.
+const MAX_PRACTICE_RESULT_ELEMENTS = 50;
+
+// Historical/imported memory lines can carry arbitrary string arrays without
+// mastery-key or length validation. Only forward verified own keys from
+// `item.content.elementMap`, excluding prototype-polluting keys, deduplicated
+// and capped at 50 so standalone chunk saves never fail schema validation.
+export function normalizeTargetElements(item, rawElements) {
+  const elementMap = item?.content?.elementMap;
+  if (!isPlainObject(elementMap) || !Array.isArray(rawElements) || rawElements.length === 0) {
+    return null;
+  }
+  const normalized = [];
+  const seen = new Set();
+  for (const sym of rawElements) {
+    if (typeof sym !== 'string' || !sym || POLLUTING_KEYS.has(sym) || seen.has(sym)) continue;
+    if (!Object.hasOwn(elementMap, sym)) continue;
+    seen.add(sym);
+    normalized.push(sym);
+    if (normalized.length >= MAX_PRACTICE_RESULT_ELEMENTS) break;
+  }
+  return normalized.length > 0 ? normalized : null;
 }
 
 export function findChunkForLine(item, lineIndex) {

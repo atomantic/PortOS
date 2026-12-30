@@ -11,6 +11,7 @@ import MemoryPractice, {
   checkSequenceAnswer,
   checkSpacedAnswer,
 } from './MemoryPractice';
+import { memoryPracticeSchema } from '../../../../../server/lib/post/postValidation.js';
 
 const { submitMemoryPractice, getChunkMastery, getMemoryItem, attestMemoryMastery } = vi.hoisted(() => ({
   submitMemoryPractice: vi.fn(),
@@ -734,6 +735,12 @@ describe('MemoryPractice on a track\'s lyrics', () => {
       id: 'elements-song',
       title: 'The Elements Song',
       content: {
+        elementMap: {
+          H: { name: 'Hydrogen', atomicNumber: 1 },
+          He: { name: 'Helium', atomicNumber: 2 },
+          Li: { name: 'Lithium', atomicNumber: 3 },
+          Be: { name: 'Beryllium', atomicNumber: 4 },
+        },
         lines: [
           { text: 'Hydrogen intro', elements: ['H'] },
           { text: 'Helium and Lithium', elements: ['He', 'Li'] },
@@ -784,6 +791,80 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     const [, fillPayload] = submitMemoryPractice.mock.calls[0];
     expect(fillPayload.results.map(r => r.chunkId)).toEqual(['chunk-1', 'chunk-2']);
     expect(fillPayload.results.every(r => !Object.hasOwn(r, 'elements'))).toBe(true);
+  });
+
+  it('normalizes oversized/invalid historical line elements without dropping chunk scores', async () => {
+    const knownSymbols = Array.from({ length: 55 }, (_, i) => `El${i + 1}`);
+    const elementMap = Object.fromEntries(knownSymbols.map((sym, i) => [sym, { name: `Element ${i + 1}`, atomicNumber: i + 1 }]));
+    const historicalElementsItem = {
+      id: 'elements-song',
+      title: 'Historical Elements Import',
+      content: {
+        elementMap,
+        lines: [
+          { text: 'Opening line' },
+          {
+            text: 'Oversized mixed line',
+            elements: ['__proto__', 'constructor', 'prototype', 'toString', 'UnknownTag', '', 'El1', ...knownSymbols],
+          },
+          {
+            text: 'Only invalid tags line',
+            elements: ['__proto__', 'constructor', 'legacy-free-text'],
+          },
+        ],
+        chunks: [
+          { id: 'chunk-1', label: 'Part 1', lineRange: [0, 1] },
+          { id: 'chunk-2', label: 'Part 2', lineRange: [2, 2] },
+        ],
+      },
+    };
+
+    const { unmount } = show({ item: historicalElementsItem, mode: 'sequence' });
+    for (const answer of ['Oversized mixed line', 'Only invalid tags line']) {
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: answer } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Next|Finish)$/ }));
+    }
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    const [, mixedPayload] = submitMemoryPractice.mock.calls[0];
+    expect(mixedPayload.results.map(({ correct, chunkId }) => [correct, chunkId])).toEqual([
+      [true, 'chunk-1'],
+      [true, 'chunk-2'],
+    ]);
+    expect(mixedPayload.results[0].elements).toEqual(knownSymbols.slice(0, 50));
+    expect(mixedPayload.results[0].elements).toHaveLength(50);
+    expect(Object.hasOwn(mixedPayload.results[1], 'elements')).toBe(false);
+    expect(memoryPracticeSchema.safeParse(mixedPayload).success).toBe(true);
+    unmount();
+
+    submitMemoryPractice.mockClear();
+    const unmappedHistoricalItem = {
+      id: 'legacy-import',
+      title: 'Legacy Poem Without ElementMap',
+      content: {
+        lines: [
+          { text: 'First stanza line' },
+          {
+            text: 'Second stanza line',
+            elements: ['__proto__', 'constructor', ...Array.from({ length: 60 }, (_, i) => `tag-${i}`)],
+          },
+        ],
+        chunks: [
+          { id: 'chunk-1', label: 'Stanza 1', lineRange: [0, 1] },
+        ],
+      },
+    };
+
+    show({ item: unmappedHistoricalItem, mode: 'sequence' });
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Second stanza line' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    const [, unmappedPayload] = submitMemoryPractice.mock.calls[0];
+    expect(unmappedPayload.results).toHaveLength(1);
+    expect(unmappedPayload.results[0]).toMatchObject({ correct: true, chunkId: 'chunk-1' });
+    expect(Object.hasOwn(unmappedPayload.results[0], 'elements')).toBe(false);
+    expect(memoryPracticeSchema.safeParse(unmappedPayload).success).toBe(true);
   });
 
   it('fires onPracticeStart once on first answer and saves only answered items on Finish & save in sequence mode', async () => {
