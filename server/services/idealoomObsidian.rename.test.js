@@ -105,4 +105,55 @@ describe('IdeaLoom note renamed in the vault', () => {
     expect(result.counts).toMatchObject({ imported: 1, conflicted: 0 });
     expect((await lists.getList(listId)).ideas).toEqual(['Vault edit']);
   });
+
+  it('returns conflict instead of overwriting newer rename metadata during a paused rename import', async () => {
+    renameNote();
+    tick();
+
+    const store = lists.ideaLoomListStore();
+    const { queueRecordWrite } = store;
+    const NEWER_PATH = 'Idea Loom/Archive/newer-rename.md';
+    let intercepted = false;
+    const spy = vi.spyOn(store, 'queueRecordWrite').mockImplementation(async (id, fn) => {
+      if (!intercepted && id === listId) {
+        intercepted = true;
+        // Apply a newer rename before the paused import's queued write executes.
+        await queueRecordWrite(id, async () => {
+          const current = await store.loadOne(id);
+          await store.saveOneNow(id, { ...current, sync: { ...current.sync, notePath: NEWER_PATH } });
+        });
+      }
+      return queueRecordWrite(id, fn);
+    });
+
+    const result = await importFromObsidian();
+    spy.mockRestore();
+
+    expect(result.counts).toMatchObject({ conflicted: 1, skipped: 0, imported: 0 });
+    expect(result.details.conflicted[0]).toMatchObject({ id: listId, path: RENAMED, reason: 'record-changed' });
+    expect((await lists.getList(listId))?.sync?.notePath).toBe(NEWER_PATH);
+  });
+
+  it('returns conflict instead of reporting note-moved when a list is deleted during a paused rename import', async () => {
+    renameNote();
+    tick();
+
+    const store = lists.ideaLoomListStore();
+    const { queueRecordWrite } = store;
+    let intercepted = false;
+    const spy = vi.spyOn(store, 'queueRecordWrite').mockImplementation(async (id, fn) => {
+      if (!intercepted && id === listId) {
+        intercepted = true;
+        await queueRecordWrite(id, () => store.deleteOneNow(id));
+      }
+      return queueRecordWrite(id, fn);
+    });
+
+    const result = await importFromObsidian();
+    spy.mockRestore();
+
+    expect(result.counts).toMatchObject({ conflicted: 1, skipped: 0, imported: 0 });
+    expect(result.details.conflicted[0]).toMatchObject({ id: listId, path: RENAMED, reason: 'record-deleted' });
+    expect(await lists.getList(listId)).toBeNull();
+  });
 });

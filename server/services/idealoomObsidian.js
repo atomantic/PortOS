@@ -399,13 +399,21 @@ export async function importFromObsidian() {
   const imports = await mapWithConcurrency(importable, IMPORT_IO_CONCURRENCY, async (note) => {
     try {
       const existing = await ideaLoomLists.getList(note.id);
+      const expected = {
+        expectedDigest: ideaLoomLists.listRecordDigest(existing),
+        expectedNotePath: existing?.sync?.notePath ?? null,
+        expectedContentHash: existing?.sync?.lastKnownContentHash ?? null,
+      };
       if (existing?.sync?.lastKnownContentHash === note.contentHash) {
         // The vault side is unchanged, even under a new name: importing it would
         // overwrite local edits. Leave lastImportedAt so they still export.
         if (existing.sync.notePath === note.notePath) {
           return { status: 'fulfilled', value: { kind: 'skipped', path: note.notePath, reason: 'unchanged', id: note.id } };
         }
-        await ideaLoomLists.updateSyncMetadata(note.id, { notePath: note.notePath });
+        const renamed = await ideaLoomLists.updateSyncMetadata(note.id, { notePath: note.notePath }, expected);
+        if (renamed?.conflict) {
+          return { status: 'fulfilled', value: { kind: 'conflicted', path: note.notePath, reason: renamed.reason || 'concurrent-change', id: note.id } };
+        }
         return { status: 'fulfilled', value: { kind: 'skipped', path: note.notePath, reason: 'note-moved', id: note.id } };
       }
       if (existing?.sync?.lastKnownContentHash
@@ -414,7 +422,7 @@ export async function importFromObsidian() {
         return { status: 'fulfilled', value: { kind: 'conflicted', path: note.notePath, reason: 'both-sides-changed', id: note.id } };
       }
       await ensureTypeIndexOnce();
-      await ideaLoomLists.upsertImportedList(note.id, {
+      const upserted = await ideaLoomLists.upsertImportedList(note.id, {
         prompt: note.prompt,
         title: note.title,
         category: note.category,
@@ -428,7 +436,10 @@ export async function importFromObsidian() {
           lastKnownContentHash: note.contentHash,
           lastImportedAt: new Date().toISOString(),
         },
-      }, { saveTypeIndex: false });
+      }, { saveTypeIndex: false, ...expected });
+      if (upserted?.conflict) {
+        return { status: 'fulfilled', value: { kind: 'conflicted', path: note.notePath, reason: upserted.reason || 'concurrent-change', id: note.id } };
+      }
       return { status: 'fulfilled', value: { kind: 'imported', path: note.notePath, id: note.id, action: existing ? 'updated' : 'created' } };
     } catch (reason) {
       return { status: 'rejected', reason };

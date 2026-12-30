@@ -141,3 +141,100 @@ tags:
 `);
   });
 });
+
+describe('concurrent import protection against local edits, deletes, and overlapping imports', () => {
+  it('returns conflict instead of overwriting a local edit that lands while an import is paused', async () => {
+    const list = await lists.createList({ prompt: 'Paused edit?', title: 'Edit Race', category: 'work', status: 'draft', ideas: ['Initial'] });
+    const { details } = await exportToObsidian({ listId: list.id });
+    const notePath = details.exported[0].notePath;
+    await writeFile(inVault(notePath), `${await readFile(inVault(notePath), 'utf8')}2. Vault change\n`);
+
+    const store = lists.ideaLoomListStore();
+    const { saveTypeIndex } = store;
+    let pauseReady;
+    const paused = new Promise((resolve) => { pauseReady = resolve; });
+    let releaseImport;
+    const resume = new Promise((resolve) => { releaseImport = resolve; });
+
+    const spy = vi.spyOn(store, 'saveTypeIndex').mockImplementationOnce(async (...args) => {
+      pauseReady();
+      await resume;
+      return saveTypeIndex(...args);
+    });
+
+    const importPromise = importFromObsidian();
+    await paused;
+    await lists.updateList(list.id, { ideas: ['Initial', 'Local user edit'] });
+    releaseImport();
+
+    const result = await importPromise;
+    spy.mockRestore();
+
+    expect(result.counts.imported).toBe(0);
+    expect(result.details.conflicted).toContainEqual(expect.objectContaining({ id: list.id, reason: 'record-changed' }));
+    expect((await lists.getList(list.id))?.ideas).toEqual(['Initial', 'Local user edit']);
+  });
+
+  it('returns conflict instead of resurrecting a list deleted while an import is paused', async () => {
+    const list = await lists.createList({ prompt: 'Paused delete?', title: 'Delete Race', category: 'work', status: 'draft', ideas: ['Initial'] });
+    const { details } = await exportToObsidian({ listId: list.id });
+    const notePath = details.exported[0].notePath;
+    await writeFile(inVault(notePath), `${await readFile(inVault(notePath), 'utf8')}2. Vault change\n`);
+
+    const store = lists.ideaLoomListStore();
+    const { saveTypeIndex } = store;
+    let pauseReady;
+    const paused = new Promise((resolve) => { pauseReady = resolve; });
+    let releaseImport;
+    const resume = new Promise((resolve) => { releaseImport = resolve; });
+
+    const spy = vi.spyOn(store, 'saveTypeIndex').mockImplementationOnce(async (...args) => {
+      pauseReady();
+      await resume;
+      return saveTypeIndex(...args);
+    });
+
+    const importPromise = importFromObsidian();
+    await paused;
+    expect(await lists.deleteList(list.id)).toBe(true);
+    releaseImport();
+
+    const result = await importPromise;
+    spy.mockRestore();
+
+    expect(result.counts.imported).toBe(0);
+    expect(result.details.conflicted).toContainEqual(expect.objectContaining({ id: list.id, reason: 'record-deleted' }));
+    expect(await lists.getList(list.id)).toBeNull();
+  });
+
+  it('resolves overlapping imports of the same note with one import and one conflict without blind overwrite', async () => {
+    const overlapId = 'a2b3c4d5-6789-4abc-9def-0123456789cd';
+    const notePath = 'Idea Loom/overlap.md';
+    await writeFile(inVault(notePath), NOTE.replace(LIST_ID, overlapId).replace('Garden plans', 'Overlap plans'));
+
+    const store = lists.ideaLoomListStore();
+    const { loadOne } = store;
+    let seenReads = 0;
+    let releaseBoth;
+    const barrier = new Promise((resolve) => { releaseBoth = resolve; });
+
+    const spy = vi.spyOn(store, 'loadOne').mockImplementation(async (id) => {
+      const record = await loadOne(id);
+      if (id === overlapId && seenReads < 2) {
+        seenReads += 1;
+        if (seenReads === 2) releaseBoth();
+        await barrier;
+      }
+      return record;
+    });
+
+    const [first, second] = await Promise.all([importFromObsidian(), importFromObsidian()]);
+    spy.mockRestore();
+
+    const importedForId = [first, second].filter((res) => res.details.imported.some((entry) => entry.id === overlapId));
+    const conflictedForId = [first, second].filter((res) => res.details.conflicted.some((entry) => entry.id === overlapId));
+    expect(importedForId).toHaveLength(1);
+    expect(conflictedForId).toHaveLength(1);
+    expect((await lists.getList(overlapId))?.title).toBe('Overlap plans');
+  });
+});

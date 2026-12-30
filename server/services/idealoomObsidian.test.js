@@ -17,6 +17,7 @@ vi.mock('./idealoomLists.js', () => ({
   getList: vi.fn(),
   listLists: vi.fn(),
   ensureTypeIndex: vi.fn(),
+  listRecordDigest: vi.fn((record) => (record ? JSON.stringify(record) : null)),
   upsertImportedList: vi.fn(),
   updateSyncMetadata: vi.fn(),
 }));
@@ -177,7 +178,12 @@ describe('IdeaLoom Obsidian exchange', () => {
       expect.objectContaining({
         sync: expect.objectContaining({ notePath: validNote.path, lastKnownContentHash: expect.any(String) }),
       }),
-      { saveTypeIndex: false },
+      {
+        saveTypeIndex: false,
+        expectedDigest: null,
+        expectedNotePath: null,
+        expectedContentHash: null,
+      },
     );
     expect(lists.ensureTypeIndex).toHaveBeenCalledOnce();
 
@@ -394,7 +400,12 @@ describe('IdeaLoom Obsidian exchange', () => {
     expect(lists.ensureTypeIndex).toHaveBeenCalledTimes(1);
     expect(lists.upsertImportedList).toHaveBeenCalledTimes(count);
     for (const call of lists.upsertImportedList.mock.calls) {
-      expect(call[2]).toEqual({ saveTypeIndex: false });
+      expect(call[2]).toEqual({
+        saveTypeIndex: false,
+        expectedDigest: null,
+        expectedNotePath: null,
+        expectedContentHash: null,
+      });
     }
   });
 
@@ -457,5 +468,66 @@ describe('IdeaLoom Obsidian exchange', () => {
       { id: id1, path: missingOne },
       { id: id3, path: missingTwo },
     ]);
+  });
+
+  it('surfaces queued upsert and rename CAS conflicts as conflicted instead of imported or skipped', async () => {
+    const baseContent = renderIdeaLoomMarkdown(list());
+    const baseHash = createHash('sha256').update(baseContent, 'utf8').digest('hex');
+    const changedContent = renderIdeaLoomMarkdown(list({ ideas: ['Vault edit'] }));
+    const existingRecord = list({
+      sync: {
+        notePath: 'Idea Loom/original.md',
+        lastKnownContentHash: baseHash,
+        lastImportedAt: '2026-08-29T12:00:00.000Z',
+      },
+    });
+    const expectedDigest = JSON.stringify(existingRecord);
+
+    // 1. Upsert conflict (e.g. concurrent edit/delete in the gap before queued write).
+    obsidian.scanVault.mockResolvedValue({
+      vault: { path: vaultRoot },
+      notes: [{ path: 'Idea Loom/original.md' }],
+      skippedUnavailable: 0,
+    });
+    obsidian.getNote.mockResolvedValue({ content: changedContent });
+    lists.getList.mockResolvedValue(existingRecord);
+    lists.upsertImportedList.mockResolvedValueOnce({ conflict: true, reason: 'record-changed' });
+
+    const upsertResult = await importFromObsidian();
+    expect(upsertResult.counts).toMatchObject({ conflicted: 1, imported: 0 });
+    expect(upsertResult.details.conflicted[0]).toMatchObject({ id: LIST_ID, reason: 'record-changed' });
+    expect(lists.upsertImportedList).toHaveBeenCalledWith(
+      LIST_ID,
+      expect.any(Object),
+      {
+        saveTypeIndex: false,
+        expectedDigest,
+        expectedNotePath: 'Idea Loom/original.md',
+        expectedContentHash: baseHash,
+      },
+    );
+
+    // 2. Rename metadata conflict (e.g. concurrent rename/delete before queued metadata write).
+    obsidian.scanVault.mockResolvedValue({
+      vault: { path: vaultRoot },
+      notes: [{ path: 'Idea Loom/renamed.md' }],
+      skippedUnavailable: 0,
+    });
+    obsidian.getNote.mockResolvedValue({ content: baseContent });
+    lists.getList.mockResolvedValue(existingRecord);
+    lists.updateSyncMetadata.mockResolvedValueOnce({ conflict: true, reason: 'record-deleted' });
+
+    const renameResult = await importFromObsidian();
+    expect(renameResult.counts).toMatchObject({ conflicted: 1, skipped: 0, imported: 0 });
+    expect(renameResult.details.conflicted[0]).toMatchObject({ id: LIST_ID, path: 'Idea Loom/renamed.md', reason: 'record-deleted' });
+    expect(lists.updateSyncMetadata).toHaveBeenCalledWith(
+      LIST_ID,
+      { notePath: 'Idea Loom/renamed.md' },
+      {
+        expectedDigest,
+        expectedNotePath: 'Idea Loom/original.md',
+        expectedContentHash: baseHash,
+      },
+    );
   });
 });
