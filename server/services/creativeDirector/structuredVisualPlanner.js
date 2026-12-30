@@ -1,8 +1,8 @@
 /** Image/video commission planning is a data-only completion, not a CoS agent. */
-import { productionReferenceIds } from '../../lib/creative/commissionProduction.js';
+import { destinationFor, productionReferenceIds } from '../../lib/creative/commissionProduction.js';
 import { designPrompt, needsOpeningPrompt, parseDesigns, projectDraftInstruction, referenceSteps } from '../creativeCommissions/productionPlan.js';
 import { randomUUID } from 'node:crypto';
-import { z } from '../../lib/schema/index.js';
+import { z, ZodError } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
@@ -44,15 +44,16 @@ function parseVisualCommissionReply(text, project, { supportsNegativePrompt = tr
   const { toolName, remaining, completed, prior, finals } = requestShape(project);
   const autoDuration = toolName === 'media_enqueueVideoJob' && project.directive.constraints.generation?.durationMode === 'auto';
   const params = z.object({
-    prompt: z.string().trim().min(1).max(16000),
-    ...(supportsNegativePrompt ? { negativePrompt: z.string().max(4000).optional() } : {}),
+    prompt: z.string().trim().min(1),
+    ...(supportsNegativePrompt ? { negativePrompt: z.string().optional() } : {}),
     ...(autoDuration ? { durationSeconds: z.number().positive().max(600) } : {}),
   }).strict();
+  const { draftMax } = destinationFor(project.commissionProduction?.destination) || {};
   const schema = z.object({
     renders: z.array(z.object({ toolName: z.literal(toolName), params }).strict()).length(remaining),
-    ...(projectDraftInstruction(project) ? { projectText: z.string().trim().min(1).max(8000)
+    ...(projectDraftInstruction(project) ? { projectText: (draftMax ? z.string().trim().min(1).max(draftMax) : z.string().trim().min(1))
       .refine(text => !text.includes('[['), { message: 'Project text must be plain prose without production markers.' }) } : {}),
-    ...(needsOpeningPrompt(project) ? { openingPrompt: z.string().trim().min(1).max(16000) } : {}),
+    ...(needsOpeningPrompt(project) ? { openingPrompt: z.string().trim().min(1) } : {}),
   }).strict();
   const reply = schema.parse(parseLLMJSON(text));
   const used = new Set(prior.map(step => step.stepId));
@@ -138,7 +139,7 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
       const pin = await commissionDesignPin(fresh.commissionId);
       const designer = pin ? await resolveVisualCommissionWriter(pin) : writer;
       const reply = await complete(designer, design, 'creative-visual-commission-design');
-      const subjects = parseDesigns(reply, fresh.commissionProduction);
+      const subjects = parseDesigns(reply, fresh);
       fresh = { ...fresh, commissionProduction: { ...fresh.commissionProduction, subjects } };
     }
     const { toolName, remaining, prior } = requestShape(fresh);
@@ -164,7 +165,10 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
   } catch (error) {
     const current = await getProject(id).catch(() => null);
     if (tracked.canceled || !isCurrentPlanningRun(current, runId)) return retireStaleRun(current, runId);
-    const reason = error?.message || 'The visual planner returned an invalid response.';
+    // A schema error's own message is a JSON dump of its issues.
+    const reason = error instanceof ZodError
+      ? `The planning model's reply was not usable (${error.issues.map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(': ')).join('; ')}).`
+      : error?.message || 'The visual planner returned an invalid response.';
     await updateRun(id, runId, { status: 'failed', completedAt: new Date().toISOString(), failureReason: reason })
       .catch(error => console.log(`⚠️ CD visual planner run settlement failed: ${error.message}`));
     // No model output is executed, and no invisible fallback or retry spends another call.

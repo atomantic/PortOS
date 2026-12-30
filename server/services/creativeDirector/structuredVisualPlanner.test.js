@@ -235,6 +235,38 @@ describe('commission subject design', () => {
     expect(mocks.run).toHaveBeenCalledOnce();
   });
 
+  it('takes a design of any length into the plan and its reference sheet', async () => {
+    const description = 'Brass buttons down a long red coat. '.repeat(100).trim();
+    mocks.run.mockResolvedValueOnce({ text: JSON.stringify({ designs: [{ ...designs[0], description }, designs[1]] }) }).mockResolvedValueOnce({ text: render });
+    expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(true);
+    const [, plan, { designedSubjects }] = mocks.setPlan.mock.calls[0];
+    expect(designedSubjects[1].description).toBe(description);
+    expect(plan.steps[1].args.params.prompt).toContain(description);
+  });
+
+  it('tells the designer what a sheet renderer with a prompt limit leaves, and refuses a design over it', async () => {
+    mocks.current.commissionProduction.references = { mode: 'higgsfield', modelId: 'z-image/turbo' };
+    const reply = description => ({ text: JSON.stringify({ designs: [{ ...designs[0], description }, designs[1]] }) });
+    mocks.run.mockResolvedValueOnce(reply('Red coat. '.repeat(80)));
+    expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(false);
+    const [, max, room] = mocks.run.mock.calls[0][0].prompt.match(/at most (\d+) characters, which leaves (\d+)/);
+    expect(max).toBe('800');
+    expect(mocks.current.failureReason).toContain(`Z-Image Turbo leaves room for ${room}`);
+    expect(mocks.setPlan).not.toHaveBeenCalled();
+
+    mocks.current.status = 'planning';
+    mocks.run.mockResolvedValueOnce(reply('x'.repeat(room - designs[0].name.length))).mockResolvedValueOnce({ text: render });
+    expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(true);
+    expect(mocks.setPlan.mock.calls[0][1].steps[1].args.params.prompt).toHaveLength(800);
+  });
+
+  it('says in plain words what was wrong with a reply', async () => {
+    mocks.run.mockResolvedValueOnce({ text: JSON.stringify({ designs: [{ ...designs[0], description: '' }, designs[1]] }) });
+    expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(false);
+    expect(mocks.current.failureReason).toContain('designs.0.description: ');
+    expect(mocks.current.failureReason).not.toContain('"code"');
+  });
+
   it('requires the project draft and accepts only prose, leaving film markers to the server', async () => {
     mocks.current.commissionProduction = { destination: 'film', subjects: [] };
     const projectText = 'A ship sails.';

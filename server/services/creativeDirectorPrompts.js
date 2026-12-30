@@ -36,6 +36,8 @@ import { directorChoosesLength, hostedLengthChoices } from '../lib/creative/crea
 import { FRAME_OPTIONS, fpsForModel, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
 import { GENERATION_KEY_DEFS } from '../lib/creative/creativeCommissionSpec.js';
 import { videoShotClipOptions } from '../lib/hostedVideoClipOptions.js';
+import { hostedImagePromptLimit } from '../lib/image/imageGenCapabilities.js';
+import { destinationFor, referencePin } from '../lib/creative/commissionProduction.js';
 
 // Shared project-block view used by both prompt stages. Defaults out
 // nullable fields to `''` so the templates' `{{#x}}`/`{{^x}}` Mustache-spec
@@ -256,16 +258,20 @@ export async function buildVisualCommissionPlanPrompt(project, { toolName, remai
   const negative = supportsNegativePrompt
     ? 'You may include negativePrompt only if it adds useful exclusions.'
     : 'Do not include negativePrompt; this renderer does not support it.';
-  const render = isVideo ? view.render : { aspectRatio: view.render.aspectRatio, quality: view.render.quality, width: view.render.width, height: view.render.height, backend: project.renderBackend?.image ?? 'install default' };
+  const production = project.commissionProduction;
+  const imageLimit = pin => hostedImagePromptLimit(pin || {})?.max;
+  const openingLimit = needsOpeningPrompt(project) && imageLimit(referencePin(production));
+  const draftMax = destinationFor(production?.destination)?.draftMax;
+  const render = isVideo ? view.render : { promptMaxChars: imageLimit(project.renderBackend?.image), aspectRatio: view.render.aspectRatio, quality: view.render.quality, width: view.render.width, height: view.render.height, backend: project.renderBackend?.image ?? 'install default' };
   const prompt = [
     'Write original, standalone media render prompts. Return data only: do not execute tools, commands, or API calls.',
     `Return exactly ${remaining} new render(s) using ${toolName}. Each prompt describes one distinct finished deliverable. Respect the owner’s brief, art direction, and feedback; do not generate any additional deliverables.`,
     `Commission brief:\n${view.directive.goal}`,
     `Saved constraints (read only): ${view.directive.constraintsJson}`,
-    ...(project.commissionProduction ? [subjectContext(project.commissionProduction), 'Describe each requested subject explicitly in the finished scene. Use the sheets for identity only. Keep sheet layouts and labels out of the scene.'] : []),
-    ...(projectDraftInstruction(project) ? [`Include projectText for the editable project. ${projectDraftInstruction(project)} Use plain prose under 8000 characters, without double square brackets. Make the render fit the text.`] : []),
+    ...(production ? [subjectContext(production), 'Describe each requested subject explicitly in the finished scene. Use the sheets for identity only. Keep sheet layouts and labels out of the scene.'] : []),
+    ...(projectDraftInstruction(project) ? [`Include projectText for the editable project. ${projectDraftInstruction(project)} Use plain prose${draftMax ? ` under ${draftMax} characters` : ''}, without double square brackets. Make the render fit the text.`] : []),
     ...await deckInstructions(project),
-    ...(needsOpeningPrompt(project) ? ['Include openingPrompt for one still showing the first instant of this clip. Match the subjects, framing, lighting and initial pose to the action that follows.'] : []),
+    ...(needsOpeningPrompt(project) ? [`Include openingPrompt for one still showing the first instant of this clip. Match the subjects, framing, lighting and initial pose to the action that follows.${openingLimit ? ` Its renderer takes at most ${openingLimit} characters.` : ''}`] : []),
     `Art direction: ${project.styleSpec || '(from the brief)'}`,
     `Render settings (locked by PortOS): ${JSON.stringify(render)}`,
     ...(prior.length ? [`Previous work (reference only; completed renders remain unchanged): ${JSON.stringify(prior)}`] : []),

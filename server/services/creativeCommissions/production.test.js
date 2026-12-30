@@ -68,7 +68,7 @@ describe('commission catalog production', () => {
     const production = await resolveCommissionProduction(input, universe);
     expect(production.subjects[0]).toMatchObject({ name: 'Keeper', description: 'Gold hat', thumbnail: 'gold.png', ingredientId: keeper.id });
     const designs = ['Pilot', 'Deckhand', 'Lagoon', 'Compass'].map((name, i) => ({ slot: i + 2, name, description: 'Golden ' + name }));
-    const subjects = parseDesigns(JSON.stringify({ designs }), production);
+    const subjects = parseDesigns(JSON.stringify({ designs }), { commissionProduction: production });
     expect(subjects[3].ingredientId).toBeUndefined();
     expect(io.own).not.toHaveBeenCalled();
     const project = { id: 'cd-1', commissionProduction: { ...production, subjects } };
@@ -111,6 +111,13 @@ describe('commission catalog production', () => {
     await expect(resolveCommissionProduction(commission({ subjects: [{ ...existing, sampleBoardId: 'empty' }] }), {})).rejects.toThrow(/usable items/);
   });
 
+  it('gives the designer the whole catalog description of an existing subject', async () => {
+    const physicalDescription = 'Gold hat. '.repeat(180).trim();
+    io.cards.mockResolvedValue([{ ...keeper, payload: { physicalDescription } }]);
+    const production = await resolveCommissionProduction(commission({ subjects: [{ ...existing, ingredientId: keeper.id }] }), universe);
+    expect(production.subjects[0].description).toBe(physicalDescription);
+  });
+
   it('requires a sheet for image-only samples and preserves their local reference', async () => {
     const asset = { kind: 'image', filename: 'pin.png' };
     io.board.mockResolvedValue({ items: [{ id: 'pin', type: 'image', asset }] });
@@ -138,7 +145,7 @@ describe('commission catalog production', () => {
 
   it('can save to the catalog alone when the universe supplies only a look', async () => {
     const production = await resolveCommissionProduction(commission({ subjects: [{ type: 'place', source: 'new' }] }), universe);
-    const subjects = parseDesigns('{"designs":[{"slot":1,"name":"Bay","description":"Still water"}]}', production);
+    const subjects = parseDesigns('{"designs":[{"slot":1,"name":"Bay","description":"Still water"}]}', { commissionProduction: production });
     await fileCommissionCast({ id: 'cd-1', commissionProduction: { ...production, subjects } });
     expect(io.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'place', name: 'Bay' }));
     expect(io.own).not.toHaveBeenCalled();
