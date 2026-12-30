@@ -134,7 +134,7 @@ export default function IssueRunSettingsBar({ settings }) {
   ].filter(Boolean).join(' · ');
 
   const handleReviewOverrideChange = (next) => {
-    setDraftReviewOverrides(next);
+    setDraftReviewOverrides(null);
     setReviewOverrides(next);
   };
   const handleResetReviewOverrides = () => {
@@ -144,16 +144,11 @@ export default function IssueRunSettingsBar({ settings }) {
   };
   const handleToggleReviewOverride = () => {
     if (showReviewOverride) {
-      const currentDraft = draftReviewOverrides ?? reviewOverrides;
-      const isEmptyRoster = !(currentDraft?.reviewers?.length) && !(currentDraft?.usernames?.length);
-      if (aggregate && isEmptyRoster) {
-        setReviewOverrides({});
-      }
       setDraftReviewOverrides(null);
       setShowReviewOverride(false);
       return;
     }
-    setDraftReviewOverrides(aggregate && !hasOverrides ? emptyReviewRoster() : reviewOverrides);
+    setDraftReviewOverrides(aggregate && !hasOverrides ? emptyReviewRoster() : null);
     setShowReviewOverride(true);
   };
 
