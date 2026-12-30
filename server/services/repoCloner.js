@@ -35,7 +35,7 @@ const CLONE_STAGING_RE = /^\.portos-clone-(\d{13})-[A-Za-z0-9]+$/;
  * path; every segment is validated by parseRepoUrl, so the join stays inside
  * the root.
  */
-export function repoSubPath({ host, owner, repo }) {
+function repoSubPath({ host, owner, repo }) {
   return REPO_HOSTS[host]?.flatClonePath ? join(owner, repo) : join(host, owner, repo);
 }
 
@@ -61,7 +61,7 @@ export function isDerivedClonePath(url, localPath, customDir) {
 /**
  * Ensure clone directory exists
  */
-export async function ensureCloneDir(cloneDir) {
+async function ensureCloneDir(cloneDir) {
   const dir = getCloneDir(cloneDir);
   if (!existsSync(dir)) {
     await ensureDir(dir);

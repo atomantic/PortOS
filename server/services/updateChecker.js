@@ -24,7 +24,7 @@ const STARTUP_DELAY_MS = 10 * 1000; // 10 seconds
  * a single number — the UI doesn't need to re-implement the time math; it
  * reads `status.forkSyncFresh` directly.
  */
-export const FORK_SYNC_FRESHNESS_MS = 10 * 60 * 1000;
+const FORK_SYNC_FRESHNESS_MS = 10 * 60 * 1000;
 
 export { updateEvents };
 

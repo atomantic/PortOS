@@ -62,8 +62,8 @@ export function assertSupportedVideoUrl(url) {
 // Bound resource use the same way #1945 does for audio: without these, a long
 // video, livestream, or archive URL downloads unbounded, eating disk in
 // data/videos and CPU with no cap. Generous but finite for full-video pulls.
-export const VIDEO_DOWNLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
-export const VIDEO_DOWNLOAD_MAX_DURATION_SEC = 60 * 60; // 1 hour
+const VIDEO_DOWNLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
+const VIDEO_DOWNLOAD_MAX_DURATION_SEC = 60 * 60; // 1 hour
 
 const FILENAME_PREFIX = 'downloaded-';
 

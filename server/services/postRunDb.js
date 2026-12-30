@@ -372,7 +372,7 @@ export async function listTrainingEntries(db, { strict: _strict = false } = {}) 
  * Scrub deleted Learn card content from stored sessions and training attempts
  * using an already-open transaction client.
  */
-export async function scrubLearnCardContentWithClient(client, { cardIds } = {}) {
+async function scrubLearnCardContentWithClient(client, { cardIds } = {}) {
   const uniqueIds = [...new Set((cardIds || []).filter((id) => typeof id === 'string' && id.length > 0))];
   if (!uniqueIds.length) return { sessionsUpdated: 0, attemptsUpdated: 0 };
   const cardIdSet = new Set(uniqueIds);
@@ -431,7 +431,7 @@ export function scrubLearnCardContent(db, options) {
  * Scrub deleted custom Memory item content from stored sessions and training
  * attempts using an already-open transaction client.
  */
-export async function scrubMemoryItemContentWithClient(client, { memoryItemId } = {}) {
+async function scrubMemoryItemContentWithClient(client, { memoryItemId } = {}) {
   if (typeof memoryItemId !== 'string' || !memoryItemId) {
     return { sessionsUpdated: 0, attemptsUpdated: 0 };
   }

@@ -48,7 +48,7 @@ export function noteSystemActivity(source, phase) {
   timer.unref?.();
 }
 
-export function flushSystemActivity() {
+function flushSystemActivity() {
   if (timer) {
     clearTimeout(timer);
     timer = null;

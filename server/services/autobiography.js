@@ -257,7 +257,7 @@ async function saveConfig(config) {
 // pseudo-theme rather than 'unknown' — it is a real, nameable category (the
 // questions they chose to answer), and it keeps the theme filter honest. Its id
 // IS the custom promptId sentinel, so the two can never disagree.
-export const CUSTOM_THEME = Object.freeze({ id: CUSTOM_PROMPT_ID, label: 'Your Own Question' });
+const CUSTOM_THEME = Object.freeze({ id: CUSTOM_PROMPT_ID, label: 'Your Own Question' });
 
 /**
  * Get all available themes with their prompt counts.

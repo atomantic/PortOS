@@ -34,7 +34,7 @@ async function saveReview(date, data) {
   await atomicWrite(join(REVIEW_DIR, `${date}.json`), data, { mode: 0o600, dirMode: 0o700 });
 }
 
-export const DAILY_REVIEW_PAGE_SIZE = 200;
+const DAILY_REVIEW_PAGE_SIZE = 200;
 
 const eventKey = event => event.id || event.externalId;
 

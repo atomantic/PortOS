@@ -140,7 +140,7 @@ export function rowToTouchpoint(row) {
   };
 }
 
-export function rowToMemoryLink(row) {
+function rowToMemoryLink(row) {
   return {
     personId: row.person_id,
     memoryId: row.memory_id,
@@ -482,7 +482,7 @@ export async function updatePerson(id, updates) {
 // the tribe tables: a third party's contact details and conversation summaries
 // must not outlive the user's delete, and the audit log copies the full row
 // (#8459).
-export const DELETED_PERSON_RETENTION_DAYS = 30;
+const DELETED_PERSON_RETENTION_DAYS = 30;
 // `tribe_identities` belongs to retired Beeper; it lingers until the user deletes it
 // (lib/retiredFeatures.js), so its cascaded snapshots still expire with the person.
 const TRIBE_AUDITED_TABLES = ['tribe_people', 'tribe_touchpoints', 'tribe_identities'];

@@ -374,7 +374,7 @@ export async function getTasteEvidence() {
   return readJSONFile(TASTE_OBSERVED_FILE, null, { strict: true });
 }
 
-export async function getChronotypeEvidence() {
+async function getChronotypeEvidence() {
   // Retains observedClearedAt across routine recomputes so stale peers cannot resurrect erased evidence.
   return readJSONFile(CHRONOTYPE_OBSERVED_FILE, null, { strict: true });
 }

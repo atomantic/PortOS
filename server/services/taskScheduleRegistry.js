@@ -85,8 +85,8 @@ const CODE_REVIEWER_INTERVAL = { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, 
  * the key (absent/`null` ⇒ unbounded; their work-detector's idle park is the only brake); only the
  * reconcile scans carry a number.
  */
-export const PERPETUAL_DRAIN_DISPATCH_CAP = 5;
-export const DEFAULT_BRANCHES_PER_AGENT = 3;
+const PERPETUAL_DRAIN_DISPATCH_CAP = 5;
+const DEFAULT_BRANCHES_PER_AGENT = 3;
 
 /**
  * Target scope for a task type — which app (if any) a run must name. The vocabulary lives in

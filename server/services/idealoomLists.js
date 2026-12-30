@@ -15,7 +15,7 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
 import { createCollectionStore } from '../lib/collectionStore.js';
 
-export const IDEALOOM_LIST_SCHEMA_VERSION = 1;
+const IDEALOOM_LIST_SCHEMA_VERSION = 1;
 const DEFAULT_SETTINGS = Object.freeze({ enabled: false, obsidianVaultId: null, autoSync: false });
 
 const store = createCollectionStore({

@@ -268,7 +268,7 @@ export async function listTailcatForwards() {
  * Same fields as listTailcatForwards rows (already redacted) so the peer card
  * can be the primary surface without a second mental model.
  */
-export function summarizeTailcatForwardForPeer(forward) {
+function summarizeTailcatForwardForPeer(forward) {
   if (!forward) return null;
   return {
     id: forward.id,
@@ -314,7 +314,7 @@ export async function attachTailcatForwardToPeer(peer) {
 }
 
 /** True when nothing is listening on 127.0.0.1:port (or bind fails for other reasons → busy). */
-export function isLocalPortFree(port, { createServerFn = createServer } = {}) {
+function isLocalPortFree(port, { createServerFn = createServer } = {}) {
   return new Promise((resolve) => {
     const server = createServerFn();
     server.unref?.();

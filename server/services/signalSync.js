@@ -223,7 +223,7 @@ async function readKeychainPassword() {
  * `encryptedKey` (Signal ≥6.2). Returns `{ ok, key }` or `{ ok:false, error,
  * remediation }` — never throws.
  */
-export async function resolveDbKey() {
+async function resolveDbKey() {
   const cfgPath = configPath();
   const raw = await tryReadFile(cfgPath);
   if (raw == null) {

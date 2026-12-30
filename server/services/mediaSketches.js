@@ -41,9 +41,9 @@ const SKETCH_DIR = join(PATHS.data, 'media-sketches');
 export const ERR_VALIDATION = 'VALIDATION_ERROR';
 
 // Guardrails so a hand-rolled or malicious payload can't balloon a sidecar.
-export const MAX_STROKES = 5000;
-export const MAX_POINTS_PER_STROKE = 20000;
-export const STROKE_MODES = new Set(['draw', 'erase']);
+const MAX_STROKES = 5000;
+const MAX_POINTS_PER_STROKE = 20000;
+const STROKE_MODES = new Set(['draw', 'erase']);
 
 // Blank-canvas sketch keys (Phase 3). `sketch:<uuid>` — a namespace local to
 // this service (see the module header). The id half is a UUID we mint, so it's

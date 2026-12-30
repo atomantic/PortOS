@@ -36,8 +36,8 @@ const HOUR_MS = 3600000;
 // naturally before we nudge; `withinDays` drops threads too old to still be
 // worth a fresh reply (they read as necromancy, not attentiveness).
 export const DEFAULT_WITHIN_DAYS = 14;
-export const DEFAULT_STALE_HOURS = 20;
-export const DEFAULT_LIMIT = 8;
+const DEFAULT_STALE_HOURS = 20;
+const DEFAULT_LIMIT = 8;
 
 // Grounding thread bodies are capped downstream (buildThreadContext slices to
 // 500 chars) — this bounds how many prior turns we feed the model per draft.
