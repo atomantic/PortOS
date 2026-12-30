@@ -1233,6 +1233,32 @@ describe('reportMainHealth', () => {
       expect(gamma).toContain('`gamma suite > does a thing`');
     });
 
+    it('files a failed setup hook once when the structured block prints it relative to the repository', async () => {
+      const log = logOf(
+        ' FAIL   parallel  ../scripts/epsilon.test.js > epsilon setup',
+        'Error: hook timed out',
+        'FAIL scripts/epsilon.test.js > epsilon setup',
+        'Error: hook timed out',
+      );
+      const { writes } = await record(flakyRoutes({ jobs: [flakyJob(9001, 'Server tests (3/4)')], logs: { 9001: log } }));
+      expect(writes().map(({ body }) => body.title)).toEqual(['Flaky on main: scripts/epsilon.test.js']);
+      expect(writes()[0].body.body.match(/epsilon setup/g)).toHaveLength(1);
+    });
+
+    it('tells a workspace folder from a root folder of the same name by the printed form', async () => {
+      const log = logOf(
+        ' FAIL   parallel  scripts/zeta.test.js > zeta suite > t',
+        'Error: boom',
+        'FAIL lib/eta.test.js > eta suite',
+        'Error: boom',
+      );
+      const { writes } = await record(flakyRoutes({ jobs: [flakyJob(9001, 'Server tests (1/2)')], logs: { 9001: log } }));
+      expect(writes().map(({ body }) => body.title)).toEqual([
+        'Flaky on main: lib/eta.test.js',
+        'Flaky on main: server/scripts/zeta.test.js',
+      ]);
+    });
+
     it('never files a workspace-relative path from a job with an unknown workspace', async () => {
       const log = logOf(' FAIL   parallel  services/gamma.test.js > s > t', 'Error: boom');
       const { writes, summaries, result } = await record(flakyRoutes({ jobs: [flakyJob(9001, 'Mystery job')], logs: { 9001: log } }));
