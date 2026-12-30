@@ -5,6 +5,7 @@ import { TIMELINE_ZOOM_STEP, canReorderShot, timelineSplitAt } from '../../../li
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import FilePickerButton from '../../ui/FilePickerButton.jsx';
 import { AUDIO_LAYER_ACCEPT } from './ShotTimelineAudioLayers.jsx';
+import WaveformToggle from '../../media/waveform/WaveformToggle.jsx';
 
 const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded border border-port-border bg-port-bg text-port-text hover:border-port-accent disabled:opacity-40 pointer-fine:sm:min-h-[28px] pointer-fine:sm:min-w-[28px]';
 
@@ -117,6 +118,7 @@ export default function ShotTimelineToolbar({
         </button>
       )}
       <div role="group" aria-label="Zoom" className="ml-auto flex items-center gap-1">
+        <WaveformToggle className="mr-1 text-xs text-port-text-muted" />
         <button type="button" className={zoomButtonCls} onClick={() => zoomBy(1 / TIMELINE_ZOOM_STEP)} disabled={atFit} aria-label="Zoom out" title="Zoom out">
           <ZoomOut size={14} aria-hidden="true" />
         </button>

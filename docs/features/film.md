@@ -363,6 +363,19 @@ stays intact. If a shot still uses a file on the floor, the panel flags it.
 Ratings belong to this film across its versions. A shot’s own take review
 and other films using the same file keep their separate decisions.
 
+## Waveforms on the timelines
+
+The Film, Music Video and Video Timeline lanes draw the waveform of each placed
+sound: audio beds, audio layers, and a clip's own soundtrack. It follows the
+block's offset, trim, speed and reverse setting, and a held last frame draws as
+silence. It shows the source file's signal, not its level in the mix, so it does
+not promise that a sound will be heard.
+
+A block also says when it is muted, silent, has no audio stream, is missing its
+file, or could not be read. None of these stop editing. Waveforms load only for
+the part of a timeline in view. Turn them off with **Waveforms** beside the zoom
+control; the choice is remembered in this browser and is not saved with the cut.
+
 ## Review an exported cut
 
 A good take does not prove the cut is good. Open a review on a prepared cut's

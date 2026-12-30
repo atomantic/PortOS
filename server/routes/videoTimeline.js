@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema } from '../lib/video/videoTimelineValidation.js';
+import { createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema, waveformQuerySchema } from '../lib/video/videoTimelineValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -49,6 +49,16 @@ router.patch('/releases/:id/song', asyncHandler(async (req, res) => {
   const { trackId } = validateRequest(releaseSongSchema, req.body);
   const { setReleaseSong } = await import('../services/mediaPublish/releases.js');
   res.json(await setReleaseSong(req.params.id, trackId));
+}));
+
+// Peaks of one source window for a timeline lane. A client that goes away cancels its decode.
+router.get('/waveform', asyncHandler(async (req, res) => {
+  const query = validateRequest(waveformQuerySchema, req.query);
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+  const { readWaveform } = await import('../services/mediaWaveform.js');
+  const waveform = await readWaveform(query, { signal: controller.signal });
+  if (!controller.signal.aborted) res.json(waveform);
 }));
 
 // Backward-compatible by default: returns the full projects array. Pass `view=summary`
