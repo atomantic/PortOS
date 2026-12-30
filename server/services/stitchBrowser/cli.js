@@ -61,9 +61,8 @@ export function resourceId(value) {
 
 const exactResource = (item, expected) => item?.name === expected && (!item.id || item.id === resourceId(expected));
 
-/** Bind the CLI principal's workspace to the managed repo, and only accept
- * current, ACTIVE insight-linked recommended (rank one) solutions. */
-export function verifyStitchMetadata(entry, workspace, loop, solutions, insights) {
+/** The exact workspace, linked repository and native loop bind both modes. */
+function verifyStitchIdentity(entry, workspace, loop) {
   const root = `workspaces/${entry.workspaceId}`;
   const goalName = `${root}/goals/${entry.loopId}`;
   if (!exactResource(workspace, root) || workspace.repositories?.length !== 1
@@ -73,7 +72,15 @@ export function verifyStitchMetadata(entry, workspace, loop, solutions, insights
     throw problem('workspace-unverified');
   }
   if (!exactResource(loop, goalName) || loop.title !== entry.loopName) throw problem('loop-unverified');
-  const mode = parseLoopMode(loop);
+  return { mode: parseLoopMode(loop), workspaceLabel: workspace.displayName };
+}
+
+/** Bind the CLI principal's workspace to the managed repo, and only accept
+ * current, ACTIVE insight-linked recommended (rank one) solutions. */
+export function verifyStitchMetadata(entry, workspace, loop, solutions, insights) {
+  const verified = verifyStitchIdentity(entry, workspace, loop);
+  const root = `workspaces/${entry.workspaceId}`;
+  const goalName = `${root}/goals/${entry.loopId}`;
   const allSolutions = parseSolutionList(solutions);
   const allInsights = parseSolutionList(insights);
   const recommendations = [];
@@ -102,7 +109,7 @@ export function verifyStitchMetadata(entry, workspace, loop, solutions, insights
   const pending = active.filter(item => !item.taskCreated);
   if (pending.some(item => typeof item.createdAt !== 'string' || !Number.isFinite(Date.parse(item.createdAt)))) throw problem('recommendations-unverified');
   pending.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.itemId.localeCompare(b.itemId));
-  return { mode, workspaceLabel: workspace.displayName, recommendations, pending, candidate: pending[0] ?? null };
+  return { ...verified, recommendations, pending, candidate: pending[0] ?? null };
 }
 
 /** Read only current active insight assessments in bounded batches, never
@@ -127,8 +134,10 @@ export const readStitchMetadata = (entry, { insightId, deps, evaluation = false,
   // Read native mode last, especially at per-item admission, to minimize the
   // time between that authoritative uncached read and the UI click.
   const loop = await read('api', `${root}/loops/${entry.loopId}`);
-  const verified = verifyStitchMetadata(entry, workspace, loop, { items: assessments, isTruncated: false }, { items: selected, isTruncated: false });
-  if (!evaluation) return verified;
+  if (!evaluation) return verifyStitchMetadata(entry, workspace, loop, { items: assessments, isTruncated: false }, { items: selected, isTruncated: false });
+  // The app evaluator can report one insight's ambiguous rank as held
+  // without losing other exact, independently valid insight generations.
+  const verified = verifyStitchIdentity(entry, workspace, loop);
   const cohort = parseEvaluationAssessments(entry, selected, assessments, policy);
   // Only the server's post-judgment screening path requests raw selected
   // plans. Ordinary gathering, the model prompt and per-click checks receive

@@ -112,7 +112,12 @@ Each task gathers a complete current CLI roster and all active insight
 assessment options across that app's loops, screens the complete candidate summaries, comparison axes and insight context (the full implementation plans are fingerprinted for freshness, not transmitted to the model) and evaluates
 one app-wide cohort in a tool-free model invocation. It sees a bounded subset
 of relevant committed repository files (not working-tree changes, credentials,
-or an unrestricted repository agent). Unrecognized, oversized, incomplete or
+or an unrestricted repository agent). If the official list omits an insight
+description, the evaluator sees the title, candidate summaries and axes,
+with description explicitly unavailable; it may skip insufficient evidence.
+If the API provides no explicit rank or an ambiguous rank/generation for one
+insight, that insight is held without inventing a default or using list order.
+Eligible peers remain in the complete cohort. Unrecognized, oversized, incomplete or
 changed metadata holds the cohort rather than guessing. A cohort with no eligible assessment records the held insights without invoking a model. The model returns
 one exact assessment ID or a local skip with a reason for each insight. A
 skip is a local report, never a remote dismissal. Choose an app-wide engineering-risk policy: Conservative (known low only), Balanced
