@@ -31,23 +31,25 @@ describe('migration 051 under a backup restore cut', () => {
     await writeFile(join(PATHS.images, img('depth')), 'png');
     await writeFile(join(PATHS.images, img('kept')), 'png');
     await writeFile(sidecar('kept'), JSON.stringify({ hidden: false }));
+    await writeFile(join(PATHS.images, img('damaged')), 'png');
+    await writeFile(sidecar('damaged'), '{"prompt": "cut sho');
 
     const release = await acquireBackupSnapshotCut({ purpose: 'restore-db' });
-    const done = up(fakeClient(['depth', 'kept', 'missing', '../escape']));
+    let outcome = null;
+    const done = up(fakeClient(['depth', 'kept', 'damaged', 'missing', '../escape']))
+      .then(() => { outcome = 'resolved'; }, (error) => { outcome = `rejected: ${error.message}`; });
     try {
-      // Parked publications would wait out the 120-second drain; a fixed-latency race keeps the failure fast.
-      const outcome = await Promise.race([
-        done.then(() => 'resolved', (error) => `rejected: ${error.message}`),
-        new Promise((resolve) => setTimeout(() => resolve('parked'), 2000)),
-      ]);
-      expect(outcome).toBe('resolved');
+      // Watch for a parked publication, not the clock: a slow host must not read as a deadlock.
+      while (!outcome && _backupSnapshotWaitersForTests().publications === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(outcome ?? 'parked').toBe('resolved');
       expect(_backupSnapshotWaitersForTests()).toEqual({ publications: 0, drains: 0 });
       expect(JSON.parse(await readFile(sidecar('depth'), 'utf8'))).toEqual({ hidden: true });
       expect(JSON.parse(await readFile(sidecar('kept'), 'utf8'))).toEqual({ hidden: false });
+      expect(await readFile(sidecar('damaged'), 'utf8')).toBe('{"prompt": "cut sho');
       expect(existsSync(sidecar('missing'))).toBe(false);
     } finally {
       release();
-      await done.catch(() => {});
+      await done;
     }
-  }, 5000);
+  });
 });

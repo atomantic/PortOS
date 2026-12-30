@@ -19,26 +19,26 @@ const SURFACE_MAPS_SQL = `SELECT DISTINCT m.media_key FROM catalog_ingredient_me
       WHERE o.media_key = m.media_key AND o.deleted = false
         AND (o.role IS NULL OR o.role NOT LIKE 'map:%' OR o.library->'map'->'source'->>'mode' = 'existing'))`;
 
-// Returns 1 when it wrote `hidden: true`, 0 when there was nothing to do.
-async function hideSurfaceMap(filename) {
-  const { assertGalleryFilename } = await import('../../services/imageGen/localGallery.js');
-  const { imageEntryPresent, readImageSidecar, sidecarEditQueue } = await import('../../services/imageGen/sidecarStore.js');
-  const { atomicWrite } = await import('../../lib/fileUtils.js');
-  assertGalleryFilename(filename);
-  return sidecarEditQueue(filename, async () => {
-    const { path, metadata } = await readImageSidecar(filename);
-    if (Object.hasOwn(metadata, 'hidden')) return 0;
-    // Never create a sidecar for a picture that is no longer on this machine.
-    if (!await imageEntryPresent(filename)) return 0;
-    await atomicWrite(path, { ...metadata, hidden: true });
-    return 1;
-  });
-}
-
 export async function up(client) {
   const { rows } = await client.query(SURFACE_MAPS_SQL);
   if (rows.length === 0) return;
+  const { atomicWrite } = await import('../../lib/fileUtils.js');
+  const { assertGalleryFilename } = await import('../../services/imageGen/localGallery.js');
+  const { imageEntryPresent, readImageSidecar, sidecarEditQueue } = await import('../../services/imageGen/sidecarStore.js');
   const { CATALOG_TYPE_COLLECTIONS, bulkUpdateCollectionItems, listCollections } = await import('../../services/mediaCollections.js');
+
+  const hideSurfaceMap = async (filename) => {
+    assertGalleryFilename(filename);
+    return sidecarEditQueue(filename, async () => {
+      // Strict: an unreadable sidecar is left as it is, not replaced as if it were empty.
+      const { path, metadata } = await readImageSidecar(filename, { strict: true });
+      if (Object.hasOwn(metadata, 'hidden')) return 0;
+      // Never create a sidecar for a picture that is no longer on this machine.
+      if (!await imageEntryPresent(filename)) return 0;
+      await atomicWrite(path, { ...metadata, hidden: true });
+      return 1;
+    });
+  };
 
   let hidden = 0;
   for (const { media_key: filename } of rows) {
