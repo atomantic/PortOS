@@ -381,4 +381,38 @@ describe('batch sync & tombstone GC SQL query-count regressions (N=100)', () => 
     expect(liveFeedback).toHaveLength(0);
     expect(queryLog.length).toBeLessThanOrEqual(6);
   });
+
+  it('pruneTombstonedCommissions fails closed on malformed live feedback rows (invalid payload or null JSONB) and leaves commissions unpruned', async () => {
+    const cutoff = Date.parse('2026-03-01T00:00:00.000Z');
+    const oldTs = '2026-01-01T00:00:00.000Z';
+    const cid = 'comm-00000000-0000-4000-8000-000000009999';
+    getTable('creative_commissions').set(cid, {
+      id: cid, deleted: true, deleted_at: oldTs,
+      data: { id: cid, name: 'C-malformed', deleted: true, deletedAt: oldTs, updatedAt: oldTs, createdAt: oldTs },
+    });
+    // Live feedback row with valid id + commission_id but unusable rating (sanitizer returns null).
+    getTable('commission_feedback').set('cfeedback-malformed-1', {
+      id: 'cfeedback-malformed-1', commission_id: cid, deleted: false, deleted_at: null,
+      data: { id: 'cfeedback-malformed-1', commissionId: cid, rating: 0, deleted: false },
+    });
+
+    await expect(pruneTombstonedCommissions(cutoff)).rejects.toThrow(
+      'Malformed live feedback record cannot be tombstoned before commission prune: cfeedback-malformed-1',
+    );
+    expect(getTable('creative_commissions').has(cid)).toBe(true);
+    expect(getTable('commission_feedback').get('cfeedback-malformed-1')).toMatchObject({
+      commission_id: cid,
+      deleted: false,
+    });
+
+    // Live feedback row with JSON null payload (no id) also fails closed without deleting the commission.
+    getTable('commission_feedback').set('cfeedback-malformed-1', {
+      id: 'cfeedback-malformed-1', commission_id: cid, deleted: false, deleted_at: null,
+      data: null,
+    });
+    await expect(pruneTombstonedCommissions(cutoff)).rejects.toThrow(
+      'Malformed live feedback record without a valid id cannot be tombstoned before commission prune',
+    );
+    expect(getTable('creative_commissions').has(cid)).toBe(true);
+  });
 });

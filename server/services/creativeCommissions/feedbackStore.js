@@ -149,7 +149,7 @@ export async function recordFeedback({ commissionId, runId = null, sketchId = nu
  * keeps the cap sync-safe: the removal federates via the normal tombstone path
  * instead of a peer resurrecting the aged-out reaction on the next sync.
  */
-async function tombstoneFeedbackByIds(feedbackIds, { chunkSize } = {}) {
+async function tombstoneFeedbackByIds(feedbackIds, { chunkSize, failOnMalformed = false } = {}) {
   const uniqueIds = [...new Set(feedbackIds)].filter(Boolean);
   if (uniqueIds.length === 0) return [];
   const store = feedbackStore();
@@ -158,10 +158,19 @@ async function tombstoneFeedbackByIds(feedbackIds, { chunkSize } = {}) {
     const now = new Date().toISOString();
     const toWrite = new Map();
     for (const id of uniqueIds) {
+      if (!currentById.has(id)) continue;
       const current = currentById.get(id);
-      if (!current || current.deleted === true) continue;
-      const next = sanitizeCommissionFeedbackForSync({ ...current, deleted: true, deletedAt: now, updatedAt: now });
-      if (next) toWrite.set(id, next);
+      if (current?.deleted === true) continue;
+      const next = current && typeof current === 'object' && !Array.isArray(current)
+        ? sanitizeCommissionFeedbackForSync({ ...current, deleted: true, deletedAt: now, updatedAt: now })
+        : null;
+      if (!next) {
+        if (failOnMalformed) {
+          throw new Error(`Malformed live feedback record cannot be tombstoned before commission prune: ${id}`);
+        }
+        continue;
+      }
+      toWrite.set(id, next);
     }
     if (toWrite.size === 0) return [];
     await (chunkSize ? store.writeRawMany(toWrite, { chunkSize }) : store.writeRawMany(toWrite));
@@ -383,15 +392,26 @@ export async function deleteCommissionFeedback(id) {
  * resurrect the commission, but its feedback rows would otherwise stay live
  * forever — enumerated by the sync listers and pushed to every new peer, with
  * no GC path (tombstone GC only prunes rows that are already tombstoned).
- * Deliberately throws on failure: the caller runs pre-prune, so a throw leaves
- * the commission tombstone in place and the next sweep retries — swallowing
- * here would let the prune proceed and orphan the remaining rows permanently.
+ * Deliberately throws on failure (including malformed live feedback rows that
+ * cannot be sanitized/tombstoned): the caller runs pre-prune, so a throw leaves
+ * the commission tombstone in place and the next sweep retries — swallowing or
+ * silently skipping here would let the prune proceed and orphan the remaining
+ * rows permanently.
  */
 export async function tombstoneFeedbackForCommissions(commissionIds) {
   if (!Array.isArray(commissionIds) || commissionIds.length === 0) return { tombstoned: 0 };
   const raw = await feedbackStore().listRawByCommissions(commissionIds);
-  const feedbackIds = raw.map((rec) => rec?.id).filter(Boolean);
-  const tombstonedIds = await tombstoneFeedbackByIds(feedbackIds, { chunkSize: TOMBSTONE_WRITE_CHUNK_SIZE });
+  const feedbackIds = [];
+  for (const rec of raw) {
+    if (!isStr(rec?.id) || !rec.id) {
+      throw new Error('Malformed live feedback record without a valid id cannot be tombstoned before commission prune');
+    }
+    feedbackIds.push(rec.id);
+  }
+  const tombstonedIds = await tombstoneFeedbackByIds(feedbackIds, {
+    chunkSize: TOMBSTONE_WRITE_CHUNK_SIZE,
+    failOnMalformed: true,
+  });
   return { tombstoned: tombstonedIds.length };
 }
 
