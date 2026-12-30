@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import sharp from 'sharp';
 import * as fsPromises from 'node:fs/promises';
 
 // Every wrapped fs/promises function delegates to the real implementation by default;
@@ -63,15 +64,17 @@ describe('saveImageUpload (shared image upload pipeline)', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // Exactly MIN_IMAGE_BYTES (12) — the shortest payload the floor accepts.
-  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  let PNG;
+  beforeAll(async () => {
+    PNG = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#336699' } }).png().toBuffer();
+  });
   const b64 = (buf) => buf.toString('base64');
   const opts = { maxBytes: 1024 };
 
   it('persists the bytes verbatim and reports the detected format', async () => {
     const saved = await saveImageUpload(dir, { filename: 'photo.png', data: b64(PNG) }, opts);
     expect(saved.filename).toBe('photo.png');
-    expect(saved.size).toBe(12);
+    expect(saved.size).toBe(PNG.length);
     expect(saved.format).toBe('png');
     expect(saved.mime).toBe('image/png');
     expect(readFileSync(saved.filePath)).toEqual(PNG);
@@ -102,6 +105,12 @@ describe('saveImageUpload (shared image upload pipeline)', () => {
     expect(readdirSync(dir)).toHaveLength(0);
   });
 
+  it('rejects a signature with no readable image behind it', async () => {
+    await expect(saveImageUpload(dir, { filename: 'photo.png', data: b64(PNG.subarray(0, 12)) }, opts))
+      .rejects.toMatchObject({ status: 400, code: 'INVALID_FILE_TYPE' });
+    expect(readdirSync(dir)).toHaveLength(0);
+  });
+
   it('forces the extension to the detected format, not the claimed one', async () => {
     const saved = await saveImageUpload(dir, { filename: 'photo.jpg', data: b64(PNG) }, opts);
     expect(saved.filename).toBe('photo.jpg.png');
@@ -124,8 +133,12 @@ describe('saveImageUpload (shared image upload pipeline)', () => {
   // #9721: the shared bucket's earlier images are referenced by task records, so
   // a failed replacement must leave the prior bytes intact and no stage behind.
   describe('publication failures (#9721)', () => {
-    const OLD = Buffer.concat([PNG, Buffer.from('previously stored image bytes')]);
-    const NEW = Buffer.concat([PNG, Buffer.from('replacement')]);
+    let OLD;
+    let NEW;
+    beforeAll(() => {
+      OLD = Buffer.concat([PNG, Buffer.from('previously stored image bytes')]);
+      NEW = Buffer.concat([PNG, Buffer.from('replacement')]);
+    });
 
     it('keeps the previous image intact when the write fails mid-way, then a retry succeeds', async () => {
       writeFileSync(join(dir, 'diagram.png'), OLD);

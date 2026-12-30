@@ -128,6 +128,7 @@ function stripPngChunks(buffer, dropTypes) {
     data: buffer, stripped: false, droppedTypes: [],
     sizeBefore: buffer?.length || 0, sizeAfter: buffer?.length || 0,
   };
+  const malformed = { ...passThrough, malformed: true };
   if (!Buffer.isBuffer(buffer) || buffer.length < 8 || detectFormat(buffer) !== 'png') {
     return passThrough;
   }
@@ -141,11 +142,11 @@ function stripPngChunks(buffer, dropTypes) {
   let count = 0;
   let sawIEND = false;
   while (offset + 8 <= buffer.length) {
-    if (++count > MAX_PNG_CHUNKS) return passThrough;
-    if (!isPngChunkType(buffer, offset + 4)) return passThrough;
+    if (++count > MAX_PNG_CHUNKS) return malformed;
+    if (!isPngChunkType(buffer, offset + 4)) return malformed;
     const length = buffer.readUInt32BE(offset);
     const chunkEnd = offset + 8 + length + 4;
-    if (chunkEnd > buffer.length) return passThrough;
+    if (chunkEnd > buffer.length) return malformed;
     const type = buffer.toString('ascii', offset + 4, offset + 8);
     if (dropTypes.has(type)) { ranges.push({ start: offset, end: chunkEnd }); dropped.add(type); }
     if (type === 'IEND') { sawIEND = true; break; }
@@ -154,7 +155,7 @@ function stripPngChunks(buffer, dropTypes) {
   // If we never reached IEND the file is truncated — don't risk emitting a
   // bad buffer. Pass through untouched and let the caller / downstream
   // pipeline surface the corruption (e.g. via a separate decode).
-  if (!sawIEND) return passThrough;
+  if (!sawIEND) return malformed;
   if (ranges.length === 0) return passThrough;
 
   const out = spliceOutRanges(buffer, ranges);
@@ -188,6 +189,7 @@ export function stripJpegMetadataSegments(buffer) {
     data: buffer, stripped: false, droppedTypes: [],
     sizeBefore: buffer?.length || 0, sizeAfter: buffer?.length || 0,
   };
+  const malformed = { ...passThrough, malformed: true };
   if (!Buffer.isBuffer(buffer) || buffer.length < 4 || detectFormat(buffer) !== 'jpeg') {
     return passThrough;
   }
@@ -197,14 +199,14 @@ export function stripJpegMetadataSegments(buffer) {
   let count = 0;
   let sawSos = false;
   while (offset < buffer.length) {
-    if (++count > MAX_JPEG_SEGMENTS) return passThrough;
-    if (buffer[offset] !== 0xff) return passThrough;
+    if (++count > MAX_JPEG_SEGMENTS) return malformed;
+    if (buffer[offset] !== 0xff) return malformed;
     const segmentStart = offset;
     let markerOffset = offset + 1;
     while (markerOffset < buffer.length && buffer[markerOffset] === 0xff) markerOffset += 1;
-    if (markerOffset >= buffer.length) return passThrough;
+    if (markerOffset >= buffer.length) return malformed;
     const marker = buffer[markerOffset];
-    if (marker === 0x00) return passThrough;
+    if (marker === 0x00) return malformed;
     if (marker === 0xda) { sawSos = true; break; }
     if (marker === 0xd9) break;
     // Standalone markers (TEM, RST0..RST7, SOI) carry no length field.
@@ -212,11 +214,11 @@ export function stripJpegMetadataSegments(buffer) {
       offset = markerOffset + 1;
       continue;
     }
-    if (markerOffset + 3 > buffer.length) return passThrough;
+    if (markerOffset + 3 > buffer.length) return malformed;
     const length = buffer.readUInt16BE(markerOffset + 1);
-    if (length < 2) return passThrough;
+    if (length < 2) return malformed;
     const segmentEnd = markerOffset + 1 + length;
-    if (segmentEnd > buffer.length) return passThrough;
+    if (segmentEnd > buffer.length) return malformed;
     const label = JPEG_METADATA_MARKERS.get(marker);
     if (label) {
       ranges.push({ start: segmentStart, end: segmentEnd });
@@ -224,7 +226,8 @@ export function stripJpegMetadataSegments(buffer) {
     }
     offset = segmentEnd;
   }
-  if (!sawSos || ranges.length === 0) return passThrough;
+  if (!sawSos) return malformed;
+  if (ranges.length === 0) return passThrough;
 
   const out = spliceOutRanges(buffer, ranges);
   return { data: out, stripped: true, droppedTypes: [...dropped], sizeBefore: buffer.length, sizeAfter: out.length };
@@ -247,12 +250,13 @@ export function stripWebpMetadataChunks(buffer) {
     data: buffer, stripped: false, droppedTypes: [],
     sizeBefore: buffer?.length || 0, sizeAfter: buffer?.length || 0,
   };
+  const malformed = { ...passThrough, malformed: true };
   if (!Buffer.isBuffer(buffer) || buffer.length < 12 || detectFormat(buffer) !== 'webp') {
     return passThrough;
   }
   const riffSize = buffer.readUInt32LE(4);
   const riffEnd = 8 + riffSize;
-  if (riffSize < 4 || riffEnd > buffer.length) return passThrough;
+  if (riffSize < 4 || riffEnd > buffer.length) return malformed;
 
   const ranges = [];
   const dropped = new Set();
@@ -260,12 +264,12 @@ export function stripWebpMetadataChunks(buffer) {
   let offset = 12;
   let count = 0;
   while (offset + 8 <= riffEnd) {
-    if (++count > MAX_WEBP_CHUNKS) return passThrough;
+    if (++count > MAX_WEBP_CHUNKS) return malformed;
     const fourCC = buffer.toString('ascii', offset, offset + 4);
     const chunkSize = buffer.readUInt32LE(offset + 4);
     const paddedSize = chunkSize + (chunkSize & 1);
     const chunkEnd = offset + 8 + paddedSize;
-    if (chunkEnd > riffEnd) return passThrough;
+    if (chunkEnd > riffEnd) return malformed;
     if (fourCC === 'VP8X' && chunkSize >= 10 && vp8xFlagsOffset === -1) {
       vp8xFlagsOffset = offset + 8;
     }
@@ -275,7 +279,8 @@ export function stripWebpMetadataChunks(buffer) {
     }
     offset = chunkEnd;
   }
-  if (offset !== riffEnd || ranges.length === 0) return passThrough;
+  if (offset !== riffEnd) return malformed;
+  if (ranges.length === 0) return passThrough;
 
   const droppedBytes = ranges.reduce((sum, r) => sum + (r.end - r.start), 0);
   const out = spliceOutRanges(buffer, ranges);
@@ -318,6 +323,45 @@ export async function stripImageMetadataPreservingOrientation(buffer, metadata =
   const upright = image.autoOrient();
   const data = await (format === 'jpeg' ? upright.jpeg({ quality: 90 }) : upright).toBuffer();
   return { data, stripped: true };
+}
+
+// Offset just past the primary JPEG's EOI. Phones append further pictures (MPF)
+// and motion-photo clips after it, each carrying location tags of its own.
+function jpegPrimaryEnd(buffer) {
+  let offset = 2; // skip SOI; header segments are stepped over by length, scan data searched
+  while ((offset = buffer.indexOf(0xff, offset)) >= 0 && offset + 1 < buffer.length) {
+    const marker = buffer[offset + 1];
+    if (marker === 0xd9) return offset + 2;
+    if (marker === 0xff) offset += 1; // fill byte
+    else if (marker <= 0x01 || (marker >= 0xd0 && marker <= 0xd7)) offset += 2; // stuffing, TEM, restart
+    else if (offset + 4 <= buffer.length) offset += 2 + buffer.readUInt16BE(offset + 2);
+    else break;
+  }
+  return buffer.length;
+}
+
+/**
+ * The bytes to hand to a model or persist: a PNG/JPEG/WebP comes back without its
+ * metadata or not at all. Other formats (GIF, unknown) pass through. Throws a 400
+ * `INVALID_IMAGE`, naming no path, when the image cannot be cleaned.
+ * @returns {Promise<Buffer>}
+ */
+export async function stripImageMetadataOrRefuse(buffer) {
+  const format = detectFormat(buffer);
+  if (!format) return buffer;
+  const { default: sharp } = await import('sharp');
+  const clean = async () => {
+    const image = sharp(buffer, { limitInputPixels: MAX_PIXELS });
+    const result = await stripImageMetadataPreservingOrientation(buffer, await image.metadata());
+    // The container walk gave up, so only a full re-encode can be trusted to drop the tags.
+    if (result.malformed) return image.autoOrient().toBuffer();
+    return format === 'jpeg' ? result.data.subarray(0, jpegPrimaryEnd(result.data)) : result.data;
+  };
+  return clean().catch(() => {
+    throw new ServerError('Image is corrupt or unreadable, so its metadata could not be removed', {
+      status: 400, code: 'INVALID_IMAGE',
+    });
+  });
 }
 
 /**

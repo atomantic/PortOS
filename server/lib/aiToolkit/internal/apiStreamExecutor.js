@@ -16,6 +16,7 @@ import { normalizeChatCompletionUsage, reportedUsageFields } from '../../chatCom
 import { runOwnership } from './runOwnership.js';
 import { safeJsonParse } from './runStore.js';
 import { safeSettle } from './runCallbacks.js';
+import { detectImageFormat } from '../../mimeTypes.js';
 
 /**
  * Cancel the stream reader and release its lock. Once the run's own abort
@@ -70,8 +71,9 @@ export function createApiStreamExecutor({
       throw new Error(`Image not found: ${fullPath}`);
     }
 
-    const buffer = await readFile(fullPath);
-    const mimeType = getMimeType(fullPath);
+    const { stripImageMetadataOrRefuse } = await import('../../image/imageClean.js');
+    const buffer = await stripImageMetadataOrRefuse(await readFile(fullPath));
+    const mimeType = detectImageFormat(buffer)?.mime ?? getMimeType(fullPath);
     return `data:${mimeType};base64,${buffer.toString('base64')}`;
   }
 
@@ -143,12 +145,15 @@ export function createApiStreamExecutor({
     hooks.onRunStarted?.({ runId, provider: provider.name, model });
 
     let messageContent;
+    // An image that cannot be cleaned fails the run; answering without it would look like a description of it.
+    let imageRefusal = null;
     if (screenshots && screenshots.length > 0) {
       console.log(`📸 Loading ${screenshots.length} screenshots for vision API`);
       const contentParts = [];
 
       for (const screenshotPath of screenshots) {
         const imageDataUrl = await loadImageAsBase64(screenshotPath).catch(err => {
+          if (err.code === 'INVALID_IMAGE') imageRefusal = err.message;
           console.error(`❌ Failed to load screenshot ${screenshotPath}: ${err.message}`);
           return null;
         });
@@ -174,7 +179,9 @@ export function createApiStreamExecutor({
     });
 
     const ensureProviderReady = hooks.ensureProviderReady || (async () => ({ success: true }));
-    const ready = endpointGuard.allowed
+    const ready = imageRefusal
+      ? { success: false, error: imageRefusal }
+      : endpointGuard.allowed
       ? await ensureProviderReady(provider).catch((err) => ({ success: false, error: err.message }))
       : { success: false, error: `Endpoint blocked: ${endpointGuard.reason}` };
     if (controller.signal.aborted) {

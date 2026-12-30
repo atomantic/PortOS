@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { tmpdir } from 'node:os';
 
 const state = vi.hoisted(() => ({ root: null, calls: [], staged: [], providers: {} }));
@@ -119,6 +120,20 @@ describe('refineBoardTaste', () => {
     expect(call.prompt).toContain('./pin-1.png');
     expect(call.prompt).toContain('./pin-2.jpg');
     expect(existsSync(call.cwd)).toBe(false);
+  });
+
+  it('leaves camera tags out of the copies it hands the agent', async () => {
+    const photo = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#804020' } })
+      .withExif({ IFD0: { Make: 'SyntheticCamera' } }).jpeg().toBuffer();
+    await writeFile(join(state.root, 'images', 'two.jpg'), photo);
+    const { runPromptThroughProvider } = await import('../promptRunner.js');
+    let staged;
+    vi.mocked(runPromptThroughProvider).mockImplementationOnce(async ({ cwd }) => {
+      staged = await readFile(join(cwd, 'pin-1.jpg'));
+      return { text: JSON.stringify(state.answer), model: 'model-x' };
+    });
+    await refineBoardTaste({ board: makeBoard(), providerId: 'claude-tui', itemIds: ['p2'], instructions: 'Warmer' });
+    expect(staged.includes('SyntheticCamera')).toBe(false);
   });
 
   it('sends exactly the prompt the preview shows', async () => {

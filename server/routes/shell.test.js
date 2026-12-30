@@ -6,6 +6,7 @@ import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -70,7 +71,7 @@ const buildApp = (address = '127.0.0.1') => {
   return app;
 };
 
-const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+const PNG_BYTES = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#336699' } }).png().toBuffer();
 const pngBase64 = PNG_BYTES.toString('base64');
 const SESSION = 'sess-abcdef123456';
 const post = (body) => request(buildApp()).post(`/api/shell/sessions/${SESSION}/image`).send(body);

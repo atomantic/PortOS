@@ -98,7 +98,7 @@ function storedUploadFilename(id, originalName) {
 }
 
 /**
- * Persist a base64-encoded IMAGE into `dir`, deriving the format from the bytes, not the client: decode → size cap → magic-byte sniff → force the detected extension → sanitize + containment guard → write.
+ * Persist a base64-encoded IMAGE into `dir`, deriving the format from the bytes, not the client: decode → size cap → magic-byte sniff → force the detected extension → sanitize + containment guard → metadata strip → write.
  * Sibling of `saveBase64Upload` for paths that must be certain they wrote an image (they hand it to an image-gen backend or agent). Naming is the CALLER's call: pass a unique name if later uploads must not
  * overwrite (`dir` is a shared bucket). Bytes are staged in a short-named sibling and renamed into place so a failed write (ENOSPC, …) never truncates an existing image; `stagePrefix` keeps an owner's
  * recovery prefix on the stage name (the Persistent Mind sweeps `mind-<attachmentId>-*`).
@@ -139,13 +139,23 @@ export async function saveImageUpload(dir, { filename, data }, { maxBytes, stage
     throw new ServerError('Invalid filename', { status: 400, code: 'INVALID_FILENAME' });
   }
 
+  // Stored images are handed to agents and vision providers, so camera tags never reach disk.
+  const { stripImageMetadataOrRefuse } = await import('./image/imageClean.js');
+  const bytes = await stripImageMetadataOrRefuse(buffer).catch(() => {
+    throw new ServerError('Invalid image file - it is corrupt or unreadable', { status: 400, code: 'INVALID_FILE_TYPE' });
+  });
+  // An upright re-encode can be larger than what was sent; consumers hold the stored file to the same cap.
+  if (bytes.length > maxBytes) {
+    throw new ServerError(`File exceeds maximum size of ${maxBytes / 1024 / 1024}MB`, { status: 400, code: 'FILE_TOO_LARGE' });
+  }
+
   await ensureDir(dir);
   // Stage + rename rather than atomicWrite: its `.<pid>.<ts>.<uuid>.tmp` suffix would push the temp file past NAME_MAX (#6176); the stage name is short and fixed-size, and both paths are in `dir` so rename is atomic.
   const stagePath = join(dir, `${stagePrefix}.stage-${randomUUID().slice(0, 8)}${detected.ext}`);
   if (!isPathInsideDir(dir, stagePath)) {
     throw new ServerError('Invalid filename', { status: 400, code: 'INVALID_FILENAME' });
   }
-  const published = await writeFileGuarded(stagePath, buffer)
+  const published = await writeFileGuarded(stagePath, bytes)
     .then(() => renameGuarded(stagePath, filePath))
     .then(() => null, (error) => error);
   if (published) {
@@ -154,7 +164,7 @@ export async function saveImageUpload(dir, { filename, data }, { maxBytes, stage
     throw published;
   }
 
-  return { filename: fname, filePath, size: buffer.length, format: detected.format, mime: detected.mime };
+  return { filename: fname, filePath, size: bytes.length, format: detected.format, mime: detected.mime };
 }
 
 /**
