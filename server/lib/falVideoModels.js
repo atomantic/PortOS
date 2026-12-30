@@ -663,7 +663,7 @@ function applyCatalogAudio(body, model, { referenceAudioUrls, audioUrl, enableTr
 }
 
 function buildCatalogVideoRequest(model, options) {
-  if (model.kind === 'v2v') throw refuse(`${model.label} edits a source clip — use Refine clip`);
+  if (model.kind === 'v2v') throw refuse(`${model.label} edits a source clip — use Edit clip`);
   const body = {};
   applyCatalogPrompt(body, model, options);
   applyCatalogVisuals(body, model, options);

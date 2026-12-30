@@ -194,7 +194,7 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
 
       <div className="space-y-1">
         <h5 className="text-xs font-medium">Variants</h5>
-        <p className="text-[11px] text-port-text-muted">To make one, link a shot to the variant, Refine its still on the shot (for example "dressed in a costume"), then tap "Use this still" there.</p>
+        <p className="text-[11px] text-port-text-muted">To make one, link a shot to the variant, edit its still on the shot (for example "dressed in a costume"), then tap "Use this still" there.</p>
         <ul className="space-y-1">
           {(cameo.variants || []).map((v) => (
             <li key={v.variantId} className="flex items-center gap-2">

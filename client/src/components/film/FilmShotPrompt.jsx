@@ -51,7 +51,7 @@ const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !=
 
 // Keep the same form in both surfaces. The dock can stay mounted during playback, so it
 // waits for the director to open the tools before reading the available video models.
-export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, onKeep, onSave, promptContext, onGenerate, generateBlocked, docked = false }) {
+export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, onKeep, onSave, onEdit = null, editBlocked = null, promptContext, onGenerate, generateBlocked, docked = false }) {
   const [opened, setOpened] = useState(false);
   const canRender = Boolean(workId && inlineRender);
   const advanced = onGenerate && promptContext && (
@@ -63,7 +63,7 @@ export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, on
     <div className="min-w-0 space-y-1.5">
       {(!docked || opened) && (
         <FilmShotInlineRender {...inlineRender} workId={workId} shot={shot} take={take} videoRef={videoRef}
-          onKeep={onKeep} onSave={onSave} savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
+          onKeep={onKeep} onSave={onSave} onEdit={onEdit} editBlocked={editBlocked} savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
       )}
       {advanced}
     </div>
@@ -264,8 +264,9 @@ export function FilmTakesPromptPanel({
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
-  onOpenEditor = null, inlineRender = null, videoRef = null, onSave = null,
+  onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
+  const editable = onEditTake && take?.filename && !take.file && (take.video || take.review !== 'rejected');
   const defaultTake = filmDefaultTake(shot);
   const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
@@ -303,9 +304,15 @@ export function FilmTakesPromptPanel({
           <span className="min-w-0 truncate text-xs font-medium text-port-text">
             {take ? take.name : `Shot ${shot.sceneId}`}
           </span>
-          <button type="button" className="port-studio-btn shrink-0" onClick={() => onOpenEditor(shot)}>
-            <Maximize2 size={12} aria-hidden="true" /> Shot editor
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {editable && (
+              <button type="button" className="port-studio-btn" disabled={Boolean(editBlocked)} title={editBlocked ?? undefined}
+                onClick={() => onEditTake(take)}>{take.video ? 'Edit clip' : 'Edit still'}</button>
+            )}
+            <button type="button" className="port-studio-btn" onClick={() => onOpenEditor(shot)}>
+              <Maximize2 size={12} aria-hidden="true" /> Shot editor
+            </button>
+          </div>
         </div>
       )}
 

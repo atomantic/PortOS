@@ -60,7 +60,7 @@ beforeEach(async () => {
   await writeFile(join(PATHS.videos, 'renamed.mov'), 'mov');
 });
 
-it('offers the draft identity, the models and only the shot stills, then previews without queuing', async () => {
+it('offers the draft identity, the models and the shot stills, then previews without queuing', async () => {
   const workId = await film();
   const options = await request(app).get(`${base(workId)}?source=take-1.mp4`);
   expect(options.status).toBe(200);
@@ -106,13 +106,35 @@ it('sends a picked still only on request, finds a take whose file is not its his
   expect((await request(app).post(base(workId, 'K2')).send({ ...seedance, acceptUnpriced: true })).status).toBe(202);
 });
 
-it('refuses a stale draft, a take that is not on the shot, a still offered by another shot and a disabled backend', async () => {
+it('offers the pictures saved on the shot and sends any gallery picture or board pin named', async () => {
+  const workId = await film();
+  await writeFile(join(PATHS.images, 'lantern.png'), 'png');
+  await writeFile(join(PATHS.images, 'mood.png'), 'png');
+  await mkdir(PATHS.imageRefs, { recursive: true });
+  await writeFile(join(PATHS.imageRefs, 'pin.png'), 'png');
+  const { draft } = (await request(app).get(`${base(workId)}?source=take-1.mp4`)).body;
+  const saved = await request(app).put(`/api/writers-room/works/${workId}/versions/${draft.draftVersionId}/finishing`)
+    .send({ baseRevision: null, shots: { K1: { clipReferences: [{ filename: 'lantern.png', name: 'Brass lantern', role: 'prop' }] } } });
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+  const { references } = (await request(app).get(`${base(workId)}?source=take-1.mp4`)).body;
+  expect(references).toEqual([
+    { id: 'still.png', imageId: 'still.png', label: 'Image Gen still' }, { id: 'lantern.png', imageId: 'lantern.png', label: 'Brass lantern', role: 'prop' },
+  ]);
+  const sent = await request(app).post(base(workId)).send({ ...draft, source: 'take-1.mp4', backend: 'gemini', prompt: 'Add the lantern.', referenceImages: ['lantern.png', 'mood.png', 'pin.png'] });
+  expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+  expect(state.enqueue.mock.calls[0][0].params.castReferences).toEqual([
+    { path: join(PATHS.images, 'lantern.png'), label: 'Brass lantern' }, { path: join(PATHS.images, 'mood.png'), label: 'mood.png' },
+    { path: join(PATHS.imageRefs, 'pin.png'), label: 'pin.png' },
+  ]);
+});
+
+it('refuses a stale draft, a take that is not on the shot, a picture that is gone and a disabled backend', async () => {
   const workId = await film();
   const { draft } = (await request(app).get(`${base(workId)}?source=take-1.mp4`)).body;
   const body = { ...draft, source: 'take-1.mp4', backend: 'gemini', prompt: 'Relight.' };
   const wrongShot = await request(app).post(`${base(workId, 'K2')}/preview`).send(body);
   expect(wrongShot.status).toBe(404);
-  expect((await request(app).post(`${base(workId, 'K2')}/preview`).send({ ...body, source: 'renamed.mov', referenceImages: ['still.png'] })).body.code)
+  expect((await request(app).post(`${base(workId, 'K2')}/preview`).send({ ...body, source: 'renamed.mov', referenceImages: ['gone.png'] })).body.code)
     .toBe('CLIP_REFINEMENT_REFERENCE_UNAVAILABLE');
   state.settings = {};
   expect((await request(app).post(base(workId)).send({ ...body, backend: 'fal' })).body.code).toBe('VIDEO_BACKEND_UNAVAILABLE');

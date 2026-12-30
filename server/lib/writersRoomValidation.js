@@ -354,8 +354,8 @@ export const writersRoomFilmStillsSchema = z.object({
   houseRules: z.boolean().optional(),
 }).strict()
   .refine(input => !input.frame || input.shotIds?.length === 1, { message: 'Choose exactly one shot for an end frame.', path: ['frame'] })
-  .refine(input => !input.refine || input.shotIds?.length === 1, { message: 'Choose exactly one shot to refine a still.', path: ['refine'] })
-  .refine(input => !input.refine || !input.frame, { message: 'Refine a still or render an end frame, not both.', path: ['refine'] });
+  .refine(input => !input.refine || input.shotIds?.length === 1, { message: 'Choose exactly one shot to edit a still.', path: ['refine'] })
+  .refine(input => !input.refine || !input.frame, { message: 'Edit a still or render an end frame, not both.', path: ['refine'] });
 
 // Check one still of a shot against its prompt and references; `reviewer` absent means the default one.
 export const writersRoomFilmStillCheckSchema = z.object({

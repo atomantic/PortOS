@@ -35,7 +35,7 @@ export default function SceneFrameRefineForm({
     <>
       <RefineForm which={which} id={id} instruction={instruction} onInstructionChange={setInstruction} inputRef={refineInputRef}
         includeReferences={includeReferences} onIncludeReferencesChange={setIncludeReferences}
-        referencesNote={includeReferences ? 'Sends this image plus the shot’s references, including mood-board and greybox images.' : 'Sends only the image to refine with your instruction.'}
+        referencesNote={includeReferences ? 'Sends this image plus the shot’s references, including mood-board and greybox images.' : 'Sends only this image with your instruction.'}
         disabled={refineLocked} onSubmit={submit} submitClassName={PRIMARY_BUTTON}
         extra={(
           <>

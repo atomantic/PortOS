@@ -287,14 +287,14 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.goto(`${fixture.origin}shot-editor-test?width=390&drawer=1&refine=1`, { waitUntil: 'domcontentloaded' });
       // Selectable alternate is second in the synthetic strip; do not click Use.
       await page.getByRole('button', { name: 'More actions for clip take 2', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Refine clip', exact: true }).click();
-      const form = page.getByRole('dialog', { name: 'Refine clip', exact: true });
+      await page.getByRole('menuitem', { name: 'Edit clip', exact: true }).click();
+      const form = page.getByRole('dialog', { name: 'Edit clip', exact: true });
       await form.getByRole('button', { name: 'Add reference images' }).click();
       await page.getByRole('button', { name: 'Bike', exact: true }).click();
       const prompt = 'Change the paint. Keep the angle.';
       await form.getByRole('textbox', { name: 'Edit prompt' }).fill(prompt);
       await form.getByRole('button', { name: 'Preview request' }).click();
-      await form.getByRole('button', { name: 'Queue refinement' }).click();
+      await form.getByRole('button', { name: 'Queue edit' }).click();
       await form.waitFor({ state: 'hidden' });
       const body = { backend: 'gemini', intent: 'free', prompt, referenceImages: ['bike.png'] };
       expect(requests).toEqual([
@@ -451,7 +451,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' }).click();
       const still = page.getByRole('region', { name: 'Still' });
       await still.getByRole('button', { name: 'Image model for this start frame take', exact: true }).click();
-      await still.getByRole('button', { name: 'Refine', exact: true }).first().click();
+      await still.getByRole('button', { name: 'Edit', exact: true }).first().click();
       await still.getByLabel('Render on').first().selectOption('codex');
       await still.getByRole('textbox', { name: 'What to change' }).waitFor();
       const outside = await still.evaluate(region => [...region.querySelectorAll('button, select, input, textarea')]

@@ -207,7 +207,7 @@ it('limits visible take actions to three and groups secondary actions in the ove
   expect(screen.getByRole('group', { name: 'Review' })).toBeInTheDocument();
   expect(screen.getByRole('group', { name: 'Reference' })).toBeInTheDocument();
   expect(screen.getAllByRole('separator')).toHaveLength(2);
-  expect(screen.getByRole('menuitem', { name: 'Refine take' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Edit take' })).toBeInTheDocument();
   expect(screen.getByRole('menuitemcheckbox', { name: 'Bad' })).toBeInTheDocument();
   expect(screen.getByRole('menuitem', { name: 'Check' })).toBeInTheDocument();
   expect(screen.getByRole('menuitem', { name: 'Move' })).toBeInTheDocument();
@@ -298,7 +298,7 @@ it('keeps the greybox guide out of timeline selection and flags a changed source
   expect(screen.getByRole('link', { name: 'First still' })).toHaveAttribute('href', '/data/images/first.png');
   expect(screen.getByRole('link', { name: 'Last still' })).toHaveAttribute('href', '/data/images/last.png');
   openTakeMenu();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Refine from guide' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit from guide' }));
   expect(onRefine).toHaveBeenCalledWith(guide);
 });
 

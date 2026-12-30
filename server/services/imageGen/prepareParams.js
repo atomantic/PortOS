@@ -207,7 +207,7 @@ function reconcileCardFrameReferences(data, namedReferenceFiles, { project, scen
   if (!tag?.compose || !scene) return;
   if (tag.refine && tag.includeReferences === false) {
     const lead = tag.leadImageId || namedReferenceFiles[0];
-    if (!lead) throw new ServerError('Choose an image to refine', { status: 422, code: 'MUSIC_VIDEO_REFINE_IMAGE_REQUIRED' });
+    if (!lead) throw new ServerError('Choose an image to edit', { status: 422, code: 'MUSIC_VIDEO_REFINE_IMAGE_REQUIRED' });
     namedReferenceFiles.splice(0, namedReferenceFiles.length, lead);
     data.referenceImageFiles = [lead];
     data.musicVideo = { ...tag, castInputs: castInputsFromReferences(scene, []) };

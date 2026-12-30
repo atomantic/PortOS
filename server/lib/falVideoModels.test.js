@@ -287,7 +287,7 @@ describe('Seedance clip refinement does not change reference generation', () => 
       image_urls: klingEdit.referenceImageUrls,
       keep_audio: false,
     });
-    expect(() => buildFalVideoRequest(klingEdit)).toThrow('use Refine clip');
+    expect(() => buildFalVideoRequest(klingEdit)).toThrow('use Edit clip');
     expect(() => buildFalVideoRequest({ ...klingEdit, editing: true, prompt: 'x'.repeat(2501) })).toThrow('2,500');
     expect(() => buildFalVideoRequest({ ...klingEdit, editing: true, referenceImageUrls: ['a', 'b', 'c', 'd', 'e'] })).toThrow('at most 4');
   });

@@ -22,7 +22,7 @@ const SceneGreyboxReference = lazyWithReload(() => import('./SceneGreyboxReferen
  * as an image reference (`onGenerateFrame` / `onGenerateEndFrame` take
  * `{ referenceImageId }`, null for prompt only). Render on names the image
  * service for this shot's frames only; a pick rides along as `imageTarget`.
- * Refine edits a frame by a
+ * Edit changes a frame by a
  * short instruction (`{ referenceImageId, refine }`), and Swap puts one of the
  * video's unused stills on it. Each frame's own takes sit under it as a grid,
  * so both frames' actions and takes show at once; tapping a frame opens it full size.
@@ -67,7 +67,7 @@ export default function SceneFrames({
   const [keepStillAsEnd, setKeepStillAsEnd] = useState(false);
   // Which frame each render starts from: the start frame renders from its prompt, the end frame from the start frame.
   const [refs, setRefs] = useState({ start: '', end: 'start' });
-  // Refine: which frame's edit box is open, and the instruction typed into it.
+  // Edit: which frame's edit box is open, and the instruction typed into it.
   const [refining, setRefining] = useState(null);
   const [instruction, setInstruction] = useState('');
   const [includeReferences, setIncludeReferences] = useState(true);
@@ -77,7 +77,7 @@ export default function SceneFrames({
     setInstruction('');
     setIncludeReferences(true);
   };
-  // Refine take sits in the take strip below the form, so opening it brings the instruction box into view and focus.
+  // Edit take sits in the take strip below the form, so opening it brings the instruction box into view and focus.
   const refineInputRef = useRef(null);
   useEffect(() => {
     const input = refineInputRef.current;

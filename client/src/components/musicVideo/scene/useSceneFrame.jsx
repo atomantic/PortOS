@@ -91,7 +91,7 @@ function frameSources({ start, scene, index, id, takes, onEditLocal, onSave }) {
 
 /**
  * One of a shot's two frames as `ShotFrameForm` takes it: `{ frame, slots }`. The slots are Music Video's own:
- * the one-take image model, Refine and the frame's takes.
+ * the one-take image model, Edit and the frame's takes.
  */
 export function useSceneFrame({
   project, scene, index, which, endFrames, fromSheet, frames, sourceWindow, id, castMedia, greybox, greyboxBlocked,
@@ -169,7 +169,7 @@ export function useSceneFrame({
       },
       olderLook && { id: 'rerender', label: 'Re-render', ariaLabel: `Re-render ${which} frame`, title: RERENDER_HINT, disabled: Boolean(blocked), onClick: rerender },
       imageId && {
-        id: 'refine', label: 'Refine', icon: PencilLine, disabled: refineBlocked, expanded: refineImageId === imageId,
+        id: 'refine', label: 'Edit', icon: PencilLine, disabled: refineBlocked, expanded: refineImageId === imageId,
         title: 'Edit this frame with a short instruction, keeping the rest', onClick: () => openRefine(which, imageId),
       },
       takes.onSwap && {
@@ -209,7 +209,7 @@ export function useSceneFrame({
         <SceneFrameRefineForm project={project} scene={scene} which={which} id={id} shown={shown} castMedia={castMedia} greybox={greybox}
           sourceImageId={refineImageId} imageTarget={imageTarget} refineBlocked={refineBlocked} greyboxBlocked={greyboxBlocked} onGenerate={onGenerate} refine={refine}>
           {refineImageId !== imageId && <ShotPicture picture={{
-            label: 'Refining this take', src: originalShotImageUrl(refineImageId), thumbnail: false, openLabel: 'View refinement source full size',
+            label: 'Editing this take', src: originalShotImageUrl(refineImageId), thumbnail: false, openLabel: 'View the picture being edited full size',
             onOpen: () => onOpenPreview?.(`image:${refineImageId}`),
           }} />}
         </SceneFrameRefineForm>

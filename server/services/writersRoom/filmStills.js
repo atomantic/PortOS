@@ -197,7 +197,7 @@ async function loadStillsInput(workId, input) {
   const plan = filmStillsPlan(manifest, body, input, { characters, places, inFlight });
   const target = await resolveStillsTarget(settings, input);
   if (plan.refine && !referenceCapacity(target)) {
-    throw fail('This renderer takes no input image, so it cannot refine a still. Choose another renderer.', 422, 'FILM_REFINE_UNSUPPORTED');
+    throw fail('This renderer takes no input image, so it cannot edit a still. Choose another renderer.', 422, 'FILM_REFINE_UNSUPPORTED');
   }
   return { plan, target, settings };
 }

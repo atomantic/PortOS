@@ -249,9 +249,14 @@ Stills, clips and some voices cost money or quota. You choose the provider, and
 the page shows what will be sent before you start. You can also render on your
 own machine.
 
-A clip can be refined, or its motion borrowed for a new performance with a
-connected [Runway](../RUNWAY_MODELS.md) workspace. Both add a new take and leave
-the original alone. See [video generation](video-generation.md) for renderers.
+A clip or still on screen can be rendered again or edited. **Edit this clip**
+sends it to a video edit model such as Gemini Omni with your instruction and any
+cast, environment, object or gallery pictures you pick. **Edit this still** does
+the same with an image model. A clip's motion can also be borrowed for a new
+performance with a connected [Runway](../RUNWAY_MODELS.md) workspace. Each adds a
+new take and leaves the original alone. The shot page offers the same two edits
+beside **Shot editor**. See
+[video generation](video-generation.md) for renderers.
 
 An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was

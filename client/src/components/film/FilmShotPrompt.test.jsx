@@ -276,3 +276,23 @@ describe('Guide-only cast sheets (#27729)', () => {
     expect(choose).toHaveBeenCalledWith(option('two.png'));
   });
 });
+
+it('edits the take on screen from the shot page, once the draft is saved', () => {
+  const onEditTake = vi.fn();
+  const clip = { name: 'Take 1', video: true, filename: 'v.mp4', src: '/v.mp4' };
+  const still = { name: 'Still', video: false, filename: 's.png', src: '/s.png' };
+  const panel = (props) => (
+    <FilmTakesPromptPanel workId="w" shot={shot} take={clip} choices={[]} shortfalls={new Map()} changeTakes={vi.fn()} onTryFiles={vi.fn()}
+      onGenerate={null} generateBlocked={false} onOpenEditor={vi.fn()} onEditTake={onEditTake} {...props} />
+  );
+  const { rerender } = render(panel());
+  fireEvent.click(screen.getByRole('button', { name: 'Edit clip' }));
+  expect(onEditTake).toHaveBeenLastCalledWith(clip);
+  rerender(panel({ take: still }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit still' }));
+  expect(onEditTake).toHaveBeenLastCalledWith(still);
+  rerender(panel({ editBlocked: 'Save the draft before editing a take.' }));
+  expect(screen.getByRole('button', { name: 'Edit clip' })).toBeDisabled();
+  rerender(panel({ take: { ...still, review: 'rejected' } }));
+  expect(screen.queryByRole('button', { name: 'Edit still' })).toBeNull();
+});

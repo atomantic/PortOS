@@ -56,7 +56,7 @@ const sourceUnavailable = (message) => new ServerError(message, { status: 422, c
 export async function refinementSource(clip) {
   const name = clip?.filename;
   if (!isSafeFilename(name, ['.mp4', '.mov'])) {
-    throw sourceUnavailable('This take needs a local MP4 or MOV file before it can be refined.');
+    throw sourceUnavailable('This take needs a local MP4 or MOV file before it can be edited.');
   }
   const path = join(PATHS.videos, name);
   const file = await lstat(path).catch(() => null);
@@ -75,7 +75,7 @@ const blocked = (code, message) => ({ code, message });
  */
 export async function planClipRefinement({ settings, source, input, loadReferences, unpricedNeedsAcceptance = false }) {
   const model = clipRefinementModels(settings).find((entry) => entry.id === input.backend);
-  if (!model?.enabled) throw new ServerError('Enable the selected video backend in Settings before refining clips.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
+  if (!model?.enabled) throw new ServerError('Enable the selected video backend in Settings before editing clips.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
   if (input.expectedSourceRevision && input.expectedSourceRevision !== source.revision) {
     throw new ServerError('The source clip changed since the preview. Preview again before submitting.', { status: 409, code: 'CLIP_REFINEMENT_SOURCE_STALE' });
   }
@@ -94,7 +94,7 @@ export async function planClipRefinement({ settings, source, input, loadReferenc
   const offered = imageIds.length ? await loadReferences() : null;
   const castReferences = imageIds.map((id) => {
     const ref = offered.get(id);
-    if (!ref) throw new ServerError('A selected image is no longer available for this shot. Reopen Refine clip and pick it again.', { status: 409, code: 'CLIP_REFINEMENT_REFERENCE_UNAVAILABLE' });
+    if (!ref) throw new ServerError('A selected image is no longer available for this shot. Reopen Edit clip and pick it again.', { status: 409, code: 'CLIP_REFINEMENT_REFERENCE_UNAVAILABLE' });
     return { id, path: ref.path, label: ref.label || '' };
   });
   // fal checks the take's real length, size and frame rate before anything is uploaded.
@@ -185,9 +185,13 @@ export async function clipRefinementPreview(plan) {
   };
 }
 
+// The pictures sent, in order: the same words with other references is another edit.
+const referencePaths = (params) => JSON.stringify((params.castReferences ?? []).map(({ path }) => path));
+
 const sameRefinement = (job, params, matches) => (job.status === 'queued' || job.status === 'running')
   && job.params?.refinement?.sourceId === params.refinement.sourceId && job.params.prompt === params.prompt
-  && job.params.modelId === params.modelId && matches(job);
+  && job.params.modelId === params.modelId && Boolean(job.params.generateAudio) === Boolean(params.generateAudio)
+  && referencePaths(job.params) === referencePaths(params) && matches(job);
 
 /**
  * Queue a planned refinement with its editor's tag. A blocker refuses it (409), as does the same edit of the

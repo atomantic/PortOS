@@ -12,9 +12,9 @@ import FilmStillForm from './FilmStillForm.jsx';
 /**
  * `entry` is the shot's saved finishing and `onPatch(patch)` saves into it; without `onPatch` the shot's own references
  * and end frame are not offered. `cast` is `useFilmPromptCast`'s answer, read once `onOpen` says a form is showing.
- * `onSaved(work, base)` takes the script a finished loop was filed in.
+ * `onSaved(work, base)` takes the script a finished loop was filed in. `onEdit` opens the edit of the take on screen, and `editBlocked` says why it can't yet.
  */
-export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved }) {
+export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null, entry = null, onPatch = null, cast = null, moodBoardId = null, onOpen, onSaved, onEdit = null, editBlocked = null }) {
   const [panel, setPanel] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const target = useFilmClipRenderer();
@@ -56,6 +56,12 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
         {panel !== 'clip' && (
           <button type="button" className="port-studio-btn" aria-expanded={panel === 'loop'} disabled={Boolean(reason) && panel !== 'loop'}
             onClick={() => show(panel === 'loop' ? null : 'loop')}>Make GIF loop</button>
+        )}
+        {onEdit && panel === null && (
+          <button type="button" className="port-studio-btn" disabled={Boolean(editBlocked)}
+            title={editBlocked ?? 'Send this take to a model with what to change. The result is a new take.'} onClick={onEdit}>
+            {take.video ? 'Edit this clip' : 'Edit this still'}
+          </button>
         )}
       </div>
       {reason && !panel && <p className="text-[11px] text-port-text-muted">{reason}</p>}

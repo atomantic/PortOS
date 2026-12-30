@@ -108,9 +108,9 @@ function buildTakeActions({
     },
     onRefine && {
       key: 'refine', placement: 'menu', group: 'Create', icon: PencilLine,
-      label: frameTake ? 'Refine take' : take.use === 'motion-reference' ? 'Refine from guide' : 'Refine clip',
+      label: frameTake ? 'Edit take' : take.use === 'motion-reference' ? 'Edit from guide' : 'Edit clip',
       disabled: busy || refineDisabled,
-      title: frameTake ? 'Refine this image with an instruction without selecting it' : 'Send this clip, a prompt and optional images to a video edit model',
+      title: frameTake ? 'Change this image with an instruction, without selecting the result' : 'Send this clip, a prompt and optional images to a video edit model',
       onClick: () => onRefine(take),
     },
     extendModel && {

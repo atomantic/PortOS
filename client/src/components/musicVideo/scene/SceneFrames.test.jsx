@@ -45,8 +45,8 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
   const { rerender } = frames(props);
   const candidate = () => within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp'));
   fireEvent.click(candidate().getByRole('button', { name: `More actions for ${kind === 'image' ? 'frame' : 'end frame'} take 1` }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Refine take' }));
-  expect(screen.getByRole('button', { name: 'View refinement source full size' }).querySelector('img').getAttribute('src')).toBe('/data/images/candidate.png');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit take' }));
+  expect(screen.getByRole('button', { name: 'View the picture being edited full size' }).querySelector('img').getAttribute('src')).toBe('/data/images/candidate.png');
   const input = screen.getByRole('textbox', { name: /What to change/ });
   expect(document.activeElement).toBe(input);
   fireEvent.change(input, { target: { value: '  Raise the hand\nKeep the lighting  ' } });
@@ -57,16 +57,16 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
   await waitFor(() => expect(previewImagePrompt).toHaveBeenCalledWith(expect.objectContaining({
     musicVideo: expect.objectContaining({ leadImageId: 'candidate.png', refine: true, includeReferences: false }),
   }), expect.anything()));
-  fireEvent.click(screen.getByRole('button', { name: /Render refined/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Render edited/ }));
   expect(onGenerate).toHaveBeenLastCalledWith(shot, { referenceImageId: 'candidate.png', refine: '  Raise the hand\nKeep the lighting  ', includeReferences: false });
   expect(onSelectTake).not.toHaveBeenCalled();
   expect(candidate().queryByText('In use')).toBeNull();
 
   fireEvent.click(candidate().getByRole('button', { name: `More actions for ${kind === 'image' ? 'frame' : 'end frame'} take 1` }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Refine take' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit take' }));
   fireEvent.change(screen.getByRole('textbox', { name: /What to change/ }), { target: { value: 'Change the hat' } });
   fireEvent.change(screen.getByLabelText('Edit with'), { target: { value: FAL_FEATURED_EDIT_MODEL_IDS[1] } });
-  fireEvent.click(screen.getByRole('button', { name: /Render refined/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Render edited/ }));
   expect(onGenerate).toHaveBeenLastCalledWith(shot, {
     referenceImageId: 'candidate.png',
     refine: 'Change the hat',
@@ -75,7 +75,7 @@ it.each(['image', 'endImage'])('refines an unselected %s take with optional shot
 
   rerender(<SceneFrames {...props} index={0} endFrames onEditLocal={vi.fn()} onSave={vi.fn()} generatingFrame generatingEndFrame />);
   fireEvent.click(candidate().getByRole('button', { name: `More actions for ${kind === 'image' ? 'frame' : 'end frame'} take 1` }));
-  expect(screen.getByRole('menuitem', { name: 'Refine take' }).disabled).toBe(true);
+  expect(screen.getByRole('menuitem', { name: 'Edit take' }).disabled).toBe(true);
 });
 
 it('edits and saves each frame prompt on blur', () => {
@@ -110,7 +110,7 @@ it('names the references Codex would omit for each frame and updates when the so
   expect(notices[0].textContent).not.toContain('Reference 4');
   expect(notices[1].textContent).toContain('Reference 4, Reference 5');
 
-  fireEvent.click(screen.getAllByRole('button', { name: 'Refine' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
   notices = screen.getAllByText(/If this frame uses Codex/);
   expect(notices[1].textContent).toContain('Reference 4, Reference 5');
 
@@ -138,7 +138,7 @@ it('does not flag references already covered by the source frame', () => {
   frames({ project: { id: 'mv-example', visualSpec: { references } },
     scene: { ...scene, frameReferenceIds: references.map(ref => ref.id) } });
   expect(screen.queryByText(/If this frame uses Codex/)).toBeNull();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Refine' })[0]);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
   expect(screen.queryByText(/If this frame uses Codex/)).toBeNull();
 });
 
@@ -368,7 +368,7 @@ it('uses the shared Render on control for Refine and offers only its one-off edi
   const shot = { ...scene, takes: [{ takeId: 'candidate', kind: 'image', assetId: 'candidate.png', status: 'candidate' }] };
   frames({ project: { id: 'mv-example' }, scene: shot, onGenerateFrame: onGenerate });
   fireEvent.click(within(screen.getAllByRole('listitem').find((item) => item.querySelector('img')?.getAttribute('src') === '/data/image-thumbnails/candidate.webp')).getByRole('button', { name: /^More actions for frame take/ }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Refine take' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit take' }));
   const form = within(screen.getByRole('textbox', { name: /What to change/ }).closest('form'));
   expect(form.getAllByRole('combobox')).toEqual([form.getByLabelText('Edit with')]);
   const renderOn = screen.getByRole('combobox', { name: 'Render on' });
@@ -377,6 +377,6 @@ it('uses the shared Render on control for Refine and offers only its one-off edi
   fireEvent.change(renderOn, { target: { value: 'grok' } });
   expect(form.getByRole('combobox', { name: 'Edit with' })).toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox', { name: /What to change/ }), { target: { value: 'Raise the hand' } });
-  fireEvent.click(screen.getByRole('button', { name: /Render refined/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Render edited/ }));
   expect(onGenerate).toHaveBeenLastCalledWith(shot, expect.objectContaining({ refine: 'Raise the hand', imageTarget: { mode: 'grok' } }));
 });

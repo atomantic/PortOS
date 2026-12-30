@@ -244,5 +244,8 @@ describe('preview and submit contract', () => {
       await mutateProjectRecord(projectId, (current) => ({ project: { ...current, productionPolicy: undefined } }));
     }
     expect(stub.enqueueJob).not.toHaveBeenCalled();
+    // The same words sent with another picture are another edit.
+    stub.jobs[0].params.castReferences = [{ path: join(PATHS.images, 'other.png'), label: 'Other' }];
+    expect((await request(app).post(clipUrl).send(body)).status).toBe(202);
   });
 });

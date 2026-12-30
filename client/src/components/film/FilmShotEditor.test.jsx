@@ -127,18 +127,18 @@ it('opens the shot\'s continuity ledger on the saved draft and holds binding whi
   expect(getContinuityLedger).toHaveBeenCalledWith({ kind: 'film', id: 'work-1', draftId: 'draft-1' }, { silent: true });
 });
 
-// #25120: Refine clip edits a saved clip take; the request is checked against the saved script.
-it('offers Refine clip on a saved clip take only, and waits for unsaved script edits', () => {
+// #25120: Edit clip edits a saved clip take; the request is checked against the saved script.
+it('offers Edit clip on a saved clip take only, and waits for unsaved script edits', () => {
   const onRefine = vi.fn();
   const { unmount } = renderEditor([clip, saved(null)], { onRefine });
-  fireEvent.click(screen.getByRole('button', { name: 'Refine clip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit clip' }));
   expect(onRefine).toHaveBeenCalledWith(clip);
   unmount();
   renderEditor([saved(null)], { onRefine });
-  expect(screen.queryByRole('button', { name: 'Refine clip' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit clip' })).not.toBeInTheDocument();
   renderEditor([clip], { onRefine, dirty: true });
-  expect(screen.getByRole('button', { name: 'Refine clip' })).toHaveAttribute('title', 'Save the draft before refining a clip.');
-  expect(screen.getByRole('button', { name: 'Refine clip' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit clip' })).toHaveAttribute('title', 'Save the draft before editing a clip.');
+  expect(screen.getByRole('button', { name: 'Edit clip' })).toBeDisabled();
 });
 
 const priorClip = { ...clip, name: 'Prior motion', filename: 'prior.mp4', src: '/data/videos/prior.mp4' };
@@ -419,4 +419,24 @@ it('saves a take note on leaving the field and rejects only the takes the shot d
   expect(onRejectUnused).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Reject 1' }));
   expect(onRejectUnused).toHaveBeenCalledWith([takes[2]]);
+});
+
+it('edits the take on screen from one button, and opens on the still it was asked to edit', async () => {
+  const onRefine = vi.fn();
+  const props = { workId: 'w', onRefine, inlineRender: { stable: true, blocked: null, revision: { id: 'd1', contentHash: 'h', finishing: {} }, stillJobs: [], clipJobs: [] } };
+  const first = renderEditor([clip, saved(null)], props);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit this clip' }));
+  expect(onRefine).toHaveBeenCalledWith(clip);
+  expect(screen.queryByRole('button', { name: 'Edit clip' })).toBeNull();
+  first.unmount();
+  const rejected = renderEditor([saved('rejected')], props);
+  expect(screen.queryByRole('button', { name: 'Edit this still' })).toBeNull();
+  rejected.unmount();
+  const button = renderEditor([saved(null)], props);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit this still' }));
+  expect(await screen.findByRole('button', { name: /^Render edited/ })).toBeInTheDocument();
+  button.unmount();
+  renderEditor([clip, saved(null)], { ...props, editStill: 'door.png' });
+  expect(await screen.findByRole('button', { name: /^Render edited/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit this still' })).toBeInTheDocument();
 });

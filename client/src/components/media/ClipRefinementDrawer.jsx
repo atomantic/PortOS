@@ -1,4 +1,4 @@
-/** Refine clip drawer (#25120): loads one take's refinement options, then hands them to the editor's form. */
+/** Edit clip drawer (#25120): loads one take's refinement options, then hands them to the editor's form. */
 import { useEffect, useState } from 'react';
 import Drawer from '../Drawer.jsx';
 
@@ -17,7 +17,7 @@ export default function ClipRefinementDrawer({ loadKey, load, onClose, children 
   }, [loadKey, retry]);
   const retryLoad = () => { setState({ data: null, error: null }); setRetry((value) => value + 1); };
   return (
-    <Drawer open onClose={onClose} closeLabel="Close clip refinement" title="Refine clip" size="lg">
+    <Drawer open onClose={onClose} closeLabel="Close clip edit" title="Edit clip" size="lg">
       {state.data ? children(state.data)
         : state.error ? (
           <div className="space-y-2">
