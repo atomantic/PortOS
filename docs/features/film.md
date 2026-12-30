@@ -273,9 +273,12 @@ one moment of it:
 5. Check the change in length, the sync note and the pictures at each cut, then
    apply it or cancel. Undo takes the whole edit back in one step.
 
-Overlays and audio tracks keep their time in both edits. After an insert, move
-the ones that belong to later picture yourself. The take brings its own sound
-unless you choose **Picture only**.
+Overlays and audio tracks keep their time in both edits, unless they are
+[attached to a clip](#keep-an-overlay-or-sound-with-a-clip). Attached ones move
+with their clip, and the editor asks first when the edit takes away or divides
+the picture they belong to. After an insert, move the others that belong to later
+picture yourself. The take brings its own sound unless you choose
+**Picture only**.
 
 | Key | In the source monitor |
 | --- | --- |
@@ -286,6 +289,19 @@ unless you choose **Picture only**.
 
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
+
+### Keep an overlay or sound with a clip
+
+In Video Timeline, an overlay or sound is pinned to program time: moving or
+trimming clips does not move it. To keep it with a clip, select it and choose
+**Attach to clip at playhead**, or pick a **Clip** and choose **Attach to this
+clip**. It stays where it is and from then on moves with that clip. PortOS
+attaches nothing by itself, so the film's score and mix stay put. **Detach and
+keep this time** pins it again. When you trim, split or remove a clip around
+something attached to it, or a move would put it outside the timeline, the
+editor asks before it changes anything: stay with the clip, detach, or remove
+it from the timeline. **Update cut** keeps attachments to the shots that the
+film still has and names the ones it had to detach.
 
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other

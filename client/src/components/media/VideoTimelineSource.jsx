@@ -79,15 +79,17 @@ export default function VideoTimelineSource({ source, onMark, onClose, onStart, 
   const apply = async () => {
     playersRef.current.stopCut?.();
     setBusy(true);
-    const refusal = await sourceEdit.apply(plan, playheadRef.current, () => mounted.current && planRef.current === plan);
+    const done = { text: `${plan.mode === 'insert' ? 'Inserted' : 'Overwrote'} ${(plan.endSec - plan.startSec).toFixed(2)}s at ${formatTimecode(plan.startSec)}. Undo takes it back.` };
+    const refusal = await sourceEdit.apply(plan, playheadRef.current, () => mounted.current && planRef.current === plan, () => {
+      if (mounted.current) setNotice(done);
+    });
     if (!mounted.current) return;
     setBusy(false);
     if (refusal?.canceled) return;
     showPlan(null);
-    const done = plan.mode === 'insert' ? 'Inserted' : 'Overwrote';
-    setNotice(refusal
-      ? { text: refusal.reason, error: true, outdated: refusal.outdated }
-      : { text: `${done} ${(plan.endSec - plan.startSec).toFixed(2)}s at ${formatTimecode(plan.startSec)}. Undo takes it back.` });
+    // Asked: the page shows a question about what is attached to the picture, and the edit waits for it.
+    if (refusal?.asked) setNotice(null);
+    else setNotice(refusal ? { text: refusal.reason, error: true, outdated: refusal.outdated } : done);
   };
 
   const keys = {

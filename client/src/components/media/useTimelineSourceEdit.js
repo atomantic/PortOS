@@ -6,7 +6,7 @@
  */
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getVideoHistoryByIds } from '../../services/apiImageVideo.js';
-import { insertSyncImpact, planSourceEdit, sameSourceEdit } from '../../lib/videoTimelineSourceEdit.js';
+import { attachmentImpact, insertSyncImpact, planSourceEdit, sameSourceEdit } from '../../lib/videoTimelineSourceEdit.js';
 
 const CHANGED = 'The cut or the playhead changed after this preview, so nothing was applied. Preview the edit again.';
 const OUTDATED = 'This cut was changed outside this page, so nothing was applied. Load the saved version, then preview the edit again.';
@@ -28,11 +28,15 @@ export default function useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, 
       replaced: planned.replaced.map(({ segment, sec }) => ({ name: name(segment), sec })),
       split: planned.split && name(planned.split),
       sync: mode === 'insert' ? insertSyncImpact(lanes, planned.startSec) : null,
+      attached: attachmentImpact(lanes, planned.segments, latest.current.metaFor),
     };
   }, [lanesRef]);
 
-  /** Resolves to null when applied, `{ canceled }`, or `{ reason, outdated }`. `isCurrent` says whether the preview is still open. */
-  const apply = useCallback(async (previewed, playheadSec, isCurrent) => {
+  /**
+   * Resolves to null when applied, `{ canceled }`, `{ reason, outdated }`, or `{ asked }` when the user first has to decide about
+   * attached overlays and sounds; `onApplied` then runs once they applied it. `isCurrent` says whether the preview is still open.
+   */
+  const apply = useCallback(async (previewed, playheadSec, isCurrent, onApplied) => {
     const { source, mode } = previewed;
     const { clip } = source;
     const rows = await getVideoHistoryByIds([clip.id], { silent: true }).catch(() => null);
@@ -48,11 +52,14 @@ export default function useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, 
 
     keepClip(record);
     const name = latest.current.entryName('segment', { type: 'clip', clipId: clip.id }, record);
-    updateLanes((prev) => ({ ...prev, segments: fresh.segments }), mode === 'insert' ? `insert of ${name}` : `overwrite with ${name}`, {
+    const applied = updateLanes((prev) => ({ ...prev, segments: fresh.segments }), mode === 'insert' ? `insert of ${name}` : `overwrite with ${name}`, {
       select: fresh.undoKey ? { lane: 'segment', key: fresh.undoKey, inPlace: true } : undefined,
+      onApplied: () => {
+        setSelection({ lane: 'segment', key: fresh.key, show: true, inPlace: true });
+        onApplied?.();
+      },
     });
-    setSelection({ lane: 'segment', key: fresh.key, show: true, inPlace: true });
-    return null;
+    return applied === false ? { asked: true } : null;
   }, [plan, lanesRef, outdatedRef, keepClip, updateLanes, setSelection]);
 
   return { plan, apply };

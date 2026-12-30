@@ -200,7 +200,7 @@ describe('save helpers', () => {
   });
 
   it('sends every lane even when empty, so clearing one actually persists', () => {
-    expect(timelinePatch({})).toEqual({ segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } });
+    expect(timelinePatch({})).toEqual({ segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] }, supportsAttachments: true });
   });
 });
 describe('clampTrim', () => {

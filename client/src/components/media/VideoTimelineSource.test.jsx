@@ -21,7 +21,7 @@ function setup({ clip = take, options, apply = vi.fn(async () => null) } = {}) {
     plan: vi.fn((mode, source, playheadSec) => {
       const plan = planSourceEdit({ mode, source, playheadSec, segments: lanes.segments, metaFor: () => placed });
       return plan.reason ? plan : {
-        ...plan, split: plan.split && 'Harbor', replaced: plan.replaced.map(({ sec }) => ({ name: 'Harbor', sec })), sync: insertSyncImpact(lanes, plan.startSec),
+        ...plan, split: plan.split && 'Harbor', replaced: plan.replaced.map(({ sec }) => ({ name: 'Harbor', sec })), sync: insertSyncImpact(lanes, plan.startSec), attached: { moved: 0, asked: 0 },
       };
     }),
     apply,

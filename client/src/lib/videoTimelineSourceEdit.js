@@ -2,12 +2,14 @@
  * Plan an insert or overwrite of a marked source range at the playhead of a Video Timeline. Pure: nothing changes until the plan is applied.
  *
  * Insert splits the clip under the playhead and moves later picture. Overwrite replaces the picture the range covers and
- * keeps the length of the cut. Overlays and audio stay at their time in both. Positions follow the lanes as they play
- * (`resolvePlaybackLanes`), so the plan, the preview and the export agree. Untouched segments keep their identity.
+ * keeps the length of the cut. Overlays and audio stay at their time in both, unless they are attached to a clip.
+ * Positions follow the lanes as they play (`resolvePlaybackLanes`), so the plan, the preview and the export agree.
+ * Untouched segments keep their identity.
  */
 
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { minTrimSec } from '../../../server/lib/video/videoTimelineSourceSpans.js';
+import { freeEntries, resolveAttachments } from '../../../server/lib/video/videoTimelineAttachments.js';
 import { splitShotEffects } from '../../../server/lib/film/shotText.js';
 import { clipSpeedRate } from './musicVideoLayers.js';
 import { clamp } from './formatters.js';
@@ -164,8 +166,19 @@ export function planSourceEdit({ mode, segments, metaFor, playheadSec, source })
 export const sameSourceEdit = (a, b) => a.mode === b.mode && a.startSec === b.startSec && a.endSec === b.endSec
   && JSON.stringify(a.segments.map(stripKey)) === JSON.stringify(b.segments.map(stripKey));
 
-/** The overlays and audio tracks an insert leaves behind: they play on after its start while the picture under them moves. */
+/** The overlays and audio tracks an insert leaves behind: attached to no clip, they play on after its start while the picture under them moves. */
 export function insertSyncImpact({ overlays, audio }, startSec) {
-  const playsOn = (entry) => (entry.startSec || 0) + (entry.durationSec || 0) > startSec + 1e-6;
+  const playsOn = (entry) => !entry.attachment && (entry.startSec || 0) + (entry.durationSec || 0) > startSec + 1e-6;
   return { overlays: (overlays || []).filter(playsOn).length, tracks: (audio?.tracks || []).filter(playsOn).length };
+}
+
+/** What an edit of the video lane does to the entries attached to clips: how many move along, and how many the user has to decide about. */
+export function attachmentImpact(lanes, segments, metaFor) {
+  const { lanes: next, members, refused } = resolveAttachments(lanes, { ...lanes, segments }, {
+    newId: () => laneKey('new', 0), sourceDurationFor: (clipId) => historySourceDuration(metaFor(clipId)),
+  });
+  const asked = new Set([...members, ...refused].map(({ id }) => id));
+  const starts = new Map(freeEntries(lanes).map(({ entry }) => [entry.placementId, entry.startSec]));
+  const moved = freeEntries(next).filter(({ entry }) => entry.attachment && !asked.has(entry.placementId) && entry.startSec !== starts.get(entry.placementId));
+  return { moved: moved.length, asked: asked.size };
 }

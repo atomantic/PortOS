@@ -399,6 +399,66 @@ it('takes out the sound the film no longer has when a cut is updated, and keeps 
   expect((await getProject(cut.id)).audio.tracks.map(track => track.assetFile)).toEqual(['film-dialogue-2.wav', 'mine.wav']);
 });
 
+it('keeps attachments to the shots that an updated cut still has, and reports the others (#27858)', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Attached Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const shot = (id, sec) => `[[SHOT ${id} ${sec}s]]\n[[TAKE ${id}.png]]\nWait.\n`;
+  const draftOf = async (...shots) => {
+    const { body } = await request(app).put(`${base}/draft`).send({ body: `INT. ROOM\n${shots.join('')}` });
+    return body.drafts.find(item => item.id === body.activeDraftVersionId);
+  };
+  await Promise.all([...['a', 'b', 'c', 'logo'].map(name => ['images', `${name}.png`]), ...['score', 'cue', 'mine'].map(name => ['music', `${name}.wav`])].map(async ([area, name]) => {
+    await mkdir(join(ROOT(), area), { recursive: true });
+    await writeFile(join(ROOT(), area, name), 'fixture');
+  }));
+  const draft = await draftOf(shot('a', 2), shot('b', 3), shot('c', 2));
+  const bind = async (id, tracks, baseRevision) => (await request(app).put(`${base}/versions/${id}/soundtrack`).send({ tracks, baseRevision })).body;
+  const score = { role: 'score', filename: 'score.wav' };
+  const cue = { role: 'effects', id: 'cue-1', filename: 'cue.wav', label: 'Door', durationSec: 1, offsetSec: 2.5, anchorShotId: 'b' };
+  const sound = await bind(draft.id, [score, cue], null);
+  const cut = (await request(app).post(`${base}/film-chapter-cut`)
+    .send({ draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: sound.revision, target: 'film' })).body;
+  // Film attaches nothing itself, and its shots keep their ids from one version to the next.
+  expect(cut.segments.map(segment => segment.placementId)).toEqual(['shot-a', 'shot-b', 'shot-c']);
+  expect(cut.audio.tracks.map(track => track.attachment)).toEqual([undefined, undefined]);
+
+  const link = parentId => ({ attachment: { parentId, offsetSec: 0 } });
+  const logo = { assetKind: 'images', assetFile: 'logo.png', durationSec: 1 };
+  const [scoreTrack, cueTrack] = cut.audio.tracks;
+  const mine = { assetKind: 'music', assetFile: 'mine.wav', label: 'Mine', startSec: 5.5, durationSec: 1 };
+  const edited = await request(app).patch(`/api/video-timeline/projects/${cut.id}`).send({
+    overlays: [{ ...logo, startSec: 2.4, ...link('shot-b') }, { ...logo, startSec: 0.5 }],
+    audio: { tracks: [scoreTrack, { ...cueTrack, startSec: 2.75, ...link('shot-b') }, { ...mine, ...link('shot-c') }, { ...cueTrack, placementId: 'second-door', startSec: 6 }] },
+    supportsAttachments: true, expectedUpdatedAt: cut.updatedAt,
+  });
+  expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+
+  const update = async (next, revision, expectedUpdatedAt) => {
+    const res = await request(app).post(`${base}/film-cuts/${cut.id}/update`)
+      .send({ draftId: next.id, contentHash: next.contentHash, soundtrackRevision: revision, expectedUpdatedAt });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return res.body;
+  };
+  // Shot b now opens the film and shot c is out of it.
+  const next = await draftOf(shot('b', 3), shot('a', 2));
+  const { project, detached } = await update(next, (await bind(next.id, [score, cue], next.soundtrack?.revision ?? null)).revision, edited.body.updatedAt);
+  expect(project.segments.map(segment => segment.placementId)).toEqual(['shot-b', 'shot-a']);
+  expect(project.overlays).toMatchObject([{ startSec: 0.4, attachment: { parentId: 'shot-b', offsetSec: 0.4 } }, { startSec: 0.5 }]);
+  expect(project.audio.tracks).toMatchObject([
+    { assetFile: 'score.wav', startSec: 0, placementId: scoreTrack.placementId },
+    { assetFile: 'cue.wav', startSec: 0.75, placementId: cueTrack.placementId, attachment: { parentId: 'shot-b', offsetSec: 0.75 } },
+    { assetFile: 'mine.wav', startSec: 5.5 },
+    { assetFile: 'cue.wav', startSec: 6, placementId: 'second-door' },
+  ]);
+  expect([project.overlays[1], project.audio.tracks[0], project.audio.tracks[2]].some(entry => entry.attachment)).toBe(false);
+  expect(detached).toEqual([{ lane: 'audio', assetKind: 'music', assetFile: 'mine.wav', label: 'Mine', startSec: 5.5, durationSec: 1, reason: 'picture-gone' }]);
+
+  // The film drops its own cue, which was attached by hand: it goes, and that is said.
+  const silent = await update(next, (await bind(next.id, [score], (await request(app).get(base)).body.drafts.find(item => item.id === next.id).soundtrack.revision)).revision, project.updatedAt);
+  expect(silent.project.audio.tracks.map(track => track.placementId)).toEqual([scoreTrack.placementId, project.audio.tracks[2].placementId, 'second-door']);
+  expect(silent.detached).toMatchObject([{ assetFile: 'cue.wav', reason: 'removed' }]);
+});
+
 it('prepares a film longer than ten minutes with its score', async () => {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example feature', kind: 'screenplay' })).body;
   const base = `/api/writers-room/works/${work.id}`;
