@@ -62,6 +62,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
   const [issued, setIssued] = useState(null);
   const [confirmRevoke, setConfirmRevoke] = useState(null);
   const [confirmRotate, setConfirmRotate] = useState(false);
+  const [conflict, setConflict] = useState('');
   const issueButtonRef = useRef(null);
 
   const load = () => Promise.all([
@@ -87,6 +88,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
   const selectApp = nextAppId => {
     const existing = credentials?.find(entry => entry.appId === nextAppId);
     setConfirmRotate(false);
+    setConflict('');
     if (existing) {
       setSources(Array.isArray(existing.sources) ? [...existing.sources] : DEFAULT_SOURCES);
       setActorPresets(Array.isArray(existing.actorPresets) ? existing.actorPresets.filter(id => presetIds.includes(id)) : []);
@@ -100,13 +102,21 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
   };
   const issue = () => {
     setBusy(true);
-    issueManagedUntrustedCredential(appId, { sources, actorPresets, repoScan, ttlDays: Number(ttlDays) })
+    const expectedCreatedAt = existingCredential ? existingCredential.createdAt : null;
+    issueManagedUntrustedCredential(appId, { sources, actorPresets, repoScan, ttlDays: Number(ttlDays), expectedCreatedAt })
       .then(({ credential, ...record }) => {
         setIssued({ appId: record.appId, credential });
         setCredentials(current => [...(current || []).filter(entry => entry.appId !== record.appId), record]);
         setConfirmRotate(false);
+        setConflict('');
       })
-      .catch(() => {})
+      .catch(err => {
+        if (err?.status === 409 || err?.code === 'MANAGED_UNTRUSTED_CREDENTIAL_CONFLICT') {
+          setConfirmRotate(false);
+          setConflict(err.message || 'Credentials changed in another session. Review the updated list before continuing.');
+          return load();
+        }
+      })
       .finally(() => setBusy(false));
   };
   const revoke = id => {
@@ -115,7 +125,10 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
       .then(() => {
         setCredentials(current => (current || []).filter(entry => entry.appId !== id));
         if (issued?.appId === id) setIssued(null);
-        if (appId === id) setConfirmRotate(false);
+        if (appId === id) {
+          setConfirmRotate(false);
+          setConflict('');
+        }
         toast.success('Credential revoked');
       })
       .catch(() => {})
@@ -128,6 +141,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
       value={error ? <span className="text-port-warning">Unavailable</span> : issued ? 'Copy credential' : credentials ? formatCount(credentials.length) : 'Loading…'}>
       <p className="text-xs text-port-text-muted max-w-2xl">Grant a local app access to selected sources, presets and scans. Credentials work only on this machine and never grant host control.</p>
       {error && <p role="alert" className="text-xs text-port-warning">{error} <button type="button" onClick={load} className="underline pointer-coarse:min-h-11 pointer-coarse:px-2">Retry</button></p>}
+      {conflict && <p role="alert" data-testid="managed-untrusted-conflict" className="text-xs text-port-warning">{conflict}</p>}
       {issued && (
         <div className="rounded-lg border border-port-warning p-3 space-y-2" data-testid="managed-untrusted-issued">
           <p className="text-xs text-port-warning">Copy this credential for {appName(issued.appId)} now. It is shown once and PortOS keeps only its digest.</p>

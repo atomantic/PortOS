@@ -46,7 +46,7 @@ describe('managed app credentials card', () => {
     fireEvent.click(screen.getByTestId('managed-untrusted-repo-scan'));
     fireEvent.click(screen.getByTestId('managed-untrusted-issue'));
     await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenCalledWith('example-app', {
-      sources: ['social-message', 'social-reply'], actorPresets: ['reply-draft'], repoScan: true, ttlDays: 30,
+      sources: ['social-message', 'social-reply'], actorPresets: ['reply-draft'], repoScan: true, ttlDays: 30, expectedCreatedAt: null,
     }));
     expect(await screen.findByTestId('managed-untrusted-token')).toHaveTextContent(token);
     fireEvent.click(screen.getByTestId('managed-untrusted-copy'));
@@ -154,8 +154,44 @@ describe('managed app credentials card', () => {
     fireEvent.click(screen.getByTestId('managed-untrusted-issue'));
     fireEvent.click(screen.getByRole('button', { name: 'Rotate credential' }));
     await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenCalledWith('example-app', {
-      sources: ['github-pr', 'social-message'], actorPresets: ['reply-draft'], repoScan: false, ttlDays: 30,
+      sources: ['github-pr', 'social-message'], actorPresets: ['reply-draft'], repoScan: false, ttlDays: 30, expectedCreatedAt: 1,
     }));
+  });
+
+  it('refreshes and requires rotation confirmation when a stale issue collides with another tab (409)', async () => {
+    const tabBRecord = { ...record, sources: ['github-pr'], actorPresets: [], repoScan: false, createdAt: 42 };
+    getManagedUntrustedCredentials
+      .mockResolvedValueOnce({ credentials: [] })
+      .mockResolvedValueOnce({ credentials: [tabBRecord] });
+    const conflictError = Object.assign(new Error('A credential for this app already exists. Refresh to review and confirm rotation.'), {
+      status: 409,
+      code: 'MANAGED_UNTRUSTED_CREDENTIAL_CONFLICT',
+    });
+    issueManagedUntrustedCredential
+      .mockRejectedValueOnce(conflictError)
+      .mockResolvedValueOnce({ ...record, createdAt: 43, credential: token });
+
+    render(<ManagedUntrustedCredentialsCard />);
+    await openDisclosure('Managed app credentials');
+    const app = await screen.findByTestId('managed-untrusted-app');
+    fireEvent.change(app, { target: { value: 'example-app' } });
+    fireEvent.click(screen.getByTestId('managed-untrusted-issue'));
+
+    await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenCalledWith('example-app', {
+      sources: ['social-message', 'social-reply'], actorPresets: [], repoScan: false, ttlDays: 30, expectedCreatedAt: null,
+    }));
+    expect(await screen.findByTestId('managed-untrusted-conflict')).toHaveTextContent(/already exists/i);
+    expect(screen.getByTestId('managed-untrusted-list')).toHaveTextContent('Example App');
+    expect(screen.getByTestId('managed-untrusted-issue')).toHaveTextContent('Rotate credential');
+
+    // Now submitting opens rotation confirmation against the refreshed credential's createdAt.
+    fireEvent.click(screen.getByTestId('managed-untrusted-issue'));
+    expect(screen.getByTestId('managed-untrusted-rotate-confirm')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate credential' }));
+    await waitFor(() => expect(issueManagedUntrustedCredential).toHaveBeenLastCalledWith('example-app', {
+      sources: ['social-message', 'social-reply'], actorPresets: [], repoScan: false, ttlDays: 30, expectedCreatedAt: 42,
+    }));
+    expect(screen.queryByTestId('managed-untrusted-conflict')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the credential list cannot load', async () => {

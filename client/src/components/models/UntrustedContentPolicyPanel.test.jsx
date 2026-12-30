@@ -232,6 +232,60 @@ describe('content safety policy configuration', () => {
     }));
   });
 
+  it('resets provider atomically with incompatible or null local model and renders non-contradictory inherited model label', async () => {
+    getProviders.mockResolvedValueOnce({ providers: [
+      {
+        id: 'cloud-api', name: 'Cloud example', type: 'api', endpoint: 'https://example.com/v1',
+        defaultModel: 'cloud-default', models: ['cloud-default', 'cloud-alt'],
+      },
+      {
+        id: 'splash', name: 'Splash (local)', type: 'api', endpoint: 'http://127.0.0.1:8001/v1',
+        defaultModel: 'splash-default', models: ['splash-default', 'splash-alt'],
+      },
+    ] });
+    getSettings.mockResolvedValueOnce({ untrustedContent: {
+      defaults: { providerId: 'cloud-api', model: 'cloud-alt' },
+      sources: {
+        'github-pr': { providerId: 'splash', model: 'splash-alt', classifierMode: 'optional' },
+        'github-issue': { providerId: 'splash', model: null },
+      },
+    } });
+    render(<UntrustedContentPolicyPanel />);
+    const source = await screen.findByLabelText('Source');
+    fireEvent.change(source, { target: { value: 'github-pr' } });
+    expect(screen.getByLabelText('Analysis API provider')).toHaveValue('splash');
+    expect(screen.getByLabelText('Model')).toHaveValue('splash-alt');
+    expect(screen.getByText('Resolves to Splash (local) with model splash-alt.')).toBeInTheDocument();
+
+    // Resetting provider atomically drops both providerId and the incompatible splash-alt model.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset provider' }));
+    const provider = screen.getByLabelText('Analysis API provider');
+    const model = screen.getByLabelText('Model');
+    expect(provider).toHaveValue('');
+    expect(model).toHaveValue('');
+    expect(within(provider).getByRole('option', { name: 'Inherited · shared defaults — Cloud example' })).toBeInTheDocument();
+    const inheritedModelOption = within(model).getByRole('option', { name: 'Inherited · shared defaults — cloud-alt' });
+    expect(inheritedModelOption).toBeInTheDocument();
+    expect(inheritedModelOption.textContent).not.toContain('cloud-default');
+    expect(screen.getByText('Resolves to Cloud example with model cloud-alt.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset model' })).not.toBeInTheDocument();
+
+    // Resetting provider when the source pinned an explicit null model also clears model to re-inherit cloud-alt.
+    fireEvent.change(source, { target: { value: 'github-issue' } });
+    expect(screen.getByText('Resolves to Splash (local) with model splash-default.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset provider' }));
+    expect(screen.getByText('Resolves to Cloud example with model cloud-alt.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
+      defaults: { providerId: 'cloud-api', model: 'cloud-alt' },
+      sources: {
+        'github-pr': { classifierMode: 'optional' },
+        'github-issue': {},
+      },
+    }));
+  });
+
   it('resets provider and model overrides individually and keeps explicit Automatic selectable over a pinned default', async () => {
     getSettings.mockResolvedValueOnce({ untrustedContent: {
       defaults: { providerId: 'cloud-api', model: 'example-model' },
