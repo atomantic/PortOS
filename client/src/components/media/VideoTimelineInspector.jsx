@@ -17,6 +17,7 @@ import { MIN_MEDIA_SEC } from '../../../../server/lib/video/videoTimelineSourceS
 import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, imageLabel, MAX_FADE_SEC, OVERLAY_PLACE, segmentDuration, trimRefusal } from '../../lib/videoTimelineModel';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard';
+import VideoTimelineCutTools from './VideoTimelineCutTools';
 
 /**
  * Numeric input that commits on blur and on Enter. The draft buffer is what lets the user type
@@ -215,7 +216,7 @@ function StartField({ id, value, playheadRef, onCommit }) {
   );
 }
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, patchLane, removeFromLane, updateLanes, segments }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -313,6 +314,18 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           />
           <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }), 'look change')} />
         </>
+      )}
+
+      {selectedSegment && segments && (
+        <VideoTimelineCutTools
+          key={selectedSegment._key}
+          segments={segments}
+          segmentKey={selectedSegment._key}
+          metaFor={metaFor}
+          imageFor={imageFor}
+          isSegmentMissing={isSegmentMissing}
+          updateLanes={updateLanes}
+        />
       )}
 
       {selectedSegment && (

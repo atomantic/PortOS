@@ -398,6 +398,7 @@ function TimelineProjectEditor({ projectId }) {
               patchLane={patchLane}
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}
+              segments={segments}
             />
           )}
           {/* The library follows the settings when stacked and moves into
