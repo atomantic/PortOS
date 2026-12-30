@@ -8,7 +8,7 @@ const { fetchWithTimeout } = await import('../lib/fetchWithTimeout.js');
 const { maintenance } = await import('../lib/maintenanceAdmission.js');
 const {
   __resetGoogleTokenCache, awaitGoogleOperation, googleExpressModeRefusal, createGoogleOperationEntry, resolveGoogleConfig,
-  submitGoogleOperation, googleModelUrl, googlePost,
+  submitGoogleOperation, googleModelUrl, googlePost, checkGoogleModel,
 } = await import('./googleCloudApi.js');
 
 const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
@@ -55,6 +55,15 @@ describe('googleExpressModeRefusal', () => {
   });
 });
 
+describe('checkGoogleModel', () => {
+  it('never follows a redirect with the API key attached', async () => {
+    const config = resolveGoogleConfig({ videoGen: { google: { apiKey: 'AQ.example' } } });
+    fetchWithTimeout.mockResolvedValueOnce(json(200, {}));
+    expect(await checkGoogleModel(config, 'gemini-3-pro-image')).toEqual({ ok: true });
+    expect(fetchWithTimeout.mock.calls[0][1].redirect).toBe('error');
+  });
+});
+
 describe('googlePost', () => {
   it('signs a service account JWT once and reuses the token', async () => {
     const config = resolveGoogleConfig({ videoGen: { google: { apiKey: serviceAccount } } });
@@ -71,6 +80,7 @@ describe('googlePost', () => {
     const claims = JSON.parse(Buffer.from(assertion.split('.')[1], 'base64url').toString());
     expect(claims).toMatchObject({ iss: 'renderer@example-project.iam.gserviceaccount.com', scope: 'https://www.googleapis.com/auth/cloud-platform' });
     expect(fetchWithTimeout.mock.calls[2][1].headers.Authorization).toBe('Bearer tok-1');
+    expect(fetchWithTimeout.mock.calls.map(([, init]) => init.redirect)).toEqual(['error', 'error', 'error']);
   });
 
   it('marks a billed call unsettled on a lost response or 5xx, not on a 4xx', async () => {

@@ -156,6 +156,7 @@ export function createGoogleOAuthClient(options = {}) {
         headers: prepared.headers,
         body: prepared.body,
         signal: prepared.signal,
+        redirect: 'error',
       });
     } catch (error) {
       throw asTransportError(error);
