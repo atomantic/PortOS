@@ -340,6 +340,7 @@ export const QrCode = createIcon(nodes.QrCode);
 export const Quote = createIcon(nodes.Quote);
 export const Radio = createIcon(nodes.Radio);
 export const RadioTower = createIcon(nodes.RadioTower);
+export const Redo2 = createIcon(nodes.Redo2);
 export const RefreshCcw = createIcon(nodes.RefreshCcw);
 export const RefreshCw = createIcon(nodes.RefreshCw);
 export const Repeat = createIcon(nodes.Repeat);

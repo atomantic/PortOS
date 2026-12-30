@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import RenderDownloads from '../components/media/RenderDownloads.jsx';
+import VideoTimelineRedoButton from '../components/media/VideoTimelineRedoButton.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -10,7 +11,9 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
+import FitMusicToCut from '../components/media/FitMusicToCut';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
+import useSourceMonitor from '../components/media/useSourceMonitor.js';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
 import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
@@ -41,7 +44,7 @@ function TimelineProjectEditor({ projectId }) {
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
     setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane: removeEntry, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
-    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
+    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save, sourceEdit,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
@@ -68,6 +71,11 @@ function TimelineProjectEditor({ projectId }) {
     const library = document.getElementById('timeline-library');
     if (library.getBoundingClientRect().top > library.parentElement.getBoundingClientRect().top) library.scrollIntoView({ block: 'nearest' });
   };
+  const sourceMonitor = useSourceMonitor();
+  const matchFrameInSource = (clip, options) => {
+    flushSync(() => setShowLibrary(true));
+    sourceMonitor.openSource(clip, options);
+  };
   const inspectorRef = useRef(null);
   // The pressed button goes away with the entry, or with its fields in the inspector. The keyboard stays at the lanes.
   const removeFromLane = useCallback((lane, key) => {
@@ -81,7 +89,7 @@ function TimelineProjectEditor({ projectId }) {
   // subscribing the whole editor to the preview's animation-frame state.
   const playheadRef = useRef(0);
   // Lets the cut and the library stop each other.
-  const playersRef = useRef({ stopCut: null, stopLibrary: null });
+  const playersRef = useRef({ stopCut: null, stopLibrary: null, stopSource: null, stopFit: null });
   // Real lengths the browser measured for the beds' audio files, keyed by asset
   // identity (`music/<file>`). The preview resolves each placement against its
   // file's length exactly as the export's probe does; an asset with no entry
@@ -135,7 +143,7 @@ function TimelineProjectEditor({ projectId }) {
   };
 
   const ready = !loading && !error && !!project;
-  useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo });
+  useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo, onRedo: undoList.redo });
   useEffect(() => {
     const inspector = inspectorRef.current;
     // Only a tap on a clip in the lanes (no `inPlace`) brings the inspector into view.
@@ -287,6 +295,7 @@ function TimelineProjectEditor({ projectId }) {
                 >
                   <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> <span className="hidden sm:inline">Undo</span>
                 </button>
+                <VideoTimelineRedoButton history={undoList} />
                 {!saveError && (
                   <button type="button" className="port-studio-btn text-xs" disabled={(!unsaved && !nameChanged) || savePending}
                     onClick={() => { if (nameChanged) renameProject(nameDraft); if (unsaved) retrySave(); }}
@@ -379,6 +388,7 @@ function TimelineProjectEditor({ projectId }) {
             bedName={bedName}
             imageFor={imageFor}
             renderOnly={ready ? renderOnlyEffects(segments, project.finishing) : undefined}
+            onMatchFrame={matchFrameInSource}
           />
 
           {ready && (
@@ -398,12 +408,24 @@ function TimelineProjectEditor({ projectId }) {
               patchLane={patchLane}
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}
+              bedTools={selection?.lane === 'audio' && selected && !isBedMissing(selected) && segments.length > 0 ? (
+                <FitMusicToCut
+                  key={selected._key} projectId={projectId} bed={selected} bedName={bedName(selected)} tracks={audio.tracks} total={total}
+                  flush={flushForRender} playersRef={playersRef} refreshLibrary={library.retryMusic} updateLanes={updateLanes}
+                />
+              ) : null}
             />
           )}
           {/* The library follows the settings when stacked and moves into
               the left rail once all three columns fit. */}
           {ready && showLibrary && (
-            <VideoTimelineLibrary library={library} playheadRef={playheadRef} playersRef={playersRef} total={total} />
+            <VideoTimelineLibrary
+              library={library}
+              playheadRef={playheadRef}
+              playersRef={playersRef}
+              total={total}
+              monitor={{ ...sourceMonitor, sourceEdit, metaFor, onLoadSaved: loadSavedVersion }}
+            />
           )}
         </div>
       </div>

@@ -1,0 +1,60 @@
+{
+  "about": "Source monitor edits on synthetic 24 fps takes. The client suite plans `edit` on `before`, expects `after` and reads `frames` from the preview; the server suite renders `after` and reads `frames` from the MP4. A run is `count` output frames that show source frames `from`, `from + step` and so on.",
+  "fps": 24,
+  "takes": {
+    "11111111-1111-4111-8111-111111111111": { "numFrames": 240 },
+    "22222222-2222-4222-8222-222222222222": { "numFrames": 240 },
+    "33333333-3333-4333-8333-333333333333": { "numFrames": 288 }
+  },
+  "cases": [
+    {
+      "name": "insert inside a clip",
+      "edit": { "mode": "insert", "playheadSec": 4, "clipId": "33333333-3333-4333-8333-333333333333", "inSec": 2, "outSec": 5 },
+      "before": [{ "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 0, "outSec": 10, "volume": 1 }],
+      "after": [
+        { "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 0, "outSec": 4, "volume": 1, "fadeOutSec": 0 },
+        { "type": "clip", "clipId": "33333333-3333-4333-8333-333333333333", "inSec": 2, "outSec": 5, "volume": 1, "fadeInSec": 0, "fadeOutSec": 0 },
+        { "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 4, "outSec": 10, "volume": 1, "fadeInSec": 0 }
+      ],
+      "frames": [
+        { "clipId": "11111111-1111-4111-8111-111111111111", "from": 0, "step": 1, "count": 96 },
+        { "clipId": "33333333-3333-4333-8333-333333333333", "from": 48, "step": 1, "count": 72 },
+        { "clipId": "11111111-1111-4111-8111-111111111111", "from": 96, "step": 1, "count": 144 }
+      ]
+    },
+    {
+      "name": "overwrite across a reversed and a retimed clip",
+      "edit": { "mode": "overwrite", "playheadSec": 2, "clipId": "33333333-3333-4333-8333-333333333333", "inSec": 2, "outSec": 5 },
+      "before": [
+        { "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 1, "outSec": 5, "reverse": true, "volume": 1 },
+        { "type": "clip", "clipId": "22222222-2222-4222-8222-222222222222", "inSec": 0, "outSec": 8, "speedFps": 24, "volume": 1 }
+      ],
+      "after": [
+        { "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 3, "outSec": 5, "reverse": true, "volume": 1, "fadeOutSec": 0 },
+        { "type": "clip", "clipId": "33333333-3333-4333-8333-333333333333", "inSec": 2, "outSec": 5, "volume": 1, "fadeInSec": 0, "fadeOutSec": 0 },
+        { "type": "clip", "clipId": "22222222-2222-4222-8222-222222222222", "inSec": 2, "outSec": 8, "speedFps": 24, "volume": 1, "fadeInSec": 0 }
+      ],
+      "frames": [
+        { "clipId": "11111111-1111-4111-8111-111111111111", "from": 119, "step": -1, "count": 48 },
+        { "clipId": "33333333-3333-4333-8333-333333333333", "from": 48, "step": 1, "count": 72 },
+        { "clipId": "22222222-2222-4222-8222-222222222222", "from": 48, "step": 2, "count": 72 }
+      ]
+    },
+    {
+      "name": "overwrite inside a clip with a held tail",
+      "edit": { "mode": "overwrite", "playheadSec": 1, "clipId": "33333333-3333-4333-8333-333333333333", "inSec": 2, "outSec": 5 },
+      "before": [{ "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 0, "outSec": 6, "holdSec": 2, "volume": 1 }],
+      "after": [
+        { "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 0, "outSec": 1, "volume": 1, "fadeOutSec": 0 },
+        { "type": "clip", "clipId": "33333333-3333-4333-8333-333333333333", "inSec": 2, "outSec": 5, "volume": 1, "fadeInSec": 0, "fadeOutSec": 0 },
+        { "type": "clip", "clipId": "11111111-1111-4111-8111-111111111111", "inSec": 4, "outSec": 6, "holdSec": 2, "volume": 1, "fadeInSec": 0 }
+      ],
+      "frames": [
+        { "clipId": "11111111-1111-4111-8111-111111111111", "from": 0, "step": 1, "count": 24 },
+        { "clipId": "33333333-3333-4333-8333-333333333333", "from": 48, "step": 1, "count": 72 },
+        { "clipId": "11111111-1111-4111-8111-111111111111", "from": 96, "step": 1, "count": 48 },
+        { "clipId": "11111111-1111-4111-8111-111111111111", "from": 143, "step": 0, "count": 48 }
+      ]
+    }
+  ]
+}

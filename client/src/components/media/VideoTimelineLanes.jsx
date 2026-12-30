@@ -13,11 +13,14 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
+import SourceWaveform from './waveform/SourceWaveform.jsx';
+import { clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import usePointerDrag from '../../hooks/usePointerDrag.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
 import { assetUrl, historySourceDuration, imageLabel, laneRows, segmentDuration, segmentLabel, segmentName, shortName } from '../../lib/videoTimelineModel';
+import { AUDIO_ASSET_KINDS } from '../../../../server/lib/video/videoTimelineConstraints.js';
 
 // Below this width a block has no room for its text and buttons: it only selects, and the inspector holds the actions.
 const CONTROLS_MIN_PX = 56;
@@ -64,7 +67,7 @@ function HoldTail({ holdSec, duration }) {
 // Draggable+sortable video-lane block. Its border is drawn by a layer inside it: a border of its own would keep a
 // clip of a few pixels wider than its length.
 export const TimelineBlock = memo(function TimelineBlock({
-  clip, clipMeta, image, startSec, index, isSelected, isMissing, pxPerSec, onSelect, onRemove, reorderControls,
+  clip, clipMeta, image, startSec, index, isSelected, isMissing, clipVolume = 1, pxPerSec, onSelect, onRemove, reorderControls,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: clip._key });
   const isStill = clip.type === 'still';
@@ -125,6 +128,14 @@ export const TimelineBlock = memo(function TimelineBlock({
           {length}
         </span>
       </button>
+      {/* The clip's own sound, between the length badge and the name. */}
+      {!isStill && !isMissing && (
+        <SourceWaveform
+          kind="video" asset={clip.clipId} sourceStart={clip.inSec} sourceEnd={clip.outSec} rate={clipSpeedRate(clip)}
+          reverse={clip.reverse === true} blockSec={dur} widthPx={width} muted={(clip.volume ?? 1) * clipVolume === 0}
+          className="absolute inset-x-0 top-5 bottom-6"
+        />
+      )}
       {roomy && (
         <button
           type="button"
@@ -164,6 +175,7 @@ export const LaneBlock = memo(function LaneBlock({
   const barWidth = (entry.durationSec || 0) * pxPerSec;
   const width = Math.max(MIN_TARGET_PX, barWidth);
   const showRemove = width >= CONTROLS_MIN_PX;
+  const waveStyle = useMemo(() => ({ width: `${barWidth}px` }), [barWidth]);
   const style = {
     left: `${(draggedSec ?? entry.startSec ?? 0) * pxPerSec}px`,
     width: `${width}px`,
@@ -171,6 +183,14 @@ export const LaneBlock = memo(function LaneBlock({
   };
   return (
     <div data-entry-key={entry._key} style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
+      {/* Under the button, whose tint and name are drawn over it. Overlays are pictures. */}
+      {AUDIO_ASSET_KINDS.includes(entry.assetKind) && !isMissing && (
+        <SourceWaveform
+          kind={entry.assetKind} asset={entry.assetFile} sourceStart={entry.offsetSec || 0}
+          sourceEnd={(entry.offsetSec || 0) + (entry.durationSec || 0)} blockSec={entry.durationSec || 0}
+          widthPx={barWidth} muted={entry.volume === 0} className="absolute inset-y-0 left-0" style={waveStyle}
+        />
+      )}
       <button
         type="button"
         aria-pressed={isSelected}
@@ -250,7 +270,7 @@ export const FloatingLane = memo(function FloatingLane({
 const ADD_CLIP_HINT = 'Adds after the selected clip, or at the end';
 
 // Library tile — a clip from history: its picture, or the clip itself while it plays, and "Add to timeline".
-export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, onPlayError, onAdd }) {
+export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, onPlayError, onAdd, onOpenSource }) {
   const dur = historySourceDuration(clip);
   const label = clip.prompt || clip.title || '';
   const made = formatDateTime(clip.createdAt);
@@ -316,6 +336,17 @@ export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, 
         >
           <Plus className="w-3 h-3" /> Add to timeline
         </button>
+        {src && onOpenSource && (
+          <button
+            type="button"
+            onClick={() => onOpenSource(clip)}
+            title="Opens the take in the source monitor, to mark the part you need"
+            aria-label={`Mark a range of ${label || 'clip'}, ${made}`}
+            className="port-studio-btn w-full px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
+          >
+            Mark a range
+          </button>
+        )}
       </div>
     </div>
   );

@@ -16,10 +16,12 @@ vi.mock('../services/videoTimeline/local.js', () => ({
   attachSseClient: vi.fn(() => false),
   cancelRender: vi.fn(() => true),
 }));
+vi.mock('../services/mediaWaveform.js', () => ({ readWaveform: vi.fn(async () => ({ status: 'no-audio' })) }));
 
 import * as svc from '../services/videoTimeline/local.js';
 import { validateSegments } from '../services/videoTimeline/segments.js';
 import videoTimelineRoutes from './videoTimeline.js';
+import { readWaveform } from '../services/mediaWaveform.js';
 
 describe('videoTimeline routes', () => {
   let app;
@@ -247,4 +249,25 @@ describe('videoTimeline routes', () => {
     });
   });
 
+  describe('GET /waveform', () => {
+    it('reads one bounded window of a named asset with a cancel signal', async () => {
+      const r = await request(app).get('/api/video-timeline/waveform?kind=music&ref=example.wav&window=2');
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ status: 'no-audio' });
+      expect(readWaveform).toHaveBeenCalledWith({ kind: 'music', ref: 'example.wav', window: 2 }, { signal: expect.any(AbortSignal) });
+    });
+
+    it.each([
+      'kind=images&ref=a.png',
+      'kind=music',
+      'kind=music&ref=a.wav&window=-1',
+      'kind=music&ref=a.wav&window=100000',
+      'kind=music&ref=a.wav&stream=1',
+      'kind=video&ref=..%2Fsecret',
+    ])('refuses %s', async (query) => {
+      const r = await request(app).get(`/api/video-timeline/waveform?${query}`);
+      expect(r.status).toBe(400);
+      expect(readWaveform).not.toHaveBeenCalled();
+    });
+  });
 });
