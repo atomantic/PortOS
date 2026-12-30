@@ -481,6 +481,13 @@ describe('runCliProviderPrompt — credential-bootstrap process-group teardown',
     credentialBootstrap: { command: 'sh', args: ['-c', 'cat'] },
   };
 
+  // A wrapper that survives SIGTERM without forwarding it, over a live
+  // grandchild whose pid it prints. The trap is a no-op handler because a trap
+  // of "" would set SIG_IGN, which the grandchild inherits. It is installed
+  // AFTER the fork: a child forked under it keeps the handler until it execs
+  // `sleep`, and a group SIGTERM landing in that window is lost.
+  const signalDeafBootstrap = { command: 'sh', args: ['-c', 'sleep 30 & trap ":" TERM; echo $!; wait'] };
+
   it.skipIf(process.platform === 'win32')('round-trips the prompt through the bootstrap wrapper', async () => {
     const result = await runCliProviderPrompt({ provider: bootstrapProvider, prompt: 'wrapped round-trip' });
     expect(result.error).toBeUndefined();
@@ -496,7 +503,7 @@ describe('runCliProviderPrompt — credential-bootstrap process-group teardown',
 
   it.skipIf(process.platform === 'win32').each([
     ['unwrapped CLI', cli('example-cli', { command: 'sh', args: ['-c', 'echo $$; exec sleep 30'] })],
-    ['wrapped harness', { ...bootstrapProvider, credentialBootstrap: { command: 'sh', args: ['-c', 'trap ":" TERM; sleep 30 & echo $!; wait'] } }],
+    ['wrapped harness', { ...bootstrapProvider, credentialBootstrap: signalDeafBootstrap }],
   ])('terminates the %s on abort', async (_kind, provider) => {
     const controller = new AbortController();
     let pid;
@@ -531,11 +538,7 @@ describe('runCliProviderPrompt — credential-bootstrap process-group teardown',
         type: 'cli',
         command: 'stand-in-harness',
         args: [],
-        // A no-op TERM handler, so the wrapper survives the signal without
-        // forwarding it — a trap of "" instead would set SIG_IGN, which the
-        // grandchild INHERITS, and the test would then prove nothing about
-        // reach. Print the grandchild's pid so the assertion can probe it.
-        credentialBootstrap: { command: 'sh', args: ['-c', 'trap ":" TERM; sleep 30 & echo $!; wait'] },
+        credentialBootstrap: signalDeafBootstrap,
       },
       prompt: 'ignored',
       timeoutMs: 300,
