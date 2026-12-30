@@ -60,6 +60,21 @@ describe('Stitch scheduled task input and output boundary', () => {
     ]);
   });
 
+  it('records an unranked active cohort as held without model, screening, or an invented default rank', async () => {
+    const screen = vi.fn();
+    const collect = vi.fn();
+    const report = vi.fn();
+    const unranked = { ...snapshot, cohort: snapshot.cohort.map(item => ({ ...item, description: null,
+      rankStatus: 'unranked', unavailableReason: 'Stitch did not supply explicit recommendation ranks',
+      assessments: item.assessments.map(assessment => ({ ...assessment, rank: null, selectable: false })) })) };
+    expect(await buildTaskInput({ app }, { prepare: async () => unranked, screen, collect, record: report })).toMatchObject({ skip: { reason: 'stitch-evaluation-no-selectable-options' } });
+    expect(screen).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    const held = report.mock.calls[0][3][0];
+    expect(held).toMatchObject({ selection: 'held', outcome: 'held', rationale: expect.stringContaining('explicit recommendation ranks') });
+    expect(held).not.toHaveProperty('recommendedAssessmentId');
+  });
+
   it('holds incomplete or malicious decisions, records invalid, never dispatches', async () => {
     const input = await buildTaskInput({ app }, { prepare: async () => snapshot,
       screen: async () => ({ ok: true, safe: true }), collect: async () => ({ commit, files: [], omitted: 0 }) });

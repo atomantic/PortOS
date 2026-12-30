@@ -65,6 +65,24 @@ describe('official Stitch metadata', () => {
     expect(JSON.stringify(screened)).not.toContain('FULL-PLAN-1');
     expect(spawn).toHaveBeenCalledTimes(4);
   });
+  it('uses the same bounded CLI reads for unranked and ambiguous insights, retaining independently verified ranked peers', async () => {
+    const at = '2026-01-01T00:00:00Z';
+    const metadata = [1, 2, 3].map(index => ({ ...insight(index), updateTime: at }));
+    const make = (index, rank, suffix) => solution(index, {
+      name: `${root}/assessments/assessment-${index}-${suffix}`, id: `assessment-${index}-${suffix}`,
+      title: `Option ${suffix}`, solutionSetInfo: { generationId: 'gen', ...(rank === undefined ? {} : { recommendedRank: rank }) }, updateTime: at,
+      spec: { summary: 'Summary', specMarkdown: 'Plan' },
+      comparisonData: { axes: [{ value: { level: 'HIGH', justification: 'Value' } }, { scope: { level: 'SMALL', justification: 'Scope' } }, { risk: { level: 'LOW', justification: 'Risk' } }] },
+    });
+    const data = [workspace, response(metadata), response([make(1, 1, 'a'), make(1, 1, 'b'), make(2, undefined, 'a'), make(2, undefined, 'b'), make(3, 1, 'a'), make(3, 2, 'b')]), loop];
+    const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const result = await readStitchMetadata(entry, { deps, evaluation: true });
+    expect(result.cohort.map(item => item.rankStatus)).toEqual(['ambiguous', 'unranked', undefined]);
+    expect(result.cohort.map(item => item.description)).toEqual([null, null, null]);
+    expect(result.cohort.map(item => item.assessments.some(option => option.selectable))).toEqual([false, false, true]);
+    expect(spawn).toHaveBeenCalledTimes(4);
+  });
   it('uses only the configured Stitch credential for the existing official CLI read', async () => {
     const data = [workspace, response([]), loop];
     const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));

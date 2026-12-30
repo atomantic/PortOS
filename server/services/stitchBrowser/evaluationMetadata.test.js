@@ -46,11 +46,48 @@ describe('app-wide Stitch assessment decisions', () => {
     const decisions = cohort.map(item => ({ workspaceId: item.workspaceId, insightId: item.insightId, assessmentId: item.assessments[1].itemId, rationale: 'Prefer smaller scope' }));
     expect(validateStitchEvaluationOutput({ decisions }, cohort)).toEqual(decisions);
   });
-  it('rejects mixed generations, missing/duplicate ranks, wrong insight and duplicate names', () => {
-    for (const options of [[solution(2)], [solution(1), solution(1)], [solution(1), solution(2, { solutionSetInfo: { generationId: 'different', recommendedRank: 2 } })],
-      [solution(1, { insights: [`${root}/insights/other`] })], [solution(1), solution(2, { title: 'Option 1' })]]) {
+  it('holds only the affected insight for missing, mixed, duplicate or ambiguous ranks; rejects duplicate or misbound identities', () => {
+    for (const options of [[solution(2)], [solution(1), solution(2, { solutionSetInfo: { generationId: 'different', recommendedRank: 2 } })],
+      [solution(1), solution(2, { title: 'Option 1' })], [solution(1), solution(2, { solutionSetInfo: { generationId: at } })],
+      [solution(1), solution(2, { solutionSetInfo: { generationId: at, recommendedRank: 1 } })],
+      [solution(1), solution(2, { solutionSetInfo: { generationId: at, recommendedRank: '2' } })]]) {
+      const cohort = parseEvaluationAssessments(entry, [insight], options);
+      expect(cohort[0]).toMatchObject({ rankStatus: 'ambiguous', unavailableReason: expect.stringContaining('ambiguous') });
+      expect(cohort[0].assessments.every(option => !option.selectable)).toBe(true);
+      expect(validateStitchEvaluationOutput(decide('item-1'), cohort)).toBeNull();
+    }
+    for (const options of [[solution(1), solution(1)], [solution(1, { insights: [`${root}/insights/other`] })]]) {
       expect(() => parseEvaluationAssessments(entry, [insight], options)).toThrow('recommendations-unverified');
     }
+  });
+  it('accepts the official list projection of ten insights and twenty coherent wholly unranked assessments without guessing ranks or descriptions', () => {
+    const { description, ...projected } = insight;
+    const insights = Array.from({ length: 10 }, (_, index) => ({ ...projected, name: `${root}/insights/insight-${index}`, title: `Insight ${index}` }));
+    const options = insights.flatMap((value, index) => [1, 2].map(rank => solution(rank, {
+      name: `${root}/assessments/item-${index}-${rank}`, insights: [value.name], solutionSetInfo: { generationId: at },
+    })));
+    const cohort = parseEvaluationAssessments(entry, insights, options);
+    expect(cohort).toHaveLength(10);
+    expect(cohort.flatMap(item => item.assessments)).toHaveLength(20);
+    expect(cohort.every(item => item.description === null && item.rankStatus === 'unranked' && item.unavailableReason.includes('no default'))).toBe(true);
+    expect(cohort.flatMap(item => item.assessments).every(option => option.rank === null && !option.selectable)).toBe(true);
+    expect(stitchEvaluationFingerprint(parseEvaluationAssessments(entry, insights, options.toReversed()))).toBe(stitchEvaluationFingerprint(cohort));
+    const decisions = cohort.map(item => ({ workspaceId: item.workspaceId, insightId: item.insightId, assessmentId: null, rationale: 'Unavailable' }));
+    expect(validateStitchEvaluationOutput({ decisions }, cohort)).toEqual(decisions);
+    decisions[0].assessmentId = cohort[0].assessments[0].itemId;
+    expect(validateStitchEvaluationOutput({ decisions }, cohort)).toBeNull();
+  });
+  it('preserves ranked eligible peers alongside wholly unranked or ambiguous insight generations', () => {
+    const second = { ...insight, name: `${root}/insights/insight-2` };
+    const options = [solution(1), solution(2), solution(1, { name: `${root}/assessments/unranked-1`, insights: [second.name], solutionSetInfo: { generationId: at } }),
+      solution(2, { name: `${root}/assessments/unranked-2`, insights: [second.name], solutionSetInfo: { generationId: at } })];
+    const cohort = parseEvaluationAssessments(entry, [insight, second], options);
+    expect(cohort[0].assessments.every(option => option.selectable)).toBe(true);
+    expect(cohort[1].rankStatus).toBe('unranked');
+    expect(cohort[1].assessments.every(option => !option.selectable)).toBe(true);
+    const decisions = [...decide('item-2').decisions, { workspaceId: entry.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Unavailable' }];
+    expect(validateStitchEvaluationOutput({ decisions }, cohort)).toEqual(decisions);
+    expect(() => parseEvaluationAssessments(entry, [{ ...insight, description: {} }], options.slice(0, 2))).toThrow('recommendations-unverified');
   });
   it('applies only explicit known engineering-risk eligibility for each policy, preserving all options', () => {
     const options = [solution(1), solution(2), solution(3), solution(4)];

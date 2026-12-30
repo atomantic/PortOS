@@ -37,7 +37,8 @@ function parseAxes(value) {
 /** Only call after the CLI has bound workspace/repository/loop and returned
  * complete paginated ACTIVE insights and their assessments. Unlike direct
  * mode, rank B and later remain visible to the decision agent. Every insight
- * must have one unambiguous generation and one unique rank A; a started option
+ * must have one unambiguous generation and one unique rank A before selection.
+ * Missing/ambiguous ranks hold only that exact insight; a started option
  * makes the entire insight ineligible for another Start. */
 export function parseEvaluationAssessments(entry, insights, assessments, policy = DEFAULT_STITCH_EVALUATION_POLICY) {
   const root = `workspaces/${entry.workspaceId}`;
@@ -48,40 +49,53 @@ export function parseEvaluationAssessments(entry, insights, assessments, policy 
     const insightId = idOf(insight.name);
     if (!exact(insight, `${root}/insights/${insightId}`) || insight.state !== 'ACTIVE' || items.has(insightId)
       || !Array.isArray(insight.goals) || !insight.goals.includes(goal)) fail();
+    // The official find-insights projection can omit description. Preserve
+    // that as unknown evidence (null), not an empty authored description.
+    // A malformed present description still fails closed.
     const segments = insight.description?.segments;
-    if (!Array.isArray(segments) || segments.length > 100) fail();
-    const description = segments.map(segment => text(segment?.text, 8000)).join('\n');
+    if (insight.description != null && (!Array.isArray(segments) || segments.length > 100)) fail();
+    const description = insight.description == null ? null : segments.map(segment => text(segment?.text, 8000)).join('\n');
     items.set(insightId, { workspaceId: entry.workspaceId, loopId: entry.loopId, loopName: entry.loopName, insightId,
       insightTitle: text(insight.title, 500), description, updatedAt: date(insight.updateTime), assessments: [] });
   }
   const ids = new Set();
   for (const assessment of assessments) {
     const itemId = idOf(assessment.name);
-    const rank = assessment.solutionSetInfo?.recommendedRank;
+    const rawRank = assessment.solutionSetInfo?.recommendedRank;
+    const rank = Number.isInteger(rawRank) && rawRank >= 1 && rawRank <= 26 ? rawRank : null;
     const generation = text(assessment.solutionSetInfo?.generationId, 200);
     if (!exact(assessment, `${root}/assessments/${itemId}`) || ids.has(itemId)
-      || !Number.isInteger(rank) || rank < 1 || rank > 26 || ![undefined, true, false].includes(assessment.taskCreated)
+      || ![undefined, true, false].includes(assessment.taskCreated)
       || !Array.isArray(assessment.insights) || assessment.insights.length !== 1) fail();
     ids.add(itemId);
     const insightId = idOf(assessment.insights[0]);
     const item = items.get(insightId);
     if (!item || assessment.insights[0] !== `${root}/insights/${insightId}`) fail();
     const axes = parseAxes(assessment.comparisonData);
-    item.assessments.push({ itemId, rank, generation, solutionTitle: text(assessment.title, 500),
+    item.assessments.push({ itemId, rank, ...(rank === null && rawRank != null ? { rankMalformed: true } : {}), generation, solutionTitle: text(assessment.title, 500),
       summary: text(assessment.spec?.summary, 8000), specSha256: specFingerprint(assessment.spec?.specMarkdown), axes,
       createdAt: date(assessment.createTime), updatedAt: date(assessment.updateTime), taskCreated: assessment.taskCreated === true,
-      selectable: stitchRiskAllowed(policy, axes.risk.level) });
+      selectable: rank !== null && stitchRiskAllowed(policy, axes.risk.level) });
   }
   const cohort = [...items.values()].sort((a, b) => a.insightId.localeCompare(b.insightId));
   for (const item of cohort) {
-    item.assessments.sort((a, b) => a.rank - b.rank);
+    // ID is only a stable serialization tie-breaker. It never infers a
+    // recommendation or changes an absent rank into an ordinal.
+    item.assessments.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || a.itemId.localeCompare(b.itemId));
     const first = item.assessments[0];
     // An ACTIVE insight may not yet have generated any options. Record it,
     // requiring a skip, rather than silently truncating the complete cohort.
     if (!first) continue;
-    if (first.rank !== 1 || item.assessments.some((candidate, i) => candidate.rank !== i + 1 || candidate.generation !== first.generation)
-      || new Set(item.assessments.map(candidate => candidate.solutionTitle)).size !== item.assessments.length) fail();
-    if (item.assessments.some(candidate => candidate.taskCreated)) for (const candidate of item.assessments) candidate.selectable = false;
+    const coherentGeneration = item.assessments.every(candidate => candidate.generation === first.generation);
+    const uniqueTitles = new Set(item.assessments.map(candidate => candidate.solutionTitle)).size === item.assessments.length;
+    if (coherentGeneration && uniqueTitles && item.assessments.every(candidate => candidate.rank === null && !candidate.rankMalformed)) {
+      item.rankStatus = 'unranked';
+      item.unavailableReason = 'Stitch did not supply explicit recommendation ranks for this insight; no default or alternate can be verified.';
+    } else if (!coherentGeneration || !uniqueTitles || first.rank !== 1 || item.assessments.some((candidate, index) => candidate.rank !== index + 1)) {
+      item.rankStatus = 'ambiguous';
+      item.unavailableReason = 'Stitch returned incomplete or ambiguous assessment ranks, generation or titles for this insight; no Start is authorized.';
+    }
+    if (item.rankStatus || item.assessments.some(candidate => candidate.taskCreated)) for (const candidate of item.assessments) candidate.selectable = false;
   }
   if (Buffer.byteLength(JSON.stringify(cohort)) > STITCH_EVALUATION_MAX_COHORT_BYTES) fail();
   return cohort;

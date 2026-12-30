@@ -724,6 +724,26 @@ describe('app-wide scheduled evaluator', () => {
     expect(app.lastDecisions[0]).toMatchObject({ chosenRisk: 'HIGH', recommendedRisk: 'LOW', outcome: 'started' });
     expect(screen).toHaveBeenCalledTimes(1);
   });
+  it('starts only ranked peers and reports an unranked insight held without inventing a rank A', async () => {
+    await setupEvaluation();
+    const old = readMetadata.getMockImplementation();
+    readMetadata.mockImplementation(async (entry, options) => {
+      const metadata = await old(entry, options);
+      if (entry.loopId === 'loop-2') metadata.cohort = metadata.cohort.map(item => ({ ...item, description: null,
+        rankStatus: 'unranked', unavailableReason: 'Stitch did not supply explicit recommendation ranks',
+        assessments: item.assessments.map(assessment => ({ ...assessment, rank: null, selectable: false })) }));
+      return metadata;
+    });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(snapshot.cohort).toHaveLength(2);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    expect(browser).toHaveBeenCalledTimes(1);
+    const held = (await store.read()).evaluationApps[0].lastDecisions[1];
+    expect(held).toMatchObject({ selection: 'held', outcome: 'held', rationale: expect.stringContaining('explicit recommendation ranks') });
+    expect(held).not.toHaveProperty('recommendedAssessmentId');
+    expect(held).not.toHaveProperty('recommendedTitle');
+  });
+
   it('distinguishes deterministic ineligible insights from voluntary model skips', async () => {
     await setupEvaluation();
     readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, entry.loopId === 'loop-2' ? 'CREATE_ASSETS' : 'CREATE_SUGGESTIONS'));

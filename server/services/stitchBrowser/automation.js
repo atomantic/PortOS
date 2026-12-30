@@ -332,7 +332,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
           const unavailableReason = attempted || item.assessments.some(assessment => assessment.taskCreated) ? 'A task already exists or a Start was attempted for this insight.'
             : metadata.mode !== 'CREATE_SUGGESTIONS' ? 'Native Stitch automation is active; PortOS cannot Start this loop.'
               : !item.assessments.length ? 'No assessment generation is available yet.'
-                : !item.assessments.some(assessment => assessment.selectable) ? 'Every assessment has risk outside the saved policy or unverified risk.' : null;
+                : item.unavailableReason || (!item.assessments.some(assessment => assessment.selectable) ? 'Every assessment has risk outside the saved policy or unverified risk.' : null);
           const candidate = { ...item, ...(unavailableReason ? { unavailableReason } : {}),
             assessments: item.assessments.map(assessment => ({ ...assessment, selectable: !unavailableReason && assessment.selectable })) };
           const key = `${item.workspaceId}/${item.insightId}`;
@@ -402,7 +402,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const decisions = validated.map(decision => {
       const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
       const assessment = item.assessments.find(value => value.itemId === decision.assessmentId);
-      const recommended = item.assessments.find(value => value.rank === 1);
+      const recommended = !item.rankStatus && item.assessments.find(value => value.rank === 1);
       const unavailable = !item.assessments.some(option => option.selectable);
       return { ...decision, loopId: item.loopId, selection: unavailable ? 'held' : assessment ? assessment.rank === 1 ? 'default' : 'alternative' : 'skip',
         ...(recommended ? { recommendedAssessmentId: recommended.itemId, recommendedTitle: scrubSecretTokens(recommended.solutionTitle).slice(0, 500), ...(recommended.axes?.risk?.level ? { recommendedRisk: recommended.axes.risk.level } : {}) } : {}), rationale: unavailable ? item.unavailableReason || 'No selectable assessment.' : scrubSecretTokens(decision.rationale).slice(0, 1000), loopName: item.loopName, insightTitle: scrubSecretTokens(item.insightTitle).slice(0, 500),
