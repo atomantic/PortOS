@@ -96,7 +96,7 @@ describe('deck routes', () => {
     expect((await request(makeApp()).get('/api/decks?limit=1&limit=2')).status).toBe(400);
   });
 
-  it('serves lightweight names from GET /api/decks/names without matching /:id', async () => {
+  it('serves lightweight names from GET /api/decks/names without matching /:id and rejects query params', async () => {
     const names = [{ id: D1, name: 'Night Deck', description: 'Moody tarot' }];
     svc.listDeckNames.mockResolvedValueOnce(names);
     const res = await request(makeApp()).get('/api/decks/names');
@@ -104,6 +104,10 @@ describe('deck routes', () => {
     expect(res.body).toEqual(names);
     expect(svc.listDeckNames).toHaveBeenCalledTimes(1);
     expect(svc.getDeck).not.toHaveBeenCalled();
+
+    const badQuery = await request(makeApp()).get('/api/decks/names?limit=5');
+    expect(badQuery.status).toBe(400);
+    expect(svc.listDeckNames).toHaveBeenCalledTimes(1);
   });
 
   it('dispatches ?view=summary (unpaginated and paginated) and rejects unknown view values', async () => {

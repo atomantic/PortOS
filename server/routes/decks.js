@@ -61,7 +61,8 @@ router.get('/', asyncHandler(async (req, res) => {
 }));
 
 // Registered ahead of `/:id` so the literal path is not read as a deck id.
-router.get('/names', asyncHandler(async (_req, res) => {
+router.get('/names', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
   const { listDeckNames } = await decks();
   res.json(await listDeckNames());
 }));

@@ -263,8 +263,11 @@ const projectDeckSummary = (row, completion) => ({
   completion: completion || { ...EMPTY_COMPLETION },
 });
 
-// Whitespace characters trimmed by JS String.prototype.trim() for SQL parity with `trimTo()`.
-const PG_TRIM_WS = "E' \\t\\n\\r\\f\\u000B\\u00A0\\uFEFF'";
+// Complete ECMAScript String.prototype.trim() whitespace + LineTerminator set
+// (U+0009–U+000D, U+0020, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029,
+// U+202F, U+205F, U+3000, U+FEFF) for exact SQL parity with `trimTo()`.
+const PG_TRIM_WS =
+  "E' \\t\\n\\r\\f\\u000B\\u00A0\\u1680\\u2000\\u2001\\u2002\\u2003\\u2004\\u2005\\u2006\\u2007\\u2008\\u2009\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF'";
 
 // Aggregate per-deck completion counters in PostgreSQL so index reads transfer
 // one summary row per deck instead of every card row. CASE-normalizes raw JSONB

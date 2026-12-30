@@ -449,6 +449,8 @@ describe.skipIf(!ready)('deck index page', () => {
       cPaddedRefsApprovedPrimary,
       cPaddedRefsApprovedLatest,
       cNonObjectRender,
+      cUnicodeBlankFailed,
+      cUnicodePaddedApproved,
     ] = legacy.cards;
 
     const legacyDefs = [
@@ -488,6 +490,21 @@ describe.skipIf(!ready)('deck index page', () => {
         approvedImageRef: true,
         render: 'queued',
       }],
+      // ECMAScript Unicode whitespace-only prompt and refs must trim to empty like JS String.prototype.trim().
+      [cUnicodeBlankFailed.id, {
+        name: 'Unicode whitespace blank',
+        prompt: '\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF',
+        imageRefs: ['\u2003', '\u3000\u2028'],
+        render: { status: 'failed' },
+      }],
+      // ECMAScript Unicode whitespace-padded prompt/imageRefs/primaryImageRef/approvedImageRef must match JS trim parity.
+      [cUnicodePaddedApproved.id, {
+        name: 'Unicode whitespace padded',
+        prompt: '\u2003Lantern in mist\u3000',
+        imageRefs: ['\u2003', '\u2003uni.png\u3000', '\u2029'],
+        primaryImageRef: '\u202Funi.png\u205F',
+        approvedImageRef: '\u1680uni.png\u2028',
+      }],
     ];
 
     for (const [cardId, def] of legacyDefs) {
@@ -498,10 +515,10 @@ describe.skipIf(!ready)('deck index page', () => {
     const summaries = await listDeckSummaries();
     const summaryLegacy = summaries.find((d) => d.id === legacy.id);
 
-    expect(fullLegacy.completion.failed).toBe(4);
-    expect(fullLegacy.completion.approved).toBe(2);
-    expect(fullLegacy.completion.prompted).toBe(1);
-    expect(fullLegacy.completion.rendered).toBe(3);
+    expect(fullLegacy.completion.failed).toBe(5);
+    expect(fullLegacy.completion.approved).toBe(3);
+    expect(fullLegacy.completion.prompted).toBe(2);
+    expect(fullLegacy.completion.rendered).toBe(4);
     expect(summaryLegacy.completion).toEqual(fullLegacy.completion);
   });
 });

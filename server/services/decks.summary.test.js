@@ -64,6 +64,13 @@ describe('deck names and SQL summary projections', () => {
     expect(statsSql).toMatch(/CASE\s+WHEN jsonb_typeof\(c\.definition->'imageRefs'\) = 'array'/i);
     expect(statsSql).toMatch(/CASE\s+WHEN jsonb_typeof\(c\.definition->'prompt'\) = 'string'/i);
     expect(statsSql).not.toMatch(/\bjsonb_array_length\b/i);
+    for (const wsEscape of [
+      '\\u000B', '\\u00A0', '\\u1680',
+      '\\u2000', '\\u2001', '\\u2002', '\\u2003', '\\u2004', '\\u2005', '\\u2006', '\\u2007', '\\u2008', '\\u2009', '\\u200A',
+      '\\u2028', '\\u2029', '\\u202F', '\\u205F', '\\u3000', '\\uFEFF',
+    ]) {
+      expect(statsSql).toContain(wsEscape);
+    }
     expect(statsParams).toEqual([['d1', 'd2']]);
 
     expect(summaries).toEqual([
