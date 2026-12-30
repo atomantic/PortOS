@@ -15,8 +15,8 @@ import { PATHS } from '../../lib/paths.js';
 import { PORTS } from '../../lib/ports.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
-export const SIDECAR_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'sophon', 'portos_sophon.py');
-export const REALTIME_SIZES = Object.freeze({ '32B': 'models', '4B': 'models-4b' });
+const SIDECAR_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'sophon', 'portos_sophon.py');
+const REALTIME_SIZES = Object.freeze({ '32B': 'models', '4B': 'models-4b' });
 const START_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 5_000;
 // The SIGKILL escalation above plus time for the killed child to close.

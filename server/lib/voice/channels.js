@@ -32,13 +32,13 @@ export const CHANNEL_AGENT_LIMITS = Object.freeze({
 });
 
 /** The personality fields a channel can override, in `voice.llm.personality` order. */
-export const CHANNEL_PERSONA_TEXT_FIELDS = Object.freeze(['name', 'role', 'speechStyle', 'customPrompt']);
+const CHANNEL_PERSONA_TEXT_FIELDS = Object.freeze(['name', 'role', 'speechStyle', 'customPrompt']);
 
 const ENGINE_IDS = new Set(TTS_ENGINE_IDS);
 const VOICE_ID_RE = /^([a-z][a-z0-9-]*):(\S+)$/i;
 
 /** `engine:voice` → `{ engine, voice }` for a supported engine, else null. */
-export function parseChannelVoiceId(voiceId) {
+function parseChannelVoiceId(voiceId) {
   const match = typeof voiceId === 'string' ? VOICE_ID_RE.exec(voiceId.trim()) : null;
   if (!match) return null;
   const lower = match[1].toLowerCase();

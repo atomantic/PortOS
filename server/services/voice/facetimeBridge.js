@@ -24,7 +24,7 @@ export const facetimeControlResultSchema = z.object({
   errorCode: z.string().max(120).nullable(),
 }).strict();
 
-export const facetimeHelperPath = () => join(voiceHome(), HELPER_NAME);
+const facetimeHelperPath = () => join(voiceHome(), HELPER_NAME);
 
 // The call audio path needs two virtual devices at the rate FaceTime runs at.
 // Anything else is a misconfiguration the user has to fix in Audio MIDI Setup,
@@ -45,7 +45,7 @@ const deviceChannels = (item, direction) => {
  * failed probe is never reported as "the device is missing" and the user is
  * not sent to reinstall something that is already there.
  */
-export async function listAudioDevices() {
+async function listAudioDevices() {
   if (process.platform !== 'darwin') return null;
   const result = await bufferedSpawn('system_profiler', ['SPAudioDataType', '-json'], { timeoutMs: AUDIO_PROBE_TIMEOUT_MS });
   if (result.timedOut || !result.success) return null;

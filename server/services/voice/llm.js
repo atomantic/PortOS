@@ -147,7 +147,7 @@ export const TOOL_CAPABLE_PATTERNS = [
 // tool_calls even when LM Studio accepts the `tools` argument. Extracted from
 // empirical testing; add new entries as they're observed. Still usable in
 // no-tools mode — just filter them out when we need tool calling.
-export const TOOL_INCOMPATIBLE_PATTERNS = [
+const TOOL_INCOMPATIBLE_PATTERNS = [
   /granite-?3/,         // emits `<tool_call>[...]</tool_call>` inline content (parsed below)
   /gemma-?[23].*\b\d+m\b/, // small non-instruct gemmas
 ];

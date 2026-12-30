@@ -9,7 +9,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import * as journal from '../../brain/brainJournal.js';
 import { invalidToolArg } from './shared.js';
 
-export const DAILY_LOG_PATH = '/brain/daily-log';
+const DAILY_LOG_PATH = '/brain/daily-log';
 
 // `daily ?logi?n?s?` absorbs whisper/Web-Speech transcription drift on
 // "daily log": variants like "daily logs" (plural), "daily login" (heard as
