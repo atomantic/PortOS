@@ -41,9 +41,48 @@ const hasHarnessPath = (collection, path) => (collection instanceof Set ? collec
 const isDatabaseRisk = (path, vitestHarness = null) => DB_RISK_RULES.some((rule) => rule.test(path))
   || hasHarnessPath(vitestHarness?.db, path);
 
+const hasRelevantChange = (changedFiles) => changedFiles.some((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
+
+/**
+ * Union of suites (`server`, `client`) forced to run full for a triggered PR.
+ * Harness-owned files resolve by their owning Vitest closure(s) rather than
+ * physical path prefix, and any workspace with an incomplete harness closure
+ * fails closed into the forced set. Returns the single forced workspace when
+ * only one suite is affected, or null when both suites must run full.
+ */
+function forcedFullWorkspace(relevant, vitestHarness = null) {
+  if (relevant.length === 0) return null;
+  const scopes = new Set();
+  if (hasHarnessPath(vitestHarness?.incomplete, 'server')) scopes.add('server');
+  if (hasHarnessPath(vitestHarness?.incomplete, 'client')) scopes.add('client');
+  for (const path of relevant) {
+    const inServer = hasHarnessPath(vitestHarness?.server, path);
+    const inClient = hasHarnessPath(vitestHarness?.client, path);
+    if (inServer || inClient) {
+      if (inServer) scopes.add('server');
+      if (inClient) scopes.add('client');
+      continue;
+    }
+    if (isSharedClientDependency(path)) {
+      scopes.add('server');
+      scopes.add('client');
+    } else if (path.startsWith('client/')) {
+      scopes.add('client');
+    } else if (path.startsWith('server/')) {
+      scopes.add('server');
+    } else {
+      scopes.add('server');
+      scopes.add('client');
+    }
+  }
+  return scopes.size === 1 ? [...scopes][0] : null;
+}
+
 /** The database job runs for a changed database source, DB harness helper or test, and for a diff nobody knows (null). */
 function databaseJob(changedFiles, trackedSet, vitestHarness = null) {
-  const dbLiveRestore = changedFiles === null || changedFiles.some((path) => isDatabaseRisk(path, vitestHarness));
+  const dbLiveRestore = changedFiles === null
+    || (hasHarnessPath(vitestHarness?.incomplete, 'db') && hasRelevantChange(changedFiles))
+    || changedFiles.some((path) => isDatabaseRisk(path, vitestHarness));
   return { dbLiveRestore, db: dbLiveRestore || resolveDbTestFiles(changedFiles).some((path) => trackedSet.has(path)) };
 }
 
@@ -89,11 +128,9 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
   const trigger = fullTriggerFor(changed, vitestHarness);
   if (trigger) {
     const reason = `${trigger.reason}: ${trigger.path}`;
-    // A change to one workspace's manifests or test, build or lint configuration proves that workspace's full suite,
-    // while still running always-run guards and diff-matched structural tests on the other runner.
-    // The client imports server/lib and root lib too, so such a file belongs to neither.
-    const workspace = relevant.length > 0 && !relevant.some(isSharedClientDependency)
-      && ['client', 'server'].find((name) => relevant.every((path) => path.startsWith(`${name}/`)));
+    // A change to one workspace's manifests, harness closure, or build/lint configuration proves that workspace's
+    // full suite, while still running always-run guards and diff-matched structural tests on the other runner.
+    const workspace = forcedFullWorkspace(relevant, vitestHarness);
     // `main` runs the real-Chromium client suites after the merge; here they would add minutes.
     const suites = { ...everySuite(reason), ...database, hygiene, skipClientBrowser: true };
     if (!workspace) return suites;
@@ -125,7 +162,9 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     ...relevant.flatMap((path) => serverSeedTestsFor(path, trackedSet)),
     ...structuralTestsFor(changed, trackedSet),
     ...alwaysRun,
-    ...(sources.some((path) => isDatabaseRisk(path, vitestHarness)) ? [...trackedSet].filter((path) => DB_SCHEMA_TEST_RE.test(path)) : []),
+    ...(sources.some((path) => isDatabaseRisk(path, vitestHarness))
+      || (sources.length > 0 && hasHarnessPath(vitestHarness?.incomplete, 'db'))
+      ? [...trackedSet].filter((path) => DB_SCHEMA_TEST_RE.test(path)) : []),
   ];
   const select = (runner, cap = MAX_TARGETED_TEST_FILES) => {
     const files = new Set(selectable(own, runner));

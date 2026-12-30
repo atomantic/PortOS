@@ -416,6 +416,19 @@ export function fullTriggerFor(changed, vitestHarness = null) {
     if (inServer) return { path, reason: 'server test harness helper changed' };
     if (inClient) return { path, reason: 'client test harness helper changed' };
   }
+  const incompleteServer = hasPath(vitestHarness?.incomplete, 'server');
+  const incompleteClient = hasPath(vitestHarness?.incomplete, 'client');
+  if (incompleteServer || incompleteClient) {
+    const firstRelevant = changed.find((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
+    if (firstRelevant) {
+      const reason = incompleteServer && incompleteClient
+        ? 'test harness closure incomplete'
+        : incompleteServer
+          ? 'server test harness closure incomplete'
+          : 'client test harness closure incomplete';
+      return { path: firstRelevant, reason };
+    }
+  }
   return null;
 }
 

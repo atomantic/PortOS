@@ -471,12 +471,18 @@ describe('derived Vitest harness closures', () => {
       .toMatchObject({ full: false, server: { mode: 'files' }, db: false });
   });
 
-  it('extracts setupFiles, globalSetup, and custom environment paths while ignoring bare environment names', () => {
+  it('resolves all real repo harness closures cleanly without incomplete fallback', () => {
+    expect([...vitestHarness.incomplete]).toEqual([]);
+  });
+
+  it('extracts setupFiles, globalSetup, and custom environment paths including quoted keys and root-relative paths', () => {
     const known = new Set([
       'server/vitest.config.db.js',
       'server/vitest.setup.js',
       'server/test/customEnv.js',
       'server/test/extraGlobal.js',
+      'server/test/quotedGlobal.js',
+      'server/test/rootRelativeSetup.js',
       'scripts/globalHook.js',
     ]);
     const configSource = [
@@ -485,8 +491,9 @@ describe('derived Vitest harness closures', () => {
       '  test: {',
       "    // setupFiles: ['./ignoredInComment.js'],",
       "    environment: join(import.meta.dirname, './test/customEnv.js'),",
-      "    setupFiles: ['./vitest.setup.js'],",
-      "    globalSetup: [new URL('./test/extraGlobal.js', import.meta.url), join(__dirname, '../scripts/globalHook.js')],",
+      "    setupFiles: ['./vitest.setup.js', 'test/rootRelativeSetup.js'],",
+      "    'globalSetup': ['./test/quotedGlobal.js', new URL('./test/extraGlobal.js', import.meta.url), join(__dirname, '../scripts/globalHook.js')],",
+      "    label: cond ? 'globalSetup' : 'other',",
       '  },',
       '};',
     ].join('\n');
@@ -494,9 +501,116 @@ describe('derived Vitest harness closures', () => {
       'scripts/globalHook.js',
       'server/test/customEnv.js',
       'server/test/extraGlobal.js',
+      'server/test/quotedGlobal.js',
+      'server/test/rootRelativeSetup.js',
       'server/vitest.setup.js',
     ]);
     expect(extractVitestConfigPaths("export default { test: { environment: 'happy-dom' } };", 'client/vitest.config.js', known))
       .toEqual([]);
+  });
+
+  it('selects forced-full suites from owning harness closures rather than physical path prefixes', () => {
+    const syntheticTracked = [
+      'client/vitest.config.js',
+      'client/src/test/setup.js',
+      'client/src/test/serverOnlyHelper.js',
+      'server/vitest.config.js',
+      'server/vitest.setup.js',
+      'server/test/clientOnlyHelper.js',
+      'server/test/sharedCrossHelper.js',
+    ];
+    const files = {
+      'client/vitest.config.js': "export default { test: { environment: 'happy-dom', setupFiles: ['src/test/setup.js'] } };\n",
+      'client/src/test/setup.js': "import '../../../server/test/clientOnlyHelper.js';\nimport '../../../server/test/sharedCrossHelper.js';\n",
+      'client/src/test/serverOnlyHelper.js': 'export const s = 1;\n',
+      'server/vitest.config.js': "export default { test: { setupFiles: ['vitest.setup.js'] } };\n",
+      'server/vitest.setup.js': "import '../client/src/test/serverOnlyHelper.js';\nimport './test/sharedCrossHelper.js';\n",
+      'server/test/clientOnlyHelper.js': 'export const c = 1;\n',
+      'server/test/sharedCrossHelper.js': 'export const both = 1;\n',
+    };
+    const harness = resolveVitestHarnessClosures(syntheticTracked, { readText: (rel) => files[rel] ?? null });
+    expect([...harness.incomplete]).toEqual([]);
+    expect(harness.client.has('server/test/clientOnlyHelper.js')).toBe(true);
+    expect(harness.server.has('server/test/clientOnlyHelper.js')).toBe(false);
+    expect(harness.server.has('client/src/test/serverOnlyHelper.js')).toBe(true);
+    expect(harness.client.has('client/src/test/serverOnlyHelper.js')).toBe(false);
+
+    // Client-owned helper living under server/ must force client full, not server full.
+    expect(buildCiTestPlan(['server/test/clientOnlyHelper.js'], { trackedFiles: syntheticTracked, vitestHarness: harness }))
+      .toMatchObject({
+        full: false,
+        client: { mode: 'full', files: [] },
+        server: { mode: 'skip', files: [] },
+        build: true,
+        smoke: false,
+      });
+
+    // Server-owned helper living under client/ must force server full, not client full.
+    expect(buildCiTestPlan(['client/src/test/serverOnlyHelper.js'], { trackedFiles: syntheticTracked, vitestHarness: harness }))
+      .toMatchObject({
+        full: false,
+        server: { mode: 'full', files: [] },
+        client: { mode: 'skip', files: [] },
+        smoke: true,
+        build: false,
+      });
+
+    // Shared cross-scope helper or changes touching both owning closures force both suites full.
+    expect(buildCiTestPlan(['server/test/sharedCrossHelper.js'], { trackedFiles: syntheticTracked, vitestHarness: harness }))
+      .toMatchObject({ full: true, server: { mode: 'full', files: [] }, client: { mode: 'full', files: [] } });
+    expect(buildCiTestPlan(
+      ['server/test/clientOnlyHelper.js', 'client/src/test/serverOnlyHelper.js'],
+      { trackedFiles: syntheticTracked, vitestHarness: harness },
+    )).toMatchObject({ full: true, server: { mode: 'full', files: [] }, client: { mode: 'full', files: [] } });
+  });
+
+  it('fails closed conservatively when harness dependency analysis is inconclusive or throws', () => {
+    const syntheticTracked = [
+      'client/vitest.config.js',
+      'client/src/test/setup.js',
+      'client/src/App.jsx',
+      'server/vitest.config.js',
+      'server/vitest.setup.js',
+      'server/vitest.config.db.js',
+      'server/routes/health.js',
+    ];
+
+    // 1. Inconclusive dynamic import in client setup forces client full fallback on relevant changes.
+    const dynamicFiles = {
+      'client/vitest.config.js': "export default { test: { environment: 'happy-dom', setupFiles: ['./src/test/setup.js'] } };\n",
+      'client/src/test/setup.js': 'export const load = (name) => import(name);\n',
+      'server/vitest.config.js': "export default { test: { setupFiles: ['./vitest.setup.js'] } };\n",
+      'server/vitest.setup.js': 'export const ok = true;\n',
+      'server/vitest.config.db.js': "export default { test: { setupFiles: ['./vitest.setup.js'] } };\n",
+    };
+    const dynamicHarness = resolveVitestHarnessClosures(syntheticTracked, { readText: (rel) => dynamicFiles[rel] ?? null });
+    expect([...dynamicHarness.incomplete]).toEqual(['client']);
+    expect(buildCiTestPlan(['client/src/App.jsx'], { trackedFiles: syntheticTracked, vitestHarness: dynamicHarness }))
+      .toMatchObject({ full: false, client: { mode: 'full', files: [] }, server: { mode: 'skip', files: [] }, db: false });
+    expect(buildCiTestPlan(['server/routes/health.js'], { trackedFiles: syntheticTracked, vitestHarness: dynamicHarness }))
+      .toMatchObject({ full: true, client: { mode: 'full', files: [] }, server: { mode: 'full', files: [] }, db: false });
+    // Documentation-only changes stay outside the fallback.
+    expect(buildCiTestPlan(['docs/README.md'], { trackedFiles: syntheticTracked, vitestHarness: dynamicHarness }))
+      .toMatchObject({ full: false, client: { mode: 'skip', files: [] }, server: { mode: 'skip', files: [] }, db: false });
+
+    // 2. Caught read/tokenize failure on server/db config marks server and db incomplete and forces conservative fallback.
+    const failingHarness = resolveVitestHarnessClosures(syntheticTracked, {
+      readText: (rel) => {
+        if (rel === 'server/vitest.setup.js') throw new Error('EACCES');
+        if (rel === 'server/vitest.config.db.js') return 'export default { test: { globalSetup: [dynamicGlobal] } };\n';
+        return dynamicFiles[rel] ?? null;
+      },
+    });
+    expect(failingHarness.incomplete.has('server')).toBe(true);
+    expect(failingHarness.incomplete.has('db')).toBe(true);
+    expect(failingHarness.incomplete.has('client')).toBe(true);
+    expect(buildCiTestPlan(['server/routes/health.js'], { trackedFiles: syntheticTracked, vitestHarness: failingHarness }))
+      .toMatchObject({
+        full: true,
+        server: { mode: 'full', files: [] },
+        client: { mode: 'full', files: [] },
+        db: true,
+        dbLiveRestore: true,
+      });
   });
 });

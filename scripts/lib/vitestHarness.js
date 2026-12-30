@@ -116,18 +116,30 @@ function extractExpressionSpecifier(tokens) {
   return extractJoinSpecifier(tokens) ?? extractNewUrlSpecifier(tokens);
 }
 
-/**
- * Extract repo-relative module paths referenced by `setupFiles`, `globalSetup`,
- * and custom `environment` properties in a Vitest config source.
- */
-export function extractVitestConfigPaths(source, configPath, known) {
+function resolveConfigPathSpecifier(spec, configPath, known) {
+  if (spec.startsWith('.')) {
+    const paths = resolveModuleCandidates(configPath, spec, known);
+    return { paths, inconclusive: paths.length === 0 };
+  }
+  if (spec.startsWith('/')) return { paths: [], inconclusive: true };
+  // Vitest resolves root-relative paths like `'test/new.js'` against the config directory.
+  const paths = resolveModuleCandidates(configPath, `./${spec}`, known);
+  if (paths.length > 0) return { paths, inconclusive: false };
+  // Bare built-in environment names like `'happy-dom'` or `'node'` are not repo files.
+  const looksLikeLocalPath = (spec.includes('/') && !spec.startsWith('@')) || MODULE_SOURCE_RE.test(spec);
+  return { paths: [], inconclusive: looksLikeLocalPath };
+}
+
+function analyzeVitestConfigPaths(source, configPath, known) {
   const tokens = tokenize(source, new Set(), { jsx: false });
   const resolved = [];
+  let inconclusive = false;
   for (let i = 0; i < tokens.length - 2; i += 1) {
     const key = tokens[i];
-    if (key.t !== 'id' || !CONFIG_PATH_KEYS.has(key.v)) continue;
+    if ((key.t !== 'id' && key.t !== 's') || !CONFIG_PATH_KEYS.has(key.v)) continue;
     if (tokens[i + 1]?.t !== 'p' || tokens[i + 1].v !== ':') continue;
-    if (tokens[i - 1]?.t === 'p' && ['.', '?.'].includes(tokens[i - 1].v)) continue;
+    const prev = tokens[i - 1];
+    if (prev && (prev.t !== 'p' || (prev.v !== '{' && prev.v !== ','))) continue;
 
     const value = [];
     let paren = 0;
@@ -154,17 +166,32 @@ export function extractVitestConfigPaths(source, configPath, known) {
 
     for (const element of elements) {
       const spec = extractExpressionSpecifier(element);
-      if (!spec || !spec.startsWith('.')) continue;
-      resolved.push(...resolveModuleCandidates(configPath, spec, known));
+      if (spec === null) {
+        inconclusive = true;
+        continue;
+      }
+      const match = resolveConfigPathSpecifier(spec, configPath, known);
+      if (match.inconclusive) inconclusive = true;
+      resolved.push(...match.paths);
     }
   }
-  return [...new Set(resolved)];
+  return { paths: [...new Set(resolved)], inconclusive };
+}
+
+/**
+ * Extract repo-relative module paths referenced by `setupFiles`, `globalSetup`,
+ * and custom `environment` properties in a Vitest config source.
+ */
+export function extractVitestConfigPaths(source, configPath, known) {
+  return analyzeVitestConfigPaths(source, configPath, known).paths;
 }
 
 /**
  * Derive the `server`, `client`, and `db` Vitest harness module closures from
  * the workspace Vitest config and setup entrypoints. Stops at
  * `WORKSPACE_SELECTION_MODULES` and general application libraries (`server/lib/`, `lib/`).
+ * Records any workspace whose analysis could not be completed in `incomplete` so
+ * callers can fail closed conservatively.
  */
 export function resolveVitestHarnessClosures(trackedFiles, { cwd = process.cwd(), readText = null } = {}) {
   const reader = readText ?? ((rel) => {
@@ -180,13 +207,15 @@ export function resolveVitestHarnessClosures(trackedFiles, { cwd = process.cwd()
   const configExtras = new Map();
 
   const configuredPaths = (file) => {
-    if (!VITEST_CONFIG_RE.test(file)) return [];
+    if (!VITEST_CONFIG_RE.test(file)) return { paths: [], inconclusive: false };
     if (!configExtras.has(file)) {
       try {
         const text = reader(file);
-        configExtras.set(file, text == null ? [] : extractVitestConfigPaths(text, file, known));
+        configExtras.set(file, text == null
+          ? { paths: [], inconclusive: true }
+          : analyzeVitestConfigPaths(text, file, known));
       } catch {
-        configExtras.set(file, []);
+        configExtras.set(file, { paths: [], inconclusive: true });
       }
     }
     return configExtras.get(file);
@@ -199,6 +228,7 @@ export function resolveVitestHarnessClosures(trackedFiles, { cwd = process.cwd()
     ])].filter((path) => MODULE_SOURCE_RE.test(path) && known.has(path));
 
     const closure = new Set();
+    let inconclusive = false;
     const pending = [...roots];
     for (let index = 0; index < pending.length; index += 1) {
       const file = pending[index];
@@ -206,23 +236,29 @@ export function resolveVitestHarnessClosures(trackedFiles, { cwd = process.cwd()
       closure.add(file);
       if (!MODULE_SOURCE_RE.test(file)) continue;
       try {
-        const { dependencies } = graph.testDependencies(file);
-        for (const dep of dependencies) {
+        const edges = graph.testDependencies(file);
+        if (edges.inconclusive) inconclusive = true;
+        for (const dep of edges.dependencies) {
           if (!closure.has(dep) && !isExcludedHarnessPath(dep)) pending.push(dep);
         }
       } catch {
-        // Unreadable or untokenizable file: keep the file itself in the closure without crashing the planner.
+        inconclusive = true;
       }
-      for (const extra of configuredPaths(file)) {
+      const extras = configuredPaths(file);
+      if (extras.inconclusive) inconclusive = true;
+      for (const extra of extras.paths) {
         if (!closure.has(extra) && !isExcludedHarnessPath(extra)) pending.push(extra);
       }
     }
-    return closure;
+    return { closure, inconclusive };
   };
 
-  return {
-    server: walkWorkspace('server'),
-    client: walkWorkspace('client'),
-    db: walkWorkspace('db'),
-  };
+  const incomplete = new Set();
+  const closures = {};
+  for (const workspace of HARNESS_WORKSPACES) {
+    const { closure, inconclusive } = walkWorkspace(workspace);
+    closures[workspace] = closure;
+    if (inconclusive) incomplete.add(workspace);
+  }
+  return { ...closures, incomplete };
 }

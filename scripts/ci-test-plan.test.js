@@ -241,6 +241,61 @@ describe('planner CLI', () => {
     });
   });
 
+  it('handles cross-scope harness imports, quoted/root-relative config paths, and inconclusive fallback end-to-end', () => {
+    const { write, commit, pullRequest } = createRepo();
+    write('client/vitest.config.js', "export default { test: { environment: 'happy-dom', 'setupFiles': ['src/test/setup.js'] } };\n");
+    write('client/src/test/setup.js', "import '../../../server/test/clientOnlyHelper.js';\n");
+    write('client/src/test/serverOnlyHelper.js', 'export const serverHelper = 1;\n');
+    write('client/src/App.jsx', 'export const App = () => null;\n');
+    write('server/vitest.config.js', "export default { test: { setupFiles: ['vitest.setup.js'] } };\n");
+    write('server/vitest.setup.js', "import '../client/src/test/serverOnlyHelper.js';\n");
+    write('server/vitest.config.db.js', "export default { test: { 'globalSetup': ['test/quotedRootRelGlobal.js'] } };\n");
+    write('server/test/clientOnlyHelper.js', 'export const clientHelper = 1;\n');
+    write('server/test/quotedRootRelGlobal.js', 'export default () => {};\n');
+    const base = commit();
+
+    // Client setup imports server/test/clientOnlyHelper.js -> editing it runs client full, not server full.
+    write('server/test/clientOnlyHelper.js', 'export const clientHelper = 2;\n');
+    const afterClientCross = commit();
+    expect(pullRequest(base)).toMatchObject({
+      full: false,
+      client_mode: 'full',
+      server_mode: 'skip',
+      db: false,
+    });
+
+    // Server setup imports client/src/test/serverOnlyHelper.js -> editing it runs server full + db, not client full.
+    write('client/src/test/serverOnlyHelper.js', 'export const serverHelper = 2;\n');
+    const afterServerCross = commit();
+    expect(pullRequest(afterClientCross)).toMatchObject({
+      full: false,
+      server_mode: 'full',
+      client_mode: 'skip',
+      db: true,
+    });
+
+    // Quoted key with root-relative path in server/vitest.config.db.js triggers db: true.
+    write('server/test/quotedRootRelGlobal.js', 'export default () => true;\n');
+    commit();
+    expect(pullRequest(afterServerCross)).toMatchObject({
+      full: false,
+      db: true,
+      db_live_restore: true,
+    });
+
+    // Introducing an unbounded dynamic import in client setup makes client closure incomplete -> fails closed on client edits.
+    write('client/src/test/setup.js', 'export const load = (p) => import(p);\n');
+    const afterInconclusive = commit();
+    write('client/src/App.jsx', 'export const App = () => "updated";\n');
+    commit();
+    expect(pullRequest(afterInconclusive)).toMatchObject({
+      full: false,
+      client_mode: 'full',
+      server_mode: 'skip',
+      db: false,
+    });
+  });
+
   it('plans a push from what changed since the last green run of main, and runs the database tests when nobody knows', () => {
     const { write, commit, plan } = createRepo();
     const push = (green, firstParent = '') => plan({ CI_EVENT_TIER: 'push', CI_GATED_BASE_SHA: green, CI_PREDECESSOR_GREEN_SHA: firstParent });
