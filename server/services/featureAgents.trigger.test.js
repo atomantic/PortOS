@@ -601,7 +601,7 @@ describe('manual trigger keeps lastRunAt', () => {
   it.each([
     ['continuous', { mode: 'continuous', pauseBetweenRunsMs: 3600000 }, {}],
     ['interval', { mode: 'interval', intervalMs: 3600000 }, {}],
-    ['cron', { mode: 'cron', cronExpression: '0 0 1 1 *' }, { cronStartAt: '2026-01-01T00:00:00.000Z' }]
+    ['cron', { mode: 'cron', cronExpression: '0 0 1 1 *' }, { cronStartAt: '2025-12-30T00:00:00.000Z' }]
   ])('a refused trigger on a %s agent leaves it not due ahead of schedule', async (_mode, schedule, extra) => {
     const lastRunAt = recent();
     writeFileSync(dataPath(), JSON.stringify({ version: 1, agents: [{ ...agent, lastRunAt, schedule, ...extra }] }));
@@ -623,7 +623,7 @@ describe('manual trigger keeps lastRunAt', () => {
     expect((await saved()).lastRunAt).toBe(priorRun);
   });
 
-  it('keeps the prior lastRunAt when a stopped triggered run is stopped', async () => {
+  it('keeps the prior lastRunAt when a triggered run is stopped', async () => {
     seed({});
     await triggerFeatureAgent(agent.id);
     await stopFeatureAgent(agent.id);
