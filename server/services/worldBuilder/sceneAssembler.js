@@ -186,7 +186,7 @@ export function buildAssemblerPrompt(context, { findings = [], reviewFindings = 
 }
 
 /** The reviewer prompt for renders of a laid-out scene. */
-export function buildSceneReviewPrompt(context, references, renders) {
+function buildSceneReviewPrompt(context, references, renders) {
   return [
     'You are reviewing the layout of a 3D scene built in Blender.',
     ...sceneLines(context),

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { boatLine, devLibrary, draft, exportBundleSummary, open, openFilm, openPanel, workspaceLayoutButton } from '../test/filmPageMocks.jsx';
+import { allDraftsLink, boatLine, devLibrary, draft, exportBundleSummary, open, openFilm, openPanel, workspaceLayoutButton } from '../test/filmPageMocks.jsx';
 import { saveWritersRoomDraft } from '../services/apiWritersRoom.js';
 import { getFilmDevelopment, updateFilmDevelopmentFile, uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
@@ -159,6 +159,27 @@ describe('Film Development library', () => {
       fireEvent.click(exportBundleSummary());
       expect(screen.getByText(/3 Development files stay on this machine and are not included/)).toBeInTheDocument();
     } finally {
+      devLibrary.current = null;
+    }
+  });
+
+  it('preserves filmLibrary router state when opening and closing a development artifact', async () => {
+    devLibrary.current = { devArtifacts: [file('Floorplan')] };
+    const preview = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null));
+    try {
+      await openFilm(draft, {
+        pathname: '/film/example/shot/pier',
+        search: '?panel=ingredients&kind=clips&q=tide',
+        state: { filmLibrary: '?status=draft' },
+      });
+      expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+      openPanel('development');
+      fireEvent.click(await screen.findByRole('button', { name: /Open Floorplan/ }));
+      await screen.findByRole('img', { name: 'Floorplan v1' });
+      fireEvent.click(screen.getByRole('button', { name: /Close development file/ }));
+      expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+    } finally {
+      preview.mockRestore();
       devLibrary.current = null;
     }
   });

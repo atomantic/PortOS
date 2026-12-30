@@ -19,7 +19,7 @@ import {
   saveIssueNow, saveIssuesNow, renumberInline, sanitizeIssue, sanitizeIssueSummary,
   snapshotRunHistory, ISSUE_ID_RE,
   ERR_NOT_FOUND, ERR_VALIDATION, ERR_DUPLICATE, ERR_SEASON_LOCKED, ERR_ARC_POSITION_CONFLICT,
-  TITLE_MAX, SERIES_ID_MAX, ISSUES_PER_RESPONSE_MAX, issueError as codedError,
+  TITLE_MAX, SERIES_ID_MAX, ISSUES_PER_RESPONSE_MAX, ISSUE_STATUSES, issueError as codedError,
 } from './issuesShared.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
 
@@ -53,6 +53,21 @@ export async function listIssues({
   }
   return sorted.slice(0, ISSUES_PER_RESPONSE_MAX);
 }
+
+const normalizeRecentSummary = (row, seriesNames) => {
+  if (!row || typeof row !== 'object') return null;
+  if (!isStr(row.id) || !row.id) return null;
+  const seriesId = trimTo(row.seriesId, SERIES_ID_MAX);
+  if (!seriesId) return null;
+  const title = trimTo(row.title, TITLE_MAX);
+  if (!title) return null;
+  const number = Number.isFinite(row.number) ? Math.max(0, Math.floor(row.number)) : 0;
+  const status = ISSUE_STATUSES.includes(row.status) ? row.status : 'draft';
+  const updatedAt = isStr(row.updatedAt) ? row.updatedAt : new Date().toISOString();
+  const rawSeriesName = Object.hasOwn(row, 'seriesName') ? row.seriesName : seriesNames?.get(seriesId);
+  const seriesName = isNonBlankStr(rawSeriesName) ? rawSeriesName : null;
+  return { id: row.id, seriesId, seriesName, number, title, status, updatedAt };
+};
 
 /**
  * Compact per-series issue summaries (metadata + cover + hasTextContent, no
@@ -88,18 +103,21 @@ export async function listIssueSummaries({
  * The most recently edited live issues across every series, as list-row summaries (no stage bodies or history),
  * with the matching total so a caller can say how many more exist. `statuses` narrows to those issue statuses.
  * Backs the dashboard's in-flight read; it is a bounded head, not a pager.
+ *
+ * Ordering is intentionally chronological by parsed timestamp instant (`updatedAt` with `createdAt` fallback,
+ * `id` descending tie-break) rather than lexical string order, so timezone offsets and noncanonical ISO
+ * timestamps sort by actual recency across both PostgreSQL and file backends.
  */
 export async function listRecentIssues({ limit = 10, statuses = null } = {}) {
-  const live = await listAllIssues({ withHistory: false });
-  const matching = statuses ? live.filter((i) => statuses.includes(i.status)) : live;
-  const head = [...matching]
-    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || b.id.localeCompare(a.id))
-    .slice(0, limit);
-  const seriesNames = new Map((await seriesSvc.listSeriesSummaries()).map((series) => [series.id, series.name]));
+  if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
+  const { items: rawItems, total } = await store().listRecentSummaries({ limit, statuses });
+  const needsSeriesNames = rawItems.some((row) => !Object.hasOwn(row, 'seriesName'));
+  const seriesNames = needsSeriesNames
+    ? new Map((await seriesSvc.listSeriesNames()).map((series) => [series.id, series.name]))
+    : null;
   return {
-    items: head.map(({ id, seriesId, number, title, status, updatedAt }) =>
-      ({ id, seriesId, seriesName: seriesNames.get(seriesId) ?? null, number, title, status, updatedAt })),
-    total: matching.length,
+    items: rawItems.map((row) => normalizeRecentSummary(row, seriesNames)).filter(Boolean),
+    total: Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0,
   };
 }
 

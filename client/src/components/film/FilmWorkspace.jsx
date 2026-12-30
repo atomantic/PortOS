@@ -177,7 +177,7 @@ export default function FilmWorkspace({
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
 
-  const open = (id) => onView(id, false);
+  const open = (id, options) => (options ? onView(id, false, options) : onView(id, false));
   const script = (id) => onView(id, true);
   function editShot(id) {
     setEditRequest(previous => ({ id, sequence: (previous?.sequence ?? 0) + 1 }));
@@ -350,9 +350,9 @@ export default function FilmWorkspace({
     [filmProject, shot],
   );
 
-  const select = (next) => {
+  const select = (next, options) => {
     playback.preview(next.startSec);
-    open(next.sceneId);
+    open(next.sceneId, options);
   };
   const cameraCueRow = cameraMarkers.length ? [{
     label: 'Camera',
@@ -792,9 +792,11 @@ export default function FilmWorkspace({
   }, [ready, scriptPane, onDockLayoutChange]);
 
   // Apply an Ingredients link after route selection, even on the first lazy mount of the workspace.
+  const onFocusPanelRef = useRef(onFocusPanel);
+  onFocusPanelRef.current = onFocusPanel;
   useEffect(() => {
-    if (showIngredients) onFocusPanel?.('ingredients');
-  }, [showIngredients, onFocusPanel]);
+    if (showIngredients) onFocusPanelRef.current?.('ingredients');
+  }, [showIngredients]);
 
   const promptContext = shot && {
     title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
@@ -1195,7 +1197,7 @@ export default function FilmWorkspace({
       content: (
         <Suspense fallback={<p role="status" className="p-3 text-xs text-port-text-muted">Opening ingredients…</p>}>
           <FilmIngredientsPanel key={workId} workId={workId} frameAspect={finishing.frame?.aspect} scenes={activeDraftTextPending ? null : plan.scenes}
-            onShot={ready ? next => { select(next); showPanel('stage'); } : null} />
+            onShot={ready ? (next, options) => { select(next, options); showPanel('stage'); } : null} />
         </Suspense>
       ),
     },

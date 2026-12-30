@@ -24,17 +24,20 @@ import PostPromptShown from './PostPromptShown';
 const fetchPostStats = () => getPostStats(undefined, { silent: true });
 let nextOfferSlotId = 1;
 
-// Check DOM/CSS visibility of the host surface (not viewport intersection) so
-// hidden preserved panels (e.g. inactive DockWorkspace tabs) release the slot
-// while active below-the-fold surfaces remain eligible and never starve.
+// Check DOM/CSS visibility and modal isolation of the host surface (not viewport
+// intersection) so hidden preserved panels (e.g. inactive DockWorkspace tabs) and
+// inert/aria-hidden background subtrees behind open Drawers or Modals release the
+// slot while active below-the-fold surfaces remain eligible and never starve.
 function isElementTreeVisible(element) {
   if (!element || !element.isConnected) return false;
-  if (typeof element.closest === 'function' && element.closest('[hidden]')) {
+  if (typeof element.closest === 'function' && element.closest('[hidden], [inert], [aria-hidden="true"]')) {
     return false;
   }
   const win = element.ownerDocument?.defaultView;
   for (let el = element; el && el.nodeType === 1; el = el.parentElement) {
-    if (el.hidden) return false;
+    if (el.hidden || el.inert || el.hasAttribute?.('inert') || el.getAttribute?.('aria-hidden') === 'true') {
+      return false;
+    }
     if (typeof win?.getComputedStyle === 'function') {
       const style = win.getComputedStyle(el);
       if (
@@ -94,7 +97,7 @@ function Offer({ completedToday, onHide }) {
     const observer = typeof MutationObserver === 'function' ? new MutationObserver(sync) : null;
     if (observer) {
       for (let el = host; el && el.nodeType === 1; el = el.parentElement) {
-        observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
+        observer.observe(el, { attributes: true, attributeFilter: ['hidden', 'style', 'class', 'inert', 'aria-hidden'] });
       }
     }
     return () => {

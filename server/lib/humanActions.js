@@ -33,7 +33,7 @@ const HUMAN_ACTION_EARLY_FIRE_MS = 1000;
 
 const HUMAN_ACTION_NOTES_MAX = 20000;
 
-const planKey = z.string().trim().min(1).max(40)
+export const planKeySchema = z.string().trim().min(1).max(40)
   .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'planKey must be a lowercase dash slug');
 
 export const humanActionStepSchema = z.object({
@@ -58,7 +58,7 @@ export const humanActionStepSchema = z.object({
 export const humanActionPlanSchema = z.object({
   // Stable id for the plan, so planning again replaces its open steps instead
   // of stacking a second copy of every reminder.
-  planKey,
+  planKey: planKeySchema,
   title: z.string().trim().min(1).max(120),
   steps: z.array(humanActionStepSchema).min(1).max(30),
 }).strict().superRefine((plan, ctx) => {

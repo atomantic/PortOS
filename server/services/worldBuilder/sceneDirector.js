@@ -75,7 +75,7 @@ export function buildDirectorPrompt(context, { findings = [], reviewFindings = [
 }
 
 /** The reviewer prompt for contact sheets of the saved direction's shots. */
-export function buildDirectionReviewPrompt(context, shots, items, sheets) {
+function buildDirectionReviewPrompt(context, shots, items, sheets) {
   return [
     'You are reviewing how a 3D scene built in Blender is shot and lit.',
     ...sceneLines(context),

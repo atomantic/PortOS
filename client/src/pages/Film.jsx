@@ -120,7 +120,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.count;
-  const panelQuery = new URLSearchParams(useLocation().search);
+  const location = useLocation();
+  const { search: locationSearch, state: locationState } = location;
+  const panelQuery = new URLSearchParams(locationSearch);
   const showArtifacts = panelQuery.get('panel') === 'development' || !!panelQuery.get('dev');
   const busy = draft.saving || draft.switchingDraft;
   const slotsBusy = draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy;
@@ -205,15 +207,27 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     wasScript.current = script;
     showPanel(script ? 'script' : 'stage');
   }, [script, showPanel]);
+  const handleFocusPanelRef = useRef(handleFocusPanel);
+  handleFocusPanelRef.current = handleFocusPanel;
   useEffect(() => {
-    if (showArtifacts) handleFocusPanel('development');
-  }, [handleFocusPanel, showArtifacts]);
+    if (showArtifacts) handleFocusPanelRef.current('development');
+  }, [showArtifacts]);
 
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
-  const onView = useCallback((id, reading) => {
-    navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}`, { replace: true });
-  }, [navigate, base]);
+  const onView = useCallback((id, reading, options) => {
+    let search = locationSearch;
+    const omit = options?.omitParams;
+    const leavingIngredients = reading !== script;
+    if (search && (omit?.length || leavingIngredients)) {
+      const next = new URLSearchParams(search);
+      if (omit?.length) for (const key of omit) next.delete(key);
+      if (leavingIngredients && next.get('panel') === 'ingredients') next.delete('panel');
+      const query = next.toString();
+      search = query ? `?${query}` : '';
+    }
+    navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}${search}`, { replace: true, state: locationState });
+  }, [navigate, base, script, locationSearch, locationState]);
 
   const handleChangeRequest = (next) => {
     setChangeRequest(next);

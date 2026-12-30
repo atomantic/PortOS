@@ -14,6 +14,10 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../services/apiImageVideo.js', async original => ({ ...await original(), ...api }));
 vi.mock('../services/apiMusicVideo.js', async original => ({ ...await original(), ...api }));
+vi.mock('../services/apiMusicVideoPublishing.js', async original => ({
+  ...await original(),
+  getPostReminders: vi.fn(async () => ({ actions: [] })),
+}));
 vi.mock('../services/apiTracks.js', async original => ({
   ...await original(), listTrackSummaries: async () => [{ id: 'song', title: 'Example track', audioFilename: 'song.wav' }],
 }));
