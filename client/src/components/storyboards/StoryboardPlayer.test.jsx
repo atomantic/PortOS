@@ -1,5 +1,6 @@
+import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import StoryboardPlayer from './StoryboardPlayer';
 
 const panel = (id, action, seconds) => ({ id, action, dialogue: '', seconds, takes: [], selectedTakeId: null });
@@ -130,5 +131,139 @@ describe('StoryboardPlayer', () => {
     await act(async () => { nextUnlock.resolve(); });
     expect(audio.paused).toBe(true);
     expect(audio.muted).toBe(false);
+  });
+
+  it('keeps intra-panel animation frames out of React state while updating DOM playhead and SongMarkers', () => {
+    let now = 0;
+    let frame = null;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frame = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { frame = null; });
+    vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+    vi.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+
+    const tempBoard = {
+      aspectRatio: '16:9',
+      tempTrack: {
+        filename: 'demo.wav',
+        name: 'Demo Track',
+        sections: [{ id: 'sec-1', label: 'Verse', at: 0 }],
+        lines: [
+          { id: 'l1', text: 'First lyric', at: 1 },
+          { id: 'l2', text: 'Second lyric', at: 3 },
+        ],
+      },
+      beats: [
+        { id: 'b0', title: 'Prelude', beforeSong: true, musicalRole: null, panels: [panel('p0', 'Intro beat', 2)] },
+        { id: 'b1', title: 'Main', musicalRole: 'verse', panels: [panel('p1', 'Panel one', 4), panel('p2', 'Panel two', 4)] },
+      ],
+    };
+
+    const onRender = vi.fn();
+    const { container } = render(
+      <Profiler id="storyboard-player" onRender={onRender}>
+        <StoryboardPlayer board={tempBoard} onTempTrack={() => {}} />
+      </Profiler>,
+    );
+    const stage = within(container.querySelector('.bg-black'));
+
+    const tick = (ms) => act(() => {
+      now = ms;
+      frame(now);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    onRender.mockClear();
+
+    // Multiple frames inside the prelude panel: zero React commits, DOM updates, SongMarkers clamped to 0:00.00.
+    for (const ms of [250, 500, 1000, 1500]) tick(ms);
+    expect(onRender).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Playhead').value).toBe('1.5');
+    expect(screen.getByText('0:01.50 / 0:10.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:00.00');
+
+    // Cross into panel 1 (t=2.5s, songTime=0.5s): exactly one commit for panel transition.
+    tick(2500);
+    expect(onRender).toHaveBeenCalledTimes(1);
+    expect(stage.getByText('Panel one')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:00.50');
+
+    // Stay in panel 1 before lyric 1 (songTime=0.75s): zero additional commits.
+    onRender.mockClear();
+    tick(2750);
+    expect(onRender).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:00.75');
+
+    // Cross lyric 1 (t=3.0s, songTime=1.0s): commits for lyric transition.
+    tick(3000);
+    expect(onRender).toHaveBeenCalledTimes(1);
+    expect(stage.getByText('First lyric')).toBeTruthy();
+
+    // Multiple frames within panel 1 and lyric 1: zero commits.
+    onRender.mockClear();
+    for (const ms of [3200, 3600, 4200, 4800]) tick(ms);
+    expect(onRender).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Playhead').value).toBe('4.8');
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:02.80');
+
+    // Cross lyric 2 (t=5.0s, songTime=3.0s) and then panel 2 (t=6.0s): one commit each.
+    tick(5000);
+    expect(onRender).toHaveBeenCalledTimes(1);
+    expect(stage.getByText('Second lyric')).toBeTruthy();
+
+    onRender.mockClear();
+    tick(6000);
+    expect(onRender).toHaveBeenCalledTimes(1);
+    expect(stage.getByText('Panel two')).toBeTruthy();
+    expect(screen.getByLabelText('Playhead').value).toBe('6');
+  });
+
+  it('handles duplicate lyric timestamps, zero-duration panel boundaries, and scrubbing', () => {
+    const edgeBoard = {
+      aspectRatio: '16:9',
+      tempTrack: {
+        filename: 'edge.wav',
+        name: 'Edge Track',
+        sections: [{ id: 'sec-zero', label: 'Start', at: 0 }],
+        lines: [
+          { id: 'l-a', text: 'First at two', at: 2 },
+          { id: 'l-b', text: 'Last at two', at: 2 },
+          { id: 'l-c', text: 'Earlier unsorted', at: 1 },
+          { id: 'l-d', text: 'Unstamped', at: null },
+        ],
+      },
+      beats: [
+        // Unpinned beat before a beat pinned at 0 produces zero-duration panels at t=0.
+        { id: 'b-zero', title: 'Zero', musicalRole: null, panels: [panel('pz', 'Skipped zero panel', 3)] },
+        { id: 'b-live', title: 'Live', pin: 'sec-zero', musicalRole: 'chorus', panels: [panel('pl1', 'Active at zero', 4), panel('pl2', 'Second live panel', 4)] },
+      ],
+    };
+
+    const { container } = render(<StoryboardPlayer board={edgeBoard} onTempTrack={() => {}} />);
+    const stage = within(container.querySelector('.bg-black'));
+
+    // Zero-duration panel at t=0 is skipped; first panel with end > 0 is active.
+    expect(stage.getByText('Active at zero')).toBeTruthy();
+    expect(stage.queryByText('Skipped zero panel')).toBeNull();
+
+    const scrub = screen.getByLabelText('Playhead');
+    fireEvent.change(scrub, { target: { value: '1' } });
+    expect(scrub.value).toBe('1');
+    expect(stage.getByText('Earlier unsorted')).toBeTruthy();
+
+    // Duplicate timestamps at t=2 select the last matching entry in lines order.
+    fireEvent.change(scrub, { target: { value: '2' } });
+    expect(scrub.value).toBe('2');
+    expect(stage.getByText('Last at two')).toBeTruthy();
+    expect(stage.queryByText('First at two')).toBeNull();
+
+    // Scrubbing to exact panel boundary t=4 advances to the second live panel.
+    fireEvent.change(scrub, { target: { value: '4' } });
+    expect(stage.getByText('Second live panel')).toBeTruthy();
+    expect(screen.getByText('0:04.00 / 0:08.00')).toBeTruthy();
+
+    // Scrubbing to end t=8 shows End.
+    fireEvent.change(scrub, { target: { value: '8' } });
+    expect(stage.getByText('End')).toBeTruthy();
   });
 });
