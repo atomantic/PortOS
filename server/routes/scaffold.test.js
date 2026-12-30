@@ -15,6 +15,7 @@ import { request } from '../lib/testHelper.js';
 vi.mock('../lib/fileUtils.js', () => ({
   ensureDir: vi.fn().mockResolvedValue(undefined),
   expandHome: (p) => p,
+  pathExists: vi.fn(),
   PATHS: { data: '/mock/data' }
 }));
 
@@ -62,7 +63,7 @@ vi.mock('../lib/runCliBounded.js', () => ({
 }));
 
 import scaffoldRoutes from './scaffold.js';
-import { ensureDir } from '../lib/fileUtils.js';
+import { ensureDir, pathExists } from '../lib/fileUtils.js';
 import { writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
 import { parseEcosystemFromPath } from '../services/streamingDetect.js';
@@ -98,6 +99,7 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
   beforeEach(() => {
     vi.clearAllMocks();
     existsSync.mockImplementation((p) => p === WORKSPACE || generatedFile(p) !== undefined);
+    pathExists.mockImplementation(async (p) => existsSync(p));
     readFile.mockImplementation(async (p) => generatedFile(p));
     app = makeApp();
   });
