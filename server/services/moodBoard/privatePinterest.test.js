@@ -35,6 +35,7 @@ vi.mock('../externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn() }))
 const emitRecordUpdated = vi.hoisted(() => vi.fn());
 vi.mock('../sharing/recordEvents.js', () => ({ emitRecordUpdated }));
 
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import { importPrivatePinterestBoard } from './privatePinterest.js';
 
 const BOARD_URL = 'https://www.pinterest.com/example-user/example-board/';
@@ -62,7 +63,7 @@ const apiPin = ({ source, imageUrl }, fields = {}) => ({
 function mockPinterest(resources, { signedIn = true, landedUrl } = {}) {
   const requests = [];
   const fetch = async (path, { headers }) => {
-    const url = new URL(path, BOARD_URL);
+    const url = new URL(path);
     const resource = url.pathname.match(/^\/resource\/(\w+)Resource\/get\/$/)[1];
     const { options } = JSON.parse(url.searchParams.get('data'));
     requests.push({ resource, options });
@@ -75,7 +76,7 @@ function mockPinterest(resources, { signedIn = true, landedUrl } = {}) {
   browser.getHealthStatus.mockResolvedValue({ connected: true });
   browser.navigateToUrlPinned.mockImplementation(async (url, { evaluateExpression }) => ({
     url: landedUrl ?? url,
-    evalResult: structuredClone(await runInNewContext(evaluateExpression, { fetch, URLSearchParams })),
+    evalResult: structuredClone(await runInNewContext(evaluateExpression, { fetch, URLSearchParams, location: new URL(landedUrl ?? url) })),
   }));
   return requests;
 }
@@ -259,6 +260,26 @@ describe('importPrivatePinterestBoard', () => {
     mockPinterest(resources);
     await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL })).rejects.toMatchObject({ status: 502, code });
     expect(fetchPublicBinary).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing from a page that was redirected off Pinterest', async () => {
+    const requests = mockPinterest(boardOf([firstPin]), { landedUrl: 'https://example.com/example-user/example-board/' });
+    await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
+      .rejects.toMatchObject({ code: 'PINTEREST_BOARD_REDIRECTED' });
+    expect(requests).toEqual([]);
+  });
+
+  it('says pins were left out when the board lists more than a mood board holds', async () => {
+    const page = (from) => Array.from({ length: 250 }, (_, i) => apiPin({ ...firstPin, source: `https://www.pinterest.com/pin/${from + i}/` }));
+    const listed = Array.from({ length: MAX_ITEMS_PER_BOARD }, (_, i) => ({ source: `https://www.pinterest.com/pin/${1000 + i}/` }));
+    store.getBoard.mockResolvedValue({ id: 'mb-example', items: listed });
+    const requests = mockPinterest({
+      ...boardOf([], 9000),
+      BoardFeed: ({ bookmarks: [bookmark] = ['1000'] }) => ({ data: page(Number(bookmark)), bookmark: String(Number(bookmark) + 250) }),
+    });
+    expect(await importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
+      .toMatchObject({ added: 0, notice: expect.stringContaining('full') });
+    expect(requests).toHaveLength(1 + MAX_ITEMS_PER_BOARD / 250);
   });
 
   it('refuses a board page redirected to a different board', async () => {

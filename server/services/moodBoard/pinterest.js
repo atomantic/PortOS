@@ -109,8 +109,8 @@ export async function importPins(board, pins, save) {
 }
 
 /** What kept an import from adding every pin, as one sentence for the user, or null. */
-export function importNotice({ complete, limitedBy }, { failed, full }) {
-  if (full) return `This mood board is full at ${MAX_ITEMS_PER_BOARD.toLocaleString('en-US')} items, so some pins were left out.`;
+export function importNotice({ complete, capped, limitedBy }, { failed, full }) {
+  if (full || capped) return `This mood board is full at ${MAX_ITEMS_PER_BOARD.toLocaleString('en-US')} items, so some pins were left out.`;
   if (limitedBy) return `Only the newest pins were checked. ${limitedBy}.`;
   if (!complete) return 'Pinterest stopped answering partway through the board. Sync or import it again to get the rest.';
   if (failed) return `${failed} pin image${failed === 1 ? '' : 's'} could not be downloaded. Sync or import again to retry.`;
@@ -125,7 +125,7 @@ export async function linkPinterestBoard(boardId, { url }) {
   const { feedUrl, boardUrl, isSection } = await resolvePinterestBoardUrl(url);
   const board = await store.setPinterestLink(boardId, { feedUrl, boardUrl });
   emitRecordUpdated('moodBoard', boardId);
-  console.log(`📌 Pinterest link set: board ${boardId} → ${feedUrl}${isSection ? ' (section URL — feed covers the whole board; Pinterest has no per-section RSS)' : ''}`);
+  console.log(`📌 Pinterest link set: board ${boardId} → ${feedUrl}${isSection ? ' (section)' : ''}`);
   return board;
 }
 
@@ -137,13 +137,15 @@ export async function unlinkPinterestBoard(boardId) {
 
 // Every pin through the PortOS browser, else the newest ones from the public
 // feed with the reason in `limitedBy`. A board neither can read reports the
-// browser's reason, which is the one the user can act on.
-async function readLinkedBoard(boardUrl, feedUrl) {
+// browser's reason, which is the one the user can act on. A section has no feed
+// of its own, and its board's feed would bring in pins from outside it.
+async function readLinkedBoard({ boardUrl, feedUrl, isSection }) {
   const read = await readPinterestBoard(boardUrl).catch((error) => {
     if (error instanceof ServerError) return { error };
     throw error;
   });
   if (!read.error) return read;
+  if (isSection) throw read.error;
   const xml = await fetchPublicText(feedUrl, { timeoutMs: FEED_TIMEOUT_MS, headers: FEED_HEADERS });
   // Pinterest can answer a private board's feed URL with an HTML page.
   if (!xml || !/<rss[\s>]/i.test(xml)) throw read.error;
@@ -176,7 +178,7 @@ async function syncLinkedBoard(boardId, linkedBoard) {
   // a link the user unlinked or repointed concurrently — same re-entrancy guard
   // the locked append below uses via expectedFeedUrl.
   const staleFeedUrl = board.pinterest.feedUrl;
-  const { feedUrl: healedFeedUrl, boardUrl: healedBoardUrl } =
+  const { feedUrl: healedFeedUrl, boardUrl: healedBoardUrl, isSection } =
     normalizePinterestFeedUrl(board.pinterest.boardUrl || staleFeedUrl);
   if (healedFeedUrl !== staleFeedUrl) {
     const { board: healed, changed } = await store.healPinterestFeed(boardId, {
@@ -201,14 +203,16 @@ async function syncLinkedBoard(boardId, linkedBoard) {
     return { board, added: 0, found: 0, notice: null, limited: false, aborted: true };
   }
 
-  const read = await readLinkedBoard(healedBoardUrl, feedUrl);
+  // Sections of one board share its feed, so the feed alone does not identify the link.
+  const expectedBoardUrl = board.pinterest.boardUrl ?? null;
+  const read = await readLinkedBoard({ boardUrl: healedBoardUrl, feedUrl, isSection });
   const found = read.pinCount ?? read.pins.length;
   const syncedAt = new Date().toISOString();
   const result = await importPins(board, read.pins, async (items) => {
     // The append first names the downloaded pins, so it commits under the lease.
     // It aborts if the user unlinked or repointed the board while downloads ran.
     const saved = await withBackupAssetPublication(
-      () => store.appendPinterestItems(boardId, items, { syncedAt, expectedFeedUrl: feedUrl }),
+      () => store.appendPinterestItems(boardId, items, { syncedAt, expectedFeedUrl: feedUrl, expectedBoardUrl }),
     );
     if (!saved.aborted) emitRecordUpdated('moodBoard', boardId);
     return saved;

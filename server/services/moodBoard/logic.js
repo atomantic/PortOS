@@ -471,18 +471,19 @@ export function applyBoardRestore(board, patch) {
 // key). `lastSyncedAt` tracks the most recent manual "Sync now".
 
 // Set (or replace) the Pinterest link. Preserve the prior sync timestamp only
-// when re-linking the SAME feed; pointing the board at a DIFFERENT Pinterest
-// board clears lastSyncedAt, otherwise the UI would claim the new board was
+// when re-linking the SAME board; pointing it at a DIFFERENT Pinterest board or
+// section clears lastSyncedAt, otherwise the UI would claim the new board was
 // "last synced" at the old board's time before any sync has run.
 export function applyPinterestLink(board, { feedUrl, boardUrl }) {
   const prior = board.pinterest || {};
-  const sameFeed = prior.feedUrl === feedUrl;
+  // Sections of one board share its feed, so compare the board link too.
+  const sameLink = prior.feedUrl === feedUrl && (prior.boardUrl ?? null) === (boardUrl ?? null);
   return {
     ...board,
     pinterest: {
       feedUrl,
       boardUrl: boardUrl ?? null,
-      lastSyncedAt: sameFeed ? (prior.lastSyncedAt ?? null) : null,
+      lastSyncedAt: sameLink ? (prior.lastSyncedAt ?? null) : null,
     },
     updatedAt: nowIso(),
   };
@@ -543,14 +544,15 @@ function buildFreshItems(existingItems, imported, buildItem) {
  * re-stamps `pinterest.lastSyncedAt` (even on zero new) so the UI reflects the
  * check. Returns `{ board, added, aborted }`.
  *
- * `expectedFeedUrl` guards a single-user re-entrancy race: the feed fetch +
+ * `expectedFeedUrl` and `expectedBoardUrl` guard a single-user re-entrancy race: the feed fetch +
  * image downloads run OUTSIDE the row lock, so the user can unlink or re-link
- * the board mid-sync. When the persisted feed no longer matches the one this
- * sync fetched, abort — append no pins and DON'T stamp lastSyncedAt — so stale
+ * the board mid-sync. When the persisted link no longer matches the one this
+ * sync read, abort — append no pins and DON'T stamp lastSyncedAt — so stale
  * pins never land on a board that was unlinked/repointed.
  */
-export function appendPinterestPins(board, imported, { syncedAt = nowIso(), expectedFeedUrl = null } = {}) {
-  if (expectedFeedUrl && board.pinterest?.feedUrl !== expectedFeedUrl) {
+export function appendPinterestPins(board, imported, { syncedAt = nowIso(), expectedFeedUrl = null, expectedBoardUrl } = {}) {
+  if ((expectedFeedUrl && board.pinterest?.feedUrl !== expectedFeedUrl)
+    || (expectedBoardUrl !== undefined && (board.pinterest?.boardUrl ?? null) !== expectedBoardUrl)) {
     return { board, added: 0, aborted: true };
   }
   const items = Array.isArray(board.items) ? board.items : [];

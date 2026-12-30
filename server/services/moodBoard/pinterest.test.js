@@ -255,7 +255,7 @@ describe('syncPinterestBoard', () => {
     expect(store.appendPinterestItems.mock.calls[0][2]).toMatchObject({ expectedFeedUrl: 'https://www.pinterest.com/j/b.rss' });
   });
 
-  it('self-heals a stored section feed to the parent board feed, then syncs against it', async () => {
+  it('self-heals a stored section feed and syncs only that section', async () => {
     // A section link saved before section detection: feed points at the section
     // .rss (HTML, 0 pins); boardUrl retains the section path.
     store.getBoard.mockResolvedValue({
@@ -268,7 +268,7 @@ describe('syncPinterestBoard', () => {
       board: { id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss', boardUrl: 'https://www.pinterest.com/j/b/sec/' } },
       changed: true,
     });
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
+    readPinterestBoard.mockResolvedValue({ pins: [{ pinUrl: PIN1.link, imageUrl: PIN1.img }], pinCount: 1, complete: true });
     net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]), contentType: 'image/jpeg' });
     store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
 
@@ -278,9 +278,20 @@ describe('syncPinterestBoard', () => {
       feedUrl: 'https://www.pinterest.com/j/b.rss',
       boardUrl: 'https://www.pinterest.com/j/b/sec/',
     });
-    // Fetch + the append guard both use the healed (board-level) feed.
-    expect(net.fetchPublicText).toHaveBeenCalledWith('https://www.pinterest.com/j/b.rss', expect.anything());
-    expect(store.appendPinterestItems.mock.calls[0][2]).toMatchObject({ expectedFeedUrl: 'https://www.pinterest.com/j/b.rss' });
+    expect(readPinterestBoard).toHaveBeenCalledWith('https://www.pinterest.com/j/b/sec/');
+    // The append guard uses the healed feed and the section, whose siblings share that feed.
+    expect(store.appendPinterestItems.mock.calls[0][2]).toMatchObject({
+      expectedFeedUrl: 'https://www.pinterest.com/j/b.rss', expectedBoardUrl: 'https://www.pinterest.com/j/b/sec/',
+    });
+  });
+
+  it('never falls back to the whole board feed for a linked section', async () => {
+    store.getBoard.mockResolvedValue({
+      id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss', boardUrl: 'https://www.pinterest.com/j/b/sec/' },
+    });
+    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
+    await expect(syncPinterestBoard('mb-1')).rejects.toMatchObject({ code: 'PINTEREST_LOGIN_REQUIRED' });
+    expect(store.appendPinterestItems).not.toHaveBeenCalled();
   });
 
   it('aborts (no fetch) when a concurrent unlink wins the heal race', async () => {

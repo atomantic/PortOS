@@ -431,10 +431,16 @@ describe('applyPinterestLink', () => {
     expect(next.updatedAt).not.toBe('t0');
   });
 
-  it('preserves the prior sync timestamp when re-linking the SAME feed', () => {
-    const linked = { ...base(), pinterest: { feedUrl: 'f.rss', boardUrl: 'oldb', lastSyncedAt: 's1' } };
-    const next = applyPinterestLink(linked, { feedUrl: 'f.rss', boardUrl: 'newb' });
+  it('preserves the prior sync timestamp when re-linking the SAME board', () => {
+    const linked = { ...base(), pinterest: { feedUrl: 'f.rss', boardUrl: 'b', lastSyncedAt: 's1' } };
+    const next = applyPinterestLink(linked, { feedUrl: 'f.rss', boardUrl: 'b' });
     expect(next.pinterest).toMatchObject({ feedUrl: 'f.rss', lastSyncedAt: 's1' });
+  });
+
+  it('clears the sync timestamp when re-linking to another section, which shares the board feed', () => {
+    const linked = { ...base(), pinterest: { feedUrl: 'f.rss', boardUrl: 'b/one', lastSyncedAt: 's1' } };
+    const next = applyPinterestLink(linked, { feedUrl: 'f.rss', boardUrl: 'b/two' });
+    expect(next.pinterest).toMatchObject({ boardUrl: 'b/two', lastSyncedAt: null });
   });
 
   it('clears the sync timestamp when re-linking to a DIFFERENT feed', () => {
@@ -534,6 +540,12 @@ describe('appendPinterestPins', () => {
     expect(aborted).toBe(true);
     expect(added).toBe(0);
     expect(board).toBe(b); // unchanged — no items appended, lastSyncedAt not bumped
+  });
+
+  it('aborts when the link moved to another section of the same board mid-sync', () => {
+    const b = { ...linked(), pinterest: { feedUrl: 'b.rss', boardUrl: 'b/two', lastSyncedAt: null } };
+    const options = { syncedAt: 's9', expectedFeedUrl: 'b.rss', expectedBoardUrl: 'b/one' };
+    expect(appendPinterestPins(b, [imp(1)], options)).toEqual({ board: b, added: 0, aborted: true });
   });
 
   it('proceeds when expectedFeedUrl matches the current link', () => {

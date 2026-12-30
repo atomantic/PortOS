@@ -54,10 +54,13 @@ export function pinterestLoginRequired() {
 
 // Serialized into the Pinterest page, so it can use only its argument and browser globals.
 async function readBoardInPage({ username, slug, section, sourceUrl, maxPins }) {
+  // Never send the board's name to a site the page was redirected to. The caller checks the exact board.
+  if (location.protocol !== 'https:' || !/(?:^|\.)pinterest\.[a-z.]+$/.test(location.hostname)) return { redirected: true };
   const get = async (resource, options) => {
     const query = new URLSearchParams({ source_url: sourceUrl, data: JSON.stringify({ options }) });
-    const response = await fetch(`/resource/${resource}Resource/get/?${query}`, {
-      credentials: 'include',
+    const response = await fetch(`${location.origin}/resource/${resource}Resource/get/?${query}`, {
+      mode: 'same-origin',
+      credentials: 'same-origin',
       // Pinterest answers 403 without this header.
       headers: { 'X-Pinterest-PWS-Handler': 'www/[username]/[slug].js' },
     }).catch(() => null);
@@ -76,7 +79,9 @@ async function readBoardInPage({ username, slug, section, sourceUrl, maxPins }) 
 
   const pins = new Map();
   const pinCount = Number.isInteger(target.data.pin_count) ? target.data.pin_count : null;
-  const result = (complete) => ({ opened: true, pinCount, complete, pins: [...pins.values()].slice(0, maxPins) });
+  const result = (complete, capped = false) => ({
+    opened: true, pinCount, complete, capped: capped || pins.size > maxPins, pins: [...pins.values()].slice(0, maxPins),
+  });
   const readPage = (bookmark) => {
     const paging = bookmark ? { bookmarks: [bookmark] } : {};
     // 250 and 50 are the largest pages Pinterest accepts for each feed.
@@ -89,7 +94,7 @@ async function readBoardInPage({ username, slug, section, sourceUrl, maxPins }) 
 
   const readBookmarks = new Set();
   let bookmark = null;
-  while (pins.size < maxPins) {
+  for (;;) {
     const page = await readPage(bookmark);
     if (!Array.isArray(page.data)) return result(false);
     for (const entry of page.data) {
@@ -105,6 +110,7 @@ async function readBoardInPage({ username, slug, section, sourceUrl, maxPins }) 
     }
     bookmark = page.bookmark;
     if (!bookmark || bookmark === '-end-') break;
+    if (pins.size >= maxPins) return result(true, true);
     if (readBookmarks.has(bookmark)) return result(false);
     readBookmarks.add(bookmark);
   }
@@ -118,7 +124,8 @@ const boardPath = (url) => new URL(url).pathname.replace(/\/+$/, '');
  *
  * `pins` is `[{ pinUrl, imageUrl, imageUrlOriginal }]`, at most a full mood board. `pinCount` is
  * Pinterest's own count (null when it gives none) and can be slightly above the pins it lists.
- * `complete` is false when Pinterest stopped answering partway. Throws a ServerError when the
+ * `complete` is false when Pinterest stopped answering partway, and `capped` is true when the board
+ * lists more pins than a mood board holds. Throws a ServerError when the
  * browser is down, or the board needs a sign-in or is not visible to the signed-in account.
  */
 export async function readPinterestBoard(boardUrl) {
@@ -127,13 +134,13 @@ export async function readPinterestBoard(boardUrl) {
   const input = { username, slug, section, sourceUrl, maxPins: MAX_ITEMS_PER_BOARD };
   const { url, snapshot } = await readPinterestPage(boardUrl, `(${readBoardInPage})(${JSON.stringify(input)})`);
 
-  if (!snapshot.opened) {
+  if (!snapshot.opened && !snapshot.redirected) {
     if (!snapshot.signedIn) throw pinterestLoginRequired();
     throw new ServerError('The Pinterest account in the PortOS browser cannot see this board', {
       status: 403, code: 'PINTEREST_BOARD_UNAVAILABLE',
     });
   }
-  const landed = await resolvePinterestImportUrl(url);
+  const landed = snapshot.redirected ? {} : await resolvePinterestImportUrl(url);
   if (!landed.boardUrl || boardPath(landed.boardUrl) !== boardPath(boardUrl)) {
     throw new ServerError('Pinterest opened a different board than the one requested', {
       status: 502, code: 'PINTEREST_BOARD_REDIRECTED',
@@ -146,5 +153,5 @@ export async function readPinterestBoard(boardUrl) {
   if (!pins.length && (snapshot.pinCount > 0 || !snapshot.complete)) {
     throw new ServerError('Pinterest did not list any pins for this board', { status: 502, code: 'PINTEREST_NO_PINS_READ' });
   }
-  return { pins, pinCount: snapshot.pinCount ?? null, complete: snapshot.complete === true };
+  return { pins, pinCount: snapshot.pinCount ?? null, complete: snapshot.complete === true, capped: snapshot.capped === true };
 }
