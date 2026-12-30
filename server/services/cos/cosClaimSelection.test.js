@@ -9,22 +9,29 @@ const deferred = () => {
 
 const store = {
   state: null,
+  task: null,
   lockHeld: false,
   lockAcquisitions: 0,
   lockEvents: [],
+  lockChain: Promise.resolve(),
 };
 
 vi.mock('./cosState.js', () => ({
   withStateLock: vi.fn(async (fn, operation) => {
-    store.lockAcquisitions += 1;
-    store.lockHeld = true;
-    store.lockEvents.push(`lock:enter:${operation}`);
-    try {
-      return await fn();
-    } finally {
-      store.lockHeld = false;
-      store.lockEvents.push(`lock:exit:${operation}`);
-    }
+    const run = async () => {
+      store.lockAcquisitions += 1;
+      store.lockHeld = true;
+      store.lockEvents.push(`lock:enter:${operation}`);
+      try {
+        return await fn();
+      } finally {
+        store.lockHeld = false;
+        store.lockEvents.push(`lock:exit:${operation}`);
+      }
+    };
+    const next = store.lockChain.then(run, run);
+    store.lockChain = next.catch(() => {});
+    return next;
   }),
   loadState: vi.fn(async () => structuredClone(store.state)),
   saveState: vi.fn(async next => {
@@ -100,12 +107,14 @@ beforeEach(() => {
   store.lockHeld = false;
   store.lockAcquisitions = 0;
   store.lockEvents = [];
+  store.lockChain = Promise.resolve();
   store.state = {
     agents: {
       'agent-1': makeAgent(),
     },
   };
-  getTaskById.mockResolvedValue(makeTask());
+  store.task = makeTask();
+  getTaskById.mockImplementation(async () => (store.task ? structuredClone(store.task) : null));
   getAppDataForTask.mockResolvedValue({ id: 'example-app', repoPath: REPO, workTracker: 'auto' });
   resolveAppForgeTarget.mockResolvedValue({
     tracker: 'github',
@@ -157,6 +166,7 @@ describe('recordClaimSelection', () => {
       { step: 'getAppDataForTask', lockHeld: false, acquisitions: 0 },
       { step: 'resolveAppForgeTarget', lockHeld: false, acquisitions: 0 },
       { step: 'getInstanceId', lockHeld: false, acquisitions: 0 },
+      { step: 'getTaskById', lockHeld: true, acquisitions: 1 },
     ]);
     expect(withStateLock).toHaveBeenCalledTimes(1);
     expect(store.lockEvents).toEqual([
@@ -280,6 +290,84 @@ describe('recordClaimSelection', () => {
       expect(result, testCase.name).toEqual({ recorded: false, reason: testCase.reason });
       expect(saveState, testCase.name).not.toHaveBeenCalled();
       expect(emitEvent, testCase.name).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses in-lock without mutating state when a concurrent task update changes claimTarget, contract, or app during deferred pre-lock I/O', async () => {
+    const cases = [
+      {
+        name: 'task gained claimTarget',
+        mutateTask: task => { task.metadata.claimTarget = '#9'; },
+        reason: 'task-binding-unverified',
+      },
+      {
+        name: 'task lost claimFlow contract',
+        mutateTask: task => {
+          task.metadata.claimFlow = false;
+          delete task.metadata.analysisType;
+          delete task.metadata.taskAnalysisType;
+        },
+        reason: 'task-binding-unverified',
+      },
+      {
+        name: 'task switched app',
+        mutateTask: task => { task.metadata.app = 'other-app'; },
+        reason: 'repository-binding-unverified',
+      },
+      {
+        name: 'task cleared app',
+        mutateTask: task => { delete task.metadata.app; },
+        reason: 'repository-binding-unverified',
+      },
+      {
+        name: 'task was removed',
+        mutateTask: () => { store.task = null; },
+        reason: 'task-binding-unverified',
+      },
+    ];
+
+    for (const testCase of cases) {
+      vi.clearAllMocks();
+      store.lockHeld = false;
+      store.lockAcquisitions = 0;
+      store.lockEvents = [];
+      store.lockChain = Promise.resolve();
+      store.state = { agents: { 'agent-1': makeAgent() } };
+      store.task = makeTask();
+
+      const forgeGate = deferred();
+      resolveAppForgeTarget.mockImplementationOnce(() => forgeGate.promise);
+
+      const pending = recordClaimSelection({ agentId: 'agent-1', issueNumber: 27 });
+
+      // Wait until the slow pre-lock forge lookup is suspended outside withStateLock
+      await vi.waitFor(() => expect(resolveAppForgeTarget).toHaveBeenCalledTimes(1));
+      expect(store.lockAcquisitions, testCase.name).toBe(0);
+      expect(store.lockHeld, testCase.name).toBe(false);
+
+      // Simulate cosTaskStore.updateTask mutating the task under the same withStateLock
+      // while leaving the agent record (taskId, status, workspace, instanceId) untouched.
+      await withStateLock(async () => {
+        testCase.mutateTask(store.task);
+      }, 'updateTask');
+      expect(store.lockAcquisitions, testCase.name).toBe(1);
+
+      forgeGate.resolve({
+        tracker: 'github',
+        target: { forge: 'github', webHost: 'github.com', fullName: 'acme/widget' },
+      });
+
+      const result = await pending;
+      expect(result, testCase.name).toEqual({ recorded: false, reason: testCase.reason });
+      expect(saveState, testCase.name).not.toHaveBeenCalled();
+      expect(emitEvent, testCase.name).not.toHaveBeenCalled();
+      expect(store.state.agents['agent-1'].metadata.claimSelection, testCase.name).toBeUndefined();
+      // Expensive lookups stay outside the lock (called once each pre-lock);
+      // only the cheap task-store lookup runs again under lock.
+      expect(getAppDataForTask, testCase.name).toHaveBeenCalledTimes(1);
+      expect(resolveAppForgeTarget, testCase.name).toHaveBeenCalledTimes(1);
+      expect(getInstanceId, testCase.name).toHaveBeenCalledTimes(1);
+      expect(getTaskById, testCase.name).toHaveBeenCalledTimes(2);
     }
   });
 

@@ -33,6 +33,10 @@ const hasExistingClaim = agent => ['claimBranches', 'claimReleasedBranches'].som
   agent.metadata[key] != null && (!Array.isArray(agent.metadata[key]) || agent.metadata[key].length)
 );
 
+const isVerifiedTaskBinding = (task, taskId) => Boolean(
+  task?.id === taskId && hasClaimFlowContract(task) && !task.metadata?.claimTarget
+);
+
 export async function recordClaimSelection({ agentId, issueNumber }) {
   const { withStateLock, loadState, saveState } = await import('./cosState.js');
   const snapshot = await loadState();
@@ -41,24 +45,28 @@ export async function recordClaimSelection({ agentId, issueNumber }) {
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1) return refuse('issue-number-invalid');
   if (hasExistingClaim(agent)) return refuse('picker-already-claimed');
 
+  const { taskId, startedAt } = agent;
+  const { workspacePath, sourceWorkspace } = agent.metadata;
+
   const [{ getTaskById }, { getAppDataForTask }, { resolveAppForgeTarget }, { getInstanceId }] = await Promise.all([
     import('./cosTaskStore.js'),
     import('../agent/agentAppWorkspace.js'),
     import('../../lib/workTracker.js'),
     import('../instanceIdentity.js'),
   ]);
-  const task = await getTaskById(agent.taskId);
-  if (task?.id !== agent.taskId || !hasClaimFlowContract(task) || task.metadata?.claimTarget) return refuse('task-binding-unverified');
+  const task = await getTaskById(taskId);
+  if (!isVerifiedTaskBinding(task, taskId)) return refuse('task-binding-unverified');
+  const taskApp = task.metadata?.app;
   const app = await getAppDataForTask(task);
-  const source = agent.metadata.sourceWorkspace || agent.metadata.workspacePath;
+  const source = sourceWorkspace || workspacePath;
   if (!app?.repoPath || !samePath(expandHome(app.repoPath), source)
-    || !samePath(agent.metadata.workspacePath, source)) return refuse('repository-binding-unverified');
+    || !samePath(workspacePath, source)) return refuse('repository-binding-unverified');
   const { tracker, target } = await resolveAppForgeTarget(app);
   if (!['github', 'gitlab'].includes(tracker) || target?.forge !== tracker
     || !target.webHost || !target.fullName?.includes('/')) return refuse('tracker-unsupported');
   const instanceId = await getInstanceId();
   if (!instanceId || instanceId === 'unknown' || agent.metadata.instanceId !== instanceId
-    || !Number.isFinite(Date.parse(agent.startedAt))) return refuse('instance-binding-unverified');
+    || !Number.isFinite(Date.parse(startedAt))) return refuse('instance-binding-unverified');
 
   const context = { repoPath: source, tracker, target, instanceId };
   const result = await withStateLock(async () => {
@@ -66,22 +74,25 @@ export async function recordClaimSelection({ agentId, issueNumber }) {
     const liveAgent = state?.agents?.[agentId];
     if (!isVerifiedPicker(liveAgent, agentId)) return refuse('picker-run-unverified');
     if (hasExistingClaim(liveAgent)) return refuse('picker-already-claimed');
-    if (liveAgent.taskId !== agent.taskId) return refuse('task-binding-unverified');
-    if (liveAgent.metadata.workspacePath !== agent.metadata.workspacePath
-      || liveAgent.metadata.sourceWorkspace !== agent.metadata.sourceWorkspace) {
+    if (liveAgent.taskId !== taskId) return refuse('task-binding-unverified');
+    const liveTask = await getTaskById(liveAgent.taskId);
+    if (!isVerifiedTaskBinding(liveTask, liveAgent.taskId)) return refuse('task-binding-unverified');
+    if (liveTask.metadata?.app !== taskApp
+      || liveAgent.metadata.workspacePath !== workspacePath
+      || liveAgent.metadata.sourceWorkspace !== sourceWorkspace) {
       return refuse('repository-binding-unverified');
     }
-    if (liveAgent.metadata.instanceId !== instanceId || liveAgent.startedAt !== agent.startedAt) {
+    if (liveAgent.metadata.instanceId !== instanceId || liveAgent.startedAt !== startedAt) {
       return refuse('instance-binding-unverified');
     }
-    const prior = liveAgent.metadata.claimSelection == null ? [] : claimSelectionIssues(liveAgent, task, context);
+    const prior = liveAgent.metadata.claimSelection == null ? [] : claimSelectionIssues(liveAgent, liveTask, context);
     if (!prior) return refuse('selection-binding-unverified');
     const issues = [...new Set([...prior, issueNumber])];
     if (issues.length > 50) return refuse('selection-limit');
     const selection = {
       version: 1,
       agentId,
-      taskId: task.id,
+      taskId: liveTask.id,
       startedAt: liveAgent.startedAt,
       instanceId,
       repoPath: source,
