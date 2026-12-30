@@ -25,7 +25,9 @@ together when changing the CUDA index or shared inputs.
 
 ACE-Step v1 and 1.5 CUDA build from temporary archives of the pinned sources
 after dependency sync. Their wheel metadata declares the PortOS inference
-requirements rather than the upstream training/GUI dependencies. Keep Linux TorchAO
+requirements rather than the upstream training/GUI dependencies. Apple Silicon
+ACE-Step v1 and 1.5 stage the same way from their MLX requirement files, and
+the v1 lock sync is binary-only except docopt, unidic-lite and mojimoji. Keep Linux TorchAO
 on the CUDA index for H3 and Windows TorchAO on PyPI.
 Keep the H3 checkpoint index guard in the model loader. Wan uses the host
 FFmpeg with libx264. [LTX-2.5](#ltx-25-cuda) uses cu132.
