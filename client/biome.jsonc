@@ -214,6 +214,10 @@
     {
       "path": "../lint-no-file-url-to-path-import-meta.grit",
       "includes": ["**/*.{js,jsx,mjs,cjs}"]
+    },
+    {
+      "path": "../lint-no-playwright-discouraged-waits.grit",
+      "includes": ["**/*.browser.test.{js,jsx}"]
     }
   ]
 }

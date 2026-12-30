@@ -107,12 +107,11 @@ describe.skipIf(!canRun)('Film Development files in a real browser', () => {
       const frame = page.frames().find((f) => f.url().endsWith(viewerUrl));
       await frame.waitForFunction(() => document.body?.dataset.result, null, { timeout: 15_000 });
       expect(JSON.parse(await frame.evaluate(() => document.body.dataset.result))).toEqual(expected);
-      await page.waitForTimeout(300);
-      expect(page.url()).toContain('/host?');
-      expect(await page.evaluate(() => {
+      await page.waitForFunction(() => {
         const img = document.getElementById('diagram');
-        return img.complete && img.naturalWidth;
-      })).toBe(40);
+        return img?.complete && img.naturalWidth === 40;
+      });
+      expect(page.url()).toContain('/host?');
       expect(await page.evaluate(() => localStorage.getItem('k'))).toBeNull();
 
       // Opened directly in a tab: the served CSP sandbox applies on its own.
@@ -121,7 +120,8 @@ describe.skipIf(!canRun)('Film Development files in a real browser', () => {
       expect(JSON.parse(await page.evaluate(() => document.body.dataset.result))).toEqual(expected);
 
       await page.goto(`${origin}${svgUrl}`);
-      await page.waitForTimeout(300);
+      await page.waitForLoadState('load');
+      await page.waitForFunction(() => document.readyState === 'complete');
       expect(await page.title()).not.toBe('pwned');
       expect(await page.evaluate(() => document.title)).not.toBe('pwned');
     } finally {

@@ -1,0 +1,27 @@
+language js
+
+// Playwright discourages arbitrary sleeps and networkidle waits in browser tests.
+or {
+  JsCallExpression(
+    callee = or {
+      JsStaticMemberExpression(member = `waitForTimeout`),
+      JsComputedMemberExpression(member = or { `'waitForTimeout'`, `"waitForTimeout"` })
+    }
+  ) as $call where {
+    register_diagnostic(
+      span = $call,
+      message = "Avoid waitForTimeout in browser tests; use locator waits, expect.poll, waitForFunction, or page.clock instead.",
+      severity = "error"
+    )
+  },
+  JsPropertyObjectMember(
+    name = or { `waitUntil`, `'waitUntil'`, `"waitUntil"` },
+    value = or { `'networkidle'`, `"networkidle"` }
+  ) as $prop where {
+    register_diagnostic(
+      span = $prop,
+      message = "Avoid waitUntil: 'networkidle' in browser tests; rely on default load navigation with explicit locator waits instead.",
+      severity = "error"
+    )
+  }
+}

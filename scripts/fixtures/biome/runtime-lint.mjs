@@ -146,6 +146,16 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     fixture('scripts/paths.js', importMetaCases);
     fixture('server/services/paths.js', importMetaCases);
     fixture('server/services/paths.test.js', ['const dir = dirname(fileURLToPath(import.meta.url));']);
+    const playwrightWaitCases = [
+      'await page.waitForTimeout(100);',
+      'await frame.waitForTimeout(250);',
+      "await page.goto(url, { waitUntil: 'networkidle' });",
+      'await page.goto(url, { waitUntil: "networkidle" });',
+      "await page.goto(url, { waitUntil: 'load' });",
+      'await page.clock.runFor(500);',
+    ];
+    fixture('server/services/browserWaits.browser.test.js', playwrightWaitCases);
+    fixture('server/services/browserWaits.js', playwrightWaitCases);
     const diagnostics = (cwd, paths) => {
       const result = spawnSync(process.execPath, [BIOME_BIN, 'lint', '--only=plugin', '--reporter=json', ...paths],
         { cwd, encoding: 'utf8' });
@@ -166,6 +176,10 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
     assert.deepEqual(diagnostics(serverDir, ['services', 'scripts', 'lib']), [
       'scripts/db-migrations/020-cos-agents-from-state.js:2',
       'scripts/db-migrations/032-strip-release-candidate-transfer-state.js:2',
+      'services/browserWaits.browser.test.js:1',
+      'services/browserWaits.browser.test.js:2',
+      'services/browserWaits.browser.test.js:3',
+      'services/browserWaits.browser.test.js:4',
       'services/cli.cjs:1',
       'services/cli.cjs:3',
       'services/cli.cjs:4',
