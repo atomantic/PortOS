@@ -52,6 +52,16 @@ describe('app-wide Stitch assessment decisions', () => {
       expect(() => parseEvaluationAssessments(entry, [insight], options)).toThrow('recommendations-unverified');
     }
   });
+  it('applies only explicit known engineering-risk eligibility for each policy, preserving all options', () => {
+    const options = [solution(1), solution(2), solution(3), solution(4)];
+    for (const [index, risk] of ['LOW', 'MEDIUM', 'HIGH', 'UNKNOWN'].entries()) options[index].comparisonData.axes[2].risk.level = risk;
+    for (const [policy, expected] of [['conservative', [true, false, false, false]], ['balanced', [true, true, false, false]], ['long-term-correctness', [true, true, true, false]]]) {
+      const cohort = parseEvaluationAssessments(entry, [insight], options, policy);
+      expect(cohort[0].assessments.map(item => item.selectable)).toEqual(expected);
+      expect(validateStitchEvaluationOutput(decide('item-4'), cohort)).toBeNull();
+      expect(Boolean(validateStitchEvaluationOutput(decide('item-3'), cohort))).toBe(policy === 'long-term-correctness');
+    }
+  });
   it('a prior task on any option excludes all alternatives; unknown or high risk is never selectable', () => {
     const cohort = parseEvaluationAssessments(entry, [insight], [solution(1, { taskCreated: true }), solution(2)]);
     expect(cohort[0].assessments.every(item => !item.selectable)).toBe(true);

@@ -9,7 +9,7 @@ import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js'
 
 const commit = 'a'.repeat(40);
 const snapshot = {
-  grant: { appId: 'test-app', mode: 'evaluate' },
+  grant: { appId: 'test-app', mode: 'evaluate', policy: 'long-term-correctness' },
   loops: [{ workspaceId: 'workspace', loopName: 'Improve docs', loopId: 'loop' }],
   cohort: [{ workspaceId: 'workspace', insightId: 'insight', loopId: 'loop', loopName: 'Improve docs', insightTitle: 'Documentation',
     assessments: [{ itemId: 'rank-one', rank: 1, selectable: true, solutionTitle: 'Rewrite docs' },
@@ -32,7 +32,10 @@ describe('Stitch scheduled task input and output boundary', () => {
     expect(screen.mock.calls[0][0]).toMatchObject({ source: 'stitch-recommendation', policy: { classifierMode: 'required' } });
     expect(collect).toHaveBeenCalledExactlyOnceWith(app.repoPath, snapshot.cohort);
     const task = { id: 'task-fixture', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
-    await prepareStitchEvaluationPrompt(task, { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }) });
+    const prompt = await prepareStitchEvaluationPrompt(task, { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }) });
+    expect(prompt).toContain('Long-term correctness');
+    expect(prompt).toContain('root cause');
+    expect(prompt).toContain('Never choose unknown risk');
     const execute = vi.fn(async () => true);
     const deps = { execute, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
     const output = { appId: app.id, task, success: true, payload };

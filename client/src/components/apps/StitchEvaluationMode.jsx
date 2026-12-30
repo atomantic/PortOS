@@ -4,10 +4,11 @@ import useMounted from '../../hooks/useMounted.js';
 import { findStitchBrowserWorkspaceUrl } from '../../services/apiStitchBrowser.js';
 import Pill from '../ui/Pill';
 import StitchEvaluationReport from './StitchEvaluationReport';
+import { DEFAULT_EVALUATION_POLICY, EVALUATION_POLICIES } from './stitchEvaluationPolicy.js';
 
-const DEFAULT = { mode: 'direct', dryRun: true, bindings: [] };
+const DEFAULT = { mode: 'direct', dryRun: true, bindings: [], policy: DEFAULT_EVALUATION_POLICY };
 const normalize = config => ({
-  mode: config?.mode ?? 'direct', dryRun: config?.dryRun !== false,
+  mode: config?.mode ?? 'direct', dryRun: config?.dryRun !== false, policy: config?.policy ?? DEFAULT_EVALUATION_POLICY,
   bindings: (config?.bindings ?? []).map(binding => ({
     workspaceId: binding.workspaceId, workspaceSlug: binding.workspaceSlug, browserRepoSlug: binding.repoSlug,
   })),
@@ -42,7 +43,7 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
   const resumesDirect = saved.mode === 'evaluate' && values.mode === 'direct';
   const needsConfirmation = isLive || resumesDirect;
   const revokingLive = saved.mode === 'evaluate' && !saved.dryRun && values.mode === 'evaluate' && values.dryRun
-    && JSON.stringify(values.bindings) === JSON.stringify(saved.bindings);
+    && values.policy === saved.policy && JSON.stringify(values.bindings) === JSON.stringify(saved.bindings);
   const controlsBlocked = disabled || busy || finding !== null || changedElsewhere;
   const blocked = controlsBlocked || state.running.length > 0;
   const canSave = !controlsBlocked && dirty && (!needsConfirmation || confirmed)
@@ -72,7 +73,7 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
   const save = async event => {
     event.preventDefault();
     if (!canSave) return;
-    const body = values.mode === 'direct' ? { ...DEFAULT } : { mode: 'evaluate', dryRun: values.dryRun,
+    const body = values.mode === 'direct' ? { ...DEFAULT, policy: saved.policy } : { mode: 'evaluate', dryRun: values.dryRun, policy: values.policy,
       bindings: revokingLive ? saved.bindings : currentWorkspaces.map(bindingFor) };
     if (await onSave(body)) { setDraft(null); setConfirmed(false); }
   };
@@ -95,9 +96,21 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
           <input type="radio" name={`${id}-mode`} checked={values.mode === 'evaluate'} disabled={blocked} onChange={() => change({ mode: 'evaluate', dryRun: true })} />
           <span>Agent evaluation <span className="block text-xs text-port-text-muted">One scheduled Chief of Staff task for this app considers every discovered loop and option, including alternatives, or skips an insight.</span></span>
         </label>
-        {values.mode === 'evaluate' && <label className="flex items-center gap-2 text-sm text-port-text">
-          <input type="checkbox" checked={values.dryRun} disabled={blocked && !(saved.mode === 'evaluate' && !saved.dryRun)} onChange={event => change({ dryRun: event.target.checked })} /> Evaluation dry run only
-        </label>}
+        {values.mode === 'evaluate' && <>
+          <div className="space-y-1">
+            <label htmlFor={`${id}-policy`} className="block text-sm font-medium text-port-text">Evaluation policy</label>
+            <select id={`${id}-policy`} aria-describedby={`${id}-policy-description`} value={values.policy}
+              onChange={event => change({ policy: event.target.value })} disabled={blocked}
+              className="w-full max-w-sm rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text disabled:opacity-60">
+              {Object.entries(EVALUATION_POLICIES).map(([policy, option]) => <option key={policy} value={policy}>{option.label}</option>)}
+            </select>
+            <p id={`${id}-policy-description`} className="text-xs text-port-text-muted">{EVALUATION_POLICIES[values.policy]?.description}</p>
+            <p className="text-xs text-port-text-muted">Engineering risk is not permission to bypass security screening. A policy change requires a new evaluation; it does not enable live Starts.</p>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-port-text">
+            <input type="checkbox" checked={values.dryRun} disabled={blocked && !(saved.mode === 'evaluate' && !saved.dryRun)} onChange={event => change({ dryRun: event.target.checked })} /> Evaluation dry run only
+          </label>
+        </>}
       </fieldset>
       {values.mode === 'evaluate' && <div className="space-y-2">
         <p className="text-xs text-port-text-muted">Verify the official browser URL for every discovered workspace. Dry runs record decisions without clicking Start. Native-active or unverified loops remain held.</p>
@@ -112,7 +125,7 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
         {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
         {!state.browser.connected && !revokingLive && <p className="text-xs text-port-warning">Connect the managed browser and sign in to Stitch to verify workspace URLs.</p>}
       </div>}
-      {revokingLive && <p className="text-xs text-port-text-muted">Switching to a dry run preserves existing verified bindings and revokes further live Starts, even when Stitch is unavailable.</p>}
+      {revokingLive && <p className="text-xs text-port-text-muted">Switching to a dry run preserves the existing policy and verified bindings and revokes further live Starts, even when Stitch is unavailable.</p>}
       {needsConfirmation && <label className="flex items-start gap-2 text-sm text-port-warning">
         <input type="checkbox" checked={confirmed} disabled={blocked} onChange={event => setConfirmed(event.target.checked)} />
         <span>{resumesDirect ? 'I understand previously enabled direct loop schedules can resume, including live Starts.' : 'I authorize live agent evaluation to start selected Stitch recommendations when its scheduled task runs.'}</span>
@@ -124,7 +137,7 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
       </div>
     </form>
     {saved.mode === 'evaluate' && <div className="space-y-1 border-t border-port-border pt-3">
-      <p className="text-sm text-port-text"><Pill tone={saved.dryRun ? 'accent' : 'warning'}>{saved.dryRun ? 'Evaluation dry run' : 'Evaluation live mode'}</Pill></p>
+      <p className="flex flex-wrap items-center gap-2 text-sm text-port-text"><Pill tone={saved.dryRun ? 'accent' : 'warning'}>{saved.dryRun ? 'Evaluation dry run' : 'Evaluation live mode'}</Pill><Pill>{EVALUATION_POLICIES[saved.policy]?.label ?? 'Unverified policy'}</Pill></p>
       <p className="text-xs text-port-text-muted">Configure cadence and provider in this app's <Link to={`/apps/${encodeURIComponent(app.id)}/automation`} className="text-port-accent hover:underline">Automation</Link> tab under Stitch recommendation evaluation. Saving the mode does not enable its schedule.</p>
     </div>}
     <StitchEvaluationReport config={config} />

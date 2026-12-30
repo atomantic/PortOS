@@ -55,10 +55,38 @@ describe('Stitch automation', () => {
     await waitFor(() => expect(mode.getByRole('button', { name: 'Save app mode' })).toBeEnabled());
     expect(saveStitchEvaluationMode).not.toHaveBeenCalled();
     fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
-    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'evaluate', dryRun: true,
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'evaluate', dryRun: true, policy: 'balanced',
       bindings: [{ workspaceId: 'w1', workspaceSlug: 'team', browserRepoSlug: 'portos-alias' }, { workspaceId: 'w2', workspaceSlug: 'other', browserRepoSlug: 'PortOS' }] }, { silent: true }));
     expect(await mode.findByRole('link', { name: 'Automation' })).toHaveAttribute('href', '/apps/portos-default/automation');
     expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('saves the chosen Long-term correctness policy explicitly and requires new live authorization on policy change', async () => {
+    const saved = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: false, policy: 'balanced', revision: 2,
+      bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, repoSlug: entry.repoSlug }] };
+    getStitchBrowser.mockResolvedValue({ ...state, evaluationApps: [saved] });
+    discoverStitchBrowserLoops.mockResolvedValue([{ workspaceId: entry.workspaceId, label: 'Workspace', repository: entry.repository, repoSlug: entry.repoSlug, loops: [] }]);
+    saveStitchEvaluationMode.mockResolvedValue({ ...state, evaluationApps: [{ ...saved, policy: 'long-term-correctness', revision: 3 }] });
+    show({ app });
+    const mode = within(await screen.findByRole('region', { name: 'Stitch mode for PortOS' }));
+    const policy = mode.getByLabelText('Evaluation policy');
+    expect(policy).toHaveValue('balanced');
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
+    fireEvent.change(policy, { target: { value: 'conservative' } });
+    expect(mode.getByText(/Choose only known low engineering risk/)).toBeInTheDocument();
+    fireEvent.click(mode.getByLabelText(/I authorize live agent evaluation/));
+    await waitFor(() => expect(mode.getByRole('button', { name: 'Save app mode' })).toBeEnabled());
+    fireEvent.change(policy, { target: { value: 'long-term-correctness' } });
+    expect(mode.getByText(/known high engineering risk when evidence supports a root-cause fix/)).toBeInTheDocument();
+    expect(mode.getByLabelText(/I authorize live agent evaluation/)).not.toBeChecked();
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
+    fireEvent.click(mode.getByLabelText(/I authorize live agent evaluation/));
+    fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, {
+      mode: 'evaluate', dryRun: false, policy: 'long-term-correctness',
+      bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, browserRepoSlug: entry.repoSlug }]
+    }, { silent: true }));
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
   });
 
@@ -89,7 +117,7 @@ describe('Stitch automation', () => {
     expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
     fireEvent.click(mode.getByLabelText(/I understand previously enabled direct/));
     fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
-    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'direct', dryRun: true, bindings: [] }, { silent: true }));
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'direct', dryRun: true, bindings: [], policy: 'balanced' }, { silent: true }));
     expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
   });
@@ -115,7 +143,7 @@ describe('Stitch automation', () => {
   });
 
   it.each([{ running: [] }, { running: [{ appId: app.id, loopId: 'evaluation' }] }])('can revoke live evaluation to dry run when unavailable and running state is %j', async ({ running }) => {
-    const evaluated = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: false, revision: 1,
+    const evaluated = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: false, policy: 'long-term-correctness', revision: 1,
       bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, repoSlug: entry.repoSlug }] };
     getStitchBrowser.mockResolvedValue({ ...state, featureEnabled: false, browser: { connected: false }, evaluationApps: [evaluated], running });
     saveStitchEvaluationMode.mockResolvedValue({ ...state, featureEnabled: false, browser: { connected: false }, evaluationApps: [{ ...evaluated, dryRun: true, revision: 2 }], running });
@@ -124,7 +152,7 @@ describe('Stitch automation', () => {
     fireEvent.click(mode.getByLabelText('Evaluation dry run only'));
     expect(mode.getByRole('button', { name: 'Save app mode' })).toBeEnabled();
     fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
-    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'evaluate', dryRun: true,
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'evaluate', dryRun: true, policy: 'long-term-correctness',
       bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, browserRepoSlug: entry.repoSlug }] }, { silent: true }));
     expect(findStitchBrowserWorkspaceUrl).not.toHaveBeenCalled();
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();

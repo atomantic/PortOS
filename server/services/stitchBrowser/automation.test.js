@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStitchBrowserStore } from './store.js';
 import { createStitchBrowserAutomation } from './automation.js';
+import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
+import { stitchRiskAllowed } from '../../lib/stitchEvaluationPolicy.js';
 import { stitchBrowserConfigSchema } from '../../lib/stitchBrowserValidation.js';
 
 const target = { appId: 'app-1', loopId: 'loop-1' };
@@ -616,24 +619,30 @@ describe('Stitch browser automation', () => {
 
 describe('app-wide scheduled evaluator', () => {
   const binding = { workspaceId: base.workspaceId, workspaceSlug: base.workspaceSlug, browserRepoSlug: identity.repoSlug };
-  const cohortFor = loop => [{ workspaceId: binding.workspaceId, loopId: loop, loopName: loop === target.loopId ? base.loopName : 'Other',
+  const plan = (id) => `Detailed full server-only plan for ${id}.`;
+  const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
+  const cohortFor = (loop, policy = 'balanced', risk = 'LOW', planFor = plan) => [{ workspaceId: binding.workspaceId, loopId: loop, loopName: loop === target.loopId ? base.loopName : 'Other',
     insightId: loop === target.loopId ? 'insight-1' : 'insight-2', insightTitle: 'Relevant improvement', assessments: [
-      { itemId: loop === target.loopId ? 'item-1' : 'item-3', rank: 1, solutionTitle: 'Default', selectable: true },
-      { itemId: loop === target.loopId ? 'item-2' : 'item-4', rank: 2, solutionTitle: 'Alternative', selectable: true },
-    ] }];
+      { itemId: loop === target.loopId ? 'item-1' : 'item-3', rank: 1, solutionTitle: 'Default', axes: { risk: { level: 'LOW' } }, selectable: true },
+      { itemId: loop === target.loopId ? 'item-2' : 'item-4', rank: 2, solutionTitle: 'Alternative', axes: { risk: { level: risk } }, selectable: stitchRiskAllowed(policy, risk) },
+    ].map(assessment => ({ ...assessment, specSha256: hash(planFor(assessment.itemId)) })) }];
+  const metadataFor = (entry, options = {}, mode = 'CREATE_SUGGESTIONS', risk = 'LOW', planFor = plan) => {
+    const cohort = cohortFor(entry.loopId, options.policy, risk, planFor);
+    return { mode, workspaceLabel: 'Example repo', cohort, ...(options.fullSpecIds ? { fullSpecs: cohort.flatMap(item => item.assessments.filter(assessment => options.fullSpecIds.includes(assessment.itemId)).map(assessment => ({ itemId: assessment.itemId, insightId: item.insightId, specMarkdown: planFor(assessment.itemId) }))) } : {}) };
+  };
   const payload = { decisions: [
     { workspaceId: binding.workspaceId, insightId: 'insight-1', assessmentId: 'item-2', rationale: 'Smaller aligned scope' },
     { workspaceId: binding.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Already delivered' },
   ] };
-  const setupEvaluation = async (dryRun = true) => {
+  const setupEvaluation = async (dryRun = true, { policy = 'balanced', risk = 'LOW', screen = vi.fn(async () => ({ ok: true, safe: true })), maxChars = 100_000, planFor = plan } = {}) => {
     candidates[1].insightId = 'insight-1';
     const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo',
       loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
     const discover = vi.fn(async () => ({ workspaces: [workspace] }));
-    readMetadata.mockImplementation(async entry => ({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: workspace.label, cohort: cohortFor(entry.loopId) }));
-    service = setup({ discover, resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }) });
+    readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, 'CREATE_SUGGESTIONS', risk, planFor));
+    service = setup({ discover, screenSelectedPlans: (selected, specs) => screenSelectedStitchPlans(selected, specs, { screen, getLimit: async () => maxChars }), resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }) });
     await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
-    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, bindings: [binding] });
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, policy, bindings: [binding] });
     return discover;
   };
   it('evaluates both loops, chooses exact rank B or skip, dry-run never clicks, and stores separate choices and delivery', async () => {
@@ -660,10 +669,64 @@ describe('app-wide scheduled evaluator', () => {
     expect(next.reports).toHaveLength(2);
     expect(next.reports[1].decisions).toHaveLength(2);
   });
+  it('holds every selected Start if an omitted full plan fails mandatory screening, without putting raw plans in prompt snapshots or reports', async () => {
+    const hidden = 'SYNTHETIC-UNSAFE-FULL-PLAN';
+    const screen = vi.fn(async ({ content }) => ({ ok: true, safe: !content.includes(hidden) }));
+    await setupEvaluation(false, { screen, planFor: id => id === 'item-4' ? hidden : plan(id) });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(JSON.stringify(snapshot)).not.toContain(hidden);
+    const selected = structuredClone(payload);
+    selected.decisions[1].assessmentId = 'item-4';
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(screen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: expect.stringContaining(hidden), source: 'stitch-recommendation', policy: { classifierMode: 'required' } }));
+    expect(screen.mock.calls[0][0].content).toContain(plan('item-2'));
+    expect(browser).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    const state = await store.read();
+    expect(state.entries).toEqual([]);
+    expect(state.evaluationApps[0].lastResult.message).toMatch(/security screening/);
+    expect(state.evaluationApps[0].lastDecisions.map(decision => decision.outcome)).toEqual(['held', 'held']);
+    expect(JSON.stringify(state)).not.toContain(hidden);
+  });
+  it('screens all batches before any Start and refuses a mismatched full plan hash before screening', async () => {
+    const screen = vi.fn(async () => ({ ok: true, safe: true }));
+    await setupEvaluation(false, { screen, maxChars: 150 });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const selected = structuredClone(payload);
+    selected.decisions[1].assessmentId = 'item-4';
+    screen.mockResolvedValueOnce({ ok: true, safe: true }).mockResolvedValueOnce({ ok: false });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(screen).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+    const prior = screen.mock.calls.length;
+    readMetadata.mockImplementation(async (entry, options) => ({
+      ...metadataFor(entry, options), fullSpecs: (metadataFor(entry, options).fullSpecs || []).map(spec => ({ ...spec, specMarkdown: 'mismatched bytes' })),
+    }));
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(screen).toHaveBeenCalledTimes(prior);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('holds unknown and high risk under balanced; explicit long-term policy permits exact known high only and invalidates older grants', async () => {
+    const screen = vi.fn(async () => ({ ok: true, safe: true }));
+    await setupEvaluation(false, { risk: 'HIGH', screen });
+    const balanced = await service.prepareEvaluation(target.appId);
+    expect(balanced.cohort[0].assessments[1].selectable).toBe(false);
+    expect(await service.executeEvaluation(balanced, payload)).toBe(false);
+    expect(screen).not.toHaveBeenCalled();
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: false, policy: 'long-term-correctness', bindings: [binding] });
+    expect(await service.executeEvaluation(balanced, { decisions: payload.decisions.map(decision => ({ ...decision, assessmentId: null })) })).toBe(false);
+    const longTerm = await service.prepareEvaluation(target.appId);
+    expect(longTerm.cohort[0].assessments[1].selectable).toBe(true);
+    const justified = { decisions: payload.decisions.map(decision => ({ ...decision, rationale: 'Root cause fix corrects shared design despite larger engineering risk' })) };
+    expect(await service.executeEvaluation(longTerm, justified)).toBe(true);
+    const app = (await store.read()).evaluationApps[0];
+    expect(app.lastResult.policy).toBe('long-term-correctness');
+    expect(app.lastDecisions[0]).toMatchObject({ chosenRisk: 'HIGH', recommendedRisk: 'LOW', outcome: 'started' });
+    expect(screen).toHaveBeenCalledTimes(1);
+  });
   it('distinguishes deterministic ineligible insights from voluntary model skips', async () => {
     await setupEvaluation();
-    readMetadata.mockImplementation(async entry => ({ mode: entry.loopId === 'loop-2' ? 'CREATE_ASSETS' : 'CREATE_SUGGESTIONS',
-      workspaceLabel: 'Example repo', cohort: cohortFor(entry.loopId) }));
+    readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, entry.loopId === 'loop-2' ? 'CREATE_ASSETS' : 'CREATE_SUGGESTIONS'));
     const snapshot = await service.prepareEvaluation(target.appId);
     expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
     const decisions = (await store.read()).evaluationApps[0].lastDecisions;

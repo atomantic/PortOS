@@ -1,6 +1,6 @@
 /** Parse a complete official assessment generation for each active Stitch insight. */
 import { createHash } from 'node:crypto';
-import { STITCH_EVALUATION_MAX_INSIGHTS, STITCH_EVALUATION_MAX_COHORT_BYTES } from '../../lib/stitchEvaluationPolicy.js';
+import { DEFAULT_STITCH_EVALUATION_POLICY, STITCH_EVALUATION_MAX_INSIGHTS, STITCH_EVALUATION_MAX_COHORT_BYTES, stitchRiskAllowed } from '../../lib/stitchEvaluationPolicy.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const fail = () => { throw Object.assign(new Error('recommendations-unverified'), { stitchReason: 'recommendations-unverified' }); };
@@ -39,7 +39,7 @@ function parseAxes(value) {
  * mode, rank B and later remain visible to the decision agent. Every insight
  * must have one unambiguous generation and one unique rank A; a started option
  * makes the entire insight ineligible for another Start. */
-export function parseEvaluationAssessments(entry, insights, assessments) {
+export function parseEvaluationAssessments(entry, insights, assessments, policy = DEFAULT_STITCH_EVALUATION_POLICY) {
   const root = `workspaces/${entry.workspaceId}`;
   const goal = `${root}/goals/${entry.loopId}`;
   if (!Array.isArray(insights) || !Array.isArray(assessments) || insights.length > STITCH_EVALUATION_MAX_INSIGHTS) fail();
@@ -70,7 +70,7 @@ export function parseEvaluationAssessments(entry, insights, assessments) {
     item.assessments.push({ itemId, rank, generation, solutionTitle: text(assessment.title, 500),
       summary: text(assessment.spec?.summary, 8000), specSha256: specFingerprint(assessment.spec?.specMarkdown), axes,
       createdAt: date(assessment.createTime), updatedAt: date(assessment.updateTime), taskCreated: assessment.taskCreated === true,
-      selectable: ['LOW', 'MEDIUM'].includes(axes.risk.level) });
+      selectable: stitchRiskAllowed(policy, axes.risk.level) });
   }
   const cohort = [...items.values()].sort((a, b) => a.insightId.localeCompare(b.insightId));
   for (const item of cohort) {

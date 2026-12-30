@@ -115,13 +115,20 @@ of relevant committed repository files (not working-tree changes, credentials,
 or an unrestricted repository agent). Unrecognized, oversized, incomplete or
 changed metadata holds the cohort rather than guessing. A cohort with no eligible assessment records the held insights without invoking a model. The model returns
 one exact assessment ID or a local skip with a reason for each insight. A
-skip is a local report, never a remote dismissal. Medium- and low-risk
-alternatives may be selected; high/unknown-risk, ambiguous and already-started
-insights cannot be started. An unavailable safe model or failed screening
+skip is a local report, never a remote dismissal. Choose an app-wide engineering-risk policy: Conservative (known low only), Balanced
+(default, known low or medium), or Long-term correctness (also known high when
+the repository evidence warrants a durable root-cause fix instead of a
+workaround). The policy never bypasses the security gate. Unknown-risk,
+ambiguous or already-started insights cannot be started. An unavailable safe model or failed screening
 cannot fall back to direct rank-A Starts.
 
 Only the server can execute a validated selection. It rechecks the complete
-cohort before delivery and revalidates the individual assessment, connected
+cohort before delivery, obtains and hash-verifies the exact selected full plans
+from that same read, and screens every selected plan in memory through the
+mandatory Abuse Guard, in bounded batches where necessary. No Start is
+attempted until all selected plans pass; an unavailable guard or withheld
+verdict holds the entire delivery. The raw plans never reach the evaluator or
+its reports. The server revalidates the individual assessment, connected
 repository, current mode, generation and unique visible rank/title control
 before a Start. Unknown web layouts hold. Dry-run verifies controls without
 clicking. Live mode requires explicit opt-in; the existing quiet browser

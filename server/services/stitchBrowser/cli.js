@@ -107,7 +107,7 @@ export function verifyStitchMetadata(entry, workspace, loop, solutions, insights
 
 /** Read only current active insight assessments in bounded batches, never
  * silently truncate historical recommendations or rely on a CLI cache. */
-export const readStitchMetadata = (entry, { insightId, deps, evaluation = false } = {}) => withStitchReader(entry, async read => {
+export const readStitchMetadata = (entry, { insightId, deps, evaluation = false, policy, fullSpecIds = [] } = {}) => withStitchReader(entry, async read => {
   const root = `workspaces/${entry.workspaceId}`;
   const workspace = await read('api', root);
   const response = await read('find', 'insights', '--loop', entry.loopId, '--filter', 'state="ACTIVE"', '--limit', '1000', '--page-size', '100');
@@ -128,7 +128,16 @@ export const readStitchMetadata = (entry, { insightId, deps, evaluation = false 
   // time between that authoritative uncached read and the UI click.
   const loop = await read('api', `${root}/loops/${entry.loopId}`);
   const verified = verifyStitchMetadata(entry, workspace, loop, { items: assessments, isTruncated: false }, { items: selected, isTruncated: false });
-  return evaluation ? { ...verified, cohort: parseEvaluationAssessments(entry, selected, assessments) } : verified;
+  if (!evaluation) return verified;
+  const cohort = parseEvaluationAssessments(entry, selected, assessments, policy);
+  // Only the server's post-judgment screening path requests raw selected
+  // plans. Ordinary gathering, the model prompt and per-click checks receive
+  // compact summaries and exact full-plan hashes, never raw plan text.
+  const requested = new Set(fullSpecIds);
+  const fullSpecs = assessments.filter(assessment => requested.has(resourceId(assessment.name))).map(assessment => ({
+    itemId: resourceId(assessment.name), insightId: resourceId(assessment.insights[0]), specMarkdown: assessment.spec.specMarkdown,
+  }));
+  return { ...verified, cohort, ...(requested.size ? { fullSpecs } : {}) };
 }, deps);
 
 /** The previously verified assessment can resolve immediately after Start.

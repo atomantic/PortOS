@@ -16,10 +16,10 @@ const show = config => render(<MemoryRouter><StitchEvaluationReport config={conf
 
 describe('Stitch evaluation report', () => {
   it('summarizes exact choices separately from delivery and displays only non-default decisions and exceptions initially', () => {
-    const decisions = [decision('default', 'default', 'started'), decision('alternate', 'alternative', 'selected'),
+    const decisions = [decision('default', 'default', 'started'), decision('alternate', 'alternative', 'selected', { recommendedRisk: 'LOW', chosenRisk: 'HIGH' }),
       decision('skip', 'skip', 'skipped'), decision('held', 'default', 'held'), decision('uncertain', 'alternative', 'uncertain'),
       decision('dry', 'default', 'dry-run')];
-    show({ lastResult, lastDecisions: decisions });
+    show({ lastResult: { ...lastResult, policy: 'long-term-correctness' }, lastDecisions: decisions });
     const choices = within(screen.getByLabelText('Evaluation choices'));
     expect(choices.getByText('3 default')).toBeInTheDocument();
     expect(choices.getByText('2 alternatives')).toBeInTheDocument();
@@ -30,7 +30,9 @@ describe('Stitch evaluation report', () => {
     expect(delivery.getByText('1 not dispatched')).toBeInTheDocument();
     expect(delivery.getByText('2 held or uncertain')).toBeInTheDocument();
     expect(screen.getByText('Non-default decisions and exceptions (4)')).toBeInTheDocument();
-    expect(screen.getByText('Recommended A: Recommended alternate')).toBeInTheDocument();
+    expect(screen.getByText('Recommended A: Recommended alternate (low engineering risk)')).toBeInTheDocument();
+    expect(screen.getByText('high engineering risk chosen')).toBeInTheDocument();
+    expect(screen.getByText('Policy: Long-term correctness')).toBeInTheDocument();
     expect(screen.getByText('Chosen B: Chosen alternate')).toBeInTheDocument();
     expect(screen.getByText('Reason: Reason alternate')).toBeInTheDocument();
     expect(screen.getByText('Reason: Reason skip')).toBeInTheDocument();
@@ -57,8 +59,8 @@ describe('Stitch evaluation report', () => {
   });
 
   it('shows an invalid latest report without attaching old decisions, with history accessible on deliberate selection', () => {
-    const previous = { ...lastResult, id: 'previous', decisions: [decision('legacy-alt', 'alternative', 'started')] };
-    const invalid = { at: '2026-01-03T00:00:00Z', outcome: 'invalid', message: 'Invalid model output' };
+    const previous = { ...lastResult, policy: 'balanced', id: 'previous', decisions: [decision('legacy-alt', 'alternative', 'started')] };
+    const invalid = { at: '2026-01-03T00:00:00Z', outcome: 'invalid', message: 'Invalid model output', policy: 'conservative' };
     show({ lastResult: invalid, lastDecisions: [], reports: [{ ...invalid, id: 'latest', decisions: [] }, previous] });
     expect(screen.getByText('Invalid evaluation: no validated decisions or Starts.')).toBeInTheDocument();
     expect(screen.queryByText('Insight legacy-alt')).not.toBeInTheDocument();
@@ -67,6 +69,8 @@ describe('Stitch evaluation report', () => {
     expect(within(select).getAllByRole('option')).toHaveLength(2);
     fireEvent.change(select, { target: { value: 'previous' } });
     expect(screen.getByText('Previous evaluation')).toBeInTheDocument();
+    expect(screen.getByText('Policy: Balanced')).toBeInTheDocument();
+    expect(screen.queryByText('Policy: Conservative')).not.toBeInTheDocument();
     expect(screen.getByText('Insight legacy-alt')).toBeInTheDocument();
     expect(screen.getByText('1 Start confirmed')).toBeInTheDocument();
     fireEvent.change(select, { target: { value: '' } });

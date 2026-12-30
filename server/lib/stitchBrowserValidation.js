@@ -1,6 +1,6 @@
 /** Strict machine-local Stitch browser loop configuration and persisted outcome schemas. */
 import { z } from './schema/index.js';
-import { STITCH_EVALUATION_MAX_INSIGHTS } from './stitchEvaluationPolicy.js';
+import { DEFAULT_STITCH_EVALUATION_POLICY, STITCH_EVALUATION_MAX_INSIGHTS, stitchEvaluationPolicySchema } from './stitchEvaluationPolicy.js';
 
 const safeId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 const repoSlug = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/);
@@ -30,18 +30,19 @@ export const stitchBrowserRunSchema = z.object({ dryRun: z.boolean().default(tru
 const evaluationBindingSchema = z.object({ workspaceId: safeId, workspaceSlug: safeId, browserRepoSlug: repoSlug }).strict();
 export const stitchEvaluationConfigSchema = z.object({
   mode: z.enum(['direct', 'evaluate']),
+  policy: stitchEvaluationPolicySchema.optional(),
   dryRun: z.boolean().default(true),
   bindings: z.array(evaluationBindingSchema).max(32).default([]),
 }).strict();
 const evaluationDecisionSchema = z.object({
   workspaceId: safeId, insightId: safeId, assessmentId: safeId.nullable(),
-  rationale: z.string().max(1000), loopId: safeId.optional(), recommendedAssessmentId: safeId.optional(), recommendedTitle: z.string().max(500).optional(), chosenRank: z.number().int().min(1).max(26).optional(), selection: z.enum(['default', 'alternative', 'skip', 'held']).optional(), loopName: z.string().max(160).optional(),
+  rationale: z.string().max(1000), loopId: safeId.optional(), recommendedAssessmentId: safeId.optional(), recommendedTitle: z.string().max(500).optional(), recommendedRisk: z.string().max(40).optional(), chosenRisk: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(), chosenRank: z.number().int().min(1).max(26).optional(), selection: z.enum(['default', 'alternative', 'skip', 'held']).optional(), loopName: z.string().max(160).optional(),
   insightTitle: z.string().max(500).optional(), solutionTitle: z.string().max(500).optional(),
   outcome: z.enum(['skipped', 'selected', 'dry-run', 'started', 'held', 'uncertain']).optional(),
 }).strict();
-const evaluationResultSchema = z.object({ at: timestamp, outcome: z.enum(['held', 'error', 'invalid', 'running', 'dry-run', 'completed', 'uncertain']), message: z.string().max(300) }).strict();
+const evaluationResultSchema = z.object({ at: timestamp, policy: stitchEvaluationPolicySchema.optional(), outcome: z.enum(['held', 'error', 'invalid', 'running', 'dry-run', 'completed', 'uncertain']), message: z.string().max(300) }).strict();
 const evaluationAppSchema = z.object({
-  appId: safeId, repository, mode: z.enum(['direct', 'evaluate']), dryRun: z.boolean(),
+  appId: safeId, repository, mode: z.enum(['direct', 'evaluate']), dryRun: z.boolean(), policy: stitchEvaluationPolicySchema.default(DEFAULT_STITCH_EVALUATION_POLICY),
   ownerInstanceId: safeId, revision: z.number().int().min(1),
   bindings: z.array(z.object({ workspaceId: safeId, workspaceSlug: safeId, repoSlug }).strict()).max(32),
   lastResult: evaluationResultSchema.nullable(),

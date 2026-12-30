@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { formatDateTime } from '../../lib/formatters.js';
 import Pill from '../ui/Pill';
+import { EVALUATION_POLICIES } from './stitchEvaluationPolicy.js';
 
 // Choice and delivery are separate: a selected assessment is not evidence of
 // a Start, and a held Start does not make the evaluator's choice an alternative.
@@ -31,11 +32,12 @@ function DecisionList({ decisions }) {
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone={choice === 'alternative' ? 'accent' : ['held', 'invalid'].includes(choice) ? 'warning' : 'muted'}>{choiceLabels[choice]}</Pill>
           <Pill tone={decision.outcome === 'started' ? 'success' : ['held', 'uncertain', 'invalid'].includes(decision.outcome) ? 'warning' : 'muted'}>{deliveryLabels[decision.outcome] ?? 'Delivery unverified'}</Pill>
+          {decision.chosenRisk && <Pill tone={decision.chosenRisk === 'HIGH' ? 'warning' : 'muted'}>{decision.chosenRisk.toLowerCase()} engineering risk chosen</Pill>}
           {decision.loopName && <span className="text-xs text-port-text-muted break-words">{decision.loopName}</span>}
         </div>
         <p className="text-sm font-medium text-port-text break-words">{name}</p>
         <p className="text-xs text-port-text-muted break-words">Workspace {decision.workspaceId}{decision.loopId && ` · Loop ${decision.loopId}`} · Insight {decision.insightId}</p>
-        {decision.recommendedTitle && <p className="text-sm text-port-text-muted break-words">Recommended A: {decision.recommendedTitle}</p>}
+        {decision.recommendedTitle && <p className="text-sm text-port-text-muted break-words">Recommended A: {decision.recommendedTitle}{decision.recommendedRisk ? ` (${decision.recommendedRisk.toLowerCase()} engineering risk)` : ''}</p>}
         {decision.assessmentId !== null && <p className="text-sm text-port-text break-words">Chosen{rank ? ` ${rank}` : ''}: {decision.solutionTitle ?? decision.assessmentId}</p>}
         {decision.rationale && <p className="text-xs text-port-text-muted break-words">Reason: {decision.rationale}</p>}
       </li>;
@@ -73,7 +75,10 @@ export default function StitchEvaluationReport({ config }) {
         </select>
       </label>}
     </div>
-    <p className="text-xs text-port-text-muted">{result.outcome} · {formatDateTime(result.at)}</p>
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="text-xs text-port-text-muted">{result.outcome} · {formatDateTime(result.at)}</p>
+      {result.policy && <Pill>Policy: {EVALUATION_POLICIES[result.policy]?.label ?? 'Unverified'}</Pill>}
+    </div>
     <p className="text-sm text-port-text-muted break-words">{result.message}</p>
     {!decisions.length && <p className="text-xs text-port-text-muted">{result.outcome === 'invalid' ? 'Invalid evaluation: no validated decisions or Starts.'
       : result.outcome === 'held' || result.outcome === 'error' ? 'Evaluation held before any verified decisions.' : result.outcome === 'running' ? 'Evaluation in progress; decisions not yet verified.' : 'No validated decisions in this report.'}</p>}
