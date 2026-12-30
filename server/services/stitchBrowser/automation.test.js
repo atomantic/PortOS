@@ -1618,4 +1618,195 @@ describe('app-wide scheduled evaluator', () => {
     expect(await service.executeEvaluation(next, payload)).toBe(false);
     expect(click).toHaveBeenCalledTimes(1);
   });
+
+  it('bounds a 24-loop cohort to 4 concurrent metadata reads, invokes readOrigin twice, and matches concurrency-1 fingerprint', async () => {
+    const readOrigin = vi.fn(async () => ({ host: 'github.com', fullName: identity.repository, repo: identity.repoSlug }));
+    const getApp = vi.fn(async id => ({ id, repoPath: '/tmp/example-repo', archived: false }));
+    const makeWorkspace = (wsId, label, startIdx, count) => ({
+      workspaceId: wsId,
+      ...identity,
+      label,
+      loops: Array.from({ length: count }, (_, idx) => {
+        const n = startIdx + idx;
+        return { loopId: `loop-${String(n).padStart(2, '0')}`, loopName: `Loop ${n}` };
+      }).reverse(),
+    });
+    const workspaces = [
+      makeWorkspace('workspace-2', 'Workspace Two', 13, 12),
+      makeWorkspace('workspace-1', 'Workspace One', 1, 12),
+    ];
+    const bindings = [
+      { workspaceId: 'workspace-1', workspaceSlug: 'owner-123', browserRepoSlug: identity.repoSlug },
+      { workspaceId: 'workspace-2', workspaceSlug: 'owner-123', browserRepoSlug: identity.repoSlug },
+    ];
+    let inFlight = 0;
+    let peak = 0;
+    const sharedInsight = (entry, mode) => ({
+      workspaceId: entry.workspaceId,
+      loopId: entry.loopId,
+      loopName: entry.loopName,
+      insightId: 'insight-shared',
+      insightTitle: 'Shared insight',
+      assessments: [
+        { itemId: 'item-shared-1', rank: 1, solutionTitle: 'Shared Default', axes: { risk: { level: 'LOW' } }, selectable: mode === 'CREATE_SUGGESTIONS', specSha256: hash(plan('item-shared-1')) },
+      ],
+    });
+    const cohortReader = vi.fn(async entry => {
+      inFlight += 1;
+      if (inFlight > peak) peak = inFlight;
+      const n = Number(entry.loopId.split('-')[1]);
+      // Vary completion order across workers to verify canonical merge order.
+      await new Promise(resolve => setTimeout(resolve, (25 - n) % 7));
+      inFlight -= 1;
+      const mode = entry.loopId === 'loop-01' ? 'CREATE_ASSETS' : 'CREATE_SUGGESTIONS';
+      const label = entry.workspaceId === 'workspace-1' ? 'Workspace One' : 'Workspace Two';
+      const cohort = [{
+        workspaceId: entry.workspaceId,
+        loopId: entry.loopId,
+        loopName: entry.loopName,
+        insightId: `insight-${entry.loopId}`,
+        insightTitle: `Insight ${entry.loopId}`,
+        assessments: [
+          { itemId: `item-${entry.loopId}-1`, rank: 1, solutionTitle: 'Default', axes: { risk: { level: 'LOW' } }, selectable: true, specSha256: hash(plan(`item-${entry.loopId}-1`)) },
+        ],
+      }];
+      if (entry.loopId === 'loop-01' || entry.loopId === 'loop-02') cohort.push(sharedInsight(entry, mode));
+      return { mode, workspaceLabel: label, cohort };
+    });
+    const makeService = extra => createStitchBrowserAutomation({
+      store, feature, getApp, readOrigin, readMetadata: cohortReader, browser,
+      health: async () => ({ connected: true }), cliAuth: async () => 'cli', runtimeReady: async () => true,
+      instanceId: async () => 'fixture-install', notify: async () => {}, now: () => now, sleep, createBrowserSession,
+      discover: async () => ({ workspaces }),
+      resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }),
+      ...extra,
+    });
+    service = makeService({});
+    for (const b of bindings) await service.findWorkspaceUrl({ appId: target.appId, workspaceId: b.workspaceId });
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, policy: 'balanced', bindings });
+
+    readOrigin.mockClear();
+    cohortReader.mockClear();
+    const parallelSnapshot = await service.prepareEvaluation(target.appId);
+    expect(parallelSnapshot.loops).toHaveLength(24);
+    expect(cohortReader).toHaveBeenCalledTimes(24);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(readOrigin).toHaveBeenCalledTimes(2);
+    // Shared insight in workspace-1 must be owned by loop-02 (selectable) rather than loop-01 (CREATE_ASSETS).
+    expect(parallelSnapshot.cohort.find(item => item.insightId === 'insight-shared')).toMatchObject({ loopId: 'loop-02' });
+
+    const serialService = makeService({ cohortConcurrency: 1 });
+    try {
+      readOrigin.mockClear();
+      cohortReader.mockClear();
+      peak = 0;
+      const serialSnapshot = await serialService.prepareEvaluation(target.appId);
+      expect(peak).toBe(1);
+      expect(readOrigin).toHaveBeenCalledTimes(2);
+      expect(parallelSnapshot.fingerprint).toBe(serialSnapshot.fingerprint);
+      expect(parallelSnapshot.loops).toEqual(serialSnapshot.loops);
+      expect(parallelSnapshot.cohort).toEqual(serialSnapshot.cohort);
+    } finally {
+      serialService.stop();
+    }
+  });
+
+  it('cancels queued cohort reads on cli-rate-limited, preserves 429 precedence, and records the 120-minute cooldown', async () => {
+    const loops = Array.from({ length: 12 }, (_, idx) => ({ loopId: `loop-${String(idx + 1).padStart(2, '0')}`, loopName: `Loop ${idx + 1}` }));
+    const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo', loops };
+    const gate = Promise.withResolvers();
+    let started = 0;
+    readMetadata.mockImplementation(async entry => {
+      started += 1;
+      if (started === 4) gate.resolve();
+      await gate.promise;
+      if (entry.loopId === 'loop-01') throw Object.assign(new Error('network blip'), { stitchReason: 'cli-network-error' });
+      if (entry.loopId === 'loop-02') throw Object.assign(new Error('429'), { stitchReason: 'cli-rate-limited' });
+      return { mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo', cohort: [] };
+    });
+    service = setup({
+      discover: async () => ({ workspaces: [workspace] }),
+      resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }),
+    });
+    await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, policy: 'balanced', bindings: [binding] });
+
+    readMetadata.mockClear();
+    const result = await service.prepareEvaluation(target.appId);
+    expect(result).toMatchObject({ skip: { reason: 'stitch-evaluation-held', detail: expect.stringMatching(/rate-limited/i) } });
+    // Only the initial 4 in-flight workers should have dispatched; queued loops 05-12 must not start.
+    expect(readMetadata).toHaveBeenCalledTimes(4);
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(await service.prepareEvaluation(target.appId)).toMatchObject({ skip: { reason: 'stitch-evaluation-rate-limit' } });
+    expect(readMetadata).toHaveBeenCalledTimes(4);
+  });
+
+  it('surfaces the first canonical-order error and cancels remaining loops on validation failure', async () => {
+    const loops = Array.from({ length: 8 }, (_, idx) => ({ loopId: `loop-${String(idx + 1).padStart(2, '0')}`, loopName: `Loop ${idx + 1}` }));
+    const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo', loops };
+    const loop1Gate = Promise.withResolvers();
+    const batchGate = Promise.withResolvers();
+    let started = 0;
+    readMetadata.mockImplementation(async entry => {
+      started += 1;
+      if (started === 4) batchGate.resolve();
+      await batchGate.promise;
+      if (entry.loopId === 'loop-03') {
+        loop1Gate.resolve();
+        throw Object.assign(new Error('network error on later loop'), { stitchReason: 'cli-network-error' });
+      }
+      if (entry.loopId === 'loop-01') {
+        await loop1Gate.promise;
+        return { mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Mismatched label', cohort: [] };
+      }
+      return { mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo', cohort: [] };
+    });
+    service = setup({
+      discover: async () => ({ workspaces: [workspace] }),
+      resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }),
+    });
+    await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, policy: 'balanced', bindings: [binding] });
+
+    readMetadata.mockClear();
+    const result = await service.prepareEvaluation(target.appId);
+    // loop-03 rejected first, but loop-01 is earlier in canonical order and its validation error must win.
+    expect(result).toMatchObject({ skip: { reason: 'stitch-evaluation-held', detail: 'Stitch cohort could not be verified.' } });
+    expect(readMetadata).toHaveBeenCalledTimes(4);
+  });
+
+  it('runs checkEvaluationGrant lookups concurrently via Promise.all', async () => {
+    await setupEvaluation();
+    const grant = (await store.read()).evaluationApps[0];
+    const storeGate = Promise.withResolvers();
+    const repoGate = Promise.withResolvers();
+    const instanceGate = Promise.withResolvers();
+    const featureGate = Promise.withResolvers();
+    const entered = [];
+    const concurrentService = createStitchBrowserAutomation({
+      store: {
+        read: async () => { entered.push('store'); await storeGate.promise; return store.read(); },
+        update: fn => store.update(fn),
+      },
+      repo: async () => { entered.push('repo'); await repoGate.promise; return identity; },
+      instanceId: async () => { entered.push('instanceId'); await instanceGate.promise; return 'fixture-install'; },
+      feature: async () => { entered.push('feature'); await featureGate.promise; return true; },
+      now: () => now,
+    });
+    try {
+      const pending = concurrentService.checkEvaluationGrant(grant);
+      // All four async lookups must have started before any of them resolves.
+      await vi.waitFor(() => expect(entered).toHaveLength(4));
+      expect(new Set(entered)).toEqual(new Set(['store', 'repo', 'instanceId', 'feature']));
+      storeGate.resolve();
+      repoGate.resolve();
+      instanceGate.resolve();
+      featureGate.resolve();
+      const state = await pending;
+      expect(state.evaluationApps[0].appId).toBe(target.appId);
+    } finally {
+      concurrentService.stop();
+    }
+  });
 });

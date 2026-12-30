@@ -97,6 +97,7 @@ const getFeature = () => isInstanceFeatureEnabled(STITCH_FEATURE_ID);
 const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) => emitToOperators('stitch-browser:changed', {}));
 
 const ROSTER_REPO_CONCURRENCY = 4;
+const COHORT_READ_CONCURRENCY = ROSTER_REPO_CONCURRENCY;
 
 // Stitch work persists beyond the evaluator's model process, including quiet
 // gaps between verified Starts and detached visible-rank preparation. Use the
@@ -128,7 +129,7 @@ async function resolveRepository(appId, preloadedApp, { getApp = getAppById, rea
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, getApp = getAppById, readOrigin = getOriginInfo, repo = (appId, preloadedApp) => resolveRepository(appId, preloadedApp, { getApp, readOrigin }),
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true, repoConcurrency = ROSTER_REPO_CONCURRENCY, beginOperation = reserveStitchActivity } = {}) {
+  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true, repoConcurrency = ROSTER_REPO_CONCURRENCY, cohortConcurrency = COHORT_READ_CONCURRENCY, beginOperation = reserveStitchActivity } = {}) {
   let running = null;
   let evaluationActive = null;
   // The scheduler must not await the minute-spaced browser visits. Ready
@@ -442,15 +443,18 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     await replace(initial, entry => entry.lastStart?.at === receipt.at && entry.lastStart.itemId === candidate.itemId && entry.lastStart.state === 'pending'
       ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId), startedInsightIds: entry.startedInsightIds?.filter(id => id !== candidate.insightId) } : entry);
   }
-  async function checkEvaluationGrant(grant) {
-    const state = await store.read();
+  async function checkEvaluationGrant(grant, { includeIdentity = false } = {}) {
+    const [state, identity, owner, featureEnabled] = await Promise.all([
+      store.read(),
+      repo(grant.appId),
+      instanceId(),
+      feature(),
+    ]);
     const current = evaluationFor(state, grant.appId);
-    const identity = await repo(grant.appId);
-    const owner = await instanceId();
-    if (!await feature() || !current || current.mode !== 'evaluate' || current.revision !== grant.revision || current.policy !== grant.policy
+    if (!featureEnabled || !current || current.mode !== 'evaluate' || current.revision !== grant.revision || current.policy !== grant.policy
       || owner === UNKNOWN_INSTANCE_ID || owner !== current.ownerInstanceId || !identity || !sameRepo(identity, grant)
       || allHolds(state) > now()) throw problem('App evaluation authority or cooldown changed; no Start was attempted.');
-    return state;
+    return includeIdentity ? { state, identity } : state;
   }
   async function recordEvaluation(grant, outcome, message, decisions = [], rateLimitUntil, id = randomUUID()) {
     const event = { at: nowIso(now), policy: grant.policy || DEFAULT_STITCH_EVALUATION_POLICY, outcome, message: scrubSecretTokens(message).slice(0, 300) };
@@ -464,8 +468,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     await changed();
   }
   async function readEvaluationCohort(grant, selections = []) {
-    const state = await checkEvaluationGrant(grant);
-    const identity = await repo(grant.appId);
+    const { state, identity } = await checkEvaluationGrant(grant, { includeIdentity: true });
     const related = state.entries.filter(entry => sameRepo(entry, grant));
     for (const entry of related.filter(entry => entry.lastStart?.state === 'pending')) {
       if (!await confirmAttempt(entry, true)) throw problem('A previous Start is unconfirmed. No alternate assessment can be started.');
@@ -476,50 +479,73 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (new Set(workspaces.map(workspace => workspace.workspaceId)).size !== workspaces.length
       || workspaces.reduce((sum, workspace) => sum + workspace.loops.length, 0) > 64
       || workspaces.some(workspace => new Set(workspace.loops.map(loop => loop.loopId)).size !== workspace.loops.length)) throw problem('The complete loop roster is ambiguous or exceeds the evaluation limit.');
+    const targets = [];
+    for (const workspace of [...workspaces].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId))) {
+      const binding = grant.bindings.find(item => item.workspaceId === workspace.workspaceId);
+      const fullSpecIds = selections.filter(selection => selection.workspaceId === binding.workspaceId).map(selection => selection.itemId);
+      for (const loop of [...workspace.loops].sort((a, b) => a.loopId.localeCompare(b.loopId))) {
+        const entry = { appId: grant.appId, repository: grant.repository, ...binding, ...loop };
+        targets.push({ workspace, binding, loop, entry, fullSpecIds });
+      }
+    }
+    let cancelled = false;
+    const fetched = await mapWithConcurrency(targets, cohortConcurrency, async target => {
+      if (cancelled) return { skipped: true };
+      try {
+        const metadata = await readMetadata(target.entry, {
+          evaluation: true,
+          policy: grant.policy,
+          ...(target.fullSpecIds.length ? { fullSpecIds: target.fullSpecIds } : {}),
+        });
+        if (!Array.isArray(metadata?.cohort) || metadata.workspaceLabel !== target.workspace.label) throw problem('Stitch cohort could not be verified.');
+        return { ok: true, metadata };
+      } catch (error) {
+        cancelled = true;
+        return { ok: false, error };
+      }
+    });
+    const rateLimitFailure = fetched.find(result => result.ok === false && result.error?.stitchReason === 'cli-rate-limited');
+    if (rateLimitFailure) throw rateLimitFailure.error;
+    const firstFailure = fetched.find(result => result.ok === false);
+    if (firstFailure) throw firstFailure.error;
     const loops = [];
     const fullSpecs = [];
     const byInsight = new Map();
     const rankDiscovery = new Map();
-    for (const workspace of [...workspaces].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId))) {
-      const binding = grant.bindings.find(item => item.workspaceId === workspace.workspaceId);
-      for (const loop of [...workspace.loops].sort((a, b) => a.loopId.localeCompare(b.loopId))) {
-        await checkEvaluationGrant(grant);
-        const entry = { appId: grant.appId, repository: grant.repository, ...binding, ...loop };
-        const fullSpecIds = selections.filter(selection => selection.workspaceId === binding.workspaceId).map(selection => selection.itemId);
-        const metadata = await readMetadata(entry, { evaluation: true, policy: grant.policy, ...(fullSpecIds.length ? { fullSpecIds } : {}) });
-        if (fullSpecIds.length) for (const spec of metadata.fullSpecs || []) fullSpecs.push({ workspaceId: binding.workspaceId, ...spec });
-        if (!Array.isArray(metadata.cohort) || metadata.workspaceLabel !== workspace.label) throw problem('Stitch cohort could not be verified.');
-        loops.push({ workspaceId: binding.workspaceId, loopId: loop.loopId, loopName: loop.loopName, mode: metadata.mode });
-        for (const item of metadata.cohort) {
-          const attempted = related.some(saved => saved.startedInsightIds?.includes(item.insightId)
-            || saved.lastStart?.insightId === item.insightId || item.assessments.some(assessment => saved.startedIds.includes(assessment.itemId)));
-          const unavailableReason = attempted || item.assessments.some(assessment => assessment.taskCreated) ? 'A task already exists or a Start was attempted for this insight.'
-            : metadata.mode !== 'CREATE_SUGGESTIONS' ? 'Native Stitch automation is active; PortOS cannot Start this loop.'
-              : !item.assessments.length ? 'No assessment generation is available yet.'
-                : item.unavailableReason || (!item.assessments.some(assessment => assessment.selectable) ? 'Every assessment has risk outside the saved policy or unverified risk.' : null);
-          const candidate = { ...item, ...(unavailableReason ? { unavailableReason } : {}),
-            assessments: item.assessments.map(assessment => ({ ...assessment, selectable: !unavailableReason && assessment.selectable })) };
-          const key = `${item.workspaceId}/${item.insightId}`;
-          const canDiscover = !attempted && metadata.mode === 'CREATE_SUGGESTIONS'
-            && item.rankStatus === 'unranked' && item.assessments.length > 0 && item.assessments.length <= 26
-            && item.assessments.every(option => option.rank === null && !option.rankMalformed && !option.taskCreated)
-            && item.assessments.some(option => stitchRiskAllowed(grant.policy, option.axes?.risk?.level));
-          const previous = byInsight.get(key);
-          if (previous) {
-            // A shared insight must have exactly the same generation and
-            // proposal data in both loops. Keep the first verified loop that
-            // can legally Start it; native-active loops cannot grant authority.
-            const comparable = ({ loopId, loopName, unavailableReason, assessments, ...rest }) => ({ ...rest, assessments: assessments.map(({ selectable, ...assessment }) => assessment) });
-            if (stitchEvaluationFingerprint(comparable(previous)) !== stitchEvaluationFingerprint(comparable(candidate))) throw problem('Shared insight assessments disagree across loops.');
-            if (!previous.assessments.some(value => value.selectable) && (candidate.assessments.some(value => value.selectable)
-              || canDiscover && !rankDiscovery.has(key))) {
-              byInsight.set(key, candidate);
-              if (canDiscover) rankDiscovery.set(key, { entry, workspaceLabel: metadata.workspaceLabel });
-            }
-          } else {
+    for (let i = 0; i < targets.length; i++) {
+      const { binding, loop, entry, fullSpecIds } = targets[i];
+      const { metadata } = fetched[i];
+      if (fullSpecIds.length) for (const spec of metadata.fullSpecs || []) fullSpecs.push({ workspaceId: binding.workspaceId, ...spec });
+      loops.push({ workspaceId: binding.workspaceId, loopId: loop.loopId, loopName: loop.loopName, mode: metadata.mode });
+      for (const item of metadata.cohort) {
+        const attempted = related.some(saved => saved.startedInsightIds?.includes(item.insightId)
+          || saved.lastStart?.insightId === item.insightId || item.assessments.some(assessment => saved.startedIds.includes(assessment.itemId)));
+        const unavailableReason = attempted || item.assessments.some(assessment => assessment.taskCreated) ? 'A task already exists or a Start was attempted for this insight.'
+          : metadata.mode !== 'CREATE_SUGGESTIONS' ? 'Native Stitch automation is active; PortOS cannot Start this loop.'
+            : !item.assessments.length ? 'No assessment generation is available yet.'
+              : item.unavailableReason || (!item.assessments.some(assessment => assessment.selectable) ? 'Every assessment has risk outside the saved policy or unverified risk.' : null);
+        const candidate = { ...item, ...(unavailableReason ? { unavailableReason } : {}),
+          assessments: item.assessments.map(assessment => ({ ...assessment, selectable: !unavailableReason && assessment.selectable })) };
+        const key = `${item.workspaceId}/${item.insightId}`;
+        const canDiscover = !attempted && metadata.mode === 'CREATE_SUGGESTIONS'
+          && item.rankStatus === 'unranked' && item.assessments.length > 0 && item.assessments.length <= 26
+          && item.assessments.every(option => option.rank === null && !option.rankMalformed && !option.taskCreated)
+          && item.assessments.some(option => stitchRiskAllowed(grant.policy, option.axes?.risk?.level));
+        const previous = byInsight.get(key);
+        if (previous) {
+          // A shared insight must have exactly the same generation and
+          // proposal data in both loops. Keep the first verified loop that
+          // can legally Start it; native-active loops cannot grant authority.
+          const comparable = ({ loopId, loopName, unavailableReason, assessments, ...rest }) => ({ ...rest, assessments: assessments.map(({ selectable, ...assessment }) => assessment) });
+          if (stitchEvaluationFingerprint(comparable(previous)) !== stitchEvaluationFingerprint(comparable(candidate))) throw problem('Shared insight assessments disagree across loops.');
+          if (!previous.assessments.some(value => value.selectable) && (candidate.assessments.some(value => value.selectable)
+            || canDiscover && !rankDiscovery.has(key))) {
             byInsight.set(key, candidate);
             if (canDiscover) rankDiscovery.set(key, { entry, workspaceLabel: metadata.workspaceLabel });
           }
+        } else {
+          byInsight.set(key, candidate);
+          if (canDiscover) rankDiscovery.set(key, { entry, workspaceLabel: metadata.workspaceLabel });
         }
       }
     }
