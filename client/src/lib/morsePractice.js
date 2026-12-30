@@ -11,7 +11,7 @@ export const MORSE_MATERIAL_MODES = ['groups', 'words', 'callsigns', 'qso'];
 
 const EXPLORATION_WEIGHT = 1;
 const MIN_CHARACTER_SAMPLES = 4;
-const MIN_ADVANCE_EFFECTIVE_WPM = 10;
+export const MIN_ADVANCE_EFFECTIVE_WPM = 10;
 const MAX_TARGET_WEIGHT = 6;
 
 // Kept deliberately small and synthetic so material is available offline and

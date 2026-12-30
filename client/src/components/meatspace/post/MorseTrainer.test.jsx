@@ -23,11 +23,16 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 // Lets a test force "good round" without knowing the randomly chosen prompts.
 vi.mock('../../../lib/morsePractice.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, canAdvanceMorseLevel: vi.fn(actual.canAdvanceMorseLevel) };
+  return {
+    ...actual,
+    canAdvanceMorseLevel: vi.fn(actual.canAdvanceMorseLevel),
+    selectMorsePrompt: vi.fn(actual.selectMorsePrompt),
+  };
 });
 
-import { canAdvanceMorseLevel } from '../../../lib/morsePractice.js';
+import { canAdvanceMorseLevel, selectMorsePrompt } from '../../../lib/morsePractice.js';
 import MorseTrainer, { MORSE_TABLE, KeyPad, isNodeOnPath, resultsToItems } from './MorseTrainer';
+import { KOCH_ORDER } from './morse/morseData';
 import { MORSE_MODES as MODES, MORSE_MODE_IDS } from './trainerModes';
 import {
   submitTrainingEntry,
@@ -962,5 +967,142 @@ describe('MorseTrainer — gated onPracticeStart and Finish & save', () => {
     fireEvent.click(screen.getByText('Finish for Now'));
     await waitFor(() => expect(submitTrainingEntry).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(onExitMode).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('MorseTrainer — unlock banner, verdict counter, and reset confirmation', () => {
+  beforeEach(async () => {
+    const actualPractice = await vi.importActual('../../../lib/morsePractice.js');
+    window.AudioContext = MockAudioContext;
+    window.localStorage.clear();
+    submitTrainingEntry.mockClear();
+    submitMorseRound.mockClear();
+    updateMorseLevel.mockClear();
+    canAdvanceMorseLevel.mockImplementation(actualPractice.canAdvanceMorseLevel);
+    selectMorsePrompt.mockClear();
+    selectMorsePrompt.mockImplementation(actualPractice.selectMorsePrompt);
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 2, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+  });
+
+  afterEach(() => {
+    delete window.AudioContext;
+    window.localStorage.clear();
+  });
+
+  async function playAccurateRound() {
+    fireEvent.click(await screen.findByRole('button', { name: /Start Round/i }));
+    for (let i = 0; i < 10; i++) {
+      const input = await screen.findByLabelText('Decoded characters');
+      await waitFor(() => expect(input).not.toHaveAttribute('readonly'));
+      const currentPrompt = selectMorsePrompt.mock.results.at(-1)?.value?.text;
+      fireEvent.change(input, { target: { value: currentPrompt } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      if (i < 9) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+      }
+    }
+  }
+
+  it('hides the unlock banner on a 90%+ round at 5-9 WPM Farnsworth and keeps it hidden if Farnsworth changes on the results screen', async () => {
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    const farnsworthSlider = screen.getByLabelText('Farnsworth');
+    fireEvent.change(farnsworthSlider, { target: { value: '8' } });
+
+    await playAccurateRound();
+
+    expect(await screen.findByText('10 / 10 correct')).toBeInTheDocument();
+    expect(screen.queryByText(/Next letter unlocked/)).not.toBeInTheDocument();
+    expect(screen.getByText(/requires at least 10 WPM effective speed/i)).toBeInTheDocument();
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+
+    // Raising Farnsworth while viewing the completion screen must not fabricate an unlock.
+    fireEvent.change(screen.getByLabelText('Farnsworth'), { target: { value: '18' } });
+    expect(screen.queryByText(/Next letter unlocked/)).not.toBeInTheDocument();
+    expect(screen.getByText(/requires at least 10 WPM effective speed/i)).toBeInTheDocument();
+  });
+
+  it('hides the unlock banner and speed note on a 90%+ round at max Koch level', async () => {
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: KOCH_ORDER.length, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    await playAccurateRound();
+
+    expect(await screen.findByText('10 / 10 correct')).toBeInTheDocument();
+    expect(screen.queryByText(/Next letter unlocked/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/requires at least 10 WPM effective speed/i)).not.toBeInTheDocument();
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+  });
+
+  it('keeps the header at Question 1 / 10 while verdictOpen is true and advances to Question 2 / 10 on Next', async () => {
+    await renderMorse({ mode: 'copy', onSelectMode: vi.fn(), onExitMode: vi.fn() });
+    fireEvent.click(await screen.findByRole('button', { name: /Start Round/i }));
+    const input = await screen.findByLabelText('Decoded characters');
+
+    expect(screen.getByText('Question 1 / 10')).toBeInTheDocument();
+
+    const currentPrompt = selectMorsePrompt.mock.results.at(-1)?.value?.text;
+    fireEvent.change(input, { target: { value: currentPrompt } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(screen.getByTestId('morse-verdict')).toBeInTheDocument();
+    expect(screen.getByText('Question 1 / 10')).toBeInTheDocument();
+    expect(screen.queryByText('Question 2 / 10')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(screen.getByLabelText('Decoded characters')).not.toHaveAttribute('readonly'));
+    expect(screen.getByText('Question 2 / 10')).toBeInTheDocument();
+  });
+
+  it('requires inline confirmation before resetting progress and preserves progress on Cancel and Escape', async () => {
+    getMorseProgress.mockResolvedValue({
+      days: 30, kochLevel: 7, kochLevelSet: true, settings: null, totalRounds: 0,
+      series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
+    });
+
+    const { container } = await renderMorse({ mode: null, onSelectMode: vi.fn() });
+    expect(container.textContent).toContain(`Koch level: 7 / ${KOCH_ORDER.length}`);
+
+    const resetTrigger = screen.getByRole('button', { name: /Reset progress/i });
+    expect(resetTrigger).toHaveAttribute('type', 'button');
+
+    // First click opens InlineConfirmRow without resetting.
+    fireEvent.click(resetTrigger);
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+    const confirmGroup = screen.getByRole('group', { name: /Reset synced Koch level and best accuracy\?/i });
+    expect(confirmGroup).toBeInTheDocument();
+
+    // Cancel closes the row without resetting and returns focus to Reset progress.
+    fireEvent.click(within(confirmGroup).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: /Reset synced Koch level and best accuracy\?/i })).not.toBeInTheDocument();
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(`Koch level: 7 / ${KOCH_ORDER.length}`);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Reset progress/i })));
+
+    // Escape closes the row without resetting and returns focus to Reset progress.
+    fireEvent.click(screen.getByRole('button', { name: /Reset progress/i }));
+    const confirmGroup2 = screen.getByRole('group', { name: /Reset synced Koch level and best accuracy\?/i });
+    fireEvent.keyDown(confirmGroup2, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: /Reset synced Koch level and best accuracy\?/i })).not.toBeInTheDocument();
+    expect(updateMorseLevel).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(`Koch level: 7 / ${KOCH_ORDER.length}`);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /Reset progress/i })));
+
+    // Confirming resets progress and closes the confirmation row.
+    fireEvent.click(screen.getByRole('button', { name: /Reset progress/i }));
+    const confirmGroup3 = screen.getByRole('group', { name: /Reset synced Koch level and best accuracy\?/i });
+    fireEvent.click(within(confirmGroup3).getByRole('button', { name: 'Reset progress' }));
+
+    expect(screen.queryByRole('group', { name: /Reset synced Koch level and best accuracy\?/i })).not.toBeInTheDocument();
+    await waitFor(() => expect(updateMorseLevel).toHaveBeenCalledWith(
+      expect.objectContaining({ kochLevel: 2 }),
+      expect.objectContaining({ silent: true }),
+    ));
+    expect(container.textContent).toContain(`Koch level: 2 / ${KOCH_ORDER.length}`);
   });
 });
