@@ -55,6 +55,20 @@ export async function refreshImageIndex(filename) {
 // covers both sidecar spellings, and the index refresh stays inside the turn.
 export const sidecarEditQueue = createKeyCachedQueue();
 
+// Whether the image or either sidecar spelling is on disk. A stale edit queued
+// after deletion must not recreate its sidecar/index, but a sidecar-only record stays editable.
+export async function imageEntryPresent(filename) {
+  const present = await Promise.all([
+    join(PATHS.images, filename),
+    sidecarPathForImage(filename),
+    join(PATHS.images, `${filename}.metadata.json`),
+  ].map(path => stat(path).then(() => true, error => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  })));
+  return present.some(Boolean);
+}
+
 // `mutate` edits the metadata in place; returning null leaves the file as it was.
 // `reindex: false` skips the index refresh for non-searchable fields (the hash cache).
 export function editImageSidecar(filename, mutate, { reindex = true, strict = false } = {}) {
@@ -64,17 +78,7 @@ export function editImageSidecar(filename, mutate, { reindex = true, strict = fa
     const { path: sidecarPath, metadata } = await readImageSidecar(filename, { strict });
     const result = mutate(metadata);
     if (result === null) return null;
-    // A stale edit queued after deletion must not recreate its sidecar/index.
-    // Sidecar-only records remain editable while peer media bytes are pending.
-    const present = await Promise.all([
-      join(PATHS.images, filename),
-      sidecarPathForImage(filename),
-      join(PATHS.images, `${filename}.metadata.json`),
-    ].map(path => stat(path).then(() => true, error => {
-      if (error.code === 'ENOENT') return false;
-      throw error;
-    })));
-    if (!present.some(Boolean)) throw new ServerError('Image not found', { status: 404, code: 'NOT_FOUND' });
+    if (!await imageEntryPresent(filename)) throw new ServerError('Image not found', { status: 404, code: 'NOT_FOUND' });
     await atomicWrite(sidecarPath, metadata);
     if (reindex) await refreshImageIndex(filename);
     return result;

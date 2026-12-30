@@ -5,6 +5,11 @@
  * Left alone: a library image the person chose as a map (`source.mode`
  * `existing`), a file also held as a plain image anywhere, a visibility choice
  * already in the sidecar, a collection's chosen cover, and other collections.
+ *
+ * Runs while a restore holds the backup snapshot cut, so it must not enter
+ * withBackupAssetPublication (that waits on the cut it is part of). It writes each
+ * sidecar directly under the sidecar queue; the media index reconciles from disk
+ * afterwards, so no index refresh runs here.
  */
 import { itemKey } from '../../lib/mediaItemKey.js';
 
@@ -14,19 +19,32 @@ const SURFACE_MAPS_SQL = `SELECT DISTINCT m.media_key FROM catalog_ingredient_me
       WHERE o.media_key = m.media_key AND o.deleted = false
         AND (o.role IS NULL OR o.role NOT LIKE 'map:%' OR o.library->'map'->'source'->>'mode' = 'existing'))`;
 
+// Returns 1 when it wrote `hidden: true`, 0 when there was nothing to do.
+async function hideSurfaceMap(filename) {
+  const { assertGalleryFilename } = await import('../../services/imageGen/localGallery.js');
+  const { imageEntryPresent, readImageSidecar, sidecarEditQueue } = await import('../../services/imageGen/sidecarStore.js');
+  const { atomicWrite } = await import('../../lib/fileUtils.js');
+  assertGalleryFilename(filename);
+  return sidecarEditQueue(filename, async () => {
+    const { path, metadata } = await readImageSidecar(filename);
+    if (Object.hasOwn(metadata, 'hidden')) return 0;
+    // Never create a sidecar for a picture that is no longer on this machine.
+    if (!await imageEntryPresent(filename)) return 0;
+    await atomicWrite(path, { ...metadata, hidden: true });
+    return 1;
+  });
+}
+
 export async function up(client) {
   const { rows } = await client.query(SURFACE_MAPS_SQL);
   if (rows.length === 0) return;
-  const { readImageSidecar, setImageHidden } = await import('../../services/imageGen/localGallery.js');
   const { CATALOG_TYPE_COLLECTIONS, bulkUpdateCollectionItems, listCollections } = await import('../../services/mediaCollections.js');
 
   let hidden = 0;
   for (const { media_key: filename } of rows) {
-    const { metadata } = await readImageSidecar(filename);
-    if (Object.hasOwn(metadata, 'hidden')) continue;
-    hidden += await setImageHidden(filename, true).then(() => 1, (error) => {
-      // Often gone from this machine (404). Whatever the cause, a map left visible must not stop the boot.
-      if (error.status !== 404) console.log(`⚠️ Surface map ${filename} left visible: ${error.message}`);
+    // A map left visible must not stop the boot or the restore.
+    hidden += await hideSurfaceMap(filename).catch((error) => {
+      console.log(`⚠️ Surface map ${filename} left visible: ${error.message}`);
       return 0;
     });
   }
