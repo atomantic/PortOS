@@ -431,6 +431,56 @@ describe('MessageDetail SafeHtmlBody', () => {
     expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
   });
 
+  it('strips unresolved dynamic CSS image URLs such as image-set(var(--img) 1x) and pins CSP img-src to explicitly vetted external HTTPS origins', async () => {
+    const sameOriginUrl = `${window.location.origin}/api/local.gif`;
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        '<style>',
+        '.local-var { --img: "/api/synthetic-local-var.gif"; background-image: image-set(var(--img) 1x); }',
+        '.ext-var { --img: "https://unvetted.invalid/var.gif"; background-image: image-set(var(--img) 1x); }',
+        '.esc-var { --img: "/api/esc.gif"; background-image: \\69 mage-set(\\76 ar(--img) 1x); }',
+        '.mixed { --img: "/api/mixed.gif"; background-image: image-set(var(--img) 1x, "https://assets.invalid/bg.png" 2x); }',
+        '.other-fn { --img: "/api/other.gif"; background-image: image(var(--img)); }',
+        '</style>',
+        '<div id="inline-var" style=\'--img: "/api/synthetic-local-var.gif"; background-image: image-set(var(--img) 1x)\'></div>',
+        `<img src="${sameOriginUrl}" alt="">`,
+        '<img src="https://cdn.invalid/hero.png" alt="Hero">',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(iframeCsp()).toContain('img-src data: cid:;');
+
+    const { body } = emailFrame().contentDocument;
+    const styleText = body.querySelector('style').textContent;
+    expect(styleText).not.toContain('image-set(var(--img)');
+    expect(styleText).not.toContain('\\76 ar(--img)');
+    expect(styleText).not.toContain('image(var(--img))');
+    expect(styleText).toContain('image-set("https://assets.invalid/bg.png" 2x)');
+    expect(body.querySelector('#inline-var').getAttribute('style')).toContain('background-image: none');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load remote images' }));
+    await waitFor(() => {
+      const csp = iframeCsp();
+      expect(csp).toContain('img-src data: cid: https://assets.invalid https://cdn.invalid;');
+      expect(csp).not.toMatch(/img-src[^;]*\shttps:[\s;]/);
+      expect(csp).not.toContain(window.location.origin);
+      expect(csp).not.toContain('https://unvetted.invalid');
+    });
+  });
+
+  it('shows no opt-in notice and strips dynamic image-set(var(--img) 1x) when no static vetted HTTPS image exists', async () => {
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: '<div id="only-var" style=\'--img: "https://unvetted.invalid/var-only.gif"; background-image: image-set(var(--img) 1x)\'>Hi</div>',
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(emailFrame().contentDocument.body.querySelector('#only-var').getAttribute('style')).toContain('background-image: none');
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
   it.each([
     ['http:// image', '<img src="http://example.invalid/pixel.gif" alt="">'],
     ['protocol-relative image on HTTP origin', '<img src="//example.invalid/pixel.gif" alt="">'],

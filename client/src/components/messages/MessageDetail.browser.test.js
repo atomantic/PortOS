@@ -30,10 +30,13 @@ async function installInterceptedHttpsRoutes(context, viteOrigin) {
   await context.route('**/*', async (route) => {
     const reqUrl = new URL(route.request().url());
 
-    // Intercept same-origin relative/absolute navigation probes (e.g. /synthetic-popup)
-    // on the PortOS HTTPS origin so any regression records forwarded cookies and probes
-    // window.opener.parent.document sentinel.
-    if (reqUrl.origin === PORTOS_HTTPS_ORIGIN && reqUrl.pathname.startsWith('/synthetic-popup')) {
+    // Intercept same-origin relative/absolute navigation and API image probes
+    // (e.g. /synthetic-popup, /api/synthetic-*) on the PortOS HTTPS origin so
+    // any regression records forwarded cookies and probes window.opener.parent.document sentinel.
+    if (
+      reqUrl.origin === PORTOS_HTTPS_ORIGIN
+      && (reqUrl.pathname.startsWith('/synthetic-popup') || reqUrl.pathname.startsWith('/api/'))
+    ) {
       const record = {
         url: reqUrl.href,
         resourceType: route.request().resourceType(),
@@ -365,6 +368,94 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
       expect(sameOriginPopupRequests).toEqual([]);
       expect(interceptedRequests.filter(r => r.url.startsWith(PORTOS_HTTPS_ORIGIN))).toEqual([]);
       expect(interceptedRequests.filter(r => r.cookie.includes(SYNTHETIC_SESSION_COOKIE.name))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('strips CSS custom-property image-set(var(--img) 1x) bypasses and enforces explicit vetted-origin CSP excluding app origin', async () => {
+    const { context, page, interceptedRequests, sameOriginPopupRequests } = await openFixturePage(fixture);
+    try {
+      // First verify an email containing only an unresolved custom-property image-set
+      // (external HTTPS or app-origin) strips it, shows no notice, and makes zero requests.
+      await page.evaluate(() => {
+        window.__renderEmailHtml([
+          '<div id="var-only-local" style=\'width:16px;height:16px;--img:"/api/synthetic-local-var.gif";background-image:image-set(var(--img) 1x)\'></div>',
+          '<div id="var-only-ext" style=\'width:16px;height:16px;--img:"https://unvetted.invalid/var-only.gif";background-image:image-set(var(--img) 1x)\'></div>',
+        ].join(''));
+      });
+
+      const frame = page.frameLocator('iframe[title="Email content"]');
+      await frame.locator('#var-only-local').waitFor({ state: 'visible' });
+      expect(await frame.locator('#var-only-local').getAttribute('style')).toContain('background-image:none');
+      expect(await frame.locator('#var-only-ext').getAttribute('style')).toContain('background-image:none');
+      expect(await page.getByText('Remote images blocked').count()).toBe(0);
+      expect(sameOriginPopupRequests).toEqual([]);
+      expect(interceptedRequests).toEqual([]);
+
+      // Now render the exact custom-property bypass fixtures alongside a vetted external HTTPS image.
+      await page.evaluate(() => {
+        window.__renderEmailHtml([
+          '<style>',
+          '.local-var { width: 16px; height: 16px; --img: "/api/synthetic-local-var.gif"; background-image: image-set(var(--img) 1x); }',
+          '.ext-var { width: 16px; height: 16px; --img: "https://unvetted.invalid/var-external.gif"; background-image: image-set(var(--img) 1x); }',
+          '</style>',
+          '<div class="local-var"></div>',
+          '<div class="ext-var"></div>',
+          '<div id="inline-local-var" style=\'width:16px;height:16px;--img:"/api/synthetic-local-var.gif";background-image:image-set(var(--img) 1x)\'></div>',
+          '<div id="inline-ext-var" style=\'width:16px;height:16px;--img:"https://unvetted.invalid/var-inline.gif";background-image:image-set(var(--img) 1x)\'></div>',
+          '<img id="vetted-control" src="https://cdn.invalid/vetted-control.png" alt="control">',
+        ].join(''));
+      });
+
+      // Before opt-in: notice shown, zero requests, CSP allows only data: cid:.
+      await page.getByText('Remote images blocked').waitFor({ state: 'visible' });
+      expect(interceptedRequests).toEqual([]);
+
+      // Opt in to remote images.
+      await page.getByRole('button', { name: 'Load remote images' }).click();
+      await page.getByText('Remote images blocked').waitFor({ state: 'hidden' });
+
+      // Vetted external HTTPS control image must load.
+      await expect.poll(() => interceptedRequests.map(r => r.url)).toContain('https://cdn.invalid/vetted-control.png');
+
+      // Verify CSP img-src is pinned strictly to the vetted external origin (no wildcard https:, no app origin, no unvetted origin).
+      const activeCsp = await page.evaluate(() => {
+        const iframe = document.querySelector('iframe[title="Email content"]');
+        return iframe?.contentDocument?.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') || '';
+      });
+      expect(activeCsp).toContain('img-src data: cid: https://cdn.invalid;');
+      expect(activeCsp).not.toMatch(/img-src[^;]*\shttps:[\s;]/);
+      expect(activeCsp).not.toContain(PORTOS_HTTPS_ORIGIN);
+      expect(activeCsp).not.toContain('https://unvetted.invalid');
+
+      // Behavioral CSP proof: even if app-origin or unvetted-origin images are injected directly
+      // into the opted-in iframe DOM (bypassing the sanitizer), Chromium's CSP blocks both.
+      const cspViolations = await page.evaluate(() => new Promise((resolve) => {
+        const iframe = document.querySelector('iframe[title="Email content"]');
+        const doc = iframe.contentDocument;
+        const blocked = [];
+        doc.addEventListener('securitypolicyviolation', (event) => {
+          blocked.push({ violatedDirective: event.violatedDirective, blockedURI: event.blockedURI });
+          if (blocked.length >= 2) resolve(blocked);
+        });
+        const localProbe = doc.createElement('img');
+        localProbe.src = '/api/synthetic-local-var.gif';
+        const extProbe = doc.createElement('img');
+        extProbe.src = 'https://unvetted.invalid/csp-boundary-probe.gif';
+        doc.body.append(localProbe, extProbe);
+      }));
+      expect(cspViolations.map(v => v.blockedURI).sort()).toEqual([
+        `${PORTOS_HTTPS_ORIGIN}/api/synthetic-local-var.gif`,
+        'https://unvetted.invalid/csp-boundary-probe.gif',
+      ]);
+
+      // Zero app-origin requests, zero unvetted-origin requests, zero forwarded synthetic session cookies.
+      expect(sameOriginPopupRequests).toEqual([]);
+      expect(interceptedRequests.filter(r => r.url.startsWith(PORTOS_HTTPS_ORIGIN))).toEqual([]);
+      expect(interceptedRequests.filter(r => r.url.startsWith('https://unvetted.invalid'))).toEqual([]);
+      expect(interceptedRequests.filter(r => r.cookie.includes(SYNTHETIC_SESSION_COOKIE.name))).toEqual([]);
+      expect(interceptedRequests.map(r => r.url)).toEqual(['https://cdn.invalid/vetted-control.png']);
     } finally {
       await context.close();
     }

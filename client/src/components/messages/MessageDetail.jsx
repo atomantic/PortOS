@@ -33,7 +33,19 @@ const NAVIGABLE_LINK_TAGS = new Set(['A', 'AREA']);
 const EXTERNAL_LINK_PROTOCOLS = new Set(['http:', 'https:']);
 const DIRECT_LINK_PROTOCOLS = new Set(['mailto:', 'tel:']);
 const ALLOWED_CSS_URL_PROTOCOLS = new Set(['data:', 'cid:', 'http:', 'https:']);
+const CSS_URL_FUNCTIONS = new Set(['url', 'src']);
 const CSS_IMAGE_SET_FUNCTIONS = new Set(['image-set', '-webkit-image-set']);
+const CSS_DYNAMIC_VALUE_FUNCTIONS = new Set(['var', 'env', 'attr', 'if', 'first-valid']);
+const CSS_SAFE_GRADIENT_FUNCTIONS = new Set([
+  'linear-gradient',
+  'repeating-linear-gradient',
+  'radial-gradient',
+  'repeating-radial-gradient',
+  'conic-gradient',
+  'repeating-conic-gradient',
+]);
+const CSS_UNSAFE_IMAGE_FUNCTIONS = new Set(['image', 'cross-fade', '-webkit-cross-fade', 'element', 'paint']);
+const CSP_SAFE_HTTPS_ORIGIN_RE = /^https:\/\/[^\s;,'"]+$/;
 
 function getDocumentBaseUrl(baseHref = globalThis.location?.href) {
   if (!baseHref) return null;
@@ -57,14 +69,24 @@ function resolveImageUrl(value, baseUrl) {
   return baseUrl ? URL.parse(trimmed, baseUrl) : URL.parse(trimmed);
 }
 
-function isRemoteHttpsImageUrl(value, baseUrl) {
+function getRemoteHttpsImageOrigin(value, baseUrl) {
   const parsed = resolveImageUrl(value, baseUrl);
-  return Boolean(
-    parsed
-    && parsed.protocol === 'https:'
-    && !isSameOriginUrl(parsed, baseUrl)
-    && !isCredentialedUrl(parsed),
-  );
+  if (
+    !parsed
+    || parsed.protocol !== 'https:'
+    || parsed.origin === 'null'
+    || isSameOriginUrl(parsed, baseUrl)
+    || isCredentialedUrl(parsed)
+    || !CSP_SAFE_HTTPS_ORIGIN_RE.test(parsed.origin)
+  ) {
+    return null;
+  }
+  return parsed.origin;
+}
+
+function addRemoteHttpsImageOrigin(value, baseUrl, origins) {
+  const origin = getRemoteHttpsImageOrigin(value, baseUrl);
+  if (origin) origins.add(origin);
 }
 
 function isDisallowedImageUrl(value, baseUrl) {
@@ -144,8 +166,10 @@ function parseSrcsetCandidates(srcset) {
   return candidates;
 }
 
-function hasRemoteHttpsSrcset(srcset, baseUrl) {
-  return parseSrcsetCandidates(srcset).some(({ url }) => isRemoteHttpsImageUrl(url, baseUrl));
+function collectRemoteHttpsSrcsetOrigins(srcset, baseUrl, origins) {
+  for (const { url } of parseSrcsetCandidates(srcset)) {
+    addRemoteHttpsImageOrigin(url, baseUrl, origins);
+  }
 }
 
 function decodeCssEscapes(str) {
@@ -338,10 +362,40 @@ function splitTopLevelCssCommas(inner) {
   return parts;
 }
 
+function containsDynamicCssFunction(css) {
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i];
+    if (ch === '/' && css[i + 1] === '*') {
+      i = readCssComment(css, i);
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i = readCssString(css, i);
+      continue;
+    }
+    if (isCssIdentChar(ch) || ch === '\\') {
+      const identEnd = readCssIdent(css, i);
+      if (identEnd > i && css[identEnd] === '(') {
+        const fnName = decodeCssEscapes(css.slice(i, identEnd)).toLowerCase();
+        if (CSS_DYNAMIC_VALUE_FUNCTIONS.has(fnName)) return true;
+        i = identEnd + 1;
+        continue;
+      }
+      if (identEnd > i) {
+        i = identEnd;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return false;
+}
+
 function processCssUrls(css, baseUrl, sanitize) {
-  if (!css) return { css: css || '', hasRemoteHttps: false };
+  const remoteOrigins = new Set();
+  if (!css) return { css: css || '', remoteOrigins };
   let out = '';
-  let hasRemoteHttps = false;
   let i = 0;
 
   while (i < css.length) {
@@ -364,13 +418,15 @@ function processCssUrls(css, baseUrl, sanitize) {
         const rawIdent = css.slice(i, identEnd);
         const fnName = decodeCssEscapes(rawIdent).toLowerCase();
 
-        if (fnName === 'url') {
+        if (CSS_URL_FUNCTIONS.has(fnName)) {
           const { end, url } = parseCssUrlFunction(css, identEnd);
-          if (url && isRemoteHttpsImageUrl(url, baseUrl)) {
-            hasRemoteHttps = true;
+          const innerSlice = css.slice(identEnd + 1, end > identEnd + 1 && css[end - 1] === ')' ? end - 1 : end);
+          const isDynamic = containsDynamicCssFunction(innerSlice);
+          if (!isDynamic && url) {
+            addRemoteHttpsImageOrigin(url, baseUrl, remoteOrigins);
           }
           if (sanitize) {
-            out += isAllowedCssUrl(url, baseUrl) ? css.slice(i, end) : 'none';
+            out += (!isDynamic && isAllowedCssUrl(url, baseUrl)) ? css.slice(i, end) : 'none';
           }
           i = end;
           continue;
@@ -391,35 +447,46 @@ function processCssUrls(css, baseUrl, sanitize) {
               const strEnd = readCssString(option, firstIdx);
               const hasClose = strEnd > firstIdx + 1 && option[strEnd - 1] === option[firstIdx];
               const url = hasClose ? decodeCssEscapes(option.slice(firstIdx + 1, strEnd - 1)) : null;
-              if (url && isRemoteHttpsImageUrl(url, baseUrl)) {
-                hasRemoteHttps = true;
+              const restSlice = option.slice(strEnd);
+              if (containsDynamicCssFunction(restSlice)) continue;
+              if (url) {
+                addRemoteHttpsImageOrigin(url, baseUrl, remoteOrigins);
               }
               if (sanitize && isAllowedCssUrl(url, baseUrl)) {
-                const rest = processCssUrls(option.slice(strEnd), baseUrl, true);
+                const rest = processCssUrls(restSlice, baseUrl, true);
                 keptOptions.push(option.slice(0, strEnd).trimStart() + rest.css);
               }
               continue;
             }
 
-            // url(...) candidate inside image-set()
+            // Static url(...)/src(...) or safe gradient candidate inside image-set().
+            // Any unresolved dynamic candidate (e.g. var(--img), env(...), attr(...))
+            // is stripped because safe static detection cannot be established.
             const optIdentEnd = readCssIdent(option, firstIdx);
-            if (optIdentEnd > firstIdx && option[optIdentEnd] === '('
-                && decodeCssEscapes(option.slice(firstIdx, optIdentEnd)).toLowerCase() === 'url') {
-              const { end: urlEnd, url } = parseCssUrlFunction(option, optIdentEnd);
-              if (url && isRemoteHttpsImageUrl(url, baseUrl)) {
-                hasRemoteHttps = true;
+            if (optIdentEnd > firstIdx && option[optIdentEnd] === '(') {
+              const optFnName = decodeCssEscapes(option.slice(firstIdx, optIdentEnd)).toLowerCase();
+              if (CSS_URL_FUNCTIONS.has(optFnName)) {
+                const { end: urlEnd, url } = parseCssUrlFunction(option, optIdentEnd);
+                const urlInner = option.slice(optIdentEnd + 1, urlEnd > optIdentEnd + 1 && option[urlEnd - 1] === ')' ? urlEnd - 1 : urlEnd);
+                const restSlice = option.slice(urlEnd);
+                if (containsDynamicCssFunction(urlInner) || containsDynamicCssFunction(restSlice)) continue;
+                if (url) {
+                  addRemoteHttpsImageOrigin(url, baseUrl, remoteOrigins);
+                }
+                if (sanitize && isAllowedCssUrl(url, baseUrl)) {
+                  const rest = processCssUrls(restSlice, baseUrl, true);
+                  keptOptions.push(option.slice(firstIdx, urlEnd) + rest.css);
+                }
+                continue;
               }
-              if (sanitize && isAllowedCssUrl(url, baseUrl)) {
-                const rest = processCssUrls(option.slice(urlEnd), baseUrl, true);
-                keptOptions.push(option.slice(firstIdx, urlEnd) + rest.css);
-              }
-              continue;
-            }
 
-            // Other image value (e.g. gradient) — recursively process any nested url()/image-set()
-            const nested = processCssUrls(option, baseUrl, sanitize);
-            if (nested.hasRemoteHttps) hasRemoteHttps = true;
-            if (sanitize) keptOptions.push(nested.css.trim());
+              if (CSS_SAFE_GRADIENT_FUNCTIONS.has(optFnName)) {
+                const nested = processCssUrls(option, baseUrl, sanitize);
+                for (const origin of nested.remoteOrigins) remoteOrigins.add(origin);
+                if (sanitize) keptOptions.push(nested.css.trim());
+                continue;
+              }
+            }
           }
 
           if (sanitize) {
@@ -427,6 +494,23 @@ function processCssUrls(css, baseUrl, sanitize) {
           }
           i = end;
           continue;
+        }
+
+        if (CSS_UNSAFE_IMAGE_FUNCTIONS.has(fnName)) {
+          const { end } = findMatchingParen(css, identEnd);
+          if (sanitize) out += 'none';
+          i = end;
+          continue;
+        }
+
+        if (fnName === 'attr') {
+          const { end, closed } = findMatchingParen(css, identEnd);
+          const attrInner = decodeCssEscapes(css.slice(identEnd + 1, closed ? end - 1 : end));
+          if (/\b(?:url|type\s*\()/i.test(attrInner)) {
+            if (sanitize) out += 'none';
+            i = end;
+            continue;
+          }
         }
 
         if (sanitize) out += `${rawIdent}(`;
@@ -443,7 +527,7 @@ function processCssUrls(css, baseUrl, sanitize) {
     i += 1;
   }
 
-  return { css: out, hasRemoteHttps };
+  return { css: out, remoteOrigins };
 }
 
 function sanitizeImageAttribute(node, attr, baseUrl) {
@@ -550,55 +634,63 @@ function sanitizeEmailHtml(html, baseHref) {
   return content;
 }
 
-function hasCssRemoteHttpsImage(css, baseUrl) {
-  return processCssUrls(css, baseUrl, false).hasRemoteHttps;
+function collectCssRemoteHttpsOrigins(css, baseUrl, origins) {
+  for (const origin of processCssUrls(css, baseUrl, false).remoteOrigins) {
+    origins.add(origin);
+  }
 }
 
-function hasRemoteHttpsImages(html, baseHref) {
-  if (!html) return false;
+function collectRemoteHttpsImageOrigins(html, baseHref) {
+  if (!html) return [];
   const baseUrl = getDocumentBaseUrl(baseHref);
   const content = sanitizeEmailHtml(html, baseHref);
+  const origins = new Set();
+
   for (const img of content.querySelectorAll('img')) {
-    if (isRemoteHttpsImageUrl(img.getAttribute('src'), baseUrl) || hasRemoteHttpsSrcset(img.getAttribute('srcset'), baseUrl)) {
-      return true;
-    }
+    addRemoteHttpsImageOrigin(img.getAttribute('src'), baseUrl, origins);
+    collectRemoteHttpsSrcsetOrigins(img.getAttribute('srcset'), baseUrl, origins);
   }
   for (const source of content.querySelectorAll('picture source[srcset]')) {
-    if (hasRemoteHttpsSrcset(source.getAttribute('srcset'), baseUrl)) return true;
+    collectRemoteHttpsSrcsetOrigins(source.getAttribute('srcset'), baseUrl, origins);
   }
   for (const video of content.querySelectorAll('video[poster]')) {
-    if (isRemoteHttpsImageUrl(video.getAttribute('poster'), baseUrl)) return true;
+    addRemoteHttpsImageOrigin(video.getAttribute('poster'), baseUrl, origins);
   }
   for (const input of content.querySelectorAll('input[src]')) {
-    if (input.getAttribute('type')?.toLowerCase() === 'image' && isRemoteHttpsImageUrl(input.getAttribute('src'), baseUrl)) {
-      return true;
+    if (input.getAttribute('type')?.toLowerCase() === 'image') {
+      addRemoteHttpsImageOrigin(input.getAttribute('src'), baseUrl, origins);
     }
   }
   for (const node of content.querySelectorAll('[background]')) {
-    if (isRemoteHttpsImageUrl(node.getAttribute('background'), baseUrl)) return true;
+    addRemoteHttpsImageOrigin(node.getAttribute('background'), baseUrl, origins);
   }
   for (const node of content.querySelectorAll('[style]')) {
     const inlineCss = (node.getAttribute('style') || '').replace(CSS_COMMENT_RE, '');
-    if (hasCssRemoteHttpsImage(inlineCss, baseUrl)) return true;
+    collectCssRemoteHttpsOrigins(inlineCss, baseUrl, origins);
   }
   for (const style of content.querySelectorAll('style')) {
     const css = (style.textContent || '')
       .replace(CSS_COMMENT_RE, '')
       .replace(CSS_AT_IMPORT_RE, '')
       .replace(CSS_AT_FONT_FACE_RE, '');
-    if (hasCssRemoteHttpsImage(css, baseUrl)) return true;
+    collectCssRemoteHttpsOrigins(css, baseUrl, origins);
   }
-  return false;
+  return [...origins].sort();
 }
 
-const buildContentSecurityPolicy = (allowRemote) =>
-  `default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; img-src data: cid:${allowRemote ? ' https:' : ''}; style-src 'unsafe-inline'; font-src data:`;
+const buildContentSecurityPolicy = (allowRemote, allowedOrigins = []) => {
+  const remoteImgSources = allowRemote && allowedOrigins.length > 0
+    ? ` ${allowedOrigins.join(' ')}`
+    : '';
+  return `default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; img-src data: cid:${remoteImgSources}; style-src 'unsafe-inline'; font-src data:`;
+};
 
 function SafeHtmlBody({ html }) {
   const iframeRef = useRef(null);
   const [allowedHtml, setAllowedHtml] = useState(null);
   const allowRemote = allowedHtml === html;
-  const hasRemoteRefs = useMemo(() => hasRemoteHttpsImages(html), [html]);
+  const remoteImageOrigins = useMemo(() => collectRemoteHttpsImageOrigins(html), [html]);
+  const hasRemoteRefs = remoteImageOrigins.length > 0;
 
   // Check consent against this body before writing the frame. Clear it when
   // the body changes so switching back also requires a fresh opt-in.
@@ -614,7 +706,7 @@ function SafeHtmlBody({ html }) {
     if (!doc) return;
 
     doc.open();
-    doc.write(`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${buildContentSecurityPolicy(allowRemote)}"><meta name="referrer" content="no-referrer"><style>
+    doc.write(`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${buildContentSecurityPolicy(allowRemote, remoteImageOrigins)}"><meta name="referrer" content="no-referrer"><style>
       body { margin: 0; padding: 8px; font-family: -apple-system, sans-serif; font-size: 14px; color: #d1d5db; background: transparent; word-wrap: break-word; overflow-wrap: break-word; }
       a { color: #3b82f6; }
       img { max-width: 100%; height: auto; }
@@ -630,7 +722,7 @@ function SafeHtmlBody({ html }) {
     content.querySelectorAll('img').forEach(img => img.addEventListener('load', resize, { once: true }));
     doc.body.append(content);
     resize();
-  }, [html, allowRemote]);
+  }, [html, allowRemote, remoteImageOrigins]);
 
   useEffect(() => {
     writeContent();
