@@ -153,3 +153,42 @@ it('reports budget exhaustion without including the provider response', async ()
     .rejects.toMatchObject({ status: 502, message: expect.stringMatching(/exhausted the 1024-token budget.*try a model/) });
   expect(recordPortosModelBenchmark).not.toHaveBeenCalled();
 });
+
+it('throws an AbortError, not a 502, when the run is cancelled before any task completes', async () => {
+  const controller = new AbortController();
+  controller.abort();
+
+  await expect(runPortosModelBenchmark({ provider: codexProvider, model: 'example-model', signal: controller.signal }))
+    .rejects.toMatchObject({ name: 'AbortError' });
+  expect(callProviderAISimple).not.toHaveBeenCalled();
+  expect(recordPortosModelBenchmark).not.toHaveBeenCalled();
+});
+
+it('throws an AbortError when the cancel reason is not an AbortError', async () => {
+  const controller = new AbortController();
+  callProviderAISimple.mockImplementation(async () => {
+    controller.abort(new Error('caller gave up'));
+    return { error: new Error('request aborted') };
+  });
+
+  const failure = await runPortosModelBenchmark({ provider: codexProvider, model: 'example-model', signal: controller.signal })
+    .catch(error => error);
+  expect(failure).toMatchObject({ name: 'AbortError', code: 'ABORT_ERR' });
+  expect(failure.status).toBeUndefined();
+  expect(recordPortosModelBenchmark).not.toHaveBeenCalled();
+});
+
+it('keeps a partial run as a saved result when cancelled after one task', async () => {
+  const controller = new AbortController();
+  const answers = ['175'];
+  callProviderAISimple.mockImplementation(async () => {
+    if (answers.length) return answer(answers.shift());
+    controller.abort();
+    return { error: new Error('request aborted') };
+  });
+
+  const result = await runPortosModelBenchmark({ provider: codexProvider, model: 'example-model', signal: controller.signal });
+  expect(result.complete).toBe(false);
+  expect(result.observation).toMatchObject({ completedTasks: 1, totalTasks: 5, quality: null });
+  expect(recordPortosModelBenchmark).toHaveBeenCalledWith(result.observation);
+});

@@ -8,7 +8,8 @@ import express from '../lib/http/index.js';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { request } from '../lib/testHelper.js';
+import http from 'node:http';
+import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { PATHS } from '../lib/paths.js';
 import { createModelPerformanceBenchmarkRoutes } from './modelPerformanceBenchmarks.js';
@@ -92,4 +93,109 @@ it('discovers and runs only after explicit Performance actions', async () => {
   expect((await request(app).post('/performance/run').send({ providerId: 'opencode-zen', model: 'not-configured' })).status).toBe(400);
   expect((await request(app).post('/performance/run').send({ providerId: 'disabled', model: 'hidden' })).status).toBe(400);
   expect(runPortosModelBenchmark).toHaveBeenCalledTimes(1);
+});
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+};
+
+// A real HTTP server with the production error middleware and a socket-emitting app, so a hang-up goes through asyncHandler.
+async function startRunServer() {
+  const io = { emit: vi.fn() };
+  const responseClosed = deferred();
+  const server = express();
+  server.set('io', io);
+  server.use(express.json());
+  server.use((_req, res, next) => {
+    res.once('close', () => responseClosed.resolve());
+    next();
+  });
+  server.use('/performance', createModelPerformanceBenchmarkRoutes(providerService));
+  server.use(errorMiddleware);
+  const listening = await startLoopbackServer(server);
+  return {
+    io,
+    responseClosed: responseClosed.promise,
+    port: listening.address().port,
+    close: () => closeLoopbackServer(listening),
+  };
+}
+
+// Sends a run request over a raw socket; the caller hangs up with `hangUp()` once the server has started work.
+function postRun(port, body) {
+  const req = http.request({
+    host: '127.0.0.1',
+    port,
+    path: '/performance/run',
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+  }, () => {});
+  req.on('error', () => {});
+  req.end(JSON.stringify(body));
+  return req;
+}
+
+it('treats a client hang-up during the run as a cancel, not a 502 fault', async () => {
+  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const cancelLog = deferred();
+  const log = vi.spyOn(console, 'log').mockImplementation(message => {
+    if (String(message).includes('Request canceled')) cancelLog.resolve();
+  });
+  const runStarted = deferred();
+  runPortosModelBenchmark.mockImplementationOnce(({ signal }) => new Promise((_resolve, reject) => {
+    runStarted.resolve();
+    // Mirrors the service, which rejects with the abort reason (an AbortError) once the signal fires.
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const server = await startRunServer();
+  try {
+    const req = postRun(server.port, { providerId: 'opencode-zen', model: 'opencode/example-model' });
+    await runStarted.promise;
+    req.destroy();
+    await server.responseClosed;
+    await cancelLog.promise;
+
+    expect(errorLog).not.toHaveBeenCalled();
+    expect(server.io.emit).not.toHaveBeenCalledWith('error:occurred', expect.anything());
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('Request canceled [POST /performance/run]'));
+  } finally {
+    await server.close();
+    errorLog.mockRestore();
+    log.mockRestore();
+  }
+});
+
+it('starts no provider call when the client hangs up while the catalog lookup is pending', async () => {
+  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const cancelLog = deferred();
+  const log = vi.spyOn(console, 'log').mockImplementation(message => {
+    if (String(message).includes('Request canceled')) cancelLog.resolve();
+  });
+  const lookupStarted = deferred();
+  const lookup = deferred();
+  providerService.fetchProviderModelCatalog.mockImplementationOnce(async () => {
+    lookupStarted.resolve();
+    await lookup.promise;
+    return { models: ['new-example-model'], contextWindows: {} };
+  });
+  const server = await startRunServer();
+  try {
+    // 'new-example-model' is not configured yet, so the run first refreshes the catalog.
+    const req = postRun(server.port, { providerId: 'opencode-zen', model: 'new-example-model' });
+    await lookupStarted.promise;
+    req.destroy();
+    await server.responseClosed;
+    lookup.resolve();
+    await cancelLog.promise;
+
+    expect(runPortosModelBenchmark).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
+    expect(server.io.emit).not.toHaveBeenCalledWith('error:occurred', expect.anything());
+  } finally {
+    await server.close();
+    errorLog.mockRestore();
+    log.mockRestore();
+  }
 });

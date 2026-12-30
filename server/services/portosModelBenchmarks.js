@@ -149,9 +149,13 @@ export async function runPortosModelBenchmark({ provider, model, effort = null, 
   }
 
   if (results.length === 0) {
-    const reason = signal?.aborted ? 'Benchmark run cancelled before a task completed.'
-      : failureReason ? `Benchmark could not complete its first task. ${failureReason}.`
-        : 'The selected provider did not complete a benchmark task.';
+    // A cancel is a client disconnect, not a provider fault: throw an AbortError so asyncHandler stays quiet.
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error && signal.reason.name === 'AbortError' ? signal.reason
+        : Object.assign(new Error('Benchmark run cancelled before a task completed.'), { name: 'AbortError', code: 'ABORT_ERR' });
+    }
+    const reason = failureReason ? `Benchmark could not complete its first task. ${failureReason}.`
+      : 'The selected provider did not complete a benchmark task.';
     throw new ServerError(reason, { status: 502 });
   }
 
