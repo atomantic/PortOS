@@ -63,7 +63,7 @@ export default function ProviderCardDetails({
           {modes.filter(mode => mode.id !== provider.id && statuses[mode.id]?.available === false).map(mode => (
             <p key={mode.id} className="text-port-warning">
               {mode.type.toUpperCase()} benched: {statuses[mode.id].message || statuses[mode.id].reason}{' '}
-              <button onClick={() => onRecover(mode.id)} className="underline">Retry {mode.type.toUpperCase()}</button>
+              <button onClick={() => onRecover(mode.id)} aria-label={`Retry ${mode.type.toUpperCase()} ${mode.name}`} className="underline">Retry {mode.type.toUpperCase()}</button>
             </p>
           ))}
         </div>

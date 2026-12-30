@@ -532,7 +532,7 @@ describe('ProviderCard shared CLI/TUI config', () => {
       onRecover,
     });
     expect(screen.getByText(/TUI benched: TUI binary not found/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry TUI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry TUI OpenCode TUI' }));
     expect(onRecover).toHaveBeenCalledWith('opencode-tui');
   });
 
