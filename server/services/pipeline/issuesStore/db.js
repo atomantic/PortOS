@@ -15,6 +15,7 @@
  */
 
 import { query } from '../../../lib/db.js';
+import { JS_WHITESPACE_TRIM_SQL } from '../../../lib/db/schema/pipeline.js';
 import { createJsonbLeafDb } from '../../../lib/jsonbLeafDb.js';
 import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 import {
@@ -107,7 +108,6 @@ export async function listRawBySeriesIds(seriesIds, { withHistory = true } = {})
   return rows.map((r) => r.data);
 }
 
-const WS_TRIM_CHARS = `E' \\t\\n\\r\\f\\v'`;
 const VALID_STATUS_LITERALS = ISSUE_STATUSES.map((s) => `'${s}'`).join(', ');
 
 // Matches `idx_issues_live_updated` partial index predicate and `sanitizeIssue`
@@ -118,9 +118,9 @@ const VALID_LIVE_ISSUE_SQL = `i.deleted = FALSE
   AND jsonb_typeof(i.data->'id') = 'string'
   AND i.data->>'id' <> ''
   AND jsonb_typeof(i.data->'seriesId') = 'string'
-  AND btrim(i.data->>'seriesId', ${WS_TRIM_CHARS}) <> ''
+  AND btrim(i.data->>'seriesId', ${JS_WHITESPACE_TRIM_SQL}) <> ''
   AND jsonb_typeof(i.data->'title') = 'string'
-  AND btrim(i.data->>'title', ${WS_TRIM_CHARS}) <> ''`;
+  AND btrim(i.data->>'title', ${JS_WHITESPACE_TRIM_SQL}) <> ''`;
 
 // Matches `sanitizeIssue`'s status normalization: missing/unknown/non-string
 // statuses collapse to `'draft'` before status filtering and counting.
@@ -158,13 +158,13 @@ export async function listRecentSummaries({ limit = 10, statuses = null } = {}) 
   const limitParam = hasStatuses ? '$2' : '$1';
   const sql = `WITH head AS (
       SELECT i.data->>'id' AS id,
-             left(btrim(i.data->>'seriesId', ${WS_TRIM_CHARS}), ${ISSUE_SERIES_ID_MAX}) AS "seriesId",
+             left(btrim(i.data->>'seriesId', ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_SERIES_ID_MAX}) AS "seriesId",
              CASE
                WHEN jsonb_typeof(i.data->'number') = 'number'
                THEN GREATEST(0, floor((i.data->>'number')::double precision))
                ELSE 0
              END AS number,
-             left(btrim(i.data->>'title', ${WS_TRIM_CHARS}), ${ISSUE_TITLE_MAX}) AS title,
+             left(btrim(i.data->>'title', ${JS_WHITESPACE_TRIM_SQL}), ${ISSUE_TITLE_MAX}) AS title,
              ${NORMALIZED_STATUS_SQL} AS status,
              COALESCE(
                CASE WHEN jsonb_typeof(i.data->'updatedAt') = 'string' THEN i.data->>'updatedAt' END,

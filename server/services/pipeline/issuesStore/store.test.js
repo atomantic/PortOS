@@ -270,4 +270,42 @@ describe('pipeline issues store facade — file backend', () => {
     ]);
     expect(res.items.find((r) => r.id === 'iss-tz-offset').updatedAt).toBe('2026-04-01T12:00:00+02:00');
   });
+
+  it('listRecentSummaries preserves literal "v" and trims/excludes ECMAScript Unicode whitespace', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-unicode-blank-title', {
+      id: 'iss-unicode-blank-title', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: '\u000b\u00a0\u1680\u2000\u2003\u2028\u2029\u202f\u205f\u3000\ufeff',
+      updatedAt: '2026-04-10T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-unicode-blank-series', {
+      id: 'iss-unicode-blank-series', seriesId: '\u00a0\u3000\ufeff', number: 2, status: 'draft',
+      title: 'Valid Title', updatedAt: '2026-04-09T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-vivid', {
+      id: 'iss-vivid', seriesId: 'vivid', number: 3, status: 'draft',
+      title: 'vivid', updatedAt: '2026-04-06T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-rev', {
+      id: 'iss-rev', seriesId: 'rev', number: 4, status: 'draft',
+      title: 'rev', updatedAt: '2026-04-05T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-single-v', {
+      id: 'iss-single-v', seriesId: 'v', number: 5, status: 'draft',
+      title: 'v', updatedAt: '2026-04-04T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-unicode-wrapped', {
+      id: 'iss-unicode-wrapped', seriesId: '\u000b\u00a0\u2003ser-uni\u3000\ufeff', number: 6, status: 'draft',
+      title: '\u000b\u00a0\u2028vivid\u2029\u202f\ufeff', updatedAt: '2026-04-03T00:00:00.000Z',
+    });
+
+    const res = await s.listRecentSummaries({ limit: 10 });
+    expect(res.total).toBe(4);
+    expect(res.items.map(({ id, seriesId, title }) => ({ id, seriesId, title }))).toEqual([
+      { id: 'iss-vivid', seriesId: 'vivid', title: 'vivid' },
+      { id: 'iss-rev', seriesId: 'rev', title: 'rev' },
+      { id: 'iss-single-v', seriesId: 'v', title: 'v' },
+      { id: 'iss-unicode-wrapped', seriesId: 'ser-uni', title: 'vivid' },
+    ]);
+  });
 });

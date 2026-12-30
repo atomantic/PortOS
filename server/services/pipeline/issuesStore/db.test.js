@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest';
-import { checkHealth, ensureSchema, query, close } from '../../../lib/db.js';
+import { checkHealth, ensureSchema, query, withTransaction, close } from '../../../lib/db.js';
 import * as dbConnection from '../../../lib/db.js';
 import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 import { requireDbOrSkip } from '../../../lib/dbTestGate.js';
@@ -501,6 +501,104 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
       .sort((a, b) => (recentSummarySortMs(b, fallbackNow) - recentSummarySortMs(a, fallbackNow)) || b.id.localeCompare(a.id))
       .map((r) => r.id);
     expect(fileOrder).toEqual(res.items.map((r) => r.id));
+  });
+
+  it('listRecentSummaries preserves literal "v" and trims/excludes ECMAScript Unicode whitespace with sanitizeIssue parity', async () => {
+    const { sanitizeIssue } = await import('../issuesShared.js');
+    // All 25 ECMAScript String.prototype.trim() code points (WhiteSpace + LineTerminator).
+    const allJsWhitespace = '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+    expect(allJsWhitespace.trim()).toBe('');
+
+    const fixtures = [
+      // Blank under JS String.prototype.trim() (all 25 Unicode whitespace chars) at head of updated_at:
+      // must be excluded BEFORE COUNT(*) and LIMIT.
+      {
+        id: 'iss-unicode-blank-title', seriesId: 'ser-1', number: 1, status: 'draft',
+        title: allJsWhitespace, updatedAt: '2026-04-10T00:00:00.000Z',
+      },
+      {
+        id: 'iss-unicode-blank-series', seriesId: '\u000b\u00a0\u3000\ufeff', number: 2, status: 'draft',
+        title: 'Valid Title', updatedAt: '2026-04-09T00:00:00.000Z',
+      },
+      // Literal 'v' at start, end, or entire value must NEVER be trimmed or dropped
+      // (regression guard against PostgreSQL E'...\v' unrecognized-escape bug).
+      {
+        id: 'iss-vivid', seriesId: 'vivid', number: 3, status: 'draft',
+        title: 'vivid', updatedAt: '2026-04-06T00:00:00.000Z',
+      },
+      {
+        id: 'iss-rev', seriesId: 'rev', number: 4, status: 'draft',
+        title: 'rev', updatedAt: '2026-04-05T00:00:00.000Z',
+      },
+      {
+        id: 'iss-single-v', seriesId: 'v', number: 5, status: 'draft',
+        title: 'v', updatedAt: '2026-04-04T00:00:00.000Z',
+      },
+      // Vertical tab + NBSP + Unicode spaces/BOM/line-separators around 'vivid' must trim cleanly.
+      {
+        id: 'iss-unicode-wrapped', seriesId: `${allJsWhitespace}ser-v${allJsWhitespace}`, number: 6, status: 'draft',
+        title: `${allJsWhitespace}vivid${allJsWhitespace}`, updatedAt: '2026-04-03T00:00:00.000Z',
+      },
+    ];
+    for (const rec of fixtures) await db.writeRaw(rec.id, rec);
+
+    const limited = await db.listRecentSummaries({ limit: 3 });
+    expect(limited.total).toBe(4);
+    expect(limited.items.map(({ id, seriesId, title }) => ({ id, seriesId, title }))).toEqual([
+      { id: 'iss-vivid', seriesId: 'vivid', title: 'vivid' },
+      { id: 'iss-rev', seriesId: 'rev', title: 'rev' },
+      { id: 'iss-single-v', seriesId: 'v', title: 'v' },
+    ]);
+
+    const full = await db.listRecentSummaries({ limit: 10 });
+    expect(full.total).toBe(4);
+    expect(full.items.map(({ id, seriesId, title }) => ({ id, seriesId, title }))).toEqual([
+      { id: 'iss-vivid', seriesId: 'vivid', title: 'vivid' },
+      { id: 'iss-rev', seriesId: 'rev', title: 'rev' },
+      { id: 'iss-single-v', seriesId: 'v', title: 'v' },
+      { id: 'iss-unicode-wrapped', seriesId: 'ser-v', title: 'vivid' },
+    ]);
+
+    // Exact parity with sanitizeRecentSummary (file backend) across all fixtures,
+    // and with sanitizeIssue (JS String.prototype.trim) for all rows with non-blank seriesId.
+    const { sanitizeRecentSummary } = await import('./store.js');
+    const fallbackNow = new Date().toISOString();
+    const fileSanitized = fixtures.map((r) => sanitizeRecentSummary(r, fallbackNow)).filter(Boolean);
+    expect(full.items.map(({ id, seriesId, title }) => ({ id, seriesId, title }))).toEqual(
+      fileSanitized.map(({ id, seriesId, title }) => ({ id, seriesId, title })),
+    );
+    const sanitized = fixtures.map(sanitizeIssue).filter((r) => r && !r.deleted && r.seriesId);
+    expect(full.items.map(({ id, seriesId, title }) => ({ id, seriesId, title }))).toEqual(
+      sanitized.map(({ id, seriesId, title }) => ({ id, seriesId, title })),
+    );
+  });
+
+  it('listRecentSummaries observes a single MVCC snapshot for head and total across concurrent writes', async () => {
+    await db.writeRaw('iss-snap-1', I('iss-snap-1', { title: 'Snap 1', updatedAt: '2026-04-01T10:00:00.000Z' }));
+    await db.writeRaw('iss-snap-2', I('iss-snap-2', { title: 'Snap 2', updatedAt: '2026-04-02T10:00:00.000Z' }));
+
+    const querySpy = vi.spyOn(dbConnection, 'query');
+    try {
+      await withTransaction(async (client) => {
+        // Uncommitted insert in an open transaction must be invisible to BOTH head and total.
+        await db.writeRaw(
+          'iss-snap-3',
+          I('iss-snap-3', { title: 'Snap 3', updatedAt: '2026-04-03T10:00:00.000Z' }),
+          { client },
+        );
+        const midTx = await db.listRecentSummaries({ limit: 1 });
+        expect(midTx.total).toBe(2);
+        expect(midTx.items.map((r) => r.id)).toEqual(['iss-snap-2']);
+      });
+
+      // After commit, BOTH head and total reflect the new row together in a single SQL statement.
+      const postCommit = await db.listRecentSummaries({ limit: 1 });
+      expect(postCommit.total).toBe(3);
+      expect(postCommit.items.map((r) => r.id)).toEqual(['iss-snap-3']);
+      expect(querySpy).toHaveBeenCalledTimes(2);
+    } finally {
+      querySpy.mockRestore();
+    }
   });
 
   it('plans listRecentSummaries using idx_issues_live_updated partial index', async () => {

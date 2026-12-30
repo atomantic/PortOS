@@ -2133,7 +2133,7 @@ CREATE INDEX IF NOT EXISTS idx_issues_season ON pipeline_issues (season_id) WHER
 
 CREATE INDEX IF NOT EXISTS idx_issues_updated ON pipeline_issues (updated_at);
 
-CREATE INDEX IF NOT EXISTS idx_issues_live_updated ON pipeline_issues (updated_at DESC, id DESC) WHERE deleted = FALSE AND jsonb_typeof(data) = 'object' AND (data->'deleted') IS DISTINCT FROM 'true'::jsonb AND jsonb_typeof(data->'id') = 'string' AND data->>'id' <> '' AND jsonb_typeof(data->'seriesId') = 'string' AND btrim(data->>'seriesId', E' \t\n\r\f\v') <> '' AND jsonb_typeof(data->'title') = 'string' AND btrim(data->>'title', E' \t\n\r\f\v') <> '';
+CREATE INDEX IF NOT EXISTS idx_issues_live_updated ON pipeline_issues (updated_at DESC, id DESC) WHERE deleted = FALSE AND jsonb_typeof(data) = 'object' AND (data->'deleted') IS DISTINCT FROM 'true'::jsonb AND jsonb_typeof(data->'id') = 'string' AND data->>'id' <> '' AND jsonb_typeof(data->'seriesId') = 'string' AND btrim(data->>'seriesId', E'\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') <> '' AND jsonb_typeof(data->'title') = 'string' AND btrim(data->>'title', E'\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff') <> '';
 
 CREATE TABLE IF NOT EXISTS story_builder_sessions (
       id TEXT PRIMARY KEY,
