@@ -1689,13 +1689,6 @@ describe('JEV head training refusals', () => {
     expect(res.status).toBe(502);
     expect(res.body).toMatchObject({ code, error: expect.stringMatching(message) });
   });
-
-  it('defaults a refusal with no code to the training fault', async () => {
-    trainScopeAdherenceHead.mockResolvedValueOnce({ ok: false });
-    const res = await train();
-    expect(res.status).toBe(502);
-    expect(res.body.code).toBe('jev-head-training-failed');
-  });
 });
 
 describe('JEV head adoption', () => {

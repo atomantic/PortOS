@@ -69,7 +69,6 @@ export async function scaffoldPortOS({ repoPath, name, dirName, uiPort, apiPort,
     devDependencies: {
       '@tailwindcss/postcss': versions.tailwindcssPostcss,
       '@vitejs/plugin-react': versions.reactPlugin,
-      'postcss': versions.postcss,
       'tailwindcss': versions.tailwindcss,
       'vite': versions.vite
     }

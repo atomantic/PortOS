@@ -257,19 +257,16 @@ describe('POST /api/local-llm/jev/heads/train', () => {
   });
 
   it.each([
-    ['specific trainer code', { ok: false, code: 'jev-head-runtime-unavailable' }, 'jev-head-runtime-unavailable'],
-    ['missing code fallback', { ok: false }, 'jev-head-training-failed'],
-  ])('maps non-cancelled failure (%s) to 502', async (_label, outcome, expectedCode) => {
+    ['known refusal', { ok: false, code: 'jev-head-runtime-unavailable' }, 503, 'jev-head-runtime-unavailable', /must be installed and ready/],
+    ['missing code fallback', { ok: false }, 502, 'jev-head-training-failed', /^Training a project head failed\.$/],
+  ])('maps a non-cancelled failure (%s)', async (_label, outcome, status, code, message) => {
     trainScopeAdherenceHead.mockResolvedValueOnce(outcome);
 
     const { app } = makeApp();
     const res = await request(app).post('/api/local-llm/jev/heads/train').send({ architecture: 'linear' });
 
-    expect(res.status).toBe(502);
-    expect(res.body).toMatchObject({
-      error: 'Training a project head failed.',
-      code: expectedCode,
-    });
+    expect(res.status).toBe(status);
+    expect(res.body).toMatchObject({ error: expect.stringMatching(message), code });
   });
 });
 
