@@ -245,7 +245,7 @@ async function resolveExplicitFallback(provider) {
  * the same options mean.
  */
 async function callCodexSubscription(provider, model, prompt, {
-  statusOp, doneLabel, elapsedSec, throughput, timeout, effort, responseSchema, signal, source, workspacePath, persistContent = true,
+  statusOp, doneLabel, elapsedSec, throughput, timeout, effort, responseSchema, signal, source, subjectRef, workspacePath, persistContent = true,
 }) {
   if (Object.keys(provider.executionOptions || {}).length && ['CODEX_HOME', 'CODEX_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'].some((key) => provider.envVars?.[key])) {
     throw executionOptionsError('This provider has a separate authentication environment; use its native Codex route for speed options.');
@@ -277,7 +277,7 @@ async function callCodexSubscription(provider, model, prompt, {
       signal,
     };
     const turn = await (getAIToolkitInstance()
-      ? runTrackedCodexTurn({ provider, source, workspacePath, persistContent, turnOptions, runCodexTextTurn })
+      ? runTrackedCodexTurn({ provider, source, subjectRef, workspacePath, persistContent, turnOptions, runCodexTextTurn })
       : asDirectProviderCall(() => runCodexTextTurn(turnOptions)))
       .catch((err) => ({ error: err }));
 
@@ -382,6 +382,10 @@ const reportedResetsAt = (readiness) => {
  * counts kept alongside native Codex history. Processes with no toolkit send
  * requests untracked and never write the server-owned usage ledger.
  *
+ * Pass `subjectRef` (`'<kind>:<id>'`, an install-local id) when the prompt holds
+ * data of one deletable record: every run this call records carries it, and the
+ * record's delete purges by it.
+ *
  * Pass `appId` and/or `workspacePath` when the call originates on behalf of a
  * managed app or CoS-agent workspace — the OpenWorld AI Core aims its activity
  * beam at that building (falling back to a generic radial beam when neither is
@@ -408,10 +412,11 @@ async function asDirectProviderCall(work) {
  * Send a bounded completion as a tracked run and fold the runner's
  * resolve/reject back into the exchange's own `{ text | error }` reply.
  */
-async function runTrackedCompletion({ provider, model, prompt, source, temperature, maxTokens, effort, timeout, signal, recover, persistContent = true }) {
+async function runTrackedCompletion({ provider, model, prompt, source, temperature, maxTokens, effort, timeout, signal, recover, persistContent = true, subjectRef }) {
   const { runPromptThroughProvider } = await import('./promptRunner.js');
   return runPromptThroughProvider({
     provider, prompt, source, model, timeout, signal,
+    ...(subjectRef ? { subjectRef } : {}),
     ...(persistContent === false ? { persistContent: false } : {}),
     completion: { temperature, maxTokens, effort, recover },
   }).catch(async (err) => {
@@ -427,7 +432,7 @@ async function runTrackedCompletion({ provider, model, prompt, source, temperatu
 }
 
 /** Record a bounded subscription turn without changing its transport/fallback contract. */
-async function runTrackedCodexTurn({ provider, source, workspacePath, persistContent = true, turnOptions, runCodexTextTurn }) {
+async function runTrackedCodexTurn({ provider, source, subjectRef, workspacePath, persistContent = true, turnOptions, runCodexTextTurn }) {
   const { createRun, patchRunMetadata, unregisterActiveRun, emitRunStarted, finalizeRunRecord } = await import('./runner.js');
   const { runOwnership } = await import('../lib/aiToolkit/internal/runOwnership.js');
   const startTime = Date.now();
@@ -436,6 +441,7 @@ async function runTrackedCodexTurn({ provider, source, workspacePath, persistCon
   const { runId } = await createRun({
     providerId: provider.id, provider, model: turnOptions.model, effort: turnOptions.effort,
     prompt: turnOptions.prompt, source, allowFallback: false, externalRun: controller,
+    ...(subjectRef ? { subjectRef } : {}),
     ...(workspacePath ? { workspacePath } : {}),
     ...(persistContent === false ? { persistContent: false } : {}),
   });
@@ -487,6 +493,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
   const {
     temperature = 0.3, max_tokens = 1000, op, opLabel, localOnly = false, appId, workspacePath,
     source = DEFAULT_RUN_SOURCE,
+    subjectRef,
     persistContent = true,
     // A model that takes no thinking level ignores it.
     effort = provider?.effort || null,
@@ -555,7 +562,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
   // `/chat/completions` concerns.
   if (isSubscriptionText(provider)) {
     const attempt = await callCodexSubscription(provider, model, stamped(), {
-      statusOp, doneLabel, elapsedSec, throughput, timeout, effort, responseSchema, signal, source, workspacePath, persistContent,
+      statusOp, doneLabel, elapsedSec, throughput, timeout, effort, responseSchema, signal, source, subjectRef, workspacePath, persistContent,
     });
     if (attempt.result) return attempt.result;
     // The subscription could not serve this call and the user named an explicit
@@ -623,7 +630,7 @@ async function callProviderAISimpleImpl(provider, model, prompt, options) {
 
   const request = { provider, model, temperature, maxTokens: max_tokens, effort, timeout, signal, recover };
   const final = getAIToolkitInstance()
-    ? await runTrackedCompletion({ ...request, prompt, source, persistContent })
+    ? await runTrackedCompletion({ ...request, prompt, source, subjectRef, persistContent })
     : await asDirectProviderCall(() => runUntrackedCompletion({ ...request, prompt: stamped() }));
 
   // A recovered call reports under the model that answered.

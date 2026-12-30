@@ -988,8 +988,8 @@ export async function deleteFailedRuns() {
   return requireToolkit().services.runner.deleteFailedRuns();
 }
 
-export async function deleteRunsBySource(sourceMatcher) {
-  return requireToolkit().services.runner.deleteRunsBySource(sourceMatcher);
+export async function deleteRunsBySource(sourceMatcher, filter) {
+  return requireToolkit().services.runner.deleteRunsBySource(sourceMatcher, filter);
 }
 
 export async function isRunActive(runId) {

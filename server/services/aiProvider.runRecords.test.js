@@ -797,19 +797,19 @@ describe('tracked ChatGPT subscription calls', () => {
     expect(usage.recordRunUsage.mock.calls[0][0]).toMatchObject({ tokensIn: 8, tokensOut: 3, cacheReadTokens: 4, nativeUsageUnpersisted: true, source: 'measured' });
   });
 
-  it('finalizes a failed subscription attempt before an explicit API fallback opens its own run', async () => {
+  it('finalizes a failed subscription attempt before an explicit API fallback opens its own run, both carrying the subjectRef', async () => {
     const fallback = { ...provider, enabled: true };
     providerService.getAllProviders.mockResolvedValueOnce({ providers: [subscription, fallback] });
     transport.runCodexTextTurn.mockRejectedValue(Object.assign(new Error('Subscription limit reached.'), { code: 'CODEX_TURN_RATE_LIMIT' }));
     respondWith(completion('fallback answer', { usage: { prompt_tokens: 10, completion_tokens: 2 } }));
-    const result = await callProviderAISimple({ ...subscription, fallbackProvider: fallback.id }, 'example-codex', 'Summarize.', { source: 'goal-check-in' });
+    const result = await callProviderAISimple({ ...subscription, fallbackProvider: fallback.id }, 'example-codex', 'Summarize.', { source: 'goal-check-in', subjectRef: 'example:a' });
     expect(result).toMatchObject({ text: 'fallback answer' });
     const ids = await runIds();
     expect(ids).toHaveLength(2);
     const records = await Promise.all(ids.map(async id => JSON.parse(await readFile(join(runsDir, id, 'metadata.json'), 'utf8'))));
     expect(records).toEqual(expect.arrayContaining([
-      expect.objectContaining({ providerId: 'codex', success: false, error: 'Subscription limit reached.' }),
-      expect.objectContaining({ providerId: fallback.id, success: true }),
+      expect.objectContaining({ providerId: 'codex', success: false, error: 'Subscription limit reached.', subjectRef: 'example:a' }),
+      expect.objectContaining({ providerId: fallback.id, success: true, subjectRef: 'example:a' }),
     ]));
     expect(usage.recordSession).toHaveBeenCalledTimes(2);
     expect(spies.onRunFailed).not.toHaveBeenCalled();
