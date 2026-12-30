@@ -69,7 +69,8 @@ export function filterFilmIngredients(items, { kind, usage, query, tag, format }
     if (kind === 'clips' && item.kind !== 'video') return false;
     if (kind === 'frames' && item.kind !== 'image') return false;
     if (usage === 'used' && !item.used) return false;
-    if (usage === 'unused' && item.used) return false;
+    if (usage === 'unused' && item.used !== false) return false;
+    if (usage === 'unassigned' && (item.used === null || item.shots.length)) return false;
     if (format && item.format !== format) return false;
     if (tag && !item.tags?.includes(tag)) return false;
     if (shotNumber) return item.shots.some(({ number }) => number === Number(shotNumber[1]));

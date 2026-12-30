@@ -89,6 +89,59 @@ describe('Film ingredients', () => {
     expect(screen.getByText('No ingredients match this view.')).toBeVisible();
   });
 
+  it('shows only unattached media under Unassigned and places a clip in a single undoable edit', async () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    open('/film/example/shot/pier?panel=ingredients&kind=clips&usage=unassigned', savedWork(baseDraft, film));
+    await settleFilm();
+    expect(await screen.findByLabelText('Usage in open draft')).toHaveDisplayValue('Unassigned');
+    // Boat is unrated on one shot and rejected on the other. Neither makes it unattached.
+    expect(cards()).toEqual(['Preview Tide']);
+    press('Use in shot 1, Tide');
+    const changed = film.activeDraftBody.replace('[[TAKE pier.png | Frame]]', '[[TAKE tide.mp4 | Tide | approved]]\n[[TAKE pier.png | Frame]]');
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalledExactlyOnceWith('example', changed, { silent: true, baseDraft }));
+    expect(screen.getByText('No ingredients match this view.')).toBeVisible();
+    filter('Usage in open draft', 'used');
+    expect(grid().getByRole('button', { name: 'Active in shot 1, Tide' })).toBeDisabled();
+    expect(grid().getByText('Used · 1')).toBeVisible();
+    expect(rateFilmIngredient).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', film.activeDraftBody, { silent: true, baseDraft }));
+    filter('Usage in open draft', 'unassigned');
+    expect(cards()).toEqual(['Preview Tide']);
+  });
+
+  it('follows the playhead, uses a frame from the viewer and keeps the other shot intact', async () => {
+    const extra = { kind: 'image', filename: 'sky.png', caption: 'Sky', rating: null };
+    getFilmIngredients.mockResolvedValue({ ...pool, items: [...pool.items, extra] });
+    await start('&kind=frames&usage=unassigned');
+    expect(cards()).toEqual(['Preview Sky']);
+    stepShot('next');
+    await screen.findByRole('button', { name: 'Use in shot 2, Sky' });
+    press('Preview Sky');
+    const viewer = within(await screen.findByRole('dialog', { name: 'Sky' }));
+    fireEvent.click(viewer.getByRole('button', { name: 'Use in shot 2, Sky' }));
+    const changed = film.activeDraftBody.replace('[[TAKE test.mp4 | Alternate | rejected]]',
+      '[[TAKE sky.png | Sky | approved]]\n[[TAKE test.mp4 | Alternate | rejected]]');
+    await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)?.[1]).toBe(changed));
+    expect(screen.queryByRole('dialog', { name: 'Sky' })).toBeNull();
+    expect(ingredientsPane().getByLabelText('Usage in open draft')).toHaveValue('unassigned');
+    filter('Usage in open draft', 'used');
+    expect(grid().getByText('Used · 2')).toBeVisible();
+  });
+
+  it('reuses an existing take without duplicating it or overriding another shot’s rejection', async () => {
+    await start('&kind=clips&usage=unused');
+    press('Use in shot 1, Boat');
+    const changed = film.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]',
+      '[[TAKE test.mp4 | Motion | approved]]\n[[TAKE pier.png | Frame]]');
+    await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)?.[1]).toBe(changed));
+    filter('Usage in open draft', '');
+    stepShot('next');
+    expect(await grid().findByRole('button', { name: 'Rejected in shot 2, Boat' })).toBeDisabled();
+    expect(grid().getByRole('button', { name: 'Active in shot 2, Night' })).toBeDisabled();
+    expect(saveWritersRoomDraft).toHaveBeenCalledTimes(1);
+  });
+
   it('shows new linked media and puts credits-only artwork on the correct shot', async () => {
     const credits = encodeURIComponent(JSON.stringify({ credits: { title: 'End' }, artworkImageId: 'title.png' }));
     const title = { kind: 'image', filename: 'title.png', rating: null };
@@ -101,6 +154,8 @@ describe('Film ingredients', () => {
     await screen.findByLabelText('Media type');
     expect(cards()).toEqual(['Preview Wave', 'Preview title.png']);
     expect(grid().getByText('Used · 3')).toBeVisible();
+    filter('Usage in open draft', 'unassigned');
+    expect(screen.getByText('No ingredients match this view.')).toBeVisible();
     filter('Usage in open draft', 'unused');
     getFilmIngredients.mockResolvedValue({ ...pool, items: [...items, { ...title, filename: 'extra.png' }] });
     await pushSocket('catalog:assets-changed', { ingredientId: 'collection' });
@@ -113,6 +168,15 @@ describe('Film ingredients', () => {
     expect(cards()).toEqual(['Preview Alternate · second.png', 'Preview Alternate · third.png']);
   });
 
+  it('does not apply a card to a fallback shot when the linked shot is missing', async () => {
+    open('/film/example/shot/missing?panel=ingredients&usage=unassigned', film);
+    await settleFilm();
+    await screen.findByLabelText('Usage in open draft');
+    expect(cards()).toEqual(['Preview Tide']);
+    expect(grid().queryByRole('button', { name: /Use in shot/ })).toBeNull();
+    expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+  });
+
   it('keeps the pool accessible without guessing usage while the active draft is pending', async () => {
     getFilmIngredients.mockResolvedValue({ ...pool, pendingDrafts: true });
     open('/film/example?panel=ingredients&usage=unused', { ...film, activeDraftBody: '', activeDraftTextPending: true });
@@ -120,6 +184,7 @@ describe('Film ingredients', () => {
     expect(await screen.findByLabelText('Usage in open draft')).toBeDisabled();
     expect(grid().queryByText('Unused')).toBeNull();
     expect(grid().getAllByText('Usage pending')).toHaveLength(4);
+    expect(grid().queryByRole('button', { name: /Use in shot/ })).toBeNull();
     expect(screen.getByText(/Could not load every draft/)).toBeVisible();
   });
 
@@ -132,6 +197,7 @@ describe('Film ingredients', () => {
     expect(cards()).toEqual(['Preview Boat', 'Preview Tide']);
     press(/Cutting room floor/);
     expect(cards()).toEqual(['Preview Night']);
+    expect(grid().queryByRole('button', { name: /Use in shot/ })).toBeNull();
     expect(grid().getByText('Used · 2')).toBeVisible();
     press('Restore');
     await screen.findByText('No ingredients match this view.');
