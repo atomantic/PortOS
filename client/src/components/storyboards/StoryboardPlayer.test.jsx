@@ -266,4 +266,169 @@ describe('StoryboardPlayer', () => {
     fireEvent.change(scrub, { target: { value: '8' } });
     expect(stage.getByText('End')).toBeTruthy();
   });
+
+  it('preserves authoritative playhead and marks across paused temp-track replacement and constrains only after metadata resolves or errors', async () => {
+    const onTempTrack = vi.fn(() => Promise.resolve());
+    const makeBoard = (filename, name) => ({
+      aspectRatio: '16:9',
+      tempTrack: {
+        filename,
+        name,
+        sections: [{ id: 'sec-chorus', label: 'Chorus', at: 6 }],
+        lines: [{ id: 'l1', text: 'Tail lyric', at: 7 }],
+      },
+      beats: [
+        { id: 'b1', title: 'Opening', musicalRole: 'verse', panels: [panel('p1', 'Short panel', 4)] },
+      ],
+    });
+
+    const { container, rerender } = render(<StoryboardPlayer board={makeBoard('mix-v1.mp3', 'Mix v1')} onTempTrack={onTempTrack} />);
+    const audio = container.querySelector('audio');
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 12 });
+    fireEvent.loadedMetadata(audio);
+
+    const scrub = screen.getByLabelText('Playhead');
+    fireEvent.change(scrub, { target: { value: '8' } });
+    expect(scrub.value).toBe('8');
+    expect(screen.getByText('0:08.00 / 0:12.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:08.00');
+
+    // Replace with another 12s mix (keeping section and lyric marks): slider clamps
+    // provisionally to 4s while metadata loads, but authoritative playhead stays at 8s.
+    rerender(<StoryboardPlayer board={makeBoard('mix-v2.mp3', 'Mix v2')} onTempTrack={onTempTrack} />);
+    expect(scrub.max).toBe('4');
+    expect(scrub.value).toBe('4');
+    expect(screen.getByText('0:08.00 / 0:04.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:08.00');
+    expect(screen.getByDisplayValue('Chorus')).toBeTruthy();
+
+    // Restoring 12s metadata brings the slider back to 8s without losing position.
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 12 });
+    fireEvent.loadedMetadata(audio);
+    expect(scrub.max).toBe('12');
+    expect(scrub.value).toBe('8');
+    expect(screen.getByText('0:08.00 / 0:12.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:08.00');
+
+    // Stamping a new section uses the preserved 8s playhead and retains existing marks.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Mark section at/ }));
+    });
+    expect(onTempTrack).toHaveBeenCalledWith(expect.objectContaining({
+      filename: 'mix-v2.mp3',
+      sections: expect.arrayContaining([
+        expect.objectContaining({ id: 'sec-chorus', label: 'Chorus', at: 6 }),
+        expect.objectContaining({ at: 8 }),
+      ]),
+      lines: [expect.objectContaining({ id: 'l1', text: 'Tail lyric', at: 7 })],
+    }));
+
+    // Replacing with a shorter 6s mix constrains playhead only after metadata resolves.
+    rerender(<StoryboardPlayer board={makeBoard('mix-short.mp3', 'Short Mix')} onTempTrack={onTempTrack} />);
+    expect(scrub.value).toBe('4');
+    expect(screen.getByText('0:08.00 / 0:04.00')).toBeTruthy();
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 6 });
+    fireEvent.loadedMetadata(audio);
+    expect(scrub.max).toBe('6');
+    expect(scrub.value).toBe('6');
+    expect(screen.getByText('0:06.00 / 0:06.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:06.00');
+
+    // Replacing with an unplayable mix constrains playhead to panelsEnd (4s) only after onError.
+    rerender(<StoryboardPlayer board={makeBoard('mix-broken.mp3', 'Broken Mix')} onTempTrack={onTempTrack} />);
+    expect(screen.getByText('0:06.00 / 0:04.00')).toBeTruthy();
+    fireEvent.error(audio);
+    expect(scrub.max).toBe('4');
+    expect(scrub.value).toBe('4');
+    expect(screen.getByText('0:04.00 / 0:04.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:04.00');
+  });
+
+  it('preserves playback and playhead through playing temp-track replacement and stops only if resolved metadata is shorter', () => {
+    let now = 0;
+    let frame = null;
+    let paused = true;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frame = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => { frame = null; });
+
+    const makeBoard = (filename, name) => ({
+      aspectRatio: '16:9',
+      tempTrack: {
+        filename,
+        name,
+        sections: [{ id: 'sec-chorus', label: 'Chorus', at: 6 }],
+        lines: [{ id: 'l1', text: 'Tail lyric', at: 7 }],
+      },
+      beats: [
+        { id: 'b1', title: 'Opening', musicalRole: 'verse', panels: [panel('p1', 'Short panel', 4)] },
+      ],
+    });
+
+    const { container, rerender } = render(<StoryboardPlayer board={makeBoard('mix-v1.mp3', 'Mix v1')} onTempTrack={() => {}} />);
+    const audio = container.querySelector('audio');
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 12 });
+    vi.spyOn(audio, 'paused', 'get').mockImplementation(() => paused);
+    const play = vi.spyOn(audio, 'play').mockImplementation(() => {
+      paused = false;
+      return Promise.resolve();
+    });
+    vi.spyOn(audio, 'pause').mockImplementation(() => { paused = true; });
+    fireEvent.loadedMetadata(audio);
+
+    const tick = (ms) => act(() => {
+      now = ms;
+      frame(now);
+    });
+
+    const scrub = screen.getByLabelText('Playhead');
+    fireEvent.change(scrub, { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(audio.currentTime).toBe(8);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+
+    audio.currentTime = 8.2;
+    tick(200);
+    expect(scrub.value).toBe('8.2');
+    expect(screen.getByText('0:08.20 / 0:12.00')).toBeTruthy();
+
+    // Replace audio source while playing in the audio tail: playback stays active
+    // and authoritative playhead advances across pending frames without clamping to 4s.
+    rerender(<StoryboardPlayer board={makeBoard('mix-v2.mp3', 'Mix v2')} onTempTrack={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(scrub.value).toBe('4');
+    expect(screen.getByText('0:08.20 / 0:04.00')).toBeTruthy();
+
+    tick(500);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(scrub.value).toBe('4');
+    expect(screen.getByText('0:08.50 / 0:04.00')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Mark section at/ }).textContent).toContain('0:08.50');
+
+    // Once replacement metadata resolves at 12s, slider restores and new audio cues at 8.5s.
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 12 });
+    fireEvent.loadedMetadata(audio);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(scrub.max).toBe('12');
+    expect(scrub.value).toBe('8.5');
+    expect(screen.getByText('0:08.50 / 0:12.00')).toBeTruthy();
+    expect(audio.currentTime).toBeCloseTo(8.5, 5);
+    expect(play).toHaveBeenCalledTimes(2);
+
+    audio.currentTime = 9;
+    tick(1000);
+    expect(scrub.value).toBe('9');
+    expect(screen.getByText('0:09.00 / 0:12.00')).toBeTruthy();
+
+    // Replacing while playing with a shorter 6s mix stops playback and constrains to 6s once metadata resolves.
+    rerender(<StoryboardPlayer board={makeBoard('mix-short.mp3', 'Short Mix')} onTempTrack={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    Object.defineProperty(audio, 'duration', { configurable: true, value: 6 });
+    fireEvent.loadedMetadata(audio);
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+    expect(scrub.max).toBe('6');
+    expect(scrub.value).toBe('6');
+    expect(screen.getByText('0:06.00 / 0:06.00')).toBeTruthy();
+  });
 });

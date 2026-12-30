@@ -58,8 +58,7 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
   const [panelIndex, setPanelIndex] = useState(() => findPanelIndex(timeline, 0));
   const [lyricIndex, setLyricIndex] = useState(() => findActiveLyricIndex(stampedLines, -songStartSec));
   const [playing, setPlaying] = useState(false);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const [audioMissing, setAudioMissing] = useState(false);
+  const [audioMeta, setAudioMeta] = useState({ src: null, duration: 0, missing: false });
   const [uploading, setUploading] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const audioRef = useRef(null);
@@ -67,13 +66,18 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
   const timecodeRef = useRef(null);
   const clockRef = useRef({ base: 0, at: 0 });
   const timeRef = useRef(0);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
   const panelIndexRef = useRef(panelIndex);
   const lyricIndexRef = useRef(lyricIndex);
   const songStartSecRef = useRef(songStartSec);
   songStartSecRef.current = songStartSec;
   const timeListenersRef = useRef(new Set());
-  const startingRef = useRef(false);
+  const startingRef = useRef(null);
   const unlockRef = useRef(null);
+  const audioPending = !!audioSrc && audioMeta.src !== audioSrc;
+  const audioDuration = audioMeta.src === audioSrc ? audioMeta.duration : 0;
+  const audioMissing = audioMeta.src === audioSrc ? audioMeta.missing : false;
   const audible = !!audioSrc && !audioMissing && audioDuration > 0;
   const soundEnd = audible ? songStartSec + audioDuration : 0;
   const duration = Math.max(panelsEnd, soundEnd);
@@ -88,7 +92,8 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
 
   const syncPlayhead = useCallback((t) => {
     timeRef.current = t;
-    if (scrubRef.current) scrubRef.current.value = String(Math.min(t, duration));
+    const displayTime = Math.max(0, Math.min(t, duration));
+    if (scrubRef.current) scrubRef.current.value = String(displayTime);
     if (timecodeRef.current) timecodeRef.current.textContent = `${formatTimecode(t)} / ${formatTimecode(duration)}`;
     const rawSongTime = t - songStartSec;
     const clampedSongTime = Math.max(0, rawSongTime);
@@ -105,11 +110,6 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
     }
   }, [duration, songStartSec, timeline, stampedLines]);
 
-  useEffect(() => {
-    const clamped = Math.max(0, Math.min(timeRef.current, duration));
-    syncPlayhead(clamped);
-  }, [duration, syncPlayhead]);
-
   const clearUnlock = useCallback(() => {
     const unlock = unlockRef.current;
     if (!unlock) return;
@@ -118,9 +118,25 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
   }, []);
 
   useEffect(() => {
-    setAudioDuration(0);
-    setAudioMissing(false);
+    // Keep the authoritative playhead intact while replacement audio metadata is
+    // loading; only constrain it once metadata resolves, errors, or is removed.
+    const next = audioPending
+      ? Math.max(0, timeRef.current)
+      : Math.max(0, Math.min(timeRef.current, duration));
+    syncPlayhead(next);
+    if (!audioPending && playingRef.current && next >= duration) {
+      unlockRef.current?.audio.pause();
+      clearUnlock();
+      audioRef.current?.pause();
+      setPlaying(false);
+    }
+  }, [audioPending, duration, syncPlayhead, clearUnlock]);
+
+  useEffect(() => {
+    if (!audioSrc) setAudioMeta({ src: null, duration: 0, missing: false });
     return () => {
+      startingRef.current = null;
+      audioRef.current?.pause();
       unlockRef.current?.audio.pause();
       clearUnlock();
     };
@@ -135,8 +151,11 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
       audio.currentTime = t - songStartSec;
       clearUnlock();
       if (start && audio.paused && !startingRef.current) {
-        startingRef.current = true;
-        audio.play().catch(() => {}).finally(() => { startingRef.current = false; });
+        const attempt = {};
+        startingRef.current = attempt;
+        audio.play().catch(() => {}).finally(() => {
+          if (startingRef.current === attempt) startingRef.current = null;
+        });
       }
     } else {
       audio.pause();
@@ -155,6 +174,14 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
   const onSongSeek = useCallback((at) => seek(songStartSec + at), [seek, songStartSec]);
 
   useEffect(() => {
+    if (!audible || !playingRef.current || unlockRef.current) return;
+    if (timeRef.current >= songStartSec && timeRef.current < soundEnd) {
+      clockRef.current = { base: timeRef.current, at: performance.now() };
+      cueAudio(timeRef.current, true);
+    }
+  }, [audioSrc, audible, songStartSec, soundEnd, cueAudio]);
+
+  useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;
     const tick = (now) => {
@@ -162,7 +189,7 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
       let t;
       // While the sound plays it is the clock; before it starts, past its
       // end (or with none) the panels keep time on their own.
-      if (audio && !unlockRef.current && !audio.paused && !audio.ended) {
+      if (audio && audible && !unlockRef.current && !audio.paused && !audio.ended) {
         t = songStartSec + audio.currentTime;
         clockRef.current = { base: t, at: now };
       } else {
@@ -171,7 +198,7 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
         if (audio && audible && t >= songStartSec && t < soundEnd &&
           (unlockRef.current || (audio.paused && !startingRef.current && audio.currentTime === 0))) cueAudio(t, true);
       }
-      if (t >= duration) {
+      if (!audioPending && t >= duration) {
         unlockRef.current?.audio.pause();
         clearUnlock();
         syncPlayhead(duration);
@@ -183,10 +210,10 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, duration, songStartSec, soundEnd, audible, cueAudio, clearUnlock, syncPlayhead]);
+  }, [playing, duration, songStartSec, soundEnd, audible, audioPending, cueAudio, clearUnlock, syncPlayhead]);
 
   const play = () => {
-    const from = timeRef.current >= duration ? 0 : timeRef.current;
+    const from = !audioPending && timeRef.current >= duration ? 0 : timeRef.current;
     clockRef.current = { base: from, at: performance.now() };
     syncPlayhead(from);
     const audio = audioRef.current;
@@ -253,8 +280,12 @@ export default function StoryboardPlayer({ board, sketchNonce, onTempTrack, song
     <div className="mx-auto w-full max-w-3xl space-y-2">
       {audioSrc && (
         <audio ref={audioRef} src={audioSrc} preload="auto"
-          onLoadedMetadata={(e) => setAudioDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
-          onError={() => setAudioMissing(true)} />
+          onLoadedMetadata={(e) => setAudioMeta({
+            src: audioSrc,
+            duration: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0,
+            missing: false,
+          })}
+          onError={() => setAudioMeta({ src: audioSrc, duration: 0, missing: true })} />
       )}
       <div className={`mx-auto w-full ${STAGE_WIDTH[board.aspectRatio] || ''}`}>
         <div className={`${aspectClass(board.aspectRatio)} relative w-full overflow-hidden rounded-lg bg-black`}>
