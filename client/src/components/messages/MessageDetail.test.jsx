@@ -229,7 +229,7 @@ describe('MessageDetail SafeHtmlBody', () => {
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     const frame = emailFrame();
     const { head, body } = frame.contentDocument;
-    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
     expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(head.querySelectorAll('meta[name="referrer"]')).toHaveLength(1);
     expect(head.querySelector('meta[name="referrer"]').getAttribute('content')).toBe('no-referrer');
@@ -324,6 +324,172 @@ describe('MessageDetail SafeHtmlBody', () => {
       ...baseMessage,
       bodyHtml: '<p>Hi <b>Bob</b></p><img src="data:image/png;base64,AAAA" alt="">',
     });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
+  it('normalizes external http/https anchors and areas while stripping target/rel and neutralizing unapproved links', async () => {
+    const sameOriginUrl = `${window.location.origin}/settings`;
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        '<a id="https-link" href="https://example.invalid/docs" target="_self" rel="opener">Docs</a>',
+        '<a id="http-link" href="http://example.invalid/legacy" target="named" rel="opener">Legacy</a>',
+        '<a id="proto-rel-link" href="//attacker.invalid/pwn" target="_blank" rel="opener">ProtoRel</a>',
+        '<a id="rel-link" href="/api/settings" target="_blank" rel="opener">Rel</a>',
+        `<a id="same-origin-link" href="${sameOriginUrl}" target="_blank" rel="opener">SameOrigin</a>`,
+        '<a id="cred-link" href="https://user:pass@attacker.invalid/pwn" target="_blank" rel="opener">Cred</a>',
+        '<a id="data-link" href="data:text/html,hi" target="_blank" rel="opener">Data</a>',
+        '<a id="fragment-link" href="#section-1" target="_blank" rel="opener">Jump</a>',
+        '<a id="mailto-link" href="mailto:alice@example.invalid" target="_blank" rel="opener">Email</a>',
+        '<a id="tel-link" href="tel:+15551234567" target="_blank" rel="opener">Call</a>',
+        '<a id="js-link" href="javascript:alert(1)" target="_blank" rel="opener">Bad</a>',
+        '<map name="m">',
+        '<area id="https-area" shape="rect" coords="0,0,10,10" href="https://example.invalid/map" target="_self" rel="opener">',
+        '<area id="proto-rel-area" shape="rect" coords="10,0,20,10" href="//attacker.invalid/map" target="_blank" rel="opener">',
+        '<area id="cred-area" shape="rect" coords="20,0,30,10" href="https://user@attacker.invalid/map" target="_blank" rel="opener">',
+        '</map>',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+
+    for (const id of ['#https-link', '#http-link', '#https-area']) {
+      const link = body.querySelector(id);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+    for (const id of ['#fragment-link', '#mailto-link', '#tel-link']) {
+      const link = body.querySelector(id);
+      expect(link.hasAttribute('href')).toBe(true);
+      expect(link.hasAttribute('target')).toBe(false);
+      expect(link.hasAttribute('rel')).toBe(false);
+    }
+    for (const id of ['#proto-rel-link', '#rel-link', '#same-origin-link', '#cred-link', '#data-link', '#js-link', '#proto-rel-area', '#cred-area']) {
+      const link = body.querySelector(id);
+      expect(link.hasAttribute('href')).toBe(false);
+      expect(link.hasAttribute('target')).toBe(false);
+      expect(link.hasAttribute('rel')).toBe(false);
+    }
+  });
+
+  it.each([
+    ['<style> https: background image', '<style>.hero { background-image: url("https://example.invalid/hero.png"); }</style><div class="hero">Hello</div>'],
+    ['HTTPS video poster', '<video poster="https://example.invalid/poster.jpg"></video>'],
+    ['picture source srcset', '<picture><source srcset="https://example.invalid/hero.webp 1x"><img src="data:image/png;base64,AAAA" alt=""></picture>'],
+    ['image input src', '<input type="image" src="https://example.invalid/btn.png" alt="Go">'],
+    ['DPR2 bare HTTPS candidate in image-set()', '<div style=\'background-image: image-set("data:image/png;base64,AAAA" 1x, "https://example.invalid/dpr2.png" 2x)\'>Hi</div>'],
+    ['DPR2 bare HTTPS candidate in <style> -webkit-image-set()', '<style>.dpr { background-image: -webkit-image-set(url("data:image/png;base64,AAAA") 1x, "https://example.invalid/dpr2.png" 2x); }</style><div class="dpr">Hi</div>'],
+  ])('shows the opt-in notice for %s admitted by img-src https:', async (_label, bodyHtml) => {
+    renderMessage({ ...baseMessage, bodyHtml });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(await screen.findByText('Remote images blocked')).toBeInTheDocument();
+  });
+
+  it('preserves valid inline data-URI srcset while stripping same-origin srcset candidates', async () => {
+    const dataPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        `<img id="inline-srcset" srcset="${dataPng} 1x, ${dataPng} 2x" alt="Inline">`,
+        `<picture><source id="inline-source" srcset="${dataPng} 1x, ${dataPng} 2x"><img src="${dataPng}" alt="Pic"></picture>`,
+        `<img id="mixed-srcset" srcset="/api/secret.png 1x, ${dataPng} 2x" alt="Mixed">`,
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+    expect(body.querySelector('#inline-srcset').getAttribute('srcset')).toBe(`${dataPng} 1x, ${dataPng} 2x`);
+    expect(body.querySelector('#inline-source').getAttribute('srcset')).toBe(`${dataPng} 1x, ${dataPng} 2x`);
+    expect(body.querySelector('#mixed-srcset').getAttribute('srcset')).toBe(`${dataPng} 2x`);
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
+  it('neutralizes relative and same-origin CSS url() and image-set() references in inline and <style> CSS', async () => {
+    const sameOriginUrl = `${window.location.origin}/api/secret.png`;
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        `<style>.rel { background-image: url(/api/secret.png); } .abs { background-image: url("${sameOriginUrl}"); } .esc { background-image: \\75 rl(\\2f api/escaped.png); }</style>`,
+        '<div id="inline-rel" style="color: red; background-image: url(/api/inline.png)">Rel</div>',
+        '<div id="inline-set" style="background-image: image-set(\'/api/set.png\' 1x)">Set</div>',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    const { body } = emailFrame().contentDocument;
+    const styleText = body.querySelector('style').textContent;
+    expect(styleText).not.toContain('/api/secret.png');
+    expect(styleText).not.toContain('escaped.png');
+    expect(body.querySelector('#inline-rel').getAttribute('style')).toContain('none');
+    expect(body.querySelector('#inline-rel').getAttribute('style')).not.toContain('/api/inline.png');
+    expect(body.querySelector('#inline-set').getAttribute('style')).toContain('none');
+    expect(body.querySelector('#inline-set').getAttribute('style')).not.toContain('/api/set.png');
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
+  it('strips unresolved dynamic CSS image URLs such as image-set(var(--img) 1x) and pins CSP img-src to explicitly vetted external HTTPS origins', async () => {
+    const sameOriginUrl = `${window.location.origin}/api/local.gif`;
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: [
+        '<style>',
+        '.local-var { --img: "/api/synthetic-local-var.gif"; background-image: image-set(var(--img) 1x); }',
+        '.ext-var { --img: "https://unvetted.invalid/var.gif"; background-image: image-set(var(--img) 1x); }',
+        '.esc-var { --img: "/api/esc.gif"; background-image: \\69 mage-set(\\76 ar(--img) 1x); }',
+        '.mixed { --img: "/api/mixed.gif"; background-image: image-set(var(--img) 1x, "https://assets.invalid/bg.png" 2x); }',
+        '.other-fn { --img: "/api/other.gif"; background-image: image(var(--img)); }',
+        '</style>',
+        '<div id="inline-var" style=\'--img: "/api/synthetic-local-var.gif"; background-image: image-set(var(--img) 1x)\'></div>',
+        `<img src="${sameOriginUrl}" alt="">`,
+        '<img src="https://cdn.invalid/hero.png" alt="Hero">',
+      ].join(''),
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(iframeCsp()).toContain('img-src data: cid:;');
+
+    const { body } = emailFrame().contentDocument;
+    const styleText = body.querySelector('style').textContent;
+    expect(styleText).not.toContain('image-set(var(--img)');
+    expect(styleText).not.toContain('\\76 ar(--img)');
+    expect(styleText).not.toContain('image(var(--img))');
+    expect(styleText).toContain('image-set("https://assets.invalid/bg.png" 2x)');
+    expect(body.querySelector('#inline-var').getAttribute('style')).toContain('background-image: none');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load remote images' }));
+    await waitFor(() => {
+      const csp = iframeCsp();
+      expect(csp).toContain('img-src data: cid: https://assets.invalid https://cdn.invalid;');
+      expect(csp).not.toMatch(/img-src[^;]*\shttps:[\s;]/);
+      expect(csp).not.toContain(window.location.origin);
+      expect(csp).not.toContain('https://unvetted.invalid');
+    });
+  });
+
+  it('shows no opt-in notice and strips dynamic image-set(var(--img) 1x) when no static vetted HTTPS image exists', async () => {
+    renderMessage({
+      ...baseMessage,
+      bodyHtml: '<div id="only-var" style=\'--img: "https://unvetted.invalid/var-only.gif"; background-image: image-set(var(--img) 1x)\'>Hi</div>',
+    });
+
+    await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
+    expect(emailFrame().contentDocument.body.querySelector('#only-var').getAttribute('style')).toContain('background-image: none');
+    expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['http:// image', '<img src="http://example.invalid/pixel.gif" alt="">'],
+    ['protocol-relative image on HTTP origin', '<img src="//example.invalid/pixel.gif" alt="">'],
+    ['http:// CSS background', '<div style="background:url(http://example.invalid/bg.png)">hi</div>'],
+    ['remote stylesheet link', '<link rel="stylesheet" href="https://example.invalid/style.css"><p>Hi</p>'],
+    ['CSS @import rule', '<style>@import url(https://example.invalid/track.css);</style><p>Hi</p>'],
+    ['remote video/source media without poster', '<video src="https://example.invalid/clip.mp4"><source src="https://example.invalid/clip.webm"></video>'],
+  ])('does not show the remote-images notice for %s that opt-in does not unblock', async (_label, bodyHtml) => {
+    renderMessage({ ...baseMessage, bodyHtml });
 
     await waitFor(() => expect(iframeCsp()).toContain("default-src 'none'"));
     expect(screen.queryByText('Remote images blocked')).not.toBeInTheDocument();
