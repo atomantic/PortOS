@@ -118,7 +118,9 @@ describe('slip', () => {
     button('Slip source').focus();
     await user.keyboard('{Enter}');
     button('+1 frame').focus();
-    await user.keyboard('{Enter}{Enter}{Enter}');
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Applies +1 frame (0.042s of source).')).toBeInTheDocument();
+    await user.keyboard('{Enter}{Enter}');
     expect(offset()).toHaveValue(3);
     // The page removes the selected clip on Backspace and plays on Space; the offset field keeps both keys.
     expect(fireEvent.keyDown(offset(), { key: 'Backspace' })).toBe(true);

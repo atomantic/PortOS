@@ -73,7 +73,7 @@ function CutEditPanel({ title, kind, plan, fps, text, setText, stale, onRestart,
           <label htmlFor={inputId} className="block text-[10px] text-port-text-muted">Offset (frames)</label>
           <input id={inputId} type="number" step={1} value={text} onChange={(event) => setText(event.target.value)}
             aria-invalid={invalid || undefined} aria-describedby={statusId}
-            className="w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-port-text text-sm focus:outline-hidden focus:border-port-accent pointer-coarse:min-h-11" />
+            className="w-full mt-1 px-2 py-1.5 bg-port-bg border border-port-border rounded text-port-text text-sm focus:outline-hidden focus:border-port-accent pointer-coarse:min-h-11" />
         </div>
         {stepButton(1)}
       </div>
@@ -87,7 +87,7 @@ function CutEditPanel({ title, kind, plan, fps, text, setText, stale, onRestart,
       )}
       <div id={statusId} role="status" className="space-y-1 text-[11px]">
         {!blocked && (
-          <p className="text-port-text">Applies {signed(plan.delta)} frames ({(plan.delta / fps).toFixed(3)}s {kind === 'slip' ? 'of source' : 'on the timeline'}).</p>
+          <p className="text-port-text">Applies {signed(plan.delta)} {Math.abs(plan.delta) === 1 ? 'frame' : 'frames'} ({(plan.delta / fps).toFixed(3)}s {kind === 'slip' ? 'of source' : 'on the timeline'}).</p>
         )}
         {!blocked && plan.limitedBy && (
           <p className="text-port-warning">Limited from {signed(typed)} by {plan.limitedBy}.</p>

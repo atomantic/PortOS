@@ -100,7 +100,8 @@ function planSlip({ segments, index, delta, fps, metaFor, isMissing }) {
   const range = { min, max, minBy, maxBy };
   // Outside the source nothing is applied: the typed number is refused, not cut to fit.
   if (delta > max || delta < min) {
-    return { ...range, delta: 0, refusal: `Only ${delta > max ? `+${max}` : min} frames are available: the picture reaches ${delta > max ? maxBy : minBy}.` };
+    const room = delta > max ? max : min;
+    return { ...range, delta: 0, refusal: `Only ${room > 0 ? '+' : ''}${room} ${Math.abs(room) === 1 ? 'frame is' : 'frames are'} available: the picture reaches ${delta > max ? maxBy : minBy}.` };
   }
   const shift = ((segment.reverse ? -1 : 1) * delta) / fps;
   const clip = { ...segment, inSec: inSource(segment.inSec + shift, sourceSec), outSec: inSource(segment.outSec + shift, sourceSec) };
