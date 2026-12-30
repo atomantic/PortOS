@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
 const buildQueue = vi.fn();
 const resolveQueueItem = vi.fn();
@@ -9,19 +9,26 @@ const triageQueueItem = vi.fn();
 const promoteAskQueueItem = vi.fn();
 const ciProof = vi.fn();
 const ciApply = vi.fn();
+const ciPreview = vi.fn();
+const claimQueueDelivery = vi.fn();
+const createItem = vi.fn();
+const updateItem = vi.fn();
 const checkPassword = vi.fn();
 const recordLoginFailure = vi.fn();
+const clearLoginFailures = vi.fn();
+const isLoginRateLimited = vi.fn();
 vi.mock('../services/requiredCiMigrationReview.js', () => ({
   proposeRequiredCiMigration: ciProof,
   approveRequiredCiMigration: ciApply,
+  getRequiredCiMigrationPreview: ciPreview,
 }));
+vi.mock('../services/reviewQueueDelivery.js', () => ({ claimQueueDelivery }));
 vi.mock('../services/auth.js', () => ({
-  isLoginRateLimited: () => false, verifyPassword: checkPassword, recordLoginFailure,
-  clearLoginFailures: () => {},
+  isLoginRateLimited, verifyPassword: checkPassword, recordLoginFailure, clearLoginFailures,
 }));
 const MAX_REVIEW_QUEUE_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 
-vi.mock('../services/review.js', () => ({ reviewEvents: { emit: vi.fn() } }));
+vi.mock('../services/review.js', () => ({ createItem, updateItem, reviewEvents: { emit: vi.fn() } }));
 vi.mock('../services/reviewQueue.js', () => ({
   buildQueue,
   MAX_REVIEW_QUEUE_SNOOZE_MS,
@@ -31,6 +38,7 @@ vi.mock('../services/reviewQueue.js', () => ({
 }));
 
 const { default: routes } = await import('./review.js');
+const { reviewEvents } = await import('../services/review.js');
 
 const makeApp = (auth) => {
   const app = express();
@@ -43,6 +51,8 @@ const makeApp = (auth) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  checkPassword.mockReset();
+  isLoginRateLimited.mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -141,6 +151,107 @@ describe('POST /api/review/queue/triage', () => {
   });
 });
 
+describe('POST /api/review/queue/promote-ask', () => {
+  const promote = (body) => request(makeApp()).post('/api/review/queue/promote-ask').send(body);
+
+  it('announces the queue change after a promotion', async () => {
+    promoteAskQueueItem.mockResolvedValue({ promoted: true });
+
+    const response = await promote({ id: 'ask:a1', target: 'goal', goalId: 'example-goal' });
+
+    expect(response.body).toEqual({ promoted: true });
+    expect(promoteAskQueueItem).toHaveBeenCalledWith('ask:a1', 'goal', 'example-goal');
+    expect(reviewEvents.emit).toHaveBeenCalledExactlyOnceWith('queue:changed');
+  });
+
+  it('announces nothing for an invalid request', async () => {
+    const response = await promote({ id: 'ask:a1', target: 'goal' });
+
+    expect(response.status).toBe(400);
+    expect(promoteAskQueueItem).not.toHaveBeenCalled();
+    expect(reviewEvents.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/review/required-ci-migrations/:id', () => {
+  const get = () => request(makeApp()).get('/api/review/required-ci-migrations/example-id');
+
+  it('returns the preview for the requested proposal', async () => {
+    ciPreview.mockResolvedValueOnce({ revision: 'example-revision' });
+
+    const response = await get();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ revision: 'example-revision' });
+    expect(ciPreview).toHaveBeenCalledExactlyOnceWith('example-id');
+  });
+
+  it('passes a stale proposal through with its status and code', async () => {
+    ciPreview.mockRejectedValueOnce(new ServerError('Stale', { status: 409, code: 'CI_CHECK_MIGRATION_STALE' }));
+
+    const response = await get();
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('CI_CHECK_MIGRATION_STALE');
+  });
+});
+
+describe('POST /api/review/queue/delivery', () => {
+  const deliver = (body) => request(makeApp()).post('/api/review/queue/delivery').send(body);
+
+  it('claims a toast delivery and returns the verdict', async () => {
+    claimQueueDelivery.mockResolvedValueOnce({ claimed: true });
+
+    const response = await deliver({ id: 'product:daily-post', channel: 'push' });
+
+    expect(response.body).toEqual({ claimed: true });
+    expect(claimQueueDelivery).toHaveBeenCalledExactlyOnceWith('product:daily-post', 'toast');
+  });
+
+  it.each([{}, { id: '' }, { id: 'x'.repeat(501) }])('refuses an invalid body without claiming', async (body) => {
+    expect((await deliver(body)).status).toBe(400);
+    expect(claimQueueDelivery).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/review/todo', () => {
+  const create = (body) => request(makeApp()).post('/api/review/todo').send(body);
+
+  it('creates a todo from the title and description only', async () => {
+    createItem.mockResolvedValueOnce({ id: 'example-item' });
+
+    const response = await create({ title: 'Example', type: 'alert', metadata: { referenceId: 'x' } });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({ id: 'example-item' });
+    expect(createItem).toHaveBeenCalledExactlyOnceWith({ type: 'todo', title: 'Example', description: '' });
+  });
+
+  it.each([{}, { title: '' }, { title: 'Example', description: 5 }])('refuses %j', async (body) => {
+    expect((await create(body)).status).toBe(400);
+    expect(createItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('PATCH /api/review/items/:id', () => {
+  const update = (body) => request(makeApp()).patch('/api/review/items/example-item').send(body);
+
+  it('forwards only the editable fields and returns the item', async () => {
+    updateItem.mockResolvedValueOnce({ id: 'example-item', title: 'Renamed' });
+
+    const response = await update({ title: 'Renamed', description: '', status: 'completed', type: 'alert' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ id: 'example-item', title: 'Renamed' });
+    expect(updateItem).toHaveBeenCalledExactlyOnceWith('example-item', { title: 'Renamed', description: '' });
+  });
+
+  it.each([{ title: '' }, { title: null }, { description: 'x'.repeat(5001) }])('refuses an invalid edit', async (body) => {
+    expect((await update(body)).status).toBe(400);
+    expect(updateItem).not.toHaveBeenCalled();
+  });
+});
+
 describe('required check migration authority', () => {
   const owner = { enabled: true, authenticated: true, method: 'session', sessionId: 'owner-session' };
   const proposal = {
@@ -161,15 +272,36 @@ describe('required check migration authority', () => {
     expect(ciApply).not.toHaveBeenCalled();
   });
 
+  // Each case changes exactly one thing about a request that is otherwise accepted.
   it.each([
-    ['auth-off localhost', { enabled: false }, false],
-    ['agent key', { ...owner, sessionLabel: 'agent-key' }, false],
-    ['peer', { ...owner, method: 'peer' }, false],
-    ['Bearer', owner, true],
-  ])('refuses approval from %s', async (_source, auth, bearer) => {
-    const req = request(makeApp(auth)).post(`${path}/apply`).set('Cookie', 'session=mock');
+    ['no auth context', { auth: null }],
+    ['auth turned off', { auth: { ...owner, enabled: false } }],
+    ['an unauthenticated request', { auth: { ...owner, authenticated: false } }],
+    ['a peer', { auth: { ...owner, method: 'peer' } }],
+    ['a missing session id', { auth: { ...owner, sessionId: undefined } }],
+    ['a labelled session', { auth: { ...owner, sessionLabel: 'agent-key' } }],
+    ['a Bearer header', { bearer: true }],
+    ['a missing Cookie header', { cookie: false }],
+  ])('refuses approval from %s', async (_source, { auth = owner, bearer = false, cookie = true }) => {
+    checkPassword.mockResolvedValue(true);
+    const req = request(makeApp(auth ?? undefined)).post(`${path}/apply`);
+    if (cookie) req.set('Cookie', 'session=mock');
     if (bearer) req.set('Authorization', 'Bearer mock');
-    expect((await req.send(approval)).status).toBe(403);
+    const response = await req.send(approval);
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe('CI_CHECK_OWNER_REQUIRED');
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(ciApply).not.toHaveBeenCalled();
+  });
+
+  it('rate limits before checking the password or approving', async () => {
+    isLoginRateLimited.mockReturnValue(true);
+    checkPassword.mockResolvedValue(true);
+    const response = await request(makeApp(owner)).post(`${path}/apply`).set('Cookie', 'session=mock').send(approval);
+    expect(response.status).toBe(429);
+    expect(response.body.code).toBe('AUTH_RATE_LIMITED');
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(clearLoginFailures).not.toHaveBeenCalled();
     expect(ciApply).not.toHaveBeenCalled();
   });
 
@@ -179,10 +311,13 @@ describe('required check migration authority', () => {
     checkPassword.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     expect((await apply()).status).toBe(403);
     expect(recordLoginFailure).toHaveBeenCalledTimes(1);
+    expect(clearLoginFailures).not.toHaveBeenCalled();
     expect(ciApply).not.toHaveBeenCalled();
     ciApply.mockResolvedValueOnce({ applied: true });
     expect((await apply()).body).toEqual({ applied: true });
     expect(ciApply).toHaveBeenCalledWith(approval.notificationId, approval.revision);
+    expect(clearLoginFailures).toHaveBeenCalledTimes(1);
+    expect(recordLoginFailure).toHaveBeenCalledTimes(1);
   });
 
   it('does not accept caller-supplied rules or duplicate replacement names', async () => {
