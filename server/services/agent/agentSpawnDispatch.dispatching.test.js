@@ -61,6 +61,7 @@ vi.mock('../reviewInfrastructureFailure.js', () => ({ clearReviewInfrastructureI
 vi.mock('../publicReviewSpawnInput.js', () => ({
   loadPublicReviewSpawnInput: vi.fn(async () => ({ promptData: { pullRequests: [] } })),
 }));
+vi.mock('../stitchBrowser/evaluationTask.js', () => ({ prepareStitchEvaluationPrompt: vi.fn(async () => 'Screened Stitch cohort only') }));
 vi.mock('../workspaceContext.js', () => ({ snapshotOnRepoSwitch: vi.fn() }));
 vi.mock('./agentProviderResolution.js', () => ({
   resolveAgentProviderAndModel: async (task) => ({
@@ -220,6 +221,21 @@ it('registers the instance identity and headless public review posture for a TUI
   expect(clearIncidents).toHaveBeenCalledExactlyOnceWith('public-review', 'example-app');
 });
 
+it('dispatches Stitch evaluation through a headless no-tool recipe, never Runner, TUI or generic repo prompt', async () => {
+  f.tui = true;
+  setUseRunner(true);
+  f.provider = { id: 'grok-tui', type: 'tui', command: 'grok' };
+  const context = newContext();
+  context.task = { ...task, metadata: { app: 'example-app', analysisType: 'stitch-evaluation', executionProfile: 'stitch-evaluation' } };
+  const runner = vi.fn();
+  expect(await dispatchAgentRun(context, { spawnViaRunner: runner })).toBe(context.agentId);
+  expect(buildAgentPrompt).not.toHaveBeenCalled();
+  expect(buildCliSpawnConfig).toHaveBeenCalledWith(expect.anything(), 'example-model', expect.anything(), expect.objectContaining({ safetyProfile: 'stitch-evaluation' }));
+  expect(spawnDirectly).toHaveBeenCalledWith(expect.objectContaining({ safetyProfile: 'stitch-evaluation', prompt: 'Screened Stitch cohort only' }));
+  expect(spawnTuiAgent).not.toHaveBeenCalled();
+  expect(runner).not.toHaveBeenCalled();
+  expect(registerAgent).toHaveBeenCalledWith(context.agentId, task.id, expect.objectContaining({ publicReviewPosture: 'no-tool', executionMode: 'direct' }));
+});
 it('launches a scheduled Antigravity task with its chosen model despite a stale Codex speed', async () => {
   f.tui = true;
   f.provider = { id: 'example-antigravity', type: 'tui', command: 'agy', defaultModel: 'default-model' };

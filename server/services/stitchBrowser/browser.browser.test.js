@@ -32,7 +32,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
       [contextPath]: () => `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${(typeof aliasRepo === 'function' ? aliasRepo() : aliasRepo) ?? 'example/example-repo'}">Repository</a></div>`,
       [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
       [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${site}${insight2}">${metadata2.candidate.insightTitle}</a></section>`,
-      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
+      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}<p>Alternate approach</p>${card('C', metadata.candidate.solutionTitle, 'C')}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
       [insight2]: `<h1>${metadata2.candidate.insightTitle}</h1><div role="tabpanel" aria-label="Solutions"><p>Recommended solution</p>${card('A', metadata2.candidate.solutionTitle, 'A2')}<p>Alternate approach</p>${card('B', metadata2.candidate.solutionTitle, 'B2')}</div><script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
 
     };
@@ -106,6 +106,16 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     const run = vi.fn();
     await expect(withStitchBrowser(aliased, metadata, run, { connect, timeout: 1000 })).rejects.toThrow('browser-workspace-unverified');
     expect(run).not.toHaveBeenCalled();
+  });
+  it.each([[2, 'B'], [3, 'C']])('selects only exact rank %s (%s) for a reviewed evaluation and rechecks the connected repo', async (rank, letter) => {
+    const connect = await connectFor();
+    const evaluated = { ...metadata, evaluation: true, candidate: { ...metadata.candidate, rank } };
+    await withStitchBrowser({ ...entry, repository: 'example/example-repo' }, evaluated, async control => {
+      await control.start(async ({ verify, click }) => { await verify(); await click(() => {}); });
+      const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+      expect(await frame.locator('body').getAttribute('data-started')).toBe(letter);
+    }, { connect, timeout: 2000 });
+    expect(context.pages()).toHaveLength(1);
   });
   it('clicks only the verified rank-A card after authorization, and closes only its scratch tab', async () => {
     const connect = await connectFor();

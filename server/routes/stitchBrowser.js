@@ -3,8 +3,8 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
-import { stitchBrowserAppSchema, stitchBrowserConfigSchema, stitchBrowserRunSchema, stitchBrowserTargetSchema, stitchBrowserWorkspaceSchema, stitchBrowserSwitchModeSchema } from '../lib/stitchBrowserValidation.js';
-import { discoverStitchBrowserApp, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowserStatus, saveStitchBrowserLoop, runStitchBrowserLoop } from '../services/stitchBrowser/automation.js';
+import { stitchBrowserAppSchema, stitchBrowserConfigSchema, stitchBrowserRunSchema, stitchBrowserTargetSchema, stitchBrowserWorkspaceSchema, stitchBrowserSwitchModeSchema, stitchEvaluationConfigSchema } from '../lib/stitchBrowserValidation.js';
+import { discoverStitchBrowserApp, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowserStatus, saveStitchBrowserLoop, saveStitchEvaluationApp, runStitchBrowserLoop } from '../services/stitchBrowser/automation.js';
 
 const router = Router();
 router.get('/', asyncHandler(async (req, res) => {
@@ -29,6 +29,10 @@ router.post('/apps/:appId/workspaces/:workspaceId/find-url', asyncHandler(async 
 router.put('/apps/:appId/loops/:loopId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await saveStitchBrowserLoop(validateRequest(stitchBrowserTargetSchema, req.params), validateRequest(stitchBrowserConfigSchema, req.body)));
+}));
+router.put('/apps/:appId/evaluation', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await saveStitchEvaluationApp(validateRequest(stitchBrowserAppSchema, req.params), validateRequest(stitchEvaluationConfigSchema, req.body)));
 }));
 router.post('/apps/:appId/loops/:loopId/native-suggestions', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

@@ -2,6 +2,7 @@
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
 import { stitchCliEnv, resolveStitchAuth } from '../portosMetrics/stitchReporting.js';
+import { parseEvaluationAssessments } from './evaluationMetadata.js';
 
 const MAX_STDOUT = 16 * 1024 * 1024;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -106,7 +107,7 @@ export function verifyStitchMetadata(entry, workspace, loop, solutions, insights
 
 /** Read only current active insight assessments in bounded batches, never
  * silently truncate historical recommendations or rely on a CLI cache. */
-export const readStitchMetadata = (entry, { insightId, deps } = {}) => withStitchReader(entry, async read => {
+export const readStitchMetadata = (entry, { insightId, deps, evaluation = false, policy, fullSpecIds = [] } = {}) => withStitchReader(entry, async read => {
   const root = `workspaces/${entry.workspaceId}`;
   const workspace = await read('api', root);
   const response = await read('find', 'insights', '--loop', entry.loopId, '--filter', 'state="ACTIVE"', '--limit', '1000', '--page-size', '100');
@@ -126,7 +127,17 @@ export const readStitchMetadata = (entry, { insightId, deps } = {}) => withStitc
   // Read native mode last, especially at per-item admission, to minimize the
   // time between that authoritative uncached read and the UI click.
   const loop = await read('api', `${root}/loops/${entry.loopId}`);
-  return verifyStitchMetadata(entry, workspace, loop, { items: assessments, isTruncated: false }, { items: selected, isTruncated: false });
+  const verified = verifyStitchMetadata(entry, workspace, loop, { items: assessments, isTruncated: false }, { items: selected, isTruncated: false });
+  if (!evaluation) return verified;
+  const cohort = parseEvaluationAssessments(entry, selected, assessments, policy);
+  // Only the server's post-judgment screening path requests raw selected
+  // plans. Ordinary gathering, the model prompt and per-click checks receive
+  // compact summaries and exact full-plan hashes, never raw plan text.
+  const requested = new Set(fullSpecIds);
+  const fullSpecs = assessments.filter(assessment => requested.has(resourceId(assessment.name))).map(assessment => ({
+    itemId: resourceId(assessment.name), insightId: resourceId(assessment.insights[0]), specMarkdown: assessment.spec.specMarkdown,
+  }));
+  return { ...verified, cohort, ...(requested.size ? { fullSpecs } : {}) };
 }, deps);
 
 /** The previously verified assessment can resolve immediately after Start.

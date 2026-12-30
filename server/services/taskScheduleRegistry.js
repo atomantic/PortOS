@@ -6,6 +6,7 @@
  */
 
 import { PRIVATE_SECURITY_TASK_TYPE, PRIVATE_SECURITY_DELIVERY } from '../lib/privateSecurityPolicy.js';
+import { STITCH_EVALUATION_TASK_TYPE, STITCH_EVALUATION_DELIVERY } from '../lib/stitchEvaluationTypes.js';
 
 import { ownRecord } from '../lib/objects.js';
 import { BRANCHES_PER_AGENT_MAX, BRANCHES_PER_AGENT_MIN, DEFAULT_REPO_SYNC_VERIFY_MODE, ERROR_LOG_TRIAGE_LIMITS, qualityAuditBatchSchema, RELEASE_OPTION_KEYS } from '../lib/cos/cosTaskMetadata.js';
@@ -158,6 +159,7 @@ const fileIssuesAuditInterval = () => ({
 const TASK_INTERVAL_DEFAULTS = {
   ...Object.fromEntries(Object.keys(CONSOLIDATED_AUDIT_DOMAINS).map(id => [id, fileIssuesAuditInterval()])),
   [PRIVATE_SECURITY_TASK_TYPE]: { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { ...PRIVATE_SECURITY_DELIVERY } },
+  [STITCH_EVALUATION_TASK_TYPE]: { type: INTERVAL_TYPES.ON_DEMAND, displayName: 'Stitch recommendation evaluation', enabled: true, feature: 'stitch-loop', providerId: null, model: null, prompt: null, taskMetadata: { ...STITCH_EVALUATION_DELIVERY } },
   'model-comparison-refresh': { type: INTERVAL_TYPES.ON_DEMAND, enabled: false, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: true, openPR: true, worktreeChangesExpected: true } },
   'security':            { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { fileIssues: false } },
   'accessibility':       { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { fileIssues: false } },
@@ -369,6 +371,7 @@ export const MANAGED_AGENT_OPTIONS = {
   // The private assessment is read-only by policy (see agentProviderResolution): every
   // delivery field the policy stamps at dispatch is fixed, so the per-app switches show it.
   [PRIVATE_SECURITY_TASK_TYPE]: Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile'),
+  [STITCH_EVALUATION_TASK_TYPE]: Object.keys(STITCH_EVALUATION_DELIVERY),
 };
 
 // Strip managed-agent fields from a per-app override map before merging on top
@@ -432,6 +435,7 @@ export function enforceBranchReconcileBatch(taskType, config) {
 export const TASK_TYPE_DESCRIPTIONS = {
   ...Object.fromEntries(Object.entries(CONSOLIDATED_AUDIT_DOMAINS).map(([id, domain]) => [id, domain.mission])),
   [PRIVATE_SECURITY_TASK_TYPE]: 'Private security assessment — sandboxed local model, report and remediation only; no issues or PRs',
+  [STITCH_EVALUATION_TASK_TYPE]: 'Evaluate every Stitch loop and alternative for one managed app using an enforced no-tool model; server validates any selected Starts',
   'security': 'Security audit — file issues or implement fixes',
   'feature-ideas': 'Implement next planned feature or brainstorm new one',
   'plan-task': 'Execute next PLAN.md item, remove it from PLAN.md, log to changelog (worktree+PR)',
@@ -482,6 +486,7 @@ export function getTaskTypeDescription(taskType) {
 export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   'quality-audit-batch': Object.freeze({ mode: 'programmatic', description: 'Starts the same sequential batch as the app Quality tab. Choose the app, checks, mode, depth, provider and model on this card. Track progress on the app Quality tab.' }),
   [PRIVATE_SECURITY_TASK_TYPE]: Object.freeze({ mode: 'runtime-generated', description: 'Private assessment of committed source and remediation guidance. Requires a pinned local Ollama or LM Studio CLI provider/model and macOS Seatbelt; tools, remote networking and publishing are disabled. Reports appear in the local Review Hub. No issues or PRs.' }),
+  [STITCH_EVALUATION_TASK_TYPE]: Object.freeze({ mode: 'runtime-generated', description: 'One screened, tool-free evaluation for the entire selected managed app. Configure the app mode and verified workspace paths on its Stitch tab; the server validates selected Starts or records skips. No agent repository, browser, or publication tools.' }),
   'pr-reviewer': Object.freeze({
     mode: 'runtime-generated',
     description: 'Runs a model-abuse screen, a tool-free eligibility gate, and an optional tool-free code review; the server validates every requested GitHub action.'

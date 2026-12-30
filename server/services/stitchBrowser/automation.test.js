@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStitchBrowserStore } from './store.js';
 import { createStitchBrowserAutomation } from './automation.js';
+import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
+import { stitchRiskAllowed } from '../../lib/stitchEvaluationPolicy.js';
 import { stitchBrowserConfigSchema } from '../../lib/stitchBrowserValidation.js';
 
 const target = { appId: 'app-1', loopId: 'loop-1' };
@@ -611,5 +614,184 @@ describe('Stitch browser automation', () => {
     await expect(configure()).rejects.toThrow();
     await expect(service.run(target)).rejects.toThrow();
     expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('app-wide scheduled evaluator', () => {
+  const binding = { workspaceId: base.workspaceId, workspaceSlug: base.workspaceSlug, browserRepoSlug: identity.repoSlug };
+  const plan = (id) => `Detailed full server-only plan for ${id}.`;
+  const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
+  const cohortFor = (loop, policy = 'balanced', risk = 'LOW', planFor = plan) => [{ workspaceId: binding.workspaceId, loopId: loop, loopName: loop === target.loopId ? base.loopName : 'Other',
+    insightId: loop === target.loopId ? 'insight-1' : 'insight-2', insightTitle: 'Relevant improvement', assessments: [
+      { itemId: loop === target.loopId ? 'item-1' : 'item-3', rank: 1, solutionTitle: 'Default', axes: { risk: { level: 'LOW' } }, selectable: true },
+      { itemId: loop === target.loopId ? 'item-2' : 'item-4', rank: 2, solutionTitle: 'Alternative', axes: { risk: { level: risk } }, selectable: stitchRiskAllowed(policy, risk) },
+    ].map(assessment => ({ ...assessment, specSha256: hash(planFor(assessment.itemId)) })) }];
+  const metadataFor = (entry, options = {}, mode = 'CREATE_SUGGESTIONS', risk = 'LOW', planFor = plan) => {
+    const cohort = cohortFor(entry.loopId, options.policy, risk, planFor);
+    return { mode, workspaceLabel: 'Example repo', cohort, ...(options.fullSpecIds ? { fullSpecs: cohort.flatMap(item => item.assessments.filter(assessment => options.fullSpecIds.includes(assessment.itemId)).map(assessment => ({ itemId: assessment.itemId, insightId: item.insightId, specMarkdown: planFor(assessment.itemId) }))) } : {}) };
+  };
+  const payload = { decisions: [
+    { workspaceId: binding.workspaceId, insightId: 'insight-1', assessmentId: 'item-2', rationale: 'Smaller aligned scope' },
+    { workspaceId: binding.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Already delivered' },
+  ] };
+  const setupEvaluation = async (dryRun = true, { policy = 'balanced', risk = 'LOW', screen = vi.fn(async () => ({ ok: true, safe: true })), maxChars = 100_000, planFor = plan } = {}) => {
+    candidates[1].insightId = 'insight-1';
+    const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo',
+      loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
+    const discover = vi.fn(async () => ({ workspaces: [workspace] }));
+    readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, 'CREATE_SUGGESTIONS', risk, planFor));
+    service = setup({ discover, screenSelectedPlans: (selected, specs) => screenSelectedStitchPlans(selected, specs, { screen, getLimit: async () => maxChars }), resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }) });
+    await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, policy, bindings: [binding] });
+    return discover;
+  };
+  it('evaluates both loops, chooses exact rank B or skip, dry-run never clicks, and stores separate choices and delivery', async () => {
+    await setupEvaluation();
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(snapshot.loops).toHaveLength(2);
+    expect(snapshot.cohort).toHaveLength(2);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(browser.mock.calls[0][1].candidate).toMatchObject({ rank: 2, itemId: 'item-2' });
+    expect(click).not.toHaveBeenCalled();
+    const app = (await store.read()).evaluationApps[0];
+    expect(app.lastDecisions).toMatchObject([
+      { selection: 'alternative', chosenRank: 2, recommendedAssessmentId: 'item-1', outcome: 'dry-run', loopId: 'loop-1' },
+      { selection: 'skip', outcome: 'skipped', loopId: 'loop-2' },
+    ]);
+    expect(app.reports).toHaveLength(1);
+    expect(app.lastResult.outcome).toBe('dry-run');
+    await expect(service.queueRun(target)).rejects.toThrow(/CoS evaluation/);
+    expect(await service.executeEvaluation(snapshot, { decisions: [] })).toBe(false);
+    const next = (await store.read()).evaluationApps[0];
+    expect(next.lastResult.outcome).toBe('invalid');
+    expect(next.lastDecisions).toEqual([]);
+    expect(next.reports).toHaveLength(2);
+    expect(next.reports[1].decisions).toHaveLength(2);
+  });
+  it('holds every selected Start if an omitted full plan fails mandatory screening, without putting raw plans in prompt snapshots or reports', async () => {
+    const hidden = 'SYNTHETIC-UNSAFE-FULL-PLAN';
+    const screen = vi.fn(async ({ content }) => ({ ok: true, safe: !content.includes(hidden) }));
+    await setupEvaluation(false, { screen, planFor: id => id === 'item-4' ? hidden : plan(id) });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(JSON.stringify(snapshot)).not.toContain(hidden);
+    const selected = structuredClone(payload);
+    selected.decisions[1].assessmentId = 'item-4';
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(screen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: expect.stringContaining(hidden), source: 'stitch-recommendation', policy: { classifierMode: 'required' } }));
+    expect(screen.mock.calls[0][0].content).toContain(plan('item-2'));
+    expect(browser).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    const state = await store.read();
+    expect(state.entries).toEqual([]);
+    expect(state.evaluationApps[0].lastResult.message).toMatch(/security screening/);
+    expect(state.evaluationApps[0].lastDecisions.map(decision => decision.outcome)).toEqual(['held', 'held']);
+    expect(JSON.stringify(state)).not.toContain(hidden);
+  });
+  it('screens all batches before any Start and refuses a mismatched full plan hash before screening', async () => {
+    const screen = vi.fn(async () => ({ ok: true, safe: true }));
+    await setupEvaluation(false, { screen, maxChars: 150 });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const selected = structuredClone(payload);
+    selected.decisions[1].assessmentId = 'item-4';
+    screen.mockResolvedValueOnce({ ok: true, safe: true }).mockResolvedValueOnce({ ok: false });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(screen).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+    const prior = screen.mock.calls.length;
+    readMetadata.mockImplementation(async (entry, options) => ({
+      ...metadataFor(entry, options), fullSpecs: (metadataFor(entry, options).fullSpecs || []).map(spec => ({ ...spec, specMarkdown: 'mismatched bytes' })),
+    }));
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(screen).toHaveBeenCalledTimes(prior);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('holds unknown and high risk under balanced; explicit long-term policy permits exact known high only and invalidates older grants', async () => {
+    const screen = vi.fn(async () => ({ ok: true, safe: true }));
+    await setupEvaluation(false, { risk: 'HIGH', screen });
+    const balanced = await service.prepareEvaluation(target.appId);
+    expect(balanced.cohort[0].assessments[1].selectable).toBe(false);
+    expect(await service.executeEvaluation(balanced, payload)).toBe(false);
+    expect(screen).not.toHaveBeenCalled();
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: false, policy: 'long-term-correctness', bindings: [binding] });
+    expect(await service.executeEvaluation(balanced, { decisions: payload.decisions.map(decision => ({ ...decision, assessmentId: null })) })).toBe(false);
+    const longTerm = await service.prepareEvaluation(target.appId);
+    expect(longTerm.cohort[0].assessments[1].selectable).toBe(true);
+    const justified = { decisions: payload.decisions.map(decision => ({ ...decision, rationale: 'Root cause fix corrects shared design despite larger engineering risk' })) };
+    expect(await service.executeEvaluation(longTerm, justified)).toBe(true);
+    const app = (await store.read()).evaluationApps[0];
+    expect(app.lastResult.policy).toBe('long-term-correctness');
+    expect(app.lastDecisions[0]).toMatchObject({ chosenRisk: 'HIGH', recommendedRisk: 'LOW', outcome: 'started' });
+    expect(screen).toHaveBeenCalledTimes(1);
+  });
+  it('distinguishes deterministic ineligible insights from voluntary model skips', async () => {
+    await setupEvaluation();
+    readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, entry.loopId === 'loop-2' ? 'CREATE_ASSETS' : 'CREATE_SUGGESTIONS'));
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    const decisions = (await store.read()).evaluationApps[0].lastDecisions;
+    expect(decisions[0]).toMatchObject({ selection: 'alternative', outcome: 'dry-run' });
+    expect(decisions[1]).toMatchObject({ selection: 'held', outcome: 'held', rationale: expect.stringContaining('Native Stitch') });
+    expect(browser).toHaveBeenCalledTimes(1);
+  });
+  it('holds a changed cohort, and local dry-run revocation does not need discovery', async () => {
+    const discover = await setupEvaluation(false);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    readMetadata.mockImplementation(async entry => ({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo',
+      cohort: cohortFor(entry.loopId).map(value => ({ ...value, insightTitle: 'Changed after judgment' })) }));
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).evaluationApps[0].lastDecisions[0].outcome).toBe('held');
+    discover.mockRejectedValue(new Error('offline'));
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, bindings: [binding] });
+    expect((await store.read()).evaluationApps[0].dryRun).toBe(true);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('releases an unsent receipt if committed context changes at final admission', async () => {
+    await setupEvaluation(false);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const current = vi.fn().mockResolvedValue(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await service.executeEvaluation(snapshot, payload, { contextStillCurrent: current })).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+    const state = await store.read();
+    expect(state.entries[0].lastStart).toBeNull();
+    expect(state.entries[0].startedIds).toEqual([]);
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe('held');
+  });
+  it('stops a multi-loop delivery on rate-limit, preserving the first confirmed receipt and install-wide cooldown', async () => {
+    await setupEvaluation(false);
+    const second = structuredClone(payload);
+    second.decisions[1].assessmentId = 'item-4';
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => {
+      if (args[0].loopId === 'loop-2') throw Object.assign(new Error('429'), { stitchReason: 'browser-rate-limited' });
+      return actualBrowser(...args);
+    });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(await service.executeEvaluation(snapshot, second)).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    const state = await store.read();
+    expect(state.entries.find(entry => entry.loopId === target.loopId).lastStart).toMatchObject({ state: 'confirmed', itemId: 'item-2' });
+    expect(state.entries.find(entry => entry.loopId === 'loop-2').lastStart).toBeNull();
+    expect(state.evaluationApps[0].lastDecisions.map(decision => decision.outcome)).toEqual(['started', 'held']);
+    expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
+    expect(await service.prepareEvaluation(target.appId)).toBeNull();
+  });
+  it('rejects direct enable and native mutation while app mode is evaluate; confirms exact B once', async () => {
+    await setupEvaluation(false);
+    await expect(configure({ enabled: true, dryRun: false })).rejects.toThrow(/CoS evaluation/);
+    await expect(service.switchNativeMode(target, { workspaceId: binding.workspaceId })).rejects.toThrow(/direct mode/);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const outcome = await service.executeEvaluation(snapshot, payload);
+    expect(outcome, JSON.stringify(await store.read())).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    const state = await store.read();
+    expect(state.entries[0].startedInsightIds).toContain('insight-1');
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe('started');
+    const next = await service.prepareEvaluation(target.appId);
+    expect(next.cohort[0].assessments.every(item => !item.selectable)).toBe(true);
+    expect(await service.executeEvaluation(next, payload)).toBe(false);
+    expect(click).toHaveBeenCalledTimes(1);
   });
 });

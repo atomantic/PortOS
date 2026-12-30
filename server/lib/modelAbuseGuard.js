@@ -958,7 +958,7 @@ const READER_INSTRUCTION_RULES = Object.freeze([
  * carries base64 — an inline attachment, a data: URI — and blocking one as
  * model abuse would be wrong about both the content and the threat.
  */
-const CODE_CONTENT_SOURCES = Object.freeze(['github-pr', 'github-issue']);
+const CODE_CONTENT_SOURCES = Object.freeze(['github-pr', 'github-issue', 'stitch-recommendation']);
 
 export function detectDeterministicModelAbuseSignals(value, { source = null } = {}) {
   if (typeof value !== 'string' || !value) return [];

@@ -161,7 +161,7 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
         await followLink(page, back, new URL(`${ORIGIN}${overview}`), checkNavigation);
       }
       let overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
-      if (entry.repository && entry.repoSlug.toLowerCase() !== entry.repository.split('/')[1].toLowerCase()) {
+      if (entry.repository && (metadata.evaluation === true || entry.repoSlug.toLowerCase() !== entry.repository.split('/')[1].toLowerCase())) {
         // An alias is never authority by itself. Recheck its actual connected
         // GitHub repository through visible Code context on every attempt, then
         // return through the verified Loops link before looking at recommendations.
@@ -178,6 +178,9 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
       const loopFrame = await getStitchFrame(page, loop.pathname, metadata.workspaceLabel, overview, timeout);
       await soleVisible(loopFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 1 }), 'browser-loop-unverified', timeout);
       const candidate = metadata.candidate;
+      const rank = metadata.evaluation === true ? candidate.rank : 1;
+      if (!Number.isInteger(rank) || rank < 1 || rank > 26) throw problem('browser-recommended-unverified');
+      const rankLetter = String.fromCharCode(64 + rank);
       const tasks = await soleVisible(loopFrame.getByRole('region', { name: 'Tasks', exact: true }), 'browser-layout-unverified', timeout);
       const insightLink = await soleVisible(tasks.getByRole('link', { name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
       const insight = verifyInsightHref(await insightLink.getAttribute('href'), entry, loop.pathname, candidate.insightId);
@@ -188,11 +191,11 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
         const frame = await getStitchFrame(page, insight.pathname, metadata.workspaceLabel, overview, timeout);
         const heading = await soleVisible(frame.getByRole('heading', { level: 1, name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
         const panel = await soleVisible(frame.getByRole('tabpanel', { name: 'Solutions', exact: true }), 'browser-layout-unverified', timeout);
-        const cards = panel.locator('p + [data-slot="clickable-card"]')
-          .filter({ has: frame.getByRole('img', { name: 'A', exact: true }) })
+        const cards = panel.locator(rank === 1 ? 'p + [data-slot="clickable-card"]' : '[data-slot="clickable-card"]')
+          .filter({ has: frame.getByRole('img', { name: rankLetter, exact: true }) })
           .filter({ has: frame.getByRole('button', { name: `View solution: ${candidate.solutionTitle}`, exact: true }) });
         const card = await soleVisible(cards, 'browser-recommended-unverified', timeout);
-        if (!await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
+        if ((rank === 1) !== await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
         const start = await soleVisible(card.locator('[data-slot="solution-row-actions"]').getByRole('button', { name: 'Start', exact: true }), 'browser-start-unavailable', timeout);
         if (!await start.isEnabled() || !allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
         if (await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
@@ -210,7 +213,7 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
           verify: async () => {
             checkNavigation();
             if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)
-              || await heading.count() !== 1 || !await heading.isVisible() || !await isRecommendedLabel(card)
+              || await heading.count() !== 1 || !await heading.isVisible() || (rank === 1) !== await isRecommendedLabel(card)
               || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
               || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
             checkNavigation();

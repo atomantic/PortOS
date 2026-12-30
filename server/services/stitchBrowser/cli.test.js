@@ -42,6 +42,29 @@ describe('official Stitch metadata', () => {
       expect(options.env).not.toHaveProperty('PORTOS_API_TOKEN');
     }
   });
+  it('only returns requested exact raw plans for server screening, without additional CLI calls or exposing plans in compact metadata', async () => {
+    const at = '2026-01-01T00:00:00Z';
+    const raw = rank => solution(rank, {
+      insights: [insight(1).name], solutionSetInfo: { recommendedRank: rank, generationId: 'gen' }, updateTime: at,
+      spec: { summary: `Safe overview ${rank}`, specMarkdown: `FULL-PLAN-${rank}` },
+      comparisonData: { axes: [{ value: { level: 'HIGH', justification: 'Value' } }, { scope: { level: 'SMALL', justification: 'Scope' } }, { risk: { level: rank === 2 ? 'HIGH' : 'LOW', justification: 'Scope risk' } }] },
+    });
+    const data = () => [workspace, response([{ ...insight(1), updateTime: at, description: { segments: [{ text: 'Improve layout' }] } }]), response([raw(1), raw(2)]), loop];
+    let next = data();
+    const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: next.shift() }) }));
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const compact = await readStitchMetadata(entry, { deps, evaluation: true, policy: 'long-term-correctness' });
+    expect(JSON.stringify(compact)).not.toContain('FULL-PLAN');
+    expect(compact.cohort[0].assessments[1].selectable).toBe(true);
+    expect(spawn).toHaveBeenCalledTimes(4);
+    next = data();
+    spawn.mockClear();
+    const screened = await readStitchMetadata(entry, { deps, evaluation: true, policy: 'long-term-correctness', fullSpecIds: ['item-2'] });
+    expect(screened.cohort).toEqual(compact.cohort);
+    expect(screened.fullSpecs).toEqual([{ itemId: 'item-2', insightId: 'insight-1', specMarkdown: 'FULL-PLAN-2' }]);
+    expect(JSON.stringify(screened)).not.toContain('FULL-PLAN-1');
+    expect(spawn).toHaveBeenCalledTimes(4);
+  });
   it('uses only the configured Stitch credential for the existing official CLI read', async () => {
     const data = [workspace, response([]), loop];
     const spawn = vi.fn(async () => ({ success: true, stdout: JSON.stringify({ data: data.shift() }) }));

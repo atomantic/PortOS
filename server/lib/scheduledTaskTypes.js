@@ -6,6 +6,7 @@
  */
 import { ACTIVE_AUDIT_DOMAIN_IDS, auditDomainFor } from './auditDomains.js';
 import { PRIVATE_SECURITY_TASK_TYPE } from './privateSecurityPolicy.js';
+import { STITCH_EVALUATION_TASK_TYPE } from './stitchEvaluationTypes.js';
 import { currentTaskTypeName } from './taskTypeRenames.js';
 import { PROGRAMMATIC_SCHEDULED_TASK_TYPES } from './taskTargetScope.js';
 
@@ -17,6 +18,7 @@ export const taskExecutionKey = (taskType) => `task:${auditDomainFor(currentTask
 export const SELF_IMPROVEMENT_TASK_TYPES = [
   ...ACTIVE_AUDIT_DOMAIN_IDS,
   PRIVATE_SECURITY_TASK_TYPE,
+  STITCH_EVALUATION_TASK_TYPE,
   'model-comparison-refresh',
   'branch-reconcile', 'issue-reconcile', 'dependency-updates', 'feature-ideas',
   'plan-task', 'claim-issue', 'claim-work', 'do-release', 'pr-reviewer',

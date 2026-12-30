@@ -51,6 +51,18 @@ beforeEach(() => {
 });
 
 describe('resolveAgentProviderAndModel', () => {
+  it('forces Stitch evaluation to the no-tool profile and refuses an ineligible explicit provider without fallback', async () => {
+    const unsafe = { id: 'unsafe', type: 'api', endpoint: 'https://example.invalid' };
+    const safe = { id: 'grok-tui', type: 'tui', command: 'grok' };
+    getAllProviders.mockResolvedValue({ providers: [unsafe, safe] });
+    const task = { id: 'stitch-fixture', metadata: { analysisType: 'stitch-evaluation', provider: unsafe.id,
+      executionProfile: 'public-review-actions', useWorktree: true, openPR: true, fileIssues: true, pipeline: { arbitrary: true } } };
+    expect(await resolveAgentProviderAndModel(task)).toMatchObject({ ok: false, permanent: true, infrastructureCode: 'public-review-provider-pin-unavailable' });
+    expect(task.metadata).toMatchObject({ executionProfile: 'stitch-evaluation', readOnly: true, useWorktree: false, openPR: false, fileIssues: false, noCodeOutput: true });
+    expect(task.metadata).not.toHaveProperty('pipeline');
+    task.metadata.provider = safe.id;
+    expect(await resolveAgentProviderAndModel(task)).toMatchObject({ ok: true, provider: safe });
+  });
   it('blocks pre-upgrade issue-watcher prompts before selecting any agent provider', async () => {
     expect(await resolveAgentProviderAndModel({ id: 'legacy', metadata: { analysisType: 'issue-watcher', provider: 'cli' } }))
       .toMatchObject({ ok: false, permanent: true, error: expect.stringContaining('retired') });
