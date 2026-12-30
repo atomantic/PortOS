@@ -42,6 +42,14 @@ describe('FilmShotEditor default take (#24803)', () => {
     renderEditor([saved(null)], props);
     expect(screen.getByRole('button', { name: 'Save script' })).toBeEnabled();
   });
+
+  it('offers Redo in its footer, also with nothing left to undo', () => {
+    const redo = vi.fn();
+    renderEditor([saved(null)], { nextEdit: { label: 'Reject take', redo } });
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(redo).toHaveBeenCalledOnce();
+  });
 });
 
 const clip = { name: 'Motion', filename: 'door.mp4', src: '/data/videos/door.mp4', video: true };

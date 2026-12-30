@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import RenderDownloads from '../components/media/RenderDownloads.jsx';
+import VideoTimelineRedoButton from '../components/media/VideoTimelineRedoButton.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -135,7 +136,7 @@ function TimelineProjectEditor({ projectId }) {
   };
 
   const ready = !loading && !error && !!project;
-  useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo });
+  useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo, onRedo: undoList.redo });
   useEffect(() => {
     const inspector = inspectorRef.current;
     // Only a tap on a clip in the lanes (no `inPlace`) brings the inspector into view.
@@ -287,6 +288,7 @@ function TimelineProjectEditor({ projectId }) {
                 >
                   <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> <span className="hidden sm:inline">Undo</span>
                 </button>
+                <VideoTimelineRedoButton history={undoList} />
                 {!saveError && (
                   <button type="button" className="port-studio-btn text-xs" disabled={(!unsaved && !nameChanged) || savePending}
                     onClick={() => { if (nameChanged) renameProject(nameDraft); if (unsaved) retrySave(); }}

@@ -346,9 +346,12 @@ still or take. It only reads and calls no model.
 
 - Rehearsal auditions are temporary until you keep them. Keep your original
   files outside the browser.
-- Undo goes back 30 script edits. There is no redo, and saving clears the list.
-- In the Video Timeline, Undo goes back 30 edits of the cut, saved ones too.
-  **Update cut** in Film, or a save from another tab, clears the list.
+- Undo goes back 30 script edits, and Redo makes undone ones again until you make
+  another edit. Saving the script clears both, and typing blocks both. Redo is in
+  the shot editor and on Cmd/Ctrl+Shift+Z (also Ctrl+Y outside macOS).
+- In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
+  cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
+  both.
 - After **Update cut**, the last MP4 still shows the cut before the update. Film
   marks it **Open older render** and offers **Render** until the new cut is
   rendered.

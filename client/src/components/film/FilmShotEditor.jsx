@@ -10,7 +10,7 @@ import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import { ShotEffectFields } from '../musicVideo/shot/ShotTimelineEffects.jsx';
 import { shotEffectLabel, shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { ChevronDown, Undo2, Zap } from '../icons';
+import { ChevronDown, Redo2, Undo2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import { pictureCropStyle } from '../../lib/videoFrame.js';
 import FilmShotFraming from './stage/FilmShotFraming.jsx';
@@ -286,7 +286,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
 }
 
 export default function FilmShotEditor({
-  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, busy, frameAspect,
+  workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
   continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
@@ -434,6 +434,10 @@ export default function FilmShotEditor({
       {lastEdit && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={lastEdit.label}
           onClick={() => lastEdit.undo()}><Undo2 size={14} aria-hidden="true" /> Undo</button>
+      )}
+      {nextEdit && (
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy} title={nextEdit.label}
+          onClick={() => nextEdit.redo()}><Redo2 size={14} aria-hidden="true" /> Redo</button>
       )}
       {!comparing && <TakeChoice take={preview} {...actions} />}
       {unsaved && (
