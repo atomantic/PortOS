@@ -536,6 +536,47 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     } finally { await page.close(); }
   });
 
+  // avatarStyle covers both FullPanel branches: svg renders inline, cyber is a WebGL canvas avatar.
+  it.each([[1280, 800, 'svg'], [1440, 900, 'svg'], [1280, 800, 'cyber']])('keeps the CoS StatusPill clear of the Digital Assistant heading and collapse button on /cos/tasks at %ix%i (avatar %s)', async (width, height, avatarStyle) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        const json = key === '/cos' ? { ...responses[key], config: { avatarStyle } } : Object.hasOwn(responses, key) ? responses[key] : {};
+        return route.fulfill({ json });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=/cos/tasks`, { waitUntil: 'domcontentloaded' });
+      const pill = page.locator('[title][class*="cos-wide:truncate"]');
+      const heading = page.getByText('Digital Assistant', { exact: true });
+      const collapse = page.getByRole('button', { name: 'Collapse Chief of Staff panel', exact: true });
+      // Fail on a missing or hidden element before any geometry comparison can pass vacuously.
+      for (const locator of [pill, heading, collapse]) {
+        await locator.waitFor({ state: 'visible' });
+        expect(await locator.count()).toBe(1);
+      }
+      const [pillBox, headingBox, collapseBox] = await Promise.all([pill, heading, collapse].map(locator => locator.boundingBox()));
+      const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      expect(overlaps(pillBox, headingBox)).toBe(false);
+      expect(overlaps(pillBox, collapseBox)).toBe(false);
+      // The pill's bottom edge must sit above the heading's top edge.
+      expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(headingBox.y);
+    } finally { await page.close(); }
+  });
+
+  it('keeps the CoS tasks page free of horizontal overflow at 390px phone width', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        return route.fulfill({ json: Object.hasOwn(responses, key) ? responses[key] : {} });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=/cos/tasks`, { waitUntil: 'domcontentloaded' });
+      // The Tasks tab starts the mobile panel collapsed, so wait for the always-visible section nav.
+      await page.getByRole('navigation', { name: 'Chief of Staff sections', exact: true }).waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    } finally { await page.close(); }
+  });
+
   it.each([1440, 1024, 390, 320])('keeps chrome flush and card edges inside the scroll body at %i px', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     let billed = false;

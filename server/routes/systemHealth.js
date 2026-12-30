@@ -4,7 +4,6 @@ import os from 'node:os';
 
 import { getSelf } from '../services/instanceIdentity.js';
 
-import { getCurrentVersion } from '../services/updateChecker.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 
@@ -15,6 +14,7 @@ import { isAuthEnabled } from '../services/auth.js';
 import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
 
 import { getBuildIdentity } from '../lib/buildIdentity.js';
+import { getRunningVersion } from '../lib/runningVersion.js';
 import {
   systemHealthWarningParamsSchema, systemHealthWarningDismissSchema, systemHealthThresholdsBodySchema
 } from '../lib/systemHealthValidation.js';
@@ -67,9 +67,8 @@ router.get('/build', asyncHandler(async (req, res) => {
 }));
 
 router.get('/health', asyncHandler(async (req, res) => {
-  const [self, version, authRequired] = await Promise.all([
+  const [self, authRequired] = await Promise.all([
     getSelf().catch(() => null),
-    getCurrentVersion(),
     // Whether the optional password gate is on, so a companion client knows to
     // prompt for a password without a second round-trip to /api/auth/status.
     // This endpoint stays public (ALWAYS_PUBLIC_API_PATHS) so the client can read
@@ -81,7 +80,7 @@ router.get('/health', asyncHandler(async (req, res) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
-    version,
+    version: getRunningVersion(),
     hostname,
     instanceId: self?.instanceId ?? null,
     // Companion-app (PortDeck) instance-identity fields — pre-auth so a native

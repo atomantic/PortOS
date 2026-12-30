@@ -9,7 +9,9 @@ export const isGenericStatusMessage = (message) => GENERIC_MESSAGES.has(message)
 
 // On cos-wide the 320px rail has a 44px collapse button at right-2 (x 268-312).
 // The pill sits at left-2 and is capped at calc(100%-4rem) = 256px, so it ends at
-// x 264 and never reaches that button. Keep these values in sync if either changes.
+// x 264 and never reaches that button. Vertically it spans y 8-30 (top-2 + 22px), so
+// the content container's cos-wide:pt-10 (40px) keeps the "Digital Assistant" eyebrow
+// clear of it. Keep these values in sync if either changes.
 export function StatusPill({ state, message }) {
   const label = state === 'sleeping' ? 'Sleeping' : message.replace(/\.+$/, '');
   return (

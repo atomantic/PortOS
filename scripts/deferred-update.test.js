@@ -199,12 +199,15 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     const keys = ['PORTOS_UPDATE_STOP_FIRST', 'PORTOS_UPDATE_INTERRUPT', 'PORTOS_UPDATE_SETTLE_STOPPED'];
     for (const key of keys) vi.stubEnv(key, '1');
+    // A Node.js update's previous runtime passes through to the script untouched.
+    vi.stubEnv('PORTOS_UPDATE_NODE_RESTORE', '{"pinned":"/example/node"}');
     const launch = vi.fn(completedLaunch(admission));
     try {
       await expect(runDeferredUpdate({ admission, cwd: root, policy, launch, recoverReservations: async () => {},
         observeWork: async () => [], legacyRunning: async () => false, absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     } finally { vi.unstubAllEnvs(); }
     expect(keys.map(key => launch.mock.calls[0][2].env[key])).toEqual(expected);
+    expect(launch.mock.calls[0][2].env.PORTOS_UPDATE_NODE_RESTORE).toBe('{"pinned":"/example/node"}');
   });
 
   it('requires explicit confirmation for observed running work', async () => {

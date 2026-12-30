@@ -85,6 +85,8 @@ router.post('/:id/stop', asyncHandler(async (req, res) => {
 // GET /:id/runs - Run history
 router.get('/:id/runs', asyncHandler(async (req, res) => {
   const { limit } = parsePagination(validateRequest(paginationQuerySchema, req.query), { defaultLimit: 20, maxLimit: 500 });
+  const agent = await featureAgents.getFeatureAgent(req.params.id);
+  if (!agent) throw new ServerError('Feature agent not found', { status: 404, code: 'NOT_FOUND' });
   const runs = await featureAgents.getFeatureAgentRuns(req.params.id, limit);
   res.json(runs);
 }));

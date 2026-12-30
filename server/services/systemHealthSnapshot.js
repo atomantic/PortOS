@@ -7,7 +7,7 @@ import { getPendingTaskIds } from './cos/cosTaskStore.js';
 import { getStatus } from './cos/cosStatusRead.js';
 import { getSelf } from './instanceIdentity.js';
 import { checkHealth } from '../lib/db.js';
-import { getCurrentVersion } from './updateChecker.js';
+import { getRunningVersion } from '../lib/runningVersion.js';
 import { getMemoryStats } from '../lib/memoryStats.js';
 import { fileDescriptorPressureMessage } from '../lib/fileDescriptorPressure.js';
 import { getFileDescriptorPressure } from './fileDescriptorPressure.js';
@@ -122,7 +122,7 @@ function probeHealthInputs() {
     cosProbe('cos-agents', () => getAgents()),
     getSelf().catch(() => null),
     checkHealth().catch(() => ({ connected: false, hasSchema: false, error: 'Health check failed' })),
-    getCurrentVersion().catch(() => null),
+    getRunningVersion(),
     statfs('/').catch((error) => {
       console.error(`❌ Root filesystem health probe failed: ${error.message}`);
       return FAILED_PROBE;

@@ -293,6 +293,15 @@ describe('Feature Agent lifecycle', () => {
     await expect(getFeatureAgentRuns(agent.id)).resolves.toEqual([]);
   });
 
+  it('refuses a traversal id instead of reading run files outside the agent store', async () => {
+    // A run-history file planted beside, not inside, the feature-agent store.
+    const escapeRuns = join(tempRoot, 'cos', 'escape', 'runs');
+    mkdirSync(escapeRuns, { recursive: true });
+    writeFileSync(join(escapeRuns, 'run-x.json'), JSON.stringify({ id: 'run-x', status: 'completed' }));
+    await expect(getFeatureAgentRuns('../escape')).rejects.toThrow(RangeError);
+    await expect(getFeatureAgentRuns('../..')).rejects.toThrow(RangeError);
+  });
+
   it('cancels a queued run before resetting its state and refuses a stale dispatch', async () => {
     const task = generateTaskFromFeatureAgent(agent);
     addTask.mockResolvedValue(task);

@@ -140,6 +140,7 @@ async function populateSandbox(sandbox, {
   const dependencyCalls = join(scratch, 'dependency-calls.log');
   const daemonEnv = join(scratch, 'pm2-privacy.json');
   const startPath = join(scratch, 'pm2-start-path');
+  const startEnv = join(scratch, 'pm2-start-env.json');
   // The PATH of the running server: a folder with tools the updater's own PATH lacks, and a removed one.
   const serverTools = join(scratch, 'server-tools');
   const removedTools = join(scratch, 'removed-tools');
@@ -161,6 +162,7 @@ async function populateSandbox(sandbox, {
 
   installUpdateTestSupervisor(repo, { traceDir: lockfileOnly ? scratch : null, browserRunning: browserStatus === 'online' });
   for (const file of ['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/lib/dependencyReceipts.js', 'scripts/lib/dependencyReconcile.js',
+    'scripts/lib/nodePinRestore.js', 'scripts/lib/envFile.js', 'scripts/lib/envFile.cjs',
     'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'scripts/publish-client-build.js',
     'server/lib/http/instanceAppIcons.js', 'server/lib/pm2Privacy.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
@@ -171,7 +173,7 @@ async function populateSandbox(sandbox, {
   writeFileSync(join(repo, 'ecosystem.config.cjs'), 'module.exports = { apps: [] };\n');
   // Mirror the production ignore rule so update.sh's own runtime log does not
   // turn an otherwise clean synthetic checkout into a dirty one.
-  writeFileSync(join(repo, '.gitignore'), 'data/*\nnode_modules/\ndist/\n/client/.dist-stage-*/\n');
+  writeFileSync(join(repo, '.gitignore'), '.env\ndata/*\nnode_modules/\ndist/\n/client/.dist-stage-*/\n');
   mkdirSync(dirname(servedIndex), { recursive: true });
   writeFileSync(servedIndex, 'old client');
 
@@ -196,7 +198,11 @@ if (args === 'jlist') {
     { name: 'portos-server', pm2_env: { PATH: ${JSON.stringify([serverTools, removedTools].join(delimiter))} } },
   ]));
 }
-if (args.startsWith('start ')) fs.writeFileSync(${JSON.stringify(startPath)}, process.env.PATH);
+if (args.startsWith('start ')) {
+  fs.writeFileSync(${JSON.stringify(startPath)}, process.env.PATH);
+  const { PORTOS_NODE_INTERPRETER: pin = null, PORTOS_UPDATE_NODE_RESTORE: handoff = null } = process.env;
+  fs.writeFileSync(${JSON.stringify(startEnv)}, JSON.stringify({ pin, handoff }));
+}
 if (${privacyDrift} && args === 'update') {
   const { PM2_DISABLE_VERSION_CHECK, PM2_DISCRETE_MODE } = process.env;
   fs.writeFileSync(${JSON.stringify(daemonEnv)}, JSON.stringify({
@@ -473,7 +479,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   }
 
 
-  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, timeline, servedIndex, daemonEnv, startPath, serverTools, removedTools, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
+  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, timeline, servedIndex, daemonEnv, startPath, startEnv, serverTools, removedTools, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
 function terminatePosixTree(rootPid, killSignal) {
