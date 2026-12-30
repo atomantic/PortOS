@@ -66,12 +66,18 @@ export async function deleteVariable(key) {
   return requireToolkit().services.prompts.deleteVariable(key);
 }
 
-export async function buildPrompt(stageName, data = {}) {
+// The one render pipeline behind runs and the preview, so the two cannot differ.
+async function renderStage(stageName, data, { allowBlank = false } = {}) {
   const prompts = requireToolkit().services.prompts;
   const stage = prompts.getStage(stageName);
-  if (!stage) throw new Error(`Stage ${stageName} not found`);
+  if (!stage) {
+    throw Object.assign(new Error(`Stage ${stageName} not found`), { code: 'PROMPT_STAGE_NOT_FOUND' });
+  }
   const rawTemplate = await prompts.getStageTemplate(stageName);
-  if (!rawTemplate) throw new Error(`Template for ${stageName} not found`);
+  // `null` is a missing file and `''` a blank one.
+  if (rawTemplate === null || (!allowBlank && !rawTemplate)) {
+    throw Object.assign(new Error(`Template for ${stageName} not found`), { code: 'PROMPT_TEMPLATE_NOT_FOUND' });
+  }
   // Expand `{{> partial-name }}` references against data/prompts/_partials/
   // BEFORE the variable+section pass so a partial can carry its own
   // {{variables}} that resolve against the same render context as the
@@ -97,8 +103,12 @@ export async function buildPrompt(stageName, data = {}) {
   return isCreativeStage(stageName) ? withCreativeLatitude(rendered) : rendered;
 }
 
+/** Render a stage for a run. A blank template is refused so no run sends an empty prompt. */
+export async function buildPrompt(stageName, data = {}) {
+  return renderStage(stageName, data);
+}
+
+/** Render a stage for the Prompts page, where a blank template previews as `''`. */
 export async function previewPrompt(stageName, testData = {}) {
-  // Delegate to the local buildPrompt so the preview pane in the Prompts
-  // Manager renders with the same engine that production prompts use.
-  return buildPrompt(stageName, testData);
+  return renderStage(stageName, testData, { allowBlank: true });
 }

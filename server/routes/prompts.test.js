@@ -1,15 +1,22 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPromptsService } from '../lib/aiToolkit/prompts.js';
-
-
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { PATHS } from '../lib/fileUtils.js';
+import { buildPrompt, setAIToolkit } from '../services/promptService.js';
+import { CREATIVE_LATITUDE_HEADING } from '../lib/creative/creativeLatitude.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { createPortOSPromptsRoutes } from './prompts.js';
 import { PROTECTED_STAGE_KEYS, SYSTEM_STAGE_KEYS, stageReferencedBy } from '../lib/promptSystemStages.js';
+
+// Stage partials are read from PATHS.data, which must never be the live tree here.
+vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-prompt-preview-') }));
+afterAll(cleanupTempDataRoots);
 
 // Referenced by `server/` source but deliberately NOT in the curated badge
 // set — the case #3335 exists for.
@@ -29,11 +36,14 @@ function makeApp(overrides = {}) {
         getStages: () => STAGES,
         getStage: (name) => STAGES[name] || null,
         getStageTemplate: async () => 'body',
+        getVariables: () => ({}),
         deleteStage,
         ...overrides,
       },
     },
   };
+  // Production hands the route and promptService the same toolkit instance.
+  setAIToolkit(toolkit);
   const app = express();
   app.use(express.json());
   app.use('/api/prompts', createPortOSPromptsRoutes(toolkit));
@@ -74,8 +84,10 @@ it('maps stage create/delete races and preview of blank or missing templates', a
     const creates = await race(() => request(app).post('/api/prompts').send({ stageName: 'example', name: 'Example' }));
     expect(outcomes(creates)).toEqual(['200', ...Array(4).fill('409 CONFLICT')]);
 
+    // An unclassified stage counts as creative, so this also pins that a blank one gets no clause.
     const blank = await request(app).post('/api/prompts/example/preview').send({});
     expect([blank.status, blank.body]).toEqual([200, { preview: '' }]);
+    await expect(buildPrompt('example')).rejects.toMatchObject({ code: 'PROMPT_TEMPLATE_NOT_FOUND' });
 
     await rm(join(dataDir, 'prompts', 'stages', 'example.md'));
     const missing = await request(app).post('/api/prompts/example/preview').send({});
@@ -93,6 +105,33 @@ it('maps stage create/delete races and preview of blank or missing templates', a
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+it('previews a stage with the same text a run sends', async () => {
+  const service = createPromptsService({ dataDir: PATHS.data });
+  await service.init();
+  const partialsDir = join(PATHS.data, 'prompts', '_partials');
+  await mkdir(partialsDir, { recursive: true });
+  await writeFile(join(partialsDir, 'greeting.md'), 'Hello {{project.name}}.');
+  await service.createVariable('tone', { content: 'shared tone' });
+  await service.createVariable('style', { content: 'shared style' });
+  const template = '{{> greeting }} {{tone}}, {{style}}';
+  for (const stageName of ['cos-example', 'cd-example']) {
+    await service.createStage(stageName, { name: 'Example', variables: ['tone', 'style'] }, template);
+  }
+  const { app } = makeApp(service);
+  const testData = { project: { name: 'Example' }, tone: 'caller tone' };
+  const preview = async (stageName) => (
+    (await request(app).post(`/api/prompts/${stageName}/preview`).send({ testData })).body.preview
+  );
+
+  const plain = await preview('cos-example');
+  expect(plain).toBe('Hello Example. caller tone, shared style');
+  expect(plain).toBe(await buildPrompt('cos-example', testData));
+
+  const creative = await preview('cd-example');
+  expect(creative).toContain(CREATIVE_LATITUDE_HEADING);
+  expect(creative).toBe(await buildPrompt('cd-example', testData));
 });
 
 describe('prompts routes — system stages', () => {
@@ -214,7 +253,7 @@ describe('prompts routes — name validation (#9152)', () => {
     createVariable: vi.fn(async () => {}),
     updateVariable: vi.fn(async () => {}),
     getVariable: (k) => (k === 'known' ? { content: 'x' } : null),
-    previewPrompt: vi.fn(async () => 'p'),
+    getStageTemplate: vi.fn(async () => 'p'),
   });
 
   it.each(['..%2Fx', 'a%2Fb', 'Upper', 'has%20space'])('rejects stage param %s with 400 and touches nothing', async (bad) => {
@@ -230,7 +269,7 @@ describe('prompts routes — name validation (#9152)', () => {
       expect(r.body.code).toBe('VALIDATION_ERROR');
     }
     expect(svc.updateStageTemplate).not.toHaveBeenCalled();
-    expect(svc.previewPrompt).not.toHaveBeenCalled();
+    expect(svc.getStageTemplate).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid stageName / variable key on create without writing', async () => {
@@ -263,7 +302,7 @@ describe('prompts routes — name validation (#9152)', () => {
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('NOT_FOUND');
     expect(deleteStage).not.toHaveBeenCalled();
-    expect(svc.previewPrompt).not.toHaveBeenCalled();
+    expect(svc.getStageTemplate).not.toHaveBeenCalled();
     expect(svc.updateVariable).not.toHaveBeenCalled();
   });
 
@@ -272,7 +311,7 @@ describe('prompts routes — name validation (#9152)', () => {
     const { app } = makeApp(svc);
     const preview = await request(app).post('/api/prompts/my-own-stage/preview').send({});
     expect(preview.status).toBe(200);
-    expect(preview.body).toEqual({ preview: 'p' });
+    expect(preview.body.preview).toMatch(/\np$/);
     const update = await request(app).put('/api/prompts/variables/known').send({ content: 'new' });
     expect(update.status).toBe(200);
     expect(svc.updateVariable).toHaveBeenCalledWith('known', expect.objectContaining({ content: 'new' }), { existingOnly: true });
