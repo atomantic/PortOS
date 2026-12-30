@@ -61,7 +61,7 @@ export const EIDOVERSE_CONTROLLER_LIMITS = Object.freeze({
 });
 
 /** What a controller may ask the world to do. Deliberately closed. */
-export const EIDOVERSE_CONTROLLER_EFFECT_KINDS = Object.freeze(['note', 'say', 'augment']);
+const EIDOVERSE_CONTROLLER_EFFECT_KINDS = Object.freeze(['note', 'say', 'augment']);
 
 const effectTextSchema = z.string().trim().min(1).max(EIDOVERSE_CONTROLLER_LIMITS.effectTextMax);
 
@@ -73,7 +73,7 @@ const effectTextSchema = z.string().trim().min(1).max(EIDOVERSE_CONTROLLER_LIMIT
  * per-argument cap) with a tighter length bound, so there is one definition of a
  * legal construction operation.
  */
-export const eidoverseControllerEffectSchema = z.discriminatedUnion('kind', [
+const eidoverseControllerEffectSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('note'), text: effectTextSchema }).strict(),
   z.object({ kind: z.literal('say'), text: effectTextSchema }).strict(),
   z.object({

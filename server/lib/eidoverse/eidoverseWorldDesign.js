@@ -17,7 +17,7 @@ export const EIDOVERSE_WORLD_STATE_SCHEMA_VERSION = 3;
 export const EIDOVERSE_WORLD_DESIGN_VERSION = 3;
 export const EIDOVERSE_ASSET_RECIPE_VERSION = 3;
 export const EIDOVERSE_MAX_LIVE_ENTITIES = 48;
-export const EIDOVERSE_LIBRARY_MODEL_ROOT = 'eidoverse/assets/models/';
+const EIDOVERSE_LIBRARY_MODEL_ROOT = 'eidoverse/assets/models/';
 export const EIDOVERSE_MANAGED_PREFIX = 'portos-design-v2-';
 export const EIDOVERSE_PROJECTION_PREFIX = `${EIDOVERSE_MANAGED_PREFIX}signal-`;
 // The world's self-description rides on one managed convention entity rather
@@ -99,7 +99,7 @@ const assetSlot = ({ preferredPaths, fallbackQueries, requiredTokens, excludedTo
 
 // Paths are preferences, not bundled payloads. Queries allow a future library
 // to satisfy the same semantic role even when its filenames evolve.
-export const EIDOVERSE_ASSET_RECIPE_V2 = Object.freeze({
+const EIDOVERSE_ASSET_RECIPE_V2 = Object.freeze({
   version: 2,
   slots: {
     nexus: assetSlot({
@@ -198,7 +198,7 @@ export const EIDOVERSE_ASSET_SLOTS_BY_DISTRICT = Object.freeze({
   activity: ['activity', 'productivity', 'tree'],
 });
 
-export const EIDOVERSE_PATHS_V2 = Object.freeze(EIDOVERSE_DISTRICTS_V2
+const EIDOVERSE_PATHS_V2 = Object.freeze(EIDOVERSE_DISTRICTS_V2
   .filter(({ id }) => id !== 'nexus')
   .map((district) => ({
     id: `nexus-${district.id}`,

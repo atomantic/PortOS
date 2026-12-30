@@ -12,7 +12,7 @@ import { configuredEidoverseDirectories } from './eidoverseWorldUpgradePreflight
 // bounds the private scratch copy on disk rather than memory.
 export const MAX_MODELS = 256;
 export const MAX_MODEL_BYTES = 256 * 1024 * 1024;
-export const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 const unavailable = reason => ({ status: 'unavailable', reason });
 // Model identifiers come from the save, so quote and bound them before they
 // reach the update error and its history row.

@@ -43,7 +43,7 @@ const FORWARDED_HEADER_NAMES = new Set(['host', 'x-forwarded-host', 'x-forwarded
 const STRIPPED_UPSTREAM_HEADERS = new Set(['authorization', 'x-portos-peer-auth', 'x-eidoverse-guest']);
 const PORTOS_OWNED_COOKIES = new Set(['portos_autofixer_auth', EIDOVERSE_GUEST_COOKIE_NAME]);
 
-export const stripPortosCookies = (cookieHeader) => {
+const stripPortosCookies = (cookieHeader) => {
   const kept = String(cookieHeader ?? '')
     .split(';')
     .map((part) => part.trim())
@@ -72,9 +72,9 @@ export const forwardedHeaders = (req, protocol, targetHost, targetPort) => {
   };
 };
 
-export const requestPathname = (url) => String(url || '').split('?')[0].replace(/\/+$/, '') || '/';
+const requestPathname = (url) => String(url || '').split('?')[0].replace(/\/+$/, '') || '/';
 
-export const writePlainText = (res, status, body, headers = {}) => {
+const writePlainText = (res, status, body, headers = {}) => {
   res.writeHead(status, {
     'content-type': 'text/plain; charset=utf-8',
     'content-length': Buffer.byteLength(body),
@@ -83,7 +83,7 @@ export const writePlainText = (res, status, body, headers = {}) => {
   res.end(body);
 };
 
-export const writeBadGateway = (res) => {
+const writeBadGateway = (res) => {
   if (res.headersSent) {
     res.destroy();
     return;
@@ -98,7 +98,7 @@ export const writeBadGateway = (res) => {
 /**
  * Hostname from the browser Host header. Keeps IPv6 brackets; refuses junk.
  */
-export const requestHostname = (req) => {
+const requestHostname = (req) => {
   const raw = String(req.headers.host || '').trim();
   if (!raw) return null;
   const bracketed = raw.startsWith('[') && raw.includes(']') ? raw.slice(0, raw.indexOf(']') + 1) : null;
@@ -359,7 +359,7 @@ export const embedParentOrigin = (req, protocol, mode = 'bridge') => {
   return hostname ? `${protocol}://${hostname}:${Number(process.env.PORT) || PORTS.API}` : null;
 };
 
-export const serveEmbedConfig = (req, res, protocol, mode = 'bridge') => {
+const serveEmbedConfig = (req, res, protocol, mode = 'bridge') => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     writePlainText(res, 405, 'The PortOS embedding configuration is read-only.', { allow: 'GET, HEAD' });
     return;
@@ -373,7 +373,7 @@ export const serveEmbedConfig = (req, res, protocol, mode = 'bridge') => {
   res.end(body);
 };
 
-export const serveHostDescriptor = async (req, res) => {
+const serveHostDescriptor = async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     writePlainText(res, 405, 'The PortOS host descriptor is read-only.', { allow: 'GET, HEAD' });
     return;
@@ -441,7 +441,7 @@ export const proxyHttpToEidoverse = ({
   req.pipe(upstream);
 };
 
-export const proxyUpgradeToEidoverse = ({
+const proxyUpgradeToEidoverse = ({
   req,
   clientSocket,
   head,
@@ -480,7 +480,7 @@ export const proxyUpgradeToEidoverse = ({
  * Terminate PortOS-owned paths, else reverse-proxy to the sequencer.
  * `pathname` is the upstream path (prefix already stripped for path mounts).
  */
-export const handleEidoverseHttp = ({
+const handleEidoverseHttp = ({
   req,
   res,
   protocol,

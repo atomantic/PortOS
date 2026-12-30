@@ -751,7 +751,7 @@ let queueReconcile = createFileWriteQueue();
  *
  * @returns {Promise<{armed: boolean, scheduled: boolean, changed: boolean}>}
  */
-export function reconcileEidoverseControllerTicks({ reason = 'unspecified' } = {}) {
+function reconcileEidoverseControllerTicks({ reason = 'unspecified' } = {}) {
   const run = () => reconcileOnce(reason);
   return queueReconcile(run);
 }

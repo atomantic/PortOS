@@ -9,7 +9,7 @@ import { canonicalStringify, isPlainObject } from '../objects.js';
 import { describeJsonPath, federationSafetyFindings, walkJsonText } from '../federationSafety.js';
 
 /** Ownership layers, widest-shared first. See the module header. */
-export const EIDOVERSE_FOUNDATION_LAYERS = Object.freeze(['runtime', 'baseline', 'vernacular']);
+const EIDOVERSE_FOUNDATION_LAYERS = Object.freeze(['runtime', 'baseline', 'vernacular']);
 
 /** Anything authored on this install starts local. Promotion is explicit. */
 export const DEFAULT_EIDOVERSE_FOUNDATION_LAYER = 'vernacular';
@@ -142,7 +142,7 @@ const instanceIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+
  * travel with a promote envelope — nothing here widens what crosses the federation layer, it only
  * remembers, locally, an edge between two envelopes this install already saw.
  */
-export const foundationInheritanceEdgeSchema = z.object({
+const foundationInheritanceEdgeSchema = z.object({
   type: z.literal('inherited-from'),
   originInstanceId: instanceIdSchema,
   foundationId: foundationIdSchema,
@@ -172,7 +172,7 @@ export const foundationDerivationEdgeSchema = z.object({
  * ledger, so no caller (a route body, a mind tool, a hand-edited file) can mint a derivation edge
  * pointing at a fingerprint or a moment this install never saw.
  */
-export const foundationDerivationClaimSchema = z.object({
+const foundationDerivationClaimSchema = z.object({
   originInstanceId: instanceIdSchema,
   foundationId: foundationIdSchema,
 }).strict();
@@ -191,7 +191,7 @@ const foundationCoreShape = {
 };
 
 /** The local ledger record. `style` stays here and never leaves the install. */
-export const eidoverseFoundationRecordSchema = z.object({
+const eidoverseFoundationRecordSchema = z.object({
   ...foundationCoreShape,
   contributionId: contributionIdSchema,
   id: foundationIdSchema,
@@ -387,7 +387,7 @@ function scannableCandidate(candidate) {
  * fingerprint uses, so key order and whitespace never decide whether two bodies are "the same
  * work".
  */
-export function foundationBodyDigest(body) {
+function foundationBodyDigest(body) {
   return createHash('sha256').update(canonicalStringify(body ?? {})).digest('hex');
 }
 
