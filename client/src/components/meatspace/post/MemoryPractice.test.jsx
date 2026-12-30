@@ -12,7 +12,6 @@ import MemoryPractice, {
   checkSpacedAnswer,
 } from './MemoryPractice';
 import { memoryPracticeSchema } from '../../../../../server/lib/post/postValidation.js';
-import { resolveElementOutcomes } from '../../../../../server/services/meatspace/meatspacePostMemory/mastery.js';
 
 const { submitMemoryPractice, getChunkMastery, getMemoryItem, attestMemoryMastery } = vi.hoisted(() => ({
   submitMemoryPractice: vi.fn(),
@@ -731,7 +730,7 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     expect(payload.results.map(({ correct, chunkId }) => [correct, chunkId])).toEqual([[true, 'chunk-1'], [true, 'chunk-2'], [true, 'chunk-2']]);
   });
 
-  it('attaches target line elements only in sequence mode, omits empty elements, and keeps 0-based chunkId without element mastery changes in fill-blank', async () => {
+  it('attaches target line elements only in sequence mode, omits empty elements, and keeps 0-based chunkId without elements in fill-blank', async () => {
     const elementsItem = {
       id: 'elements-song',
       title: 'The Elements Song',
@@ -762,15 +761,38 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     }
     await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
     const [, seqPayload] = submitMemoryPractice.mock.calls[0];
-    expect(seqPayload.results.map(r => r.chunkId)).toEqual(['chunk-1', 'chunk-2', 'chunk-2']);
-    expect(seqPayload.results[0].elements).toEqual(['He', 'Li']);
-    expect(Object.hasOwn(seqPayload.results[1], 'elements')).toBe(false);
-    expect(seqPayload.results[2].elements).toEqual(['Be']);
-    expect(seqPayload.results.flatMap(r => resolveElementOutcomes(elementsItem, r))).toEqual([
-      ['He', true],
-      ['Li', true],
-      ['Be', true],
+    expect(memoryPracticeSchema.safeParse(seqPayload).success).toBe(true);
+    expect(seqPayload.mode).toBe('sequence');
+    expect(seqPayload.chunkId).toBeNull();
+    expect(seqPayload.results).toEqual([
+      {
+        chunkId: 'chunk-1',
+        correct: true,
+        word: 'Helium',
+        element: null,
+        elements: ['He', 'Li'],
+        expected: 'Helium and Lithium',
+        answered: 'Helium and Lithium',
+      },
+      {
+        chunkId: 'chunk-2',
+        correct: true,
+        word: 'Plain',
+        element: null,
+        expected: 'Plain bridge line',
+        answered: 'Plain bridge line',
+      },
+      {
+        chunkId: 'chunk-2',
+        correct: true,
+        word: 'Beryllium',
+        element: null,
+        elements: ['Be'],
+        expected: 'Beryllium finale',
+        answered: 'Beryllium finale',
+      },
     ]);
+    expect(Object.hasOwn(seqPayload.results[1], 'elements')).toBe(false);
     unmount();
 
     submitMemoryPractice.mockClear();
@@ -781,10 +803,16 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     }
     await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
     const [, fillPayload] = submitMemoryPractice.mock.calls[0];
+    expect(memoryPracticeSchema.safeParse(fillPayload).success).toBe(true);
     expect(fillPayload.mode).toBe('fill-blank');
-    expect(fillPayload.results.map(r => r.chunkId)).toEqual(['chunk-1', 'chunk-1', 'chunk-2', 'chunk-2']);
+    expect(fillPayload.chunkId).toBeNull();
+    expect(fillPayload.results).toEqual([
+      { chunkId: 'chunk-1', correct: false, word: expect.any(String), element: null, expected: expect.any(String), answered: '' },
+      { chunkId: 'chunk-1', correct: false, word: expect.any(String), element: null, expected: expect.any(String), answered: '' },
+      { chunkId: 'chunk-2', correct: false, word: expect.any(String), element: null, expected: expect.any(String), answered: '' },
+      { chunkId: 'chunk-2', correct: false, word: expect.any(String), element: null, expected: expect.any(String), answered: '' },
+    ]);
     expect(fillPayload.results.every(r => !Object.hasOwn(r, 'elements'))).toBe(true);
-    expect(fillPayload.results.flatMap(r => resolveElementOutcomes(elementsItem, r))).toEqual([]);
   });
 
   it('normalizes oversized/invalid historical line elements without dropping chunk scores', async () => {

@@ -3700,4 +3700,48 @@ describe('standalone practice first-attempt unhinted scoring', () => {
     expect(resolveElementOutcomes(ELEMENTS_SONG, { elements: ['H', 'He'], answered: 'Hydrogen Helium', correct: true, retry: true })).toEqual([]);
     expect(resolveElementOutcomes(ELEMENTS_SONG, { element: 'H', correct: true })).toEqual([['H', true]]);
   });
+
+  it('resolveElementOutcomes credits target-line elements for sequence payloads and returns [] for fill-blank payloads without elements', () => {
+    const sequenceResults = [
+      {
+        chunkId: 'chunk-1',
+        correct: true,
+        word: 'Helium',
+        element: null,
+        elements: ['He', 'Li'],
+        expected: 'Helium and Lithium',
+        answered: 'Helium and Lithium',
+      },
+      {
+        chunkId: 'chunk-2',
+        correct: true,
+        word: 'Plain',
+        element: null,
+        expected: 'Plain bridge line',
+        answered: 'Plain bridge line',
+      },
+      {
+        chunkId: 'chunk-2',
+        correct: true,
+        word: 'Beryllium',
+        element: null,
+        elements: ['Be'],
+        expected: 'Beryllium finale',
+        answered: 'Beryllium finale',
+      },
+    ];
+    expect(sequenceResults.flatMap(r => resolveElementOutcomes(ELEMENTS_SONG, r))).toEqual([
+      ['He', true],
+      ['Li', true],
+      ['Be', true],
+    ]);
+
+    const fillBlankResults = [
+      { chunkId: 'chunk-1', correct: false, word: 'Hydrogen', element: null, expected: 'Hydrogen', answered: '' },
+      { chunkId: 'chunk-1', correct: true, word: 'Helium', element: null, expected: 'Helium', answered: 'Helium' },
+      { chunkId: 'chunk-2', correct: false, word: 'Plain', element: null, expected: 'Plain', answered: '' },
+      { chunkId: 'chunk-2', correct: true, word: 'Beryllium', element: null, expected: 'Beryllium', answered: 'Beryllium' },
+    ];
+    expect(fillBlankResults.flatMap(r => resolveElementOutcomes(ELEMENTS_SONG, r))).toEqual([]);
+  });
 });
