@@ -22,6 +22,30 @@ describe('X age growth panel', () => {
     expect(screen.getByRole('link', { name: 'Open post' })).toHaveAttribute('href', posts[0].sourceUrl);
   });
 
+  it('connects invalid observation fields and save failures to their explanatory messages', async () => {
+    const user = userEvent.setup();
+    addXObservation.mockRejectedValueOnce(new Error('Observation already recorded'));
+    render(<XAgeGrowthPanel accountId="a" ageGrowth={{ posts, cohorts: [], recent: [], postLimit: 100 }} onSaved={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Record analytics' }));
+    await user.selectOptions(screen.getByLabelText('Original post'), '123');
+    const time = screen.getByLabelText('Observed at (local time)');
+    fireEvent.change(time, { target: { value: '2025-12-30T12:00:00' } });
+    expect(time).toHaveAttribute('aria-invalid', 'true');
+    expect(time).toHaveAccessibleDescription('Choose a time after publication and not in the future.');
+    fireEvent.change(time, { target: { value: '2026-01-02T12:00:00' } });
+    const impressions = screen.getByLabelText('Impressions');
+    fireEvent.change(impressions, { target: { value: '-1' } });
+    expect(impressions).toHaveAttribute('aria-invalid', 'true');
+    expect(impressions).toHaveAccessibleDescription('Enter a whole count from 0 to 2,147,483,647.');
+    expect(screen.getByRole('button', { name: 'Record observation' })).toBeDisabled();
+    fireEvent.change(impressions, { target: { value: '1' } });
+    await user.click(screen.getByRole('button', { name: 'Record observation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Observation already recorded');
+    expect(screen.getByRole('button', { name: 'Record observation' }).closest('form')).toHaveAccessibleDescription('Observation already recorded');
+    fireEvent.change(impressions, { target: { value: '2' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('records a manual snapshot only when time and counts were provided, sending blanks as null and zero as zero', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
