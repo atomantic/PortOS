@@ -261,6 +261,35 @@ machines too.
 Preparing or rendering a cut uploads nothing. Publish the film yourself, then add
 the release link to the project.
 
+### Fit music to cut
+
+When a score is longer than the picture, a plain trim loses its ending. In Video
+Timeline, select the audio track and choose **Fit music to cut**. PortOS listens
+to the score on this machine and offers up to five places where whole beats can
+leave its middle. The start and end you keep are not touched, and nothing is
+stretched or repeated.
+
+- **Fitted length** is the picture left after the track starts. **Keep start**
+  and **Keep end** protect the opening and the ending, and **Join fade** sets
+  the crossfade. Each change plans again.
+- **Hear the join** plays three seconds on each side of the join. **Hear it all**
+  plays the whole score. Switch between **Fitted** and **Original** to compare.
+  Both play your original file, so nothing is written yet.
+- **Apply** writes a new WAV to the music library and puts it on the track from
+  its source offset 0. The track keeps its start, volume and fades. One **Undo**
+  brings the original back, and the new file stays in the library. The WAV's
+  comment tag records the source, ranges and join it was made from.
+
+A fit ends up to half a second early and never more than one frame (1/24 s) late.
+The written file is within 0.01 s of its plan. A join that removes whole bars is
+rated **strong** when both sides match closely. One that shifts the bar is only
+**fair**.
+
+PortOS refuses, and says why, when the score is silent, has no steady beat, holds
+no two places that sound alike, is five minutes or longer, or has no readable
+length. It also refuses when the fit would run into the next audio track. Set
+**Duration** and **Fade out** by hand in those cases.
+
 ## Review and generate
 
 A take is one still or clip filed under a shot. The first take that you have not

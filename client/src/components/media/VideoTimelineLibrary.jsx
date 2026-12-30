@@ -63,6 +63,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
 
   const playClip = useCallback((clip) => {
     playersRef.current.stopCut?.();
+    playersRef.current.stopFit?.();
     setPlaying({ kind: 'clip', id: clip.id });
   }, [playersRef]);
   const reportClipError = useCallback(() => {
@@ -87,6 +88,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       audio.src = src;
     }
     playersRef.current.stopCut?.();
+    playersRef.current.stopFit?.();
     const request = audio.play();
     playRequestRef.current = request;
     setPlaying({ kind: 'song', id: track.filename });

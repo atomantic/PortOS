@@ -7,11 +7,13 @@
  */
 
 import { createBodySchema, projectListQuerySchema, renderBodySchema, updateBodySchema, releaseSongSchema } from '../lib/video/videoTimelineValidation.js';
+import { musicFitApplySchema, musicFitPlanSchema } from '../lib/musicFitValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
+import { abortSignalFromResponse } from '../lib/requestAbort.js';
 import {
   listProjects,
   listProjectSummaries,
@@ -85,6 +87,19 @@ router.delete('/projects/:id', asyncHandler(async (req, res) => {
 router.post('/projects/:id/render', asyncHandler(async (req, res) => {
   const { again = false } = validateRequest(renderBodySchema, req.body ?? {});
   res.json(await renderProject(req.params.id, { refuseUnchanged: !again }));
+}));
+
+// Fit music to cut. The plan writes nothing; apply writes one library file and leaves the project alone. A closed request cancels either.
+router.post('/projects/:id/music-fit/plan', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicFitPlanSchema, req.body);
+  const { planTimelineMusicFit } = await import('../services/videoTimeline/musicFit.js');
+  res.json(await planTimelineMusicFit(req.params.id, input, { signal: abortSignalFromResponse(res) }));
+}));
+
+router.post('/projects/:id/music-fit/apply', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicFitApplySchema, req.body);
+  const { applyTimelineMusicFit } = await import('../services/videoTimeline/musicFit.js');
+  res.status(201).json(await applyTimelineMusicFit(req.params.id, input, { signal: abortSignalFromResponse(res) }));
 }));
 
 router.post('/:jobId/cancel', (req, res) => {

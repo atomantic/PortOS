@@ -10,6 +10,7 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
+import FitMusicToCut from '../components/media/FitMusicToCut';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
@@ -398,6 +399,12 @@ function TimelineProjectEditor({ projectId }) {
               patchLane={patchLane}
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}
+              bedTools={selection?.lane === 'audio' && selected && !isBedMissing(selected) && segments.length > 0 ? (
+                <FitMusicToCut
+                  key={selected._key} projectId={projectId} bed={selected} bedName={bedName(selected)} tracks={audio.tracks} total={total}
+                  flush={flushForRender} playersRef={playersRef} refreshLibrary={library.retryMusic} updateLanes={updateLanes}
+                />
+              ) : null}
             />
           )}
           {/* The library follows the settings when stacked and moves into
