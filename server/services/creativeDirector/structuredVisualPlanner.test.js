@@ -244,20 +244,36 @@ describe('commission subject design', () => {
     expect(plan.steps[1].args.params.prompt).toContain(description);
   });
 
-  it('tells the designer what a sheet renderer with a prompt limit leaves, and refuses a design over it', async () => {
+  it('tells the designer what a sheet renderer with a prompt limit leaves, and saves no plan with a prompt over it', async () => {
     mocks.current.commissionProduction.references = { mode: 'higgsfield', modelId: 'z-image/turbo' };
     const reply = description => ({ text: JSON.stringify({ designs: [{ ...designs[0], description }, designs[1]] }) });
-    mocks.run.mockResolvedValueOnce(reply('Red coat. '.repeat(80)));
+    mocks.run.mockResolvedValueOnce(reply('Red coat. '.repeat(80))).mockResolvedValueOnce({ text: render });
     expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(false);
     const [, max, room] = mocks.run.mock.calls[0][0].prompt.match(/at most (\d+) characters, which leaves (\d+)/);
     expect(max).toBe('800');
-    expect(mocks.current.failureReason).toContain(`Z-Image Turbo leaves room for ${room}`);
+    expect(mocks.current.failureReason).toMatch(/The prompt for sheet-2 is \d+ characters\. Z-Image Turbo takes at most 800\./);
     expect(mocks.setPlan).not.toHaveBeenCalled();
 
     mocks.current.status = 'planning';
     mocks.run.mockResolvedValueOnce(reply('x'.repeat(room - designs[0].name.length))).mockResolvedValueOnce({ text: render });
     expect(await runStructuredVisualPlanner(mocks.current, {})).toBe(true);
     expect(mocks.setPlan.mock.calls[0][1].steps[1].args.params.prompt).toHaveLength(800);
+  });
+
+  it('counts existing subjects, the opening frame and a folded negative prompt against the picked image model', () => {
+    const zImage = { mode: 'higgsfield', modelId: 'z-image/turbo' };
+    const cast = { openingFrame: true, references: zImage, subjects: [{ ...production.subjects[0], description: 'Red coat' }] };
+    const clip = { ...project('video'), commissionProduction: cast };
+    const plan = openingPrompt => JSON.stringify({ openingPrompt, renders: [video()] });
+    expect(() => parseVisualCommissionPlan(plan('x'.repeat(801)), clip)).toThrow('opening-frame');
+    cast.subjects[0].description = 'x'.repeat(800);
+    expect(() => parseVisualCommissionPlan(plan('The pier.'), clip)).toThrow('sheet-1');
+    clip.plan = { steps: [{ stepId: 'sheet-1', toolName: 'media_enqueueImageJob', status: 'done', args: { params: { prompt: 'x'.repeat(900) } }, dependsOn: [] }] };
+    expect(parseVisualCommissionPlan(plan('x'.repeat(800)), clip).steps).toHaveLength(3);
+    const still = { ...project('image', { imageCount: 1 }), renderBackend: { image: zImage } };
+    const render = negativePrompt => reply({ ...image('x'.repeat(790)), params: { prompt: 'x'.repeat(790), negativePrompt } });
+    expect(() => parseVisualCommissionPlan(render('blurred'), still)).toThrow('with its negative prompt');
+    expect(parseVisualCommissionPlan(render(''), still).steps).toHaveLength(1);
   });
 
   it('says in plain words what was wrong with a reply', async () => {

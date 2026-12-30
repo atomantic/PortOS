@@ -44,9 +44,11 @@ export function productionIssue(production, { targetAbility, sketchSet, universe
 // The server expands counts before planning. Step ids refer to those stable slots, including on re-plan.
 export const sheetStepId = index => `sheet-${index + 1}`;
 
-// The renderer picked for a reference sheet, or for the opening frame when no subject is given.
-// Null follows the install's image defaults.
-export function referencePin(production, subject) {
+// The image renderer picked for a step. Null follows the install's image defaults.
+export function imageStepPin(project, stepId) {
+  const production = project.commissionProduction;
+  const subject = production?.subjects.find((s, index) => s.sheet && stepId === sheetStepId(index));
+  if (!production || (!subject && stepId !== OPENING_FRAME)) return project.renderBackend?.image ?? null;
   const pin = subject?.type === 'character' && production.castSheets ? production.castSheets : production.references;
   return pin && pin.mode !== 'auto' ? pin : null;
 }

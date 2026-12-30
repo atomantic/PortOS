@@ -8,7 +8,7 @@ import { BIBLE_LIMITS } from '../../lib/bibleLimits.js';
 import { DESC_LIMIT } from '../../lib/universe/universeBibleLimits.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../../lib/musicVideo/musicVideoSubjectLimits.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { OPENING_FRAME, destinationFor, referencePin, sheetStepId } from '../../lib/creative/commissionProduction.js';
+import { OPENING_FRAME, destinationFor, imageStepPin, sheetStepId } from '../../lib/creative/commissionProduction.js';
 import { hostedImagePromptLimit } from '../../lib/image/imageGenCapabilities.js';
 
 export function subjectContext({ subjects, universeName, canon, destination, projectText }) {
@@ -28,8 +28,9 @@ const missingDesigns = production => production.subjects.flatMap((s, i) => s.sou
 
 // A sheet prompt carries the design next to the owner's own style and direction, so a renderer with a
 // prompt limit leaves the design only the rest. Null when the sheet's renderer states no limit.
-function sheetRoom(project, subject) {
-  const limit = subject.sheet && hostedImagePromptLimit(referencePin(project.commissionProduction, subject) || {});
+function sheetRoom(project, slot) {
+  const subject = project.commissionProduction.subjects[slot - 1];
+  const limit = subject.sheet && hostedImagePromptLimit(imageStepPin(project, sheetStepId(slot - 1)) || {});
   if (!limit) return null;
   const room = limit.max - sheetPrompt(project, { ...subject, name: ' ', description: ' ' }).length + 2;
   if (room < 1) {
@@ -51,7 +52,7 @@ export function designPrompt(project) {
   const slots = missingDesigns(production);
   if (!slots.length) return null;
   const limits = slots.flatMap(slot => {
-    const limit = sheetRoom(project, production.subjects[slot - 1]);
+    const limit = sheetRoom(project, slot);
     return limit ? [`${limit.label} renders the reference sheet for slot ${slot}. It takes at most ${limit.max} characters, which leaves ${limit.room} for that slot's name and description together.`] : [];
   });
   return [
@@ -67,8 +68,7 @@ export function designPrompt(project) {
   ].join('\n\n');
 }
 
-export function parseDesigns(text, project) {
-  const production = project.commissionProduction;
+export function parseDesigns(text, production) {
   const slots = missingDesigns(production);
   const design = z.object({
     slot: z.number().int(), name: z.string().trim().min(1).max(BIBLE_LIMITS.NAME_MAX), description: z.string().trim().min(1),
@@ -82,16 +82,24 @@ export function parseDesigns(text, project) {
     const key = `${subject.type}:${data.name.toLowerCase()}`;
     if (names.has(key)) throw new Error('The designer repeated a subject name. Give each new subject a distinct role.');
     names.add(key);
-    const limit = sheetRoom(project, subject);
-    const length = data.name.length + data.description.length;
-    if (limit && length > limit.room) {
-      throw new ServerError(`The design for ${data.name} is ${length} characters. ${limit.label} leaves room for ${limit.room} on its reference sheet.`, { status: 409, code: 'COMMISSION_SHEET_PROMPT' });
-    }
     return {
       ...subject, name: data.name, description: data.description,
       ...(subject.source === 'new' ? { ingredientId: `cat-${ingredientIdPrefix(subject.type)}-${randomUUID()}` } : {}),
     };
   });
+}
+
+// Refused before the plan is saved, so no earlier step renders ahead of one its model cannot take.
+export function assertImagePromptsFit(project, steps) {
+  for (const { stepId, toolName, status, args } of steps) {
+    const limit = toolName === 'media_enqueueImageJob' && status !== 'done' && hostedImagePromptLimit(imageStepPin(project, stepId) || {});
+    if (!limit) continue;
+    const { prompt, negativePrompt } = args.params;
+    const { length } = negativePrompt?.trim() ? `${prompt}\nAvoid: ${negativePrompt.trim()}` : prompt;
+    if (length > limit.max) {
+      throw new ServerError(`The prompt for ${stepId} is ${length} characters${negativePrompt?.trim() ? ' with its negative prompt' : ''}. ${limit.label} takes at most ${limit.max}.`, { status: 409, code: 'COMMISSION_IMAGE_PROMPT' });
+    }
+  }
 }
 
 export async function deckInstructions(project) {

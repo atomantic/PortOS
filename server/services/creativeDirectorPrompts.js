@@ -37,7 +37,7 @@ import { FRAME_OPTIONS, fpsForModel, frameOptionsForModel } from '../lib/video/v
 import { GENERATION_KEY_DEFS } from '../lib/creative/creativeCommissionSpec.js';
 import { videoShotClipOptions } from '../lib/hostedVideoClipOptions.js';
 import { hostedImagePromptLimit } from '../lib/image/imageGenCapabilities.js';
-import { destinationFor, referencePin } from '../lib/creative/commissionProduction.js';
+import { OPENING_FRAME, destinationFor, imageStepPin } from '../lib/creative/commissionProduction.js';
 
 // Shared project-block view used by both prompt stages. Defaults out
 // nullable fields to `''` so the templates' `{{#x}}`/`{{^x}}` Mustache-spec
@@ -260,7 +260,7 @@ export async function buildVisualCommissionPlanPrompt(project, { toolName, remai
     : 'Do not include negativePrompt; this renderer does not support it.';
   const production = project.commissionProduction;
   const imageLimit = pin => hostedImagePromptLimit(pin || {})?.max;
-  const openingLimit = needsOpeningPrompt(project) && imageLimit(referencePin(production));
+  const openingLimit = needsOpeningPrompt(project) && imageLimit(imageStepPin(project, OPENING_FRAME));
   const draftMax = destinationFor(production?.destination)?.draftMax;
   const render = isVideo ? view.render : { promptMaxChars: imageLimit(project.renderBackend?.image), aspectRatio: view.render.aspectRatio, quality: view.render.quality, width: view.render.width, height: view.render.height, backend: project.renderBackend?.image ?? 'install default' };
   const prompt = [

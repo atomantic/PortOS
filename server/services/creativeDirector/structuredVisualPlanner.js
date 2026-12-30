@@ -1,6 +1,6 @@
 /** Image/video commission planning is a data-only completion, not a CoS agent. */
 import { destinationFor, productionReferenceIds } from '../../lib/creative/commissionProduction.js';
-import { designPrompt, needsOpeningPrompt, parseDesigns, projectDraftInstruction, referenceSteps } from '../creativeCommissions/productionPlan.js';
+import { assertImagePromptsFit, designPrompt, needsOpeningPrompt, parseDesigns, projectDraftInstruction, referenceSteps } from '../creativeCommissions/productionPlan.js';
 import { randomUUID } from 'node:crypto';
 import { z, ZodError } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -75,6 +75,7 @@ function parseVisualCommissionReply(text, project, { supportsNegativePrompt = tr
       stepId: missing[index]?.stepId ?? nextId(), toolName, args: { params }, dependsOn,
     }))],
   });
+  assertImagePromptsFit(project, plan.steps);
   return { plan, projectText: reply.projectText };
 }
 
@@ -139,7 +140,7 @@ export async function runStructuredVisualPlanner(project, assignment, { videoBac
       const pin = await commissionDesignPin(fresh.commissionId);
       const designer = pin ? await resolveVisualCommissionWriter(pin) : writer;
       const reply = await complete(designer, design, 'creative-visual-commission-design');
-      const subjects = parseDesigns(reply, fresh);
+      const subjects = parseDesigns(reply, fresh.commissionProduction);
       fresh = { ...fresh, commissionProduction: { ...fresh.commissionProduction, subjects } };
     }
     const { toolName, remaining, prior } = requestShape(fresh);

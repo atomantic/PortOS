@@ -68,7 +68,7 @@ describe('commission catalog production', () => {
     const production = await resolveCommissionProduction(input, universe);
     expect(production.subjects[0]).toMatchObject({ name: 'Keeper', description: 'Gold hat', thumbnail: 'gold.png', ingredientId: keeper.id });
     const designs = ['Pilot', 'Deckhand', 'Lagoon', 'Compass'].map((name, i) => ({ slot: i + 2, name, description: 'Golden ' + name }));
-    const subjects = parseDesigns(JSON.stringify({ designs }), { commissionProduction: production });
+    const subjects = parseDesigns(JSON.stringify({ designs }), production);
     expect(subjects[3].ingredientId).toBeUndefined();
     expect(io.own).not.toHaveBeenCalled();
     const project = { id: 'cd-1', commissionProduction: { ...production, subjects } };
@@ -145,7 +145,7 @@ describe('commission catalog production', () => {
 
   it('can save to the catalog alone when the universe supplies only a look', async () => {
     const production = await resolveCommissionProduction(commission({ subjects: [{ type: 'place', source: 'new' }] }), universe);
-    const subjects = parseDesigns('{"designs":[{"slot":1,"name":"Bay","description":"Still water"}]}', { commissionProduction: production });
+    const subjects = parseDesigns('{"designs":[{"slot":1,"name":"Bay","description":"Still water"}]}', production);
     await fileCommissionCast({ id: 'cd-1', commissionProduction: { ...production, subjects } });
     expect(io.create).toHaveBeenCalledWith(expect.objectContaining({ type: 'place', name: 'Bay' }));
     expect(io.own).not.toHaveBeenCalled();
