@@ -729,7 +729,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               onClearExternalPendingStart={() => setPendingStart(null)}
               onResumeRun={() => {
                 setPendingStart(null);
-                navigate(`/post/session/run${location.search}`);
+                navigate(`/post/session/run${buildReturnToQuery(location.search)}`);
               }}
               onDiscardRun={() => {
                 setPendingStart(null);

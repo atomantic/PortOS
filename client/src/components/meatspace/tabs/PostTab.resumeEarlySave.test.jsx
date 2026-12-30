@@ -488,7 +488,7 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     expect(api.submitPostSession).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves location.search query params when resuming an active run from the launcher', async () => {
+  it('preserves only validated returnTo on resume and shows normal full-test results instead of auto-navigating', async () => {
     await openLauncher();
 
     fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
@@ -499,7 +499,19 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     await settle();
 
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
-    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?start=one&returnTo=%2Freview'));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?returnTo=%2Freview'));
+
+    // Complete the resumed full test and verify normal results stay on screen (no one-drill auto-navigation).
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish & save completed drills' }));
+
+    expect(await screen.findByText('Saved to history')).toBeInTheDocument();
+    expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?returnTo=%2Freview');
+
+    // Completing via Done navigates to the saved session detail while retaining returnTo.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/saved-early?returnTo=%2Freview'));
   });
 
   it('shows the Foundation Benchmark card on live PostSessionResults with preserved returnTo when benchmark is due', async () => {

@@ -634,4 +634,73 @@ describe('PostSessionResults Foundation Benchmark CTA', () => {
     expect(getPostRecommendations).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
   });
+
+  it('hides the Foundation Benchmark card while saving, when manual save is needed, or on save error, and shows it after save succeeds', async () => {
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      benchmark: { due: true },
+    });
+
+    // Hidden while save is in flight.
+    const { rerender } = render(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'saving', runGeneration: 1 })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when lapsed with no recorded answers (requires manual opt-in save).
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({
+            state: 'complete',
+            lapsed: true,
+            drillResults: [{ type: 'multiplication', score: 0, questions: [] }],
+            runGeneration: 2,
+          })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when auto-save fails with an error; appears once a retry saves the run.
+    const saveSession = vi.fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValueOnce({ id: 'sess-retry' });
+    const onSaved = vi.fn();
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          key="retry-run"
+          session={makeSession({
+            state: 'complete',
+            runGeneration: 3,
+            saveSession,
+          })}
+          conditions={{}}
+          returnPath="/review"
+          onSaved={onSaved}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('disk full');
+    expect(getPostRecommendations).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Retrying via Save Session clears the error, persists the run, and unlocks the benchmark card.
+    fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
+    const link = await screen.findByRole('link', { name: 'Start Foundation Benchmark' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=benchmark&returnTo=%2Freview');
+    expect(getPostRecommendations).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith({ id: 'sess-retry' }, { continueDaily: false });
+  });
 });

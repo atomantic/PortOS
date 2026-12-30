@@ -112,7 +112,7 @@ export default function PostSessionResults({
 
   const isFinishedState = state === 'complete' || state === 'saving' || state === 'saved';
   const showActions = isFinishedState && !(autoNavigate && isSavingInFlight);
-  const shouldCheckBenchmarkDue = showActions && !benchmark && !isTraining;
+  const shouldCheckBenchmarkDue = showActions && isSaved && !isSavingInFlight && !benchmark && !isTraining;
   const weakDrill = !isTraining ? findLowestScoringWeakDrill(drillResults) : null;
 
   useEffect(() => {
