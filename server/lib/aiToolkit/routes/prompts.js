@@ -19,6 +19,13 @@ export function createPromptsRoutes(promptsService, { Router, asyncHandler, Serv
     return result.data;
   };
 
+  const rethrowPromptError = (error) => {
+    if (error.code === 'PROMPT_STAGE_NOT_FOUND' || error.code === 'PROMPT_TEMPLATE_NOT_FOUND') {
+      throw new ServerError(error.message, { status: 404, code: 'NOT_FOUND' });
+    }
+    throw error;
+  };
+
   router.get('/stages', asyncHandler(async (req, res) => {
     const stages = promptsService.getStages();
     res.json(stages);
@@ -39,11 +46,11 @@ export function createPromptsRoutes(promptsService, { Router, asyncHandler, Serv
     const { config, template } = parseBody(promptStageUpdateBodySchema, req.body, 'stage data');
 
     if (config && template) {
-      await promptsService.updateStageConfig(req.params.name, config, template);
+      await promptsService.updateStageConfig(req.params.name, config, template).catch(rethrowPromptError);
     } else if (config) {
-      await promptsService.updateStageConfig(req.params.name, config);
+      await promptsService.updateStageConfig(req.params.name, config).catch(rethrowPromptError);
     } else if (template) {
-      await promptsService.updateStageTemplate(req.params.name, template);
+      await promptsService.updateStageTemplate(req.params.name, template).catch(rethrowPromptError);
     }
 
     const updated = promptsService.getStage(req.params.name);
@@ -53,7 +60,8 @@ export function createPromptsRoutes(promptsService, { Router, asyncHandler, Serv
   }));
 
   router.post('/stages/:name/preview', asyncHandler(async (req, res) => {
-    const preview = await promptsService.previewPrompt(req.params.name, parseBody(promptPreviewBodySchema, req.body, 'preview data'));
+    const testData = parseBody(promptPreviewBodySchema, req.body, 'preview data');
+    const preview = await promptsService.previewPrompt(req.params.name, testData).catch(rethrowPromptError);
     res.json({ preview });
   }));
 

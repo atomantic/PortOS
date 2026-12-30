@@ -66,6 +66,7 @@ describe('AI Toolkit prompt persistence', () => {
   });
 
   it('serializes stage writes while allowing variables to save independently', async () => {
+    await writeToDisk(configPath, { stages: { example: {} } });
     await service.init();
     const started = Promise.withResolvers();
     const release = Promise.withResolvers();
@@ -174,5 +175,35 @@ describe('AI Toolkit prompt persistence', () => {
     await service.deleteStage('existing');
     expect(service.getStage('existing')).toBeNull();
     expect(await service.getStageTemplate('existing')).toBeNull();
+  });
+
+  it('renders a blank template and types stage conflicts and missing files', async () => {
+    await service.init();
+    await service.createStage('blank', { name: 'Blank' });
+    expect(await service.previewPrompt('blank')).toBe('');
+    await expect(service.createStage('blank', {})).rejects.toMatchObject({ code: 'PROMPT_STAGE_EXISTS' });
+
+    await rm(join(dataDir, 'prompts', 'stages', 'blank.md'));
+    await expect(service.previewPrompt('blank')).rejects.toMatchObject({ code: 'PROMPT_TEMPLATE_NOT_FOUND' });
+
+    await service.deleteStage('blank');
+    await expect(service.previewPrompt('blank')).rejects.toMatchObject({ code: 'PROMPT_STAGE_NOT_FOUND' });
+    await expect(service.deleteStage('blank')).rejects.toMatchObject({ code: 'PROMPT_STAGE_NOT_FOUND' });
+  });
+
+  it('does not bring a stage back when an update loses to its delete', async () => {
+    await service.init();
+    await service.createStage('gone', { name: 'Gone' }, 'body');
+    const deleting = service.deleteStage('gone');
+    const updates = [
+      service.updateStageConfig('gone', { model: 'new' }),
+      service.updateStageConfig('gone', { model: 'new' }, 'late body'),
+      service.updateStageTemplate('gone', 'late body'),
+    ];
+    const outcomes = await Promise.allSettled([deleting, ...updates]);
+    expect(outcomes.map(({ status, reason }) => reason?.code ?? status))
+      .toEqual(['fulfilled', ...Array(3).fill('PROMPT_STAGE_NOT_FOUND')]);
+    expect(service.getStage('gone')).toBeNull();
+    expect(await service.getStageTemplate('gone')).toBeNull();
   });
 });

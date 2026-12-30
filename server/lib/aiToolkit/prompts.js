@@ -48,8 +48,8 @@ export function createPromptsService(config = {}) {
     return initPromise;
   }
 
-  function enqueueConfigWrite(write, needsConfig = true) {
-    const ready = needsConfig && (initPromise ?? (!stageConfig && loadPrompts()));
+  function enqueueConfigWrite(write) {
+    const ready = initPromise ?? (!stageConfig && loadPrompts());
     const result = Promise.all([configWriteTail, ready]).then(write);
     configWriteTail = result.catch(() => {});
     return result;
@@ -60,6 +60,14 @@ export function createPromptsService(config = {}) {
     const result = Promise.all([variablesWriteTail, ready]).then(write);
     variablesWriteTail = result.catch(() => {});
     return result;
+  }
+
+  // Checked inside the write queue, so a write that lost to a delete cannot
+  // bring the stage back.
+  function requireStage(stageName) {
+    const stage = stageConfig?.stages?.[stageName];
+    if (!stage) throw Object.assign(new Error(`Stage ${stageName} not found`), { code: 'PROMPT_STAGE_NOT_FOUND' });
+    return stage;
   }
 
   async function saveStages(stages) {
@@ -151,14 +159,17 @@ export function createPromptsService(config = {}) {
     },
 
     async updateStageTemplate(stageName, content) {
-      await enqueueConfigWrite(() => atomicWrite(stageTemplatePath(stageName), content), false);
+      await enqueueConfigWrite(() => {
+        requireStage(stageName);
+        return atomicWrite(stageTemplatePath(stageName), content);
+      });
     },
 
     async updateStageConfig(stageName, updatedConfig, template) {
       await enqueueConfigWrite(async () => {
         const stages = {
           ...stageConfig.stages,
-          [stageName]: { ...stageConfig.stages[stageName], ...updatedConfig }
+          [stageName]: { ...requireStage(stageName), ...updatedConfig }
         };
         if (template === undefined) await saveStages(stages);
         else await saveWithStageTemplate(stageName, template, () => saveStages(stages));
@@ -168,7 +179,7 @@ export function createPromptsService(config = {}) {
     async createStage(stageName, config, template = '') {
       await enqueueConfigWrite(async () => {
         if (stageConfig.stages[stageName]) {
-          throw new Error(`Stage ${stageName} already exists`);
+          throw Object.assign(new Error(`Stage ${stageName} already exists`), { code: 'PROMPT_STAGE_EXISTS' });
         }
         const stages = { ...stageConfig.stages, [stageName]: config };
         await saveWithStageTemplate(stageName, template, () => saveStages(stages));
@@ -178,9 +189,7 @@ export function createPromptsService(config = {}) {
 
     async deleteStage(stageName) {
       await enqueueConfigWrite(async () => {
-        if (!stageConfig.stages[stageName]) {
-          throw new Error(`Stage ${stageName} not found`);
-        }
+        requireStage(stageName);
         const stages = { ...stageConfig.stages };
         delete stages[stageName];
         await saveWithStageTemplate(stageName, null, () => saveStages(stages));
@@ -224,11 +233,13 @@ export function createPromptsService(config = {}) {
     },
 
     async buildPrompt(stageName, data = {}) {
-      const stage = stageConfig?.stages?.[stageName];
-      if (!stage) throw new Error(`Stage ${stageName} not found`);
+      const stage = requireStage(stageName);
 
       const template = await this.getStageTemplate(stageName);
-      if (!template) throw new Error(`Template for ${stageName} not found`);
+      // An empty file is a valid (blank) template; only a missing one is an error.
+      if (template === null) {
+        throw Object.assign(new Error(`Template for ${stageName} not found`), { code: 'PROMPT_TEMPLATE_NOT_FOUND' });
+      }
 
       const allVars = { ...data };
       for (const varName of stage.variables || []) {
