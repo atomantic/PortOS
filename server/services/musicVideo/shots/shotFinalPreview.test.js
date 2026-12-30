@@ -57,6 +57,8 @@ const { shotSegmentDir } = await import('../render/shotSegmentPaths.js');
 const { shotSegmentFile } = await import('../render/shotRenderJobs.js');
 const { getShotFinalPreview, renderShotFinalPreview } = await import('./shotFinalPreview.js');
 
+afterAll(cleanupTempDataRoots);
+
 describe.skipIf(!available)('shotFinalPreview', () => {
   beforeAll(() => {
     mkdirSync(PATHS.videos, { recursive: true });
@@ -71,8 +73,6 @@ describe.skipIf(!available)('shotFinalPreview', () => {
       join(PATHS.videos, 'final.mp4'),
     ]);
   });
-
-  afterAll(cleanupTempDataRoots);
 
   beforeEach(() => {
     state.project = null;
@@ -187,8 +187,6 @@ describe.skipIf(!available)('shotFinalPreview', () => {
 });
 
 describe('shotFinalPreview extract: false defense-in-depth', () => {
-  afterAll(cleanupTempDataRoots);
-
   beforeEach(() => {
     mkdirSync(PATHS.videos, { recursive: true });
     writeFileSync(join(PATHS.videos, 'final-readonly.mp4'), 'stub-final-render');
