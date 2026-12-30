@@ -90,32 +90,16 @@ async function fetchOnce(url, options = {}, timeoutMs = 15000) {
     ? setTimeout(() => controller.abort(new DOMException(`Request timed out after ${timeoutMs} ms`, 'TimeoutError')), timeoutMs)
     : null;
 
-  let signal = controller.signal;
-  let abortHandler;
-  if (options.signal) {
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
-      signal = AbortSignal.any([controller.signal, options.signal]);
-    } else {
-      // Fallback: propagate caller abort to our controller
-      abortHandler = () => controller.abort();
-      options.signal.addEventListener('abort', abortHandler, { once: true });
-      if (options.signal.aborted) {
-        controller.abort();
-      }
-    }
-  }
+  const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
 
   // Idempotent, because the body wrapper can reach it from several directions
-  // (a reader method, the stream closing, a cancel) and the caller-signal
-  // listener must be removed exactly once.
+  // (a reader method, the stream closing, a cancel) and the timeout timer
+  // must be cleared exactly once.
   let released = false;
   const releaseDeadline = () => {
     if (released) return;
     released = true;
     if (timeoutId !== null) clearTimeout(timeoutId);
-    if (options.signal && abortHandler) {
-      options.signal.removeEventListener('abort', abortHandler);
-    }
   };
 
   let response;

@@ -304,22 +304,11 @@ function composeStreamSignal(signal, timeoutMs) {
 
   const timeoutController = new AbortController();
   const timeoutId = setTimeout(() => timeoutController.abort(), duration);
-  let externalAbortHandler;
-  let requestSignal = timeoutController.signal;
-  if (signal) {
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
-      requestSignal = AbortSignal.any([timeoutController.signal, signal]);
-    } else {
-      externalAbortHandler = () => timeoutController.abort();
-      if (signal.aborted) timeoutController.abort();
-      else signal.addEventListener('abort', externalAbortHandler, { once: true });
-    }
-  }
+  const requestSignal = signal ? AbortSignal.any([timeoutController.signal, signal]) : timeoutController.signal;
   return {
     signal: requestSignal,
     cleanup: () => {
       clearTimeout(timeoutId);
-      if (externalAbortHandler) signal.removeEventListener('abort', externalAbortHandler);
     },
   };
 }

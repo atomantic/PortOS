@@ -107,32 +107,22 @@ describe('fetchWithTimeout', () => {
     }
   });
 
-  it('aborts immediately when caller signal is already aborted (fallback path)', async () => {
-    // Force fallback path by temporarily removing AbortSignal.any
-    const origDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
-    Object.defineProperty(AbortSignal, 'any', { value: undefined, writable: true, configurable: true });
+  it('aborts immediately when caller signal is already aborted', async () => {
+    const clearSpy = vi.spyOn(global, 'clearTimeout');
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((_url, opts) =>
+      new Promise((_resolve, reject) => {
+        // Handle already-aborted signal (event won't fire if already aborted)
+        if (opts.signal.aborted) return reject(new DOMException('aborted', 'AbortError'));
+        opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      })
+    ));
 
-    try {
-      vi.stubGlobal('fetch', vi.fn().mockImplementation((_url, opts) =>
-        new Promise((_resolve, reject) => {
-          // Handle already-aborted signal (event won't fire if already aborted)
-          if (opts.signal.aborted) return reject(new DOMException('aborted', 'AbortError'));
-          opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-        })
-      ));
+    const callerController = new AbortController();
+    callerController.abort(); // Pre-abort before calling fetchWithTimeout
 
-      const callerController = new AbortController();
-      callerController.abort(); // Pre-abort before calling fetchWithTimeout
-
-      await expect(fetchWithTimeout('http://example.com', { signal: callerController.signal }, 60000))
-        .rejects.toThrow('aborted');
-    } finally {
-      if (origDescriptor) {
-        Object.defineProperty(AbortSignal, 'any', origDescriptor);
-      } else {
-        delete AbortSignal.any;
-      }
-    }
+    await expect(fetchWithTimeout('http://example.com', { signal: callerController.signal }, 60000))
+      .rejects.toThrow('aborted');
+    expect(clearSpy).toHaveBeenCalledTimes(1);
   });
 // --- Body deadline (#7236) -------------------------------------------------
   //
