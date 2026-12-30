@@ -90,7 +90,7 @@ export const segmentDuration = (segment) => {
 };
 
 // Seeking exactly to the trim's end would show the frame after it, which the export never plays.
-const REVERSE_SEEK_EPSILON_SEC = 0.001;
+const TRIM_END_EPSILON_SEC = 0.001;
 
 /** The source time where `within` project-seconds of a clip's trim end and the rest begins. */
 const clipSourceBoundaryAt = (segment, within) => {
@@ -105,7 +105,9 @@ const clipSourceBoundaryAt = (segment, within) => {
  */
 export const clipSourceTimeAt = (segment, within) => {
   const at = clipSourceBoundaryAt(segment, within);
-  return segment.reverse ? Math.max(segment.inSec, at - REVERSE_SEEK_EPSILON_SEC) : at;
+  return segment.reverse
+    ? Math.max(segment.inSec, at - TRIM_END_EPSILON_SEC)
+    : Math.min(at, Math.max(segment.inSec, segment.outSec - TRIM_END_EPSILON_SEC));
 };
 
 export const timelineDuration = (segments) => (segments || []).reduce((sum, s) => sum + segmentDuration(s), 0);
@@ -485,9 +487,10 @@ const withoutHold = ({ holdSec, ...segment }) => segment;
  * a clip's source. Returns `{ clips }` in lane order, or `{ reason }` when the edit is not possible.
  *
  * Cuts fall a whole number of the cut's frames into the clip, so the parts of a split render as many
- * frames as the whole did, also at a changed speed.
+ * frames as the whole did, also at a changed speed. `exact` splits at `within` itself, for an edit whose other end
+ * already sets the length.
  */
-export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
+export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps, exact = false }) {
   const still = segment.type === 'still';
   const duration = segmentDuration(segment);
   const played = still ? duration : playedDuration(segment);
@@ -498,7 +501,7 @@ export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
   if (duration * fps - at < 1 - FRAME_SLACK) return { reason: 'Move the playhead at least one frame before the end of the clip.' };
 
   // The picture on screen is the last one kept by "end" and the first one kept by the others.
-  const cut = (Math.floor(at + FRAME_SLACK) + (edit === 'end' ? 1 : 0)) / fps;
+  const cut = exact ? within : (Math.floor(at + FRAME_SLACK) + (edit === 'end' ? 1 : 0)) / fps;
   const reachesEnd = cut >= played - FRAME_SLACK / fps;
   if (edit === 'end' && reachesEnd && !held) return { reason: 'The clip already ends at this picture.' };
   // A part's trim must hold one source frame (clampTrim's floor): a slowed clip needs more than one cut frame for it.

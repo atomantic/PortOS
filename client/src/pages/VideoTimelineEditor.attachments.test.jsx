@@ -19,9 +19,9 @@ const api = vi.hoisted(() => ({ project: null, save: vi.fn() }));
 vi.mock('../services/apiImageVideo', () => ({
   listImageGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 24 }),
   listMediaCollectionSummaries: async () => [],
-  listMediaGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 60 }),
+  listMediaGalleryPage: async () => ({ items: [{ kind: 'video', data: { id: 'take-c', prompt: 'take-c', filename: 'take-c.mp4', width: 64, height: 36, fps: 24, numFrames: 240 } }], total: 1, offset: 0, limit: 60 }),
   getTimelineProject: async () => api.project,
-  getVideoHistoryByIds: async () => ['take-a', 'take-b'].map((id) => ({ id, prompt: id, filename: `${id}.mp4`, width: 64, height: 36, fps: 24, numFrames: 240 })),
+  getVideoHistoryByIds: async () => ['take-a', 'take-b', 'take-c'].map((id) => ({ id, prompt: id, filename: `${id}.mp4`, width: 64, height: 36, fps: 24, numFrames: 240 })),
   getGalleryImages: async () => [{ filename: 'title.png' }, { filename: 'logo.png' }],
   updateTimelineProject: (...args) => api.save(...args),
   renderTimelineProject: vi.fn(), cancelTimelineRender: vi.fn(),
@@ -91,6 +91,12 @@ describe('a moved clip', () => {
     expect(undoCount()).toBe(0);
     const undone = await lastSave(2);
     expect([undone.segments, undone.overlays, undone.audio]).toEqual([api.project.segments, api.project.overlays, api.project.audio]);
+
+    // Redo brings the starts, the ids and the links back together.
+    block('Redo move of take-b');
+    expect(question()).toBeNull();
+    const redone = await lastSave(3);
+    expect([redone.segments, redone.overlays, redone.audio]).toEqual([moved.segments, moved.overlays, moved.audio]);
   });
 
   it('is held when a sound would start before the timeline, and says so', async () => {
@@ -137,6 +143,10 @@ describe('an edit around what is attached', () => {
     expect(audio.tracks[0]).toMatchObject({ startSec: 4, attachment: { parentId: segments[2].placementId, offsetSec: 1 } });
     block(/^Undo split/);
     expect(undoCount()).toBe(0);
+    // Redo does not ask again, and the new part has the id it had.
+    block(/^Redo split/);
+    expect(question()).toBeNull();
+    await waitFor(() => expect(api.save.mock.lastCall[1]).toMatchObject({ segments, overlays, audio }));
   });
 
   it('keeps a sound on its picture when the head of the clip is trimmed, and asks for one whose picture is cut off', async () => {
@@ -193,6 +203,75 @@ describe('an edit around what is attached', () => {
     block('Undo volume change of take-a');
     expect(question()).toBeNull();
     expect(screen.getByText('Clip 2 of 2')).toBeInTheDocument();
+  });
+});
+
+describe('insert and overwrite from the source monitor', () => {
+  // Opens the preview for `outSec` seconds of take C at the playhead.
+  const preview = (mode, playheadSec, outSec) => {
+    seekTo(playheadSec);
+    block(/^Mark a range of take-c/);
+    setField('Source Out (s)', outSec);
+    block(`${mode}…`);
+    return within(screen.getByRole('group', { name: `${mode} preview` }));
+  };
+
+  it('moves what is attached to later picture with an insert, and leaves the rest where it says', async () => {
+    await open();
+    const panel = preview('Insert', 1, 3);
+    expect(panel.getByText('Sync: 1 overlay and 1 audio track after 0:01.00 will not move. The picture there moves 3.00s later.')).toBeInTheDocument();
+    expect(panel.getByText('2 overlays and sounds attached to later clips move with the picture.')).toBeInTheDocument();
+    fireEvent.click(panel.getByRole('button', { name: 'Insert picture' }));
+    const saved = await lastSave();
+    expect(question()).toBeNull();
+    expect(starts(saved)).toEqual({ title: 5.4, thunder: 5.4, ...LEFT_ALONE });
+    expect(saved.overlays[0].attachment).toEqual({ parentId: 'b', offsetSec: 0.4 });
+    block('Undo insert of take-c');
+    expect(starts(await lastSave(2))).toEqual({ title: 2.4, thunder: 2.4, ...LEFT_ALONE });
+    block('Redo insert of take-c');
+    expect(await lastSave(3)).toMatchObject({ segments: saved.segments, overlays: saved.overlays, audio: saved.audio });
+  });
+
+  it('asks when an insert divides the clip, and hands each entry to its part', async () => {
+    api.project = cut({ thunder: 4 });
+    await open();
+    const panel = preview('Insert', 3, 2);
+    expect(panel.getByText('1 overlay or sound attached to the picture this edit changes: you choose what happens before anything is applied.')).toBeInTheDocument();
+    fireEvent.click(panel.getByRole('button', { name: 'Insert picture' }));
+    await waitFor(() => expect(question()).toHaveFocus());
+    expect(screen.queryByText(/^Inserted/)).toBeNull();
+    expect(undoCount()).toBe(0);
+    fireEvent.click(within(question()).getByRole('button', { name: 'Apply' }));
+    expect(screen.getByText('Inserted 2.00s at 0:03.00. Undo takes it back.')).toBeInTheDocument();
+    const saved = await lastSave();
+    expect(starts(saved)).toEqual({ title: 2.4, thunder: 6, ...LEFT_ALONE });
+    expect(saved.audio.tracks[0].attachment).toEqual({ parentId: saved.segments[3].placementId, offsetSec: 1 });
+    expect(new Set(saved.segments.map((segment) => segment.placementId)).size).toBe(4);
+  });
+
+  it('asks when an overwrite takes the picture away, does nothing on Cancel, and detaches or removes as chosen', async () => {
+    api.project = cut({ thunder: 5 });
+    await open();
+    const press = () => fireEvent.click(preview('Overwrite', 2, 1).getByRole('button', { name: 'Overwrite picture' }));
+    press();
+    await waitFor(() => expect(question()).not.toBeNull());
+    expect(choices('Overlay: title.png').getByText('The moment it is attached to is no longer in the timeline.')).toBeInTheDocument();
+    // The thunder is on picture that stays, in what is left of the clip.
+    expect(choices('Audio: Thunder').getByRole('radio', { name: 'Stay with clip 3, take-b, starting at 0:05.00' })).toBeChecked();
+    expect(within(question()).getByRole('button', { name: 'Apply' })).toBeDisabled();
+    fireEvent.click(within(question()).getByRole('button', { name: 'Cancel' }));
+    expect(undoCount()).toBe(0);
+    expect(api.save).not.toHaveBeenCalled();
+
+    press();
+    await waitFor(() => expect(question()).not.toBeNull());
+    fireEvent.click(choices('Overlay: title.png').getByRole('radio', { name: 'Detach and stay at 0:02.40' }));
+    fireEvent.click(within(question()).getByRole('button', { name: 'Apply' }));
+    const saved = await lastSave();
+    expect(saved.segments.map((segment) => segment.clipId)).toEqual(['take-a', 'take-c', 'take-b']);
+    expect(starts(saved)).toEqual({ title: 2.4, thunder: 5, ...LEFT_ALONE });
+    expect(saved.overlays[0]).not.toHaveProperty('attachment');
+    expect(saved.audio.tracks[0].attachment).toEqual({ parentId: 'b', offsetSec: 2 });
   });
 });
 

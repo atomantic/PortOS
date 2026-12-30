@@ -22,6 +22,16 @@ import { filmLookSchema } from '../film/filmLookValidation.js';
 import { cropFields, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
+import { WAVEFORM_ASSET_KINDS, WAVEFORM_MAX_WINDOW } from './waveformWindows.js';
+
+// `ref` is a library file name or a video-history id; the service resolves and contains it.
+export const waveformQuerySchema = z.object({
+  kind: z.enum(WAVEFORM_ASSET_KINDS),
+  ref: z.string().min(1).max(255),
+  window: z.coerce.number().int().min(0).max(WAVEFORM_MAX_WINDOW).default(0),
+}).strict().refine((query) => query.kind !== 'video' || historyRecordIdSchema.safeParse(query.ref).success, {
+  message: 'invalid history id', path: ['ref'],
+});
 
 export const releaseSongSchema = z.object({ trackId: z.string().trim().min(1).max(160).nullable() }).strict();
 

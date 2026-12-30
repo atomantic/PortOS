@@ -11,6 +11,7 @@ import { useSocketEvent } from '../hooks/useSocketEvent.js';
 import useSingleFlight from '../hooks/useSingleFlight.js';
 import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import useTimelineSourceEdit from '../components/media/useTimelineSourceEdit.js';
 import { arrayMove } from '../lib/dnd/sortable.js';
 import { libraryAudioName } from '../lib/formatters';
 import { historySourceDuration, imageLabel, laneKey, segmentName, shortName, timelinePatch, withKeys } from '../lib/videoTimelineModel';
@@ -92,24 +93,23 @@ export function useTimelineProjectData(projectId) {
   // collapsing the inspector to its empty hint. Read from a ref so refresh
   // needn't depend on lanes/selection (which would re-trigger the load-on-mount loop).
   const selectionRef = useRef({ lane: null, index: -1 });
-  // Polite live-region announcement for undo actions; the incrementing id lets
-  // consecutive identical labels re-announce reliably across screen readers.
-  const [undoAnnouncement, setUndoAnnouncement] = useState({ id: 0, message: '' });
-  // The lanes before each edit. An undo is one more edit of the lanes, so it saves like one.
-  const { count: undoCount, label: undoLabel, record: recordUndo, undo, clear: clearUndo } = useUndoStack({
-    restore: ({ lanes: before, select }, label) => {
-      showLanes(before);
-      queueSave(before);
+  const selectionNowRef = useRef(null);
+  selectionNowRef.current = selection;
+  // The lanes before each edit. An undo or redo is one more edit of the lanes, so it saves like one.
+  const { record: recordUndo, clear: clearUndo, forgetRedo, ...history } = useUndoStack({
+    capture: () => ({ lanes: lanesRef.current, select: selectionNowRef.current }),
+    restore: ({ lanes: restored, select }, _label, redone) => {
+      showLanes(restored);
+      queueSave(restored);
       setSelection((sel) => {
-        if (hasEntry(before, sel) && sel.key !== select?.key) return sel;
-        return select ? { ...select } : null; // a new object, so the preview follows a moved clip back
+        // A redo puts back the selection the undo captured; an undo keeps a clip the user has picked since the edit.
+        if (!redone && hasEntry(restored, sel) && sel.key !== select?.key) return sel;
+        // A new object, so the preview follows a moved clip. A redo is pressed away from the lanes, so the page stays put.
+        return select ? { ...select, ...(redone && { inPlace: true }) } : null;
       });
-      setUndoAnnouncement((prev) => ({
-        id: prev.id + 1,
-        message: label ? `Undid ${label}` : 'Undid last change',
-      }));
     },
   });
+  const { undo } = history;
   const [libraryTab, setLibraryTab] = useState('clips');
   const [searchParams, updateParams] = useUrlParams();
   const { collections, collectionId } = useMediaCollectionList(searchParams.get('collection') || '');
@@ -127,6 +127,8 @@ export function useTimelineProjectData(projectId) {
   // in a ref keeps the whole updateLanes → patchLane callback chain stable
   // across the setProject that every successful save performs.
   const updatedAtRef = useRef(null);
+  // True while the saved cut is known to be newer than this page's, so the next save would be refused.
+  const outdatedRef = useRef(false);
 
   // Each instance owns one project; cleanup also invalidates reads during
   // StrictMode's setup/cleanup cycle and any late conflict-triggered reload.
@@ -179,6 +181,7 @@ export function useTimelineProjectData(projectId) {
       }, uuidv4);
       setProject(proj);
       updatedAtRef.current = proj.updatedAt;
+      outdatedRef.current = false;
       showLanes(nextLanes);
       clearUndo();
       // Re-derive selection from its lane + prior position so a refresh — e.g. a
@@ -299,16 +302,24 @@ export function useTimelineProjectData(projectId) {
     const updated = await updateTimelineProject(projectId, {
       ...patch, expectedUpdatedAt: updatedAtRef.current,
     }, { silent: true }).catch((err) => {
-      if (err.code === 'CONFLICT') clearUndo();
+      if (err.code === 'CONFLICT') {
+        outdatedRef.current = true;
+        clearUndo();
+      }
       throw err;
     });
     updatedAtRef.current = updated.updatedAt;
+    outdatedRef.current = false;
     return updated;
   }, [projectId, clearUndo]);
 
   // Read behind this page's own writes: the announcement of a save can arrive before the answer to it.
   useSocketEvent('video-timeline:changed', ({ id, updatedAt }) => {
-    if (id === projectId) queueWrite(async () => { if (updatedAt > updatedAtRef.current) clearUndo(); });
+    if (id === projectId) queueWrite(async () => {
+      if (!(updatedAt > updatedAtRef.current)) return;
+      outdatedRef.current = true;
+      clearUndo();
+    });
   });
 
   const pendingLanesRef = useRef(null);
@@ -431,8 +442,10 @@ export function useTimelineProjectData(projectId) {
     if (JSON.stringify(next) === JSON.stringify(before)) return null;
     showLanes(next);
     queueSave(next);
-    return held ? null : recordUndo(label, { lanes: before, select });
-  }, [showLanes, queueSave, recordUndo]);
+    if (!held) return recordUndo(label, { lanes: before, select });
+    forgetRedo();
+    return null;
+  }, [showLanes, queueSave, recordUndo, forgetRedo]);
 
   // Every edit of the lanes goes through this, so attached overlays and sounds move with their clip in the same undo step.
   const sourceDurationFor = useCallback((clipId) => historySourceDuration(metaFor(clipId)), [metaFor]);
@@ -441,8 +454,8 @@ export function useTimelineProjectData(projectId) {
   });
 
   // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
-  const entryName = useCallback((lane, entry) => {
-    if (lane === 'segment') return segmentName(entry, metaFor(entry.clipId), entry.type === 'still' ? imageFor(entry.assetFile) : null);
+  const entryName = useCallback((lane, entry, record) => {
+    if (lane === 'segment') return segmentName(entry, record ?? metaFor(entry.clipId), entry.type === 'still' ? imageFor(entry.assetFile) : null);
     if (lane === 'overlay') return shortName(imageLabel(imageFor(entry.assetFile), entry.assetFile));
     return lane === 'audio' ? bedName(entry) : entry.assetFile;
   }, [metaFor, bedName, imageFor]);
@@ -528,6 +541,12 @@ export function useTimelineProjectData(projectId) {
     );
   }, [updateLanes, entryName, undo]);
 
+  // Keep the metadata for placed clips across searches and tab changes.
+  const keepClip = useCallback((clip) => {
+    setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
+  }, []);
+  const sourceEdit = useTimelineSourceEdit({ lanesRef, outdatedRef, metaFor, entryName, updateLanes, setSelection, keepClip });
+
   const addClip = useCallback((clip) => {
     const fullDur = historySourceDuration(clip) ?? 4;
     const added = addToLane('segment', {
@@ -540,9 +559,8 @@ export function useTimelineProjectData(projectId) {
       fadeOutSec: 0,
       volume: 1,
     }, segmentName({ type: 'clip' }, clip));
-    // Keep the metadata for placed clips across searches and tab changes.
-    if (added) setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
-  }, [addToLane]);
+    if (added) keepClip(clip);
+  }, [addToLane, keepClip]);
 
   const addStill = useCallback((image) => {
     setImages(previous => [...previous.filter(item => item.filename !== image.filename), image]);
@@ -667,7 +685,8 @@ export function useTimelineProjectData(projectId) {
     moveSegment,
     cutSegment,
     removeFromLane,
-    undoList: { count: undoCount, label: undoLabel, undo, announcement: undoAnnouncement },
+    sourceEdit,
+    undoList: history,
     nameDraft,
     setNameDraft,
     renameProject,

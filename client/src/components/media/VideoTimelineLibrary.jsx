@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
 import CollectionFilterSelect from './CollectionFilterSelect';
+import VideoTimelineSource from './VideoTimelineSource';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import { assetUrl } from '../../lib/videoTimelineModel';
@@ -20,8 +21,9 @@ const SHOW_MORE_BTN_CLASS = 'port-btn port-btn-secondary mt-2 min-h-[44px] w-ful
 
 
 // One clip or song of the library plays at a time, and never together with the cut: `playersRef` holds the stop
-// function of each side ({ stopCut, stopLibrary }), so neither has to render the other.
-export default function VideoTimelineLibrary({ library, playheadRef, playersRef, total }) {
+// function of each side ({ stopCut, stopLibrary, stopSource, stopFit }), so neither has to render the other. `stopFit` ends
+// the audition of a fitted score. `monitor` is the source monitor (`useSourceMonitor`) with what it needs to edit the cut.
+export default function VideoTimelineLibrary({ library, playheadRef, playersRef, total, monitor = {} }) {
   const tabPrefix = useId();
   const {
     libraryTab, setLibraryTab, collections, collectionId, setCollectionId, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
@@ -51,20 +53,32 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
   }, [libraryTab]);
 
   const stopAudition = useCallback(() => {
+    playersRef.current.stopSource?.();
     playRequestRef.current = null;
     audioRef.current?.pause();
     setPlaying(null);
-  }, []);
+  }, [playersRef]);
   useEffect(() => {
     const players = playersRef.current;
     players.stopLibrary = stopAudition;
     return () => { players.stopLibrary = null; };
   }, [playersRef, stopAudition]);
 
-  const playClip = useCallback((clip) => {
-    playersRef.current.stopCut?.();
-    setPlaying({ kind: 'clip', id: clip.id });
+  const stopOthers = useCallback(() => {
+    const { stopCut, stopSource, stopFit } = playersRef.current;
+    stopCut?.();
+    stopSource?.();
+    stopFit?.();
   }, [playersRef]);
+  const stopForSource = useCallback(() => {
+    stopOthers();
+    stopAudition();
+  }, [stopOthers, stopAudition]);
+
+  const playClip = useCallback((clip) => {
+    stopOthers();
+    setPlaying({ kind: 'clip', id: clip.id });
+  }, [stopOthers]);
   const reportClipError = useCallback(() => {
     stopAudition();
     toast.error('Could not play this video file.');
@@ -86,7 +100,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       audio.pause();
       audio.src = src;
     }
-    playersRef.current.stopCut?.();
+    stopOthers();
     const request = audio.play();
     playRequestRef.current = request;
     setPlaying({ kind: 'song', id: track.filename });
@@ -95,7 +109,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       stopAudition();
       toast.error('Could not play this audio file.');
     });
-  }, [playing, playersRef, stopAudition]);
+  }, [playing, stopOthers, stopAudition]);
 
   const changeLibraryTab = (tab) => {
     if (tab !== libraryTab) stopAudition();
@@ -157,6 +171,20 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       id="timeline-library"
       className="@[1004px]/timeline:-order-1 min-w-0 bg-port-card/50 border border-port-border rounded-lg p-2 max-h-[600px] overflow-y-auto"
     >
+      {monitor.source && (
+        <VideoTimelineSource
+          key={monitor.source.clip.id}
+          source={monitor.source}
+          onMark={monitor.markSource}
+          onClose={monitor.closeSource}
+          onStart={stopForSource}
+          playersRef={playersRef}
+          playheadRef={playheadRef}
+          sourceEdit={monitor.sourceEdit}
+          metaFor={monitor.metaFor}
+          onLoadSaved={monitor.onLoadSaved}
+        />
+      )}
       {/* The shared TabPills owns the roving tabindex + arrow-key contract —
           never roll a tab bar (client/src/AGENTS.md). */}
       <TabPills
@@ -202,6 +230,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
                       onPlay={playClip}
                       onPlayError={reportClipError}
                       onAdd={addLibraryClip}
+                      onOpenSource={monitor.openSource}
                     />
                   </div>
                 ))}

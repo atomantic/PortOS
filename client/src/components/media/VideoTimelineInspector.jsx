@@ -215,7 +215,7 @@ function StartField({ id, value, playheadRef, onCommit }) {
   );
 }
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, patchLane, removeFromLane, updateLanes, bedTools }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -382,6 +382,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
             duration={selectedBed.durationSec}
             onCommit={(patch) => patchLane('audio', selectedBed._key, (tr) => fitFadePatch(tr, patch, tr.durationSec), 'fade change')}
           />
+          {bedTools}
           <RemoveButton label="Remove audio track" onClick={() => removeFromLane('audio', selectedBed._key)} />
         </>
       )}

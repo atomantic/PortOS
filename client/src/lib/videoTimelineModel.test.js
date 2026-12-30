@@ -567,7 +567,8 @@ describe('retimed and reversed clips', () => {
 
   it('shows the source time the export plays at that project time', () => {
     expect(clipSourceTimeAt(doubled, 1)).toBe(3);
-    expect(clipSourceTimeAt({ ...doubled, holdSec: 1 }, 3.5)).toBe(7);
+    // A held tail rests on the last frame before Out: the export never plays the one at Out.
+    expect(Math.floor(clipSourceTimeAt({ ...doubled, holdSec: 1 }, 3.5) * 24)).toBe(7 * 24 - 1);
     const reversed = { ...doubled, reverse: true };
     // Output frame k of a 24 fps export reads source frame (out*24 - 1 - 2k).
     expect(Math.floor(clipSourceTimeAt(reversed, 1) * 24)).toBe(7 * 24 - 1 - 48);
@@ -656,6 +657,12 @@ describe('cutClip', () => {
     expect(second.holdSec).toBe(extra.holdSec);
     expect(segmentDuration(cut(segment, 1.01, 'start')[0])).toBeCloseTo(segmentDuration(second), 9);
     expect(segmentDuration(cut(segment, 1.01, 'end')[0]) * 24).toBeCloseTo(25, 6);
+  });
+
+  it('splits between two frames of the cut only when asked to, so an overwrite keeps its length', () => {
+    const at = 1.51;
+    expect(segmentDuration(cut(full, at, 'split', { ...source, exact: true })[0])).toBeCloseTo(at, 9);
+    expect(segmentDuration(cut(full, at, 'split')[0])).toBeCloseTo(1.5, 9);
   });
 
   it('changes Out with "start" and In with "end" on a reversed clip', () => {

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
+import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { clamp, formatTimecode } from '../lib/formatters';
@@ -8,6 +9,7 @@ import { pictureCropStyle } from '../lib/videoFrame.js';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
+import { matchFrame } from '../lib/videoTimelineSource.js';
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
 import useContainerWidth from '../hooks/useContainerWidth.js';
@@ -68,7 +70,7 @@ const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, sel
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
-  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, renderOnly = [],
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, renderOnly = [], onMatchFrame,
 }) {
   const { segments, overlays, audio } = lanes;
   const [laneRef, lanesWidth] = useContainerWidth();
@@ -159,12 +161,14 @@ export default function VideoTimelineWorkspace({
   useEffect(() => {
     playersRef.current.stopCut = () => { if (playing) togglePlaying(); };
   }, [playing, togglePlaying, playersRef]);
-  useEffect(() => { if (playing) playersRef.current.stopLibrary?.(); }, [playing, playersRef]);
+  useEffect(() => { if (playing) { playersRef.current.stopLibrary?.(); playersRef.current.stopFit?.(); } }, [playing, playersRef]);
 
   useKeyCapture({
     enabled: visible,
     onKeyDown: (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return false;
+      // The source monitor has its own keys while the keyboard is in it.
+      if (event.target.closest?.('[data-source-monitor]')) return false;
       if (event.key === 'Delete' || event.key === 'Backspace') {
         const focusedKey = event.target.closest?.('[data-entry-key]')?.dataset.entryKey;
         // Tab reaches a block without selecting it. The key must not remove another one than the ring shows.
@@ -236,6 +240,18 @@ export default function VideoTimelineWorkspace({
     // Stops playback. "Start here" follows the picture to the clip's new start; a split stays in the second part.
     const splitAt = edit === 'split' ? liveStart + segmentDuration(liveCut.clips[0]) : 0;
     cutSegment(liveSegment._key, liveCut.clips, what, () => seek(edit === 'start' ? liveStart : Math.max(liveT, splitAt)));
+  };
+  const openMatchedFrame = () => {
+    const liveT = clamp(playheadRef.current, 0, total);
+    const { index, within } = findSegmentAt(playSegments, liveT);
+    const segment = playSegments[index];
+    const match = matchFrame(segment, within, segment?.type === 'clip' ? metaFor(segment.clipId) : null);
+    if (match.reason) {
+      toast(match.reason);
+      return;
+    }
+    seek(liveT); // Stops playback on this picture.
+    onMatchFrame(match.clip, { atSec: match.sourceSec, matchedSec: liveT });
   };
 
   return (
@@ -356,6 +372,15 @@ export default function VideoTimelineWorkspace({
             {cut.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={openMatchedFrame}
+          disabled={segments.length === 0}
+          title="Opens the take behind this picture in the source monitor, at the same frame"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-2 bg-port-card border border-port-border rounded-md text-port-text whitespace-nowrap hover:border-port-accent disabled:opacity-40"
+        >
+          Match Frame
+        </button>
         <input
           ref={sliderRef}
           type="range"
@@ -385,12 +410,14 @@ export default function VideoTimelineWorkspace({
             className="w-20"
           />
         </label>
+        <WaveformToggle />
       </div>
 
       <VideoTimelineTracks
         playSegments={playSegments}
         overlays={overlays}
         playTracks={playTracks}
+        clipVolume={audio.clipVolume}
         selection={selection}
         setSelection={setSelection}
         patchLane={patchLane}

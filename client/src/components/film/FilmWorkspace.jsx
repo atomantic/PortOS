@@ -121,7 +121,7 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 // A labelled onChange also saves itself when nothing else was unsaved (`autosaving` until it lands); a rewrite does with `{ save: true }`.
 export default function FilmWorkspace({
-  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
+  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, nextEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
@@ -1294,7 +1294,7 @@ export default function FilmWorkspace({
           onRefine={disabled ? null : editTake}
           onEditScript={() => { setEditorSection(null); editShot(shot.sceneId); }}
           onOpenText={openText && (() => { setEditorSection(null); openText(); })}
-          onSave={onSave} dirty={dirty} autosaving={autosaving} lastEdit={lastEdit} busy={saving || disabled}
+          onSave={onSave} dirty={dirty} autosaving={autosaving} lastEdit={lastEdit} nextEdit={nextEdit} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
           repairOwner={repairOwner} finishingShots={finishing.shots}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}

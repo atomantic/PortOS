@@ -108,7 +108,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
     else onChange(updated);
   } });
-  const { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
+  const { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit, nextEdit, announcement } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
@@ -274,6 +274,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     >
       <FilmImportNotices filmBundle={data.filmBundle} />
       <DraftTextNotice work={data} draft={draft} sync={sync} busy={writing} />
+      <div role="status" aria-live="polite" aria-atomic="true" aria-label="Script undo status" className="sr-only">
+        {announcement.message ? <span key={announcement.id}>{announcement.message}</span> : null}
+      </div>
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}
@@ -320,6 +323,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onReplaceBody={replaceBody}
             onDropDeleted={dropDeletedTake}
             lastEdit={lastEdit}
+            nextEdit={nextEdit}
             onView={onView}
             playingShotRef={playingShotRef}
             changeRequest={changeRequest}

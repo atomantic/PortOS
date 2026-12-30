@@ -28,27 +28,32 @@ function framePitches(real, imag, hzPerBin) {
   return tonalPower > 0.25 * totalPower ? strong : [];
 }
 
-export function analyzeChroma(samples, sampleRate) {
-  const histogram = new Array(12).fill(0);
-  const chords = [];
+/** Visit every strong pitch in `samples[from, to)`, a quarter second apart: `visit({ midi, center })`, `center` being its magnitude. */
+export function visitPitches(samples, sampleRate, from, to, visit) {
   const window = hannWindow(SIZE);
   const plan = fftPlan(SIZE);
   const real = new Float64Array(SIZE);
   const imag = new Float64Array(SIZE);
+  for (let offset = from; offset + SIZE <= to; offset += Math.max(1, Math.round(sampleRate / 4))) {
+    for (let i = 0; i < SIZE; i++) real[i] = samples[offset + i] * window[i];
+    imag.fill(0);
+    fftInPlace(real, imag, plan);
+    for (const pitch of framePitches(real, imag, sampleRate / SIZE)) visit(pitch);
+  }
+}
+
+export function analyzeChroma(samples, sampleRate) {
+  const histogram = new Array(12).fill(0);
+  const chords = [];
   for (let start = 0; start + SIZE <= (samples?.length ?? 0); start += sampleRate) {
     const end = Math.min(start + sampleRate, samples.length);
     const weights = new Array(12).fill(0);
     let bass = Infinity;
-    for (let offset = start; offset + SIZE <= end; offset += Math.max(1, Math.round(sampleRate / 4))) {
-      for (let i = 0; i < SIZE; i++) real[i] = samples[offset + i] * window[i];
-      imag.fill(0);
-      fftInPlace(real, imag, plan);
-      for (const { midi, center } of framePitches(real, imag, sampleRate / SIZE)) {
-        weights[midi % 12] += center;
-        histogram[midi % 12] += center;
-        bass = Math.min(bass, midi);
-      }
-    }
+    visitPitches(samples, sampleRate, start, end, ({ midi, center }) => {
+      weights[midi % 12] += center;
+      histogram[midi % 12] += center;
+      bass = Math.min(bass, midi);
+    });
     const maximum = Math.max(...weights);
     const pcs = weights.flatMap((w, pc) => w > maximum * 0.25 ? [pc] : []);
     const label = nameChord(pcs, pcs.includes(bass % 12) ? bass % 12 : pcs[0]);

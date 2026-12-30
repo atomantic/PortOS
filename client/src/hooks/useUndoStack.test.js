@@ -65,3 +65,88 @@ describe('useUndoStack', () => {
     expect(hook.result.current.undo()).toBe(false);
   });
 });
+
+describe('useUndoStack redo', () => {
+  // The value of an entry is the state to restore; `capture` returns the state the undo leaves behind.
+  function setupRedo(baseline = 1) {
+    const page = { value: 'start' };
+    const hook = renderHook(({ baseline: key }) => useUndoStack({
+      baseline: key, restore: (value) => { page.value = value; }, capture: () => page.value,
+    }), { initialProps: { baseline } });
+    const api = () => hook.result.current;
+    const edit = (label, next) => { let id; act(() => { id = api().record(label, page.value); }); page.value = next; return id; };
+    const run = (name, ...args) => { let done; act(() => { done = api()[name](...args); }); return done; };
+    return { page, hook, api, edit, run };
+  }
+
+  it('redoes undone edits in order and announces each one', () => {
+    const { page, api, edit, run } = setupRedo();
+    edit('Split shot', 'one');
+    edit('Move cut', 'two');
+    run('undo');
+    run('undo');
+    expect(api()).toMatchObject({ count: 0, redoCount: 2, redoLabel: 'Split shot' });
+    expect(run('redo')).toBe(true);
+    expect(page.value).toBe('one');
+    expect(api().announcement.message).toBe('Redid Split shot');
+    run('redo');
+    expect(page.value).toBe('two');
+    expect(api()).toMatchObject({ count: 2, redoCount: 0, label: 'Move cut' });
+    expect(run('redo')).toBe(false);
+    run('undo');
+    expect(page.value).toBe('one');
+    expect(api().announcement.message).toBe('Undid Move cut');
+  });
+
+  it('empties the redo list on a new edit, on forgetRedo and when the baseline moves', () => {
+    const { api, edit, run, hook } = setupRedo();
+    edit('Split shot', 'one');
+    run('undo');
+    edit('Move cut', 'two');
+    expect(api().redoCount).toBe(0);
+    run('undo');
+    run('forgetRedo');
+    expect(run('redo')).toBe(false);
+    edit('Trim', 'three');
+    run('undo');
+    // Only the redo list holds anything here.
+    hook.rerender({ baseline: 2 });
+    expect(api()).toMatchObject({ count: 0, redoCount: 0 });
+    expect(run('redo')).toBe(false);
+  });
+
+  it('keeps a toast id valid only while its entry is the newest', () => {
+    const { api, edit, run } = setupRedo();
+    const first = edit('Split shot', 'one');
+    const second = edit('Move cut', 'two');
+    run('undo');
+    run('undo');
+    run('redo');
+    run('redo');
+    expect(run('undo', first)).toBe(false);
+    expect(run('undo', second)).toBe(true);
+    run('undo');
+    edit('Trim', 'three');
+    expect(run('undo', first)).toBe(false);
+    expect(run('undo', second)).toBe(false);
+    expect(api().count).toBe(1);
+  });
+
+  it('never holds more than 30 steps across both lists', () => {
+    const { page, api, edit, run } = setupRedo();
+    for (let i = 1; i <= UNDO_LIMIT + 5; i += 1) edit(`Edit ${i}`, `body-${i}`);
+    for (let i = 0; i < UNDO_LIMIT + 5; i += 1) run('undo');
+    expect(api()).toMatchObject({ count: 0, redoCount: UNDO_LIMIT });
+    for (let i = 0; i < UNDO_LIMIT + 5; i += 1) run('redo');
+    expect(api()).toMatchObject({ count: UNDO_LIMIT, redoCount: 0 });
+    expect(page.value).toBe(`body-${UNDO_LIMIT + 5}`);
+  });
+
+  it('has nothing to redo without capture', () => {
+    const { hook, edit } = setup();
+    edit('Split shot', 'one');
+    act(() => { hook.result.current.undo(); });
+    expect(hook.result.current.redoCount).toBe(0);
+    expect(hook.result.current.redo()).toBe(false);
+  });
+});

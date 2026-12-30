@@ -1,4 +1,4 @@
-// Script edits for Film. A labelled edit is undoable from the board toast and Cmd/Ctrl+Z; typing is not. A choice about
+// Script edits for Film. A labelled edit is undoable from the board toast and Cmd/Ctrl+Z (Shift+Z redoes); typing is not. A choice about
 // a take or a shot's length also saves itself, unless the script already holds edits the director has not saved.
 import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
@@ -34,13 +34,18 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   if (base.draftId !== activeDraftVersionId || (base.savedBody !== savedBody && savedBody !== sent.current)) base.moves += 1;
   base.draftId = activeDraftVersionId;
   base.savedBody = savedBody;
-  // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it left.
+  // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it
+  // left, and redone only from the text the undo left. A redo of an edit that waited for Save waits for it again.
   const bodyUndo = useUndoStack({ baseline: base.moves,
-    applies: ({ after }) => bodyRef.current === after, restore: ({ before }) => { savesItself(before); replaceBodyRaw(before); } });
+    applies: ({ after }) => bodyRef.current === after,
+    capture: ({ before, after, saves }) => ({ before: after, after: before, waits: !saves }),
+    restore: ({ before, waits }) => { if (!waits) savesItself(before); replaceBodyRaw(before); } });
   const { record, undo, clear } = bodyUndo;
   // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
-  const recordEdit = useCallback((next, label, announce) => {
-    const id = record(label, { before: bodyRef.current, after: next });
+  const recordEdit = useCallback((next, label, announce, saves) => {
+    // An edit that changes nothing is not undoable, and leaves what can be redone.
+    if (next === bodyRef.current) return;
+    const id = record(label, { before: bodyRef.current, after: next, saves });
     if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
       toast('That edit can no longer be undone.', { icon: 'ℹ️' });
@@ -49,19 +54,20 @@ export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScrip
   }, [record, undo, bodyRef]);
   // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
   const editBody = useCallback((next, label, { announce = true } = {}) => {
-    if (label) { recordEdit(next, label, announce); savesItself(next); }
+    if (label) { recordEdit(next, label, announce, true); savesItself(next); }
     setBody(next);
   }, [recordEdit, savesItself, setBody]);
   // A deleted file leaves the script for good: an earlier text would list it again.
   const dropDeletedTake = useCallback((next) => { clear(); savesItself(next); setBody(next); }, [clear, savesItself, setBody]);
   const replaceBody = (next, label, { save = false, announce = true } = {}) => {
-    if (label) recordEdit(next, label, announce);
-    else record('Edit script', { before: bodyRef.current, after: next });
+    recordEdit(next, label || 'Edit script', !!label && announce, save);
     if (save) savesItself(next);
     replaceBodyRaw(next);
   };
   const undoEdit = () => { bodyUndo.undo(); };
-  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit });
+  const redoEdit = () => { bodyUndo.redo(); };
+  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit, onRedo: redoEdit });
   const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
-  return { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit };
+  const nextEdit = bodyUndo.redoTop ? { label: bodyUndo.redoTop.label, redo: redoEdit } : null;
+  return { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit, nextEdit, announcement: bodyUndo.announcement };
 }
