@@ -40,6 +40,7 @@ function DecisionList({ decisions }) {
         {decision.recommendedTitle && <p className="text-sm text-port-text-muted break-words">Recommended A: {decision.recommendedTitle}{decision.recommendedRisk ? ` (${decision.recommendedRisk.toLowerCase()} engineering risk)` : ''}</p>}
         {decision.assessmentId !== null && <p className="text-sm text-port-text break-words">Chosen{rank ? ` ${rank}` : ''}: {decision.solutionTitle ?? decision.assessmentId}</p>}
         {decision.rationale && <p className="text-xs text-port-text-muted break-words">Reason: {decision.rationale}</p>}
+        {decision.deliveryReason && <p className="text-xs text-port-text-muted break-words">Delivery: {decision.deliveryReason}</p>}
       </li>;
     })}
   </ul>;

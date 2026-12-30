@@ -39,6 +39,7 @@ const evaluationDecisionSchema = z.object({
   rationale: z.string().max(1000), loopId: safeId.optional(), recommendedAssessmentId: safeId.optional(), recommendedTitle: z.string().max(500).optional(), recommendedRisk: z.string().max(40).optional(), chosenRisk: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(), chosenRank: z.number().int().min(1).max(26).optional(), selection: z.enum(['default', 'alternative', 'skip', 'held']).optional(), loopName: z.string().max(160).optional(),
   insightTitle: z.string().max(500).optional(), solutionTitle: z.string().max(500).optional(),
   outcome: z.enum(['skipped', 'selected', 'dry-run', 'started', 'held', 'uncertain']).optional(),
+  deliveryReason: z.string().max(300).optional(),
 }).strict();
 const evaluationResultSchema = z.object({ at: timestamp, policy: stitchEvaluationPolicySchema.optional(), outcome: z.enum(['held', 'error', 'invalid', 'running', 'dry-run', 'completed', 'uncertain']), message: z.string().max(300) }).strict();
 const evaluationAppSchema = z.object({

@@ -42,7 +42,7 @@ import {
   resolveRepoSyncBlock,
 } from './cosTaskPreStepBlocks.js';
 import { recordPreflightOutcome, preflightReporter, finishPreflightCard } from '../preflightTaskCard.js';
-import { ON_DEMAND_ORIGINS, startsWhenAgentsDone } from '../taskScheduleConstants.js';
+import { ON_DEMAND_ORIGINS, isUserOriginRequest, startsWhenAgentsDone } from '../taskScheduleConstants.js';
 import { applyPerpetualWorkGate } from './cosPerpetualDrain.js';
 import { applyPlanIdMetadata } from './cosPlanBinding.js';
 import {
@@ -142,17 +142,22 @@ async function skipDependencyFreeApp(app, taskType, taskSchedule) {
  * `hookMetadata` is normalized to null unless the hook returned a real object,
  * so the caller's "stamp it" check can't be tripped by a stray primitive.
  */
-export async function resolveTaskInputHook(app, taskType, taskSchedule, { ignoreTaskId = null } = {}) {
+export async function resolveTaskInputHook(app, taskType, taskSchedule, { ignoreTaskId = null, onDemand = false, onDemandOrigin = null } = {}) {
   const { getTaskInputHook } = await import('../taskTypeHooks.js');
   const inputHook = await getTaskInputHook(taskType);
   if (!inputHook) return { skip: false, hookPrompt: null, hookOverride: {}, hookMetadata: null };
-  const input = await inputHook({ app, taskType, ignoreTaskId }).catch((err) => {
+  const evaluation = taskType === STITCH_EVALUATION_TASK_TYPE;
+  const input = await inputHook({ app, taskType, ignoreTaskId,
+    ...(evaluation ? { scheduled: !(onDemand && isUserOriginRequest({ origin: onDemandOrigin })) } : {}) }).catch((err) => {
     emitLog('warn', `buildTaskInput hook failed for ${taskType}/${app.name}: ${err.message}`, { appId: app.id, analysisType: taskType });
     return { skip: { reason: 'input-hook-error' } };
   });
   if (input?.skip) {
-    emitLog('info', `Skipping ${taskType} for ${app.name}: ${input.skip.reason}`, { appId: app.id, analysisType: taskType });
-    await taskSchedule.recordExecution(taskType, app.id);
+    const deferredEvaluation = evaluation && input.skip.recordExecution === false;
+    emitLog(deferredEvaluation ? 'debug' : 'info', `Skipping ${taskType} for ${app.name}: ${input.skip.reason}`, { appId: app.id, analysisType: taskType });
+    // A local evaluator cooldown/active batch is a deferral, not another
+    // check. Advancing the schedule here would delay it an extra interval.
+    if (!deferredEvaluation) await taskSchedule.recordExecution(taskType, app.id);
     return { skip: true };
   }
   return {
@@ -409,7 +414,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // while the completing task is still `in_progress` on disk — a hook that
   // counts in-flight tasks against a budget must not count the run that just
   // finished and already recorded itself (#3179).
-  const inputHook = await resolveTaskInputHook(app, taskType, taskSchedule, { ignoreTaskId });
+  const inputHook = await resolveTaskInputHook(app, taskType, taskSchedule, { ignoreTaskId, onDemand, onDemandOrigin });
   if (inputHook.skip) return skipped('input-hook');
   const { hookPrompt, hookOverride, hookMetadata } = inputHook;
 

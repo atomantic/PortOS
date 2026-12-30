@@ -669,6 +669,44 @@ describe('app-wide scheduled evaluator', () => {
     expect(next.reports).toHaveLength(2);
     expect(next.reports[1].decisions).toHaveLength(2);
   });
+  it('anchors the automatic two-hour cooldown to batch completion, not its earlier queue time, and leaves manual Run Now unchanged', async () => {
+    await setupEvaluation();
+    const queuedAt = now;
+    const snapshot = await service.prepareEvaluation(target.appId, { scheduled: true });
+    // A slow model finishes 95 minutes after queueing.
+    now += 95 * 60_000;
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    const completedAt = now;
+    expect(completedAt).toBeGreaterThan(queuedAt);
+    const reads = readMetadata.mock.calls.length;
+    now = queuedAt + 120 * 60_000;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true })).toEqual({ skip: {
+      reason: 'stitch-evaluation-cooldown', recordExecution: false, until: new Date(completedAt + 120 * 60_000).toISOString(),
+    } });
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: false })).toHaveProperty('cohort');
+    now = completedAt + 120 * 60_000 - 1;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true })).toHaveProperty('skip.reason', 'stitch-evaluation-cooldown');
+    now += 1;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true })).toHaveProperty('cohort');
+  });
+  it('anchors a held batch cooldown and distinguishes the failed recommendation from remaining unattempted selections', async () => {
+    await setupEvaluation(false);
+    const selected = structuredClone(payload);
+    selected.decisions[1].assessmentId = 'item-4';
+    browser.mockRejectedValueOnce(Object.assign(new Error('secret-raw-browser-debug https://example.invalid/private?token=never-persist'), { name: 'TimeoutError' }));
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    const state = await store.read();
+    expect(state.evaluationApps[0].lastDecisions).toMatchObject([
+      { outcome: 'held', deliveryReason: expect.stringContaining('browser timed out') },
+      { outcome: 'held', deliveryReason: expect.stringContaining('Not checked because a preceding') },
+    ]);
+    expect(JSON.stringify(state)).not.toMatch(/secret-raw-browser-debug|never-persist/);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
+    expect((await service.prepareEvaluation(target.appId, { scheduled: true })).skip.reason).toBe('stitch-evaluation-cooldown');
+  });
   it('holds every selected Start if an omitted full plan fails mandatory screening, without putting raw plans in prompt snapshots or reports', async () => {
     const hidden = 'SYNTHETIC-UNSAFE-FULL-PLAN';
     const screen = vi.fn(async ({ content }) => ({ ok: true, safe: !content.includes(hidden) }));

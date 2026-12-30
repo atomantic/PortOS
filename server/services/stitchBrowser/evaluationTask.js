@@ -70,11 +70,12 @@ export async function collectStitchEvaluationContext(repoPath, cohort, git = exe
   return { commit, files, omitted: rows.length - files.length };
 }
 
-export async function buildTaskInput({ app }, { prepare = prepareStitchEvaluation, collect = collectStitchEvaluationContext, screen, record = recordStitchEvaluation } = {}) {
+export async function buildTaskInput({ app, scheduled = false }, { prepare = prepareStitchEvaluation, collect = collectStitchEvaluationContext, screen, record = recordStitchEvaluation } = {}) {
   prune();
-  if ([...prepared.values()].some(value => value.appId === app.id)) return { skip: { reason: 'stitch-evaluation-already-prepared' } };
-  if (prepared.size >= MAX_PREPARED) return { skip: { reason: 'stitch-evaluation-preparation-capacity' } };
-  const snapshot = await prepare(app.id);
+  if ([...prepared.values()].some(value => value.appId === app.id)) return { skip: { reason: 'stitch-evaluation-already-prepared', ...(scheduled ? { recordExecution: false } : {}) } };
+  if (prepared.size >= MAX_PREPARED) return { skip: { reason: 'stitch-evaluation-preparation-capacity', ...(scheduled ? { recordExecution: false } : {}) } };
+  const snapshot = await prepare(app.id, { scheduled });
+  if (snapshot?.skip) return { skip: snapshot.skip };
   if (!snapshot) return { skip: { reason: 'stitch-evaluation-not-ready' } };
   if (!snapshot.cohort.some(item => item.assessments.some(assessment => assessment.selectable === true))) {
     const decisions = snapshot.cohort.map(item => {
@@ -101,8 +102,8 @@ export async function buildTaskInput({ app }, { prepare = prepareStitchEvaluatio
     await record(snapshot.grant, 'held', 'Could not read relevant committed repository context; no Start was attempted.');
     return { skip: { reason: 'stitch-evaluation-context-unavailable' } };
   }
-  if ([...prepared.values()].some(value => value.appId === app.id)) return { skip: { reason: 'stitch-evaluation-already-prepared' } };
-  if (prepared.size >= MAX_PREPARED) return { skip: { reason: 'stitch-evaluation-preparation-capacity' } };
+  if ([...prepared.values()].some(value => value.appId === app.id)) return { skip: { reason: 'stitch-evaluation-already-prepared', ...(scheduled ? { recordExecution: false } : {}) } };
+  if (prepared.size >= MAX_PREPARED) return { skip: { reason: 'stitch-evaluation-preparation-capacity', ...(scheduled ? { recordExecution: false } : {}) } };
   const evaluationId = randomUUID();
   const data = scrubSecretTokensDeep({ loops: snapshot.loops, insights: snapshot.cohort });
   prepared.set(evaluationId, { at: Date.now(), appId: app.id, snapshot, context, data });

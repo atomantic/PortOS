@@ -21,6 +21,7 @@ import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
 
 const CHECK_MS = 60_000;
 const BROWSER_VISIT_GAP_MS = 60_000;
+const EVALUATION_COOLDOWN_MS = 120 * CHECK_MS;
 const waitForBrowserGap = (ms, signal) => delay(ms, undefined, { signal });
 const HISTORY_LIMIT = 24;
 const matches = (entry, { appId, loopId }) => entry.appId === appId && entry.loopId === loopId;
@@ -58,6 +59,27 @@ const nowIso = now => new Date(now()).toISOString();
 const lastCheckAt = entry => Math.max(0, ...[entry.lastAttemptAt, entry.lastResult?.at, entry.lastStart?.at]
   .filter(Boolean).map(at => Date.parse(at)));
 const automaticHoldUntil = entries => Math.max(0, ...entries.map(entry => entry.rateLimitUntil ? Date.parse(entry.rateLimitUntil) : 0));
+// The final report (including a held/invalid/uncertain completion) is
+// the batch's cadence anchor, not the queued provider task's start time.
+const lastEvaluationAt = app => Math.max(0, ...[app.lastResult, ...(app.reports || [])].filter(Boolean).map(report => Date.parse(report.at)));
+const evaluationDeferred = (reason, until) => ({ skip: { reason, recordExecution: false, ...(until ? { until: new Date(until).toISOString() } : {}) } });
+const safeFailure = (error, phase, evaluation = false) => {
+  const reason = error?.stitchReason;
+  if (evaluation && reason === 'browser-recommended-unverified') return 'The exact selected assessment rank and title could not be verified in Stitch. Inspect the insight’s Solutions view.';
+  if (Object.hasOwn(reasons, reason)) return reasons[reason];
+  // Only messages from this module's deliberate, bounded admission problems
+  // are meaningful. Never expose raw Playwright, CLI, URL or subprocess logs.
+  if (error instanceof ServerError && ['STITCH_BROWSER_BLOCKED', 'STITCH_BROWSER_NOT_FOUND'].includes(error.code)) return error.message;
+  if (phase === 'metadata') return 'The current Stitch metadata could not be read or verified. Check the CLI sign-in and the insight’s current assessments.';
+  if (phase === 'browser') return error?.name === 'TimeoutError'
+    ? 'The browser timed out while verifying the selected Stitch navigation or control. Check PortOS Browser and the insight’s Solutions view.'
+    : 'PortOS Browser could not complete the selected Stitch navigation or control check. Check its connection and the insight’s Solutions view.';
+  if (phase === 'confirmation') return 'Stitch task creation could not be verified. Inspect the existing attempt before retrying.';
+  if (phase === 'cohort') return 'The complete app cohort or current authority could not be verified. Refresh discovery and retry.';
+  return 'The local Stitch configuration or receipt could not be verified. Refresh the app before retrying.';
+};
+const boundedDeliveryReason = message => scrubSecretTokens(message).slice(0, 300);
+const NOT_CHECKED_AFTER_HOLD = 'Not checked because a preceding selected assessment was held or uncertain. No Start was attempted for this assessment.';
 const getFeature = () => isInstanceFeatureEnabled(STITCH_FEATURE_ID);
 const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) => emitToOperators('stitch-browser:changed', {}));
 
@@ -109,9 +131,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   const replace = (target, fn) => store.update(state => ({ ...state, entries: state.entries.map(entry => matches(entry, target) ? fn(entry) : entry) }));
   const reportAfterInterruption = report => report?.outcome === 'running' ? { ...report, outcome: 'held',
     message: 'Evaluation delivery was interrupted. Review exact loop attempt history before running again.',
-    ...(report.decisions ? { decisions: report.decisions.map(decision => decision.outcome === 'selected' ? { ...decision, outcome: 'held' } : decision) } : {}) } : report;
+    ...(report.decisions ? { decisions: report.decisions.map(decision => decision.outcome === 'selected' ? { ...decision, outcome: 'held', deliveryReason: 'Evaluation delivery was interrupted before a final outcome was recorded. Inspect any existing attempt receipt.' } : decision) } : {}) } : report;
   const visibleEvaluationApp = app => evaluationActive?.appId === app.appId || app.lastResult?.outcome !== 'running' ? app : { ...app,
-    lastResult: reportAfterInterruption(app.lastResult), lastDecisions: app.lastDecisions.map(decision => decision.outcome === 'selected' ? { ...decision, outcome: 'held' } : decision),
+    lastResult: reportAfterInterruption(app.lastResult), lastDecisions: app.lastDecisions.map(decision => decision.outcome === 'selected' ? { ...decision, outcome: 'held', deliveryReason: 'Evaluation delivery was interrupted before a final outcome was recorded. Inspect any existing attempt receipt.' } : decision),
     reports: (app.reports || []).map(reportAfterInterruption) };
   async function status() {
     const [state, featureEnabled, browserHealth, source, installed] = await Promise.all([
@@ -353,10 +375,15 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     await checkEvaluationGrant(grant);
     return { loops, cohort, fingerprint: stitchEvaluationFingerprint({ policy: grant.policy, loops, cohort }), ...(selections.length ? { fullSpecs } : {}) };
   }
-  async function prepareEvaluation(appId) {
+  async function prepareEvaluation(appId, { scheduled = false } = {}) {
     const state = await store.read();
     const grant = evaluationFor(state, appId);
-    if (!grant || grant.mode !== 'evaluate' || running || evaluationActive || !await feature() || allHolds(state) > now()) return null;
+    if (!grant || grant.mode !== 'evaluate' || !await feature()) return null;
+    if (running || evaluationActive) return scheduled ? evaluationDeferred('stitch-evaluation-active') : null;
+    const holdUntil = allHolds(state);
+    if (holdUntil > now()) return scheduled ? evaluationDeferred('stitch-evaluation-rate-limit', holdUntil) : null;
+    const lastAt = lastEvaluationAt(grant);
+    if (scheduled && lastAt && lastAt + EVALUATION_COOLDOWN_MS > now()) return evaluationDeferred('stitch-evaluation-cooldown', lastAt + EVALUATION_COOLDOWN_MS);
     try {
       const snapshot = await readEvaluationCohort(grant);
       if (!snapshot.cohort.length) {
@@ -399,6 +426,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       return false;
     }
     evaluationActive = grant;
+    let checkingDecision = null;
     const decisions = validated.map(decision => {
       const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
       const assessment = item.assessments.find(value => value.itemId === decision.assessmentId);
@@ -421,6 +449,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await checkEvaluationGrant(grant);
       await recordEvaluation(grant, 'running', 'App-wide decision validated. Selected Starts are being checked.', decisions, undefined, reportId);
       for (const decision of decisions.filter(value => value.assessmentId !== null)) {
+        checkingDecision = decision;
         await checkEvaluationGrant(grant);
         if (!await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
         const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
@@ -428,18 +457,25 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         const target = await ensureEvaluationEntry(grant, item);
         const candidate = { ...assessment, insightId: item.insightId, insightTitle: item.insightTitle };
         const result = await run(target, { dryRun: grant.dryRun, evaluation: grant, selection: { item, candidate }, contextStillCurrent });
-        const outcome = result.entries.find(entry => matches(entry, target))?.lastResult?.outcome;
+        const event = result.entries.find(entry => matches(entry, target))?.lastResult;
+        const exactEvent = event?.itemId === candidate.itemId ? event : null;
+        const outcome = exactEvent?.outcome;
         decision.outcome = ['started', 'dry-run', 'uncertain'].includes(outcome) ? outcome : 'held';
+        if (decision.outcome === 'held' || decision.outcome === 'uncertain') decision.deliveryReason = boundedDeliveryReason(exactEvent?.message || 'The exact selected assessment outcome could not be verified; inspect the loop attempt history.');
+        checkingDecision = null;
         await recordEvaluation(grant, 'running', 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
         if (decision.outcome === 'uncertain' || decision.outcome === 'held') break;
       }
-      for (const decision of decisions) if (decision.outcome === 'selected') decision.outcome = 'held';
+      for (const decision of decisions) if (decision.outcome === 'selected') Object.assign(decision, { outcome: 'held', deliveryReason: NOT_CHECKED_AFTER_HOLD });
       const outcome = decisions.some(d => d.outcome === 'uncertain') ? 'uncertain' : decisions.some(d => d.outcome === 'held' && d.selection !== 'held') ? 'held' : grant.dryRun ? 'dry-run' : 'completed';
       await recordEvaluation(grant, outcome, 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
       return outcome !== 'held' && outcome !== 'uncertain';
     } catch (error) {
-      for (const decision of decisions) if (decision.outcome === 'selected') decision.outcome = 'held';
-      await recordEvaluation(grant, 'held', reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'App evaluation could not verify current authority.'), decisions,
+      const message = boundedDeliveryReason(safeFailure(error, 'cohort', true));
+      for (const decision of decisions) if (decision.outcome === 'selected') Object.assign(decision, {
+        outcome: 'held', deliveryReason: checkingDecision && checkingDecision !== decision ? NOT_CHECKED_AFTER_HOLD : message,
+      });
+      await recordEvaluation(grant, 'held', message, decisions,
         error?.stitchReason === 'cli-rate-limited' ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined, reportId);
       return false;
     } finally {
@@ -570,7 +606,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     running = { appId: target.appId, loopId: target.loopId };
     await changed();
     let initial;
-    let candidate;
+    let candidate = evaluation ? selection?.candidate : undefined;
+    let phase = 'configuration';
     let mode;
     let reserved = false;
     let session;
@@ -581,6 +618,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await checkAuthority(initial, dryRun, evaluation);
       if (!evaluation && (!dryRun || scheduled) && (!initial.enabled || (!dryRun && initial.dryRun))) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
       await replace(target, entry => ({ ...entry, lastAttemptAt: nowIso(now) }));
+      phase = 'metadata';
       const metadata = await readMetadata(initial, evaluation ? { insightId: selection.item.insightId, evaluation: true, policy: evaluation.policy } : undefined);
       mode = metadata.mode;
       const currentSelection = fresh => fresh.cohort?.some(item => stitchEvaluationFingerprint(item) === stitchEvaluationFingerprint(selection.item));
@@ -589,7 +627,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await confirmAttempt(target, true);
       await checkAuthority(initial, dryRun, evaluation);
       if (mode !== 'CREATE_SUGGESTIONS') {
-        await note(target, 'held', `Native Stitch autonomy is ${mode}; switch to CREATE_SUGGESTIONS before using browser Starts.`, undefined, mode);
+        await note(target, 'held', `Native Stitch autonomy is ${mode}; switch to CREATE_SUGGESTIONS before using browser Starts.`, candidate?.itemId, mode);
       } else if (!candidate) {
         await note(target, 'no-candidate', 'No current active rank-one pending recommendation found.', undefined, mode);
       } else {
@@ -610,6 +648,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
           session.checkNavigation?.();
           await paceBrowser(initial, dryRun, evaluation);
           session.checkNavigation?.();
+          phase = 'browser';
           const outcome = await browser(initial, { ...metadata, candidate, ...(evaluation ? { evaluation: true } : {}) }, async control => {
             if (dryRun) {
               await note(target, 'dry-run', evaluation ? 'Verified the selected assessment Start control. No Start was clicked.' : `Verified the first pending recommended Start control (1 of ${metadata.pending.length}). No Start was clicked.`, candidate.itemId, mode);
@@ -618,9 +657,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             await control.start(async ({ verify, click }) => {
               // Read remote authority outside the local grant lock, so a user
               // can save a disable while the network or browser is preparing.
+              phase = 'metadata';
               const fresh = await readMetadata(initial, { insightId: candidate.insightId, ...(evaluation ? { evaluation: true, policy: evaluation.policy } : {}) });
               mode = fresh.mode;
               if (mode !== 'CREATE_SUGGESTIONS' || (evaluation ? !currentSelection(fresh) : !fresh.pending.some(value => sameCandidate(candidate, value))) || fresh.workspaceLabel !== metadata.workspaceLabel) throw problem('Stitch native mode or recommendation changed; no Start was attempted.');
+              phase = 'browser';
               await withGrant(async () => {
                 await verify();
                 if (evaluation && !await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
@@ -646,6 +687,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
                 }
               });
             });
+            phase = 'confirmation';
             const confirmed = await confirmAttempt(target);
             reserved = !confirmed;
             await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
@@ -665,9 +707,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (!initial || !await feature() && !reserved && !rateLimited) throw error;
       const rateLimitUntil = rateLimited ? new Date(now() + initial.intervalMinutes * CHECK_MS).toISOString() : undefined;
       const message = reserved ? 'A Start may have been dispatched. No retry; wait for Stitch to confirm the previously attempted recommendation.'
-        : reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Stitch check failed. Verify the browser and CLI sign-ins and try again.');
+        : safeFailure(error, phase, Boolean(evaluation));
       const detail = rateLimited ? `${message} All automatic Stitch checks pause for ${initial.intervalMinutes} minutes; do not retry repeatedly.` : message;
-      await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'browser-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', detail, candidate?.itemId, mode, rateLimitUntil);
+      await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'browser-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', boundedDeliveryReason(detail), candidate?.itemId, mode, rateLimitUntil);
     } finally {
       try {
         await session?.close();
