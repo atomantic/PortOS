@@ -14,7 +14,7 @@ import { sanitizeBlocks } from './peerUsageSanitize.js';
 import { entriesWithSelf, readSelfIdentity, readStableImageProjection } from './peerUsageSync.js';
 import {
   DAY_MS, addInto, classificationGapsFor, dayMs, distinctPeerInstances, earliestDay,
-  instanceDailyUsage, peerLabel, stackCosts, usageParticipation, utcDay,
+  indexHistoryByMonth, instanceMonthlyUsage, peerLabel, stackCosts, usageParticipation, utcDay,
 } from './peerUsageReportShared.js';
 
 /**
@@ -192,20 +192,41 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
     || expectedPeers.some((peer) => !peer.imageReceipts?.complete)
     || peers.some((peer) => optedOut.has(peer.instanceId) && peer.imageReceipts && !peer.imageReceipts.complete)
     || missingInstances.length > 0 || imageRenders.conflicts;
-  const localBlockProjection = sanitizeBlocks(getUsage()?.blockEvents);
+  const localUsageData = getUsage();
+  const rawLocalBlocks = Array.isArray(localUsageData?.blockEvents) ? localUsageData.blockEvents.slice(-200) : null;
+  const localBlockProjection = sanitizeBlocks(rawLocalBlocks);
   const localBlocks = localBlockProjection?.map((event, index) => {
-    const resetHint = getUsage().blockEvents.slice(-200)[index]?.resetHint;
+    const resetHint = rawLocalBlocks[index]?.resetHint;
     return { ...event, resetHint: isNonBlankStr(resetHint) ? resetHint.slice(0, 120) : null };
   });
-  const blockSources = [{ name: localIdentity?.name || 'This instance', activity: getUsage(), events: localBlocks },
+  const blockSources = [{ name: localIdentity?.name || 'This instance', activity: localUsageData, events: localBlocks },
     ...peers.map((peer) => ({ name: peer.name || peer.instanceId, activity: peer.usage, events: peer.blockEvents }))];
-  const blocks = blockSources.flatMap(({ name, activity, events }) => (events || []).flatMap((event) => {
-    const day = new Date(event.at).toISOString().slice(0, 10);
-    if ((from && day < from) || (to && day > to)) return [];
-    const daily = Object.fromEntries(Object.entries(activity.dailyActivity || {}).filter(([key]) => !to || key <= to));
-    const monthly = dropPartiallyCoveredMonths(activity.monthlyActivity, null, to);
-    return [{ ...event, originName: name, volumeSince: providerVolumeSinceBlock(daily, monthly, event.providerId, day) }];
-  })).sort((a, b) => b.at - a.at).slice(0, 20);
+  const blockCandidates = [];
+  for (const source of blockSources) {
+    for (const event of source.events || []) {
+      const day = new Date(event.at).toISOString().slice(0, 10);
+      if ((from && day < from) || (to && day > to)) continue;
+      blockCandidates.push({ event, day, source });
+    }
+  }
+  blockCandidates.sort((a, b) => b.event.at - a.event.at);
+  const blockSourceWindows = new Map();
+  const blocks = blockCandidates.slice(0, 20).map(({ event, day, source }) => {
+    let window = blockSourceWindows.get(source);
+    if (!window) {
+      const daily = to
+        ? Object.fromEntries(Object.entries(source.activity?.dailyActivity || {}).filter(([key]) => key <= to))
+        : (source.activity?.dailyActivity || {});
+      const monthly = dropPartiallyCoveredMonths(source.activity?.monthlyActivity, null, to);
+      window = { daily, monthly };
+      blockSourceWindows.set(source, window);
+    }
+    return {
+      ...event,
+      originName: source.name,
+      volumeSince: providerVolumeSinceBlock(window.daily, window.monthly, event.providerId, day),
+    };
+  });
   const subscriptionReport = reportFor(subscriptionSources);
   const activity = fleetPeriodActivity(sources, { from, to });
   if (!from && !to) {
@@ -247,8 +268,11 @@ export async function getFleetUsage({ from = null, to = null, providers = [], ap
 }
 
 function fleetPeriodMonthly(sources, { from, to }, providers) {
-  const histories = sources.map(({ activity, transcript, providerClasses }) => ({
-    daily: activity.dailyActivity || {}, monthly: dropPartiallyCoveredMonths(activity.monthlyActivity, from, to), transcript: transcript || {}, providerClasses,
+  const histories = sources.map(({ activity, transcript, providerClasses }) => indexHistoryByMonth({
+    daily: activity.dailyActivity || {},
+    monthly: dropPartiallyCoveredMonths(activity.monthlyActivity, from, to),
+    transcript: transcript || {},
+    providerClasses,
   }));
   const first = earliestDay(histories);
   if (!first) return { instanceCount: sources.length, series: [], history: [] };
@@ -266,21 +290,19 @@ function fleetPeriodMonthly(sources, { from, to }, providers) {
     const year = Math.floor(value / 12);
     const number = (value % 12) + 1;
     const month = `${String(year).padStart(4, '0')}-${String(number).padStart(2, '0')}`;
-    const last = new Date(dayMs(`${month}-01`) + 31 * DAY_MS);
-    last.setUTCDate(0);
-    const monthEnd = last.toISOString().slice(0, 10);
-    const beginDay = start > `${month}-01` ? start : `${month}-01`;
+    const daysInMonth = new Date(Date.UTC(year, number, 0)).getUTCDate();
+    const monthStart = `${month}-01`;
+    const monthEnd = `${month}-${String(daysInMonth).padStart(2, '0')}`;
+    const beginDay = start > monthStart ? start : monthStart;
     const endDay = end < monthEnd ? end : monthEnd;
-    const span = Array.from({ length: Math.floor((dayMs(endDay) - dayMs(beginDay)) / DAY_MS) + 1 }, (_, i) => utcDay(dayMs(beginDay) + i * DAY_MS));
     const costs = {};
     let tokens = 0;
     for (const history of histories) {
-      for (const usage of instanceDailyUsage(history, span, providers, labels)) {
-        addInto(costs, usage.costs);
-        tokens += usage.tokens;
-      }
+      const usage = instanceMonthlyUsage(history, month, beginDay, endDay, daysInMonth, providers, labels);
+      addInto(costs, usage.costs);
+      tokens += usage.tokens;
     }
-    rows.push({ month, costs, tokens, partial: beginDay !== `${month}-01` || endDay !== monthEnd });
+    rows.push({ month, costs, tokens, partial: beginDay !== monthStart || endDay !== monthEnd });
   }
   const { series, values } = stackCosts(rows.map((row) => row.costs), labels);
   return {
