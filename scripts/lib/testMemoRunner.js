@@ -70,7 +70,7 @@ function createMemoRunAnalysis({ scope, repoRoot, env = process.env, platform, a
       try { return collectionFixtureSources(repoRoot); } catch { return null; }
     },
   });
-  const options = { fs, workspaceRel: workspaceOf(scope), env, platform, arch, nodeVersion, toolVersion, requireToolVersions,
+  const options = { fs, scope, workspaceRel: workspaceOf(scope), env, platform, arch, nodeVersion, toolVersion, requireToolVersions,
     planBeforeClientSetup, caseFilter, listFiles: () => listFiles(repoRoot), factsCache };
   // Built on first use: a plan whose candidates are all unmemoizable never pays for the base closure.
   let primary = null;
