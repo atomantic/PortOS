@@ -206,7 +206,7 @@ describe('official Stitch metadata', () => {
       if (wsId === 'workspace-1' && args[0] === 'find' && args[1] === 'loops') return response([loop]);
       return { success: false, stdout: JSON.stringify({ error: { code: 'RATE_LIMITED' } }) };
     });
-    const deps = { spawn, concurrency: 1, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
     const result = await discoverStitchRoster(deps);
     expect(result.workspaces[0].loops).toHaveLength(1);
     expect(result.workspaces.slice(1).map(w => [w.label, w.loops, w.error])).toEqual([['Unavailable', null, 'cli-rate-limited'], ['Deferred', null, 'cli-rate-limited']]);
@@ -223,18 +223,17 @@ describe('official Stitch metadata', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
   });
 
-  it('runs discoverStitchRoster and readStitchMetadata with bounded concurrency > 1 and <= limit while preserving order', async () => {
+  it('keeps external CLI calls strictly serialized in discoverStitchRoster and readStitchMetadata while preserving order', async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const concurrency = 4;
 
-    // 1. discoverStitchRoster across 6 workspaces
+    // 1. discoverStitchRoster across 4 workspaces
     let rosterInFlight = 0;
     let rosterPeak = 0;
-    const rosterList = Array.from({ length: 6 }, (_, i) => ({ name: `workspaces/ws-${i + 1}` }));
+    const rosterList = Array.from({ length: 4 }, (_, i) => ({ name: `workspaces/ws-${i + 1}` }));
     const rosterSpawn = routeSpawn(async (args, options) => {
       rosterInFlight++;
       if (rosterInFlight > rosterPeak) rosterPeak = rosterInFlight;
-      await wait(15);
+      await wait(5);
       rosterInFlight--;
       if (args[0] === 'find' && args[1] === 'workspaces') return response(rosterList);
       const wsId = options.env.STITCH_WORKSPACE;
@@ -247,18 +246,17 @@ describe('official Stitch metadata', () => {
       throw new Error(`Unexpected args: ${args.join(' ')}`);
     });
     const rosterResult = await discoverStitchRoster({ spawn: rosterSpawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' });
-    expect(rosterPeak).toBeGreaterThan(1);
-    expect(rosterPeak).toBeLessThanOrEqual(concurrency);
-    expect(rosterResult.workspaces.map(w => w.workspaceId)).toEqual(['ws-1', 'ws-2', 'ws-3', 'ws-4', 'ws-5', 'ws-6']);
+    expect(rosterPeak).toBe(1);
+    expect(rosterResult.workspaces.map(w => w.workspaceId)).toEqual(['ws-1', 'ws-2', 'ws-3', 'ws-4']);
 
-    // 2. readStitchMetadata across 100 insights (5 batches of 20)
+    // 2. readStitchMetadata across 60 insights (3 batches of 20)
     let metaInFlight = 0;
     let metaPeak = 0;
-    const allInsights = Array.from({ length: 100 }, (_, i) => insight(i + 1));
+    const allInsights = Array.from({ length: 60 }, (_, i) => insight(i + 1));
     const metaSpawn = routeSpawn(async args => {
       metaInFlight++;
       if (metaInFlight > metaPeak) metaPeak = metaInFlight;
-      await wait(15);
+      await wait(5);
       metaInFlight--;
       if (args[0] === 'api' && args[1] === root) return workspace;
       if (args[0] === 'find' && args[1] === 'insights') return response(allInsights);
@@ -273,44 +271,41 @@ describe('official Stitch metadata', () => {
       throw new Error(`Unexpected args: ${args.join(' ')}`);
     });
     const metaResult = await readStitchMetadata(entry, { deps: { spawn: metaSpawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' } });
-    expect(metaPeak).toBeGreaterThan(1);
-    expect(metaPeak).toBeLessThanOrEqual(concurrency);
-    expect(metaResult.pending).toHaveLength(100);
+    expect(metaPeak).toBe(1);
+    expect(metaResult.pending).toHaveLength(60);
   });
 
-  it('short-circuits queued workspaces and pending loop reads after RATE_LIMITED under concurrency', async () => {
-    const ws1Gate = Promise.withResolvers();
-    const list = Array.from({ length: 6 }, (_, i) => ({ name: `workspaces/ws-${i + 1}`, displayName: `WS ${i + 1}` }));
-    const spawnedWorkspaces = [];
-    const spawnedLoops = [];
-    const spawn = routeSpawn(async (args, options) => {
-      if (args[0] === 'find' && args[1] === 'workspaces') return response(list);
-      const wsId = options.env.STITCH_WORKSPACE;
-      if (args[0] === 'api') {
-        spawnedWorkspaces.push(wsId);
-        if (wsId === 'ws-1') {
-          await ws1Gate.promise;
-          return { name: 'workspaces/ws-1', displayName: 'WS 1', repositories: [{ url: 'example/ws-1', owner: 'example' }] };
-        }
-        if (wsId === 'ws-2') {
-          // Resolve ws-1 only after ws-2 triggers RATE_LIMITED so ws-1 sees stopReason before find loops.
-          queueMicrotask(() => ws1Gate.resolve());
-          return { success: false, stdout: JSON.stringify({ error: { code: 'RATE_LIMITED' } }) };
-        }
-        throw new Error(`Queued workspace should not spawn: ${wsId}`);
+  it('propagates cli-rate-limited immediately in readStitchMetadata without spawning later batches or loop read', async () => {
+    const allInsights = Array.from({ length: 45 }, (_, i) => insight(i + 1));
+    const calls = [];
+    const spawn = routeSpawn(args => {
+      calls.push(`${args[0]}:${args[1]}`);
+      if (args[0] === 'api' && args[1] === root) return workspace;
+      if (args[0] === 'find' && args[1] === 'insights') return response(allInsights);
+      if (args[0] === 'find' && args[1] === 'solutions') {
+        const firstId = args[args.indexOf('--insight') + 1].split(',')[0];
+        if (firstId === 'insight-21') return { success: false, stdout: JSON.stringify({ error: { code: 'RATE_LIMITED' } }) };
+        const ids = args[args.indexOf('--insight') + 1].split(',');
+        return response(ids.map(id => {
+          const n = Number(id.split('-')[1]);
+          return solution(n, { createTime: `2026-01-01T00:00:${String(n % 60).padStart(2, '0')}Z` });
+        }));
       }
-      if (args[0] === 'find' && args[1] === 'loops') {
-        spawnedLoops.push(wsId);
-        return response([]);
-      }
-      throw new Error(`Unexpected args: ${args.join(' ')}`);
+      throw new Error(`Should not spawn after RATE_LIMITED: ${args.join(' ')}`);
     });
-    const deps = { spawn, concurrency: 2, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
-    const result = await discoverStitchRoster(deps);
-    expect(spawnedWorkspaces).toEqual(['ws-1', 'ws-2']);
-    expect(spawnedLoops).toEqual([]);
-    expect(result.workspaces).toHaveLength(6);
-    expect(result.workspaces.every(w => w.loops === null && w.error === 'cli-rate-limited')).toBe(true);
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    await expect(readStitchMetadata(entry, { deps })).rejects.toMatchObject({ stitchReason: 'cli-rate-limited' });
+    expect(calls).toEqual([`api:${root}`, 'find:insights', 'find:solutions', 'find:solutions']);
+  });
+
+  it('does not spawn find insights when api workspaces/<id> fails first', async () => {
+    const spawn = routeSpawn(args => {
+      if (args[0] === 'api' && args[1] === root) return { success: false, stdout: JSON.stringify({ error: { code: 'NETWORK_ERROR' } }) };
+      throw new Error(`Should not spawn sibling CLI call: ${args.join(' ')}`);
+    });
+    const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
+    await expect(readStitchMetadata(entry, { deps })).rejects.toMatchObject({ stitchReason: 'cli-network-error' });
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
 
   it('invokes api workspaces/<id>/loops/<loopId> strictly after all workspace, insight, and solution batch reads settle', async () => {
@@ -322,9 +317,7 @@ describe('official Stitch metadata', () => {
         : args[1] === 'insights' ? 'insights'
         : `solutions:${args[args.indexOf('--insight') + 1].split(',')[0]}`;
       events.push(`start:${label}`);
-      // Stagger delays so earlier batches settle after later ones.
-      const delayMs = label === 'solutions:insight-1' ? 30 : label === 'workspace' ? 20 : 5;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      await new Promise(resolve => setTimeout(resolve, 5));
       events.push(`end:${label}`);
       if (label === 'workspace') return workspace;
       if (label === 'insights') return response(allInsights);

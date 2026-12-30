@@ -172,6 +172,27 @@ describe('Stitch browser automation', () => {
     await expect(local.roster()).rejects.toThrow(/Configure a Stitch CLI sign-in/);
   });
 
+  it('preserves delayed CLI 429 rate-limit precedence over an earlier local app registry failure in roster', async () => {
+    const remoteGate = Promise.withResolvers();
+    let localFailed = false;
+    const local = createStitchBrowserAutomation({
+      store, feature, repo,
+      discoverRoster: async () => {
+        await remoteGate.promise;
+        throw Object.assign(new Error('cli-rate-limited'), { stitchReason: 'cli-rate-limited' });
+      },
+      activeApps: async () => {
+        localFailed = true;
+        throw new Error('registry read failed');
+      },
+      browser,
+    });
+    const pending = local.roster();
+    await vi.waitFor(() => expect(localFailed).toBe(true));
+    remoteGate.resolve();
+    await expect(pending).rejects.toThrow(/Stitch rate-limited this check/);
+  });
+
   it('finds a URL only for a unique exact CLI workspace without saving or running', async () => {
     const workspace = { workspaceId: base.workspaceId, ...identity, label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName }] };
     const discover = vi.fn(async () => ({ workspaces: [workspace] }));
