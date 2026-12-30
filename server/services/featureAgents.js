@@ -78,7 +78,8 @@ export function _getFeatureAgentLockCountForTests() {
 // Event name prefix
 const EVT = 'feature-agent';
 
-// Clients match on `id` and refetch, so every `currentAgentId` write announces itself.
+// Clients match on `id` and refetch. Every `currentAgentId` write announces itself
+// here, except a finished run, which announces `run-complete`.
 const emitStatus = ({ id, status, name }) => cosEvents.emit(`${EVT}:status`, { id, status, name });
 
 /**
@@ -764,7 +765,6 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata 
 
       data.agents[idx] = agent;
       await writeData(data);
-      emitStatus(agent);
 
       // Save run history
       const runDir = join(FA_DIR, id, 'runs');
@@ -1100,6 +1100,25 @@ async function releaseSettledTask(featureAgentId, taskId) {
   await releasePendingTaskForAgent(featureAgentId, taskId, { settledOnly: true });
 }
 
+// Dispatch refuses a task its agent does not point at, so a revived run (unblocked
+// by hand or after a cooldown) needs the pointer that blocking it released.
+async function adoptRevivedTask(featureAgentId, taskId) {
+  await withAgentLock(featureAgentId, async () => {
+    const { getTaskById } = await import('./cos/cosTaskStore.js');
+    if ((await getTaskById(taskId))?.status !== 'pending') return;
+    await withStoreMutation(async () => {
+      const data = await readData();
+      const agent = data.agents.find(candidate => candidate.id === featureAgentId);
+      if (agent?.status !== 'active' || agent.currentAgentId) return;
+      agent.currentAgentId = taskId;
+      agent.updatedAt = new Date().toISOString();
+      await writeData(data);
+      pendingTaskToAgentId.set(taskId, featureAgentId);
+      emitStatus(agent);
+    });
+  });
+}
+
 // A peer merge names no task, so check every pointer. A live run's `agent-*`
 // pointer matches no task and is kept.
 async function releaseSettledPointers() {
@@ -1117,8 +1136,14 @@ cosEvents.on('tasks:changed', (change) => {
   if (change?.type !== 'internal') return;
   if (change.action === 'deleted') return releasePendingTask(change.taskId, { retainQueued: false });
   if (change.action === 'peer-merged') return releaseSettledPointers().catch(warnReleaseFailure);
-  const featureAgentId = change.task?.metadata?.featureAgentId;
-  if (featureAgentId && SETTLED_TASK_STATUSES.includes(change.task.status)) {
+  const { featureAgentId, featureAgentRun } = change.task?.metadata ?? {};
+  if (!featureAgentId || !isTruthyMeta(featureAgentRun)) return;
+  if (SETTLED_TASK_STATUSES.includes(change.task.status)) {
     return releaseSettledTask(featureAgentId, change.task.id).catch(warnReleaseFailure);
+  }
+  if (change.action === 'unblocked') {
+    return adoptRevivedTask(featureAgentId, change.task.id).catch(err => {
+      console.log(`⚠️ Failed to rebind a revived feature agent task: ${err.message}`);
+    });
   }
 });

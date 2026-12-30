@@ -710,6 +710,32 @@ describe('queued task that settles without being deleted', () => {
     expect((await saved()).currentAgentId).toBe('agent-live');
   });
 
+  it('rebinds a run that is unblocked later, so dispatch accepts it', async () => {
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    getTaskById.mockResolvedValue({ id: taskId, status: 'blocked' });
+    change(taskId, 'blocked');
+    await vi.waitFor(async () => expect((await saved()).currentAgentId).toBeNull());
+    await settled();
+
+    getTaskById.mockResolvedValue({ id: taskId, status: 'pending' });
+    change(taskId, 'pending', 'unblocked');
+    expect(await withFeatureAgentDispatch({ id: taskId, metadata: runMetadata }, async () => 'spawned')).toBe('spawned');
+    expect((await saved()).currentAgentId).toBe(taskId);
+  });
+
+  it.each([
+    ['a paused agent', { status: 'paused' }, 'pending'],
+    ['an agent with a live run', { currentAgentId: 'agent-live' }, 'pending'],
+    ['a task blocked again', {}, 'blocked']
+  ])('does not rebind a revived run for %s', async (_case, patch, status) => {
+    writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, ...patch }] }));
+    getTaskById.mockResolvedValue({ id: 'fa-run-revived', status });
+    change('fa-run-revived', 'pending', 'unblocked');
+    await settled();
+    expect((await saved()).currentAgentId ?? null).toBe(patch.currentAgentId ?? null);
+    expect(statuses).toEqual([]);
+  });
+
   it('retries its own blocked run on Run now, but not on the schedule', async () => {
     const blocked = { ...generateTaskFromFeatureAgent(agent), id: 'fa-run-blocked', status: 'blocked', duplicate: true };
     addTask.mockResolvedValue(blocked);
