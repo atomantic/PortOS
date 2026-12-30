@@ -30,15 +30,23 @@ describe('relativeSpecifiers', () => {
     expect(relativeSpecifiers(source)).toEqual(['./Foo.js', '../lib', './util/Helpers.jsx', './data.json']);
   });
 
-  it('collects CommonJS require(), createRequire(), and require.resolve() relative specifiers', () => {
+  it('collects CommonJS require(), importer-anchored createRequire(), and single-argument require.resolve() relative specifiers', () => {
     const source = [
       "const a = require('./Foo.js');",
       "const load = createRequire(import.meta.url);",
       "const b = load('../lib');",
-      "const c = load.resolve('./util/Helpers.jsx', { paths: [dir] });",
+      "const c = load.resolve('./util/Helpers.jsx');",
       "const d = createRequire(import.meta.url)('./data.json');",
-      "const e = createRequire(import.meta.url).resolve('./Foo.js', { paths: [dir] });",
+      "const e = createRequire(import.meta.url).resolve('./Foo.js');",
       "const f = require.resolve('./data.json');",
+      // Custom paths, re-anchored loaders, and shadowed require are skipped.
+      "load.resolve('./util/Helpers.jsx', { paths: [dir] });",
+      "createRequire(import.meta.url).resolve('./Foo.js', { paths: [dir] });",
+      "require.resolve('./Foo.js', { paths: [dir] });",
+      "createRequire(new URL('../package.json', import.meta.url))('./Foo.js');",
+      "const other = createRequire(join(root, 'server', 'package.json'));",
+      "other('./Foo.js');",
+      "const cb = (require) => require('./Foo.js');",
       "require('node:fs');",
       "require.resolve('pm2/package.json');",
       "require(dynamicPath);",
@@ -50,7 +58,9 @@ describe('relativeSpecifiers', () => {
       'const quoted = "require(\'./Quoted.js\')";',
     ].join('\n');
     expect(relativeSpecifiers(source)).toEqual([
-      './Foo.js', '../lib', './util/Helpers.jsx', './data.json', './Foo.js', './data.json',
+      // The `new URL('../package.json', import.meta.url)` anchor itself is importer-relative,
+      // while the re-anchored `('./Foo.js')` target is skipped.
+      '../package.json', './Foo.js', '../lib', './util/Helpers.jsx', './data.json', './Foo.js', './data.json',
     ]);
   });
 });
@@ -158,12 +168,12 @@ describe('importCaseMismatches', () => {
     expect(importCaseMismatches('src/entry.js', source, tracked)).toEqual([]);
   });
 
-  it('flags case-only mismatches in CommonJS require(), createRequire(), and require.resolve()', () => {
+  it('flags case-only mismatches in CommonJS require(), importer-anchored createRequire(), and single-argument require.resolve()', () => {
     const source = [
       "const a = require('./foo.js');",
       "const load = createRequire(import.meta.url);",
       "const b = load('./util/helpers');",
-      "const c = load.resolve('./DATA.json', { paths: [dir] });",
+      "const c = load.resolve('./DATA.json');",
       "const d = createRequire(import.meta.url)('./foo.js');",
       "const e = createRequire(import.meta.url).resolve('./util/helpers');",
       "const f = require.resolve('./DATA.json');",
@@ -178,15 +188,21 @@ describe('importCaseMismatches', () => {
     ]);
   });
 
-  it('passes exact CommonJS spellings and ignores untracked targets and non-executable require literals', () => {
+  it('passes exact CommonJS spellings and ignores re-anchored loaders, custom resolve paths, shadowed require, untracked targets, and non-executable literals', () => {
     const source = [
       "const a = require('./Foo.js');",
       "const load = createRequire(import.meta.url);",
       "const b = load('./lib');",
       "const c = load.resolve('./util/Helpers');",
       "const d = createRequire(import.meta.url)('./data.json');",
-      "const e = require.resolve('./Foo.js', { paths: [dir] });",
-      "const f = require('./node_modules/pm2');",
+      "const e = require.resolve('./foo.js', { paths: [otherDir] });",
+      "const f = load.resolve('./DATA.json', { paths: [otherDir] });",
+      "const g = createRequire(new URL('../package.json', import.meta.url))('./foo.js');",
+      "const rootReq = createRequire(new URL('../package.json', import.meta.url));",
+      "const h = rootReq('./foo.js');",
+      "function withShadow(require) { return require('./foo.js'); }",
+      "const arrowShadow = (require) => require('./foo.js');",
+      "const i = require('./node_modules/pm2');",
       "// require('./foo.js');",
       "const text = `require.resolve('./foo.js')`;",
       "const re = /require\\('.\\/foo.js'\\)/;",
@@ -319,6 +335,78 @@ describe('checkImportCase against a repository', () => {
       git('mv', 'src/tmp.js', 'src/FOO.js');
       expect(checkImportCase({ cwd: root, baseSha: base, worktree: true }).mismatches.map((m) => m.file).sort())
         .toEqual(['src/clean.js', 'src/latent.js']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not flag re-anchored createRequire, custom resolve paths, or shadowed require when real Node resolves the target despite a case-conflicting importer-local file', () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-import-case-cjs-'));
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Example', '-c', 'user.email=ci@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
+    const write = (path, body) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), body);
+    };
+    try {
+      git('init', '-q', '-b', 'main');
+      git('config', 'core.hooksPath', join(root, 'empty-hooks'));
+      write('package.json', '{"name":"fixture"}\n');
+      write('foo.cjs', "module.exports = 'root-foo';\n");
+      write('other/foo.cjs', "module.exports = 'other-foo';\n");
+      // Case-conflicting importer-local file that would cause a false positive if
+      // re-anchored loaders, custom paths, or shadowed require were resolved locally.
+      write('src/Foo.cjs', "module.exports = 'src-upper-foo';\n");
+      write('src/reanchored.mjs', [
+        "import { createRequire } from 'node:module';",
+        "const immediate = createRequire(new URL('../package.json', import.meta.url))('./foo.cjs');",
+        "const require = createRequire(new URL('../package.json', import.meta.url));",
+        "const bound = require('./foo.cjs');",
+        "console.log(JSON.stringify({ immediate, bound }));",
+      ].join('\n') + '\n');
+      write('src/customPaths.cjs', [
+        "const path = require('node:path');",
+        "const otherDir = path.join(__dirname, '..', 'other');",
+        "const resolved = require.resolve('./foo.cjs', { paths: [otherDir] });",
+        "console.log(JSON.stringify({ loaded: require(resolved) }));",
+      ].join('\n') + '\n');
+      write('src/shadowed.cjs', [
+        "function invoke(require) { return require('./foo.cjs'); }",
+        "const viaArrow = (require) => require('./foo.cjs');",
+        "const fake = (id) => `custom:${id}`;",
+        "console.log(JSON.stringify({ fn: invoke(fake), arrow: viaArrow(fake) }));",
+      ].join('\n') + '\n');
+      git('add', '--all');
+      git('commit', '-qm', 'valid re-anchored, custom-path, and shadowed fixtures');
+
+      // Confirm actual Node executes each fixture against its intended target.
+      expect(JSON.parse(execFileSync(process.execPath, [join(root, 'src/reanchored.mjs')], { encoding: 'utf8' })))
+        .toEqual({ immediate: 'root-foo', bound: 'root-foo' });
+      expect(JSON.parse(execFileSync(process.execPath, [join(root, 'src/customPaths.cjs')], { encoding: 'utf8' })))
+        .toEqual({ loaded: 'other-foo' });
+      expect(JSON.parse(execFileSync(process.execPath, [join(root, 'src/shadowed.cjs')], { encoding: 'utf8' })))
+        .toEqual({ fn: 'custom:./foo.cjs', arrow: 'custom:./foo.cjs' });
+
+      // Guard must report zero false positives on these valid files.
+      expect(checkImportCase({ cwd: root }).mismatches).toEqual([]);
+
+      // Ordinary importer-local require / require.resolve / createRequire(import.meta.url)
+      // mismatches against src/Foo.cjs must still be caught.
+      write('src/broken.cjs', "require('./foo.cjs');\nrequire.resolve('./foo.cjs');\n");
+      write('src/broken.mjs', [
+        "import { createRequire } from 'node:module';",
+        "const load = createRequire(import.meta.url);",
+        "load('./foo.cjs');",
+        "createRequire(import.meta.url).resolve('./foo.cjs');",
+      ].join('\n') + '\n');
+      git('add', '--all');
+      git('commit', '-qm', 'add genuine importer-local mismatches');
+
+      expect(checkImportCase({ cwd: root }).mismatches).toEqual([
+        { file: 'src/broken.cjs', specifier: './foo.cjs', resolved: 'src/foo.cjs', tracked: 'src/Foo.cjs' },
+        { file: 'src/broken.cjs', specifier: './foo.cjs', resolved: 'src/foo.cjs', tracked: 'src/Foo.cjs' },
+        { file: 'src/broken.mjs', specifier: './foo.cjs', resolved: 'src/foo.cjs', tracked: 'src/Foo.cjs' },
+        { file: 'src/broken.mjs', specifier: './foo.cjs', resolved: 'src/foo.cjs', tracked: 'src/Foo.cjs' },
+      ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

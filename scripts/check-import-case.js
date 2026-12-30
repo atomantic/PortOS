@@ -12,8 +12,9 @@
  * For every changed JavaScript module (or every present one, when no base is
  * known or a case-only rename occurred), each relative specifier — static
  * `import`/`export … from`, a literal dynamic `import('./x')`, CommonJS
- * `require('./x')`/`createRequire()`/`require.resolve('./x')`, and
- * `new URL('./x', import.meta.url)` — is resolved against the repo's exact
+ * `require('./x')`, importer-anchored `createRequire()`, single-argument
+ * `require.resolve('./x')`, and `new URL('./x', import.meta.url)` — is
+ * resolved against the repo's exact
  * file spellings, trying the usual extension and index completions. A
  * specifier that matches a file only case-insensitively is a mismatch; one
  * that matches nothing at all is left to the module loader (an alias, a
