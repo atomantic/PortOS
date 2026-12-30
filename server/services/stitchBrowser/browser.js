@@ -80,12 +80,15 @@ const verifyInsightHref = (href, entry, loopPath, insightId) => {
 /** Follow only the exact already-verified, visible in-app link. Stitch sets up
  * the Solutions drawer through its UI router; direct deep links can leave the
  * panel visible but without hydrated recommendation cards. */
-async function followLink(page, link, url) {
+async function followLink(page, link, url, checkNavigation = () => {}) {
   const target = await link.getAttribute('target');
   if (target && !['_self', '_parent', '_top'].includes(target)) throw problem('browser-layout-unverified');
   if (new URL(await link.getAttribute('href') ?? '', ORIGIN).href !== url.href) throw problem('browser-layout-unverified');
+  checkNavigation();
   await link.click({ timeout: TIMEOUT });
+  checkNavigation();
   await page.waitForURL(value => allowed(value.href, url.pathname), { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+  checkNavigation();
 }
 
 const isRecommendedLabel = card => card.evaluate(node => {
@@ -95,6 +98,36 @@ const isRecommendedLabel = card => card.evaluate(node => {
   const style = getComputedStyle(previous);
   return bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible' && style.display !== 'none';
 });
+
+/** Observe only the scratch tab's official top-level workspace navigations,
+ * not iframe, subresource or API responses. A 429 may replace the expected
+ * page so preserve the precise failure even when the layout check throws. */
+async function withNavigationRateLimit(page, overview, work) {
+  let rateLimited = false;
+  const contextPath = overview.replace(/\/loops$/, '/context');
+  const observe = response => {
+    if (response.status() !== 429) return;
+    try {
+      const request = response.request();
+      if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
+      const url = new URL(response.url());
+      if (url.origin === ORIGIN && !url.username && !url.password
+        && (url.pathname === overview || url.pathname.startsWith(`${overview}/`) || url.pathname === contextPath)) rateLimited = true;
+    } catch { /* Ignore a navigation whose frame or URL is no longer readable. */ }
+  };
+  const check = () => { if (rateLimited) throw problem('browser-rate-limited'); };
+  page.on('response', observe);
+  try {
+    const result = await work(check);
+    check();
+    return result;
+  } catch (error) {
+    check();
+    throw error;
+  } finally {
+    page.off('response', observe);
+  }
+}
 
 /** A private scratch tab for one cohort. Navigation/dispatch and cleanup use
  * the shared browser queue; deliberate pauses between visits do not hold it.
@@ -115,76 +148,84 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
       page = await connected.context.newPage();
     }
     const overview = pathFor(entry);
-    if (!previousInsight) {
-      const navigation = await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
-      if (navigation?.status() === 429) throw problem('browser-rate-limited');
-    } else {
-      // Only the last verified insight is a valid starting point. A redirect
-      // or unexpected dialog after Start is not permission to navigate again.
-      const previousFrame = await getStitchFrame(page, previousInsight, metadata.workspaceLabel, overview, timeout);
-      if (await previousFrame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
-      const navigation = await soleVisible(previousFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
-      const back = await soleVisible(navigation.getByRole('link', { name: 'Loops', exact: true }), 'browser-workspace-unverified', timeout);
-      await followLink(page, back, new URL(`${ORIGIN}${overview}`));
-    }
-    let overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
-    if (entry.repository && entry.repoSlug.toLowerCase() !== entry.repository.split('/')[1].toLowerCase()) {
-      // An alias is never authority by itself. Recheck its actual connected
-      // GitHub repository through visible Code context on every attempt, then
-      // return through the verified Loops link before looking at recommendations.
-      const codeFrame = await verifyVisibleRepository(page, overviewFrame, overview, metadata.workspaceLabel, entry.repository, timeout);
-      const navigation = await soleVisible(codeFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
-      const back = await soleVisible(navigation.getByRole('link', { name: 'Loops', exact: true }), 'browser-workspace-unverified', timeout);
-      await followLink(page, back, new URL(`${ORIGIN}${overview}`));
-      overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
-    }
-    const heading = await soleVisible(overviewFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 2 }), 'browser-loop-unverified', timeout);
-    const link = await soleVisible(heading.getByRole('link', { name: entry.loopName, exact: true }), 'browser-loop-unverified', timeout);
-    const loop = verifyLoopHref(await link.getAttribute('href'), entry);
-    await followLink(page, link, loop);
-    const loopFrame = await getStitchFrame(page, loop.pathname, metadata.workspaceLabel, overview, timeout);
-    await soleVisible(loopFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 1 }), 'browser-loop-unverified', timeout);
-    const candidate = metadata.candidate;
-    const tasks = await soleVisible(loopFrame.getByRole('region', { name: 'Tasks', exact: true }), 'browser-layout-unverified', timeout);
-    const insightLink = await soleVisible(tasks.getByRole('link', { name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
-    const insight = verifyInsightHref(await insightLink.getAttribute('href'), entry, loop.pathname, candidate.insightId);
-    await followLink(page, insightLink, insight);
+    return withNavigationRateLimit(page, overview, async checkNavigation => {
+      if (!previousInsight) {
+        const navigation = await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+        if (navigation?.status() === 429) throw problem('browser-rate-limited');
+        checkNavigation();
+      } else {
+        // Only the last verified insight is a valid starting point. A redirect
+        // or unexpected dialog after Start is not permission to navigate again.
+        const previousFrame = await getStitchFrame(page, previousInsight, metadata.workspaceLabel, overview, timeout);
+        if (await previousFrame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
+        const navigation = await soleVisible(previousFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
+        const back = await soleVisible(navigation.getByRole('link', { name: 'Loops', exact: true }), 'browser-workspace-unverified', timeout);
+        await followLink(page, back, new URL(`${ORIGIN}${overview}`), checkNavigation);
+      }
+      let overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
+      if (entry.repository && entry.repoSlug.toLowerCase() !== entry.repository.split('/')[1].toLowerCase()) {
+        // An alias is never authority by itself. Recheck its actual connected
+        // GitHub repository through visible Code context on every attempt, then
+        // return through the verified Loops link before looking at recommendations.
+        const codeFrame = await verifyVisibleRepository(page, overviewFrame, overview, metadata.workspaceLabel, entry.repository, timeout, checkNavigation);
+        const navigation = await soleVisible(codeFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
+        const back = await soleVisible(navigation.getByRole('link', { name: 'Loops', exact: true }), 'browser-workspace-unverified', timeout);
+        await followLink(page, back, new URL(`${ORIGIN}${overview}`), checkNavigation);
+        overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
+      }
+      const heading = await soleVisible(overviewFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 2 }), 'browser-loop-unverified', timeout);
+      const link = await soleVisible(heading.getByRole('link', { name: entry.loopName, exact: true }), 'browser-loop-unverified', timeout);
+      const loop = verifyLoopHref(await link.getAttribute('href'), entry);
+      await followLink(page, link, loop, checkNavigation);
+      const loopFrame = await getStitchFrame(page, loop.pathname, metadata.workspaceLabel, overview, timeout);
+      await soleVisible(loopFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 1 }), 'browser-loop-unverified', timeout);
+      const candidate = metadata.candidate;
+      const tasks = await soleVisible(loopFrame.getByRole('region', { name: 'Tasks', exact: true }), 'browser-layout-unverified', timeout);
+      const insightLink = await soleVisible(tasks.getByRole('link', { name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
+      const insight = verifyInsightHref(await insightLink.getAttribute('href'), entry, loop.pathname, candidate.insightId);
+      await followLink(page, insightLink, insight, checkNavigation);
 
-    const verifiedAction = async () => {
-      const frame = await getStitchFrame(page, insight.pathname, metadata.workspaceLabel, overview, timeout);
-      const heading = await soleVisible(frame.getByRole('heading', { level: 1, name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
-      const panel = await soleVisible(frame.getByRole('tabpanel', { name: 'Solutions', exact: true }), 'browser-layout-unverified', timeout);
-      const cards = panel.locator('p + [data-slot="clickable-card"]')
-        .filter({ has: frame.getByRole('img', { name: 'A', exact: true }) })
-        .filter({ has: frame.getByRole('button', { name: `View solution: ${candidate.solutionTitle}`, exact: true }) });
-      const card = await soleVisible(cards, 'browser-recommended-unverified', timeout);
-      if (!await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
-      const start = await soleVisible(card.locator('[data-slot="solution-row-actions"]').getByRole('button', { name: 'Start', exact: true }), 'browser-start-unavailable', timeout);
-      if (!await start.isEnabled() || !allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
-      if (await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
-      return { start, frame, heading, card };
-    };
-    await verifiedAction();
-    previousInsight = insight.pathname;
-    return await fn({ start: async admit => {
-      const { start, frame, heading, card } = await verifiedAction();
-      // This is only a capability to reverify and dispatch the already-scoped
-      // control. The caller performs its final local authorization immediately
-      // before click(), holding the same admission lock as configuration saves.
-      return admit({
-        verify: async () => {
-          if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)
-            || await heading.count() !== 1 || !await heading.isVisible() || !await isRecommendedLabel(card)
-            || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
-            || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
-        },
-        click: onDispatch => {
-          if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
-          onDispatch();
-          return start.click({ timeout: Math.min(timeout, 2000) });
-        },
-      });
-    } });
+      const verifiedAction = async () => {
+        checkNavigation();
+        const frame = await getStitchFrame(page, insight.pathname, metadata.workspaceLabel, overview, timeout);
+        const heading = await soleVisible(frame.getByRole('heading', { level: 1, name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
+        const panel = await soleVisible(frame.getByRole('tabpanel', { name: 'Solutions', exact: true }), 'browser-layout-unverified', timeout);
+        const cards = panel.locator('p + [data-slot="clickable-card"]')
+          .filter({ has: frame.getByRole('img', { name: 'A', exact: true }) })
+          .filter({ has: frame.getByRole('button', { name: `View solution: ${candidate.solutionTitle}`, exact: true }) });
+        const card = await soleVisible(cards, 'browser-recommended-unverified', timeout);
+        if (!await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
+        const start = await soleVisible(card.locator('[data-slot="solution-row-actions"]').getByRole('button', { name: 'Start', exact: true }), 'browser-start-unavailable', timeout);
+        if (!await start.isEnabled() || !allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
+        if (await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
+        checkNavigation();
+        return { start, frame, heading, card };
+      };
+      await verifiedAction();
+      previousInsight = insight.pathname;
+      return await fn({ start: async admit => {
+        const { start, frame, heading, card } = await verifiedAction();
+        // This is only a capability to reverify and dispatch the already-scoped
+        // control. The caller performs its final local authorization immediately
+        // before click(), holding the same admission lock as configuration saves.
+        return admit({
+          verify: async () => {
+            checkNavigation();
+            if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)
+              || await heading.count() !== 1 || !await heading.isVisible() || !await isRecommendedLabel(card)
+              || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
+              || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
+            checkNavigation();
+          },
+          click: onDispatch => {
+            checkNavigation();
+            if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
+            onDispatch();
+            return start.click({ timeout: Math.min(timeout, 2000) }).then(checkNavigation);
+          },
+        });
+      } });
+    });
   }, { label: 'Stitch', status: 'checking recommendation' });
 
   const close = async () => {
@@ -209,17 +250,20 @@ export async function withStitchBrowser(entry, metadata, fn, { session, beforeOp
   }
 }
 
-async function verifyVisibleRepository(page, overviewFrame, overview, workspaceLabel, repository, timeout) {
+async function verifyVisibleRepository(page, overviewFrame, overview, workspaceLabel, repository, timeout, checkNavigation = () => {}) {
   const contextPath = overview.replace(/\/loops$/, '/context');
   const navigation = await soleVisible(overviewFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
   const contextLink = await soleVisible(navigation.getByRole('link', { name: 'Context', exact: true }), 'browser-workspace-unverified', timeout);
   const contextUrl = new URL(await contextLink.getAttribute('href') ?? '', ORIGIN);
   if (!allowed(contextUrl.href, contextPath)) throw problem('browser-workspace-unverified');
-  await followLink(page, contextLink, contextUrl);
+  await followLink(page, contextLink, contextUrl, checkNavigation);
   const contextFrame = await getStitchFrame(page, contextPath, workspaceLabel, overview, timeout);
   const code = await soleVisible(contextFrame.getByRole('tab', { name: 'Code', exact: true }), 'browser-workspace-unverified', timeout);
+  checkNavigation();
   await code.click({ timeout });
+  checkNavigation();
   await page.waitForURL(url => url.origin === ORIGIN && url.pathname === contextPath && url.search === '?contextTab=code' && !url.hash, { waitUntil: 'domcontentloaded', timeout });
+  checkNavigation();
   const codeFrame = await visibleStitchFrame(page, contextPath, timeout, '?contextTab=code');
   const panel = await soleVisible(codeFrame.getByRole('tabpanel', { name: 'Code', exact: true }), 'browser-workspace-unverified', timeout);
   const repoLink = await soleVisible(panel.getByRole('link'), 'browser-workspace-unverified', timeout);
@@ -227,6 +271,7 @@ async function verifyVisibleRepository(page, overviewFrame, overview, workspaceL
   if (repo.origin !== 'https://github.com' || repo.username || repo.password || repo.search || repo.hash
     || repo.pathname.toLowerCase() !== `/${repository.toLowerCase()}`
     || page.url() !== `${ORIGIN}${contextPath}?contextTab=code` || !matchesFramePath(codeFrame.url(), contextPath)) throw problem('browser-workspace-unverified');
+  checkNavigation();
   return codeFrame;
 }
 

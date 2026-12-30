@@ -557,6 +557,36 @@ describe('Stitch browser automation', () => {
     expect(click).toHaveBeenCalledTimes(1);
     expect(browser).toHaveBeenCalledTimes(1);
   });
+  it('keeps a pending Start and global cooldown after a browser navigation rate limit at click dispatch', async () => {
+    await configure({ enabled: true, dryRun: false });
+    browser.mockImplementationOnce(async (_entry, _metadata, fn) => fn({ start: admit => admit({
+      verify: async () => {},
+      click: async onDispatch => {
+        onDispatch();
+        click('item-1');
+        throw Object.assign(new Error('navigation rate limit'), { stitchReason: 'browser-rate-limited' });
+      },
+    }) }));
+    const status = await service.run(target, { dryRun: false });
+    expect(status.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(status.entries[0]).toMatchObject({ lastResult: { outcome: 'uncertain' }, lastStart: { state: 'pending' }, startedIds: ['item-1'] });
+    expect(click.mock.calls).toEqual([['item-1']]);
+    expect(browser).toHaveBeenCalledTimes(1);
+  });
+  it('preserves confirmed Start evidence if a rate limit surfaces after its positive readback', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const originalBrowser = browser.getMockImplementation();
+    browser.mockImplementationOnce(async (...args) => {
+      await originalBrowser(...args);
+      throw Object.assign(new Error('late navigation rate limit'), { stitchReason: 'browser-rate-limited' });
+    });
+    const status = await service.run(target, { dryRun: false });
+    expect(status.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(status.entries[0]).toMatchObject({ lastResult: { outcome: 'error' }, lastStart: { state: 'confirmed' }, startedIds: ['item-1'],
+      history: [expect.objectContaining({ outcome: 'error' }), expect.objectContaining({ outcome: 'started', itemId: 'item-1' })] });
+    expect(click.mock.calls).toEqual([['item-1']]);
+    expect(browser).toHaveBeenCalledTimes(1);
+  });
   it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
     await configure();
     await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);

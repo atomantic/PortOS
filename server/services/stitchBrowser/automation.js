@@ -409,6 +409,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
               });
             });
             const confirmed = await confirmAttempt(target);
+            reserved = !confirmed;
             await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
             return confirmed ? 'started' : 'uncertain';
           }, { session, beforeOpen: () => checkAuthority(initial, dryRun) }).finally(() => {
