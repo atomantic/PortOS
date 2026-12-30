@@ -52,6 +52,7 @@ const NAMED_IMPORT_RE = /\bimport\s*(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s*fr
 const ROUTER_DECL_RE = /\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:express\.)?Router\s*\(/g;
 const DEFAULT_EXPORT_RE = /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?/;
 const ROUTE_DECL_RE = /\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|head|options|all)\(\s*(['"])([^'"\n]*)\3/g;
+const SERIES_SSE_MOUNT_RE = /\bmountSeriesSseRoutes\(\s*([A-Za-z_$][\w$]*)\s*,\s*\{/g;
 const ROUTER_USE_RE = /\b([A-Za-z_$][\w$]*)\.use\(\s*(?:(['"])([^'"\n]*)\2\s*,\s*)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\)/g;
 const APP_MOUNT_RE = /\bapp\.use\(\s*(['"])(\/api[^'"\n]*)\1\s*,\s*([A-Za-z_$][\w$]*)(?:\s*\([^;]*?\))?\s*\)/g;
 const COMPOSED_ROUTER_RE = /^([A-Za-z_$][\w$]*)\.routes\.([A-Za-z_$][\w$]*)$/;
@@ -112,24 +113,61 @@ const parseSchemaImports = (source, filePath, imports) => {
   return schemaImports;
 };
 
+const resolveSchemaInput = (location, schema, whole, schemaImports, repoRoot) => {
+  const ref = whole ? SCHEMA_REF_RE.exec(schema) : null;
+  const binding = ref && schemaImports.get(ref[1]);
+  if (!binding) return { in: location, expression: schema };
+  return {
+    in: location,
+    module: toModuleKey(relative(repoRoot, binding.file)),
+    export: binding.imported,
+    modifiers: [...ref[2].matchAll(/\.(\w+)\(/g)].map((modifier) => modifier[1]),
+  };
+};
+
 /**
  * The schemas one handler validates its whole body and query with. A resolved
  * input names its module (repo-relative) and export; an input validated through
  * a reshaped value or a computed schema keeps only its source `expression`.
  */
 const handlerInputs = (handler, schemaImports, repoRoot) => Object.entries(INPUT_SOURCES).flatMap(
-  ([location, source]) => (handler.includes(source) ? validatedInputs(handler, source) : []).map(({ schema, whole }) => {
-    const ref = whole ? SCHEMA_REF_RE.exec(schema) : null;
-    const binding = ref && schemaImports.get(ref[1]);
-    if (!binding) return { in: location, expression: schema };
-    return {
-      in: location,
-      module: toModuleKey(relative(repoRoot, binding.file)),
-      export: binding.imported,
-      modifiers: [...ref[2].matchAll(/\.(\w+)\(/g)].map((modifier) => modifier[1]),
-    };
-  }),
+  ([location, source]) => (handler.includes(source) ? validatedInputs(handler, source) : []).map(
+    ({ schema, whole }) => resolveSchemaInput(location, schema, whole, schemaImports, repoRoot),
+  ),
 );
+
+const readTopLevelObjectProps = (source, blanked, openBrace, closeBrace) => {
+  const props = new Map();
+  let depth = 0;
+  let entryStart = openBrace + 1;
+  const recordEntry = (entryEnd) => {
+    const blankedEntry = blanked.slice(entryStart, entryEnd);
+    const keyMatch = blankedEntry.match(/^\s*([A-Za-z_$][\w$]*)\s*(:)?/);
+    if (!keyMatch) return;
+    if (!keyMatch[2]) {
+      props.set(keyMatch[1], { raw: keyMatch[1], blanked: keyMatch[1] });
+      return;
+    }
+    const valueStart = entryStart + keyMatch.index + keyMatch[0].length;
+    props.set(keyMatch[1], {
+      raw: source.slice(valueStart, entryEnd).trim(),
+      blanked: blanked.slice(valueStart, entryEnd).trim(),
+    });
+  };
+  for (let i = openBrace + 1; i < closeBrace; i += 1) {
+    const ch = blanked[i];
+    if (ch === '{' || ch === '(' || ch === '[') depth += 1;
+    else if (ch === '}' || ch === ')' || ch === ']') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      recordEntry(i);
+      entryStart = i + 1;
+    }
+  }
+  recordEntry(closeBrace);
+  return props;
+};
+
+const readStringLiteral = (raw) => raw?.match(/^(['"])([^'"\n]+)\1/)?.[2] || null;
 
 /**
  * Content identity for one `router.<method>('<path>')` call, stable across
@@ -180,6 +218,29 @@ export function parseRouteModule(filePath, repoRoot = DEFAULT_REPO_ROOT) {
     const inputs = end === -1 ? [] : handlerInputs(blanked.slice(open, end), schemaImports, repoRoot);
     for (const method of methods) {
       routes.push({ routerId: match[1], method, path: match[4], source: moduleKey, inputs });
+    }
+  }
+
+  for (const match of source.matchAll(SERIES_SSE_MOUNT_RE)) {
+    const routerId = match[1];
+    if (!routerIds.has(routerId)) continue;
+    blanked ??= blankLiterals(source);
+    const openBrace = match.index + match[0].length - 1;
+    const closeBrace = matchBracket(blanked, openBrace);
+    if (closeBrace === -1) continue;
+    const props = readTopLevelObjectProps(source, blanked, openBrace, closeBrace);
+    const basePath = readStringLiteral(props.get('basePath')?.raw);
+    if (!basePath) continue;
+    const startPath = readStringLiteral(props.get('startPath')?.raw) || basePath;
+    const schemaExpr = props.get('schema')?.blanked;
+    const inputs = schemaExpr ? [resolveSchemaInput('body', schemaExpr, true, schemaImports, repoRoot)] : [];
+    routes.push(
+      { routerId, method: 'post', path: startPath, source: moduleKey, inputs },
+      { routerId, method: 'get', path: `${basePath}/progress`, source: moduleKey, inputs: [] },
+      { routerId, method: 'get', path: `${basePath}/status`, source: moduleKey, inputs: [] },
+    );
+    if (props.has('cancel')) {
+      routes.push({ routerId, method: 'post', path: `${basePath}/cancel`, source: moduleKey, inputs: [] });
     }
   }
 

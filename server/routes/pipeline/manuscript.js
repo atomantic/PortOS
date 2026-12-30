@@ -28,7 +28,7 @@ import { getReviewWithStaleness } from '../../services/pipeline/editorial/checkR
 import { recordTrendSnapshot } from '../../services/pipeline/editorialScore.js';
 import { readReadinessGate, mergeSeverityWeights } from '../../lib/editorial/severityConfig.js';
 import { getSettings } from '../../services/settings.js';
-import { mapServiceError } from './shared.js';
+import { mapServiceError, mountSeriesSseRoutes } from './shared.js';
 
 const router = Router();
 
@@ -59,39 +59,25 @@ router.post('/series/:id/manuscript/completeness', asyncHandler(async (req, res)
 // option. Kicks off the runner (which streams per-chunk progress over SSE, then
 // seeds the review with pre-attached fixes) and returns the runId + SSE url. The
 // client re-fetches the review on the terminal `complete` frame.
-router.post('/series/:id/manuscript/completeness/stream', asyncHandler(async (req, res) => {
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const body = validateRequest(manuscriptCompletenessSchema, req.body ?? {});
-  // The streamed runner always generates per-finding edits (that's its reason to
-  // exist) — no `withEdits` knob; the sync /completeness route stays findings-only.
-  const result = await completenessRunner.startCompletenessReview(req.params.id, {
+// The streamed runner always generates per-finding edits (that's its reason to
+// exist) — no `withEdits` knob; the sync /completeness route stays findings-only.
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/manuscript/completeness',
+  startPath: '/series/:id/manuscript/completeness/stream',
+  schema: manuscriptCompletenessSchema,
+  validateBeforeLookup: false,
+  mapBody: (body) => ({
     providerOverride: body.providerOverride,
     modelOverride: body.modelOverride,
     effortOverride: body.effortOverride,
     mode: body.mode,
-  });
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/manuscript/completeness/progress`,
-  });
-}));
-
-router.get('/series/:id/manuscript/completeness/progress', (req, res) => {
-  const attached = completenessRunner.attachClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active completeness review for this series', { status: 404 });
-  }
+  }),
+  start: completenessRunner.startCompletenessReview,
+  attach: completenessRunner.attachClient,
+  isActive: completenessRunner.isCompletenessReviewActive,
+  cancel: completenessRunner.cancelCompletenessReview,
+  notActiveMessage: 'No active completeness review for this series',
 });
-
-// Lightweight probe so a (re)mounting client can re-attach to an in-flight run.
-router.get('/series/:id/manuscript/completeness/status', (req, res) => {
-  res.json({ active: completenessRunner.isCompletenessReviewActive(req.params.id) });
-});
-
-router.post('/series/:id/manuscript/completeness/cancel', asyncHandler(async (req, res) => {
-  const canceled = completenessRunner.cancelCompletenessReview(req.params.id);
-  res.json({ canceled });
-}));
 
 router.get('/series/:id/manuscript', asyncHandler(async (req, res) => {
   const { type } = validateRequest(manuscriptViewQuerySchema, req.query);

@@ -196,4 +196,57 @@ describe('API route graph scanner', () => {
       'POST /api/runs/:id/stop',
     ]);
   });
+
+  it('discovers routes and request schemas registered via mountSeriesSseRoutes', () => {
+    const root = makeRoot();
+    write(root, 'server/index.js', `
+      import pipelineRoutes from './routes/pipeline/index.js';
+      app.use('/api/pipeline', pipelineRoutes);
+    `);
+    write(root, 'server/lib/sampleValidation.js', 'export const runSchema = {}; export const fixSchema = {};');
+    write(root, 'server/routes/pipeline/index.js', `
+      import { Router } from '../../lib/http/index.js';
+      import { runSchema, fixSchema } from '../../lib/sampleValidation.js';
+      import { mountSeriesSseRoutes } from './shared.js';
+      const router = Router();
+      mountSeriesSseRoutes(router, {
+        basePath: '/series/:id/completeness',
+        startPath: '/series/:id/completeness/stream',
+        schema: runSchema,
+        mapBody: (body) => ({ mode: body.mode }),
+        start: runner.start,
+        attach: runner.attach,
+        isActive: runner.isActive,
+        cancel: runner.cancel,
+        notActiveMessage: 'none',
+      });
+      mountSeriesSseRoutes(router, {
+        basePath: '/series/:id/review/fix',
+        schema: fixSchema,
+        start: runner.startFix,
+        attach: runner.attachFix,
+        isActive: runner.isFixActive,
+        notActiveMessage: 'none',
+      });
+      export default router;
+    `);
+
+    const scan = scanRouteGraph({ repoRoot: root });
+    expect(scan.routes.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'POST /api/pipeline/series/:id/completeness/cancel',
+      'GET /api/pipeline/series/:id/completeness/progress',
+      'GET /api/pipeline/series/:id/completeness/status',
+      'POST /api/pipeline/series/:id/completeness/stream',
+      'POST /api/pipeline/series/:id/review/fix',
+      'GET /api/pipeline/series/:id/review/fix/progress',
+      'GET /api/pipeline/series/:id/review/fix/status',
+    ]);
+    const inputs = Object.fromEntries(scan.routes.map((r) => [`${r.method} ${r.path}`, r.declarations[0].inputs]));
+    expect(inputs['POST /api/pipeline/series/:id/completeness/stream']).toEqual([
+      { in: 'body', module: 'server/lib/sampleValidation.js', export: 'runSchema', modifiers: [] },
+    ]);
+    expect(inputs['POST /api/pipeline/series/:id/review/fix']).toEqual([
+      { in: 'body', module: 'server/lib/sampleValidation.js', export: 'fixSchema', modifiers: [] },
+    ]);
+  });
 });

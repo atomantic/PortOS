@@ -5,12 +5,11 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
-import { validateRequest } from '../../lib/validateRequest.js';
+import { asyncHandler } from '../../lib/errorHandler.js';
 import { manuscriptAnalysisGenerateSchema } from '../../lib/pipeline/pipelineManuscriptValidation.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as continuityBible from '../../services/pipeline/continuityBible.js';
-import { mapServiceError } from './shared.js';
+import { mapServiceError, mountSeriesSseRoutes } from './shared.js';
 
 const router = Router();
 
@@ -21,30 +20,14 @@ router.get('/series/:id/continuity-bible', asyncHandler(async (req, res) => {
 }));
 
 // (Re)generate — seed from canon + extract from the whole manuscript, progress via SSE.
-router.post('/series/:id/continuity-bible/generate', asyncHandler(async (req, res) => {
-  const body = validateRequest(manuscriptAnalysisGenerateSchema, req.body ?? {});
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const result = continuityBible.startContinuityBibleRun(req.params.id, body);
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/continuity-bible/generate/progress`,
-  });
-}));
-
-router.get('/series/:id/continuity-bible/generate/progress', (req, res) => {
-  const attached = continuityBible.attachClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active continuity-bible run for this series', { status: 404 });
-  }
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/continuity-bible/generate',
+  schema: manuscriptAnalysisGenerateSchema,
+  start: continuityBible.startContinuityBibleRun,
+  attach: continuityBible.attachClient,
+  isActive: continuityBible.isContinuityBibleActive,
+  cancel: continuityBible.cancelContinuityBible,
+  notActiveMessage: 'No active continuity-bible run for this series',
 });
-
-// Lightweight probe so a (re)mounting client can re-attach to an in-flight run.
-router.get('/series/:id/continuity-bible/generate/status', (req, res) => {
-  res.json({ active: continuityBible.isContinuityBibleActive(req.params.id) });
-});
-
-router.post('/series/:id/continuity-bible/generate/cancel', asyncHandler(async (req, res) => {
-  res.json({ canceled: continuityBible.cancelContinuityBible(req.params.id) });
-}));
 
 export default router;

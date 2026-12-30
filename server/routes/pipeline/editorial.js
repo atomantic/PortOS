@@ -42,7 +42,7 @@ import * as checkRunner from '../../services/pipeline/editorial/checkRunner.js';
 import * as seriesReview from '../../services/pipeline/seriesReview.js';
 import { getSeriesHealth, DEFAULT_READINESS_GATE } from '../../services/pipeline/editorialScore.js';
 import { getSettings, updateSettingsWith } from '../../services/settings.js';
-import { mapServiceError } from './shared.js';
+import { mapServiceError, mountSeriesSseRoutes } from './shared.js';
 
 const router = Router();
 
@@ -79,32 +79,15 @@ router.post('/issues/:id/editorial/analyze', asyncHandler(async (req, res) => {
 }));
 
 // Analyze the whole series (batch — progress via SSE)
-router.post('/series/:id/editorial/analyze', asyncHandler(async (req, res) => {
-  const body = validateRequest(editorialAnalyzeSchema, req.body ?? {});
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const result = await editorialRunner.startSeriesAnalysis(req.params.id, body);
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/editorial/analyze/progress`,
-  });
-}));
-
-router.get('/series/:id/editorial/analyze/progress', (req, res) => {
-  const attached = editorialRunner.attachClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active editorial analysis for this series', { status: 404 });
-  }
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/editorial/analyze',
+  schema: editorialAnalyzeSchema,
+  start: editorialRunner.startSeriesAnalysis,
+  attach: editorialRunner.attachClient,
+  isActive: editorialRunner.isSeriesAnalysisActive,
+  cancel: editorialRunner.cancelSeriesAnalysis,
+  notActiveMessage: 'No active editorial analysis for this series',
 });
-
-// Lightweight probe so a (re)mounting client can re-attach to an in-flight batch.
-router.get('/series/:id/editorial/analyze/status', (req, res) => {
-  res.json({ active: editorialRunner.isSeriesAnalysisActive(req.params.id) });
-});
-
-router.post('/series/:id/editorial/analyze/cancel', asyncHandler(async (req, res) => {
-  const canceled = editorialRunner.cancelSeriesAnalysis(req.params.id);
-  res.json({ canceled });
-}));
 
 // Series quality-judge roadmap: every judged issue's qualityScore + the
 // weakest-first ranking Phases 5/7 consume as revision priorities.
@@ -143,31 +126,15 @@ router.get('/series/:id/editorial/panel', asyncHandler(async (req, res) => {
 }));
 
 // Convene the panel (batch — per-persona progress via SSE).
-router.post('/series/:id/editorial/panel/run', asyncHandler(async (req, res) => {
-  const body = validateRequest(editorialAnalyzeSchema, req.body ?? {});
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const result = readerPanelRunner.startReaderPanel(req.params.id, body);
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/editorial/panel/run/progress`,
-  });
-}));
-
-router.get('/series/:id/editorial/panel/run/progress', (req, res) => {
-  const attached = readerPanelRunner.attachClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active reader-panel run for this series', { status: 404 });
-  }
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/editorial/panel/run',
+  schema: editorialAnalyzeSchema,
+  start: readerPanelRunner.startReaderPanel,
+  attach: readerPanelRunner.attachClient,
+  isActive: readerPanelRunner.isReaderPanelActive,
+  cancel: readerPanelRunner.cancelReaderPanel,
+  notActiveMessage: 'No active reader-panel run for this series',
 });
-
-// Lightweight probe so a (re)mounting client can re-attach to an in-flight run.
-router.get('/series/:id/editorial/panel/run/status', (req, res) => {
-  res.json({ active: readerPanelRunner.isReaderPanelActive(req.params.id) });
-});
-
-router.post('/series/:id/editorial/panel/run/cancel', asyncHandler(async (req, res) => {
-  res.json({ canceled: readerPanelRunner.cancelReaderPanel(req.params.id) });
-}));
 
 // ---------------------------------------------------------------------------
 // Head-to-head comparative Elo ranking (#2169, CWQE Phase 5) — forced-pick
@@ -216,65 +183,39 @@ router.get('/series/:id/review', asyncHandler(async (req, res) => {
 // refuses one whose options diverge, answering `conflict: true` (#4113) — spread
 // the runner's result verbatim so that reaches the client instead of reading as
 // a normal attach.
-router.post('/series/:id/review', asyncHandler(async (req, res) => {
-  const body = validateRequest(seriesReviewRunSchema, req.body ?? {});
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const result = seriesReview.startSeriesReviewRun(req.params.id, {
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/review',
+  schema: seriesReviewRunSchema,
+  mapBody: (body) => ({
     feedback: body.feedback,
     providerOverride: body.providerId,
     modelOverride: body.model,
     force: body.force,
     readinessGate: body.readinessGate,
-  });
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/review/progress`,
-  });
-}));
-
-router.get('/series/:id/review/progress', (req, res) => {
-  const attached = seriesReview.attachClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active series review for this series', { status: 404 });
-  }
+  }),
+  start: seriesReview.startSeriesReviewRun,
+  attach: seriesReview.attachClient,
+  isActive: seriesReview.isSeriesReviewActive,
+  cancel: seriesReview.cancelSeriesReview,
+  notActiveMessage: 'No active series review for this series',
 });
-
-// Lightweight probe so a (re)mounting client can re-attach to an in-flight review.
-router.get('/series/:id/review/status', (req, res) => {
-  res.json({ active: seriesReview.isSeriesReviewActive(req.params.id) });
-});
-
-router.post('/series/:id/review/cancel', asyncHandler(async (req, res) => {
-  res.json({ canceled: seriesReview.cancelSeriesReview(req.params.id) });
-}));
 
 // Fix the reviewed findings where best patched, via the anchored per-finding
 // manuscriptFix machinery (NOT a second orchestrator). Fails closed on the
 // cos-domain gate + budget inside the service; progress streams over SSE.
 // Optional `commentIds` scopes the fix to specific findings (else all open).
-router.post('/series/:id/review/fix', asyncHandler(async (req, res) => {
-  const body = validateRequest(seriesFixRunSchema, req.body ?? {});
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const result = seriesReview.startSeriesFixRun(req.params.id, {
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/review/fix',
+  schema: seriesFixRunSchema,
+  mapBody: (body) => ({
     commentIds: body.commentIds,
     providerOverride: body.providerId,
     modelOverride: body.model,
-  });
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/review/fix/progress`,
-  });
-}));
-
-router.get('/series/:id/review/fix/progress', (req, res) => {
-  const attached = seriesReview.attachFixClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active series fix for this series', { status: 404 });
-  }
-});
-
-router.get('/series/:id/review/fix/status', (req, res) => {
-  res.json({ active: seriesReview.isSeriesFixActive(req.params.id) });
+  }),
+  start: seriesReview.startSeriesFixRun,
+  attach: seriesReview.attachFixClient,
+  isActive: seriesReview.isSeriesFixActive,
+  notActiveMessage: 'No active series fix for this series',
 });
 
 // ---------------------------------------------------------------------------
@@ -446,44 +387,31 @@ router.post('/series/:id/editorial/custom-checks/preview', asyncHandler(async (r
 }));
 
 // Run all enabled checks (or a named subset) for a series — progress via SSE.
-router.post('/series/:id/editorial/checks/run', asyncHandler(async (req, res) => {
-  const body = validateRequest(editorialChecksRunSchema, req.body ?? {});
+mountSeriesSseRoutes(router, {
+  basePath: '/series/:id/editorial/checks/run',
+  schema: editorialChecksRunSchema,
   // Reject unknown check ids up front — otherwise a typo'd subset is silently
   // filtered to a zero-check run that reports success (PATCH 404s unknown ids too).
-  if (body.checkIds?.length) {
-    const settings = await getSettings();
-    const unknown = body.checkIds.filter((id) => !getCheckById(settings, id));
-    if (unknown.length) {
-      throw new ServerError(`Unknown editorial check(s): ${unknown.join(', ')}`, { status: 400 });
+  beforeLookup: async (body) => {
+    if (body.checkIds?.length) {
+      const settings = await getSettings();
+      const unknown = body.checkIds.filter((id) => !getCheckById(settings, id));
+      if (unknown.length) {
+        throw new ServerError(`Unknown editorial check(s): ${unknown.join(', ')}`, { status: 400 });
+      }
     }
-  }
-  await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  const result = checkRunner.startEditorialChecksRun(req.params.id, {
+  },
+  mapBody: (body) => ({
     checkIds: body.checkIds,
     providerOverride: body.providerId,
     modelOverride: body.model,
     effortOverride: body.effort,
-  });
-  res.json({
-    ...result,
-    sseUrl: `/api/pipeline/series/${req.params.id}/editorial/checks/run/progress`,
-  });
-}));
-
-router.get('/series/:id/editorial/checks/run/progress', (req, res) => {
-  const attached = checkRunner.attachClient(req.params.id, res);
-  if (!attached) {
-    throw new ServerError('No active editorial checks run for this series', { status: 404 });
-  }
+  }),
+  start: checkRunner.startEditorialChecksRun,
+  attach: checkRunner.attachClient,
+  isActive: checkRunner.isEditorialChecksActive,
+  cancel: checkRunner.cancelEditorialChecks,
+  notActiveMessage: 'No active editorial checks run for this series',
 });
-
-// Lightweight probe so a (re)mounting client can re-attach to an in-flight run.
-router.get('/series/:id/editorial/checks/run/status', (req, res) => {
-  res.json({ active: checkRunner.isEditorialChecksActive(req.params.id) });
-});
-
-router.post('/series/:id/editorial/checks/run/cancel', asyncHandler(async (req, res) => {
-  res.json({ canceled: checkRunner.cancelEditorialChecks(req.params.id) });
-}));
 
 export default router;
