@@ -113,6 +113,28 @@ describe('Music Video Film publication', () => {
     expect((await readFile(join(PATHS.music, effect.filename))).subarray(0, 4).toString()).toBe('RIFF');
   });
 
+  it('saves picked references and the end frame on the copied shot, leaving out a pick whose file is gone', async () => {
+    for (const root of [PATHS.images, PATHS.imageRefs]) await mkdir(root, { recursive: true });
+    for (const name of ['copy-start.png', 'copy-end.png', 'copy-hero.png']) await writeFile(join(PATHS.images, name), name);
+    await writeFile(join(PATHS.imageRefs, 'copy-set.png'), 'set');
+    project.visualSpec = { references: [
+      { id: 'hero', imageId: 'copy-hero.png', role: 'character', label: 'Hero' },
+      { id: 'set', imageId: 'copy-set.png', role: 'set', label: 'Station' },
+      { id: 'gone', imageId: 'copy-gone.png', role: 'prop', label: 'Case' },
+    ] };
+    Object.assign(project.scenes[1], { referenceImageId: 'copy-start.png', endImageId: 'copy-end.png',
+      frameReferenceIds: ['set', 'hero', 'gone'] });
+    await save(project);
+    const info = await previewFilmCopy(project.id);
+    expect(info.blockers).toEqual([]);
+    expect(info.warnings).toContain('Some picked reference images are unavailable and are left out.');
+    const copy = await createFilmCopy(project.id, info.revision);
+    const { manifest } = await getWorkWithBody(copy.filmId);
+    expect(manifest.drafts[1].finishing.shots.train).toMatchObject({ endFrame: 'copy-end.png', frameReferences: [
+      { filename: 'copy-set.png', name: 'Station', role: 'set' }, { filename: 'copy-hero.png', name: 'Hero', role: 'character' }] });
+    expect(manifest.drafts[1].finishing.shots.train.clipReferences).toBeUndefined();
+  });
+
   it('blocks changed media, incomplete sources and stale revisions without creating a work', async () => {
     const count = await countWorks();
     const preview = await previewFilmCopy(project.id);
