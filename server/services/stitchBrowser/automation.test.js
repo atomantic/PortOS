@@ -97,6 +97,81 @@ describe('Stitch browser automation', () => {
     await expect(local.roster()).rejects.toThrow(/managed app registry/);
   });
 
+  it('overlaps discoverRoster with bounded-concurrency repo lookups and preserves bindings and unavailableApps order', async () => {
+    const remoteGate = Promise.withResolvers();
+    let repoStartedWhileRemotePending = false;
+    let inFlight = 0;
+    let peak = 0;
+    const apps = Array.from({ length: 6 }, (_, i) => ({ id: `app-${i + 1}`, name: `App ${i + 1}` }));
+    const delays = [30, 5, 25, 10, 20, 1];
+    const appRepo = vi.fn(async appId => {
+      repoStartedWhileRemotePending = true;
+      inFlight++;
+      if (inFlight > peak) peak = inFlight;
+      const idx = Number(appId.split('-')[1]) - 1;
+      await new Promise(resolve => setTimeout(resolve, delays[idx]));
+      inFlight--;
+      if (idx === 1 || idx === 4) throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
+      return { repository: 'example/shared-repo', repoSlug: 'shared-repo' };
+    });
+    const discoverRoster = vi.fn(async () => {
+      await remoteGate.promise;
+      return { workspaces: [{ workspaceId: base.workspaceId, repository: 'example/shared-repo', label: 'Shared', loops: [] }] };
+    });
+    const local = createStitchBrowserAutomation({ store, feature, repo: appRepo, discoverRoster, activeApps: async () => apps, browser });
+    const pending = local.roster();
+    await vi.waitFor(() => expect(repoStartedWhileRemotePending).toBe(true));
+    remoteGate.resolve();
+    const result = await pending;
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(result.workspaces[0].apps.map(a => a.appId)).toEqual(['app-1', 'app-3', 'app-4', 'app-6']);
+    expect(result.unavailableApps.map(a => a.appId)).toEqual(['app-2', 'app-5']);
+  });
+
+  it('avoids redundant getAppById reloads when activeApps supplies repoPath and archived, falling back when omitted', async () => {
+    const getApp = vi.fn(async id => ({ id, name: 'Fallback app', repoPath: '/tmp/fallback', archived: false }));
+    const readOrigin = vi.fn(async repoPath => ({
+      host: 'github.com',
+      fullName: repoPath === '/tmp/preloaded' ? 'example/preloaded' : 'example/fallback',
+      repo: repoPath === '/tmp/preloaded' ? 'preloaded' : 'fallback',
+    }));
+    const local = createStitchBrowserAutomation({
+      store, feature, getApp, readOrigin,
+      discoverRoster: async () => ({
+        workspaces: [
+          { workspaceId: 'ws-1', repository: 'example/preloaded', label: 'Preloaded', loops: [] },
+          { workspaceId: 'ws-2', repository: 'example/fallback', label: 'Fallback', loops: [] },
+        ],
+      }),
+      activeApps: async () => [
+        { id: 'app-preloaded', name: 'Preloaded app', repoPath: '/tmp/preloaded', archived: false },
+        { id: 'app-fallback', name: 'Fallback app' },
+      ],
+      browser,
+    });
+    const result = await local.roster();
+    expect(getApp).toHaveBeenCalledTimes(1);
+    expect(getApp).toHaveBeenCalledWith('app-fallback');
+    expect(readOrigin).toHaveBeenCalledWith('/tmp/preloaded');
+    expect(readOrigin).toHaveBeenCalledWith('/tmp/fallback');
+    expect(result.workspaces[0].apps.map(a => a.appId)).toEqual(['app-preloaded']);
+    expect(result.workspaces[1].apps.map(a => a.appId)).toEqual(['app-fallback']);
+  });
+
+  it('preserves CLI discovery error precedence when both discoverRoster and activeApps fail', async () => {
+    const local = createStitchBrowserAutomation({
+      store, feature, repo,
+      discoverRoster: async () => {
+        await new Promise(resolve => setTimeout(resolve, 15));
+        throw Object.assign(new Error('cli-login-required'), { stitchReason: 'cli-login-required' });
+      },
+      activeApps: async () => { throw new Error('registry read failed'); },
+      browser,
+    });
+    await expect(local.roster()).rejects.toThrow(/Configure a Stitch CLI sign-in/);
+  });
+
   it('finds a URL only for a unique exact CLI workspace without saving or running', async () => {
     const workspace = { workspaceId: base.workspaceId, ...identity, label: 'Example', loops: [{ loopId: target.loopId, loopName: base.loopName }] };
     const discover = vi.fn(async () => ({ workspaces: [workspace] }));

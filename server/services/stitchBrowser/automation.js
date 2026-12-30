@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMutex } from '../../lib/asyncMutex.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
@@ -90,19 +91,24 @@ const NOT_CHECKED_AFTER_HOLD = 'Not checked because a preceding selected assessm
 const getFeature = () => isInstanceFeatureEnabled(STITCH_FEATURE_ID);
 const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) => emitToOperators('stitch-browser:changed', {}));
 
-async function resolveRepository(appId) {
-  const app = await getAppById(appId);
+const ROSTER_REPO_CONCURRENCY = 4;
+
+async function resolveRepository(appId, preloadedApp, { getApp = getAppById, readOrigin = getOriginInfo } = {}) {
+  const app = preloadedApp && typeof preloadedApp === 'object'
+    && Object.hasOwn(preloadedApp, 'repoPath') && Object.hasOwn(preloadedApp, 'archived')
+    ? preloadedApp
+    : await getApp(appId);
   if (!app || app.archived || !app.repoPath) return null;
-  const origin = await getOriginInfo(app.repoPath).catch(() => { throw problem(checkoutUnavailable); });
+  const origin = await readOrigin(app.repoPath).catch(() => { throw problem(checkoutUnavailable); });
   if (githubApiHost(origin?.host) !== 'github.com' || !origin.fullName || !origin.repo) return null;
   return { repository: origin.fullName, repoSlug: origin.repo.toLowerCase() };
 }
 
 // Dependency injection keeps tests at the real admission boundary without
 // using the operator's browser, CLI sign-in, or managed checkout.
-export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
+export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, getApp = getAppById, readOrigin = getOriginInfo, repo = (appId, preloadedApp) => resolveRepository(appId, preloadedApp, { getApp, readOrigin }),
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true } = {}) {
+  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true, repoConcurrency = ROSTER_REPO_CONCURRENCY } = {}) {
   let running = null;
   let evaluationActive = null;
   // The scheduler must not await the minute-spaced browser visits. Ready
@@ -769,22 +775,35 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (rosterRead) return rosterRead;
     rosterRead = (async () => {
       try {
-        const { workspaces } = await discoverRoster().catch(error => {
+        const remotePromise = discoverRoster().catch(error => {
           throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
         });
-        const bindings = [];
-        const unavailableApps = [];
-        const apps = await activeApps().catch(() => { throw problem('Could not read the managed app registry. Check Apps and refresh discovery.'); });
-        for (const app of apps) {
-          // A moved, missing or inaccessible checkout cannot prove an origin.
-          // Preserve the remote roster and other verified local bindings.
-          try {
-            const identity = await repo(app.id);
-            if (identity) bindings.push({ appId: app.id, appName: app.name, ...identity });
-          } catch {
-            unavailableApps.push({ appId: app.id, appName: app.name });
+        const localPromise = (async () => {
+          const apps = await activeApps().catch(() => { throw problem('Could not read the managed app registry. Check Apps and refresh discovery.'); });
+          const resolved = await mapWithConcurrency(apps, repoConcurrency, async app => {
+            // A moved, missing or inaccessible checkout cannot prove an origin.
+            // Preserve the remote roster and other verified local bindings.
+            try {
+              const identity = await repo(app.id, app);
+              return identity ? { binding: { appId: app.id, appName: app.name, ...identity } } : null;
+            } catch {
+              return { unavailable: { appId: app.id, appName: app.name } };
+            }
+          });
+          const bindings = [];
+          const unavailableApps = [];
+          for (const entry of resolved) {
+            if (entry?.binding) bindings.push(entry.binding);
+            else if (entry?.unavailable) unavailableApps.push(entry.unavailable);
           }
-        }
+          return { bindings, unavailableApps };
+        })();
+        // Deterministic error precedence: surface CLI discovery errors before local registry errors.
+        const [remoteResult, localResult] = await Promise.allSettled([remotePromise, localPromise]);
+        if (remoteResult.status === 'rejected') throw remoteResult.reason;
+        if (localResult.status === 'rejected') throw localResult.reason;
+        const { workspaces } = remoteResult.value;
+        const { bindings, unavailableApps } = localResult.value;
         return { unavailableApps, workspaces: workspaces.map(workspace => ({
           ...workspace,
           ...(workspace.error ? { error: reasons[workspace.error] || 'Could not read this workspace. Refresh discovery to try again.' } : {}),

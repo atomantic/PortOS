@@ -1,10 +1,12 @@
 /** Stitch verification and one explicit Suggestions-only native mode change through the pinned CLI. */
 import { bufferedSpawn } from '../../lib/bufferedSpawn.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
 import { stitchCliEnv, resolveStitchAuth } from '../portosMetrics/stitchReporting.js';
 import { parseEvaluationAssessments } from './evaluationMetadata.js';
 
 const MAX_STDOUT = 16 * 1024 * 1024;
+const DEFAULT_CONCURRENCY = 4;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const validMode = new Set(['CREATE_SUGGESTIONS', 'CREATE_ASSETS', 'SUBMIT_ASSETS']);
 export const isStitchRuntimeReady = async () => (await import('../optionalRuntimes/npmRuntime.js')).isOptionalNpmRuntimeReady('stitch');
@@ -116,21 +118,32 @@ export function verifyStitchMetadata(entry, workspace, loop, solutions, insights
  * silently truncate historical recommendations or rely on a CLI cache. */
 export const readStitchMetadata = (entry, { insightId, deps, evaluation = false, policy, fullSpecIds = [] } = {}) => withStitchReader(entry, async read => {
   const root = `workspaces/${entry.workspaceId}`;
-  const workspace = await read('api', root);
-  const response = await read('find', 'insights', '--loop', entry.loopId, '--filter', 'state="ACTIVE"', '--limit', '1000', '--page-size', '100');
+  const concurrency = deps?.concurrency ?? DEFAULT_CONCURRENCY;
+  const [workspace, response] = await Promise.all([
+    read('api', root),
+    read('find', 'insights', '--loop', entry.loopId, '--filter', 'state="ACTIVE"', '--limit', '1000', '--page-size', '100'),
+  ]);
   const insights = parseSolutionList(response);
   if (insights.some(insight => insight.state !== 'ACTIVE' || !exactResource(insight, `${root}/insights/${resourceId(insight.name)}`)
     || !Array.isArray(insight.goals) || !insight.goals.includes(`${root}/goals/${entry.loopId}`))) throw problem('recommendations-unverified');
   const selected = insightId ? insights.filter(insight => resourceId(insight.name) === insightId) : insights;
   const ids = selected.map(insight => resourceId(insight.name));
   if (new Set(ids).size !== ids.length) throw problem('recommendations-unverified');
-  const assessments = [];
-  for (let start = 0; start < ids.length; start += 20) {
-    const batch = ids.slice(start, start + 20);
-    const found = parseSolutionList(await read('find', 'solutions', '--insight', batch.join(','), '--limit', '1000', '--page-size', '100'));
-    if (found.some(item => !Array.isArray(item.insights) || item.insights.length !== 1 || !batch.includes(resourceId(item.insights[0])))) throw problem('recommendations-unverified');
-    assessments.push(...found);
-  }
+  const batches = [];
+  for (let start = 0; start < ids.length; start += 20) batches.push(ids.slice(start, start + 20));
+  let failed = false;
+  const batchResults = await mapWithConcurrency(batches, concurrency, async batch => {
+    if (failed) return [];
+    try {
+      const found = parseSolutionList(await read('find', 'solutions', '--insight', batch.join(','), '--limit', '1000', '--page-size', '100'));
+      if (found.some(item => !Array.isArray(item.insights) || item.insights.length !== 1 || !batch.includes(resourceId(item.insights[0])))) throw problem('recommendations-unverified');
+      return found;
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  });
+  const assessments = batchResults.flat();
   // Read native mode last, especially at per-item admission, to minimize the
   // time between that authoritative uncached read and the UI click.
   const loop = await read('api', `${root}/loops/${entry.loopId}`);
@@ -164,20 +177,25 @@ export const readStitchAttempt = (entry, deps) => withStitchReader(entry, async 
 /** Discover the accessible workspace roster using one roster read and one
  * scoped loop listing per workspace. No inferred browser slug or authority. */
 const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: null }, async (read, readForWorkspace) => {
+  const concurrency = deps?.concurrency ?? DEFAULT_CONCURRENCY;
   const list = await read('find', 'workspaces', '--limit', '1000', '--page-size', '100');
   const workspaces = parseSolutionList(list);
-  const results = [];
   const seen = new Set();
-  let stopReason = null;
-  for (const item of workspaces) {
+  const targets = workspaces.map(item => {
     const workspaceId = resourceId(item?.name ?? item?.id);
     if (!workspaceId || seen.has(workspaceId)) throw problem('workspace-unverified');
     seen.add(workspaceId);
-    const root = `workspaces/${workspaceId}`;
-    let label = typeof item.displayName === 'string' && item.displayName.trim() && item.displayName.length <= 160 ? item.displayName : workspaceId;
+    const label = typeof item.displayName === 'string' && item.displayName.trim() && item.displayName.length <= 160 ? item.displayName : workspaceId;
+    return { workspaceId, root: `workspaces/${workspaceId}`, label };
+  });
+  let stopReason = null;
+  let aborted = false;
+  const results = await mapWithConcurrency(targets, concurrency, async ({ workspaceId, root, label: initialLabel }) => {
+    let label = initialLabel;
     let repository = null;
     let repositories = [];
     try {
+      if (aborted) return null;
       if (stopReason) throw problem(stopReason);
       const workspace = await readForWorkspace(workspaceId, 'api', root);
       if (!exactResource(workspace, root) || !Array.isArray(workspace.repositories)) throw problem('workspace-unverified');
@@ -192,7 +210,9 @@ const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: 
       repositories = connections.filter(Boolean);
       if (typeof workspace.displayName !== 'string' || !workspace.displayName.trim() || workspace.displayName.length > 160) throw problem('workspace-unverified');
       label = workspace.displayName;
-      if (identity && repository?.toLowerCase() !== identity.repository.toLowerCase()) continue;
+      if (identity && repository?.toLowerCase() !== identity.repository.toLowerCase()) return null;
+      if (aborted) return null;
+      if (stopReason) throw problem(stopReason);
       const loops = parseSolutionList(await readForWorkspace(workspaceId, 'find', 'loops', '--limit', '1000', '--page-size', '100')).map(loop => {
         const loopId = resourceId(loop.name);
         if (!loopId || !exactResource(loop, `${root}/goals/${loopId}`) || typeof loop.title !== 'string' || !loop.title.trim() || loop.title.length > 160) throw problem('loop-unverified');
@@ -200,17 +220,20 @@ const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: 
           ...(typeof loop.updateTime === 'string' && Number.isFinite(Date.parse(loop.updateTime)) ? { nativeUpdatedAt: loop.updateTime } : {}) };
       });
       if (new Set(loops.map(loop => loop.loopId)).size !== loops.length) throw problem('loop-unverified');
-      results.push({ workspaceId, label, ...(identity ?? { repository, repositories }), loops, observedAt: new Date().toISOString() });
+      return { workspaceId, label, ...(identity ?? { repository, repositories }), loops, observedAt: new Date().toISOString() };
     } catch (error) {
       // Never turn an inaccessible workspace into a verified empty loop list.
       // Stop issuing further remote calls on quota/network or credential failures.
-      if (identity) throw error;
+      if (identity) {
+        aborted = true;
+        throw error;
+      }
       const reason = error?.stitchReason || 'cli-unavailable';
-      if (['cli-rate-limited', 'cli-network-error', 'cli-unavailable'].includes(reason)) stopReason = reason;
-      results.push({ workspaceId, label, repository, repositories, loops: null, error: reason });
+      if (['cli-rate-limited', 'cli-network-error', 'cli-unavailable'].includes(reason)) stopReason ??= reason;
+      return { workspaceId, label, repository, repositories, loops: null, error: reason };
     }
-  }
-  return { workspaces: results };
+  });
+  return { workspaces: results.filter(Boolean) };
 }, deps);
 
 export const discoverStitchLoops = (identity, deps) => readWorkspaceRoster(identity, deps);
