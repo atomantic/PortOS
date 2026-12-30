@@ -958,6 +958,28 @@ it('save-startup excludes every on-demand runtime from the boot dump', async () 
   expect(saveProcessList).toHaveBeenCalledExactlyOnceWith(null, { exclude: onDemandRuntimeAppNames() });
 });
 
+it('save-startup maps a PM2 CLI timeout to 504 PM2_TIMEOUT', async () => {
+  saveProcessList.mockRejectedValue(Object.assign(new Error('pm2 save timed out after 30s'), { code: 'PM2_TIMEOUT', timedOut: true }));
+  const response = await makeApp().post('save-startup');
+  expect(response.status).toBe(504);
+  expect(response.body).toMatchObject({ code: 'PM2_TIMEOUT' });
+});
+
+it('save-startup maps a PM2 CLI failure to 502 PM2_SAVE_FAILED without leaking raw stderr', async () => {
+  saveProcessList.mockRejectedValue(new Error('[PM2] Error: EACCES /Users/example/.pm2/dump.pm2'));
+  const response = await makeApp().post('save-startup');
+  expect(response.status).toBe(502);
+  expect(response.body).toMatchObject({ code: 'PM2_SAVE_FAILED', error: expect.stringMatching(/^Could not save the PM2 process list/) });
+  expect(JSON.stringify(response.body)).not.toContain('/Users/example');
+});
+
+it('save-startup passes an existing ServerError through unchanged', async () => {
+  saveProcessList.mockRejectedValue(new ServerError('Nope', { status: 409, code: 'CONFLICT_TEST' }));
+  const response = await makeApp().post('save-startup');
+  expect(response.status).toBe(409);
+  expect(response.body).toMatchObject({ error: 'Nope', code: 'CONFLICT_TEST' });
+});
+
 it('validates slot config and action routes and requires host control', async () => {
   const slot = { port: 8010, name: 'Qwen', model: 'qwen4-35b-a3b', contextWindow: 131072, maxMemoryGib: 40, cacheDiskGib: 32 };
   splash.saveSplashSlot.mockResolvedValue({ slot });
