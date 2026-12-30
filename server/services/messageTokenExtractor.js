@@ -13,6 +13,7 @@ import { safeJSONParse } from '../lib/fileUtils.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { isCdpTab, matchesHttpsOriginHost } from '../lib/cdpOriginMatch.js';
+import { isProviderUrl } from '../lib/messageProviderHosts.js';
 
 const TOKEN_VALIDATION_TIMEOUT_MS = 15000;
 
@@ -25,10 +26,11 @@ const EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 // Provider configs
 const PROVIDERS = {
   outlook: {
-    tabHost: 'outlook.office.com',
     extractMethod: 'network',
     // OWA sends requests to multiple first-party domains
-    networkHosts: ['outlook.office.com', 'outlook.office365.com', 'substrate.office.com'],
+    networkHosts: ['outlook.office.com', 'outlook.cloud.microsoft', 'outlook.office365.com', 'substrate.office.com'],
+    // The API calls send the token to outlook.office.com, so one minted for any other service is never taken
+    audiences: ['https://outlook.office.com', 'https://outlook.office.com/', 'https://outlook.office365.com', 'https://outlook.office365.com/'],
     triggerScript: `(async function() {
       const listbox = document.querySelector("[role='listbox']");
       if (listbox) {
@@ -41,7 +43,6 @@ const PROVIDERS = {
     })()`
   },
   teams: {
-    tabHost: 'teams.microsoft.com',
     extractMethod: 'localStorage',
     // MSAL stores tokens keyed by resource; prefer Graph API token for broadest access
     localStorageResource: 'graph.microsoft.com'
@@ -51,8 +52,9 @@ const PROVIDERS = {
 /**
  * Connect to a tab's CDP WebSocket and intercept bearer tokens from network requests.
  * Used for Outlook where OWA makes frequent API calls.
+ * A token whose audience is not in `audiences` is skipped and the socket keeps listening.
  */
-async function extractTokenFromNetwork(page, networkHosts, timeoutMs = 20000) {
+async function extractTokenFromNetwork(page, networkHosts, audiences, timeoutMs = 20000) {
   const wsUrl = page.webSocketDebuggerUrl;
   if (!wsUrl) return null;
 
@@ -83,6 +85,7 @@ async function extractTokenFromNetwork(page, networkHosts, timeoutMs = 20000) {
 
         if (authHeader.startsWith('Bearer ') && matchesHttpsOriginHost(url, networkHosts)) {
           const token = authHeader.slice(7);
+          if (![decodeJwt(token)?.aud].flat().some(aud => audiences.includes(aud))) return;
           clearTimeout(timer);
           ws.send(JSON.stringify({ id: msgId++, method: 'Network.disable', params: {} }));
           setTimeout(() => ws.close(), 200);
@@ -159,6 +162,13 @@ function isTokenValid(entry) {
   return exp > (Date.now() + EXPIRY_BUFFER_MS);
 }
 
+// One tab is read per attempt, so take the one most likely to yield a token: a personal-account
+// (live.com) tab, or one CDP cannot attach to, must not hide a work tab that is also open.
+function tabRank(page) {
+  if (!page.webSocketDebuggerUrl) return 2;
+  return new URL(page.url).hostname.endsWith('.live.com') ? 1 : 0;
+}
+
 /**
  * Get a bearer token for the given provider ('outlook' or 'teams').
  * Returns { token, decoded, fresh, provider } or { error, message, provider }.
@@ -173,7 +183,9 @@ export async function getToken(provider) {
   }
 
   const pages = await getPages().catch(() => []);
-  const page = pages.find(p => isCdpTab(p) && matchesHttpsOriginHost(p.url, config.tabHost));
+  const [page] = pages
+    .filter(p => isCdpTab(p) && isProviderUrl(provider, p.url))
+    .sort((a, b) => tabRank(a) - tabRank(b));
 
   if (!page) {
     return { error: 'no-tab', message: `No ${provider} tab found in CDP browser. Open ${provider} first.`, provider };
@@ -192,7 +204,7 @@ export async function getToken(provider) {
   } else {
     // Outlook: intercept from network requests
     await triggerPageRequest(page, config.triggerScript);
-    token = await extractTokenFromNetwork(page, config.networkHosts);
+    token = await extractTokenFromNetwork(page, config.networkHosts, config.audiences);
   }
 
   if (!token) {
