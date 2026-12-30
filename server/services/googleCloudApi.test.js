@@ -8,7 +8,7 @@ const { fetchWithTimeout } = await import('../lib/fetchWithTimeout.js');
 const { maintenance } = await import('../lib/maintenanceAdmission.js');
 const {
   __resetGoogleTokenCache, awaitGoogleOperation, googleExpressModeRefusal, createGoogleOperationEntry, resolveGoogleConfig,
-  submitGoogleOperation, googleModelUrl, googlePost,
+  submitGoogleOperation, googleModelUrl, googlePost, checkGoogleModel,
 } = await import('./googleCloudApi.js');
 
 const json = (status, payload) => ({ ok: status >= 200 && status < 300, status, json: async () => payload });
@@ -52,6 +52,15 @@ describe('googleExpressModeRefusal', () => {
     expect(googleExpressModeRefusal(express, { label: 'Nano Banana Pro', expressMode: true })).toBeNull();
     const project = resolveGoogleConfig({ videoGen: { google: { apiKey: 'AQ.example', projectId: 'example-project' } } });
     expect(googleExpressModeRefusal(project, { label: 'Veo 3.1' })).toBeNull();
+  });
+});
+
+describe('checkGoogleModel', () => {
+  it('never follows a redirect with the API key attached', async () => {
+    const config = resolveGoogleConfig({ videoGen: { google: { apiKey: 'AQ.example' } } });
+    fetchWithTimeout.mockResolvedValueOnce(json(200, {}));
+    expect(await checkGoogleModel(config, 'gemini-3-pro-image')).toEqual({ ok: true });
+    expect(fetchWithTimeout.mock.calls[0][1].redirect).toBe('error');
   });
 });
 

@@ -217,11 +217,13 @@ describe('telegram service', () => {
   });
 
   it.each(['123456:', 'not-a-token', '123456:a/../b'])('starts no bot and schedules no reconnect for a stored malformed token (%j)', async (token) => {
+    vi.useFakeTimers();
     cfg.settings.secrets.telegram.token = token;
     const telegram = await loadTelegramActive();
     const { createTelegramBot } = await import('../lib/telegramClient.js');
     await telegram.init(false);
     expect(createTelegramBot).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('stored bot token is malformed'));
     expect(errorSpy.mock.calls.flat().join('\n')).not.toContain(token);
   });

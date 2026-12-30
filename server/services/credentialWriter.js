@@ -8,7 +8,7 @@
 // return them.
 import { ServerError } from '../lib/errorHandler.js';
 import { HF_TOKEN_REGEX } from '../lib/hfTokenFormat.js';
-import { isValidTelegramBotToken } from '../lib/telegramTokenFormat.js';
+import { isValidTelegramBotToken, TELEGRAM_BOT_TOKEN_HINT } from '../lib/telegramTokenFormat.js';
 import { PRIVATE_CREDENTIALS, putCredential } from './privateKeyStore.js';
 import { getSettings, updateSettingsWith } from './settings.js';
 
@@ -52,7 +52,7 @@ const CREDENTIAL_HOOKS = Object.freeze({
       }
       // '' clears; anything else must be a BotFather token before it is stored.
       if (value !== '' && !isValidTelegramBotToken(value)) {
-        throw invalid('Enter the bot token from BotFather, for example 123456789:ABC...');
+        throw invalid(TELEGRAM_BOT_TOKEN_HINT);
       }
     },
     // init() tears the running bot down first and starts none when no token is stored,
