@@ -6,9 +6,15 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownTestBodies } from '../../lib/mockPathsDataRoot.js';
-import { _cleanupTestBrowser, _createTestArtifactsRoot, _describeTestChromeStartup, _startTestChromeWithRetry, _testBrowserCleanupSettled, _testChromeProcessFacts, _waitForTestChrome, _withTestCaptureDiagnostics } from './testBrowserCleanup.js';
+import { _cleanupTestBrowser, _createTestArtifactsRoot, _describeTestChromeStartup, _startTestChromeWithRetry, _testBrowserCleanupSettled, _testChromeCaptureArgs, _testChromeProcessFacts, _waitForTestChrome, _withTestCaptureDiagnostics } from './testBrowserCleanup.js';
 
 vi.mock('node:fs', async importOriginal => ({ ...await importOriginal() }));
+
+it('keeps the disposable capture profile out of the macOS login Keychain', () => {
+  const args = _testChromeCaptureArgs('/synthetic/profile');
+  expect(args).toContain('--use-mock-keychain');
+  expect(args).toContain('--user-data-dir=/synthetic/profile');
+});
 
 async function waitForFile(path, timeoutMs = 2000) {
   const deadline = Date.now() + timeoutMs;
