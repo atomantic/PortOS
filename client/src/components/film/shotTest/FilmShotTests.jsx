@@ -1,14 +1,15 @@
 // Film "Test this shot first" (#25125): the shared panel bound to this work. A clip test needs a renderer, so the
 // renderer pickers sit beside the shot; a layout test renders a still and ignores them.
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import FilmClipRenderer, { useFilmClipRenderer } from '../render/FilmClipRenderer.jsx';
 import { listFilmShotTests, previewFilmShotTest, recordFilmShotTest, submitFilmShotTest, suggestFilmShotTest } from '../../../services/apiFilm';
 import ShotTestPanel from '../../shotTest/ShotTestPanel.jsx';
 
 /** `scenes` are the plan's shots, `revision` the saved draft `{ id, contentHash }`, `blocked` why testing is unavailable. */
 export default function FilmShotTests({ workId, revision, scenes, blocked }) {
-  const target = useFilmClipRenderer();
+  const [requested, setRequested] = useState(false);
+  const target = useFilmClipRenderer(requested);
   const { lane, model } = target;
   const base = useMemo(() => (revision?.id && revision.contentHash ? {
     draftVersionId: revision.id, expectedContentHash: revision.contentHash,
@@ -28,5 +29,6 @@ export default function FilmShotTests({ workId, revision, scenes, blocked }) {
   })), [scenes]);
   const controls = <FilmClipRenderer target={target} label="Clip renderer" />;
   if (!api) return null;
-  return <ShotTestPanel shots={shots} api={api} shotField="shotId" base={base} blocked={blocked} controls={controls} acceptUnpriced batchField="batchShotIds" />;
+  return <ShotTestPanel shots={shots} api={api} shotField="shotId" base={base} blocked={blocked} controls={controls}
+    onOpen={() => setRequested(true)} acceptUnpriced batchField="batchShotIds" />;
 }

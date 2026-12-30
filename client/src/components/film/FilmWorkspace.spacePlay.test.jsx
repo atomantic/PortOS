@@ -8,6 +8,7 @@ import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 const preview = vi.hoisted(() => vi.fn());
 
 vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null, refetch: () => {}, updateData: () => {} }) }));
+vi.mock('../../services/apiImageVideo.js', () => ({ getVideoGenModelContext: async () => ({ usableBackends: ['grok'], models: [] }) }));
 vi.mock('../../services/apiTakeRepairPins.js', () => ({
   takeRepairPinApi: () => ({ read: async () => ({ pins: {} }), write: vi.fn(), check: vi.fn() }),
 }));
