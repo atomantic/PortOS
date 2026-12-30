@@ -239,7 +239,7 @@ describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
       recommendations: [],
       benchmark: { due: true },
     });
-    render(
+    const { rerender } = render(
       <MemoryRouter>
         <PostSessionDetail
           id="c"
@@ -252,10 +252,24 @@ describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
     );
 
     const benchmarkLink = await screen.findByRole('link', { name: 'Start Foundation Benchmark' });
-    expect(benchmarkLink).toHaveAttribute('href', '/post/launcher?start=benchmark');
+    expect(benchmarkLink).toHaveAttribute('href', '/post/launcher?start=benchmark&returnTo=%2F');
     expect(getPostRecommendations).toHaveBeenCalledWith(1, { silent: true });
     expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('button', { name: "Continue Today's Routine" })).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <PostSessionDetail
+          id="c"
+          onBack={() => {}}
+          justCompleted
+          onContinue={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('link', { name: 'Start Foundation Benchmark' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark');
   });
 
   it('hides the benchmark CTA when benchmark.due is false, recommendation fetch fails, viewing history, or session is already a benchmark', async () => {

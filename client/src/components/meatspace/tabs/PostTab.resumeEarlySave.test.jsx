@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   submitPostSession: vi.fn(),
   submitTrainingRun: vi.fn(),
   reportPostFunnelStep: vi.fn(),
+  getPostRecommendations: vi.fn(),
 }));
 
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
@@ -32,7 +33,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostSession: async (id) => ({ id, date: '2026-12-25', score: 92, tasks: [] }),
   getPostStats: async () => ({ currentStreak: 0 }),
   getPostReviewReps: async () => ({ reps: [] }),
-  getPostRecommendations: async () => ({ recommendations: [] }),
+  getPostRecommendations: api.getPostRecommendations,
   getMemoryItems: async () => [],
   getLearnDecks: async () => [{ id: 'deck-1', title: 'Capital Cities', cardCount: 2, dueCount: 2, learnedCount: 0 }],
   getStarterDecks: async () => [],
@@ -61,6 +62,7 @@ function PostShell() {
   return (
     <>
       <button type="button" onClick={() => navigate('/post/launcher')}>Go to launcher</button>
+      <button type="button" onClick={() => navigate('/post/launcher?start=one&returnTo=%2Freview')}>Open one-drill with returnTo</button>
       <button type="button" onClick={() => navigate('/post/launcher?start=one')}>Open one-drill link</button>
       <button type="button" onClick={() => navigate('/post/learn')}>Go to learn</button>
       <PostTab tab={tab} subtab={subtab} />
@@ -93,6 +95,7 @@ beforeEach(() => {
     questions: [{ prompt: '6 × 7', expected: 42 }],
   }));
   api.submitPostSession.mockImplementation(async (body) => ({ ...body, id: 'saved-early', score: 92 }));
+  api.getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: false } });
 });
 
 describe('PostTab launcher resume banner and early-save transition', () => {
@@ -483,5 +486,35 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retry drill/i })).not.toBeInTheDocument();
     expect(api.submitPostSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves location.search query params when resuming an active run from the launcher', async () => {
+    await openLauncher();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open one-drill with returnTo' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?start=one&returnTo=%2Freview'));
+    await settle();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?start=one&returnTo=%2Freview'));
+  });
+
+  it('shows the Foundation Benchmark card on live PostSessionResults with preserved returnTo when benchmark is due', async () => {
+    api.getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: true } });
+    await openLauncher('/post/launcher?from=dashboard&returnTo=%2Freview');
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?returnTo=%2Freview'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full Test' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?returnTo=%2Freview'));
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish & save completed drills' }));
+
+    const benchmarkLink = await screen.findByRole('link', { name: 'Start Foundation Benchmark' });
+    expect(benchmarkLink).toHaveAttribute('href', '/post/launcher?start=benchmark&returnTo=%2Freview');
   });
 });

@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Loader } from '../../icons';
+import { getPostRecommendations } from '../../../services/apiMeatspace.js';
+import BenchmarkDueCard from './BenchmarkDueCard';
 import PostSessionSummary from './PostSessionSummary';
 import PostCompletionActions from './PostCompletionActions';
 import WeakDrillPracticeCard, { findLowestScoringWeakDrill } from './WeakDrillPracticeCard';
@@ -19,6 +21,7 @@ export default function PostSessionResults({
   session,
   conditions = {},
   autoNavigate = false,
+  returnPath = null,
   onSaved,
   onPracticeDrill,
 }) {
@@ -31,6 +34,7 @@ export default function PostSessionResults({
   const [hasSaved, setHasSaved] = useState(false);
   const [manualSaveError, setManualSaveError] = useState('');
   const [practicingWeakDrill, setPracticingWeakDrill] = useState(false);
+  const [benchmarkDue, setBenchmarkDue] = useState(false);
   const mountedRef = useMounted();
   const autoStartedRef = useRef(false);
   const manualActionRef = useRef(false);
@@ -108,7 +112,24 @@ export default function PostSessionResults({
 
   const isFinishedState = state === 'complete' || state === 'saving' || state === 'saved';
   const showActions = isFinishedState && !(autoNavigate && isSavingInFlight);
+  const shouldCheckBenchmarkDue = showActions && !benchmark && !isTraining;
   const weakDrill = !isTraining ? findLowestScoringWeakDrill(drillResults) : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    setBenchmarkDue(false);
+    if (!shouldCheckBenchmarkDue) {
+      return () => { cancelled = true; };
+    }
+    getPostRecommendations(1, { silent: true })
+      .then(recs => {
+        if (!cancelled) setBenchmarkDue(recs?.benchmark?.due === true);
+      })
+      .catch(() => {
+        if (!cancelled) setBenchmarkDue(false);
+      });
+    return () => { cancelled = true; };
+  }, [shouldCheckBenchmarkDue, runGeneration]);
   const requiresManualOptIn = Boolean(lapsed && (benchmark || !hasEvidence));
   const needsManualSave = Boolean(shownSaveError || (requiresManualOptIn && !isSaved));
   const saveLabel = needsManualSave
@@ -208,6 +229,10 @@ export default function PostSessionResults({
           onPractice={onPracticeDrill ? handlePracticeWeakDrill : null}
           starting={practicingWeakDrill}
         />
+      )}
+
+      {shouldCheckBenchmarkDue && benchmarkDue && (
+        <BenchmarkDueCard returnTo={returnPath} />
       )}
 
       {/* Every completed assessment offers the same explicit daily-routine fork. */}

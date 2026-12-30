@@ -462,6 +462,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             session={session}
             conditions={{}}
             autoNavigate={isOneDrillRun(location.search)}
+            returnPath={readReturnPath(location.search)}
             onSaved={handleSaved}
             onPracticeDrill={(weakDrill) => handlePracticeWeakDrill(weakDrill, { origin: 'live' })}
             onBack={handleBack}
@@ -728,7 +729,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               onClearExternalPendingStart={() => setPendingStart(null)}
               onResumeRun={() => {
                 setPendingStart(null);
-                navigate('/post/session/run');
+                navigate(`/post/session/run${location.search}`);
               }}
               onDiscardRun={() => {
                 setPendingStart(null);
