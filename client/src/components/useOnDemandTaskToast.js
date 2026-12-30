@@ -51,6 +51,21 @@ const PR_REVIEWER_REASON_LABELS = {
   'security-guard-not-ready': `the local model-abuse classifier (${ABUSE_GUARD_PAGE_BREADCRUMB}) isn't ready — finish or repair its setup, then try again`,
 };
 
+const STITCH_EVALUATION_REASON_LABELS = {
+  'stitch-evaluation-not-ready': 'Agent evaluation is not ready. Check the saved app mode, feature, browser and Stitch connection.',
+  'stitch-evaluation-held': 'The current recommendation cohort could not be verified.',
+  'stitch-evaluation-no-selectable-options': 'No verified selectable options in the current app cohort.',
+  'stitch-evaluation-no-active-insights': 'No active insights in the current app cohort.',
+  'stitch-evaluation-screening-withheld': 'Recommendation content screening withheld the current cohort.',
+  'stitch-evaluation-context-unavailable': 'Relevant committed repository context could not be read.',
+  'stitch-evaluation-already-prepared': 'An evaluation for this app is already prepared.',
+  'stitch-evaluation-preparation-capacity': 'The evaluation preparation queue is full.',
+  'stitch-evaluation-active': 'Another Stitch operation is already running.',
+  'stitch-evaluation-rate-limit': 'Stitch checks are held by the provider cooldown. Wait for the cooldown to end.',
+  'stitch-evaluation-cooldown': 'The evaluation is waiting for its next scheduled check.',
+  'input-hook-error': 'Stitch preparation could not complete.',
+};
+
 function maintenanceNeedsAttention(run) {
   if (run.status === 'stopped') return run.reason !== 'stopped by the user';
   if (run.status !== 'running') return false;
@@ -110,6 +125,15 @@ export function useOnDemandTaskToast() {
     const handleEmpty = (data) => {
       const task = data?.taskType || 'task';
       const scope = data?.appName ? ` for ${data.appName}` : '';
+
+      if (task === 'stitch-evaluation') {
+        const reason = data.note || STITCH_EVALUATION_REASON_LABELS[data.reason] || 'The evaluation did not pass preparation.';
+        toast(`Stitch recommendation evaluation${scope}: ${reason} No agent started. See the app Stitch tab for details.`, {
+          duration: 10000,
+          icon: data.reason === 'stitch-evaluation-no-active-insights' ? '💤' : '⚠️',
+        });
+        return;
+      }
 
       // A perpetual task that did NOT park ⇒ the detector couldn't complete (a
       // gh/glab probe failure). Never claim "nothing to do" — the check didn't

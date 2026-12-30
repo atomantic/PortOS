@@ -25,6 +25,21 @@ describe('useOnDemandTaskToast — idle outcome', () => {
   beforeEach(() => { handlers.clear(); toastSpy.mockClear(); });
   afterEach(cleanup);
 
+  it('shows the exact app and current Stitch held cohort instead of generic idle', () => {
+    renderHook(() => useOnDemandTaskToast());
+    fire({ taskType: 'stitch-evaluation', appName: 'Vibes', outcome: 'idle', reason: 'stitch-evaluation-no-selectable-options',
+      note: 'No eligible assessments among 10 active insights in 4 loops. Recommendation ranks were missing or ambiguous for 10 insights.' });
+    expect(toastSpy.mock.calls[0][0]).toMatch(/Vibes.*10 active insights.*ranks were missing or ambiguous.*No agent started.*app Stitch tab/);
+    expect(toastSpy.mock.calls[0][0]).not.toMatch(/nothing to do/);
+    expect(toastSpy.mock.calls[0][1].icon).toBe('⚠️');
+  });
+  it('shows preflight hold reason when no current Stitch detail was recorded', () => {
+    renderHook(() => useOnDemandTaskToast());
+    fire({ taskType: 'stitch-evaluation', appName: 'Vibes', outcome: 'idle', reason: 'stitch-evaluation-rate-limit' });
+    expect(toastSpy.mock.calls[0][0]).toMatch(/Vibes.*provider cooldown.*No agent started/);
+    expect(toastSpy.mock.calls[0][1].icon).toBe('⚠️');
+  });
+
   it('toasts a generic "nothing to do" for a plain idle result', () => {
     renderHook(() => useOnDemandTaskToast());
     fire({ taskType: 'reference-watch', appName: 'App One', outcome: 'idle' });

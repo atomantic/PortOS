@@ -982,6 +982,17 @@ describe('resolveTaskInputHook — hookMetadata threading (#3179)', () => {
     expect(resolved).toEqual({ skip: false, hookPrompt: null, hookOverride: {}, hookMetadata: null });
   });
 
+  it('preserves the Stitch evaluator current skip detail through the input hook without changing cadence', async () => {
+    const skip = { reason: 'stitch-evaluation-no-selectable-options', detail: 'No eligible assessments among 10 active insights.' };
+    expect(await withInputHook(async () => ({ skip }), () => resolveTaskInputHook(app, 'stitch-evaluation', taskSchedule, { onDemand: true, onDemandOrigin: 'user' })))
+      .toEqual({ skip: true, ...skip });
+    expect(taskSchedule.recordExecution).toHaveBeenCalledWith('stitch-evaluation', app.id);
+    taskSchedule.recordExecution.mockClear();
+    expect(await withInputHook(async () => ({ skip: { ...skip, recordExecution: false } }), () => resolveTaskInputHook(app, 'stitch-evaluation', taskSchedule)))
+      .toEqual({ skip: true, deferred: true, ...skip });
+    expect(taskSchedule.recordExecution).not.toHaveBeenCalled();
+  });
+
   it('carries no bag on a skip — the task is never created, so nothing may be stamped', async () => {
     const resolved = await withInputHook(
       async () => ({ skip: { reason: 'no-burnable-provider-quota' } }),

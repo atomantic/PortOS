@@ -52,6 +52,13 @@ describe('preflightPlan', () => {
     expect(preflightHeadline(closed)).toBe('Preflight found nothing to do');
   });
 
+  it('describes a checked but held Stitch cohort without claiming no work exists', () => {
+    const state = createPreflightState({ requestId: 'd', taskType: 'stitch-evaluation' });
+    const closed = finalizePreflight(state, { outcome: 'nothing-to-do', reason: 'stitch-evaluation-no-selectable-options', note: 'Ten active insights were held.' });
+    expect(preflightHeadline(closed)).toBe('Stitch evaluation did not start an agent');
+    expect(closed.note).toBe('Ten active insights were held.');
+  });
+
   it('fails the step that was running, and reports its reason', () => {
     const state = applyPreflightStep(createPreflightState({ requestId: 'd', taskType: 'pr-reviewer' }), 'security-scan');
     const closed = finalizePreflight(state, { outcome: 'failed', reason: 'security-guard-unavailable' });

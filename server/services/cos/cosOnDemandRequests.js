@@ -1,6 +1,8 @@
 /** Programmatic on-demand request dispatch and empty-result handling, including preflight, parking and escalation. */
 
 import { isManualOnDemandRequest } from '../../lib/scheduledStepOrigin.js';
+import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
+import { scrubSecretTokens } from '../../lib/secretText.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { isImprovementEnabled } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
@@ -118,12 +120,18 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   // an actual park refusal still retains the scheduling feedback.
   const explicitReviewOutcome = request.taskType === 'pr-reviewer'
     && ['security-preflight', 'review-withheld'].includes(skip?.gate) && skip.reason && skip.reason !== 'parked';
+  // The evaluator's preparation is itself a real check. No agent can be
+  // produced even when active insights exist (held, screening, unavailable).
+  const explicitStitchOutcome = request.taskType === STITCH_EVALUATION_TASK_TYPE;
+  const stitchNote = explicitStitchOutcome && typeof skip?.detail === 'string'
+    ? scrubSecretTokens(skip.detail).slice(0, 300) : null;
   const outcome = skip?.gate === 'reviewer-identity'
     ? 'transient'
-    : explicitReviewOutcome ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
+    : explicitReviewOutcome || explicitStitchOutcome ? 'idle' : parkInfo ? 'parked' : (isDetectorDriven ? 'transient' : 'idle');
 
   let reason = null;
   if (skip?.gate === 'reviewer-identity') reason = skip.reason;
+  if (explicitStitchOutcome) reason = skip?.reason || 'stitch-evaluation-not-ready';
   if (outcome === 'idle' && request.taskType === 'pr-reviewer') {
     reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }
@@ -194,6 +202,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     await finishPreflightCard(preflightCardId, {
       outcome: 'nothing-to-do',
       reason: reason || parkInfo?.parkReason || outcome,
+      ...(explicitStitchOutcome ? { note: stitchNote || 'No Stitch evaluation agent started. Inspect the app Stitch tab for readiness and activity.' } : {}),
     });
   }
 
@@ -218,6 +227,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     // Only a server-authored untrusted-content assessment failure detail is
     // carried to the toast; never raw forge diagnostics or provider replies.
     ...(securityFailure && reason.startsWith('untrusted-content-') && skip.detail ? { note: skip.detail } : {}),
+    ...(stitchNote ? { note: stitchNote } : {}),
     parkReason: parkInfo?.parkReason || null,
     parkedUntil: parkInfo?.parkedUntil || null,
     nextAutoRecheckAt,
