@@ -1601,3 +1601,137 @@ describe('sweepPendingApprovals', () => {
     expect(removeNotificationMock).toHaveBeenCalledWith('closed');
   });
 });
+
+// Makes the matching gh calls fail; every other call keeps the installed forge answer.
+function failForgeCalls(matches) {
+  const forgeRead = execGhMock.getMockImplementation();
+  execGhMock.mockImplementation(async (args, ...rest) => {
+    if (matches(args, rest.at(-1))) throw new Error('HTTP 502: bad gateway');
+    return forgeRead(args, ...rest);
+  });
+}
+const reviewPosted = (event) => (args, opts) => args.includes('repos/o/r/pulls/7/reviews')
+  && String(opts?.input).includes(`"event":"${event}"`);
+
+describe('forge write failures on a fresh review', () => {
+  const metadata = {
+    issueWatcher: {
+      cursor: '2026-08-30T02:00:00.000Z',
+      repoFullName: 'o/r',
+      issueComments: [],
+      pullRequests: [{ number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF) }],
+    },
+  };
+  const decision = (overrides = {}) => ({
+    issueComments: [],
+    pullRequests: [{
+      number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'Looks safe.', findings: [],
+      rebaseRequired: false, ciPolicy: 'required', ...overrides,
+    }],
+  });
+  const run = (payload) => processTaskOutput({ appId: APP.id, success: true, payload, task: { metadata } });
+
+  it('records a drop and releases no CI or merge when GitHub rejects the approving review', async () => {
+    installDefaultGhMock({ heldRuns: [{ id: 55 }] });
+    failForgeCalls(reviewPosted('APPROVE'));
+    mergePrMock.mockResolvedValue({ success: true });
+
+    const result = await run(decision());
+
+    expect(result).toMatchObject({
+      reviewed: 0,
+      merged: 0,
+      dropped: [{ number: 7, reason: 'GitHub rejected the approving review, so no CI approval or merge could follow' }],
+    });
+    expect(execGhMock.mock.calls.some(([args]) => args.includes('repos/o/r/actions/runs/55/approve'))).toBe(false);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(apps.get(APP.id).issueWatcherState?.approvedPullRequests ?? []).toEqual([]);
+  });
+
+  it('posts a deferred review as a comment through gh pr comment when the COMMENT review is rejected', async () => {
+    installDefaultGhMock();
+    failForgeCalls(reviewPosted('COMMENT'));
+
+    const result = await run(decision({ verdict: 'defer', summary: 'Waiting on the opener.' }));
+
+    expect(result).toMatchObject({ reviewed: 1, dropped: [] });
+    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'pr' && args[1] === 'comment' && args[2] === '7')).toBe(true);
+  });
+
+  it.each([
+    ['request_changes', (args, opts) => reviewPosted('REQUEST_CHANGES')(args, opts) || reviewPosted('COMMENT')(args, opts)],
+    ['defer', (args, opts) => reviewPosted('COMMENT')(args, opts) || (args[0] === 'pr' && args[1] === 'comment')],
+  ])('records a drop and hands nothing back when every %s delivery is rejected', async (verdict, rejects) => {
+    installDefaultGhMock();
+    failForgeCalls(rejects);
+    spawnPrRemediationFollowUpMock.mockClear();
+
+    const result = await run(decision({ verdict }));
+
+    expect(result).toMatchObject({ reviewed: 0, handedBack: 0, dropped: [{ number: 7, reason: 'GitHub rejected the review comment' }] });
+    expect(spawnPrRemediationFollowUpMock).not.toHaveBeenCalled();
+    expect(apps.get(APP.id).issueWatcherState?.prHandbacks ?? []).toEqual([]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('transient forge failures keep an approval for a later sweep', () => {
+  const approval = (overrides = {}) => ({
+    number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF),
+    url: 'https://github.com/o/r/pull/7', ciPolicy: 'required', rebaseRequired: false, ticks: 0, ...overrides,
+  });
+  const withApproval = (entry) => apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [entry] } });
+  const ledger = () => apps.get(APP.id).issueWatcherState.approvedPullRequests;
+  const isUpdateBranch = (args) => args.some((arg) => String(arg).includes('update-branch'));
+
+  it('retains a rebase-required approval whose base relationship could not be read', async () => {
+    withApproval(approval({ rebaseRequired: true }));
+    installDefaultGhMock();
+    failForgeCalls((args) => args.some((arg) => String(arg).includes('/compare/')));
+
+    await sweepPendingApprovals();
+
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7, rebaseRequired: true, ticks: 1 })]);
+    expect(execGhMock.mock.calls.some(([args]) => isUpdateBranch(args))).toBe(false);
+    expect(mergePrMock).not.toHaveBeenCalled();
+  });
+
+  it('retains a rebase-required approval whose update-branch call fails, then attempts the rebase again', async () => {
+    withApproval(approval({ rebaseRequired: true }));
+    installDefaultGhMock();
+    failForgeCalls(isUpdateBranch);
+
+    await sweepPendingApprovals();
+
+    expect(execGhMock.mock.calls.filter(([args]) => isUpdateBranch(args))).toHaveLength(1);
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7, rebaseRequired: true, ticks: 1 })]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+
+    installDefaultGhMock();
+    await sweepPendingApprovals();
+
+    expect(execGhMock.mock.calls.filter(([args]) => isUpdateBranch(args))).toHaveLength(2);
+    expect(mergePrMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['answers success: false', () => ({ success: false })],
+    ['rejects', () => Promise.reject(new Error('merge refused'))],
+  ])('retains a green approval when the merge %s, then merges it at a later sweep', async (_case, mergeOutcome) => {
+    withApproval(approval());
+    installDefaultGhMock();
+    mergePrMock.mockImplementationOnce(mergeOutcome);
+
+    await sweepPendingApprovals();
+
+    expect(mergePrMock).toHaveBeenCalledTimes(1);
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7, headSha: 'a'.repeat(40) })]);
+
+    installDefaultGhMock();
+    mergePrMock.mockResolvedValue({ success: true });
+    await sweepPendingApprovals();
+
+    expect(mergePrMock).toHaveBeenCalledTimes(2);
+    expect(ledger()).toEqual([]);
+  });
+});
