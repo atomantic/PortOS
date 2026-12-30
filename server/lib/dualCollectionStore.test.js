@@ -391,6 +391,68 @@ describe('createSoftDeleteFileOverrides', () => {
     expect(store.has('b')).toBe(false);
     expect(store.has('c')).toBe(true);
   });
+
+  it('preserves onMutate when sequential file saveManyNow/deleteManyNow fails after a committed prefix, and skips onMutate on zero-commit failure', async () => {
+    const onMutate = vi.fn();
+    let failSaveId = null;
+    let failDeleteId = null;
+    const s = createDualCollectionStore({
+      dir: join(ROOT, 'file-partial-prefix'),
+      type: 'partialPrefix',
+      schemaVersion: 1,
+      idPattern: /^item-[a-z0-9]+$/,
+      loadDb: async () => { throw new Error('unused'); },
+      onMutate,
+      extendFileBackend: ({ cs }) => {
+        const wrappedCs = {
+          ...cs,
+          saveOneNow: async (id, record) => {
+            if (id === failSaveId) throw new Error(`save failed on ${id}`);
+            return cs.saveOneNow(id, record);
+          },
+          deleteOneNow: async (id) => {
+            if (id === failDeleteId) throw new Error(`delete failed on ${id}`);
+            return cs.deleteOneNow(id);
+          },
+        };
+        return createSoftDeleteFileOverrides(wrappedCs);
+      },
+    });
+
+    // First-item write failure (0 committed) must NOT fire onMutate.
+    failSaveId = 'item-1';
+    await expect(s.saveManyNow([
+      ['item-1', { id: 'item-1', v: 1 }],
+      ['item-2', { id: 'item-2', v: 2 }],
+    ])).rejects.toThrow('save failed on item-1');
+    expect(onMutate).toHaveBeenCalledTimes(0);
+
+    // Second-item write failure (item-1 committed) MUST fire onMutate once.
+    failSaveId = 'item-2';
+    await expect(s.saveManyNow([
+      ['item-1', { id: 'item-1', v: 1 }],
+      ['item-2', { id: 'item-2', v: 2 }],
+    ])).rejects.toThrow('save failed on item-2');
+    expect(onMutate).toHaveBeenCalledTimes(1);
+    expect(await s.readRaw('item-1')).toMatchObject({ id: 'item-1', v: 1 });
+
+    // Seed item-2 cleanly so both exist before delete tests.
+    failSaveId = null;
+    await s.saveOneNow('item-2', { id: 'item-2', v: 2 });
+    expect(onMutate).toHaveBeenCalledTimes(2);
+
+    // First-item delete failure (0 committed) must NOT fire onMutate.
+    failDeleteId = 'item-1';
+    await expect(s.deleteManyNow(['item-1', 'item-2'])).rejects.toThrow('delete failed on item-1');
+    expect(onMutate).toHaveBeenCalledTimes(2);
+
+    // Second-item delete failure (item-1 deleted) MUST fire onMutate once.
+    failDeleteId = 'item-2';
+    await expect(s.deleteManyNow(['item-1', 'item-2'])).rejects.toThrow('delete failed on item-2');
+    expect(onMutate).toHaveBeenCalledTimes(3);
+    expect(await s.readRaw('item-1')).toBeNull();
+    expect(await s.readRaw('item-2')).toMatchObject({ id: 'item-2', v: 2 });
+  });
 });
 
 describe('createMemoizedDualStore', () => {

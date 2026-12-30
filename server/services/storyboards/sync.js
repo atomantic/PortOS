@@ -151,7 +151,7 @@ export async function mergeStoryboardsFromSync(remoteRecords, { source = { via: 
           ? keepFieldsSenderOmitted(sanitized, raw, local, senderVersion)
           : sanitized;
         if (local) {
-          await maybeJournalBeforeOverwrite({ kind: STORYBOARD_KIND, id: remote.id, local, remote, source });
+          await maybeJournalBeforeOverwrite({ kind: STORYBOARD_KIND, id: remote.id, local, remote, source, stampBase: false });
         }
         toWrite.set(remote.id, remote);
       }
@@ -190,9 +190,9 @@ export async function pruneTombstonedStoryboards(cutoffEpochMs) {
         }
         if (toDelete.length === 0) return [];
         await deleteRawMany(toDelete);
+        for (const id of toDelete) await deleteSyncBaseHash(STORYBOARD_KIND, id);
         return toDelete;
       });
-      for (const id of removedIds) await deleteSyncBaseHash(STORYBOARD_KIND, id);
       pruned += removedIds.length;
     }
   });

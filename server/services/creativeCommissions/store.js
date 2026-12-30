@@ -1075,28 +1075,36 @@ export async function mergeCommissionsFromSync(remoteRecords, { source = { via: 
     const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
     const chunkIds = [...new Set(chunk.map((r) => r.id))];
     await store.queueRecordBatch(chunkIds, async () => {
-      const currentById = new Map(await store.readRawMany(chunkIds, { includeDeleted: true }));
+      const initialById = await store.readRawMany(chunkIds, { includeDeleted: true });
+      const currentById = new Map(initialById);
       const toWrite = new Map();
+      let chunkChanged = 0;
+      const chunkDeleted = [];
       for (const remote of chunk) {
         const id = remote.id;
         const local = currentById.get(id) ?? null;
         const { next, inserted, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
         if (!next) continue;
         if (!inserted && !didChange) continue;
-        if (!inserted) {
-          await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id: next.id, local, remote: next, source });
-        }
         currentById.set(id, next);
         toWrite.set(id, next);
-        if (next.deleted === true && local?.deleted !== true) newlyDeleted.push(id);
-        changed += 1;
+        if (next.deleted === true && local?.deleted !== true) chunkDeleted.push(id);
+        chunkChanged += 1;
       }
       if (toWrite.size === 0) return;
+      for (const [id, next] of toWrite) {
+        const initialLocal = initialById.get(id) ?? null;
+        if (initialLocal) {
+          await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id, local: initialLocal, remote: next, source, stampBase: false });
+        }
+      }
       await store.writeRawMany(toWrite);
       for (const [id, next] of toWrite) {
         emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
         await setSyncBaseHash(CREATIVE_COMMISSION_KIND, next.id, contentHashForRecord(CREATIVE_COMMISSION_KIND, next));
       }
+      changed += chunkChanged;
+      newlyDeleted.push(...chunkDeleted);
     });
   }
   await flushBaseHashes();
@@ -1136,12 +1144,12 @@ export async function pruneTombstonedCommissions(olderThanMs) {
         if (stillPrunable.length === 0) return [];
         await tombstoneFeedbackForCommissions(stillPrunable);
         await store.deleteRawMany(stillPrunable);
+        for (const id of stillPrunable) {
+          await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
+        }
         return stillPrunable;
       });
-      for (const id of prunedIds) {
-        ids.push(id);
-        await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
-      }
+      ids.push(...prunedIds);
     }
   });
   return { pruned: ids.length, ids };

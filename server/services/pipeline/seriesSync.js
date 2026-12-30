@@ -104,9 +104,11 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
     const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
     const chunkIds = [...new Set(chunk.map((r) => r.id))];
     await s.queueRecordBatch(chunkIds, async () => {
-      const currentById = new Map(await s.loadMany(chunkIds));
+      const initialById = await s.loadMany(chunkIds);
+      const currentById = new Map(initialById);
       const toWrite = new Map();
-      const insertedForBaseHash = new Set();
+      let chunkChanged = 0;
+      const chunkDeleted = [];
       for (const remote of chunk) {
         const sanitized = sanitizeSeries(remote);
         if (!sanitized) continue;
@@ -121,8 +123,7 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
           // cascade work, regardless of inbound tombstone state.
           currentById.set(sanitized.id, sanitized);
           toWrite.set(sanitized.id, sanitized);
-          insertedForBaseHash.add(sanitized.id);
-          changed++;
+          chunkChanged++;
         } else if (local.ephemeral === true) {
           // Local-ephemeral series are immune to inbound merges. See
           // mergeUniversesFromSync for the contract.
@@ -149,23 +150,28 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
           // applies. See issue #1361.
           preserveAbsentAdditiveFields(sanitized, remote, local);
           const stored = stampRestoredRecord('series', sanitized, received);
-          // Non-blocking conflict journal — archive the losing local version on
-          // a true 3-way divergence; always advances the base hash. Never throws.
-          await maybeJournalBeforeOverwrite({ kind: 'series', id: stored.id, local, remote: stored, source });
           currentById.set(stored.id, stored);
           toWrite.set(stored.id, stored);
-          insertedForBaseHash.delete(stored.id);
-          if (sanitized.deleted && !local.deleted) transitionedToDeleted.push(sanitized.id);
-          changed++;
+          if (sanitized.deleted && !local.deleted) chunkDeleted.push(sanitized.id);
+          chunkChanged++;
         }
       }
       if (toWrite.size === 0) return;
+      for (const [id, stored] of toWrite) {
+        const initialLocal = initialById.get(id) ?? null;
+        if (initialLocal) {
+          // Non-blocking conflict journal — archive the losing local version on
+          // a true 3-way divergence; base hash is stamped only after durable write. Never throws.
+          await maybeJournalBeforeOverwrite({ kind: 'series', id, local: initialLocal, remote: stored, source, stampBase: false });
+        }
+      }
       await s.saveManyNow(toWrite);
-      // Seed the base hash for newly inserted records so a FUTURE divergence is detected.
-      for (const id of insertedForBaseHash) {
-        const rec = toWrite.get(id);
+      // Stamp base hashes only after durable persistence succeeds.
+      for (const [id, rec] of toWrite) {
         await setSyncBaseHash('series', id, contentHashForRecord('series', rec));
       }
+      changed += chunkChanged;
+      transitionedToDeleted.push(...chunkDeleted);
     });
   }
   await flushBaseHashes();
@@ -230,9 +236,9 @@ export async function pruneTombstonedSeries(beforeMs) {
           }
           if (toDelete.length === 0) return [];
           await s.deleteManyNow(toDelete);
+          for (const id of toDelete) await deleteSyncBaseHash('series', id);
           return toDelete;
         });
-        for (const id of removedIds) await deleteSyncBaseHash('series', id);
         pruned += removedIds.length;
       } catch (err) {
         console.log(`⚠️ pruneTombstonedSeries: delete failed: ${err?.message || err}`);

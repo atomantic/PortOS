@@ -41,7 +41,6 @@ export async function mergeLoomsFromSync(
     await queueLoomBatch(chunkIds, async () => {
       const rawById = await readRawMany(chunkIds);
       const toWrite = new Map();
-      const inserted = [];
       for (const remote of chunk) {
         const local = sanitizeLoom(rawById.get(remote.id) ?? null);
         if (local && !compareNewerWins(remote.updatedAt, local.updatedAt)) continue;
@@ -54,23 +53,19 @@ export async function mergeLoomsFromSync(
         const merged = stampRestoredRecord('fableLoom', kept, remote);
         if (local) {
           await maybeJournalBeforeOverwrite({
-            kind: 'fableLoom', id: remote.id, local, remote: merged, source,
+            kind: 'fableLoom', id: remote.id, local, remote: merged, source, stampBase: false,
           });
-        } else {
-          inserted.push(merged);
         }
         toWrite.set(merged.id, merged);
       }
       if (toWrite.size === 0) return;
       await writeRawMany(toWrite);
-      for (const merged of inserted) {
+      for (const merged of toWrite.values()) {
         await setSyncBaseHash(
           'fableLoom',
           merged.id,
           contentHashForRecord('fableLoom', merged),
         );
-      }
-      for (const merged of toWrite.values()) {
         // UI-only: an 'updated' emit would push the merged record back to peers.
         emitRecordInvalidated('fableLoom', merged.id, { deleted: merged.deleted === true });
       }
@@ -107,9 +102,9 @@ export async function pruneTombstonedLooms(olderThanMs) {
         }
         if (toDelete.length === 0) return [];
         await deleteRawMany(toDelete);
+        for (const id of toDelete) await deleteSyncBaseHash('fableLoom', id);
         return toDelete;
       });
-      for (const id of removedIds) await deleteSyncBaseHash('fableLoom', id);
       pruned += removedIds.length;
     }
   });

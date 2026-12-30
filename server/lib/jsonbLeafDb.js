@@ -153,9 +153,13 @@ export function createJsonbLeafDb(config) {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return;
     const limit = resolveChunkSize(chunkSize);
-    for (let start = 0; start < unique.length; start += limit) {
-      await execute(client, `DELETE FROM ${table} WHERE id = ANY($1::text[])`, [unique.slice(start, start + limit)]);
-    }
+    const run = async (execClient) => {
+      for (let start = 0; start < unique.length; start += limit) {
+        await execute(execClient, `DELETE FROM ${table} WHERE id = ANY($1::text[])`, [unique.slice(start, start + limit)]);
+      }
+    };
+    if (client) await run(client);
+    else await withTransaction(run);
   }
 
   const crud = { readRaw, readRawMany, listRaw, listIds, writeRaw, writeRawMany, deleteRaw, deleteRawMany };

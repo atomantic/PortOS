@@ -198,15 +198,33 @@ describe('createJsonbLeafDb', () => {
     expect(client.query).toHaveBeenCalledTimes(1);
   });
 
-  it('deleteRawMany chunks ANY($1::text[]) deletes, deduplicates ids, and no-ops on empty input', async () => {
+  it('deleteRawMany wraps chunked deletes in withTransaction when no client is passed, bypasses withTransaction for explicit client, and no-ops on empty input', async () => {
     const db = createJsonbLeafDb({ table: 'example_records' });
     await db.deleteRawMany([]);
+    expect(withTransaction).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
 
     await db.deleteRawMany(['a', 'b', 'a', 'c'], { chunkSize: 2 });
+    expect(withTransaction).toHaveBeenCalledTimes(1);
     expect(query.mock.calls).toEqual([
       ['DELETE FROM example_records WHERE id = ANY($1::text[])', [['a', 'b']]],
       ['DELETE FROM example_records WHERE id = ANY($1::text[])', [['c']]],
     ]);
+
+    // Explicit client bypasses withTransaction.
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    await db.deleteRawMany(['d', 'e'], { client, chunkSize: 1 });
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(client.query.mock.calls).toEqual([
+      ['DELETE FROM example_records WHERE id = ANY($1::text[])', [['d']]],
+      ['DELETE FROM example_records WHERE id = ANY($1::text[])', [['e']]],
+    ]);
+
+    // Failure on chunk 2 propagates out of withTransaction so the transaction rolls back.
+    query.mockClear();
+    query.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(new Error('delete chunk 2 failed'));
+    await expect(db.deleteRawMany(['x', 'y', 'z'], { chunkSize: 2 })).rejects.toThrow('delete chunk 2 failed');
+    expect(withTransaction).toHaveBeenCalledTimes(2);
+    expect(query).toHaveBeenCalledTimes(2);
   });
 });

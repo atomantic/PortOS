@@ -295,27 +295,35 @@ export async function mergeCommissionFeedbackFromSync(remoteRecords, { source = 
     const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
     const chunkIds = [...new Set(chunk.map((r) => r.id))];
     await store.queueRecordBatch(chunkIds, async () => {
-      const currentById = new Map(await store.readRawMany(chunkIds, { includeDeleted: true }));
+      const initialById = await store.readRawMany(chunkIds, { includeDeleted: true });
+      const currentById = new Map(initialById);
       const toWrite = new Map();
+      let chunkChanged = 0;
+      const chunkCommissions = new Set();
       for (const remote of chunk) {
         const id = remote.id;
         const local = currentById.get(id) ?? null;
         const { next, inserted, remoteWins, changed: didChange } = mergeCommissionFeedbackRecord(local, remote);
         if (!next) continue; // malformed remote → dropped
         if (!inserted && (!remoteWins || !didChange)) continue; // local wins, or no-op
-        if (!inserted) {
-          await maybeJournalBeforeOverwrite({ kind: COMMISSION_FEEDBACK_KIND, id: next.id, local, remote: next, source });
-        }
         currentById.set(id, next);
         toWrite.set(id, next);
-        changed += 1;
-        if (next.commissionId) touchedCommissions.add(next.commissionId);
+        chunkChanged += 1;
+        if (next.commissionId) chunkCommissions.add(next.commissionId);
       }
       if (toWrite.size === 0) return;
+      for (const [id, next] of toWrite) {
+        const initialLocal = initialById.get(id) ?? null;
+        if (initialLocal) {
+          await maybeJournalBeforeOverwrite({ kind: COMMISSION_FEEDBACK_KIND, id, local: initialLocal, remote: next, source, stampBase: false });
+        }
+      }
       await store.writeRawMany(toWrite);
       for (const next of toWrite.values()) {
         await setSyncBaseHash(COMMISSION_FEEDBACK_KIND, next.id, contentHashForRecord(COMMISSION_FEEDBACK_KIND, next));
       }
+      changed += chunkChanged;
+      for (const cid of chunkCommissions) touchedCommissions.add(cid);
     });
   }
   await flushBaseHashes();

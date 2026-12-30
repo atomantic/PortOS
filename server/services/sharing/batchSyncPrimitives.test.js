@@ -17,6 +17,7 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'batch-sync-primitives-test-')
 const tables = new Map();
 const queryLog = [];
 let injectFailOnTableWrite = null;
+let onTableDeleteHook = null;
 
 function getTable(name) {
   let tbl = tables.get(name);
@@ -124,7 +125,9 @@ function execSql(sql, params = []) {
   if (m) {
     const [, table] = m;
     const tbl = getTable(table);
-    for (const id of params[0] || []) tbl.delete(id);
+    const ids = params[0] || [];
+    for (const id of ids) tbl.delete(id);
+    if (onTableDeleteHook) onTableDeleteHook(table, ids);
     return { rows: [] };
   }
 
@@ -141,8 +144,17 @@ function execSql(sql, params = []) {
 
 const mockQuery = vi.fn(async (sql, params) => execSql(sql, params));
 const mockWithTransaction = vi.fn(async (fn) => {
+  const snapshot = new Map(
+    [...tables.entries()].map(([name, tbl]) => [name, new Map(tbl)]),
+  );
   const txClient = { query: vi.fn(async (sql, params) => execSql(sql, params)) };
-  return fn(txClient);
+  try {
+    return await fn(txClient);
+  } catch (err) {
+    tables.clear();
+    for (const [name, tbl] of snapshot) tables.set(name, tbl);
+    throw err;
+  }
 });
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
@@ -183,6 +195,12 @@ const { mergeCommissionFeedbackFromSync } = await import('../creativeCommissions
 const { mergeStoryboardsFromSync, pruneTombstonedStoryboards } = await import('../storyboards/sync.js');
 const { mergeLoomsFromSync, pruneTombstonedLooms } = await import('../fableLoom/sync.js');
 const { mergeSeriesFromSync, pruneTombstonedSeries } = await import('../pipeline/seriesSync.js');
+const {
+  __resetBaseHashCacheForTests,
+  contentHashForRecord,
+  getSyncBaseHash,
+  setSyncBaseHash,
+} = await import('../../lib/conflictJournal.js');
 
 afterAll(() => {
   if (envOrig.NODE_ENV === undefined) delete process.env.NODE_ENV;
@@ -198,6 +216,8 @@ beforeEach(() => {
   tables.clear();
   queryLog.length = 0;
   injectFailOnTableWrite = null;
+  onTableDeleteHook = null;
+  __resetBaseHashCacheForTests();
   mockQuery.mockClear();
   mockWithTransaction.mockClear();
 });
@@ -414,5 +434,163 @@ describe('batch sync & tombstone GC SQL query-count regressions (N=100)', () => 
       'Malformed live feedback record without a valid id cannot be tombstoned before commission prune',
     );
     expect(getTable('creative_commissions').has(cid)).toBe(true);
+  });
+
+  it('prune-vs-resurrection interleaving preserves the resurrected record base hash inside the record lock across fableLoom, storyboards, series, and commissions', async () => {
+    const cutoff = Date.parse('2026-03-01T00:00:00.000Z');
+    const oldTs = '2026-01-01T00:00:00.000Z';
+    const freshTs = '2026-04-10T00:00:00.000Z';
+
+    // 1. FableLoom
+    const loomId = 'loom-interleave-0001';
+    const deadLoom = { id: loomId, name: 'Dead Loom', deleted: true, deletedAt: oldTs, updatedAt: oldTs, createdAt: oldTs, episodes: [] };
+    const liveLoom = { id: loomId, name: 'Resurrected Loom', deleted: false, deletedAt: null, updatedAt: freshTs, createdAt: oldTs, episodes: [] };
+    getTable('fableloom_stories').set(loomId, { id: loomId, deleted: true, deleted_at: oldTs, data: deadLoom });
+    await setSyncBaseHash('fableLoom', loomId, 'old-loom-base');
+    let loomResurrectPromise = null;
+    onTableDeleteHook = (table) => {
+      if (table === 'fableloom_stories' && !loomResurrectPromise) {
+        loomResurrectPromise = mergeLoomsFromSync([liveLoom]);
+      }
+    };
+    await pruneTombstonedLooms(cutoff);
+    await loomResurrectPromise;
+    expect(getTable('fableloom_stories').get(loomId)?.data?.name).toBe('Resurrected Loom');
+    expect(await getSyncBaseHash('fableLoom', loomId)).toBe(
+      contentHashForRecord('fableLoom', getTable('fableloom_stories').get(loomId).data),
+    );
+
+    // 2. Storyboards
+    const sbId = 'sb-00000000-0000-4000-8000-000000001111';
+    const deadSb = { id: sbId, name: 'Dead Board', deleted: true, deletedAt: oldTs, updatedAt: oldTs, createdAt: oldTs, beats: [] };
+    const liveSb = { id: sbId, name: 'Resurrected Board', deleted: false, deletedAt: null, updatedAt: freshTs, createdAt: oldTs, beats: [] };
+    getTable('storyboards').set(sbId, { id: sbId, deleted: true, deleted_at: oldTs, data: deadSb });
+    await setSyncBaseHash('storyboard', sbId, 'old-sb-base');
+    let sbResurrectPromise = null;
+    onTableDeleteHook = (table) => {
+      if (table === 'storyboards' && !sbResurrectPromise) {
+        sbResurrectPromise = mergeStoryboardsFromSync([liveSb]);
+      }
+    };
+    await pruneTombstonedStoryboards(cutoff);
+    await sbResurrectPromise;
+    expect(getTable('storyboards').get(sbId)?.data?.name).toBe('Resurrected Board');
+    expect(await getSyncBaseHash('storyboard', sbId)).toBe(
+      contentHashForRecord('storyboard', getTable('storyboards').get(sbId).data),
+    );
+
+    // 3. Pipeline Series
+    const serId = 'ser-00000000-0000-4000-8000-000000001111';
+    const deadSer = { id: serId, name: 'Dead Series', deleted: true, deletedAt: oldTs, updatedAt: oldTs, createdAt: oldTs };
+    const liveSer = { id: serId, name: 'Resurrected Series', deleted: false, deletedAt: null, updatedAt: freshTs, createdAt: oldTs };
+    getTable('pipeline_series').set(serId, { id: serId, deleted: true, deleted_at: oldTs, data: deadSer });
+    await setSyncBaseHash('series', serId, 'old-ser-base');
+    let serResurrectPromise = null;
+    onTableDeleteHook = (table) => {
+      if (table === 'pipeline_series' && !serResurrectPromise) {
+        serResurrectPromise = mergeSeriesFromSync([liveSer]);
+      }
+    };
+    await pruneTombstonedSeries(cutoff);
+    await serResurrectPromise;
+    expect(getTable('pipeline_series').get(serId)?.data?.name).toBe('Resurrected Series');
+    expect(await getSyncBaseHash('series', serId)).toBe(
+      contentHashForRecord('series', getTable('pipeline_series').get(serId).data),
+    );
+
+    // 4. Creative Commissions
+    const cid = 'commission-00000000-0000-4000-8000-000000001111';
+    const deadComm = { id: cid, name: 'Dead Comm', deleted: true, deletedAt: oldTs, briefUpdatedAt: oldTs, updatedAt: oldTs, createdAt: oldTs };
+    const liveComm = { id: cid, name: 'Resurrected Comm', targetAbility: 'music', brief: { intent: 'Live' }, deleted: false, deletedAt: null, briefUpdatedAt: freshTs, updatedAt: freshTs, createdAt: oldTs };
+    getTable('creative_commissions').set(cid, { id: cid, deleted: true, deleted_at: oldTs, data: deadComm });
+    await setSyncBaseHash('creativeCommission', cid, 'old-comm-base');
+    let commResurrectPromise = null;
+    onTableDeleteHook = (table) => {
+      if (table === 'creative_commissions' && !commResurrectPromise) {
+        commResurrectPromise = mergeCommissionsFromSync([liveComm]);
+      }
+    };
+    await pruneTombstonedCommissions(cutoff);
+    await commResurrectPromise;
+    expect(getTable('creative_commissions').get(cid)?.data?.name).toBe('Resurrected Comm');
+    expect(await getSyncBaseHash('creativeCommission', cid)).toBe(
+      contentHashForRecord('creativeCommission', getTable('creative_commissions').get(cid).data),
+    );
+  });
+
+  it('existing-record write failure leaves sync base hashes untouched until durable persistence succeeds across all five domains', async () => {
+    const t1 = '2026-04-01T00:00:00.000Z';
+    const t2 = '2026-04-02T00:00:00.000Z';
+
+    // 1. FableLoom
+    const loomId = 'loom-fail-0001';
+    await mergeLoomsFromSync([{ id: loomId, name: 'Loom v1', createdAt: t1, updatedAt: t1, episodes: [] }]);
+    const loomBase1 = await getSyncBaseHash('fableLoom', loomId);
+    injectFailOnTableWrite = 'fableloom_stories';
+    await expect(mergeLoomsFromSync([{ id: loomId, name: 'Loom v2', createdAt: t1, updatedAt: t2, episodes: [] }]))
+      .rejects.toThrow('simulated write failure on fableloom_stories');
+    expect(await getSyncBaseHash('fableLoom', loomId)).toBe(loomBase1);
+    injectFailOnTableWrite = null;
+    await mergeLoomsFromSync([{ id: loomId, name: 'Loom v2', createdAt: t1, updatedAt: t2, episodes: [] }]);
+    expect(await getSyncBaseHash('fableLoom', loomId)).not.toBe(loomBase1);
+
+    // 2. Storyboards
+    const sbId = 'sb-00000000-0000-4000-8000-000000002222';
+    await mergeStoryboardsFromSync([{ id: sbId, name: 'Board v1', createdAt: t1, updatedAt: t1, beats: [] }]);
+    const sbBase1 = await getSyncBaseHash('storyboard', sbId);
+    injectFailOnTableWrite = 'storyboards';
+    await expect(mergeStoryboardsFromSync([{ id: sbId, name: 'Board v2', createdAt: t1, updatedAt: t2, beats: [] }]))
+      .rejects.toThrow('simulated write failure on storyboards');
+    expect(await getSyncBaseHash('storyboard', sbId)).toBe(sbBase1);
+    injectFailOnTableWrite = null;
+    await mergeStoryboardsFromSync([{ id: sbId, name: 'Board v2', createdAt: t1, updatedAt: t2, beats: [] }]);
+    expect(await getSyncBaseHash('storyboard', sbId)).not.toBe(sbBase1);
+
+    // 3. Pipeline Series
+    const serId = 'ser-00000000-0000-4000-8000-000000002222';
+    await mergeSeriesFromSync([{ id: serId, name: 'Series v1', createdAt: t1, updatedAt: t1 }]);
+    const serBase1 = await getSyncBaseHash('series', serId);
+    injectFailOnTableWrite = 'pipeline_series';
+    await expect(mergeSeriesFromSync([{ id: serId, name: 'Series v2', createdAt: t1, updatedAt: t2 }]))
+      .rejects.toThrow('simulated write failure on pipeline_series');
+    expect(await getSyncBaseHash('series', serId)).toBe(serBase1);
+    injectFailOnTableWrite = null;
+    await mergeSeriesFromSync([{ id: serId, name: 'Series v2', createdAt: t1, updatedAt: t2 }]);
+    expect(await getSyncBaseHash('series', serId)).not.toBe(serBase1);
+
+    // 4. Commission Feedback
+    const fbId = 'cfeedback-fail-0001';
+    const fbCid = 'commission-00000000-0000-4000-8000-000000002222';
+    await mergeCommissionFeedbackFromSync([{
+      id: fbId, commissionId: fbCid, runId: 'run-fail-1', rating: 'up', note: 'v1', at: t1, createdAt: t1, updatedAt: t1,
+    }]);
+    const fbBase1 = await getSyncBaseHash('commissionFeedback', fbId);
+    injectFailOnTableWrite = 'commission_feedback';
+    await expect(mergeCommissionFeedbackFromSync([{
+      id: fbId, commissionId: fbCid, runId: 'run-fail-1', rating: 'down', note: 'v2', at: t2, createdAt: t1, updatedAt: t2,
+    }])).rejects.toThrow('simulated write failure on commission_feedback');
+    expect(await getSyncBaseHash('commissionFeedback', fbId)).toBe(fbBase1);
+    injectFailOnTableWrite = null;
+    await mergeCommissionFeedbackFromSync([{
+      id: fbId, commissionId: fbCid, runId: 'run-fail-1', rating: 'down', note: 'v2', at: t2, createdAt: t1, updatedAt: t2,
+    }]);
+    expect(await getSyncBaseHash('commissionFeedback', fbId)).not.toBe(fbBase1);
+
+    // 5. Creative Commissions
+    const cid = 'commission-00000000-0000-4000-8000-000000003333';
+    await mergeCommissionsFromSync([{
+      id: cid, name: 'Comm v1', targetAbility: 'music', brief: { intent: 'v1' }, briefUpdatedAt: t1, createdAt: t1, updatedAt: t1,
+    }]);
+    const commBase1 = await getSyncBaseHash('creativeCommission', cid);
+    injectFailOnTableWrite = 'creative_commissions';
+    await expect(mergeCommissionsFromSync([{
+      id: cid, name: 'Comm v2', targetAbility: 'music', brief: { intent: 'v2' }, briefUpdatedAt: t2, createdAt: t1, updatedAt: t2,
+    }])).rejects.toThrow('simulated write failure on creative_commissions');
+    expect(await getSyncBaseHash('creativeCommission', cid)).toBe(commBase1);
+    injectFailOnTableWrite = null;
+    await mergeCommissionsFromSync([{
+      id: cid, name: 'Comm v2', targetAbility: 'music', brief: { intent: 'v2' }, briefUpdatedAt: t2, createdAt: t1, updatedAt: t2,
+    }]);
+    expect(await getSyncBaseHash('creativeCommission', cid)).not.toBe(commBase1);
   });
 });
