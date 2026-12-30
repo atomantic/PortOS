@@ -74,7 +74,36 @@ describe('summarizeDrillTrends', () => {
 });
 
 describe('summarizeDifficulty', () => {
-  it('exposes level and floorLevel for ladders and filters mathLadders and cognitive keys by built-in enums', () => {
+  const missingLadder = {
+    status: 'unavailable',
+    reason: 'ladder-progress-unavailable',
+    level: null,
+    floorLevel: null,
+  };
+  const disabledMissingLadder = {
+    status: 'disabled',
+    level: null,
+    floorLevel: null,
+  };
+  const canonicalMath = (overrides = {}, fallback = missingLadder) => ({
+    'doubling-chain': fallback,
+    estimation: fallback,
+    'serial-subtraction': fallback,
+    ...overrides,
+  });
+  const canonicalCognitive = (overrides = {}, fallback = missingLadder) => ({
+    'digit-span': fallback,
+    flanker: fallback,
+    'go-no-go': fallback,
+    'mental-rotation': fallback,
+    'n-back': fallback,
+    'schulte-table': fallback,
+    stroop: fallback,
+    'task-switching': fallback,
+    ...overrides,
+  });
+
+  it('emits canonical math and cognitive ladders, excludes reaction-time and non-enum keys, and reports missing entries', () => {
     expect(summarizeDifficulty({
       multiplication: { level: 3, floorLevel: 2, description: '2x2-digit' },
       powers: { level: 2, floorLevel: 1, description: 'Double up' },
@@ -87,34 +116,39 @@ describe('summarizeDifficulty', () => {
       },
       cognitive: {
         'n-back': { level: 4, floorLevel: 3, label: 'ignored' },
+        'reaction-time': { level: 2, floorLevel: 1 },
         'custom-secret-key': { level: 9, floorLevel: 9 },
       },
     })).toEqual({
       multiplication: { level: 3, floorLevel: 2 },
       powers: { level: 2, floorLevel: 1 },
       appliedNumeracy: { level: 2, floorLevel: 1 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { level: 2, floorLevel: 1 },
         estimation: { level: 3, floorLevel: 2 },
         'serial-subtraction': { level: 1, floorLevel: 1 },
-      },
-      cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
+      }),
+      cognitive: canonicalCognitive({
+        'n-back': { level: 4, floorLevel: 3 },
+      }),
       morse: null,
     });
-
-    const missingLadder = {
-      status: 'unavailable',
-      reason: 'ladder-progress-unavailable',
-      level: null,
-      floorLevel: null,
-    };
 
     expect(summarizeDifficulty({ appliedNumeracy: { level: null, floorLevel: null } })).toEqual({
       multiplication: missingLadder,
       powers: missingLadder,
       appliedNumeracy: { level: null, floorLevel: null },
-      mathLadders: {},
-      cognitive: {},
+      mathLadders: canonicalMath(),
+      cognitive: canonicalCognitive(),
+      morse: null,
+    });
+
+    expect(summarizeDifficulty(null)).toEqual({
+      multiplication: missingLadder,
+      powers: missingLadder,
+      appliedNumeracy: missingLadder,
+      mathLadders: canonicalMath(),
+      cognitive: canonicalCognitive(),
       morse: null,
     });
 
@@ -134,26 +168,24 @@ describe('summarizeDifficulty', () => {
       multiplication: missingLadder,
       powers: missingLadder,
       appliedNumeracy: missingLadder,
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { level: 1, floorLevel: 2, recovering: true },
         estimation: { level: 0, floorLevel: 0 },
         'serial-subtraction': missingLadder,
-      },
-      cognitive: {
-        'n-back': missingLadder,
-      },
+      }),
+      cognitive: canonicalCognitive(),
       morse: null,
     });
   });
 
-  it('marks disabled drills and modules as disabled, enabled level-0 drills as ok, and unreadable config as unavailable', () => {
+  it('marks disabled drills and modules as disabled before checking missing entries, enabled level-0 drills as ok, and unreadable config as unavailable', () => {
     const mastery = {
       multiplication: { level: 0, floorLevel: 0 },
       powers: { level: 1, floorLevel: 0 },
       appliedNumeracy: { level: 0, floorLevel: 0 },
       mathLadders: {
         'doubling-chain': { level: 0, floorLevel: 0 },
-        estimation: { level: 1, floorLevel: 0 },
+        estimation: { level: 1, floorLevel: 0, recovery: { active: true } },
       },
       cognitive: {
         'n-back': { level: 0, floorLevel: 0 },
@@ -171,6 +203,7 @@ describe('summarizeDifficulty', () => {
           'applied-numeracy': { enabled: true },
           'doubling-chain': { enabled: true },
           estimation: { enabled: false },
+          'serial-subtraction': { enabled: false },
         },
       },
       cognitive: {
@@ -180,6 +213,7 @@ describe('summarizeDifficulty', () => {
           'task-switching': { enabled: false },
           'go-no-go': { enabled: false },
           flanker: { enabled: false },
+          stroop: { enabled: false },
         },
       },
     };
@@ -187,33 +221,37 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'ok', level: 0, floorLevel: 0 },
       powers: { status: 'disabled', level: 1, floorLevel: 0 },
       appliedNumeracy: { status: 'ok', level: 0, floorLevel: 0 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'ok', level: 0, floorLevel: 0 },
-        estimation: { status: 'disabled', level: 1, floorLevel: 0 },
-      },
-      cognitive: {
+        estimation: { status: 'disabled', level: 1, floorLevel: 0, recovering: true },
+        'serial-subtraction': disabledMissingLadder,
+      }),
+      cognitive: canonicalCognitive({
         flanker: { status: 'disabled', level: 0, floorLevel: 0 },
         'go-no-go': { status: 'disabled', level: 0, floorLevel: 0 },
         'n-back': { status: 'ok', level: 0, floorLevel: 0 },
+        stroop: disabledMissingLadder,
         'task-switching': { status: 'disabled', level: 0, floorLevel: 0 },
-      },
+      }),
       morse: null,
     });
 
+    // Unreadable postConfig reports post-config-read-failed for present entries and ladder-progress-unavailable for missing entries.
     expect(summarizeDifficulty(mastery, { status: 'unavailable', reason: 'post-config-read-failed' })).toEqual({
       multiplication: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
       powers: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
       appliedNumeracy: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
-        estimation: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
-      },
-      cognitive: {
+        estimation: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0, recovering: true },
+        'serial-subtraction': missingLadder,
+      }),
+      cognitive: canonicalCognitive({
         flanker: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'go-no-go': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'n-back': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'task-switching': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
-      },
+      }),
       morse: null,
     });
   });
@@ -233,7 +271,7 @@ describe('summarizeDifficulty', () => {
       },
     };
 
-    // Topics switched off in Practice Plan even though module/drill flags remain true.
+    // Topics switched off in Practice Plan even though module/drill flags remain true (including ladders missing from mastery).
     expect(summarizeDifficulty(mastery, {
       topics: { math: { enabled: false }, cognitive: { enabled: false } },
       mentalMath: {
@@ -257,14 +295,27 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
       powers: { status: 'disabled', level: 2, floorLevel: 1 },
       appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'disabled', level: 2, floorLevel: 1 },
         estimation: { status: 'disabled', level: 3, floorLevel: 2 },
-      },
-      cognitive: {
+      }, disabledMissingLadder),
+      cognitive: canonicalCognitive({
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'disabled', level: 2, floorLevel: 1 },
-      },
+      }, disabledMissingLadder),
+      morse: null,
+    });
+
+    // Null mastery maps with disabled topics still emit every canonical ladder as disabled.
+    expect(summarizeDifficulty(
+      { mathLadders: null, cognitive: null },
+      { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+    )).toEqual({
+      multiplication: disabledMissingLadder,
+      powers: disabledMissingLadder,
+      appliedNumeracy: disabledMissingLadder,
+      mathLadders: canonicalMath({}, disabledMissingLadder),
+      cognitive: canonicalCognitive({}, disabledMissingLadder),
       morse: null,
     });
 
@@ -292,14 +343,14 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
       powers: { status: 'ok', level: 2, floorLevel: 1 },
       appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'ok', level: 2, floorLevel: 1 },
         estimation: { status: 'disabled', level: 3, floorLevel: 2 },
-      },
-      cognitive: {
+      }),
+      cognitive: canonicalCognitive({
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'ok', level: 2, floorLevel: 1 },
-      },
+      }),
       morse: null,
     });
   });

@@ -488,6 +488,55 @@ it('renders Morse Koch difficulty in the difficulty grid and beside morse-* dril
   expect(screen.getByText('morse-copy').closest('li')?.textContent).toContain('Unavailable');
 });
 
+it('shows Ladder progress unavailable distinct from Config unavailable and surfaces recovering states', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label, { selector: 'div' });
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue(report({
+    status: 'ok',
+    completedToday: true,
+    learning: {
+      status: 'ok',
+      minutesLast30: 20,
+      domains: [],
+      drills: [
+        { drill: 'doubling-chain', recentScore: 74, priorScore: 88, change: -14, recentDays: 2 },
+        { drill: 'n-back', recentScore: 70, priorScore: 82, change: -12, recentDays: 2 },
+        { drill: 'stroop', recentScore: 80, priorScore: null, change: null, recentDays: 1 },
+      ],
+      difficulty: {
+        multiplication: { status: 'unavailable', reason: 'post-config-read-failed', level: 2, floorLevel: 1 },
+        mathLadders: {
+          'doubling-chain': { status: 'ok', level: 1, floorLevel: 2, recovering: true },
+          'serial-subtraction': { status: 'unavailable', reason: 'ladder-progress-unavailable', level: null, floorLevel: null },
+        },
+        cognitive: {
+          'n-back': { status: 'ok', level: 2, floorLevel: null, recovering: true },
+          stroop: { status: 'unavailable', reason: 'ladder-progress-unavailable', level: null, floorLevel: null },
+        },
+      },
+      memory: { status: 'ok', items: 0, due: 0, averageMasteryPct: null },
+    },
+  }));
+
+  renderTab();
+  await screen.findByText('Difficulty ladders');
+
+  expect(statCard('multiplication')).toEqual({ value: '—', hint: 'Config unavailable' });
+  expect(statCard('serial-subtraction')).toEqual({ value: '—', hint: 'Ladder progress unavailable' });
+  expect(statCard('doubling-chain')).toEqual({ value: 'L1', hint: 'Floor L2 · Recovering' });
+  expect(statCard('n-back')).toEqual({ value: 'L2', hint: 'Recovering' });
+
+  expect(screen.getByText('doubling-chain', { selector: 'li span' }).closest('li')?.textContent).toContain('L1 (floor L2 · recovering)');
+  expect(screen.getByText('n-back', { selector: 'li span' }).closest('li')?.textContent).toContain('L2 (recovering)');
+  expect(screen.getByText('stroop', { selector: 'li span' }).closest('li')?.textContent).toContain('Unavailable');
+});
+
 it('renders benchmark and cross-domain transfer ok, disabled, and unavailable states with role="status" warnings', async () => {
   const statCard = (label) => {
     const labelEl = screen.getByText(label);
