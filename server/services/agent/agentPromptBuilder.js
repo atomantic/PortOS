@@ -211,6 +211,8 @@ export function renderClaimDependencyStatus(prompt, dependencies) {
  *   completion sentinel filename to this run (`.agent-done-<agentId>`) so two
  *   worktree-less agents sharing the primary checkout can't overwrite — or
  *   finalize on — each other's done-signal. Omitted → the legacy shared name.
+ * @param {object|null} [options.claimTakeover] - the claim checkout, when it continues
+ *   what an earlier run left on this issue (claimCheckoutProvision.js).
  * @param {boolean} [options.leanMode] - Ollama-backed Claude session launched with
  *   `--bare` (see `applyLeanClaudeArgs`): the completion workflow drops slashdo
  *   commands (bare mode skips command discovery) in favor of plain `git`/`gh`.
@@ -234,6 +236,10 @@ export async function buildAgentPrompt(task, config, workspaceDir, worktreeInfo 
   // a successful check reserves the branch for it (#10096). The block was built
   // before the run had an id; fill the slot now, wherever the prompt travels.
   task = fillReconcileAgentId(task, options.agentId);
+
+  // Known only once the checkout exists, so it rides on this prompt's copy of the
+  // task and is never persisted: a later launch decides again what it continues.
+  if (options.claimTakeover) task = { ...task, metadata: { ...task.metadata, claimTakeover: options.claimTakeover } };
 
   task = await pinAutoMergeChoice(task);
   task = await attachWorkflowScope(task, workspaceDir);

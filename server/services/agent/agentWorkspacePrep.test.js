@@ -338,6 +338,26 @@ describe('prepareAgentWorkspace', () => {
       }), 'user');
     });
 
+    it.each([['user', true], ['internal', false]])('lets a %s claim take over leftovers: %s', async (taskType, takeOver) => {
+      provisionClaimCheckoutMock.mockResolvedValueOnce({ claimCheckout: { repoPath: '/repos/app-x', worktreePath: '/mock/worktrees/claim-app-x-issue-42', branchName: 'claim/issue-42', baseBranch: 'main' } });
+      await prepareAgentWorkspace({ agentId: 'agent-claim', task: { ...claimTask(), taskType } });
+      expect(provisionClaimCheckoutMock).toHaveBeenLastCalledWith(expect.objectContaining({ takeOver }));
+    });
+
+    it('waits until the time the leftover may be free, then names who to stop', async () => {
+      const retryAt = '2030-01-01T00:00:00.000Z';
+      const held = { refused: 'claim/issue-42 already exists and a program is still open in its checkout', transient: true, inUse: true, retryAt };
+      provisionClaimCheckoutMock.mockResolvedValueOnce(held);
+      await prepareAgentWorkspace({ agentId: 'agent-claim', task: claimTask() });
+      expect(updateTask.mock.lastCall[1].metadata).toMatchObject({ blockedCategory: 'worktree-busy', cooldownUntil: retryAt });
+
+      const task = claimTask();
+      task.metadata.worktreeBusyAttempts = 5;
+      provisionClaimCheckoutMock.mockResolvedValueOnce(held);
+      await prepareAgentWorkspace({ agentId: 'agent-claim', task });
+      expect(updateTask.mock.lastCall[1].metadata).toMatchObject({ blockedCategory: 'worktree-failed', blockedReason: expect.stringContaining('still in use') });
+    });
+
     it('leaves an unflagged claim to cut its own checkout', async () => {
       ensureLatest.mockResolvedValue({ success: true, upToDate: true });
       const task = claimTask();

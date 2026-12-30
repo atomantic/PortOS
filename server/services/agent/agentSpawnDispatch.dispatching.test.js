@@ -316,6 +316,15 @@ describe('dispatchAgentRun with a server-provisioned claim checkout (#15517)', (
     expect(context.spawnClaimCheckout).toBe(claimCheckout);
   });
 
+  it('does not launch when a taken-over checkout is gone by the time the run owns it', async () => {
+    f.prep = { ...f.prep, claimCheckout: { ...claimCheckout, takeover: { from: 'claim/issue-42', reused: true } } };
+    const context = newContext();
+    await dispatchAgentRun(context);
+    expect(context.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('the earlier work was kept') }));
+    expect(markAppIssueClaimed).not.toHaveBeenCalled();
+    expect(spawnDirectly).not.toHaveBeenCalled();
+  });
+
   it('groups a Codex claim under the app without moving the agent outside its worktree', async () => {
     f.prep = { ...f.prep, resolvedAppName: 'Example App' };
     const context = newContext();

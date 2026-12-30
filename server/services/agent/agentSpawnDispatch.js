@@ -39,6 +39,7 @@ import { cloudSwarmThreadCapacity, localEndpointOfProvider, providerBaseUrl } fr
 import { describeLocalPromptBudget, planLocalPromptBudget } from '../../lib/localPromptBudget.js';
 import { resolveAgentProviderAndModel } from './agentProviderResolution.js';
 import { prepareAgentWorkspace } from './agentWorkspacePrep.js';
+import { claimCheckoutIntact } from '../claimCheckoutProvision.js';
 import { buildClaim } from '../cos/cosTaskClaim.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { currentTaskTypeName } from '../../lib/taskTypeRenames.js';
@@ -228,6 +229,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   const promptResult = privateSecurity ? privatePrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
     promptTrace,
     claimDependencies: claimCheckout?.dependencies,
+    claimTakeover: claimCheckout?.takeover ? claimCheckout : null,
     providerType: provider.type,
     providerId: provider.id,
     providerCommand: provider.command,
@@ -413,9 +415,14 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
     // pinned selection and records the checkout's physical generation.
     const bound = await updateClaimOwnership({ agentId, action: 'bind', branch: claimCheckout.branchName })
       .catch(error => ({ bound: false, reason: error.message }));
+    // A cleanup can retire a leftover checkout between the takeover check and
+    // this binding. From here on the binding protects it.
+    if (bound?.bound === true && claimCheckout.takeover && !await claimCheckoutIntact(claimCheckout)) {
+      Object.assign(bound, { bound: false, reason: 'the checkout changed before launch' });
+    }
     if (bound?.bound !== true) {
       return { exit: { value: await context.blockAndBail({
-        reason: `PortOS could not bind its claim checkout ${claimCheckout.branchName} to this run (${bound?.reason || 'unreadable response'}); the unused checkout was removed.`,
+        reason: `PortOS could not bind its claim checkout ${claimCheckout.branchName} to this run (${bound?.reason || 'unreadable response'}); ${claimCheckout.takeover ? 'the earlier work was kept' : 'the unused checkout was removed'}.`,
         category: 'worktree-failed',
       }) } };
     }

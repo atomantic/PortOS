@@ -335,4 +335,15 @@ describe('cleanupOnError — a server-provisioned claim checkout (#15517)', () =
     expect(removeWorktreeAtPath).toHaveBeenCalledWith('/repos/example', '/worktrees/claim-example-issue-42',
       { branchName: 'claim/issue-42', deleteBranch: true, force: true });
   });
+
+  it.each([
+    ['leaves an earlier run\'s checkout in place', true, 0],
+    ['removes only the checkout it added for an earlier run\'s branch', false, 1],
+  ])('%s', async (_label, reused, removals) => {
+    const context = createAgentSpawnContext({ id: 'task-claim', taskType: 'user', metadata: {} });
+    context.spawnClaimCheckout = { repoPath: '/repos/example', worktreePath: '/worktrees/claim-example-issue-42', branchName: 'claim/issue-42', takeover: { from: 'claim/issue-42', reused } };
+    await context.cleanupOnError('spawn failed');
+    expect(removeWorktreeAtPath).toHaveBeenCalledTimes(removals);
+    if (removals) expect(removeWorktreeAtPath.mock.lastCall[2]).toMatchObject({ deleteBranch: false });
+  });
 });

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { PATHS } from '../lib/fileUtils.js';
-import { provisionClaimCheckout, serverClaimCheckoutBranch } from './claimCheckoutProvision.js';
+import { claimCheckoutIntact, provisionClaimCheckout, serverClaimCheckoutBranch } from './claimCheckoutProvision.js';
 import { removeUnregisteredWorktreeResidue } from './worktree/remove.js';
 
 const app = { id: 'app-fixture', name: 'Fixture App' };
@@ -323,6 +323,143 @@ describe('provisionClaimCheckout', () => {
     expect(managedApp.claimCheckout.dependencies).toEqual([
       expect.objectContaining({ path: 'node_modules', status: 'stale', manager: 'pnpm' }),
     ]);
+  });
+});
+
+describe('provisionClaimCheckout taking over an earlier run\'s leftovers', () => {
+  const branch = 'claim/issue-42';
+  // The run that left the branch ended just now, so its activity is no hold.
+  const ended = (claimBranch = branch) => ({ id: 'agent-old', status: 'completed', completedAt: new Date().toISOString(), metadata: { sourceWorkspace: repo, claimBranch } });
+  const takeOver = (agents = [ended()]) => provisionClaimCheckout({
+    app, sourceWorkspace: repo, branch, worktreesRoot, takeOver: true,
+    takeoverDeps: { getAgents: async () => agents, getActiveAgentIds: () => [] },
+  });
+  const commit = async (cwd, file) => {
+    await writeFile(join(cwd, file), 'partial work\n');
+    await execGit([...IDENTITY, 'add', file], cwd);
+    await execGit([...IDENTITY, 'commit', '-m', `add ${file}`], cwd);
+  };
+  const head = async cwd => (await execGit(['rev-parse', 'HEAD'], cwd)).stdout.trim();
+  const currentBranch = async cwd => (await execGit(['branch', '--show-current'], cwd)).stdout.trim();
+
+  it('continues in the leftover checkout with its commits and uncommitted changes', async () => {
+    await execGit(['worktree', 'add', '-b', branch, claimDir(), 'HEAD'], repo);
+    await commit(claimDir(), 'done.txt');
+    await writeFile(join(claimDir(), 'draft.txt'), 'uncommitted\n');
+    const tip = await head(claimDir());
+
+    const { claimCheckout } = await takeOver();
+
+    expect(claimCheckout).toMatchObject({ worktreePath: claimDir(), branchName: branch, takeover: { from: branch, reused: true } });
+    expect(await head(claimDir())).toBe(tip);
+    expect(await readFile(join(claimDir(), 'draft.txt'), 'utf8')).toBe('uncommitted\n');
+  });
+
+  it('checks out a leftover branch whose checkout directory is gone', async () => {
+    const path = join(worktreesRoot, 'claim-old-name-issue-42');
+    await execGit(['worktree', 'add', '-b', branch, path, 'HEAD'], repo);
+    await commit(path, 'done.txt');
+    await rm(path, { recursive: true });
+
+    const { claimCheckout } = await takeOver();
+
+    expect(claimCheckout).toMatchObject({ worktreePath: claimDir(), takeover: { from: branch, reused: false } });
+    expect(existsSync(join(claimDir(), 'done.txt'))).toBe(true);
+  });
+
+  it('continues a branch that only origin has', async () => {
+    const other = join(scratch, 'other');
+    await execGit(['clone', join(scratch, 'origin.git'), other], scratch);
+    await commit(other, 'done.txt');
+    await execGit(['push', 'origin', `HEAD:refs/heads/${branch}`], other);
+
+    const { claimCheckout } = await takeOver();
+
+    expect(claimCheckout.takeover).toMatchObject({ from: branch, reused: false });
+    expect(await head(claimDir())).toBe(await head(other));
+  });
+
+  it('continues a sibling claim ref on the claim branch and leaves its checkout alone', async () => {
+    const sibling = 'cos/sys-claim/issue-42/agent-old';
+    const path = join(worktreesRoot, 'agent-old');
+    await execGit(['worktree', 'add', '-b', sibling, path, 'HEAD'], repo);
+    await commit(path, 'done.txt');
+
+    const { claimCheckout } = await takeOver([ended(sibling)]);
+
+    expect(claimCheckout.takeover).toMatchObject({ from: sibling, earlierCheckout: path, reused: false });
+    expect(await currentBranch(claimDir())).toBe(branch);
+    expect(await head(claimDir())).toBe(await head(path));
+    expect(await currentBranch(path)).toBe(sibling);
+  });
+
+  it('continues a sibling from origin when its local copy is behind', async () => {
+    const sibling = 'next/issue-42';
+    await execGit(['branch', sibling], repo);
+    const other = join(scratch, 'other');
+    await execGit(['clone', join(scratch, 'origin.git'), other], scratch);
+    await commit(other, 'pushed.txt');
+    await execGit(['push', 'origin', `HEAD:refs/heads/${sibling}`], other);
+    await takeOver([ended(sibling)]);
+    expect(await head(claimDir())).toBe(await head(other));
+  });
+
+  it('never points the agent at uncommitted files in an unmanaged checkout', async () => {
+    const path = join(scratch, 'personal');
+    await execGit(['worktree', 'add', '-b', 'next/issue-42', path, 'HEAD'], repo);
+    await writeFile(join(path, 'private.txt'), 'mine\n');
+    const { claimCheckout } = await takeOver([ended('next/issue-42')]);
+    expect(claimCheckout.takeover.earlierCheckout).toBeNull();
+    expect(existsSync(join(claimDir(), 'private.txt'))).toBe(false);
+  });
+
+  it('notices a checkout that was removed or moved to another branch', async () => {
+    await execGit(['worktree', 'add', '-b', branch, claimDir(), 'HEAD'], repo);
+    const { claimCheckout } = await takeOver();
+    expect(await claimCheckoutIntact(claimCheckout)).toBe(true);
+    await execGit(['switch', '-c', 'something-else'], claimDir());
+    expect(await claimCheckoutIntact(claimCheckout)).toBe(false);
+    await rm(claimDir(), { recursive: true });
+    expect(await claimCheckoutIntact(claimCheckout)).toBe(false);
+  });
+
+  it('waits while a live run owns the branch', async () => {
+    await execGit(['worktree', 'add', '-b', branch, claimDir(), 'HEAD'], repo);
+    const result = await takeOver([{ ...ended(), status: 'running', completedAt: undefined }]);
+    expect(result).toMatchObject({ transient: true, inUse: true, refused: expect.stringContaining('another PortOS run is working on it') });
+  });
+
+  it('waits, with a time to ask again, while an unknown worker changed the checkout recently', async () => {
+    await execGit(['worktree', 'add', '-b', branch, claimDir(), 'HEAD'], repo);
+    const result = await takeOver([]);
+    expect(result).toMatchObject({ transient: true, inUse: true });
+    expect(Date.parse(result.retryAt)).toBeGreaterThan(Date.now());
+  });
+
+  it('waits while another machine pushes commits the local branch lacks', async () => {
+    await execGit(['branch', branch], repo);
+    const other = join(scratch, 'other');
+    await execGit(['clone', join(scratch, 'origin.git'), other], scratch);
+    await commit(other, 'elsewhere.txt');
+    await execGit(['push', 'origin', `HEAD:refs/heads/${branch}`], other);
+    expect(await takeOver([])).toMatchObject({ transient: true, inUse: true });
+    expect(existsSync(claimDir())).toBe(false);
+  });
+
+  it('refuses a claim branch checked out outside the managed worktrees', async () => {
+    const path = join(scratch, 'personal');
+    await execGit(['worktree', 'add', '-b', branch, path, 'HEAD'], repo);
+    const result = await takeOver();
+    expect(result.refused).toContain('which PortOS does not manage');
+    expect(result.transient).toBeUndefined();
+    expect(await currentBranch(path)).toBe(branch);
+  });
+
+  it('keeps the leftover branch when its checkout cannot be added', async () => {
+    await execGit(['branch', branch], repo);
+    await writeFile(join(repo, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    expect((await takeOver()).refused).toMatch(/^git worktree add failed/);
+    expect((await execGit(['branch', '--list', branch], repo)).stdout).toContain(branch);
   });
 });
 

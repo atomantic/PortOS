@@ -14,8 +14,8 @@ import { readCheckoutPresence } from '../worktree/status.js';
 import { checkoutIdleMs } from './checkoutIdle.js';
 
 /** Time since the commit at a branch's tip was made, or null when unreadable. */
-async function branchTipAgeMs(repoPath, branch) {
-  const log = await execGit(['log', '-1', '--format=%ct', `refs/heads/${branch}`, '--'], repoPath, { ignoreExitCode: true }).catch(() => null);
+async function tipCommitAgeMs(repoPath, ref) {
+  const log = await execGit(['log', '-1', '--format=%ct', ref, '--'], repoPath, { ignoreExitCode: true }).catch(() => null);
   const seconds = log?.exitCode === 0 ? Number(log.stdout.trim() || NaN) : NaN;
   return Number.isFinite(seconds) ? Math.max(0, Date.now() - seconds * 1000) : null;
 }
@@ -24,18 +24,19 @@ async function branchTipAgeMs(repoPath, branch) {
  * Why this unfinished branch must not go to an agent yet, with the time to ask
  * again; null when it may go.
  *
- * @param {{ repoPath: string, branch: string, checkoutPath?: string|null, agents: object[]|null }} input
+ * @param {{ repoPath: string, branch: string, checkoutPath?: string|null, agents: object[]|null, tipRef?: string }} input
  *   agents: the run registry, which says whether the run that owned the branch ended
+ *   tipRef: the ref whose tip stands in for a checkout, when that is not the local branch
  * @param {{ probeProcess?: (dir: string) => Promise<boolean|null> }} [options] one shared process listing for a scan of many branches
  * @returns {Promise<{ reason: string, retryAt: string }|null>}
  */
-export async function readBranchHandoverHold({ repoPath, branch, checkoutPath = null, agents }, { probeProcess = probeProcessCwdInside } = {}) {
+export async function readBranchHandoverHold({ repoPath, branch, checkoutPath = null, agents, tipRef = `refs/heads/${branch}` }, { probeProcess = probeProcessCwdInside } = {}) {
   const endedRunAt = endedOwnerAt({ agents, branchName: branch, holderPath: checkoutPath, sourceWorkspace: repoPath });
   const decision = await decideWith(facts => decideBranchHandover({ checkoutPath, endedRunAt, facts }), {
     checkoutPresent: () => readCheckoutPresence(checkoutPath),
     checkoutProcess: () => probeProcess(checkoutPath),
     idleMs: () => checkoutIdleMs(checkoutPath),
-    tipAgeMs: () => branchTipAgeMs(repoPath, branch),
+    tipAgeMs: () => tipCommitAgeMs(repoPath, tipRef),
   });
   return decision.hold ?? null;
 }
