@@ -106,7 +106,7 @@ function SoundtrackAudio({ trackKey, registry, gain, ...props }) {
       registry.delete(trackKey);
     };
   }, [registry, trackKey]);
-  useLayoutEffect(() => { setMediaLevel(media.current, gain); }, [gain]);
+  useLayoutEffect(() => { setMediaLevel(media.current, gain, { mix: true }); }, [gain]);
   return <CaptionedAudio ref={media} data-soundtrack={trackKey} {...props} />;
 }
 

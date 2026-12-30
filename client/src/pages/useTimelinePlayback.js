@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { clamp } from '../lib/formatters';
 import { findSegmentAt, audioTrackStateAt, overlayOpacityAt, segmentVolumeAt, playedDuration, clipSourceTimeAt } from '../lib/videoTimelineModel';
 import { clipSpeedRate } from '../lib/musicVideoLayers.js';
-import { setMediaLevel } from '../lib/mediaLevel.js';
+import { prepareMediaMix, setMediaLevel } from '../lib/mediaLevel.js';
 
 export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible, onFrameRef, selectedOverlay = null }) {
   const [t, setT] = useState(0); // project-time in seconds (committed on boundaries, pause, seek, end, clamp)
@@ -158,7 +158,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
         if (!el) continue;
         const state = audioTrackStateAt(track, next);
         if (el.muted !== isMuted) el.muted = isMuted;
-        setMediaLevel(el, state.volume);
+        setMediaLevel(el, state.volume, { mix: true });
         if (!state.active) {
           if (!el.paused) el.pause();
           continue;
@@ -266,7 +266,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       if (el.muted !== muted) el.muted = muted;
       // clipVolume scales the video lane's OWN audio, not the bed — the export
       // applies it inside each segment's chain, before amix.
-      setMediaLevel(el, state.volume);
+      setMediaLevel(el, state.volume, { mix: true });
       if (!state.active) {
         if (!el.paused) el.pause();
         continue;
@@ -303,6 +303,7 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
       playheadRef.current = 0;
       setT(0);
     }
+    if (bedRefs.current.size) prepareMediaMix();
     setPlaying(true);
   }, [playing, total, playheadRef]);
   const toggleMuted = useCallback(() => setMuted((current) => !current), []);
