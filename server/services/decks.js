@@ -263,43 +263,95 @@ const projectDeckSummary = (row, completion) => ({
   completion: completion || { ...EMPTY_COMPLETION },
 });
 
+// Whitespace characters trimmed by JS String.prototype.trim() for SQL parity with `trimTo()`.
+const PG_TRIM_WS = "E' \\t\\n\\r\\f\\u000B\\u00A0\\uFEFF'";
+
 // Aggregate per-deck completion counters in PostgreSQL so index reads transfer
-// one summary row per deck instead of every card row. Mirrors the exact
-// `cardStatus` precedence and `cardApproved` rule in `lib/deckTemplates.js`.
+// one summary row per deck instead of every card row. CASE-normalizes raw JSONB
+// fields with strict type checks and whitespace trimming to mirror `projectCard`
+// + `cardStatus` + `cardApproved` in `lib/deckTemplates.js`, including for
+// legacy/restored rows with missing or malformed keys.
 async function projectDeckSummariesWithCompletion(rows) {
   if (!rows.length) return [];
   const { rows: statRows } = await query(
     `SELECT
-       deck_id,
+       c.deck_id,
        COUNT(*)::int AS total,
-       COUNT(*) FILTER (WHERE btrim(COALESCE(definition->>'prompt', '')) <> '')::int AS prompted,
-       COUNT(*) FILTER (WHERE COALESCE(definition->'render'->>'status', '') IN ('queued', 'running'))::int AS in_flight,
+       COUNT(*) FILTER (WHERE norm.has_prompt)::int AS prompted,
+       COUNT(*) FILTER (WHERE norm.render_status IN ('queued', 'running'))::int AS in_flight,
        COUNT(*) FILTER (
-         WHERE COALESCE(definition->'render'->>'status', '') NOT IN ('queued', 'running')
-           AND jsonb_typeof(definition->'imageRefs') = 'array'
-           AND jsonb_array_length(definition->'imageRefs') > 0
+         WHERE norm.render_status NOT IN ('queued', 'running')
+           AND norm.has_images
        )::int AS rendered,
        COUNT(*) FILTER (
-         WHERE COALESCE(definition->'render'->>'status', '') IN ('failed', 'canceled')
-           AND NOT (
-             jsonb_typeof(definition->'imageRefs') = 'array'
-             AND jsonb_array_length(definition->'imageRefs') > 0
-           )
+         WHERE norm.render_status IN ('failed', 'canceled')
+           AND NOT norm.has_images
        )::int AS failed,
        COUNT(*) FILTER (
-         WHERE NULLIF(btrim(COALESCE(definition->>'approvedImageRef', '')), '') IS NOT NULL
-           AND jsonb_typeof(definition->'imageRefs') = 'array'
-           AND jsonb_array_length(definition->'imageRefs') > 0
-           AND btrim(definition->>'approvedImageRef') = CASE
-             WHEN NULLIF(btrim(COALESCE(definition->>'primaryImageRef', '')), '') IS NOT NULL
-               AND (definition->'imageRefs') ? btrim(definition->>'primaryImageRef')
-             THEN btrim(definition->>'primaryImageRef')
-             ELSE (definition->'imageRefs')->>-1
-           END
+         WHERE norm.approved_ref IS NOT NULL
+           AND norm.active_ref IS NOT NULL
+           AND norm.approved_ref = norm.active_ref
        )::int AS approved
-     FROM deck_cards
-     WHERE deck_id = ANY($1::uuid[])
-     GROUP BY deck_id`,
+     FROM deck_cards c
+     CROSS JOIN LATERAL (
+       SELECT
+         COALESCE(
+           ARRAY(
+             SELECT trimmed_ref
+             FROM (
+               SELECT
+                 CASE
+                   WHEN jsonb_typeof(elem) = 'string'
+                     THEN NULLIF(btrim(elem #>> '{}', ${PG_TRIM_WS}), '')
+                   ELSE NULL
+                 END AS trimmed_ref,
+                 ord
+               FROM jsonb_array_elements(
+                 CASE
+                   WHEN jsonb_typeof(c.definition->'imageRefs') = 'array'
+                     THEN c.definition->'imageRefs'
+                   ELSE '[]'::jsonb
+                 END
+               ) WITH ORDINALITY AS t(elem, ord)
+             ) cleaned
+             WHERE trimmed_ref IS NOT NULL
+             ORDER BY ord
+           ),
+           ARRAY[]::text[]
+         ) AS refs,
+         CASE
+           WHEN jsonb_typeof(c.definition->'primaryImageRef') = 'string'
+             THEN NULLIF(btrim(c.definition->>'primaryImageRef', ${PG_TRIM_WS}), '')
+           ELSE NULL
+         END AS primary_ref
+     ) img
+     CROSS JOIN LATERAL (
+       SELECT
+         CASE
+           WHEN jsonb_typeof(c.definition->'prompt') = 'string'
+             THEN btrim(c.definition->>'prompt', ${PG_TRIM_WS}) <> ''
+           ELSE FALSE
+         END AS has_prompt,
+         CASE
+           WHEN jsonb_typeof(c.definition->'render') = 'object'
+             AND jsonb_typeof(c.definition->'render'->'status') = 'string'
+             THEN c.definition->'render'->>'status'
+           ELSE ''
+         END AS render_status,
+         COALESCE(array_length(img.refs, 1), 0) > 0 AS has_images,
+         CASE
+           WHEN jsonb_typeof(c.definition->'approvedImageRef') = 'string'
+             THEN NULLIF(btrim(c.definition->>'approvedImageRef', ${PG_TRIM_WS}), '')
+           ELSE NULL
+         END AS approved_ref,
+         CASE
+           WHEN COALESCE(array_length(img.refs, 1), 0) = 0 THEN NULL
+           WHEN img.primary_ref IS NOT NULL AND img.primary_ref = ANY(img.refs) THEN img.primary_ref
+           ELSE img.refs[array_length(img.refs, 1)]
+         END AS active_ref
+     ) norm
+     WHERE c.deck_id = ANY($1::uuid[])
+     GROUP BY c.deck_id`,
     [rows.map((r) => r.id)],
   );
   const byDeck = new Map(statRows.map((s) => {

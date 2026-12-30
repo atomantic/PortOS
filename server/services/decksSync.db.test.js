@@ -367,7 +367,10 @@ describe.skipIf(!ready)('deck index page', () => {
       influences: { embrace: ['woodcut'], avoid: ['neon'] },
       layoutPrompt: 'Ornate border',
     });
-    const [cEmpty, cPrompted, cQueuedWithArt, cRunning, cRenderedApproved, cRenderedFailed, cFailed, cCanceled] = mixed.cards;
+    const [
+      cEmpty, cPrompted, cQueuedWithArt, cRunning, cRenderedApprovedPrimary,
+      cRenderedApprovedLatest, cRenderedStaleApproval, cRenderedFailed, cFailed, cCanceled,
+    ] = mixed.cards;
     // Empty whitespace prompt should not count as prompted.
     await updateCard(mixed.id, cEmpty.id, { prompt: '   ' });
     await updateCard(mixed.id, cPrompted.id, { prompt: 'A quiet lantern' });
@@ -375,8 +378,27 @@ describe.skipIf(!ready)('deck index page', () => {
     await markCardsRenderQueued(mixed.id, [{ cardId: cQueuedWithArt.id, render: { jobId: 'job-q', status: 'queued' } }]);
     await updateCard(mixed.id, cRunning.id, { prompt: 'Running card' });
     await markCardsRenderQueued(mixed.id, [{ cardId: cRunning.id, render: { jobId: 'job-r', status: 'running' } }]);
-    await updateCard(mixed.id, cRenderedApproved.id, {
-      prompt: 'Approved face', imageRefs: ['v1.png', 'v2.png'], primaryImageRef: 'v1.png', approved: true,
+    await updateCard(mixed.id, cRenderedApprovedPrimary.id, {
+      prompt: 'Approved primary face',
+      imageRefs: ['v1.png', 'v2.png'],
+      primaryImageRef: 'v1.png',
+      approved: true,
+      approvalImageRef: 'v1.png',
+    });
+    await updateCard(mixed.id, cRenderedApprovedLatest.id, {
+      prompt: 'Approved latest face',
+      imageRefs: ['a1.png', 'a2.png'],
+      approved: true,
+      approvalImageRef: 'a2.png',
+    });
+    await updateCard(mixed.id, cRenderedStaleApproval.id, {
+      prompt: 'Stale approval face',
+      imageRefs: ['s1.png'],
+      approved: true,
+      approvalImageRef: 's1.png',
+    });
+    await updateCard(mixed.id, cRenderedStaleApproval.id, {
+      imageRefs: ['s1.png', 's2.png'],
     });
     await updateCard(mixed.id, cRenderedFailed.id, { prompt: 'Rendered then failed retry', imageRefs: ['kept.png'] });
     await markCardsRenderQueued(mixed.id, [{ cardId: cRenderedFailed.id, render: { jobId: 'job-rf', status: 'queued' } }]);
@@ -397,6 +419,7 @@ describe.skipIf(!ready)('deck index page', () => {
     const summaryMixed = summaries.find((d) => d.id === mixed.id);
     const summaryEmpty = summaries.find((d) => d.id === emptyDeck.id);
 
+    expect(fullMixed.completion.approved).toBe(2);
     expect(summaryMixed.completion).toEqual(fullMixed.completion);
     expect(summaryEmpty.completion).toEqual(fullEmpty.completion);
     expect(summaryEmpty.completion).toEqual({
@@ -412,6 +435,74 @@ describe.skipIf(!ready)('deck index page', () => {
     const namesRun = await countWireRoundTrips(() => listDeckNames());
     expect(namesRun.result).toContainEqual(expect.objectContaining({ id: mixed.id, name: 'Summary Parity', description: 'Long description' }));
     expect(namesRun.nonTxQueries.some((sql) => /\bdeck_cards\b/i.test(sql))).toBe(false);
+  });
+
+  it('matches deckCompletion() in SQL for legacy and malformed card JSONB definitions', async () => {
+    const legacy = await make('Legacy JSON Parity');
+    const [
+      cMissingRefsFailed,
+      cMissingRefsCanceled,
+      cNonArrayRefsFailed,
+      cNonStringPrompt,
+      cTabsOnlyPrompt,
+      cBlankOnlyRefsFailed,
+      cPaddedRefsApprovedPrimary,
+      cPaddedRefsApprovedLatest,
+      cNonObjectRender,
+    ] = legacy.cards;
+
+    const legacyDefs = [
+      // Missing imageRefs key entirely + failed status must count as failed (not NOT(NULL)).
+      [cMissingRefsFailed.id, { name: 'Missing refs failed', render: { status: 'failed' } }],
+      // Missing imageRefs key + canceled status must count as failed.
+      [cMissingRefsCanceled.id, { name: 'Missing refs canceled', render: { status: 'canceled' } }],
+      // Non-array imageRefs (scalar/object) must not crash or count as rendered.
+      [cNonArrayRefsFailed.id, { name: 'Non-array refs', imageRefs: 'legacy.png', render: { status: 'failed' } }],
+      // Non-string prompt must not be coerced to a non-empty string.
+      [cNonStringPrompt.id, { name: 'Non-string prompt', prompt: 12345, imageRefs: { broken: true } }],
+      // Tabs/newlines-only prompt must not count as prompted.
+      [cTabsOnlyPrompt.id, { name: 'Tabs prompt', prompt: '\t\n \r\f\u000B', imageRefs: [] }],
+      // Blank/non-string entries in imageRefs normalize to [] via filenames(), so failed counts as failed.
+      [cBlankOnlyRefsFailed.id, { name: 'Blank refs', imageRefs: ['  ', '\t\n', null, 42], render: { status: 'failed' } }],
+      // Padded imageRefs, primaryImageRef, and approvedImageRef normalize and match canonical approval.
+      [cPaddedRefsApprovedPrimary.id, {
+        name: 'Padded primary',
+        prompt: '\t Valid prompt \n',
+        imageRefs: ['  ', '  v1.png\t', null, ' v2.png '],
+        primaryImageRef: ' v1.png ',
+        approvedImageRef: '\tv1.png\n',
+      }],
+      // Padded imageRefs with trailing blanks and missing primary falls back to last valid trimmed ref.
+      [cPaddedRefsApprovedLatest.id, {
+        name: 'Padded latest',
+        imageRefs: ['old.png', '  latest.png  ', '   ', 99],
+        primaryImageRef: 'missing.png',
+        approvedImageRef: ' latest.png ',
+      }],
+      // Non-object render and non-string render.status/approvedImageRef must not coerce or crash.
+      [cNonObjectRender.id, {
+        name: 'Non-object render',
+        prompt: ['not', 'a', 'string'],
+        imageRefs: ['ok.png'],
+        primaryImageRef: 42,
+        approvedImageRef: true,
+        render: 'queued',
+      }],
+    ];
+
+    for (const [cardId, def] of legacyDefs) {
+      await query('UPDATE deck_cards SET definition = $2::jsonb WHERE id = $1', [cardId, JSON.stringify(def)]);
+    }
+
+    const fullLegacy = await getDeck(legacy.id, { reconcileRenders: false });
+    const summaries = await listDeckSummaries();
+    const summaryLegacy = summaries.find((d) => d.id === legacy.id);
+
+    expect(fullLegacy.completion.failed).toBe(4);
+    expect(fullLegacy.completion.approved).toBe(2);
+    expect(fullLegacy.completion.prompted).toBe(1);
+    expect(fullLegacy.completion.rendered).toBe(3);
+    expect(summaryLegacy.completion).toEqual(fullLegacy.completion);
   });
 });
 

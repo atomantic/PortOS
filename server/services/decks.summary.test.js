@@ -59,8 +59,11 @@ describe('deck names and SQL summary projections', () => {
 
     const [statsSql, statsParams] = dbMock.query.mock.calls[1];
     expect(statsSql).toMatch(/FROM deck_cards/i);
-    expect(statsSql).toMatch(/WHERE deck_id = ANY\(\$1::uuid\[\]\)/i);
-    expect(statsSql).toMatch(/GROUP BY deck_id/i);
+    expect(statsSql).toMatch(/WHERE c\.deck_id = ANY\(\$1::uuid\[\]\)/i);
+    expect(statsSql).toMatch(/GROUP BY c\.deck_id/i);
+    expect(statsSql).toMatch(/CASE\s+WHEN jsonb_typeof\(c\.definition->'imageRefs'\) = 'array'/i);
+    expect(statsSql).toMatch(/CASE\s+WHEN jsonb_typeof\(c\.definition->'prompt'\) = 'string'/i);
+    expect(statsSql).not.toMatch(/\bjsonb_array_length\b/i);
     expect(statsParams).toEqual([['d1', 'd2']]);
 
     expect(summaries).toEqual([
