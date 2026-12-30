@@ -26,3 +26,29 @@ describe('tuiModeAddition argv defaults', () => {
     expect(tuiModeAddition(custom, [custom])).toEqual({ ok: true, args: [] });
   });
 });
+
+describe('tuiModeAddition keeps binding-owned endpoint args', () => {
+  const PI_CLI_NVIDIA = {
+    id: 'pi-cli-nvidia-nim', name: 'Pi NVIDIA', type: 'cli', command: 'pi',
+    args: ['--print', '--approve', '--provider', 'nvidia'], envVars: {},
+  };
+
+  it('carries a Pi preset’s --provider pair onto its TUI sibling, dropping the CLI-only --print', () => {
+    expect(tuiModeAddition(PI_CLI_NVIDIA, [PI_CLI_NVIDIA])).toEqual({ ok: true, args: ['--approve', '--provider', 'nvidia'] });
+  });
+
+  it('keeps the binding pair but not a user-added CLI flag sitting between the prefix and it', () => {
+    const pi = { ...PI_CLI_NVIDIA, args: ['--print', '--approve', '--verbose', '--provider', 'nvidia'] };
+    expect(tuiModeAddition(pi, [pi])).toEqual({ ok: true, args: ['--approve', '--provider', 'nvidia'] });
+  });
+
+  it('falls back to the recipe TUI argv when the stored args no longer start with the CLI prefix', () => {
+    const pi = { ...PI_CLI_NVIDIA, args: ['--provider', 'nvidia'] };
+    expect(tuiModeAddition(pi, [pi])).toEqual({ ok: true, args: ['--approve'] });
+  });
+
+  it('copies no extra CLI flags for a harness with no endpoint binding (Claude)', () => {
+    const claude = { ...CLAUDE_CLI, args: ['--print', '--verbose', '--model', 'opus'] };
+    expect(tuiModeAddition(claude, [claude])).toEqual({ ok: true, args: ['--dangerously-skip-permissions'] });
+  });
+});

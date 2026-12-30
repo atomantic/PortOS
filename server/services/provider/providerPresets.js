@@ -1,4 +1,5 @@
 import { firstCompatibleBinding, harnessById } from '../../lib/provider/providerHarnesses.js';
+import { tuiArgsForCliRecord } from '../../lib/provider/providerModePairing.js';
 import { materializeRouteOutcome } from '../../lib/provider/providerRouteRecipes.js';
 import { resolveServiceInstance } from '../../lib/serviceDefinitions.js';
 import { splashServiceSlug } from '../../lib/splashRuntime.js';
@@ -207,7 +208,7 @@ async function persistPresetFromVerdict(verdict, input) {
   if (bothModes) {
     // Keep endpoint arguments (for example Pi's --provider) after the interactive argv.
     const tui = recipe.modes.tui;
-    const args = [...tui.args, ...record.args.slice(recipe.modes.cli.args.length)];
+    const args = tuiArgsForCliRecord(record, harness);
     const [primary, companion] = await providerService().createProviderModes({ ...body, modes: { cli: {}, tui: { ...tui, args } } });
     console.log(`🔗 Saved ${compositeId || parts.serviceSlug} as paired presets ${primary.id}, ${companion?.id ?? 'none'}`);
     return companion ? { ...primary, companion } : primary;
