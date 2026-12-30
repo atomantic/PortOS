@@ -23,7 +23,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
   afterAll(() => fixture?.close());
   afterEach(async () => { await context?.close(); context = null; });
-  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null } = {}) {
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false } = {}) {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
     const contextPath = overview.replace(/\/loops$/, '/context');
@@ -38,6 +38,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     };
     await context.route('**/*', async route => {
       const url = new URL(route.request().url());
+      if (rateLimited && url.origin === site && url.pathname === overview) return route.fulfill({ status: 429, body: 'Rate limited' });
       const outerPath = url.origin === site ? url.pathname : `/loop${url.pathname}`;
       if (!Object.hasOwn(pages, outerPath)) return route.abort();
       if (url.origin === site) return route.fulfill({ contentType: 'text/html', body: `<iframe src="${frameOrigin}${url.pathname.slice(5)}" style="width:800px;height:500px"></iframe><iframe src="https://accounts.google.com/hfcr" style="display:none"></iframe>` });
@@ -204,6 +205,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     expect(dispatched).not.toHaveBeenCalled();
   });
   it.each([
+    [{ rateLimited: true }, 'browser-rate-limited'],
     [{ wrongOrigin: true }, 'browser-layout-unverified'],
     [{ workspaceLabel: 'Wrong workspace' }, 'browser-workspace-unverified'],
     [{ wrongRepo: true }, 'browser-workspace-unverified'],

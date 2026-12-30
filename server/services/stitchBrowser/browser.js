@@ -116,7 +116,8 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
     }
     const overview = pathFor(entry);
     if (!previousInsight) {
-      await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+      const navigation = await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+      if (navigation?.status() === 429) throw problem('browser-rate-limited');
     } else {
       // Only the last verified insight is a valid starting point. A redirect
       // or unexpected dialog after Start is not permission to navigate again.

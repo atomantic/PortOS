@@ -12,8 +12,8 @@ const item = n => ({ itemId: `item-${n}`, insightId: `insight-${n}`, insightTitl
 let dir, store, service, feature, readMetadata, browser, now, candidates, click, confirm, mode, sleep, createBrowserSession, session;
 const identity = { repository: 'example/example-repo', repoSlug: 'example-repo' };
 const repo = vi.fn(async () => identity);
-const setup = () => createStitchBrowserAutomation({ store, feature, repo, readMetadata, readAttempt: async entry => candidates.some(i => i.itemId === entry.lastStart.itemId && i.insightId === entry.lastStart.insightId && i.taskCreated), browser, health: async () => ({ connected: true }), cliAuth: async () => 'cli',
-  runtimeReady: async () => true, instanceId: async () => 'fixture-install', notify: async () => {}, now: () => now, sleep, createBrowserSession, discover: async () => ({ workspaces: [] }) });
+const setup = (overrides = {}) => createStitchBrowserAutomation({ store, feature, repo, readMetadata, readAttempt: async entry => candidates.some(i => i.itemId === entry.lastStart.itemId && i.insightId === entry.lastStart.insightId && i.taskCreated), browser, health: async () => ({ connected: true }), cliAuth: async () => 'cli',
+  runtimeReady: async () => true, instanceId: async () => 'fixture-install', notify: async () => {}, now: () => now, sleep, createBrowserSession, discover: async () => ({ workspaces: [] }), ...overrides });
 const configure = (patch = {}) => service.save(target, { ...base, ...patch });
 
 beforeEach(async () => {
@@ -511,6 +511,52 @@ describe('Stitch browser automation', () => {
     expect(readMetadata).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['cli-rate-limited', 'browser-rate-limited'])('persists an explicit %s global automatic cooldown across restart, disable, and a manual check', async stitchReason => {
+    await configure({ enabled: true, intervalMinutes: 180 });
+    const other = { ...target, loopId: 'loop-2' };
+    await service.save(other, { ...base, loopName: 'Other loop', enabled: true });
+    const error = Object.assign(new Error('rate limit'), { stitchReason });
+    if (stitchReason === 'cli-rate-limited') readMetadata.mockRejectedValueOnce(error);
+    else browser.mockRejectedValueOnce(error);
+    await service.tick();
+    const until = new Date(now + 180 * 60_000).toISOString();
+    expect((await service.status())).toMatchObject({ automaticRateLimitUntil: until });
+    expect((await store.read()).entries.find(entry => entry.loopId === target.loopId)).toMatchObject({
+      rateLimitUntil: until, lastResult: { outcome: 'error', message: expect.stringContaining('180 minutes') },
+    });
+    const reads = readMetadata.mock.calls.length;
+    service.stop();
+    service = setup();
+    await configure({ enabled: false }); // cannot implicitly reset provider cooldown
+    now += 60_000;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    candidates = [];
+    await service.run(other); // deliberate manual read is still available
+    expect(readMetadata).toHaveBeenCalledTimes(reads + 1);
+    expect((await service.status()).automaticRateLimitUntil).toBe(until);
+    now += 179 * 60_000 - 1;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads + 1);
+    now += 1;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads + 2);
+    expect((await service.status()).automaticRateLimitUntil).toBeNull();
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('also pauses automatic checks when a rate limit leaves a dispatched Start uncertain', async () => {
+    service.stop();
+    service = setup({ readAttempt: async () => {
+      throw Object.assign(new Error('rate limit'), { stitchReason: 'cli-rate-limited' });
+    } });
+    await configure({ enabled: true, dryRun: false });
+    await service.tick();
+    const status = await service.status();
+    expect(status.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(status.entries[0]).toMatchObject({ lastResult: { outcome: 'uncertain' }, lastStart: { state: 'pending' } });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(browser).toHaveBeenCalledTimes(1);
+  });
   it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
     await configure();
     await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);

@@ -28,7 +28,8 @@ const reasons = {
   'cli-runtime-required': 'Prepare the existing Stitch CLI from the Stitch setup card first.',
   'cli-login-required': 'Configure a Stitch CLI sign-in or credential using the Stitch setup card first.',
   'cli-network-error': 'Stitch CLI could not reach the official service. Check network connectivity and Stitch service status before retrying.',
-  'cli-rate-limited': 'Stitch rate-limited this check. Automatic checks wait until the next configured interval; do not retry repeatedly.',
+  'cli-rate-limited': 'Stitch rate-limited this check.',
+  'browser-rate-limited': 'Stitch web navigation was rate-limited.',
   'cli-unverified': 'Stitch CLI returned unrecognized metadata. No Start was attempted.',
   'native-mode-changed': 'Stitch native mode changed since discovery. Refresh before trying again.',
   'native-mode-unconfirmed': 'Stitch did not confirm Suggestions mode. Refresh discovery before trying again.',
@@ -52,6 +53,7 @@ const nowIso = now => new Date(now()).toISOString();
 // its outcome was recorded; no receipt is required for a never-run loop.
 const lastCheckAt = entry => Math.max(0, ...[entry.lastAttemptAt, entry.lastResult?.at, entry.lastStart?.at]
   .filter(Boolean).map(at => Date.parse(at)));
+const automaticHoldUntil = entries => Math.max(0, ...entries.map(entry => entry.rateLimitUntil ? Date.parse(entry.rateLimitUntil) : 0));
 const getFeature = () => isInstanceFeatureEnabled(STITCH_FEATURE_ID);
 const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) => emitToOperators('stitch-browser:changed', {}));
 
@@ -101,7 +103,10 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const [state, featureEnabled, browserHealth, source, installed] = await Promise.all([
       store.read(), feature(), health().catch(() => ({ connected: false })), cliAuth(), runtimeReady(),
     ]);
-    return { featureEnabled, browser: { connected: browserHealth?.connected === true }, cli: { signedIn: source !== 'none', authSource: source, runtimeReady: installed }, entries: state.entries, running: running ? [running] : [] };
+    const blockedUntil = automaticHoldUntil(state.entries);
+    return { featureEnabled, browser: { connected: browserHealth?.connected === true }, cli: { signedIn: source !== 'none', authSource: source, runtimeReady: installed }, entries: state.entries, running: running ? [running] : [],
+      automaticRateLimitUntil: blockedUntil > now() ? new Date(blockedUntil).toISOString() : null };
+
   }
   async function save(target, config) {
     const identity = await repo(target.appId);
@@ -152,9 +157,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     await reconcile();
     return status();
   }
-  async function note(target, outcome, message, itemId, nativeMode) {
+  async function note(target, outcome, message, itemId, nativeMode, rateLimitUntil) {
     const event = { at: nowIso(now), outcome, message, ...(itemId ? { itemId } : {}) };
-    await replace(target, entry => ({ ...entry, lastResult: event, ...(nativeMode ? { nativeMode } : {}), history: [event, ...entry.history].slice(0, HISTORY_LIMIT) }));
+    await replace(target, entry => ({ ...entry, lastResult: event, ...(nativeMode ? { nativeMode } : {}),
+      ...(rateLimitUntil && (!entry.rateLimitUntil || Date.parse(rateLimitUntil) > Date.parse(entry.rateLimitUntil)) ? { rateLimitUntil } : {}),
+      history: [event, ...entry.history].slice(0, HISTORY_LIMIT) }));
     await changed();
   }
   async function checkAuthority(initial, dryRun) {
@@ -411,10 +418,13 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         }
       }
     } catch (error) {
-      if (!initial || !await feature() && !reserved) throw error;
+      const rateLimited = ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason);
+      if (!initial || !await feature() && !reserved && !rateLimited) throw error;
+      const rateLimitUntil = rateLimited ? new Date(now() + initial.intervalMinutes * CHECK_MS).toISOString() : undefined;
       const message = reserved ? 'A Start may have been dispatched. No retry; wait for Stitch to confirm the previously attempted recommendation.'
         : reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Stitch check failed. Verify the browser and CLI sign-ins and try again.');
-      await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', message, candidate?.itemId, mode);
+      const detail = rateLimited ? `${message} All automatic Stitch checks pause for ${initial.intervalMinutes} minutes; do not retry repeatedly.` : message;
+      await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'browser-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', detail, candidate?.itemId, mode, rateLimitUntil);
     } finally {
       try {
         await session?.close();
@@ -442,7 +452,12 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     checking = true;
     try {
       const currentTime = now();
-      const entries = (await store.read()).entries.filter(entry => entry.enabled)
+      const saved = (await store.read()).entries;
+      // The provider credential is shared across loops. A typed, persisted
+      // rate-limit cooldown applies even when the affected loop is disabled
+      // or a later manual check succeeded, and survives a restart.
+      if (automaticHoldUntil(saved) > currentTime) return;
+      const entries = saved.filter(entry => entry.enabled)
         .map(entry => ({ entry, at: lastCheckAt(entry) }))
         .filter(({ entry, at }) => !at || currentTime - at >= entry.intervalMinutes * CHECK_MS)
         .sort((a, b) => a.at - b.at);

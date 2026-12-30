@@ -70,6 +70,10 @@ or uncertain outcomes. If a run was interrupted, its newer recorded attempt or
 Start is used instead. Manual dry checks reset this interval but do not start
 tasks. Confirmation that a Stitch task was created is not confirmation that
 its pull request has opened.
+An explicit CLI or top-level browser navigation rate-limit pauses all automatic Stitch loop checks on this
+installation for the affected loop's configured interval, even across restarts.
+A user-directed manual check can still be requested but does not clear the
+automatic cooldown.
 
 The machine-local configuration, bounded audit history, and attempted assessment
 IDs are preserved in the local protected store; they are not synced to peers or
