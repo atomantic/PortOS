@@ -270,6 +270,12 @@ describe('Feature Agent lifecycle', () => {
     });
   });
 
+  it('replaces execution options on update so a cleared choice does not survive', async () => {
+    seedAgent({ ...agent, executionOptions: { serviceTier: 'fast' } });
+    await updateFeatureAgent(agent.id, { executionOptions: {} });
+    await expect(getFeatureAgent(agent.id)).resolves.toHaveProperty('executionOptions', {});
+  });
+
   it('kills a live run before stopping and ignores its delayed completion', async () => {
     seedAgent({ ...agent, currentAgentId: liveRun.id, runCount: 0 });
     getAgentRecord.mockResolvedValue(liveRun);
@@ -507,6 +513,13 @@ describe('Feature Agent Task Generation', () => {
     expect(task.metadata.featureAgentRun).toBe(true);
     expect(task.metadata.app).toBe('app-001');
     expect(task.metadata.effort).toBe('high');
+  });
+
+  it('should forward execution options only when the agent has some', () => {
+    const executionOptions = { serviceTier: 'fast' };
+    expect(generateTaskFromFeatureAgent({ ...agent, executionOptions }).metadata.executionOptions).toEqual(executionOptions);
+    expect(generateTaskFromFeatureAgent({ ...agent, executionOptions: {} }).metadata.executionOptions).toBeUndefined();
+    expect(generateTaskFromFeatureAgent(agent).metadata.executionOptions).toBeUndefined();
   });
 
   it('should use agent priority', () => {

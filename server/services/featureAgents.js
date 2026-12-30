@@ -191,8 +191,8 @@ export async function updateFeatureAgent(id, rawUpdates) {
     const merged = { ...existing };
 
     for (const [key, value] of Object.entries(updates)) {
-      // `review` is a complete override: a key the user reset must disappear.
-      if (key !== 'review' && isPlainObject(value) && existing[key] && typeof existing[key] === 'object') {
+      // `review` and `executionOptions` are complete overrides: a key the user reset must disappear.
+      if (key !== 'review' && key !== 'executionOptions' && isPlainObject(value) && existing[key] && typeof existing[key] === 'object') {
         merged[key] = { ...existing[key], ...value };
       } else {
         merged[key] = value;
@@ -739,7 +739,9 @@ export function generateTaskFromFeatureAgent(agent) {
       app: agent.appId,
       provider: agent.providerId || undefined,
       model: agent.model || undefined,
-      effort: agent.effort || undefined
+      effort: agent.effort || undefined,
+      // Undefined when unset, so the orchestration role default still applies at spawn.
+      executionOptions: Object.keys(agent.executionOptions || {}).length ? agent.executionOptions : undefined
     }
   };
 }
