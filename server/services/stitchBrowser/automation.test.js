@@ -340,6 +340,105 @@ describe('Stitch browser automation', () => {
     await service.tick();
     expect(browser).toHaveBeenCalledTimes(4);
   });
+  it('waits the full interval after the final outcome of a long live cohort', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const startedAt = now;
+    const originalBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => {
+      now += 75 * 60_000;
+      return originalBrowser(...args);
+    });
+    await service.tick();
+    const [entry] = (await service.status()).entries;
+    expect(click.mock.calls).toEqual([['item-1'], ['item-2']]);
+    expect(entry.lastAttemptAt).toBe(new Date(startedAt).toISOString());
+    expect(entry.lastResult).toMatchObject({ at: new Date(now).toISOString(), outcome: 'started', itemId: 'item-2' });
+    const reads = readMetadata.mock.calls.length;
+
+    // More than two hours elapsed while clearing the batch, not since the
+    // final outcome. A restart preserves that distinction.
+    service.stop();
+    service = setup();
+    await service.tick();
+    now += 120 * 60_000 - 1;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    now += 1;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads + 1);
+    expect(click).toHaveBeenCalledTimes(2);
+    expect((await service.status()).entries[0].lastResult.outcome).toBe('no-candidate');
+  });
+
+  it.each(['held', 'uncertain', 'error'])('waits from a late %s outcome and rechecks without bypassing Start guards', async outcome => {
+    await configure({ enabled: true, dryRun: false });
+    const originalRead = readMetadata.getMockImplementation();
+    readMetadata.mockImplementationOnce(async (...args) => {
+      now += 130 * 60_000;
+      if (outcome === 'error') throw Object.assign(new Error('rate-limited'), { stitchReason: 'cli-rate-limited' });
+      if (outcome === 'held') mode = 'CREATE_ASSETS';
+      if (outcome === 'uncertain') confirm = false;
+      return originalRead(...args);
+    });
+    await service.tick();
+    expect((await service.status()).entries[0].lastResult.outcome).toBe(outcome);
+    const reads = readMetadata.mock.calls.length;
+    const starts = click.mock.calls.length;
+    now += 120 * 60_000 - 1;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    now += 1;
+    await service.tick();
+    expect(readMetadata.mock.calls.length).toBeGreaterThan(reads);
+    if (outcome !== 'error') expect(click).toHaveBeenCalledTimes(starts);
+    if (outcome === 'uncertain') expect((await service.status()).entries[0].lastStart.state).toBe('pending');
+  });
+
+  it.each([false, true])('uses a newer interrupted attempt or Start receipt after restart (receipt: %s)', async withReceipt => {
+    await configure({ enabled: true, dryRun: false });
+    candidates = [];
+    await service.tick(); // an earlier completed outcome
+    now += 180 * 60_000;
+    const attempt = new Date(now).toISOString();
+    const receipt = withReceipt ? { at: new Date(now + 60 * 60_000).toISOString(), itemId: 'item-1', insightId: 'insight-1', state: 'pending' } : null;
+    await store.update(state => ({ ...state, entries: state.entries.map(entry => ({
+      ...entry, lastAttemptAt: attempt, lastStart: receipt, startedIds: withReceipt ? ['item-1'] : [],
+    })) }));
+    if (receipt) now += 60 * 60_000;
+    candidates = [item(1)];
+    service.stop();
+    service = setup();
+    const reads = readMetadata.mock.calls.length;
+    now += 120 * 60_000 - 1;
+    await service.tick();
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    now += 1;
+    await service.tick();
+    expect(readMetadata.mock.calls.length).toBeGreaterThan(reads);
+    if (withReceipt) {
+      expect(click).not.toHaveBeenCalled();
+      expect((await service.status()).entries[0].lastStart.state).toBe('pending');
+    } else {
+      expect(click).toHaveBeenCalledWith('item-1');
+    }
+  });
+
+  it('selects the oldest due loop by its latest outcome, not its initial attempt', async () => {
+    const another = { ...target, loopId: 'loop-2' };
+    await configure({ enabled: true });
+    await service.save(another, { ...base, loopName: 'Other loop', enabled: true });
+    const isoAgo = minutes => new Date(now - minutes * 60_000).toISOString();
+    await store.update(state => ({ ...state, entries: state.entries.map(entry => ({
+      ...entry,
+      lastAttemptAt: isoAgo(entry.loopId === target.loopId ? 300 : 210),
+      lastResult: { at: isoAgo(entry.loopId === target.loopId ? 130 : 200), outcome: 'no-candidate', message: 'No candidate' },
+    })) }));
+    candidates = [];
+    await service.tick();
+    expect(readMetadata.mock.calls[0][0]).toMatchObject(another);
+    expect(readMetadata).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
     await configure();
     await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);
