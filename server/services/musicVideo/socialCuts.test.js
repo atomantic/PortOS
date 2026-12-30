@@ -101,3 +101,24 @@ describe('hook windows ignore a shot moved before the song', () => {
     expect(kitCutWindows(moved)).toEqual(kitCutWindows(project));
   });
 });
+
+
+describe('planned opening evidence', () => {
+  it('annotates the exact musical choices without changing ranking or edit boundaries', () => {
+    const plan = { ...project, scenes: project.scenes.map((shot, i) => ({ ...shot, label: `Planned shot ${i}` })) };
+    const cuts = suggestSocialCuts(plan, { includeOpeningEvidence: true });
+    expect(cuts.map(({ openingShot: _openingShot, ...cut }) => cut)).toEqual(suggestSocialCuts(plan));
+    for (const cut of cuts) {
+      const shot = plan.scenes.find(s => s.startSec <= cut.startSec && cut.startSec < s.endSec);
+      expect(cut.openingShot).toEqual({ label: shot.label, offsetSec: expect.closeTo(cut.startSec - shot.startSec, 3) });
+    }
+  });
+
+  it('reports unknown for gaps or overlapping shots, and ignores stale cold-open spans', () => {
+    const short = { audioAnalysis: { durationSec: 9 } };
+    for (const scenes of [[scene(1, 9)], [scene(0, 4), scene(0, 9)], [{ ...scene(0, 9), preMusic: { durationSec: 4 } }]]) {
+      expect(suggestSocialCuts({ ...short, scenes }, { includeOpeningEvidence: true })[0].openingShot).toBeNull();
+    }
+    expect(suggestSocialCuts({ ...short, scenes: [scene(0, 9)] }, { includeOpeningEvidence: true })[0].openingShot).toEqual({ label: 'Shot 1', offsetSec: 0 });
+  });
+});

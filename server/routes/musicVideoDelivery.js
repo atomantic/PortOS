@@ -94,7 +94,7 @@ router.get('/:id/otio/:jobId/download', (req, res) => {
 // #9280: the song windows most likely to work as a vertical social cut.
 router.get('/:id/social-cuts', asyncHandler(async (req, res) => {
   const options = validateRequest(musicVideoSocialCutsQuerySchema, req.query);
-  res.json({ suggestions: suggestSocialCuts(await requireProject(req.params.id), options) });
+  res.json({ suggestions: suggestSocialCuts(await requireProject(req.params.id), { ...options, includeOpeningEvidence: true }) });
 }));
 
 router.get('/excerpt/:jobId/events', (req, res) => {

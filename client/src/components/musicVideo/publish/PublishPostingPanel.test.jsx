@@ -467,6 +467,35 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(row('TikTok')).getByRole('status')).toHaveTextContent('Not ready to fill: Write the TikTok caption first');
   });
 
+
+  it('offers optional editorial checks and actual recorded notes without gating draft fill', async () => {
+    vi.useFakeTimers();
+    try {
+      const preview = vi.fn(async () => ({ ready: true, parts: [{ label: 'Post', text: 'The opening line' }] }));
+      const publishing = hook({ enabledTargets: ['x'], preview });
+      const current = { ...project({ notes: 'Author source note' }), makingOfStory: { items: [{ id: 'note-1', label: 'Test process', note: 'Recorded development detail' }] } };
+      render(<PublishPostingPanel project={current} publishing={publishing} />);
+      expandAll();
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      const platform = within(row('X thread'));
+      const details = platform.getByText('Editorial preflight (optional)').closest('details');
+      expect(details.open).toBe(false);
+      fireEvent.click(platform.getByRole('button', { name: 'Fill draft' }));
+      expect(publishing.prepare).toHaveBeenCalledWith('x', {});
+      fireEvent.click(platform.getByText('Editorial preflight (optional)'));
+      expect(platform.getByLabelText(/Opening visual/)).not.toBeChecked();
+      expect(platform.getByLabelText(/Specificity/)).not.toBeChecked();
+      fireEvent.click(platform.getByLabelText(/Evidence/));
+      expect(platform.getByLabelText(/Evidence/)).toBeChecked();
+      expect(platform.getByText('Author source note')).toBeInTheDocument();
+      expect(platform.getByText('Recorded development detail')).toBeInTheDocument();
+      expect(publishing.prepare).toHaveBeenCalledTimes(1);
+      expect(preview).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refreshes the preview when an unset Substack or DistroKid account fallback changes', async () => {
     vi.useFakeTimers();
     try {
