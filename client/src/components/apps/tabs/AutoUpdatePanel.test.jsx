@@ -52,6 +52,15 @@ describe('AutoUpdatePanel', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('rereads when the maintenance journal changes', async () => {
+    showing();
+    render(<AutoUpdatePanel />);
+    await screen.findByText('Automatic updates');
+    showing({ runtime: { lastRunAt: null, lastSkip: { reason: 'update-in-progress' } } });
+    await act(async () => { handlers.get('maintenance:changed')(); });
+    expect(await screen.findByText(/An update is already running/)).toBeInTheDocument();
+  });
+
   it('saves a channel change through the settings slice', async () => {
     showing();
     render(<AutoUpdatePanel />);

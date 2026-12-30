@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { RefreshCw, Download, XCircle, Check, Loader, Loader2, AlertTriangle, Trash2, ExternalLink, Tag, GitFork, GitBranch } from '../../icons';
+import { RefreshCw, Download, XCircle, Check, Loader, Loader2, AlertTriangle, Clock, Trash2, ExternalLink, Tag, GitFork, GitBranch } from '../../icons';
 import toast from '../../ui/Toast';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import MarkdownOutput from '../../cos/MarkdownOutput';
@@ -21,7 +21,7 @@ import { formatDateTime, formatDateNumeric, formatTimeOfDaySeconds } from '../..
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../../hooks/usePortosRestartWatch';
 
-const STATUS_EVENTS = ['portos:update:checked', 'portos:update:available', 'portos:auto-update:changed', 'system:activity'];
+const STATUS_EVENTS = ['portos:update:checked', 'portos:update:available', 'portos:auto-update:changed', 'system:activity', 'maintenance:changed'];
 
 const STEP_LABELS = {
   starting: 'Starting update',
@@ -66,19 +66,41 @@ export default function UpdateTab() {
   const [syncingFork, setSyncingFork] = useState(false);
   const [forkSyncError, setForkSyncError] = useState(null);
 
+  // The server's own account of a self-update, which may have been started by the
+  // scheduler, another tab or this page before a reload. A manual update may
+  // replace a waiting one, so only a started run locks the controls.
+  const deferredPhase = status?.deferredUpdate?.phase;
+  const serverRunning = !!status?.updateInProgress || deferredPhase === 'starting' || deferredPhase === 'running';
+  const serverWaiting = !serverRunning && deferredPhase === 'waiting';
+  const baselineHeld = useRef(false);
+
   // There is no completion event to wait for once update.sh pm2-deletes this
   // server, so the restart handoff — arming, health polling, the reload — lives
   // in the shared watch that every PortOS self-update surface uses.
   const { polling, captureBaseline } = usePortosRestartWatch({
-    active: updating,
+    active: updating || serverRunning,
     onRestart: () => setUpdating(false),
     onFailure: ({ message, code }) => {
       setUpdating(false);
+      fetchStatus();
       if (message) setUpdateError(message);
       if (code === 'UPDATE_INTERRUPTION_REQUIRED' && lastUpdateRequest.current)
         setInterruptionRequest({ ...lastUpdateRequest.current, acknowledgment: 'acknowledgeInterruption' });
     },
   });
+
+  // Take the restart baseline once per run: the reported version is read from
+  // disk, so a later status read can already name the incoming one.
+  useEffect(() => {
+    if (updating || polling) return;
+    if (!serverRunning) {
+      baselineHeld.current = false;
+      return;
+    }
+    if (baselineHeld.current) return;
+    baselineHeld.current = true;
+    captureBaseline(status?.currentVersion);
+  }, [serverRunning, updating, polling, status?.currentVersion, captureBaseline]);
 
   // Step frames for the activity list. The restart handoff these frames end in
   // is the shared watch's job, not this component's.
@@ -117,6 +139,7 @@ export default function UpdateTab() {
     // instant restart (whose first post-restart poll already reports a small
     // uptime) is detected as a drop below this pre-update value.
     await captureBaseline(s?.currentVersion);
+    baselineHeld.current = true;
     setUpdating(true);
     setSteps([]);
     setUpdateError(null);
@@ -209,6 +232,16 @@ export default function UpdateTab() {
   return (
     <div className="space-y-6">
       {statusError && <ListLoadError what="the update status" error={statusError} onRetry={fetchStatus} />}
+      {serverRunning && (
+        <Banner tone="info" icon={RefreshCw} size="md" title="A PortOS update is running">
+          Update controls are unavailable until it finishes. This page reloads if PortOS restarts.
+        </Banner>
+      )}
+      {serverWaiting && !updating && (
+        <Banner tone="info" icon={Clock} size="md" title="A PortOS update is waiting">
+          It restarts PortOS once running work finishes. You can still start a manual update, which replaces the waiting one.
+        </Banner>
+      )}
       {/* Current Version + Check Button */}
       {status && <div className="flex items-end justify-between">
         <div>
@@ -220,7 +253,7 @@ export default function UpdateTab() {
         </div>
         <button
           onClick={handleCheck}
-          disabled={checking || updating}
+          disabled={checking || updating || serverRunning}
           className="px-4 py-2 bg-port-border text-white rounded-lg text-sm flex items-center gap-2 hover:bg-port-border/80 disabled:opacity-50"
         >
           <RefreshCw size={14} className={checking ? 'animate-spin' : ''} />
@@ -255,6 +288,7 @@ export default function UpdateTab() {
           updating={updating}
           polling={polling}
           syncingFork={syncingFork}
+          serverRunning={serverRunning}
           onSyncAndReconcile={() => syncForkThenRun({ reconcile: true })}
           onReconcileFromFork={handleReconcileFromForkAsIs}
           onReconcile={handleReconcile}
@@ -271,6 +305,7 @@ export default function UpdateTab() {
           updating={updating}
           polling={polling}
           syncingFork={syncingFork}
+          serverRunning={serverRunning}
           onSyncAndUpdate={() => syncForkThenRun()}
           onSyncOnly={handleSyncForkOnly}
           onUpdateFromFork={handleUpdateFromForkAsIs}
@@ -287,7 +322,7 @@ export default function UpdateTab() {
       )}
 
       <NodeRuntimePanel
-        busy={updating || polling || syncingFork}
+        busy={updating || polling || syncingFork || serverRunning}
         onLaunch={(call) => runUpdate({}, null, call)}
       />
       <ChromeUpdatePanel />
@@ -301,7 +336,7 @@ export default function UpdateTab() {
       {interruptionRequest && (
         <button
           onClick={() => runUpdate({ ...interruptionRequest.opts, [interruptionRequest.acknowledgment]: true }, interruptionRequest.fromStatus, interruptionRequest.launch)}
-          disabled={updating || polling}
+          disabled={updating || polling || serverRunning}
           className="px-4 py-2 bg-port-warning text-black rounded-lg text-sm disabled:opacity-50"
         >
           {interruptionRequest.acknowledgment === 'acknowledgeInterruption' ? 'Update now and interrupt active work' : interruptionRequest.acknowledgment === 'acknowledgeFork' ? 'Update from fork as-is' : 'I backed up image work — continue update'}
@@ -320,7 +355,8 @@ export default function UpdateTab() {
             <div className="text-xs text-gray-500 uppercase tracking-wide">Ignored Versions</div>
             <button
               onClick={handleClearIgnored}
-              className="text-xs text-gray-500 hover:text-white flex items-center gap-1"
+              disabled={updating || serverRunning}
+              className="text-xs text-port-text-muted hover:text-port-text flex items-center gap-1 disabled:opacity-50"
             >
               <Trash2 size={12} /> Clear All
             </button>
@@ -376,7 +412,7 @@ function ForkStatusCard({ remote, upstreamName, lastForkSync, forkSyncFresh, for
 }
 
 function OutOfSyncCard({
-  installState, remote, upstreamName, updating, polling, syncingFork,
+  installState, remote, upstreamName, updating, polling, syncingFork, serverRunning,
   onSyncAndReconcile, onReconcileFromFork, onReconcile,
 }) {
   const installIssues = [];
@@ -399,7 +435,7 @@ function OutOfSyncCard({
     installIssues.push(`${n || 'One or more'} submodule checkout${n === 1 ? ' is' : 's are'} out of sync with the revisions pinned by PortOS.`);
   }
 
-  const busy = updating || polling || syncingFork;
+  const busy = updating || polling || syncingFork || serverRunning;
   return (
     <div className="p-4 rounded-lg border border-port-warning/50 bg-port-warning/5">
       <div className="flex items-start gap-2">
@@ -496,10 +532,10 @@ function ReleaseUpdateCard({ release, hasUpdate }) {
 }
 
 function ReleaseUpdateActions({
-  release, remote, upstreamName, updating, polling, syncingFork,
+  release, remote, upstreamName, updating, polling, syncingFork, serverRunning,
   onSyncAndUpdate, onSyncOnly, onUpdateFromFork, onUpdate, onIgnore,
 }) {
-  const busy = updating || polling || syncingFork;
+  const busy = updating || polling || syncingFork || serverRunning;
   return (
     <div className="flex flex-wrap gap-2">
       {remote?.isFork ? (
@@ -535,7 +571,7 @@ function ReleaseUpdateActions({
       ) : (
         <button
           onClick={onUpdate}
-          disabled={updating || polling}
+          disabled={updating || polling || serverRunning}
           className="port-btn port-btn-primary flex gap-2"
           title="Pull PortOS, sync pinned submodules, install dependencies, rebuild, run migrations, and restart."
         >
@@ -546,7 +582,7 @@ function ReleaseUpdateActions({
       {release && (
         <button
           onClick={() => onIgnore(release.version)}
-          disabled={updating || syncingFork}
+          disabled={updating || syncingFork || serverRunning}
           className="px-4 py-2 bg-port-border text-gray-400 rounded-lg text-sm flex items-center gap-2 hover:bg-port-border/80 hover:text-white disabled:opacity-50"
         >
           <XCircle size={14} />

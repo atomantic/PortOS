@@ -100,4 +100,13 @@ describe('NodeRuntimePanel', () => {
     expect(api.repairNodeStartup).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Needs your password/)).toBeNull();
   });
+
+  it('holds the start-on-boot repair while the Update tab is busy', async () => {
+    api.getNodeRuntimeStatus.mockResolvedValue(status({
+      startup: { system: 'launchd', configured: true, current: false, fixable: true, command: 'sudo …' },
+    }));
+    render(<NodeRuntimePanel onLaunch={vi.fn()} busy />);
+
+    expect(await screen.findByRole('button', { name: /at boot$/ })).toBeDisabled();
+  });
 });
