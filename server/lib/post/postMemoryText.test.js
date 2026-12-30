@@ -156,8 +156,40 @@ describe('scoreMemorySequenceDrill', () => {
       },
     ], 90000);
     expect(hinted.accuracy).toBe(SEQUENCE_HINT_CREDIT_CAP);
-    expect(hinted.score).toBeLessThanOrEqual(50);
+    expect(hinted.score).toBe(50);
     expect(hinted.questions[0].correct).toBe(false);
+  });
+
+  it('scores self-paced sequence drills on pure word-credit accuracy without a speed bonus', () => {
+    const fast = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        responseMs: 1000,
+      },
+    ], 90000);
+    const slow = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        responseMs: 180000,
+      },
+    ], 90000);
+    expect(fast.accuracy).toBeCloseTo(0.875, 4);
+    expect(fast.score).toBe(88);
+    expect(slow.score).toBe(88);
+
+    const legacyTimedSlow = scoreMemorySequenceDrill([
+      {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        responseMs: 180000,
+      },
+    ], 90000, { selfPaced: false });
+    expect(legacyTimedSlow.score).toBe(70);
   });
 });
 

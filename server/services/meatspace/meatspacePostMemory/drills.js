@@ -11,7 +11,7 @@ import { isMemoryItemEnabled, isTopicEnabled } from '../../../lib/post/postTopic
 import { fillBlankLines, recallableWords, sequenceStarts } from '../../../lib/post/postMemoryText.js';
 import { loadMemoryItems } from './store.js';
 import { findChunkForLine, findElementForWord } from './chunking.js';
-import { getChunkMasteryOrder, isMemoryItemDue, isStatMastered, windowedAccuracy } from './mastery.js';
+import { getChunkMasteryOrder, isMemoryItemDue, isMemorySpotCheckDue, isStatMastered, windowedAccuracy } from './mastery.js';
 
 // Maintenance share mixed into drills when mastered entries exist so learned
 // chunks/elements stay fresh alongside weak/unmastered material.
@@ -190,7 +190,7 @@ export async function generateMemoryDrill(config = {}, postConfig = null, now = 
     case 'fill-blank':
       return generateFillBlank(item, count);
     case 'sequence':
-      return generateSequenceRecall(item, count);
+      return generateSequenceRecall(item, count, now);
     case 'element-flash':
       return generateElementFlash(item, count);
     default:
@@ -289,7 +289,7 @@ function takeStartsFromChunks(chunks, totalTake, fallbackStarts = []) {
   return picked;
 }
 
-function generateSequenceRecall(item, count) {
+function generateSequenceRecall(item, count, now = new Date()) {
   const { lines } = item.content;
   const starts = sequenceStarts(lines);
   if (!starts.length) return null;
@@ -365,6 +365,8 @@ function generateSequenceRecall(item, count) {
     memoryItemId: item.id,
     memoryItemTitle: item.title,
     config: { count },
+    selfPaced: true,
+    spotCheckDue: isMemorySpotCheckDue(item, now),
     questions,
   };
 }

@@ -2251,7 +2251,69 @@ describe('usePostSession — memory-sequence word credit, hints, and element att
     expect(task.questions[0].hintUsed).toBe(true);
     expect(task.questions[0].wordCredit).toBe(0.5);
     expect(task.questions[0].correct).toBe(false);
-    expect(task.score).toBeLessThanOrEqual(50);
+    expect(task.score).toBe(50);
+  });
+
+  it('pauses for per-line feedback on self-paced memory-sequence in Test mode and scores on pure word-credit accuracy', async () => {
+    generatePostDrill.mockResolvedValue({
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      config: { count: 2 },
+      selfPaced: true,
+      spotCheckDue: false,
+      questions: [
+        {
+          prompt: "There's antimony, arsenic, aluminum, selenium,",
+          promptLabel: 'What comes next?',
+          expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+          chunkId: 'verse-1',
+        },
+        {
+          prompt: 'And hydrogen and oxygen and nitrogen and rhenium,',
+          promptLabel: 'What comes next?',
+          expected: 'And nickel, neodymium, neptunium, germanium,',
+          chunkId: 'verse-1',
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 2 }, timeLimitSec: 90 }] });
+    });
+
+    act(() => {
+      result.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+    });
+    // Self-paced Test mode pauses on lastAnswer before advancing.
+    expect(result.current.lastAnswer).toMatchObject({
+      correct: false,
+      wordCredit: 0.875,
+    });
+    expect(result.current.currentQuestionIndex).toBe(0);
+
+    act(() => {
+      result.current.acknowledgeAnswer();
+    });
+    expect(result.current.lastAnswer).toBeNull();
+    expect(result.current.currentQuestionIndex).toBe(1);
+
+    act(() => {
+      result.current.submitAnswer('And nickel, neodymium, neptunium, germanium,', { hintUsed: true });
+    });
+    expect(result.current.lastAnswer).toMatchObject({
+      correct: false,
+      hintUsed: true,
+      wordCredit: 0.5,
+    });
+
+    act(() => {
+      result.current.acknowledgeAnswer();
+    });
+    expect(result.current.state).toBe('complete');
+    const task = result.current.drillResults[0];
+    expect(task.accuracy).toBeCloseTo(0.6875, 4);
+    expect(task.score).toBe(69);
   });
 });
 

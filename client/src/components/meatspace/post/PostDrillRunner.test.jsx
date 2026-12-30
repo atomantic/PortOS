@@ -415,14 +415,16 @@ describe('PostDrillRunner memory-sequence scaffolding', () => {
     expect(promptEl.className).not.toContain('text-4xl');
   });
 
-  it('reveals a first-letter hint on demand and passes hintUsed when submitted', () => {
+  it('reveals a first-letter hint on demand with explicit cap and mastery rules and passes hintUsed when submitted', () => {
     const submitAnswer = vi.fn();
     render(<PostDrillRunner session={makeSequenceSession({ submitAnswer })} />);
+
+    expect(screen.getByText(/Hints cap session score at 50% and earn 0% mastery or SRS review credit\./)).toBeInTheDocument();
 
     const hintBtn = screen.getByRole('button', { name: 'Show hint' });
     fireEvent.click(hintBtn);
 
-    expect(screen.getByText(/First-letter hint/)).toBeInTheDocument();
+    expect(screen.getByText(/First-letter hint · session score capped at 50% · 0% mastery & SRS review credit/)).toBeInTheDocument();
     expect(screen.getByText('A__ h_______ a__ o_____ a__ n_______ a__ r______,')).toBeInTheDocument();
 
     const input = screen.getByLabelText('Your answer');
@@ -432,9 +434,29 @@ describe('PostDrillRunner memory-sequence scaffolding', () => {
     expect(submitAnswer).toHaveBeenCalledWith(expectedLine, { hintUsed: true });
   });
 
-  it('renders wrapped review feedback with word credit and missed-word highlighting', () => {
-    render(<PostDrillRunner session={makeSequenceSession({
-      isTraining: true,
+  it('hides the countdown timer during self-paced memory-sequence runs in Test mode', () => {
+    const props = makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        selfPaced: true,
+        spotCheckDue: false,
+      },
+      drillStartedAt: Date.now() - 5 * 60 * 1000,
+    });
+    render(<PostDrillRunner session={props} />);
+
+    expect(props.timeExpired).not.toHaveBeenCalled();
+    expect(screen.queryByRole('progressbar', { name: 'Time remaining' })).toBeNull();
+    expect(screen.queryByText(/s remaining/)).toBeNull();
+  });
+
+  it('renders wrapped review feedback with word credit and missed-word highlighting in Test and Training modes', () => {
+    const { rerender } = render(<PostDrillRunner session={makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        selfPaced: true,
+      },
+      isTraining: false,
       lastAnswer: {
         prompt: promptLine,
         expected: expectedLine,
@@ -448,6 +470,65 @@ describe('PostDrillRunner memory-sequence scaffolding', () => {
     const missedToken = screen.getByText('rhenium,');
     expect(missedToken.className).toContain('text-port-warning');
     expect(missedToken.className).toContain('underline');
+
+    rerender(<PostDrillRunner session={makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        selfPaced: true,
+      },
+      isTraining: true,
+      lastAnswer: {
+        prompt: promptLine,
+        expected: expectedLine,
+        answered: expectedLine,
+        correct: true,
+        wordCredit: 1,
+      },
+    })} />);
+
+    expect(screen.getByText('Correct · 100% word credit (8 of 8 words)')).toBeInTheDocument();
+    expect(screen.getByText(expectedLine)).toBeInTheDocument();
+  });
+
+  it('states both 50% session cap and 0% mastery/SRS credit in the hinted verdict overlay', () => {
+    render(<PostDrillRunner session={makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        selfPaced: true,
+      },
+      isTraining: false,
+      lastAnswer: {
+        prompt: promptLine,
+        expected: expectedLine,
+        answered: expectedLine,
+        correct: false,
+        hintUsed: true,
+        wordCredit: 0.5,
+      },
+    })} />);
+
+    expect(screen.getByText('50% session score credit (capped at 50% — hint used · 0% mastery & SRS review credit)')).toBeInTheDocument();
+  });
+
+  it('hides the hint button during due spot-check audits and submits unhinted recall cleanly', () => {
+    const submitAnswer = vi.fn();
+    render(<PostDrillRunner session={makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        selfPaced: true,
+        spotCheckDue: true,
+      },
+      submitAnswer,
+    })} />);
+
+    expect(screen.queryByRole('button', { name: 'Show hint' })).toBeNull();
+    expect(screen.getByText(/Recall check due — hints are hidden/)).toBeInTheDocument();
+
+    const input = screen.getByLabelText('Your answer');
+    fireEvent.change(input, { target: { value: expectedLine } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+
+    expect(submitAnswer).toHaveBeenCalledWith(expectedLine);
   });
 });
 

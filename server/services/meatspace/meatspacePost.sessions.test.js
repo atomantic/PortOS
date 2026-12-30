@@ -176,7 +176,7 @@ describe('submitPostSession — memory post-processing never 500s a saved sessio
     expect(task.questions[1].wordCredit).toBe(0.5);
     expect(task.questions[1].correct).toBe(false);
     expect(task.accuracy).toBeCloseTo(0.6875, 4);
-    expect(task.score).toBe(67);
+    expect(task.score).toBe(69);
   });
 });
 

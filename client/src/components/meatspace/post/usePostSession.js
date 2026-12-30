@@ -510,7 +510,9 @@ export function usePostSession() {
     const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
     const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
     if (drill.type === 'memory-sequence') {
-      const scoredSequence = scoreMemorySequenceDrill(finalAnswers, timeLimitMs);
+      const scoredSequence = scoreMemorySequenceDrill(finalAnswers, timeLimitMs, {
+        selfPaced: drill.selfPaced !== false,
+      });
       const effectiveConfig = drill.timeLimitSec && !drill.config?.timeLimitSec
         ? { ...(drill.config || {}), timeLimitSec: drill.timeLimitSec }
         : drill.config;
