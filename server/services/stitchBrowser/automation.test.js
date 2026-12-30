@@ -1800,7 +1800,7 @@ describe('app-wide scheduled evaluator', () => {
     expect(readMetadata).toHaveBeenCalledTimes(1);
   });
 
-  it('runs checkEvaluationGrant lookups concurrently via Promise.all', async () => {
+  it('runs checkEvaluationGrant identity lookups concurrently, then reads state and feature last after identity settles', async () => {
     await setupEvaluation();
     const grant = (await store.read()).evaluationApps[0];
     const storeGate = Promise.withResolvers();
@@ -1820,17 +1820,110 @@ describe('app-wide scheduled evaluator', () => {
     });
     try {
       const pending = concurrentService.checkEvaluationGrant(grant);
-      // All four async lookups must have started before any of them resolves.
-      await vi.waitFor(() => expect(entered).toHaveLength(4));
-      expect(new Set(entered)).toEqual(new Set(['store', 'repo', 'instanceId', 'feature']));
-      storeGate.resolve();
+      // Identity lookups start concurrently; state and feature must wait until identity settles.
+      await vi.waitFor(() => expect(entered).toHaveLength(2));
+      expect(new Set(entered)).toEqual(new Set(['repo', 'instanceId']));
       repoGate.resolve();
       instanceGate.resolve();
+      await vi.waitFor(() => expect(entered).toContain('store'));
+      expect(entered).not.toContain('feature');
+      storeGate.resolve();
+      await vi.waitFor(() => expect(entered).toContain('feature'));
+      expect(entered.slice(2)).toEqual(['store', 'feature']);
       featureGate.resolve();
       const state = await pending;
       expect(state.evaluationApps[0].appId).toBe(target.appId);
     } finally {
       concurrentService.stop();
+    }
+  });
+
+  it('rejects authorization and skips remote reads when feature is disabled during a deferred repo lookup', async () => {
+    await setupEvaluation();
+    const repoGate = Promise.withResolvers();
+    let repoEntered = false;
+    let featureEnabled = true;
+    const deferredReadMetadata = vi.fn(async () => ({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo', cohort: [] }));
+    const deferredService = createStitchBrowserAutomation({
+      store,
+      feature: async () => featureEnabled,
+      repo: async () => {
+        repoEntered = true;
+        await repoGate.promise;
+        return identity;
+      },
+      readMetadata: deferredReadMetadata,
+      browser,
+      health: async () => ({ connected: true }),
+      cliAuth: async () => 'cli',
+      runtimeReady: async () => true,
+      instanceId: async () => 'fixture-install',
+      notify: async () => {},
+      now: () => now,
+      sleep,
+      createBrowserSession,
+      discover: async () => ({ workspaces: [{ workspaceId: binding.workspaceId, ...identity, label: 'Example repo', loops: [{ loopId: 'loop-01', loopName: 'Loop 1' }] }] }),
+      resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }),
+    });
+    try {
+      const pending = deferredService.prepareEvaluation(target.appId);
+      await vi.waitFor(() => expect(repoEntered).toBe(true));
+      // Operator disables integration before repo identity resolves.
+      featureEnabled = false;
+      repoGate.resolve();
+      const result = await pending;
+      expect(result).toMatchObject({ skip: { reason: 'stitch-evaluation-held', detail: 'App evaluation authority or cooldown changed; no Start was attempted.' } });
+      expect(deferredReadMetadata).not.toHaveBeenCalled();
+    } finally {
+      deferredService.stop();
+    }
+  });
+
+  it('rejects authorization and skips remote reads when grant or hold changes during a deferred repo lookup', async () => {
+    await setupEvaluation();
+    const grant = (await store.read()).evaluationApps[0];
+    const holdGate = Promise.withResolvers();
+    const revokeGate = Promise.withResolvers();
+    let repoCall = 0;
+    const deferredService = createStitchBrowserAutomation({
+      store,
+      feature: async () => true,
+      repo: async () => {
+        repoCall += 1;
+        await (repoCall === 1 ? holdGate.promise : revokeGate.promise);
+        return identity;
+      },
+      instanceId: async () => 'fixture-install',
+      now: () => now,
+    });
+    try {
+      // Case 1: cooldown/hold recorded while repo lookup is pending.
+      const pendingHold = deferredService.checkEvaluationGrant(grant);
+      await vi.waitFor(() => expect(repoCall).toBe(1));
+      await store.update(state => ({
+        ...state,
+        evaluationApps: state.evaluationApps.map(app => app.appId === target.appId
+          ? { ...app, rateLimitUntil: new Date(now + 120 * 60_000).toISOString() } : app),
+      }));
+      holdGate.resolve();
+      await expect(pendingHold).rejects.toThrow('App evaluation authority or cooldown changed; no Start was attempted.');
+
+      // Clear cooldown, then verify grant revocation while repo lookup is pending.
+      await store.update(state => ({
+        ...state,
+        evaluationApps: state.evaluationApps.map(({ rateLimitUntil: _cleared, ...app }) => app),
+      }));
+      const pendingRevoke = deferredService.checkEvaluationGrant(grant);
+      await vi.waitFor(() => expect(repoCall).toBe(2));
+      await store.update(state => ({
+        ...state,
+        evaluationApps: state.evaluationApps.map(app => app.appId === target.appId
+          ? { ...app, mode: 'direct', revision: app.revision + 1 } : app),
+      }));
+      revokeGate.resolve();
+      await expect(pendingRevoke).rejects.toThrow('App evaluation authority or cooldown changed; no Start was attempted.');
+    } finally {
+      deferredService.stop();
     }
   });
 });

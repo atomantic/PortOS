@@ -443,14 +443,10 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId), startedInsightIds: entry.startedInsightIds?.filter(id => id !== candidate.insightId) } : entry);
   }
   async function checkEvaluationGrant(grant, { includeIdentity = false } = {}) {
-    const [state, identity, owner, featureEnabled] = await Promise.all([
-      store.read(),
-      repo(grant.appId),
-      instanceId(),
-      feature(),
-    ]);
+    const [identity, owner] = await Promise.all([repo(grant.appId), instanceId()]);
+    const state = await store.read();
     const current = evaluationFor(state, grant.appId);
-    if (!featureEnabled || !current || current.mode !== 'evaluate' || current.revision !== grant.revision || current.policy !== grant.policy
+    if (!await feature() || !current || current.mode !== 'evaluate' || current.revision !== grant.revision || current.policy !== grant.policy
       || owner === UNKNOWN_INSTANCE_ID || owner !== current.ownerInstanceId || !identity || !sameRepo(identity, grant)
       || allHolds(state) > now()) throw problem('App evaluation authority or cooldown changed; no Start was attempted.');
     return includeIdentity ? { state, identity } : state;
