@@ -36,11 +36,14 @@ const everySuite = (reason) => ({
   full: true, reason, server: wholeSuite(), client: wholeSuite(), lint: { mode: 'full', files: [] }, shellLint: true, build: true, smoke: true, hygiene: true,
 });
 
-const isDatabaseRisk = (path) => DB_RISK_RULES.some((rule) => rule.test(path));
+const hasHarnessPath = (collection, path) => (collection instanceof Set ? collection.has(path) : Array.isArray(collection) && collection.includes(path));
 
-/** The database job runs for a changed database source or test, and for a diff nobody knows (null). */
-function databaseJob(changedFiles, trackedSet) {
-  const dbLiveRestore = changedFiles === null || changedFiles.some(isDatabaseRisk);
+const isDatabaseRisk = (path, vitestHarness = null) => DB_RISK_RULES.some((rule) => rule.test(path))
+  || hasHarnessPath(vitestHarness?.db, path);
+
+/** The database job runs for a changed database source, DB harness helper or test, and for a diff nobody knows (null). */
+function databaseJob(changedFiles, trackedSet, vitestHarness = null) {
+  const dbLiveRestore = changedFiles === null || changedFiles.some((path) => isDatabaseRisk(path, vitestHarness));
   return { dbLiveRestore, db: dbLiveRestore || resolveDbTestFiles(changedFiles).some((path) => trackedSet.has(path)) };
 }
 
@@ -75,15 +78,15 @@ function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedF
  * single runner has room. Only a change to how code is installed, built, linted or tested runs whole suites: `main`
  * runs every test after the merge, and no automatic update installs a commit it did not pass (docs/TESTING_STRATEGY.md).
  */
-function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = null }) {
+function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = null, vitestHarness = null }) {
   const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
-  const database = databaseJob(changed, trackedSet);
+  const database = databaseJob(changed, trackedSet, vitestHarness);
   const hygiene = hygieneAffected(changed);
   const alwaysRun = getAlwaysRunTests([...trackedSet]);
   // Vitest exits non-zero for a selector it cannot find, and a structural guard check runs only inside its runner (#16996).
   const selectable = (paths, runner) => uniqueSorted(paths.map((path) => guardRunnerFor(path) ?? path))
     .filter((path) => trackedSet.has(path) && runnerForTest(path) === runner && !BROWSER_SUITES.includes(path));
-  const trigger = fullTriggerFor(changed);
+  const trigger = fullTriggerFor(changed, vitestHarness);
   if (trigger) {
     const reason = `${trigger.reason}: ${trigger.path}`;
     // A change to one workspace's manifests or test, build or lint configuration proves that workspace's full suite,
@@ -122,7 +125,7 @@ function pullRequestPlan(changed, trackedSet, { nearestTests = [], shellFiles = 
     ...relevant.flatMap((path) => serverSeedTestsFor(path, trackedSet)),
     ...structuralTestsFor(changed, trackedSet),
     ...alwaysRun,
-    ...(sources.some(isDatabaseRisk) ? [...trackedSet].filter((path) => DB_SCHEMA_TEST_RE.test(path)) : []),
+    ...(sources.some((path) => isDatabaseRisk(path, vitestHarness)) ? [...trackedSet].filter((path) => DB_SCHEMA_TEST_RE.test(path)) : []),
   ];
   const select = (runner, cap = MAX_TARGETED_TEST_FILES) => {
     const files = new Set(selectable(own, runner));
