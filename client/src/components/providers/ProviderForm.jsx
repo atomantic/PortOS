@@ -222,6 +222,7 @@ export default function ProviderForm({ provider, modeSibling = null, daemonReadi
           guard={routeGuard}
           question="Discard your unsaved provider changes and leave?"
           label="Discard unsaved provider changes"
+          dismissOnEscape
           onDiscard={() => { routeGuard.proceed(); onClose(); }}
         />
         {pendingClose && isDirty && !routeGuard.blocked && (
@@ -235,6 +236,7 @@ export default function ProviderForm({ provider, modeSibling = null, daemonReadi
             onConfirm={onClose}
             onCancel={() => setPendingClose(false)}
             autoFocus
+            dismissOnEscape
             aria-label="Discard unsaved provider changes"
           />
         )}

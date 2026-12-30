@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, KeyRound, RotateCcw, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
@@ -54,6 +54,7 @@ const entryName = (entry) => (entry.source === 'env' ? entry.envVar : `${entry.l
 
 function PoolEntry({ entry, index, count, busy, onMove, onToggle, onRebind, onReset, onRemove }) {
   const [confirming, setConfirming] = useState(false);
+  const removeRef = useRef(null);
   const status = entryStatus(entry);
   const removable = entry.id !== 'primary' && !entry.auto;
   const toggleable = entry.id !== 'primary' && entry.withheld !== 'origin-mismatch';
@@ -100,7 +101,7 @@ function PoolEntry({ entry, index, count, busy, onMove, onToggle, onRebind, onRe
           </button>
         )}
         {removable && !confirming && (
-          <button type="button" disabled={busy} onClick={() => setConfirming(true)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-error/50 text-port-error hover:bg-port-error/10 disabled:opacity-50">
+          <button ref={removeRef} type="button" disabled={busy} onClick={() => setConfirming(true)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-error/50 text-port-error hover:bg-port-error/10 disabled:opacity-50">
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Remove
           </button>
         )}
@@ -109,6 +110,9 @@ function PoolEntry({ entry, index, count, busy, onMove, onToggle, onRebind, onRe
         <InlineConfirmRow
           question={`Remove ${entryName(entry)} from the pool?`}
           confirmText="Remove key"
+          autoFocus
+          dismissOnEscape
+          returnFocusRef={removeRef}
           aria-label={`Confirm removing ${entryName(entry)}`}
           onConfirm={() => { setConfirming(false); onRemove(entry); }}
           onCancel={() => setConfirming(false)}

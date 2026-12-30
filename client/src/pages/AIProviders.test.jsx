@@ -1336,3 +1336,38 @@ describe('AIProviders list resources (#12171)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+describe('AIProviders jump to the default card', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getApps.mockResolvedValue([]);
+    api.getProviderStatuses.mockResolvedValue({ providers: {} });
+    api.getProviderRuntimes.mockResolvedValue({ runtimes: {} });
+    api.getProviderReadiness.mockResolvedValue({ readiness: {} });
+    api.getProviders.mockResolvedValue({ activeProvider: 'example-api', providers: [
+      { id: 'example-api', name: 'Example API', type: 'api', endpoint: 'http://192.0.2.10:11434', enabled: true, models: ['m1'] },
+    ] });
+  });
+
+  it.each([[true, 'auto'], [false, 'smooth']])('opens a collapsed section and focuses the card (reduced motion %s: %s)', async (matches, behavior) => {
+    const original = window.matchMedia;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.matchMedia = (query) => ({ matches: matches && query.includes('reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} });
+    const view = await renderPage();
+    const card = () => document.getElementById('provider-card-example-api');
+    await waitFor(() => expect(card()).not.toBeNull());
+    fireEvent.click(card().closest('[class="grid gap-4 pt-3"]').previousElementSibling.querySelector('button'));
+    expect(card()).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to card' }));
+    await act(async () => {});
+
+    expect(document.activeElement).toBe(card());
+    expect(card()).toHaveClass('focus:outline-2', 'focus:outline-port-accent');
+    expect(scroll).toHaveBeenCalledWith({ behavior, block: 'center' });
+    view.unmount();
+    window.matchMedia = original;
+    delete Element.prototype.scrollIntoView;
+  });
+});

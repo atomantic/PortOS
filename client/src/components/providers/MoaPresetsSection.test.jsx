@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../lib/router/index.js';
 
 /**
@@ -96,5 +96,49 @@ describe('MoaPresetsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.deleteMoaPreset).toHaveBeenCalledWith('council'));
     await waitFor(() => expect(screen.queryByText('moa:council')).not.toBeInTheDocument());
+  });
+
+  it('moves focus into an editor opened by a click and back to its opener on Cancel', async () => {
+    api.listMoaPresets.mockResolvedValue({ presets: [saved], maxReferenceModels: 5, instructions: null });
+    renderAt('/ai/presets');
+    await screen.findByText('Council');
+
+    for (const name of ['New MoA preset', 'Edit']) {
+      fireEvent.click(screen.getByRole('link', { name }));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')));
+      fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+      await act(async () => {});
+      expect(document.activeElement).toBe(screen.getByRole('link', { name }));
+    }
+  });
+
+  it('returns focus to the opener after a save', async () => {
+    api.listMoaPresets.mockResolvedValue({ presets: [saved], maxReferenceModels: 5, instructions: null });
+    api.updateMoaPreset.mockResolvedValue(saved);
+    renderAt('/ai/presets');
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+    screen.getByRole('button', { name: 'Save preset' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Edit' })));
+  });
+
+  it('leaves focus alone on a cold deep link', async () => {
+    renderAt('/ai/presets/moa/new');
+    await screen.findByLabelText('Name');
+    await act(async () => {});
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it.each([[true, 'auto'], [false, 'smooth']])('scrolls to the editor with reduced motion %s as %s', async (matches, behavior) => {
+    const original = window.matchMedia;
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.matchMedia = () => ({ matches, addEventListener() {}, removeEventListener() {} });
+    const view = renderAt('/ai/presets/moa/new');
+    await screen.findByLabelText('Name');
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior });
+    view.unmount();
+    window.matchMedia = original;
+    delete Element.prototype.scrollIntoView;
   });
 });

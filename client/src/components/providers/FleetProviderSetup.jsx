@@ -7,6 +7,7 @@ import useFleetPeerHosts from './useFleetPeerHosts';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { FormField } from '../ui/FormField';
 import Banner from '../ui/Banner';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
 import { commandBasename, isApiProvider, isTuiProvider } from '../../lib/providers/providerTypes';
 import { isLocalEndpoint, isPrivateNetworkEndpoint } from '../../lib/providers/providerEndpoints';
@@ -139,6 +140,9 @@ export default function FleetProviderSetup({
   const [model, setModel] = useState(DEFAULT_MODEL);
   const [harness, setHarness] = useState(initialHarness);
   const [saving, setSaving] = useState(false);
+  // Closing drops what was typed, so an edited form asks first.
+  const [edited, setEdited] = useState(false);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [fetchingKey, setFetchingKey] = useState(false);
   const [selfHostLoading, setSelfHostLoading] = useState(false);
   const [error, setError] = useState('');
@@ -255,6 +259,8 @@ export default function FleetProviderSetup({
     if (target.defaultModel) setModel(target.defaultModel);
   };
 
+  const requestClose = () => (edited ? setConfirmingDiscard(true) : onClose());
+
   const submit = (event) => {
     event.preventDefault();
     setError('');
@@ -285,15 +291,30 @@ export default function FleetProviderSetup({
   return (
     <Drawer
       open
-      onClose={onClose}
+      onClose={requestClose}
       title="Model host setup"
       subtitle="Use one dedicated GPU host from every PortOS instance"
       size="lg"
       tabs={FLEET_TABS}
       activeTab={activeTab}
       onTabChange={setActiveTab}
-      closeOnEsc={false}
+      closeOnEsc={!saving && !selfHostLoading}
       closeOnBackdrop={false}
+      beforeBody={confirmingDiscard && (
+        <InlineConfirmRow
+          className="shrink-0"
+          variant="separator"
+          tone="warning"
+          question="Discard what you entered for this provider?"
+          confirmText="Discard"
+          cancelText="Keep editing"
+          onConfirm={onClose}
+          onCancel={() => setConfirmingDiscard(false)}
+          autoFocus
+          dismissOnEscape
+          aria-label="Discard unsaved fleet provider changes"
+        />
+      )}
     >
       {activeTab === 'architecture' && (
         <div className="space-y-4 text-sm text-gray-300">
@@ -341,7 +362,7 @@ export default function FleetProviderSetup({
           error && formErrorId,
         ].filter(Boolean).join(' ') || undefined;
         return (
-        <form onSubmit={submit} aria-describedby={clientDescribedBy} className="space-y-4">
+        <form onSubmit={submit} onChange={() => setEdited(true)} aria-describedby={clientDescribedBy} className="space-y-4">
           <Banner tone="info" icon={Network}>
             {selfHost
               ? (selfHostLoading

@@ -109,6 +109,22 @@ describe('ProviderForm', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it('dismisses the discard question with Escape and keeps the drawer open', async () => {
+      const onClose = vi.fn();
+      renderForm({ onClose, provider: example });
+      dirty();
+      const name = screen.getByLabelText('Name *');
+      name.focus();
+      fireEvent.keyDown(name, { key: 'Escape' });
+      const row = screen.getByRole('group', { name: 'Discard unsaved provider changes' });
+      expect(document.activeElement).toBe(row);
+      fireEvent.keyDown(row, { key: 'Escape' });
+      await act(async () => {});
+      expect(screen.queryByRole('group', { name: 'Discard unsaved provider changes' })).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByLabelText('Name *'));
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
     it('asks on Escape instead of closing a dirty form', () => {
       const onClose = vi.fn();
       renderForm({ onClose, provider: example });

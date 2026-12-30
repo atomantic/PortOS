@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import ProviderCard from './ProviderCard';
 import { PROVIDER_CARD_STATE } from '../../lib/providers/providerReadiness';
@@ -369,6 +369,19 @@ describe('ProviderCard delete confirmation', () => {
     expect(screen.queryByText(/Delete OpenCode OpenRouter TUI\?/)).toBeNull();
     openMoreActions();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
+  });
+
+  it('dismisses the question with Escape and returns focus to the actions menu', async () => {
+    const onDelete = renderDeletable(wrapper());
+    openMoreActions();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const row = screen.getByRole('group', { name: 'Confirm deleting OpenCode OpenRouter TUI' });
+    expect(document.activeElement).toBe(row);
+    fireEvent.keyDown(row, { key: 'Escape' });
+    await act(async () => {});
+    expect(screen.queryByRole('group', { name: 'Confirm deleting OpenCode OpenRouter TUI' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions for OpenCode OpenRouter TUI' }));
+    expect(onDelete).not.toHaveBeenCalled();
   });
 
   it('warns that a unified card takes both modes with it', () => {

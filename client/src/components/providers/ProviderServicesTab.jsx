@@ -88,6 +88,7 @@ function ServiceCard({
     setDraft(draftFrom(service));
   }, [service.id, service.revision]); // Dependency list is intentionally partial.
   const [confirmation, setConfirmation] = useState(null);
+  const deleteRef = useRef(null);
   useEffect(() => {
     if (!open) setConfirmation(null);
   }, [open]);
@@ -264,7 +265,7 @@ function ServiceCard({
               </button>
             ))}
             {presets.length === 0 && confirmation !== 'delete' && (
-              <button type="button" disabled={busy} onClick={() => setConfirmation('delete')} className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg border border-port-error/50 text-port-error hover:bg-port-error/10 disabled:opacity-50">
+              <button ref={deleteRef} type="button" disabled={busy} onClick={() => setConfirmation('delete')} className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg border border-port-error/50 text-port-error hover:bg-port-error/10 disabled:opacity-50">
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Delete
               </button>
             )}
@@ -274,6 +275,8 @@ function ServiceCard({
               question={`Delete the ${serviceName(service)} service? Its endpoint, catalog and saved key go with it.`}
               confirmText="Delete service"
               autoFocus
+              dismissOnEscape
+              returnFocusRef={deleteRef}
               aria-label={`Confirm deleting the ${serviceName(service)} service`}
               onConfirm={() => { setConfirmation(null); onDelete(service); }}
               onCancel={() => setConfirmation(null)}
