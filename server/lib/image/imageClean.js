@@ -292,19 +292,55 @@ export function stripWebpMetadataChunks(buffer) {
   return { data: out, stripped: true, droppedTypes: [...dropped], sizeBefore: buffer.length, sizeAfter: out.length };
 }
 
+// Offset just past the primary JPEG's EOI.
+function jpegEnd(buffer) {
+  let offset = 2; // skip SOI; header segments are stepped over by length, scan data searched
+  while ((offset = buffer.indexOf(0xff, offset)) >= 0 && offset + 1 < buffer.length) {
+    const marker = buffer[offset + 1];
+    if (marker === 0xd9) return offset + 2;
+    if (marker === 0xff) offset += 1; // fill byte
+    else if (marker <= 0x01 || (marker >= 0xd0 && marker <= 0xd7)) offset += 2; // stuffing, TEM, restart
+    else if (offset + 4 <= buffer.length) offset += 2 + buffer.readUInt16BE(offset + 2);
+    else break;
+  }
+  return buffer.length;
+}
+
+// Offset just past IEND. Only for a PNG whose chunks were already walked to it.
+function pngEnd(buffer) {
+  let offset = 8;
+  while (buffer.toString('ascii', offset + 4, offset + 8) !== 'IEND') offset += 12 + buffer.readUInt32BE(offset);
+  return offset + 12 + buffer.readUInt32BE(offset);
+}
+
+const CONTAINERS = {
+  png: { strip: stripPngMetadataChunks, end: pngEnd },
+  jpeg: { strip: stripJpegMetadataSegments, end: jpegEnd },
+  webp: { strip: stripWebpMetadataChunks, end: (buffer) => 8 + buffer.readUInt32LE(4) },
+};
+
 /**
  * Lossless container-metadata strip across PNG, JPEG, and WebP — removes EXIF
  * (including GPS/device tags), XMP, IPTC, comments, and C2PA chunks without
- * re-encoding pixels. Unsupported or clean inputs pass through untouched.
+ * re-encoding pixels, plus anything appended behind the image: phones put further
+ * pictures (MPF) and motion-photo clips there, each with location tags of its own.
+ * Unsupported or clean inputs pass through untouched.
  */
 export function stripImageMetadata(buffer) {
-  const format = detectFormat(buffer);
-  if (format === 'png') return stripPngMetadataChunks(buffer);
-  if (format === 'jpeg') return stripJpegMetadataSegments(buffer);
-  if (format === 'webp') return stripWebpMetadataChunks(buffer);
+  const container = CONTAINERS[detectFormat(buffer)];
+  if (!container) {
+    return {
+      data: buffer, stripped: false, droppedTypes: [],
+      sizeBefore: buffer?.length || 0, sizeAfter: buffer?.length || 0,
+    };
+  }
+  const result = container.strip(buffer);
+  if (result.malformed) return result;
+  const end = container.end(result.data);
+  if (end >= result.data.length) return result;
   return {
-    data: buffer, stripped: false, droppedTypes: [],
-    sizeBefore: buffer?.length || 0, sizeAfter: buffer?.length || 0,
+    ...result, data: result.data.subarray(0, end), stripped: true,
+    droppedTypes: [...result.droppedTypes, 'appended'], sizeAfter: end,
   };
 }
 
@@ -325,21 +361,6 @@ export async function stripImageMetadataPreservingOrientation(buffer, metadata =
   return { data, stripped: true };
 }
 
-// Offset just past the primary JPEG's EOI. Phones append further pictures (MPF)
-// and motion-photo clips after it, each carrying location tags of its own.
-function jpegPrimaryEnd(buffer) {
-  let offset = 2; // skip SOI; header segments are stepped over by length, scan data searched
-  while ((offset = buffer.indexOf(0xff, offset)) >= 0 && offset + 1 < buffer.length) {
-    const marker = buffer[offset + 1];
-    if (marker === 0xd9) return offset + 2;
-    if (marker === 0xff) offset += 1; // fill byte
-    else if (marker <= 0x01 || (marker >= 0xd0 && marker <= 0xd7)) offset += 2; // stuffing, TEM, restart
-    else if (offset + 4 <= buffer.length) offset += 2 + buffer.readUInt16BE(offset + 2);
-    else break;
-  }
-  return buffer.length;
-}
-
 /**
  * The bytes to hand to a model or persist: a PNG/JPEG/WebP comes back without its
  * metadata or not at all. Other formats (GIF, unknown) pass through. Throws a 400
@@ -347,15 +368,13 @@ function jpegPrimaryEnd(buffer) {
  * @returns {Promise<Buffer>}
  */
 export async function stripImageMetadataOrRefuse(buffer) {
-  const format = detectFormat(buffer);
-  if (!format) return buffer;
+  if (!detectFormat(buffer)) return buffer;
   const { default: sharp } = await import('sharp');
   const clean = async () => {
     const image = sharp(buffer, { limitInputPixels: MAX_PIXELS });
     const result = await stripImageMetadataPreservingOrientation(buffer, await image.metadata());
     // The container walk gave up, so only a full re-encode can be trusted to drop the tags.
-    if (result.malformed) return image.autoOrient().toBuffer();
-    return format === 'jpeg' ? result.data.subarray(0, jpegPrimaryEnd(result.data)) : result.data;
+    return result.malformed ? image.autoOrient().toBuffer() : result.data;
   };
   return clean().catch(() => {
     throw new ServerError('Image is corrupt or unreadable, so its metadata could not be removed', {

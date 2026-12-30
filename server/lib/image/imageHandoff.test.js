@@ -97,12 +97,20 @@ describe('stripImageMetadataOrRefuse', () => {
   const tagged = (color) => sharp({ create: { width: 8, height: 8, channels: 3, background: color } })
     .withExif({ IFD0: { Make: SECRET } }).jpeg().toBuffer();
 
-  it('drops pictures and clips appended behind a JPEG', async () => {
-    const primary = await tagged('#804020');
-    const result = await stripImageMetadataOrRefuse(Buffer.concat([primary, await tagged('#204080'), Buffer.from(SECRET)]));
+  it.each(['jpeg', 'png', 'webp'])('drops pictures and clips appended behind a %s, tagged or clean', async (format) => {
+    const clean = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#804020' } }).toFormat(format).toBuffer();
+    const appended = Buffer.concat([await tagged('#204080'), Buffer.from(SECRET)]);
+    expect((await stripImageMetadataOrRefuse(Buffer.concat([clean, appended]))).equals(clean)).toBe(true);
+    const primary = await sharp(clean).withExif({ IFD0: { Make: SECRET } }).toFormat(format).toBuffer();
+    const result = await stripImageMetadataOrRefuse(Buffer.concat([primary, appended]));
     expect(result.includes(SECRET)).toBe(false);
-    expect(result.subarray(-2)).toEqual(Buffer.from([0xff, 0xd9]));
     expect((await sharp(result).raw().toBuffer()).length).toBe(8 * 8 * 3);
+  });
+
+  it('keeps every scan of a progressive JPEG', async () => {
+    const noise = Buffer.from(Array.from({ length: 64 * 64 * 3 }, (_, i) => (i * 7919) % 256));
+    const jpeg = await sharp(noise, { raw: { width: 64, height: 64, channels: 3 } }).jpeg({ progressive: true, quality: 95 }).toBuffer();
+    expect((await stripImageMetadataOrRefuse(Buffer.concat([jpeg, Buffer.from(SECRET)]))).equals(jpeg)).toBe(true);
   });
 
   it('refuses a tagged image it cannot clean, naming no path', async () => {

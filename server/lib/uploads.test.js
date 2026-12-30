@@ -135,9 +135,9 @@ describe('saveImageUpload (shared image upload pipeline)', () => {
   describe('publication failures (#9721)', () => {
     let OLD;
     let NEW;
-    beforeAll(() => {
-      OLD = Buffer.concat([PNG, Buffer.from('previously stored image bytes')]);
-      NEW = Buffer.concat([PNG, Buffer.from('replacement')]);
+    beforeAll(async () => {
+      const square = (background) => sharp({ create: { width: 2, height: 2, channels: 3, background } }).png().toBuffer();
+      [OLD, NEW] = await Promise.all([square('#111111'), square('#eeeeee')]);
     });
 
     it('keeps the previous image intact when the write fails mid-way, then a retry succeeds', async () => {

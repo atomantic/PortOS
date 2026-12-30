@@ -659,9 +659,10 @@ export const stripMediaContainerMetadata = async (sourcePath, outPath, { kind = 
   }
   const ffmpeg = requireFfmpeg(await findFfmpeg());
   await ensureDir(dirname(outPath));
+  // `V`, unlike `v`, leaves out an attached cover picture, whose own EXIF would survive the copy.
   const args = kind === 'audio'
     ? ['-v', 'error', '-i', sourcePath, '-vn', '-map', '0:a:0', '-c:a', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath]
-    : ['-v', 'error', '-i', sourcePath, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath];
+    : ['-v', 'error', '-i', sourcePath, '-map', '0:V?', '-map', '0:a?', '-c', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath];
   const result = await runFfmpegProcess({
     bin: ffmpeg,
     args,

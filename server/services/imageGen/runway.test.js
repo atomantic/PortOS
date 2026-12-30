@@ -146,7 +146,8 @@ describe('Runway image workflow', () => {
   });
   it('refuses an oversized encoded reference before any paid submission', async () => {
     const path = join(PATHS.images, 'large.png');
-    await writeFile(path, Buffer.concat([output, Buffer.alloc(4_000_000)]));
+    // Uncompressed pixels: bytes appended behind an image are dropped before the size check.
+    await sharp(Buffer.alloc(1200 * 1200 * 3), { raw: { width: 1200, height: 1200, channels: 3 } }).png({ compressionLevel: 0 }).toFile(path);
     const job = await runway.generateImage({ prompt: 'A garden', referenceImagePaths: [path] });
     expect(await terminal(job.jobId)).toMatchObject({ type: 'failed', error: expect.stringContaining('after base64 encoding') });
     expect(calls).toEqual([]);

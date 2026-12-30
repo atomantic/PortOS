@@ -18,7 +18,6 @@ import { todayInTimezone } from '../lib/timezone.js';
 import { ServerError } from '../lib/errorHandler.js';
 
 const REPORTS_DIR = join(PATHS.data, 'jira-reports');
-const RUN_SOURCE = 'jira-status-report';
 const isEnabledApiProvider = (p) => p?.type === 'api' && p.enabled !== false;
 const summaryModel = (p) => p.lightModel || p.defaultModel;
 const instanceGone = (instanceId) => new ServerError(`JIRA instance ${instanceId} not found. Choose another instance in this app's JIRA settings.`, { status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
@@ -152,7 +151,7 @@ ${ticketData}`;
   // Try each provider until one succeeds
   for (const provider of candidates) {
     const aiResult = await callProviderAISimple(provider, summaryModel(provider), prompt, {
-      source: RUN_SOURCE,
+      source: 'jira-status-report',
       // Model recovery may pick any installed model, including an Ollama cloud one.
       allowModelRecovery: !privateActive,
       temperature: 0.3,
@@ -357,7 +356,7 @@ export async function deleteReportsForInstance(instanceId, { noInstancesRemain =
     removed++;
   }
   if (unattributed > 0) console.warn(`⚠️ Kept ${unattributed} unreadable JIRA report file(s) during instance deletion`);
-  const runs = noInstancesRemain ? await purgeStoredRunsBySource(RUN_SOURCE) : 0;
+  const runs = noInstancesRemain ? await purgeStoredRunsBySource('jira-status-report') : 0;
   console.log(`🧹 Removed ${removed} JIRA status report(s) and ${runs} report run(s)`);
   return { removed, unattributed, runs };
 }

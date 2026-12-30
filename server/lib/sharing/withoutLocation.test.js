@@ -43,7 +43,7 @@ describe('withoutLocation for pictures', () => {
       return Buffer.concat([png.subarray(0, at), png.subarray(end, -12), png.subarray(at, end), png.subarray(-12)]);
     }],
     'a JPEG with a city name': ['city.jpg', () => picture().jpeg().withXmp(cityXmp).toBuffer()],
-    'a JPEG with a located picture behind it': ['second.jpg', async () => Buffer.concat([await picture().jpeg().toBuffer(), await picture(GPS).jpeg().toBuffer()]), 'refused'],
+    'a JPEG with a located picture behind it': ['second.jpg', async () => Buffer.concat([await picture().jpeg().toBuffer(), await picture(GPS).jpeg().toBuffer()])],
     'a TIFF with a GPS record': ['scan.tiff', async () => {
       const tiff = await picture().tiff().toBuffer(), ifd = tiff.readUInt32LE(4);
       tiff.writeUInt16LE(0x8825, ifd + 2 + (tiff.readUInt16LE(ifd) - 1) * 12);

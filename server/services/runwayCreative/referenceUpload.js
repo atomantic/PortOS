@@ -2,7 +2,7 @@
 import { open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { probeVideoDuration, probeVideoStreamInfo, stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
-import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
+import { stripImageMetadataOrRefuse } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { pinnedHttpRequest } from '../../lib/pinnedHttpRequest.js';
 import { buildPinnedLookup, resolvePublicHttpUrl } from '../../lib/safeUrlFetch.js';
@@ -144,20 +144,14 @@ export async function uploadCreativeReference(client, file, bounds, readPayload,
   }
 }
 
-/**
- * The image stripper hands back unsupported and malformed input unchanged, so the result is read back: the bytes
- * must still be the declared type and carry no metadata block.
- */
+/** The still's bytes without metadata. The stripper passes formats it does not know through, so the type is checked again. */
 async function cleanStill({ path, mimeType }) {
-  const { default: sharp } = await import('sharp');
-  const cleaned = await readFile(path).then(stripImageMetadataPreservingOrientation).catch(() => null);
-  const left = cleaned && detectImageFormat(cleaned.data)?.mime === mimeType
-    ? await sharp(cleaned.data).metadata().catch(() => null) : null;
-  if (!left || left.exif || left.xmp || left.iptc) throw unprepared();
-  if (cleaned.data.length > RUNWAY_IMAGE_REFERENCE_MAX_BYTES) {
+  const bytes = await readFile(path).then(stripImageMetadataOrRefuse).catch(() => null);
+  if (!bytes || detectImageFormat(bytes)?.mime !== mimeType) throw unprepared();
+  if (bytes.length > RUNWAY_IMAGE_REFERENCE_MAX_BYTES) {
     throw creativeError(`A still is larger than ${RUNWAY_IMAGE_REFERENCE_MAX_BYTES / 1024 / 1024} MiB. Choose a smaller still.`, 'RUNWAY_CREATIVE_REFERENCE', 400);
   }
-  return { bytes: cleaned.data, mimeType };
+  return { bytes, mimeType };
 }
 
 /** Clean every gallery still, then stage each in order; one failure stops before the paid generation. */

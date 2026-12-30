@@ -56,7 +56,7 @@ export async function pictureWithoutLocation(input) {
   const located = await imageNamesPlace(input).catch(() => { throw refuse(); });
   if (!located) return input;
   const { data, stripped } = await stripImageMetadataPreservingOrientation(input);
-  // A second picture or a motion photo's clip behind the first picture keeps its own tags.
+  // The strip cannot clean every picture, such as a TIFF or a damaged file.
   if (!stripped || await imageNamesPlace(data)) throw refuse();
   return data;
 }

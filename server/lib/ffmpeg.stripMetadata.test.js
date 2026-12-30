@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BT709_CONTAINER_ARGS, findFfmpeg, findFfprobe, STRIP_METADATA_ARGS, stripMediaContainerMetadata, withoutLocationTag } from './ffmpeg.js';
 
@@ -100,6 +101,24 @@ describe.skipIf(!ffmpeg || !ffprobe)('stripMediaContainerMetadata', () => {
       expect((await stat(dst)).mode & 0o777).toBe(0o600);
     }
     expect(await readFile(src)).toEqual(originalBytes);
+  });
+
+  it('leaves an attached cover picture and its EXIF out of the copy', async () => {
+    const cover = join(dir, 'cover.jpg');
+    const src = join(dir, 'with-cover.mp4');
+    const dst = join(dir, 'without-cover.mp4');
+    await writeFile(cover, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#224466' } })
+      .withExif({ IFD0: { Make: 'CoverCamera' } }).jpeg().toBuffer());
+    execFileSync(ffmpeg, [
+      '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=0.3:r=10', '-i', cover,
+      '-map', '0:v', '-map', '1:v', '-c:v:0', 'libx264', '-c:v:1', 'copy', '-disposition:v:1', 'attached_pic', '-y', src,
+    ]);
+    expect((await readFile(src)).includes('CoverCamera')).toBe(true);
+
+    await stripMediaContainerMetadata(src, dst);
+
+    expect((await readFile(dst)).includes('CoverCamera')).toBe(false);
+    expect(probeAllTags(dst).streams).toHaveLength(1);
   });
 
   it('a re-encode carrying STRIP_METADATA_ARGS drops location and title tags and matches the unstripped encode otherwise', async () => {
