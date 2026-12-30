@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flag, Pencil, Timer, X } from '../icons';
 import { formatCount, formatTimecode } from '../../lib/formatters';
 import { newStoryboardEntityId, STORYBOARD_LIMITS as L } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
@@ -8,6 +8,7 @@ const smallButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-
 const iconButton = 'min-h-[44px] min-w-[44px] inline-flex shrink-0 items-center justify-center rounded text-gray-400 hover:text-white hover:bg-port-border/50 disabled:opacity-30';
 const timeButton = 'min-h-[44px] w-[4.5rem] shrink-0 rounded text-left text-xs text-gray-400 tabular-nums hover:text-white disabled:hover:text-gray-400';
 
+const EMPTY_LIST = [];
 const round = (t) => Math.round(t * 100) / 100;
 const bySongTime = (a, b) => a.at - b.at;
 
@@ -27,14 +28,33 @@ function mergeLyrics(text, lines) {
  * Each change saves the whole track; saves run one after another from the
  * local copy, so quick taps while the song plays never drop a stamp.
  */
-export default function SongMarkers({ track, time, onSeek, onChange }) {
+function SongMarkers({ track, time = 0, getTime, subscribeTime, onSeek, onChange }) {
   const [draft, setDraft] = useState(track);
   const [lyricsText, setLyricsText] = useState(null);
   const queueRef = useRef(Promise.resolve());
   const pendingRef = useRef(0);
   const trackRef = useRef(track);
   const draftRef = useRef(track);
+  const timePropRef = useRef(time);
+  const getTimeRef = useRef(getTime);
+  const timecodeRef = useRef(null);
   trackRef.current = track;
+  timePropRef.current = time;
+  getTimeRef.current = getTime;
+
+  const readTime = useCallback(() => {
+    const raw = getTimeRef.current ? getTimeRef.current() : timePropRef.current;
+    return Number.isFinite(raw) ? raw : 0;
+  }, []);
+
+  useEffect(() => {
+    if (!subscribeTime) return undefined;
+    const update = (t) => {
+      if (timecodeRef.current) timecodeRef.current.textContent = formatTimecode(round(t));
+    };
+    update(readTime());
+    return subscribeTime(update);
+  }, [subscribeTime, readTime]);
 
   useEffect(() => {
     trackRef.current = track;
@@ -70,16 +90,15 @@ export default function SongMarkers({ track, time, onSeek, onChange }) {
       });
   };
 
-  const now = round(time);
-  const sections = draft.sections || [];
-  const lines = draft.lines || [];
-  const nextLine = lines.find((line) => line.at === null);
+  const sections = draft.sections || EMPTY_LIST;
+  const lines = draft.lines || EMPTY_LIST;
+  const nextLine = useMemo(() => lines.find((line) => line.at === null), [lines]);
 
   const setSections = (next) => save({ sections: [...next].sort(bySongTime) });
-  const addSection = () => setSections([...sections, { id: newStoryboardEntityId('sec'), label: `Section ${sections.length + 1}`, at: now }]);
-  const stampLine = (id) => save({ lines: lines.map((line) => (line.id === id ? { ...line, at: now } : line)) });
+  const addSection = () => setSections([...sections, { id: newStoryboardEntityId('sec'), label: `Section ${sections.length + 1}`, at: round(readTime()) }]);
+  const stampLine = (id) => save({ lines: lines.map((line) => (line.id === id ? { ...line, at: round(readTime()) } : line)) });
 
-  const pasted = lyricsText === null ? null : mergeLyrics(lyricsText, lines);
+  const pasted = useMemo(() => (lyricsText === null ? null : mergeLyrics(lyricsText, lines)), [lyricsText, lines]);
   const tooLong = pasted?.find((line) => line.text.length > L.lyricLine);
   const tooMany = pasted && pasted.length > L.lyricLines;
   const saveLyrics = () => {
@@ -95,7 +114,7 @@ export default function SongMarkers({ track, time, onSeek, onChange }) {
         <div className="flex items-center gap-2">
           <h2 className="flex-1 text-sm text-white">Sections</h2>
           <button type="button" onClick={addSection} disabled={sections.length >= L.songSections} className={smallButton}>
-            <Flag size={16} aria-hidden="true" /> Mark section at <span className="tabular-nums">{formatTimecode(now)}</span>
+            <Flag size={16} aria-hidden="true" /> Mark section at <span ref={timecodeRef} className="tabular-nums">{formatTimecode(round(readTime()))}</span>
           </button>
         </div>
         {sections.length > 0 && (
@@ -107,7 +126,7 @@ export default function SongMarkers({ track, time, onSeek, onChange }) {
                   <CommitField id={`song-section-${section.id}`} value={section.label} maxLength={L.sectionLabel} ariaLabel="Section name"
                     onCommit={(label) => setSections(sections.map((s) => (s.id === section.id ? { ...s, label } : s)))} />
                 </div>
-                <button type="button" onClick={() => setSections(sections.map((s) => (s.id === section.id ? { ...s, at: now } : s)))}
+                <button type="button" onClick={() => setSections(sections.map((s) => (s.id === section.id ? { ...s, at: round(readTime()) } : s)))}
                   className={iconButton} aria-label={`Move ${section.label} to the playhead`}><Timer size={16} aria-hidden="true" /></button>
                 <button type="button" onClick={() => setSections(sections.filter((s) => s.id !== section.id))}
                   className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconButton} hover:text-port-error`} aria-label={`Delete ${section.label}`}><X size={16} aria-hidden="true" /></button>
@@ -169,3 +188,5 @@ export default function SongMarkers({ track, time, onSeek, onChange }) {
     </section>
   );
 }
+
+export default memo(SongMarkers);
