@@ -36,7 +36,7 @@ beforeEach(async () => {
   browser = vi.fn(async (_entry, metadata, fn) => fn({ start: admit => admit({ verify: async () => {}, click: async onDispatch => {
     onDispatch();
     const state = await store.read();
-    const current = state.entries[0];
+    const current = state.entries.find(entry => entry.appId === _entry.appId && entry.loopId === _entry.loopId);
     expect(current.lastStart).toMatchObject({ itemId: metadata.candidate.itemId, state: 'pending' });
     click(metadata.candidate.itemId);
     if (confirm) candidates.find(i => i.itemId === metadata.candidate.itemId).taskCreated = true;
@@ -211,8 +211,8 @@ describe('Stitch browser automation', () => {
     expect(createBrowserSession).toHaveBeenCalledTimes(1);
     expect(browser.mock.calls.map(call => call[3].session)).toEqual([session, session]);
     expect(sleep).toHaveBeenCalledTimes(1);
-    expect(sleep).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
-    expect(Date.parse(status.entries[0].history[0].at) - Date.parse(status.entries[0].history[1].at)).toBeGreaterThanOrEqual(60_000);
+    expect(sleep).toHaveBeenCalledWith(5_000, expect.any(AbortSignal));
+    expect(Date.parse(status.entries[0].history[0].at) - Date.parse(status.entries[0].history[1].at)).toBeGreaterThanOrEqual(5_000);
     expect(session.close).toHaveBeenCalledTimes(1);
     expect(status.entries[0]).toMatchObject({ startedIds: ['item-1', 'item-2'], lastStart: { itemId: 'item-2', state: 'confirmed' }, history: [{ outcome: 'started', itemId: 'item-2' }, { outcome: 'started', itemId: 'item-1' }] });
     service.stop(); service = setup();
@@ -604,6 +604,21 @@ describe('Stitch browser automation', () => {
     expect(browser).toHaveBeenCalledTimes(1);
     expect(session.close).toHaveBeenCalledTimes(1);
   });
+  it.each([true, false])('persists terminal direct-close 429 after an exact %s confirmation, without retrying its receipt', async confirmed => {
+    await configure({ enabled: true, dryRun: false });
+    candidates = [item(1)];
+    confirm = confirmed;
+    let limited = false;
+    session.checkNavigation = () => { if (limited) throw Object.assign(new Error('late final 429'), { stitchReason: 'browser-rate-limited' }); };
+    session.close.mockImplementation(async () => { limited = true; });
+    const result = await service.run(target, { dryRun: false });
+    expect(result.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(result.entries[0]).toMatchObject({ startedIds: ['item-1'], lastStart: { state: confirmed ? 'confirmed' : 'pending', itemId: 'item-1' },
+      lastResult: { outcome: confirmed ? 'error' : 'uncertain' } });
+    expect(result.entries[0].history.some(event => event.outcome === (confirmed ? 'started' : 'uncertain'))).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-1');
+    expect(session.close).toHaveBeenCalledExactlyOnceWith();
+  });
   it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
     await configure();
     await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);
@@ -645,6 +660,129 @@ describe('app-wide scheduled evaluator', () => {
     await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, policy, bindings: [binding] });
     return discover;
   };
+  const setupGroupedEvaluation = async () => {
+    await setupEvaluation(false);
+    const extra = { workspaceId: binding.workspaceId, loopId: target.loopId, loopName: base.loopName,
+      insightId: 'insight-3', insightTitle: 'Another same-loop improvement', assessments: [{ itemId: 'item-5', rank: 1,
+        solutionTitle: 'Another default', axes: { risk: { level: 'LOW' } }, selectable: true, specSha256: hash(plan('item-5')) }] };
+    candidates.push({ ...item(4), insightId: 'insight-2' }, { ...item(5), insightId: extra.insightId });
+    readMetadata.mockImplementation(async (entry, options) => {
+      const result = metadataFor(entry, options);
+      if (entry.loopId !== target.loopId) return result;
+      return { ...result, cohort: [...result.cohort, extra], ...(options?.fullSpecIds ? {
+        fullSpecs: [...result.fullSpecs, ...(options.fullSpecIds.includes('item-5') ? [{ itemId: 'item-5', insightId: extra.insightId, specMarkdown: plan('item-5') }] : [])],
+      } : {}) };
+    });
+    const selected = { decisions: [payload.decisions[0], { ...payload.decisions[1], assessmentId: 'item-4', rationale: 'Aligned second loop' },
+      { workspaceId: binding.workspaceId, insightId: extra.insightId, assessmentId: 'item-5', rationale: 'Aligned same loop' }] };
+    const sessions = [];
+    createBrowserSession.mockImplementation(entry => {
+      const owned = { loopId: entry.loopId, close: vi.fn(async () => {}), checkNavigation: vi.fn() };
+      sessions.push(owned);
+      return owned;
+    });
+    return { snapshot: await service.prepareEvaluation(target.appId), selected, sessions };
+  };
+  it('groups exact same-loop Starts in one session at five seconds, keeps the long cross-loop gap, and preserves report order', async () => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    const times = [];
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => { times.push(now); return actualBrowser(...args); });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(true);
+    expect(click.mock.calls).toEqual([['item-2'], ['item-5'], ['item-4']]);
+    expect(times).toEqual([times[0], times[0] + 5_000, times[0] + 65_000]);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([5_000, 60_000]);
+    expect(sessions.map(value => value.loopId)).toEqual([target.loopId, 'loop-2']);
+    expect(browser.mock.calls.map(call => call[3].session)).toEqual([sessions[0], sessions[0], sessions[1]]);
+    for (const owned of sessions) expect(owned.close).toHaveBeenCalledExactlyOnceWith();
+    const state = await store.read();
+    expect(state.evaluationApps[0].lastDecisions.map(value => [value.assessmentId, value.outcome])).toEqual([['item-2', 'started'], ['item-4', 'started'], ['item-5', 'started']]);
+    expect(state.entries.find(value => value.loopId === target.loopId).startedIds).toEqual(['item-2', 'item-5']);
+    expect(state.entries.find(value => value.loopId === 'loop-2').startedIds).toEqual(['item-4']);
+    for (const insightId of ['insight-1', 'insight-3', 'insight-2']) {
+      expect(readMetadata.mock.calls.filter(([, options]) => options?.insightId === insightId)).toHaveLength(2);
+    }
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(click).toHaveBeenCalledTimes(3);
+    expect(sessions).toHaveLength(2);
+  });
+  it.each([5_000, 60_000])('retains the prior listener through a %d ms evaluation gap and persists delayed 429 without another Start', async gap => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    if (gap === 60_000) selected.decisions[2].assessmentId = null;
+    sleep.mockImplementationOnce(async ms => {
+      expect(ms).toBe(gap);
+      expect(sessions[0].close).not.toHaveBeenCalled();
+      now += ms;
+      sessions[0].checkNavigation.mockImplementation(() => { throw Object.assign(new Error('late navigation 429'), { stitchReason: 'browser-rate-limited' }); });
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    const state = await store.read();
+    expect(state.entries.find(value => value.loopId === target.loopId).startedIds).toEqual(['item-2']);
+    expect(state.evaluationApps[0].lastDecisions.find(value => value.assessmentId === 'item-2').outcome).toBe('started');
+  });
+  it('observes a delayed 429 while closing the previous loop tab before opening a new one', async () => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    selected.decisions[2].assessmentId = null;
+    sleep.mockImplementationOnce(async ms => {
+      expect(ms).toBe(60_000);
+      now += ms;
+      sessions[0].close.mockImplementation(async () => {
+        sessions[0].checkNavigation.mockImplementation(() => { throw Object.assign(new Error('late 429 during close'), { stitchReason: 'browser-rate-limited' }); });
+      });
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
+  });
+  it.each([true, false])('persists terminal evaluation-close 429 while preserving %s confirmed/uncertain receipts and decisions', async confirmed => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    selected.decisions[1].assessmentId = null;
+    selected.decisions[2].assessmentId = null;
+    confirm = confirmed;
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => {
+      const result = await actualBrowser(...args);
+      sessions[0].close.mockImplementation(async () => {
+        sessions[0].checkNavigation.mockImplementation(() => { throw Object.assign(new Error('late final 429'), { stitchReason: 'browser-rate-limited' }); });
+      });
+      return result;
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    const state = await store.read();
+    expect(state.entries[0]).toMatchObject({ startedIds: ['item-2'], lastStart: { state: confirmed ? 'confirmed' : 'pending' } });
+    expect(state.evaluationApps[0].lastResult.outcome).toBe(confirmed ? 'held' : 'uncertain');
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe(confirmed ? 'started' : 'uncertain');
+    expect(await service.prepareEvaluation(target.appId)).toHaveProperty('skip.reason', 'stitch-evaluation-rate-limit');
+  });
+  it('revokes app authority during the short same-loop gap without another CLI read, browser visit, or receipt', async () => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    const waiting = Promise.withResolvers();
+    sleep.mockImplementationOnce((ms, signal) => new Promise((_resolve, reject) => {
+      expect(ms).toBe(5_000);
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      waiting.resolve();
+    }));
+    const outcome = service.executeEvaluation(snapshot, selected);
+    await waiting.promise;
+    const reads = readMetadata.mock.calls.length;
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, bindings: [binding] });
+    expect(await outcome).toBe(false);
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    expect((await store.read()).entries[0].startedIds).toEqual(['item-2']);
+  });
   it('evaluates both loops, chooses exact rank B or skip, dry-run never clicks, and stores separate choices and delivery', async () => {
     await setupEvaluation();
     const snapshot = await service.prepareEvaluation(target.appId);

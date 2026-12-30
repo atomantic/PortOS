@@ -170,25 +170,33 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     expect(context.pages()).toHaveLength(1);
     expect(context.pages()[0].url()).toBe('about:blank');
   });
-  it('reuses one scratch tab between two exact candidates without a second goto, and leaves the browser queue between visits', async () => {
-    const connect = vi.fn(await connectFor());
+  it.each(['direct', 'evaluation'])('reuses one scratch tab in %s mode between two exact candidates without another goto and leaves the browser queue', async mode => {
+    const evaluated = mode === 'evaluation';
+    const sessionEntry = evaluated ? connectedEntry : entry;
+    const first = evaluated ? { ...metadata, evaluation: true, candidate: { ...metadata.candidate, rank: 2 } } : metadata;
+    const second = evaluated ? { ...metadata2, evaluation: true, candidate: { ...metadata2.candidate, rank: 2 } } : metadata2;
+    const readRepo = vi.fn(() => 'example/example-repo');
+    const connect = vi.fn(await connectFor({ aliasRepo: readRepo }));
     const { serializeBrowserOperation, browserOperationInProgress } = await import('../musicVideo/publish/browser.js');
-    const session = createStitchBrowserSession(entry, { connect, timeout: 2000 });
+    const session = createStitchBrowserSession(sessionEntry, { connect, timeout: 2000 });
     const start = control => control.start(async ({verify, click}) => { await verify(); await click(() => {}); });
     try {
-      await withStitchBrowser(entry, metadata, start, { session });
+      await withStitchBrowser(sessionEntry, first, start, { session });
+      const firstRepoReads = readRepo.mock.calls.length;
+      if (evaluated) expect(firstRepoReads).toBeGreaterThan(0);
       const scratch = context.pages().find(p => p.url() !== 'about:blank');
       const goto = vi.spyOn(scratch, 'goto');
-      expect(await scratch.frames().find(f => f.url().startsWith(iframe)).locator('body').getAttribute('data-started')).toBe('A');
+      expect(await scratch.frames().find(f => f.url().startsWith(iframe)).locator('body').getAttribute('data-started')).toBe(evaluated ? 'B' : 'A');
       expect(browserOperationInProgress()).toBeNull();
       const unrelated = vi.fn(async () => {});
       await serializeBrowserOperation(unrelated, { label: 'unrelated fixture' });
       expect(unrelated).toHaveBeenCalledTimes(1);
-      await withStitchBrowser(entry, metadata2, start, { session });
+      await withStitchBrowser(sessionEntry, second, start, { session });
+      if (evaluated) expect(readRepo.mock.calls.length).toBeGreaterThan(firstRepoReads);
       expect(context.pages()).toHaveLength(2);
       expect(context.pages()).toContain(scratch);
       expect(scratch.url()).toBe(`${site}${insight2}`);
-      expect(await scratch.frames().find(f => f.url().startsWith(iframe)).locator('body').getAttribute('data-started')).toBe('A2');
+      expect(await scratch.frames().find(f => f.url().startsWith(iframe)).locator('body').getAttribute('data-started')).toBe(evaluated ? 'B2' : 'A2');
       expect(goto).not.toHaveBeenCalled();
       expect(connect).toHaveBeenCalledTimes(1);
     } finally {
@@ -262,6 +270,34 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
       await session.close();
     }
     expect(context.pages()).toHaveLength(1);
+  });
+  it('retains a terminal scoped navigation 429 while the scratch tab waits to close', async () => {
+    let limited = false;
+    const connect = await connectFor({ rateLimitNavigation: url => limited && url.pathname === insight });
+    const { serializeBrowserOperation } = await import('../musicVideo/publish/browser.js');
+    const session = createStitchBrowserSession(entry, { connect, timeout: 1000 });
+    try {
+      await withStitchBrowser(entry, metadata, async control => control.start(async ({ verify, click }) => { await verify(); await click(() => {}); }), { session });
+      const scratch = context.pages().find(p => p.url() !== 'about:blank');
+      const entered = Promise.withResolvers();
+      const proceed = Promise.withResolvers();
+      const queued = serializeBrowserOperation(async () => {
+        entered.resolve();
+        await proceed.promise;
+        limited = true;
+        expect((await scratch.reload({ waitUntil: 'domcontentloaded' })).status()).toBe(429);
+      }, { label: 'terminal fixture' });
+      await entered.promise;
+      const closing = session.close();
+      expect(() => session.checkNavigation()).not.toThrow();
+      proceed.resolve();
+      await queued;
+      await closing;
+      expect(() => session.checkNavigation()).toThrow('browser-rate-limited');
+      expect(context.pages()).toHaveLength(1);
+    } finally {
+      await session.close();
+    }
   });
   it('does not treat a same-origin subresource 429 as an official navigation rate limit', async () => {
     const connect = await connectFor({ rateLimitSubresource: true });

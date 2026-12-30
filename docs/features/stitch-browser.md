@@ -52,9 +52,14 @@ A manual live run or scheduled run starts the currently verified pending
 recommended assessments sequentially. Each is revalidated with uncached official
 CLI reads immediately before clicking its own exact rank-A Start. New suggestions
 wait for the next check. Alternate solutions are never started in Direct mode. One private
-scratch tab is reused for the whole cohort through verified visible navigation;
-there is at least one minute between browser visits, including across loops.
-PortOS releases the shared browser queue during that pause and rechecks saved
+scratch tab is reused for the whole exact loop cohort through verified visible
+navigation, with at least five seconds of quiet between completed visits in
+that retained tab. Opening another scratch page or moving to another loop or
+workspace retains the full one-minute quiet interval; PortOS neither repeatedly
+reloads nor recreates a page for every Start. The prior scoped navigation rate
+limit listener stays alive through the gap and terminal browser cleanup; a
+late rate limit still pauses subsequent checks without undoing a confirmed
+receipt. PortOS releases the shared browser queue during these pauses and rechecks saved
 authorization before navigating again. No GitHub merge or review settings change.
 
 The local attempt is persisted before clicking. If Stitch confirms `taskCreated`
@@ -122,7 +127,7 @@ If the API provides no explicit rank for an otherwise eligible insight,
 PortOS can read the exact complete set of visible solution titles and A/B/C
 rank letters from the official Solutions view, using the same verified
 workspace/repository/loop/insight navigation, one read-only visit per insight
-with the normal quiet interval. It does not infer rank from list/card order.
+with the conservative one-minute quiet interval. It does not infer rank from list/card order.
 Ambiguous or incomplete rank/generation or a mismatched visible title/rank set
 holds that insight. Successful browser evidence is bound to the exact raw CLI
 generation; execution rechecks the whole CLI cohort and the chosen insight's
@@ -142,7 +147,12 @@ skip is a local report, never a remote dismissal. Choose an app-wide engineering
 the repository evidence warrants a durable root-cause fix instead of a
 workaround). The policy never bypasses the security gate. Unknown-risk,
 ambiguous or already-started insights cannot be started. An unavailable safe model or failed screening
-cannot fall back to direct rank-A Starts.
+cannot fall back to direct rank-A Starts. Delivery groups the screened decisions by exact
+workspace and loop in stable order while preserving the original report order.
+It reuses that loop's private tab with the five-second Start interval and waits
+one minute before opening a new loop's tab. Every visit still verifies the
+visible connected repository and exact recommendation, and each Start repeats
+its fresh CLI and receipt checks.
 
 Only the server can execute a validated selection. It rechecks the complete
 cohort before delivery, obtains and hash-verifies the exact selected full plans
