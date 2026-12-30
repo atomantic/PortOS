@@ -185,7 +185,7 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
             <button
               type="button"
               onClick={fixStartup}
-              disabled={pending !== null}
+              disabled={busy || pending !== null}
               className="mt-2 w-full sm:w-auto px-4 py-2 bg-port-border text-white rounded-lg text-sm flex items-center justify-center gap-2 hover:bg-port-border/80 disabled:opacity-50"
             >
               {pending === 'startup' ? <Loader2 size={14} className="animate-spin" /> : null}
