@@ -2133,6 +2133,8 @@ CREATE INDEX IF NOT EXISTS idx_issues_season ON pipeline_issues (season_id) WHER
 
 CREATE INDEX IF NOT EXISTS idx_issues_updated ON pipeline_issues (updated_at);
 
+CREATE INDEX IF NOT EXISTS idx_issues_live_updated ON pipeline_issues (updated_at DESC, id DESC) WHERE deleted = FALSE;
+
 CREATE TABLE IF NOT EXISTS story_builder_sessions (
       id TEXT PRIMARY KEY,
       universe_id TEXT,

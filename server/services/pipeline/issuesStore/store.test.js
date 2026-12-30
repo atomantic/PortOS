@@ -137,4 +137,41 @@ describe('pipeline issues store facade — file backend', () => {
     expect(status.ok).toBe(true);
     expect(status.type).toBe('pipelineIssues');
   });
+
+  it('listRecentSummaries filters tombstones and statuses, sorts newest-first with id tie-break, and caps limit', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-a', {
+      id: 'iss-a', seriesId: 'ser-1', number: 1, title: 'Tie A', status: 'draft',
+      updatedAt: '2026-04-01T10:00:00.000Z', stages: { idea: { output: 'huge' } },
+    });
+    await s.saveOneNow('iss-b', {
+      id: 'iss-b', seriesId: 'ser-2', number: 2, title: 'Tie B', status: 'needs-review',
+      updatedAt: '2026-04-01T10:00:00.000Z', stages: { idea: { output: 'huge' } },
+    });
+    await s.saveOneNow('iss-c', {
+      id: 'iss-c', seriesId: 'ser-1', number: 3, title: 'Shipped', status: 'shipped',
+      updatedAt: '2026-04-02T10:00:00.000Z',
+    });
+    await s.saveOneNow('iss-dead', {
+      id: 'iss-dead', seriesId: 'ser-1', number: 4, title: 'Deleted', status: 'draft',
+      updatedAt: '2026-04-05T10:00:00.000Z', deleted: true,
+    });
+
+    expect(await s.listRecentSummaries({ limit: 10, statuses: [] })).toEqual({ items: [], total: 0 });
+
+    const filtered = await s.listRecentSummaries({ limit: 1, statuses: ['draft', 'needs-review'] });
+    expect(filtered).toEqual({
+      items: [{
+        id: 'iss-b', seriesId: 'ser-2', number: 2, title: 'Tie B', status: 'needs-review',
+        updatedAt: '2026-04-01T10:00:00.000Z',
+      }],
+      total: 2,
+    });
+    expect(filtered.items[0]).not.toHaveProperty('stages');
+    expect(filtered.items[0]).not.toHaveProperty('seriesName');
+
+    const all = await s.listRecentSummaries({ limit: 10 });
+    expect(all.total).toBe(3);
+    expect(all.items.map((r) => r.id)).toEqual(['iss-c', 'iss-b', 'iss-a']);
+  });
 });

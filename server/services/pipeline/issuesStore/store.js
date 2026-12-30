@@ -92,6 +92,29 @@ const memo = createMemoizedDualStore(
           const wanted = new Set(seriesIds);
           return (await listRaw()).filter((r) => wanted.has(r.seriesId));
         },
+        listRecentSummaries: async ({ limit = 10, statuses = null } = {}) => {
+          if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
+          const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
+          const live = (await listRaw()).filter((r) => r && typeof r === 'object' && r.deleted !== true);
+          const matching = Array.isArray(statuses)
+            ? live.filter((r) => statuses.includes(r.status))
+            : live;
+          const head = [...matching]
+            .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+              || String(b.id || '').localeCompare(String(a.id || '')))
+            .slice(0, safeLimit);
+          return {
+            items: head.map(({ id, seriesId, number, title, status, updatedAt }) => ({
+              id,
+              seriesId,
+              number,
+              title,
+              status,
+              updatedAt,
+            })),
+            total: matching.length,
+          };
+        },
         writeRaw: (id, record) => cs.saveOne(id, record),
       }),
       extendPgBackend: (db) => ({
@@ -102,11 +125,12 @@ const memo = createMemoizedDualStore(
         deleteTombstonesBefore: db.deleteTombstonesBefore,
         listRawBySeries: db.listRawBySeries,
         listRawBySeriesIds: db.listRawBySeriesIds,
+        listRecentSummaries: db.listRecentSummaries,
       }),
       delegateMethods: [
         'listSeriesIdsForIssues', 'getDeletionStatus', 'listLiveIssueSeriesIds',
         'listTombstoneIdsBefore', 'deleteTombstonesBefore',
-        'listRaw', 'listRawBySeries', 'listRawBySeriesIds',
+        'listRaw', 'listRawBySeries', 'listRawBySeriesIds', 'listRecentSummaries',
       ],
     });
 

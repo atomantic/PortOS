@@ -697,4 +697,98 @@ describe('pipeline issues service', () => {
       expect(result.reassigned).toBe(3);
     });
   });
+
+  describe('listRecentIssues', () => {
+    it('projects recent live issues via listRecentSummaries without calling loadAll or listSeriesSummaries', async () => {
+      const alpha = await seriesSvc.createSeries({ name: 'Alpha' });
+      const beta = await seriesSvc.createSeries({ name: 'Beta' });
+      const deletedSeries = await seriesSvc.createSeries({ name: 'Gone' });
+      const first = await svc.createIssue({ seriesId: alpha.id, title: 'First' });
+      const second = await svc.createIssue({ seriesId: beta.id, title: 'Second' });
+      const orphan = await svc.createIssue({ seriesId: deletedSeries.id, title: 'Orphan' });
+      const third = await svc.createIssue({ seriesId: alpha.id, title: 'Third' });
+      await seriesSvc.deleteSeries(deletedSeries.id);
+      await svc.updateIssue(third.id, { status: 'shipped' }, { updatedAt: '2026-04-03T00:00:00.000Z' });
+      await svc.updateIssue(first.id, { status: 'needs-review' }, { updatedAt: '2026-04-02T00:00:00.000Z' });
+      await svc.updateIssue(orphan.id, { status: 'draft' }, { updatedAt: '2026-04-01T12:00:00.000Z' });
+      await svc.updateIssue(second.id, { status: 'draft' }, { updatedAt: '2026-04-01T00:00:00.000Z' });
+
+      const store = svc.issueStore();
+      const loadAllSpy = vi.spyOn(store, 'loadAll');
+      const summariesSpy = vi.spyOn(seriesSvc, 'listSeriesSummaries');
+      const namesSpy = vi.spyOn(seriesSvc, 'listSeriesNames');
+      try {
+        const result = await svc.listRecentIssues({ limit: 2, statuses: ['draft', 'needs-review'] });
+        expect(result.total).toBe(3);
+        expect(result.items).toEqual([
+          {
+            id: first.id, seriesId: alpha.id, seriesName: 'Alpha', number: 1,
+            title: 'First', status: 'needs-review', updatedAt: '2026-04-02T00:00:00.000Z',
+          },
+          {
+            id: orphan.id, seriesId: deletedSeries.id, seriesName: null, number: 1,
+            title: 'Orphan', status: 'draft', updatedAt: '2026-04-01T12:00:00.000Z',
+          },
+        ]);
+        expect(loadAllSpy).not.toHaveBeenCalled();
+        expect(summariesSpy).not.toHaveBeenCalled();
+        expect(namesSpy).toHaveBeenCalledOnce();
+      } finally {
+        loadAllSpy.mockRestore();
+        summariesSpy.mockRestore();
+        namesSpy.mockRestore();
+      }
+    });
+
+    it('returns empty immediately when statuses is an empty array', async () => {
+      const store = svc.issueStore();
+      const summarySpy = vi.spyOn(store, 'listRecentSummaries');
+      try {
+        expect(await svc.listRecentIssues({ limit: 10, statuses: [] })).toEqual({ items: [], total: 0 });
+        expect(summarySpy).not.toHaveBeenCalled();
+      } finally {
+        summarySpy.mockRestore();
+      }
+    });
+
+    it('normalizes scalar fields and skips listSeriesNames when the store supplies seriesName', async () => {
+      const store = svc.issueStore();
+      const summarySpy = vi.spyOn(store, 'listRecentSummaries').mockResolvedValue({
+        items: [
+          {
+            id: 'iss-1', seriesId: 'ser-1', seriesName: 'From PG',
+            number: Number.NaN, title: '  Normalized Title  ', status: 'unknown-status',
+            updatedAt: '2026-04-04T00:00:00.000Z',
+          },
+          {
+            id: 'iss-2', seriesId: 'ser-2', seriesName: null,
+            number: -5, title: 'Negative Number', status: 'running',
+            updatedAt: null,
+          },
+        ],
+        total: 2,
+      });
+      const namesSpy = vi.spyOn(seriesSvc, 'listSeriesNames');
+      try {
+        const result = await svc.listRecentIssues({ limit: 5 });
+        expect(result.total).toBe(2);
+        expect(result.items).toEqual([
+          {
+            id: 'iss-1', seriesId: 'ser-1', seriesName: 'From PG',
+            number: 0, title: 'Normalized Title', status: 'draft',
+            updatedAt: '2026-04-04T00:00:00.000Z',
+          },
+          {
+            id: 'iss-2', seriesId: 'ser-2', seriesName: null,
+            number: 0, title: 'Negative Number', status: 'running',
+            updatedAt: expect.any(String),
+          },
+        ]);
+        expect(namesSpy).not.toHaveBeenCalled();
+      } finally {
+        summarySpy.mockRestore();
+        namesSpy.mockRestore();
+      }
+    });
+  });
 });

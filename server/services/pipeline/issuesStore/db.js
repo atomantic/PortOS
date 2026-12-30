@@ -101,3 +101,44 @@ export async function listRawBySeriesIds(seriesIds, { withHistory = true } = {})
   );
   return rows.map((r) => r.data);
 }
+
+/**
+ * Bounded head of the most recently updated live issues, projected in SQL so
+ * PostgreSQL never transfers stage bodies or tombstones. Uses
+ * `idx_issues_live_updated (updated_at DESC, id DESC) WHERE deleted = FALSE`.
+ */
+export async function listRecentSummaries({ limit = 10, statuses = null } = {}) {
+  if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
+  const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
+  const hasStatuses = Array.isArray(statuses);
+  const statusFilter = hasStatuses ? ' AND i.status = ANY($1::text[])' : '';
+  const limitParam = hasStatuses ? '$2' : '$1';
+  const itemsSql = `SELECT i.id,
+         i.series_id AS "seriesId",
+         s.name AS "seriesName",
+         i.number,
+         i.data->>'title' AS title,
+         i.status,
+         COALESCE(
+           i.data->>'updatedAt',
+           to_char(i.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         ) AS "updatedAt"
+    FROM pipeline_issues AS i
+    LEFT JOIN pipeline_series AS s ON s.id = i.series_id AND s.deleted = FALSE
+   WHERE i.deleted = FALSE${statusFilter}
+   ORDER BY i.updated_at DESC, i.id DESC
+   LIMIT ${limitParam}`;
+  const itemsParams = hasStatuses ? [statuses, safeLimit] : [safeLimit];
+  const countSql = `SELECT COUNT(*)::int AS total
+    FROM pipeline_issues
+   WHERE deleted = FALSE${hasStatuses ? ' AND status = ANY($1::text[])' : ''}`;
+  const countParams = hasStatuses ? [statuses] : [];
+  const [itemsRes, countRes] = await Promise.all([
+    query(itemsSql, itemsParams),
+    query(countSql, countParams),
+  ]);
+  return {
+    items: itemsRes.rows,
+    total: Number(countRes.rows[0]?.total ?? 0),
+  };
+}
