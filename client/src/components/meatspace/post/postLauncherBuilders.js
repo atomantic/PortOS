@@ -72,7 +72,7 @@ const memoryDrillConfig = (enabledMemoryItems, type, count, { dueOnly = false } 
 
 const SOURCE_TO_MODULE = { math: 'mental-math', llm: 'llm-drills', cognitive: 'cognitive', memory: 'memory', learn: 'learn' };
 
-export function collectLauncherDrills(config, reviewReps, memoryItemsState, learnDecksState = { status: 'loading', deckCount: null, dueCount: 0 }) {
+export function collectLauncherDrills(config, reviewReps, memoryItemsState, learnDecksState = { status: 'loading', deckCount: null, dueCount: 0, newAvailableToday: 0 }) {
   // Practice-topic gate (issue #3252). Applied at the SOURCE of every enabled-
   // drill list so a switched-off topic disappears from composed sessions, Quick
   // sessions, domain-focus practice, and the "Up next" actions alike — that's
@@ -125,18 +125,23 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
     : [];
 
   const learnState = typeof learnDecksState === 'number'
-    ? { status: 'unknown', deckCount: null, dueCount: learnDecksState }
-    : (learnDecksState || { status: 'loading', deckCount: null, dueCount: 0 });
+    ? { status: 'unknown', deckCount: null, dueCount: learnDecksState, newAvailableToday: 0 }
+    : (learnDecksState || { status: 'loading', deckCount: null, dueCount: 0, newAvailableToday: 0 });
   const learnDueCount = learnState.status === 'ready' || typeof learnDecksState === 'number'
     ? (learnState.dueCount || 0)
     : 0;
+  const learnNewAvailableToday = learnState.status === 'ready'
+    ? Math.max(0, Number(learnState.newAvailableToday) || 0)
+    : 0;
+  const learnAvailableCount = learnDueCount + learnNewAvailableToday;
 
-  // Learn joins a session only while cards are due, and never asks for more
-  // than are due: extra repetitions are not recall evidence.
-  const enabledLearnDrills = config.learn?.enabled !== false && learnDueCount > 0
+  // Learn joins a session when cards are due or daily new-card slots remain,
+  // clamping count to due + daily-capped new cards so extra unscheduled
+  // repetitions are never served.
+  const enabledLearnDrills = config.learn?.enabled !== false && learnAvailableCount > 0
     ? Object.entries(config.learn?.drillTypes || {})
       .filter(([type, cfg]) => cfg.enabled !== false && topicAllowed(type))
-      .map(([type, cfg]) => [type, { ...cfg, count: Math.min(cfg.count || 10, learnDueCount) }])
+      .map(([type, cfg]) => [type, { ...cfg, count: Math.min(cfg.count || 10, learnAvailableCount) }])
     : [];
 
   // Composed sessions (Full POST / Quick) honor `sessionModules` (issue #2100):
@@ -218,7 +223,7 @@ export function collectLauncherDrills(config, reviewReps, memoryItemsState, lear
 
   return {
     topicAllowed, allowedReviewReps, enabledMathDrills, enabledLlmDrills, enabledCognitiveDrills,
-    enabledMemoryItems, enabledMemoryDrills, dueMemoryItems, dueMemoryDrills, enabledLearnDrills, learnDueCount,
+    enabledMemoryItems, enabledMemoryDrills, dueMemoryItems, dueMemoryDrills, enabledLearnDrills, learnDueCount, learnNewAvailableToday,
     llmProviderId, llmModel, moduleAllowed,
     allEnabledDrills, enabledDomains, sessionEnabledDomains, hasAnyDrills, domainCount,
     hasSessionDrills, compositionExcludesAll, showLearnSetup, showExecutiveControlOptIn,

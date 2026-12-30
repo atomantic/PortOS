@@ -95,18 +95,30 @@ export default function PostDrillRunner({ session }) {
   const [inputValue, setInputValue] = useState('');
   const [blankValues, setBlankValues] = useState({});
   const [hintRevealed, setHintRevealed] = useState(false);
+  const [previewDismissedKey, setPreviewDismissedKey] = useState(null);
   const [timeLeft, setTimeLeft] = useState(0);
   const inputRef = useRef(null);
+  const previewRef = useRef(null);
   const verdictRef = useRef(null);
   const timerRef = useRef(null);
   const timeExpiredRef = useRef(timeExpired);
 
+  const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill?.type);
   const isSequenceDrill = currentDrill?.type === 'memory-sequence';
   // Training and self-paced drills run untimed and show the answer after each question.
   const selfPaced = isTraining || (isSequenceDrill ? isMemorySequenceSelfPaced(currentDrill) : currentDrill?.selfPaced === true);
   const timeLimitMs = (currentDrill?.timeLimitSec || 120) * 1000;
   const totalQuestions = currentDrill?.questions?.length || 0;
   const question = currentDrill?.questions?.[currentQuestionIndex];
+  const questionKey = `${currentDrillIndex}:${currentQuestionIndex}:${question?.cardId ?? ''}`;
+  const showNewCardPreview = state === 'drilling'
+    && isLearnDrill
+    && question?.isNew === true
+    && !lastAnswer
+    && previewDismissedKey !== questionKey;
+  const dismissPreview = useCallback(() => {
+    setPreviewDismissedKey(questionKey);
+  }, [questionKey]);
   const isFillBlankQuestion = currentDrill?.type === 'memory-fill-blank'
     && Array.isArray(question?.answers)
     && question.answers.length > 0;
@@ -153,8 +165,26 @@ export default function PostDrillRunner({ session }) {
   // Auto-focus input and reset per-question hint state on question change
   useEffect(() => {
     setHintRevealed(false);
-    inputRef.current?.focus();
-  }, [currentQuestionIndex, currentDrillIndex]);
+    if (!showNewCardPreview) inputRef.current?.focus();
+  }, [currentQuestionIndex, currentDrillIndex, showNewCardPreview]);
+
+  // Enter advances past the new-card preview to the recall input — using the
+  // same non-button focus + global keydown pattern as the verdict screen so a
+  // held Enter from the prior card cannot skip the preview.
+  useEffect(() => {
+    if (!showNewCardPreview) return undefined;
+    const onKey = (e) => {
+      if (e.key !== 'Enter' || shouldIgnoreGlobalKey(e)) return;
+      e.preventDefault();
+      dismissPreview();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showNewCardPreview, dismissPreview]);
+
+  useEffect(() => {
+    if (showNewCardPreview) previewRef.current?.focus();
+  }, [showNewCardPreview, questionKey]);
 
   // Enter advances past the training verdict — from here rather than from an
   // `autoFocus` on the Next button. The Enter that submitted the answer is still
@@ -219,7 +249,6 @@ export default function PostDrillRunner({ session }) {
 
   // MEMORY_DRILL_TYPES now includes 'memory-fill-blank' (issue #2099/#2116),
   // so the explicit extra check this used to need is gone.
-  const isLearnDrill = LEARN_DRILL_TYPES.includes(currentDrill.type);
   const isTextDrill = isLearnDrill || MEMORY_DRILL_TYPES.includes(currentDrill.type);
   const usesReadingTypography = isLearnDrill || isSequenceDrill;
   const music = isLearnDrill ? musicLearnCard(lastAnswer || question) : null;
@@ -364,6 +393,70 @@ export default function PostDrillRunner({ session }) {
             label="Question progress"
             valueText={`Question ${currentQuestionIndex + 1} of ${totalQuestions} · ${Math.round(progressPct)}%`}
             tone="accent2"
+            track="border"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // First-exposure Learn cards show a brief preview before recall testing.
+  if (showNewCardPreview) {
+    return (
+      <div className="max-w-lg mx-auto space-y-6">
+        <div className="flex items-center justify-between text-sm text-port-text-muted">
+          <span className={isTraining ? 'text-port-accent-2' : ''}>{DRILL_LABELS[currentDrill.type] || currentDrill.type}{isTraining && ' — Training'}</span>
+          <span>Drill {currentDrillIndex + 1} of {drillCount}</span>
+        </div>
+
+        <div ref={previewRef} tabIndex={-1} className="text-center py-8 outline-hidden">
+          <div className="inline-block rounded-full bg-port-accent/15 px-3 py-1 text-xs font-medium text-port-accent mb-3">
+            New card
+          </div>
+          {question?.promptLabel && (
+            <div className="text-sm text-port-text-muted mb-2">{question.promptLabel}</div>
+          )}
+          <div className={`${promptClass} text-port-text`}>
+            {question?.prompt}
+          </div>
+          {question?.color && <ColorSwatch color={question.color} className="mt-4 h-32 w-64 max-w-full" />}
+          <MusicLearnStaff staff={music?.staff} />
+          <div className="mt-6 rounded-lg border border-port-accent/30 bg-port-bg px-4 py-3">
+            <div className="text-xs font-medium text-port-text-muted mb-1">Answer</div>
+            <div className={`${answerClass} text-port-success`}>{question?.expected}</div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={dismissPreview}
+          className={`w-full min-h-11 px-6 py-3 ${isTraining ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2' : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'} font-medium rounded-lg transition-colors`}
+        >
+          Test recall
+        </button>
+
+        {canFinishEarly && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => finishEarly?.()}
+              className="port-btn port-btn-secondary min-h-11 px-4 text-sm"
+            >
+              Finish and save
+            </button>
+          </div>
+        )}
+
+        <div className="space-y-1">
+          <div className="flex justify-between text-xs text-port-text-muted">
+            <span>Question {currentQuestionIndex + 1} of {totalQuestions}</span>
+            <span>{Math.round(progressPct)}%</span>
+          </div>
+          <ProgressBar
+            percent={progressPct}
+            label="Question progress"
+            valueText={`Question ${currentQuestionIndex + 1} of ${totalQuestions} · ${Math.round(progressPct)}%`}
+            tone={isTraining ? 'accent2' : 'accent'}
             track="border"
           />
         </div>

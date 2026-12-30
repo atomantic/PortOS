@@ -2128,43 +2128,70 @@ describe('learn-due direct launcher routing', () => {
     await waitFor(() => expect(container.querySelector('a[href="/post/learn"]')).toBeTruthy());
   });
 
-  it('excludes Learn from composed Quick and Full sessions when only unintroduced new cards exist, and prioritizes it when dueCount > 0', () => {
+  it('includes capped new Learn cards when dueCount is 0, backfills due+new, and excludes Learn when quota is exhausted or disabled', () => {
     const configWithLearn = {
       ...learnEnabledConfig,
       sessionModules: ['mental-math', 'cognitive', 'learn'],
       cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true, length: 20 } } },
     };
 
-    const unintroducedCatalog = collectLauncherDrills(
+    // 0 due, 5 new available today -> included with count clamped to newAvailableToday.
+    const newOnlyCatalog = collectLauncherDrills(
       configWithLearn,
       [],
       { status: 'ready', items: [] },
-      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94 },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94, newAvailableToday: 5 },
     );
-    expect(unintroducedCatalog.enabledLearnDrills).toEqual([]);
-    expect(unintroducedCatalog.sessionEnabledDomains.learn).toBeUndefined();
-    expect(buildFullSessionDrills(unintroducedCatalog).some(d => d.type === 'learn-cards')).toBe(false);
-    const unintroducedQuick = buildLauncherQuickPlan(unintroducedCatalog, {
+    expect(newOnlyCatalog.enabledLearnDrills).toEqual([['learn-cards', expect.objectContaining({ count: 5 })]]);
+    expect(newOnlyCatalog.sessionEnabledDomains.learn).toHaveLength(1);
+    expect(buildFullSessionDrills(newOnlyCatalog)).toContainEqual(expect.objectContaining({
+      type: 'learn-cards',
+      domain: 'learn',
+      config: { count: 5 },
+    }));
+    const newOnlyQuick = buildLauncherQuickPlan(newOnlyCatalog, {
+      recommendations: [{ kind: 'weak-skill', drillType: 'multiplication' }],
+      quickDurationMin: 5,
+      recentSessions: [],
+      recentPractice: null,
+    });
+    expect(newOnlyQuick.withinBudget).toBe(true);
+    expect(newOnlyQuick.selected.some(c => c.type === 'learn-cards')).toBe(true);
+    expect(newOnlyQuick.selected.find(c => c.type === 'learn-cards').quickConfig).toEqual({ count: 5 });
+
+    // 0 due, 0 new available today (daily cap reached) -> excluded from composed sessions.
+    const capExhaustedCatalog = collectLauncherDrills(
+      configWithLearn,
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 89, newAvailableToday: 0 },
+    );
+    expect(capExhaustedCatalog.enabledLearnDrills).toEqual([]);
+    expect(capExhaustedCatalog.sessionEnabledDomains.learn).toBeUndefined();
+    expect(buildFullSessionDrills(capExhaustedCatalog).some(d => d.type === 'learn-cards')).toBe(false);
+    const capExhaustedQuick = buildLauncherQuickPlan(capExhaustedCatalog, {
       recommendations: [],
       quickDurationMin: 3,
       recentSessions: [],
       recentPractice: null,
     });
-    expect(unintroducedQuick.selected.some(c => c.type === 'learn-cards')).toBe(false);
+    expect(capExhaustedQuick.selected.some(c => c.type === 'learn-cards')).toBe(false);
 
-    const dueCatalog = collectLauncherDrills(
+    // 2 due + 5 new available today with cfg.count=10 -> count clamps to Math.min(10, 2 + 5) = 7,
+    // and Quick prioritizes Learn ahead of non-due domains because dueCount > 0.
+    const dueAndNewCatalog = collectLauncherDrills(
       configWithLearn,
       [],
       { status: 'ready', items: [] },
-      { status: 'ready', deckCount: 3, dueCount: 2, newCount: 92 },
+      { status: 'ready', deckCount: 3, dueCount: 2, newCount: 92, newAvailableToday: 5 },
     );
-    expect(dueCatalog.enabledLearnDrills).toEqual([['learn-cards', expect.objectContaining({ count: 2 })]]);
-    expect(buildFullSessionDrills(dueCatalog)).toContainEqual(expect.objectContaining({
+    expect(dueAndNewCatalog.enabledLearnDrills).toEqual([['learn-cards', expect.objectContaining({ count: 7 })]]);
+    expect(buildFullSessionDrills(dueAndNewCatalog)).toContainEqual(expect.objectContaining({
       type: 'learn-cards',
       domain: 'learn',
-      config: { count: 2 },
+      config: { count: 7 },
     }));
-    const dueQuick = buildLauncherQuickPlan(dueCatalog, {
+    const dueQuick = buildLauncherQuickPlan(dueAndNewCatalog, {
       recommendations: [{ kind: 'weak-skill', drillType: 'multiplication' }],
       quickDurationMin: 3,
       recentSessions: [],
@@ -2172,6 +2199,32 @@ describe('learn-due direct launcher routing', () => {
     });
     expect(dueQuick.selected[0].type).toBe('multiplication');
     expect(dueQuick.selected[1].type).toBe('learn-cards');
-    expect(dueQuick.selected[1].quickConfig).toEqual({ count: 2 });
+    expect(dueQuick.selected[1].quickConfig).toEqual({ count: 5 });
+
+    // Opt-out guardrails: Learn excluded when module disabled, topic disabled, or absent from sessionModules.
+    const excludedFromModules = collectLauncherDrills(
+      { ...configWithLearn, sessionModules: ['mental-math', 'cognitive'] },
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94, newAvailableToday: 5 },
+    );
+    expect(excludedFromModules.sessionEnabledDomains.learn).toBeUndefined();
+    expect(buildFullSessionDrills(excludedFromModules).some(d => d.type === 'learn-cards')).toBe(false);
+
+    const disabledModule = collectLauncherDrills(
+      { ...configWithLearn, learn: { ...configWithLearn.learn, enabled: false } },
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94, newAvailableToday: 5 },
+    );
+    expect(disabledModule.enabledLearnDrills).toEqual([]);
+
+    const disabledTopic = collectLauncherDrills(
+      { ...configWithLearn, topics: { learn: { enabled: false } } },
+      [],
+      { status: 'ready', items: [] },
+      { status: 'ready', deckCount: 3, dueCount: 0, newCount: 94, newAvailableToday: 5 },
+    );
+    expect(disabledTopic.enabledLearnDrills).toEqual([]);
   });
 });

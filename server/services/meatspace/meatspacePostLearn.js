@@ -284,6 +284,7 @@ export async function generateLearnDrill({ count = DEFAULT_COUNT, deckId } = {},
       promptLabel: deckTitle,
       expected: card.answer,
       cardId: card.id,
+      ...(!card.firstPracticedAt ? { isNew: true } : {}),
       ...(card.color ? { color: card.color } : {}),
       ...(card.accept ? { accept: card.accept } : {}),
     })),
@@ -324,11 +325,27 @@ export async function scoreLearnTasks(tasks) {
   });
 }
 
+function introduceCard(card, now) {
+  const nowIso = now.toISOString();
+  card.firstPracticedAt = nowIso;
+  card.review = {
+    ...card.review,
+    lastPracticedAt: nowIso,
+    reviewStage: 0,
+    status: 'fresh',
+    nextReviewAt: new Date(now.getTime() + INTERVALS_DAYS[0] * DAY_MS).toISOString(),
+    verificationPasses: 1,
+  };
+}
+
 function reviewCard(card, passed, now) {
+  if (!card.firstPracticedAt) {
+    introduceCard(card, now);
+    return;
+  }
   const nowIso = now.toISOString();
   card.review = applyReviewResult(card.review, passed, now, LEARN_REVIEW_PLAN);
-  if (!card.firstPracticedAt) card.firstPracticedAt = nowIso;
-  else if (!card.weekCheck && now.getTime() - Date.parse(card.firstPracticedAt) >= LEARN_RETENTION_DAYS * DAY_MS) {
+  if (!card.weekCheck && now.getTime() - Date.parse(card.firstPracticedAt) >= LEARN_RETENTION_DAYS * DAY_MS) {
     card.weekCheck = { at: nowIso, passed };
   }
 }

@@ -636,5 +636,72 @@ describe('due review vs daily-capped new-card intake', () => {
     const extraDrill = await generateLearnDrill({ count: 10, deckId: 'deck-a' }, now);
     expect(extraDrill.extraPractice).toBe(true);
     expect(extraDrill.questions.map(q => q.cardId).sort()).toEqual(['due-1', 'due-2']);
+    expect(extraDrill.questions.every(q => q.isNew === undefined)).toBe(true);
+  });
+
+  it('tags unintroduced cards with isNew: true in generateLearnDrill and omits isNew for due cards', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    state.decks = [{
+      id: 'deck-mix',
+      title: 'Mixed Deck',
+      createdAt: '2026-03-01T12:00:00.000Z',
+      cards: [
+        makeIntroducedCard('due-1', 1, '2026-03-01T12:00:00.000Z', '2026-03-04T12:00:00.000Z'),
+        makeNewCard('new-1', 1),
+        makeNewCard('new-2', 2),
+      ],
+    }];
+
+    const drill = await generateLearnDrill({ count: 3 }, now);
+    expect(drill.extraPractice).toBe(false);
+    expect(drill.questions.map(q => ({ cardId: q.cardId, isNew: q.isNew }))).toEqual([
+      { cardId: 'due-1', isNew: undefined },
+      { cardId: 'new-1', isNew: true },
+      { cardId: 'new-2', isNew: true },
+    ]);
+  });
+
+  it('introduces unseen cards as fresh scheduled 1 day out without logging failed needs-refresh reviews', async () => {
+    const now = new Date('2026-03-05T15:00:00.000Z');
+    const expectedNextReview = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    state.decks = [{
+      id: 'deck-intro',
+      title: 'Intro Deck',
+      createdAt: '2026-03-01T12:00:00.000Z',
+      cards: [
+        makeNewCard('new-pass', 1),
+        makeNewCard('new-miss', 2),
+        makeIntroducedCard('due-miss', 3, '2026-03-01T12:00:00.000Z', '2026-03-04T12:00:00.000Z'),
+      ],
+    }];
+
+    const result = await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: [
+        { cardId: 'new-pass', correct: true },
+        { cardId: 'new-miss', correct: false },
+        { cardId: 'due-miss', correct: false },
+      ],
+    }], now);
+    expect(result).toEqual({ reviewed: 3 });
+
+    const byId = new Map(state.decks[0].cards.map(c => [c.id, c]));
+    for (const id of ['new-pass', 'new-miss']) {
+      const card = byId.get(id);
+      expect(card.firstPracticedAt).toBe(now.toISOString());
+      expect(card.review).toMatchObject({
+        reviewStage: 0,
+        status: 'fresh',
+        nextReviewAt: expectedNextReview,
+        reviewHistory: [],
+      });
+    }
+    // Existing due cards still record failed recall reviews and flip to needs-refresh.
+    const dueMissed = byId.get('due-miss');
+    expect(dueMissed.review.status).toBe('needs-refresh');
+    expect(dueMissed.review.reviewHistory.at(-1)).toMatchObject({
+      date: now.toISOString(),
+      passed: false,
+    });
   });
 });

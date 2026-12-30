@@ -326,7 +326,9 @@ describe('Learn scheduling and scoring', () => {
     const seenCard = storedAfterTrain.cards.find(c => c.id === trainQuestions[0].cardId);
     const unseenCards = storedAfterTrain.cards.filter(c => c.id !== trainQuestions[0].cardId);
     expect(seenCard.firstPracticedAt).toBeTruthy();
-    expect(seenCard.review.reviewHistory).toHaveLength(1);
+    expect(seenCard.review.status).toBe('fresh');
+    expect(seenCard.review.reviewStage).toBe(0);
+    expect(seenCard.review.reviewHistory).toHaveLength(0);
     for (const card of unseenCards) {
       expect(card.firstPracticedAt).toBeNull();
       expect(card.weekCheck).toBeNull();
@@ -356,8 +358,9 @@ describe('Learn scheduling and scoring', () => {
     const storedAfterScored = JSON.parse(await readFile(decksFile(), 'utf8')).decks.find(d => d.id === deck.id);
     const skippedCard = storedAfterScored.cards.find(c => c.id === scoredQuestions[0].cardId);
     expect(skippedCard.firstPracticedAt).toBeTruthy();
-    expect(skippedCard.review.reviewHistory).toHaveLength(1);
-    expect(skippedCard.review.reviewHistory[0].passed).toBe(false);
+    expect(skippedCard.review.status).toBe('fresh');
+    expect(skippedCard.review.reviewStage).toBe(0);
+    expect(skippedCard.review.reviewHistory).toHaveLength(0);
     const stillUnseen = storedAfterScored.cards.filter(c => !new Set([trainQuestions[0].cardId, scoredQuestions[0].cardId]).has(c.id));
     expect(stillUnseen).toHaveLength(8);
     for (const card of stillUnseen) {

@@ -256,6 +256,64 @@ describe('PostDrillRunner Learn cards', () => {
     rerender(<PostDrillRunner session={session({ lastAnswer: { prompt: 'Name this color', expected: 'teal', answered: null, correct: false, color } })} />);
     expect(screen.getByRole('img', { name: 'Color #008080' })).toBeInTheDocument();
   });
+
+  it('shows a preview card for isNew questions and transitions to recall on click or Enter', () => {
+    const props = session({
+      currentDrill: {
+        type: 'learn-cards',
+        selfPaced: true,
+        questions: [
+          { prompt: 'Name this color', promptLabel: 'Color names', expected: 'teal', color: '#008080', cardId: 'card-new-1', isNew: true },
+          { prompt: 'Capital of France', promptLabel: 'Geography', expected: 'Paris', cardId: 'card-new-2', isNew: true },
+        ],
+      },
+    });
+    const { rerender } = render(<PostDrillRunner session={props} />);
+
+    // First new card renders preview with prompt, answer, and color swatch, without recall input.
+    expect(screen.getByText('New card')).toBeInTheDocument();
+    expect(screen.getByText('Color names')).toBeInTheDocument();
+    expect(screen.getByText('Name this color')).toBeInTheDocument();
+    expect(screen.getByText('teal')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Color #008080' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+
+    // Clicking "Test recall" transitions to recall input and focuses it.
+    fireEvent.click(screen.getByRole('button', { name: 'Test recall' }));
+    expect(screen.queryByText('New card')).toBeNull();
+    expect(screen.queryByText('teal')).toBeNull();
+    const input = screen.getByLabelText('Your answer');
+    expect(document.activeElement).toBe(input);
+
+    // Advancing to the second isNew card shows its preview immediately and dismisses on Enter.
+    rerender(<PostDrillRunner session={{ ...props, currentQuestionIndex: 1 }} />);
+    expect(screen.getByText('New card')).toBeInTheDocument();
+    expect(screen.getByText('Capital of France')).toBeInTheDocument();
+    expect(screen.getByText('Paris')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(screen.queryByText('New card')).toBeNull();
+    expect(screen.getByLabelText('Your answer')).toBeInTheDocument();
+  });
+
+  it('shows the music staff and answer during preview for an isNew music card before showing choices', () => {
+    const props = session({
+      currentDrill: {
+        type: 'learn-cards',
+        selfPaced: true,
+        questions: [{ prompt: 'Chord quality, root first: E G B', expected: 'minor', cardId: 'card-music-1', isNew: true }],
+      },
+    });
+    render(<PostDrillRunner session={props} />);
+
+    expect(screen.getByText('New card')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Treble staff, E, G, B' })).toBeInTheDocument();
+    expect(screen.getByText('minor')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Choose an answer' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test recall' }));
+    expect(screen.queryByText('New card')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Choose an answer' })).toBeInTheDocument();
+  });
 });
 
 describe('Music Learn recognition drills', () => {
