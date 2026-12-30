@@ -37,8 +37,10 @@ const INFRA_STEP = /^(set up job|initialize containers|complete job|pull |build 
 const TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/;
 // Vitest's terminal `FAIL  <project> <path> > suite > test` (hosted CI colours the project, which
 // prints as a bare word once control characters are stripped; `|project|` and `[project]` also
-// occur), the file-level `FAIL  <path> [ <path> ]`, and run-ci-tests' structured `FAIL <abs path> > name`.
-const FAIL_LINE = /^FAIL\s+(?:(?:\|[^|]*\||\[[^\]]*\]|[A-Za-z][\w-]*)\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.*)|\s+\[.*\])?$/;
+// occur), the file-level `FAIL  <path> [ <path> ]`, and run-ci-tests' structured `FAIL <path> > name`.
+// Only the structured form has exactly one space after FAIL (the first capture); its path is absolute
+// or, for suite errors, relative to the repository, where Vitest's is relative to its workspace.
+const FAIL_LINE = /^FAIL(\s+)(?:(?:\|[^|]*\||\[[^\]]*\]|[A-Za-z][\w-]*)\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.*)|\s+\[.*\])?$/;
 const CHECKOUT_PREFIX = /^(?:[A-Za-z]:)?\/(?:(?:home|Users)\/runner\/work|a|__w)\/[^/]+\/[^/]+\//;
 
 /**
@@ -81,7 +83,7 @@ const hasFlakyTests = (job) => job?.conclusion === 'success'
  * A repo-relative test path, or null when it cannot be placed: unsafe characters, an escape from
  * the repo, or a workspace-relative path printed by a job whose workspace is unknown.
  */
-function repoRelativeTestPath(printed, jobName) {
+function repoRelativeTestPath(printed, jobName, structured) {
   let path = String(printed || '').replace(/\\/g, '/');
   const absolute = CHECKOUT_PREFIX.test(path);
   path = path.replace(CHECKOUT_PREFIX, '');
@@ -89,7 +91,8 @@ function repoRelativeTestPath(printed, jobName) {
   const climbed = path.startsWith('../');
   path = path.replace(/^(?:\.\.\/|\.\/)/, '');
   if (path.startsWith('/') || path.split('/').includes('..') || !SAFE_PATH.test(path)) return null;
-  if (absolute || /^(server|client)\//.test(path) || (climbed && /^(scripts|lib|autofixer|browser|docs)\//.test(path))) return path;
+  // `server/scripts/` and `server/lib/` hold tests too, so the printed form decides what a root prefix means.
+  if (absolute || /^(server|client)\//.test(path) || ((climbed || structured) && /^(scripts|lib|autofixer|browser|docs)\//.test(path))) return path;
   const workspace = workspaceForJob(jobName);
   return workspace ? `${workspace}/${path}` : null;
 }
@@ -124,12 +127,13 @@ export function extractFailingTests(log, jobName) {
     const text = stripVTControlCharacters(lines[index]).replace(TIMESTAMP_PREFIX, '').trim();
     const match = FAIL_LINE.exec(text);
     if (!match) continue;
-    const file = repoRelativeTestPath(match[1], jobName);
+    const [, gap, printed, title] = match;
+    const file = repoRelativeTestPath(printed, jobName, gap === ' ');
     if (!file) {
       unplaced = true;
       continue;
     }
-    const name = sanitizeLogText(match[2], MAX_NAME_CHARS);
+    const name = sanitizeLogText(title, MAX_NAME_CHARS);
     let message = '';
     for (let next = index + 1; next < Math.min(lines.length, index + 12); next += 1) {
       const candidate = stripVTControlCharacters(lines[next]).replace(TIMESTAMP_PREFIX, '').trim();

@@ -88,6 +88,50 @@ describe('updater fixture setup concurrency and diagnostics', () => {
     expect(drained.sort()).toEqual(['inFlightSibling', 'stalledCase']);
   });
 
+  it('gives each queued case its own deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const completed = [];
+      const run = runFixtureSetup(
+        [['first', {}], ['second', {}], ['third', {}]],
+        async (name) => {
+          await new Promise(resolve => setTimeout(resolve, 60));
+          completed.push(name);
+        },
+        { concurrency: 1, deadlineMs: 100, drainMs: 10 },
+      );
+      await Promise.all([expect(run).resolves.toBeUndefined(), vi.advanceTimersByTimeAsync(180)]);
+      expect(completed).toEqual(['first', 'second', 'third']);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names a late queued case that outlives its own deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const run = runFixtureSetup(
+        [['first', {}], ['second', {}], ['hung', {}]],
+        async (name, _options, { setStage }) => {
+          setStage('run updater (manual)');
+          // The hung case ignores the abort, so the drain has to give up on it.
+          await new Promise(resolve => { if (name !== 'hung') setTimeout(resolve, 60); });
+        },
+        { concurrency: 1, deadlineMs: 100, drainMs: 10 },
+      );
+      await Promise.all([
+        expect(run).rejects.toThrow(
+          'Updater fixture setup timed out after 100ms (concurrency=1, completed=2/3, pending=0): stalled=[hung (run updater (manual), 100ms)]',
+        ),
+        vi.advanceTimersByTimeAsync(230),
+      ]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shares two fixture slots across queues and cancels an extra waiter', async () => {
     const root = mkdtempSync(join(tmpdir(), 'update-slots-'));
     const controller = new AbortController();

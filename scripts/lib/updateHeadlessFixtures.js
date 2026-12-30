@@ -35,12 +35,11 @@ const STUB_SCRIPTS = [
 const WINDOWS_FIXTURE_CONCURRENCY_CAP = 2;
 const MIN_FIXTURE_CONCURRENCY = 2;
 const DEFAULT_WORKER_BUDGET = 4;
-const SHARED_SETUP_HOOK_TIMEOUT_MS = 180000;
-const SHARED_SETUP_DEADLINE_MS = 165000;
-const SHARED_SETUP_DRAIN_MS = 10000;
-// A Windows slot holder is one fixture of another suite's shared setup, whose
-// hook timeout bounds it, so a waiter outside that setup needs the same budget.
-export const WINDOWS_FIXTURE_SLOT_WAIT_MS = SHARED_SETUP_HOOK_TIMEOUT_MS;
+const CASE_SETUP_DEADLINE_MS = 165000;
+const CASE_SETUP_DRAIN_MS = 10000;
+// A Windows slot holder is one case of another suite's shared setup, bounded by
+// its deadline and drain, so a waiter outside that setup needs the same budget.
+export const WINDOWS_FIXTURE_SLOT_WAIT_MS = CASE_SETUP_DEADLINE_MS + CASE_SETUP_DRAIN_MS;
 
 function parsePositiveInt(value) {
   if (typeof value === 'number') return Number.isInteger(value) && value >= 1 ? value : null;
@@ -606,8 +605,8 @@ export function runUpdate(sandbox, { onStart, automatic = false, interrupt = fal
 
 export async function runFixtureSetup(entries, runCase, {
   concurrency,
-  deadlineMs = SHARED_SETUP_DEADLINE_MS,
-  drainMs = SHARED_SETUP_DRAIN_MS,
+  deadlineMs = CASE_SETUP_DEADLINE_MS,
+  drainMs = CASE_SETUP_DRAIN_MS,
   now = Date.now,
   onController,
 } = {}) {
@@ -619,11 +618,26 @@ export async function runFixtureSetup(entries, runCase, {
   let nextIndex = 0;
   let timedOut = false;
   let stalledSnapshot = [];
+  const deadline = Promise.withResolvers();
+
+  const expire = () => {
+    timedOut = true;
+    const timestamp = now();
+    stalledSnapshot = [...active.entries()].map(([name, info]) => ({
+      name,
+      stage: info.stage,
+      elapsedMs: Math.max(0, timestamp - info.startedAt),
+    }));
+    // One report per run: a later case deadline must not replace this snapshot.
+    for (const { timer } of active.values()) clearTimeout(timer);
+    controller.abort();
+    deadline.resolve();
+  };
 
   const worker = async () => {
     while (nextIndex < entries.length && !controller.signal.aborted) {
       const [name, options] = entries[nextIndex++];
-      const state = { stage: 'starting', startedAt: now() };
+      const state = { stage: 'starting', startedAt: now(), timer: setTimeout(expire, deadlineMs) };
       active.set(name, state);
       const setStage = (stage) => { state.stage = stage; };
       try {
@@ -635,6 +649,7 @@ export async function runFixtureSetup(entries, runCase, {
           if (!controller.signal.aborted) controller.abort();
         }
       } finally {
+        clearTimeout(state.timer);
         active.delete(name);
       }
     }
@@ -643,23 +658,7 @@ export async function runFixtureSetup(entries, runCase, {
   const workersPromise = Promise.all(Array.from({ length: limit }, () => worker()));
   onController?.({ controller, drain: workersPromise });
 
-  let deadlineTimer;
-  const deadlinePromise = new Promise((resolve) => {
-    deadlineTimer = setTimeout(() => {
-      timedOut = true;
-      const timestamp = now();
-      stalledSnapshot = [...active.entries()].map(([name, info]) => ({
-        name,
-        stage: info.stage,
-        elapsedMs: Math.max(0, timestamp - info.startedAt),
-      }));
-      controller.abort();
-      resolve();
-    }, deadlineMs);
-  });
-
-  await Promise.race([workersPromise, deadlinePromise]);
-  clearTimeout(deadlineTimer);
+  await Promise.race([workersPromise, deadline.promise]);
 
   if (timedOut) {
     let drainTimer;
@@ -718,7 +717,7 @@ export const pm2Calls = (sandbox) =>
 
 // The three suites run in separate Windows workers. Share the existing host
 // cap within the Vitest run so an idle worker's slot can serve another suite.
-// A crashed worker's claim remains until run teardown. The setup deadline
+// A crashed worker's claim remains until run teardown. The case setup deadline
 // bounds waiters, and no process can reclaim the slot while children may live.
 export async function withWindowsFixtureSlot(run, signal, root = tmpdir()) {
   while (!signal?.aborted) {
@@ -745,6 +744,9 @@ export function registerUpdateFixtures(cases) {
   const sandboxes = {};
   const results = {};
   let setupLifecycle = null;
+  // Cases may run one at a time, so the hook outlasts every case's deadline and
+  // drain: the named report always fires before Vitest's bare hook timeout.
+  const hookTimeoutMs = Object.keys(cases).length * (CASE_SETUP_DEADLINE_MS + CASE_SETUP_DRAIN_MS);
 
   beforeAll(async () => {
     const entries = Object.entries(cases);
@@ -771,14 +773,12 @@ export function registerUpdateFixtures(cases) {
         return withWindowsFixtureSlot(run, signal);
       }, {
         concurrency,
-        deadlineMs: SHARED_SETUP_DEADLINE_MS,
-        drainMs: SHARED_SETUP_DRAIN_MS,
         onController: lifecycle => { setupLifecycle = lifecycle; },
       });
     } finally {
       setupFinished = true;
     }
-  }, SHARED_SETUP_HOOK_TIMEOUT_MS);
+  }, hookTimeoutMs);
 
   afterAll(async () => {
     if (setupLifecycle) {
@@ -787,7 +787,7 @@ export function registerUpdateFixtures(cases) {
       await Promise.race([
         setupLifecycle.drain,
         new Promise((resolve) => {
-          drainTimer = setTimeout(resolve, SHARED_SETUP_DRAIN_MS);
+          drainTimer = setTimeout(resolve, CASE_SETUP_DRAIN_MS);
         }),
       ]);
       clearTimeout(drainTimer);
