@@ -92,6 +92,8 @@ import { getActiveApps } from '../apps.js';
 import { getTaskInputHook } from '../taskTypeHooks.js';
 import { getDueTasks, getPerpetualDrainState, recordPerpetualDispatch, recordPerpetualStall } from '../taskSchedule.js';
 import { emitLog } from './cosEvents.js';
+import { storedForm } from '../../lib/cos/cosTaskRows.js';
+import { STITCH_EVALUATION_DELIVERY, applyStitchEvaluationDelivery } from '../../lib/stitchEvaluationTypes.js';
 import { prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
 import { PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD, queueEligibleImprovementTasks } from './cosImprovementTasks.js';
 
@@ -123,6 +125,22 @@ beforeEach(() => {
   prepareAppIssueClaimMock.mockImplementation(async () => state.preflight);
 });
 
+it('persists the immutable Stitch delivery at genuine managed-app generation even when schedule sanitization or stale overrides omit it', async () => {
+  state.interval = { type: 'on-demand', enabled: true, taskMetadata: { useWorktree: true, openPR: true, fileIssues: true } };
+  state.appOverrides = { 'stitch-evaluation': { taskMetadata: { useWorktree: true, simplify: true } } };
+  const hook = vi.fn(async () => ({ prompt: 'Prepared whole app cohort', hookMetadata: { stitchEvaluationId: 'evaluation-receipt' } }));
+  getTaskInputHook.mockResolvedValueOnce(hook);
+  const result = await prepareManagedAppImprovementTask('stitch-evaluation', APP, COS_STATE, { skipPreconditions: true, onDemand: true });
+  expect(result.skip).toBeNull();
+  expect(result.task).toMatchObject({ taskType: 'internal', status: 'pending',
+    metadata: { app: APP.id, analysisType: 'stitch-evaluation', stitchEvaluationId: 'evaluation-receipt', ...STITCH_EVALUATION_DELIVERY } });
+  expect(result.task.metadata).not.toHaveProperty('pipeline');
+  const persisted = storedForm(result.task, 'internal');
+  expect(persisted.metadata).toMatchObject(STITCH_EVALUATION_DELIVERY);
+  const dispatchMetadata = structuredClone(persisted.metadata);
+  applyStitchEvaluationDelivery(dispatchMetadata);
+  expect(dispatchMetadata).toEqual(persisted.metadata);
+});
 describe('scheduled claim-work pre-selection and server provisioning', () => {
   it('pre-pins, prefetches, and enables server checkout for the top eligible non-epic issue', async () => {
     const res = await prepareManagedAppImprovementTask('claim-work', APP, COS_STATE);

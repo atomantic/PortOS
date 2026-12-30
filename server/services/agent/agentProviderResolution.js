@@ -19,7 +19,7 @@ import { isCompositeProviderId } from '../../lib/provider/providerRef.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
-import { isStitchEvaluationTask, STITCH_EVALUATION_DELIVERY } from '../../lib/stitchEvaluationTypes.js';
+import { isStitchEvaluationTask, applyStitchEvaluationDelivery } from '../../lib/stitchEvaluationTypes.js';
 import { supportsPublicReviewProvider } from '../../lib/provider/providerVendors.js';
 
 import { MODEL_TIERS } from '../../lib/aiToolkit/constants.js';
@@ -48,8 +48,7 @@ import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
  */
 export async function resolveAgentProviderAndModel(task) {
   if (isStitchEvaluationTask(task)) {
-    Object.assign(task.metadata, STITCH_EVALUATION_DELIVERY);
-    delete task.metadata.pipeline;
+    applyStitchEvaluationDelivery(task.metadata);
     return resolvePublicReviewAgentProvider(task, 'no-tool');
   }
   if (task?.metadata?.videoProduction) {
