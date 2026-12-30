@@ -20,7 +20,7 @@ import {
 } from '../lib/falImageModels.js';
 
 /** Public model search. No API key: favoriting is unused, and the key must not ride on this list. */
-export const FAL_IMAGE_CATALOG_SOURCE = 'https://api.fal.ai/v1/models';
+const FAL_IMAGE_CATALOG_SOURCE = 'https://api.fal.ai/v1/models';
 const SCHEMA_SOURCE = 'https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=';
 const CATEGORIES = Object.freeze(['text-to-image', 'image-to-image']);
 const TTL = 24 * 60 * 60 * 1000;

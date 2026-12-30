@@ -74,7 +74,36 @@ describe('summarizeDrillTrends', () => {
 });
 
 describe('summarizeDifficulty', () => {
-  it('exposes level and floorLevel for ladders and filters mathLadders and cognitive keys by built-in enums', () => {
+  const missingLadder = {
+    status: 'unavailable',
+    reason: 'ladder-progress-unavailable',
+    level: null,
+    floorLevel: null,
+  };
+  const disabledMissingLadder = {
+    status: 'disabled',
+    level: null,
+    floorLevel: null,
+  };
+  const canonicalMath = (overrides = {}, fallback = missingLadder) => ({
+    'doubling-chain': fallback,
+    estimation: fallback,
+    'serial-subtraction': fallback,
+    ...overrides,
+  });
+  const canonicalCognitive = (overrides = {}, fallback = missingLadder) => ({
+    'digit-span': fallback,
+    flanker: fallback,
+    'go-no-go': fallback,
+    'mental-rotation': fallback,
+    'n-back': fallback,
+    'schulte-table': fallback,
+    stroop: fallback,
+    'task-switching': fallback,
+    ...overrides,
+  });
+
+  it('emits canonical math and cognitive ladders, excludes reaction-time and non-enum keys, and reports missing entries', () => {
     expect(summarizeDifficulty({
       multiplication: { level: 3, floorLevel: 2, description: '2x2-digit' },
       powers: { level: 2, floorLevel: 1, description: 'Double up' },
@@ -87,34 +116,39 @@ describe('summarizeDifficulty', () => {
       },
       cognitive: {
         'n-back': { level: 4, floorLevel: 3, label: 'ignored' },
+        'reaction-time': { level: 2, floorLevel: 1 },
         'custom-secret-key': { level: 9, floorLevel: 9 },
       },
     })).toEqual({
       multiplication: { level: 3, floorLevel: 2 },
       powers: { level: 2, floorLevel: 1 },
       appliedNumeracy: { level: 2, floorLevel: 1 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { level: 2, floorLevel: 1 },
         estimation: { level: 3, floorLevel: 2 },
         'serial-subtraction': { level: 1, floorLevel: 1 },
-      },
-      cognitive: { 'n-back': { level: 4, floorLevel: 3 } },
+      }),
+      cognitive: canonicalCognitive({
+        'n-back': { level: 4, floorLevel: 3 },
+      }),
       morse: null,
     });
-
-    const missingLadder = {
-      status: 'unavailable',
-      reason: 'ladder-progress-unavailable',
-      level: null,
-      floorLevel: null,
-    };
 
     expect(summarizeDifficulty({ appliedNumeracy: { level: null, floorLevel: null } })).toEqual({
       multiplication: missingLadder,
       powers: missingLadder,
       appliedNumeracy: { level: null, floorLevel: null },
-      mathLadders: {},
-      cognitive: {},
+      mathLadders: canonicalMath(),
+      cognitive: canonicalCognitive(),
+      morse: null,
+    });
+
+    expect(summarizeDifficulty(null)).toEqual({
+      multiplication: missingLadder,
+      powers: missingLadder,
+      appliedNumeracy: missingLadder,
+      mathLadders: canonicalMath(),
+      cognitive: canonicalCognitive(),
       morse: null,
     });
 
@@ -134,26 +168,24 @@ describe('summarizeDifficulty', () => {
       multiplication: missingLadder,
       powers: missingLadder,
       appliedNumeracy: missingLadder,
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { level: 1, floorLevel: 2, recovering: true },
         estimation: { level: 0, floorLevel: 0 },
         'serial-subtraction': missingLadder,
-      },
-      cognitive: {
-        'n-back': missingLadder,
-      },
+      }),
+      cognitive: canonicalCognitive(),
       morse: null,
     });
   });
 
-  it('marks disabled drills and modules as disabled, enabled level-0 drills as ok, and unreadable config as unavailable', () => {
+  it('marks disabled drills and modules as disabled before checking missing entries, enabled level-0 drills as ok, and unreadable config as unavailable', () => {
     const mastery = {
       multiplication: { level: 0, floorLevel: 0 },
       powers: { level: 1, floorLevel: 0 },
       appliedNumeracy: { level: 0, floorLevel: 0 },
       mathLadders: {
         'doubling-chain': { level: 0, floorLevel: 0 },
-        estimation: { level: 1, floorLevel: 0 },
+        estimation: { level: 1, floorLevel: 0, recovery: { active: true } },
       },
       cognitive: {
         'n-back': { level: 0, floorLevel: 0 },
@@ -171,6 +203,7 @@ describe('summarizeDifficulty', () => {
           'applied-numeracy': { enabled: true },
           'doubling-chain': { enabled: true },
           estimation: { enabled: false },
+          'serial-subtraction': { enabled: false },
         },
       },
       cognitive: {
@@ -180,6 +213,7 @@ describe('summarizeDifficulty', () => {
           'task-switching': { enabled: false },
           'go-no-go': { enabled: false },
           flanker: { enabled: false },
+          stroop: { enabled: false },
         },
       },
     };
@@ -187,33 +221,37 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'ok', level: 0, floorLevel: 0 },
       powers: { status: 'disabled', level: 1, floorLevel: 0 },
       appliedNumeracy: { status: 'ok', level: 0, floorLevel: 0 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'ok', level: 0, floorLevel: 0 },
-        estimation: { status: 'disabled', level: 1, floorLevel: 0 },
-      },
-      cognitive: {
+        estimation: { status: 'disabled', level: 1, floorLevel: 0, recovering: true },
+        'serial-subtraction': disabledMissingLadder,
+      }),
+      cognitive: canonicalCognitive({
         flanker: { status: 'disabled', level: 0, floorLevel: 0 },
         'go-no-go': { status: 'disabled', level: 0, floorLevel: 0 },
         'n-back': { status: 'ok', level: 0, floorLevel: 0 },
+        stroop: disabledMissingLadder,
         'task-switching': { status: 'disabled', level: 0, floorLevel: 0 },
-      },
+      }),
       morse: null,
     });
 
+    // Unreadable postConfig reports post-config-read-failed for present entries and ladder-progress-unavailable for missing entries.
     expect(summarizeDifficulty(mastery, { status: 'unavailable', reason: 'post-config-read-failed' })).toEqual({
       multiplication: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
       powers: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
       appliedNumeracy: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
-        estimation: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
-      },
-      cognitive: {
+        estimation: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0, recovering: true },
+        'serial-subtraction': missingLadder,
+      }),
+      cognitive: canonicalCognitive({
         flanker: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'go-no-go': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'n-back': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
         'task-switching': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
-      },
+      }),
       morse: null,
     });
   });
@@ -233,7 +271,7 @@ describe('summarizeDifficulty', () => {
       },
     };
 
-    // Topics switched off in Practice Plan even though module/drill flags remain true.
+    // Topics switched off in Practice Plan even though module/drill flags remain true (including ladders missing from mastery).
     expect(summarizeDifficulty(mastery, {
       topics: { math: { enabled: false }, cognitive: { enabled: false } },
       mentalMath: {
@@ -257,14 +295,27 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
       powers: { status: 'disabled', level: 2, floorLevel: 1 },
       appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'disabled', level: 2, floorLevel: 1 },
         estimation: { status: 'disabled', level: 3, floorLevel: 2 },
-      },
-      cognitive: {
+      }, disabledMissingLadder),
+      cognitive: canonicalCognitive({
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'disabled', level: 2, floorLevel: 1 },
-      },
+      }, disabledMissingLadder),
+      morse: null,
+    });
+
+    // Null mastery maps with disabled topics still emit every canonical ladder as disabled.
+    expect(summarizeDifficulty(
+      { mathLadders: null, cognitive: null },
+      { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+    )).toEqual({
+      multiplication: disabledMissingLadder,
+      powers: disabledMissingLadder,
+      appliedNumeracy: disabledMissingLadder,
+      mathLadders: canonicalMath({}, disabledMissingLadder),
+      cognitive: canonicalCognitive({}, disabledMissingLadder),
       morse: null,
     });
 
@@ -292,14 +343,14 @@ describe('summarizeDifficulty', () => {
       multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
       powers: { status: 'ok', level: 2, floorLevel: 1 },
       appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
-      mathLadders: {
+      mathLadders: canonicalMath({
         'doubling-chain': { status: 'ok', level: 2, floorLevel: 1 },
         estimation: { status: 'disabled', level: 3, floorLevel: 2 },
-      },
-      cognitive: {
+      }),
+      cognitive: canonicalCognitive({
         'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
         stroop: { status: 'ok', level: 2, floorLevel: 1 },
-      },
+      }),
       morse: null,
     });
   });
@@ -645,6 +696,51 @@ describe('summarizeBenchmark', () => {
     const protocolDomains = [...new Set(POST_BENCHMARK_PROTOCOL.forms.flatMap((form) => form.tasks.map((task) => task.domain)))];
     expect(POST_BENCHMARK_DOMAINS).toEqual(protocolDomains);
   });
+
+  it('gates benchmark summaries on postConfig availability and shared math+cognitive eligibility', () => {
+    const rawBenchmark = {
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      byDay: [],
+      byDomain: {},
+      excludedCount: 0,
+    };
+
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { topics: { math: { enabled: false } } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { topics: { cognitive: { enabled: false } } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeBenchmark(rawBenchmark, {
+      postConfig: { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+    })).toEqual({
+      status: 'disabled',
+    });
+
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: null })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { status: 'unavailable' } })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeBenchmark(rawBenchmark, {
+      postConfig: { status: 'unavailable', reason: 'post-config-corrupt' },
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-corrupt',
+    });
+
+    expect(summarizeBenchmark(rawBenchmark, {
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true }, memory: { enabled: false } } },
+    })).toMatchObject({
+      status: 'ok',
+      sessions: 0,
+    });
+  });
 });
 
 describe('summarizeTransfer', () => {
@@ -815,6 +911,47 @@ describe('summarizeTransfer', () => {
       bothBenchmarkDomainsImproved: false,
       untrainedBenchmarkDomainsCount: 1,
       untrainedDomainBenchmarkDelta: -10,
+      untrainedDeltaState: 'measured',
+    });
+  });
+
+  it('gates transfer summaries on postConfig availability, benchmark topic eligibility, and disabled benchmark summaries', () => {
+    const exposure = {
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: { 'mental-math': 2 },
+    };
+
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { math: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { cognitive: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer({ status: 'disabled' }, exposure)).toEqual({ status: 'disabled' });
+
+    expect(summarizeTransfer(twoDayBenchmark, exposure, { postConfig: null })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, { postConfig: { status: 'unavailable' } })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { status: 'unavailable', reason: 'post-config-corrupt' },
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-corrupt',
+    });
+
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true } } },
+    })).toMatchObject({
+      status: 'ok',
       untrainedDeltaState: 'measured',
     });
   });
@@ -1447,6 +1584,8 @@ describe('buildPortosMetricsReport', () => {
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 });
     expect(report.post.learning.skillRetentionPct).toBe(75);
     expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
@@ -1455,6 +1594,57 @@ describe('buildPortosMetricsReport', () => {
       reason: 'post-config-read-failed',
       level: 2,
       floorLevel: 1,
+    });
+
+    const nullConfigReport = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: null,
+    });
+    expect(nullConfigReport.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(nullConfigReport.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+  });
+
+  it('marks benchmark and transfer disabled when math or cognitive topics are disabled, and ok when both are enabled', () => {
+    for (const topics of [
+      { math: { enabled: false } },
+      { cognitive: { enabled: false } },
+      { math: { enabled: false }, cognitive: { enabled: false } },
+    ]) {
+      const disabled = buildPortosMetricsReport({
+        engagement: { today, post: okPost, creativeCommissions: creative },
+        progress,
+        postConfig: { topics },
+      });
+      expect(disabled.post.learning.benchmark).toEqual({ status: 'disabled' });
+      expect(disabled.post.learning.transfer).toEqual({ status: 'disabled' });
+    }
+
+    const enabledZeroRuns = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        series: {
+          ...progress.series,
+          benchmark: {
+            protocolId: 'post-foundation-battery',
+            protocolVersion: 1,
+            scorerVersion: 'post-deterministic-v2',
+            byDay: [],
+            byDomain: {},
+            excludedCount: 0,
+          },
+        },
+      },
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true } } },
+    });
+    expect(enabledZeroRuns.post.learning.benchmark).toMatchObject({
+      status: 'ok',
+      sessions: 0,
+    });
+    expect(enabledZeroRuns.post.learning.transfer).toMatchObject({
+      status: 'ok',
+      untrainedDeltaState: 'insufficient-benchmark-days',
     });
   });
 

@@ -63,7 +63,7 @@ export async function intervalForApp(taskConfig, taskType, appId) {
  * are due now and stay that way (#3590).
  * @returns {Promise<boolean>} true when any park moved
  */
-export async function restampAppParks(appId, taskTypes) {
+async function restampAppParks(appId, taskTypes) {
   return updateSchedule(async (schedule) => {
     let changed = false;
     for (const taskType of taskTypes) {

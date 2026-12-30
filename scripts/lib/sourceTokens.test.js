@@ -73,6 +73,82 @@ describe('no-install module import extraction', () => {
       expect(moduleImports(`const ratio = ${value} / import("./real.js") / divisor;`).deferred).toEqual(['./real.js']);
     }
   });
+
+  it('extracts relative require(), importer-anchored createRequire(), and single-argument require.resolve() specifiers when includeRequires is enabled', () => {
+    const source = [
+      "const a = require('./direct.js');",
+      'const b = require(`./tpl.js`,);',
+      "const load = createRequire(import.meta.url);",
+      "const c = load('./bound.js');",
+      "const d = load.resolve('./bound-resolve.js');",
+      "const loadFromFile = createRequire(import.meta.filename);",
+      "const e = loadFromFile('./from-filename.js');",
+      "const loadFromCjs = createRequire(__filename);",
+      "const f = loadFromCjs('./from-cjs.js');",
+      "const g = createRequire(import.meta.url)('./immediate.js');",
+      "g('./not-a-loader.js');",
+      "const h = createRequire(import.meta.url).resolve('./immediate-resolve.js');",
+      "const i = require.resolve('./resolved.js');",
+      "const j = require.resolve('./resolved-trailing.js',);",
+      "const inTpl = `${load('./in-tpl.js')}`;",
+      // Custom paths / options arguments resolve outside the importer directory and are skipped.
+      "load.resolve('./bound-opts.js', { paths: [dir] });",
+      "createRequire(import.meta.url).resolve('./immediate-opts.js', { paths: [dir] });",
+      "require.resolve('./resolved-opts.js', { paths: [dir] });",
+      // Re-anchored createRequire loaders resolve elsewhere and are skipped.
+      "createRequire(new URL('../package.json', import.meta.url))('./reanchored-immediate.js');",
+      "createRequire(new URL('../package.json', import.meta.url)).resolve('./reanchored-resolve.js');",
+      "const rootLoad = createRequire(new URL('../package.json', import.meta.url));",
+      "rootLoad('./reanchored-bound.js');",
+      "rootLoad.resolve('./reanchored-bound-resolve.js');",
+      "const dynLoad = createRequire(join(root, 'server', 'package.json'));",
+      "dynLoad('./reanchored-dyn.js');",
+      // Bare, dynamic, member, and non-executable forms are ignored.
+      "require('bare-pkg'); require.resolve('pm2/package.json');",
+      "require(dynamicPath); require('./a' + b); require.resolve('./a' + b, { paths: [dir] });",
+      'require.resolve(`./${name}.js`);',
+      "path.resolve('./not-require.js'); obj.require('./member.js'); obj.require.resolve('./member-resolve.js');",
+      "// require('./comment.js')",
+      'const quoted = "require(\'./string.js\')";',
+    ].join('\n');
+    expect(moduleImports(source, { includeRequires: true }).requires).toEqual([
+      './direct.js', './tpl.js', './bound.js', './bound-resolve.js', './from-filename.js',
+      './from-cjs.js', './immediate.js', './immediate-resolve.js', './resolved.js',
+      './resolved-trailing.js', './in-tpl.js',
+    ]);
+    expect(moduleImports(source).requires).toBeUndefined();
+  });
+
+  it('skips lexically shadowed require and loader bindings while preserving outer unshadowed calls', () => {
+    const source = [
+      "const load = createRequire(import.meta.url);",
+      "function withParam(require) { require('./fn-param.js'); require.resolve('./fn-param-resolve.js'); }",
+      "function withDefault(require = fallback) { require('./default-param.js'); }",
+      "const arrowExpr = (require) => require('./arrow-expr.js');",
+      "const arrowSingle = require => require('./arrow-single.js')",
+      "require('./after-arrow-asi.js')",
+      "const arrowAsync = async (require) => { require('./arrow-async.js'); };",
+      "const arrowDestructured = ({ require }) => require('./arrow-destructured.js');",
+      "const arrowTpl = (require) => `${require('./arrow-tpl.js')}`;",
+      "const obj = { run(require) { require('./method-param.js'); } };",
+      "try { load('./in-try.js'); } catch (require) { require('./catch-param.js'); }",
+      "function withReanchoredRequire() {",
+      "  const require = createRequire(new URL('../package.json', import.meta.url));",
+      "  require('./reanchored-shadow.js');",
+      "  require.resolve('./reanchored-shadow-resolve.js');",
+      "}",
+      "function withLocalRequire() {",
+      "  const require = customLoader;",
+      "  require('./local-shadow.js');",
+      "}",
+      "function withShadowedLoad(load) { load('./shadowed-load.js'); }",
+      "require('./outer-still-checked.js');",
+      "load('./outer-load-still-checked.js');",
+    ].join('\n');
+    expect(moduleImports(source, { includeRequires: true }).requires).toEqual([
+      './after-arrow-asi.js', './in-try.js', './outer-still-checked.js', './outer-load-still-checked.js',
+    ]);
+  });
 });
 
 describe('string tokens', () => {

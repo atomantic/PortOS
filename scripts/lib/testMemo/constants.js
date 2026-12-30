@@ -100,7 +100,7 @@ export const GUARD_SUFFIX_REASON = 'tree guard (*.guard.test.js)';
 export const WORKSPACE_BASE_INPUTS = Object.freeze({
   server: ['server/vitest.config.js', 'server/vitest.setup.js', 'scripts/vitestCiPool.js', 'server/package.json', 'server/package-lock.json'],
   client: ['client/vitest.config.js', 'client/src/test/setup.js', 'scripts/vitestCiPool.js', 'client/package.json', 'client/package-lock.json'],
-  // The Postgres service is not visible to a key; the schema its suites run against is applied from these tracked files.
+  // The pinned Postgres image is resolved from docker-compose.yml into db environment lines; the schema its suites run against is applied from these tracked files.
   db: ['server/vitest.config.db.js', 'server/vitest.setup.js', 'scripts/vitestCiPool.js', 'server/package.json', 'server/package-lock.json',
     'server/scripts/init-db.sql', 'server/scripts/setup-db-test.mjs'],
 });

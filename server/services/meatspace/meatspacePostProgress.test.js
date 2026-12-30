@@ -84,6 +84,7 @@ import {
   POST_BENCHMARK_PROTOCOL,
 } from './meatspacePost.js';
 import { getAppliedNumeracyProgress, getSessionSkillContext } from './postProgress.js';
+import { scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -2153,5 +2154,56 @@ describe('causal date bounds on backdated POST progress and ladder stats', () =>
       states: { new: 1, due: 0, scheduled: 0, learned: 0 },
     });
     expect(midWindow.mastery.newMaterial.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('getCognitiveLevelStats counts aborted N-Back runs below 75% completion as incompleteSamples and excludes them from mastery samples', async () => {
+    const atDate = new Date('2026-04-12T12:00:00Z');
+    const sequence = [
+      'A', 'B', 'A', 'C', 'A', 'D', 'E', 'F', 'G', 'H', 'I',
+      'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T',
+    ];
+    const drillData = { type: 'n-back', config: { n: 2, level: 2, stimulusMs: 2500 }, sequence };
+
+    const abortedScored = scoreCognitiveDrill('n-back', drillData, [
+      { index: 2, answered: 'match', responseMs: 400 },
+      { index: 3, answered: null, responseMs: 0 },
+      { index: 4, answered: 'match', responseMs: 400 },
+    ]);
+    expect(abortedScored.completion).toBeCloseTo(0.15, 6);
+
+    const fullQuestions = sequence.slice(2).map((letter, idx) => {
+      const i = idx + 2;
+      const isTarget = letter === sequence[i - 2];
+      return { index: i, answered: isTarget ? 'match' : null, responseMs: isTarget ? 450 : 0 };
+    });
+    const fullScored = scoreCognitiveDrill('n-back', drillData, fullQuestions);
+    expect(fullScored.completion).toBe(1);
+
+    const history = {
+      sessions: [
+        {
+          id: 'aborted-nback',
+          date: '2026-04-12',
+          completedAt: '2026-04-12T09:00:00Z',
+          tasks: [{ module: 'cognitive', type: 'n-back', config: drillData.config, ...abortedScored }],
+        },
+        {
+          id: 'full-nback',
+          date: '2026-04-12',
+          completedAt: '2026-04-12T10:00:00Z',
+          tasks: [{ module: 'cognitive', type: 'n-back', config: drillData.config, ...fullScored }],
+        },
+      ],
+      training: [],
+    };
+
+    const { stats } = await getCognitiveLevelStats('n-back', 30, history, { now: atDate, timezone: 'UTC' });
+    expect(stats[2]).toMatchObject({
+      attempts: 2,
+      samples: 1,
+      incompleteSamples: 1,
+      accuracy: 1,
+    });
+    expect(stats[2].completion).toBeCloseTo((0.15 + 1) / 2, 6);
   });
 });

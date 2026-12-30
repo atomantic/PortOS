@@ -33,7 +33,7 @@ import { getPostStats } from './meatspacePostStats.js';
 import { dayRotationIndex, orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotation.js';
 import { MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
 import { EXECUTIVE_CONTROL_TYPES } from '../../lib/post/postDrillTypes.js';
-import { POST_TOPICS, isMemoryItemEnabled, isTopicEnabled } from '../../lib/post/postTopics.js';
+import { POST_TOPICS, isBenchmarkEnabled, isMemoryItemEnabled, isTopicEnabled } from '../../lib/post/postTopics.js';
 import { getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
 import { listLearnDecks } from './meatspacePostLearn.js';
 import { getReviewSchedule, isReviewDue, REVIEW_INTERVALS_DAYS } from './meatspacePostReview.js';
@@ -193,7 +193,7 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
   // while `benchmark.due` flips to false for the standalone CTA.
   const benchmarkWasDueAtStartOfDay = compatibleBeforeTodayCount === 0
     || (compatibleBeforeTodayCount > 0 && daysSinceLatestBeforeToday != null && daysSinceLatestBeforeToday >= BENCHMARK_CADENCE_DAYS);
-  const benchmarkRunnable = isTopicEnabled(config, 'math') && isTopicEnabled(config, 'cognitive');
+  const benchmarkRunnable = isBenchmarkEnabled(config);
   const includeBenchmarkRec = benchmarkRunnable
     && (benchmarkDue || (benchmarkRanToday && benchmarkWasDueAtStartOfDay));
   const isBaselineBenchmark = benchmarkDue

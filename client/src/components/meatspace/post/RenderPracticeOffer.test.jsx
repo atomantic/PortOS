@@ -5,6 +5,8 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
 import { createDockPane } from '../../../lib/dockLayout.js';
 import DockWorkspace from '../../ui/dock/DockWorkspace.jsx';
+import Drawer from '../../Drawer.jsx';
+import Modal from '../../ui/Modal.jsx';
 
 const mock = vi.hoisted(() => ({ getInstanceFeatures: vi.fn(), getPostStats: vi.fn(), reportPostFunnelStep: vi.fn() }));
 vi.mock('../../../services/apiMeatspace.js', () => ({ getPostStats: mock.getPostStats }));
@@ -336,6 +338,112 @@ describe('RenderPracticeOffer', () => {
     });
     expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
     expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    view.unmount();
+  });
+
+  it.each([
+    ['inert', { inert: true }],
+    ['aria-hidden="true"', { 'aria-hidden': 'true' }],
+  ])('does not claim the slot or emit shown when an ancestor has %s, and acquires once cleared', async (_label, attrs) => {
+    const view = render(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="host" {...attrs}><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByTestId('host').querySelector('a')).toBeNull();
+    expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    view.rerender(
+      <MemoryRouter initialEntries={[PAGE]}>
+        <div data-testid="host"><RenderPracticeOffer /></div>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+
+    expect(screen.getByTestId('host').querySelector('a')).not.toBeNull();
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    view.unmount();
+  });
+
+  it('releases background slot to a foreground Drawer offer on open and re-acquires it on close', async () => {
+    function DrawerHarness({ open, showForeground = true }) {
+      return (
+        <MemoryRouter initialEntries={[PAGE]}>
+          <div data-testid="background">
+            <RenderPracticeOffer />
+          </div>
+          <Drawer open={open} onClose={() => {}} title="Shot editor">
+            <div data-testid="drawer-body">
+              {showForeground && <RenderPracticeOffer />}
+            </div>
+          </Drawer>
+        </MemoryRouter>
+      );
+    }
+
+    const view = render(<DrawerHarness open={false} />);
+    await act(async () => {});
+
+    // Background batch offer owns the slot while the Drawer is closed.
+    expect(screen.getByTestId('background').querySelector('a')).not.toBeNull();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+
+    // Opening the Drawer isolates the background with inert + aria-hidden="true";
+    // background releases the slot and the foreground Drawer offer acquires it.
+    view.rerender(<DrawerHarness open />);
+    await act(async () => {});
+
+    expect(screen.getByTestId('background').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('drawer-body').querySelector('a')).not.toBeNull();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+
+    // Closing the Drawer clears modal isolation and the background offer re-acquires the slot.
+    view.rerender(<DrawerHarness open={false} />);
+    await act(async () => {});
+
+    expect(screen.getByTestId('background').querySelector('a')).not.toBeNull();
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('emits no shown event for a background offer mounted behind an open Modal and hides all surfaces on dismiss', async () => {
+    function ModalHarness({ open, showBackground }) {
+      return (
+        <MemoryRouter initialEntries={[PAGE]}>
+          <div data-testid="background">
+            {showBackground && <RenderPracticeOffer />}
+          </div>
+          <Modal open={open} onClose={() => {}} ariaLabel="Blocking modal">
+            <button type="button">Inside modal</button>
+          </Modal>
+        </MemoryRouter>
+      );
+    }
+
+    const view = render(<ModalHarness open showBackground={false} />);
+    await act(async () => {});
+
+    // Mount background offer while Modal is already isolating the background subtree.
+    view.rerender(<ModalHarness open showBackground />);
+    await act(async () => {});
+
+    expect(screen.getByTestId('background').querySelector('a')).toBeNull();
+    expect(mock.reportPostFunnelStep).not.toHaveBeenCalled();
+
+    // Closing the Modal restores visibility so the background offer acquires the slot.
+    view.rerender(<ModalHarness open={false} showBackground />);
+    await act(async () => {});
+
+    expect(screen.getByTestId('background').querySelector('a')).not.toBeNull();
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledTimes(1);
+    expect(mock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    // Dismissing hides the offer for the rest of the day.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.getByTestId('background').querySelector('a')).toBeNull();
     view.unmount();
   });
 });

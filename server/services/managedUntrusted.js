@@ -119,7 +119,7 @@ async function classifierReadiness() {
  * The managed-intake status of a link: `queued | cloning | scanning | clean | flagged | failed`
  * plus the verdict word. Never the report text or a filesystem path.
  */
-export function repoScanStatus(link) {
+function repoScanStatus(link) {
   const verdict = link.malwareScan?.verdict ?? null;
   const base = { id: link.id, url: link.url, verdict: ['CLEAN', 'CAUTION', 'DANGEROUS'].includes(verdict) ? verdict : null };
   if (link.cloneStatus === 'failed') return { ...base, status: 'failed' };

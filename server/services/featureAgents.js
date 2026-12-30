@@ -121,7 +121,7 @@ export async function getFeatureAgent(id) {
 // "After opening PR" default and the Code Review Defaults.
 const REVIEW_KEYS = ['prCompletion', ...REVIEWER_OVERRIDE_KEYS];
 
-export function sanitizeFeatureAgentReview(raw) {
+function sanitizeFeatureAgentReview(raw) {
   const clean = sanitizeTaskMetadata(raw) || {};
   return Object.fromEntries(REVIEW_KEYS.filter(key => key in clean).map(key => [key, clean[key]]));
 }

@@ -49,10 +49,11 @@ relative or nullish value.
 ## Database suites
 
 Trusted CI can reuse complete verdicts in a separate `db` lineage. Inputs
-include DB config, schema setup and tracked suite dependencies. The
-collection fixture's key includes eligible tracked paths, staged identities,
-effective modes and working bytes. Use `npm run test:db` for live validation
-against `portos_test`. The impact plan can also require a live restore probe.
+include the pinned Postgres image resolved from `docker-compose.yml`, DB
+config, schema setup and tracked suite dependencies. The collection fixture's
+key includes eligible tracked paths, staged identities, effective modes and
+working bytes. Use `npm run test:db` for live validation against
+`portos_test`. The impact plan can also require a live restore probe.
 
 ## Store and seeding
 

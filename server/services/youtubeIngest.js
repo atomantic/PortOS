@@ -111,9 +111,9 @@ export {
 // Bound resource use, same reasoning as the audio/video importers: a livestream
 // archive or a 12-hour upload would otherwise download unbounded. Generous —
 // conference talks and long-form podcasts are exactly what this feature is for.
-export const INGEST_MAX_DURATION_SEC = 6 * 60 * 60; // 6 hours
-export const INGEST_VIDEO_MAX_BYTES = 4 * 1024 * 1024 * 1024; // 4 GB
-export const INGEST_AUDIO_MAX_BYTES = 512 * 1024 * 1024; // 512 MB
+const INGEST_MAX_DURATION_SEC = 6 * 60 * 60; // 6 hours
+const INGEST_VIDEO_MAX_BYTES = 4 * 1024 * 1024 * 1024; // 4 GB
+const INGEST_AUDIO_MAX_BYTES = 512 * 1024 * 1024; // 512 MB
 
 // `--dump-single-json` on a long video can be slow (yt-dlp negotiates formats);
 // bound it so a wedged extractor can't hold a job open forever.

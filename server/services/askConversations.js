@@ -33,8 +33,8 @@ import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { VALID_MODES, ID_RE, formatAskId } from '../lib/askConversationIds.js';
 export { VALID_MODES, ID_RE } from '../lib/askConversationIds.js';
 
-export const ASK_DIR = join(PATHS.data, 'ask-conversations');
-export const EXPIRY_DAYS = 30;
+const ASK_DIR = join(PATHS.data, 'ask-conversations');
+const EXPIRY_DAYS = 30;
 export const TITLE_MAX_LENGTH = 120;
 
 const HEAD_READ_CONCURRENCY = 16;

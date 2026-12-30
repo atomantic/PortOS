@@ -23,7 +23,7 @@ const PORT = PORTS.OMLX;
 const ENDPOINT = `http://${HOST}:${PORT}`;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'OMLX_RUNTIME' });
 
-export function omlxLaunchArgs(version, state = omlxData()) {
+function omlxLaunchArgs(version, state = omlxData()) {
   return ['-i', `HOME=${state}`, 'PATH=/usr/bin:/bin:/usr/sbin:/sbin', 'PYTHONNOUSERSITE=1',
     'HF_HUB_DISABLE_IMPLICIT_TOKEN=1', omlxExecutable(version), 'serve',
     '--host', HOST, '--port', String(PORT), '--base-path', state,

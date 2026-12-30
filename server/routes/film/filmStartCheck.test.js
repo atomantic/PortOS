@@ -2,7 +2,8 @@
  * Film start check (#27727) through the public routes, against a real ffmpeg and synthetic pictures: the first picture
  * the cut plays of each clip is compared with the shot's start still, and can be saved as that still.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
 import { mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,14 +12,38 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../../test/helpers/hostControlTestHarness.js';
 
+const auth = vi.hoisted(() => ({ enabled: false }));
+const ffmpegMocks = vi.hoisted(() => ({ findFfmpeg: null, probeVideoGeometry: null, runFfmpegProcess: null }));
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-start-') }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-start-') }));
+vi.mock('../../services/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  isAuthEnabled: vi.fn(async () => auth.enabled),
+}));
+vi.mock('../../services/settings.js', () => ({
+  settingsEvents: new EventEmitter(),
+  getSettings: vi.fn(async () => ({})),
+}));
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => {
+  const original = await importOriginal();
+  ffmpegMocks.findFfmpeg = vi.fn((...args) => original.findFfmpeg(...args));
+  ffmpegMocks.probeVideoGeometry = vi.fn((...args) => original.probeVideoGeometry(...args));
+  ffmpegMocks.runFfmpegProcess = vi.fn((...args) => original.runFfmpegProcess(...args));
+  return {
+    ...original,
+    findFfmpeg: ffmpegMocks.findFfmpeg,
+    probeVideoGeometry: ffmpegMocks.probeVideoGeometry,
+    runFfmpegProcess: ffmpegMocks.runFfmpegProcess,
+  };
+});
 vi.mock('../../services/instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+
+const { findFfmpeg, runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
 const { filmScript, filmDefaultTake } = await import('../../lib/film/filmScript.js');
@@ -147,5 +172,68 @@ describe.skipIf(!ffmpeg)('Film start check', () => {
     const oldDraft = await save(id, moved, draft);
     expect([oldDraft.status, oldDraft.body.code]).toEqual([409, 'FILM_START_STALE']);
     expect((await load(id)).work.activeDraftBody).not.toContain('handoff-');
+  });
+});
+
+describe('Film start check host-control authorization', () => {
+  const mounts = [['/api/writers-room', writersRoomRoutes]];
+  let workId;
+
+  beforeAll(async () => {
+    const created = await request(app).post(api).send({ title: 'Example Gate', kind: 'screenplay' });
+    workId = created.body.id;
+    await request(app).put(`${api}/${workId}/draft`).send({ body: 'INT. ROOM - DAY\nAction.' });
+  });
+
+  beforeEach(() => {
+    auth.enabled = false;
+    ffmpegMocks.findFfmpeg.mockClear();
+    ffmpegMocks.probeVideoGeometry.mockClear();
+    ffmpegMocks.runFfmpegProcess.mockClear();
+  });
+
+  it('refuses remote unauthenticated and managed-app callers without invoking ffmpeg or ffprobe', async () => {
+    const path = `${api}/${workId}/film/start-check`;
+    await expectRemoteRefusal(mounts, ['get', path, undefined, ffmpegMocks.findFfmpeg]);
+    expect(ffmpegMocks.probeVideoGeometry).not.toHaveBeenCalled();
+    expect(ffmpegMocks.runFfmpegProcess).not.toHaveBeenCalled();
+
+    const managed = await callRoute(
+      await hostControlApp('127.0.0.1', mounts),
+      ['get', path],
+      { Authorization: 'Bearer mu1_example' },
+    );
+    expect([managed.status, managed.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(ffmpegMocks.findFfmpeg).not.toHaveBeenCalled();
+    expect(ffmpegMocks.probeVideoGeometry).not.toHaveBeenCalled();
+    expect(ffmpegMocks.runFfmpegProcess).not.toHaveBeenCalled();
+  });
+
+  it('allows local loopback operators, signed-in operator sessions, and delegated agent sessions', async () => {
+    const path = `${api}/${workId}/film/start-check`;
+    const prevImpl = ffmpegMocks.findFfmpeg.getMockImplementation();
+    if (!ffmpeg) ffmpegMocks.findFfmpeg.mockResolvedValue('/fake/ffmpeg');
+    try {
+      await expectAuthorizedWorkflows({
+        auth,
+        mounts,
+        workflows: [['get', path, undefined, ffmpegMocks.findFfmpeg, 200]],
+      });
+
+      const { createSession } = await import('../../services/auth.js');
+      auth.enabled = true;
+      const operator = await createSession();
+      const before = ffmpegMocks.findFfmpeg.mock.calls.length;
+      const response = await callRoute(
+        await hostControlApp(REMOTE_ADDRESS, mounts),
+        ['get', path],
+        { Authorization: `Bearer ${operator.token}` },
+      );
+      expect(response.status).toBe(200);
+      expect(response.body.shots).toEqual([]);
+      expect(ffmpegMocks.findFfmpeg).toHaveBeenCalledTimes(before + 1);
+    } finally {
+      if (!ffmpeg && prevImpl) ffmpegMocks.findFfmpeg.mockImplementation(prevImpl);
+    }
   });
 });

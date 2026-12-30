@@ -16,10 +16,10 @@
  */
 
 import { join, basename } from 'node:path';
-import { readFile, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { access, readFile, stat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS, ensureDir, atomicWrite, readJSONFile, sha256File, copyFileGuarded } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { getOrComputeImageSha256, stripImageSidecarLocalFields } from '../../lib/assetHash.js';
 import { safeJSONParse } from '../../lib/jsonIo.js';
 import { getBucket, ensureBucketLayout, bucketBlobsDir, bucketBlobPath, bucketBlobSidecarPath, bucketRecordsDir, bucketRecordPath, imageSidecarName, isHexHash } from './buckets.js';
@@ -89,6 +89,11 @@ const ASSET_SOURCE_DIRS = Object.freeze({
   'image-ref': PATHS.imageRefs,
 });
 
+// Cap per-export asset fan-out and batch export fan-out so large Share Bucket
+// exports do not saturate the libuv thread pool for unrelated requests.
+const ASSET_EXPORT_CONCURRENCY = 4;
+const BATCH_EXPORT_CONCURRENCY = 2;
+
 /**
  * Copy a picture or video into the bucket without the place it was taken: people outside this install read the bucket.
  * Returns the blob's hash, or null when the file cannot be checked, which leaves it out.
@@ -141,7 +146,8 @@ async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
   // Blobs from before a clip's XMP was checked too have an older key, so each file is checked again.
   const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}:no-location-2`;
   let hash = cache && isHexHash(cache[cacheKey]) ? cache[cacheKey] : null;
-  if (!hash || !existsSync(bucketBlobPath(bucketPath, hash))) {
+  const blobExists = hash ? await access(bucketBlobPath(bucketPath, hash)).then(() => true, () => false) : false;
+  if (!blobExists) {
     hash = await copyBlobWithoutLocation(sourcePath, kind, bucketPath);
     if (!hash) return null;
     if (cache) cache[cacheKey] = hash;
@@ -354,6 +360,28 @@ function stampOrigin(record, { bucket, source, sourceBio, manifestId }) {
   };
 }
 
+async function copyExportAssetGroups(bucket, { jobIds, imageFiles, videoFiles, imageRefFiles }) {
+  return withAssetIndex(bucket, async (cache) => {
+    const tasks = [
+      ...[...jobIds].map((jobId) => () => exportMediaJobAndAsset(jobId, bucket.path, cache)),
+      ...[...imageFiles].map((f) => async () => {
+        const ref = await copyAssetIfPresent(f, 'image', bucket.path, cache);
+        return ref ? [ref] : [];
+      }),
+      ...[...videoFiles].map((f) => async () => {
+        const ref = await copyAssetIfPresent(f, 'video', bucket.path, cache);
+        return ref ? [ref] : [];
+      }),
+      ...[...imageRefFiles].map((f) => async () => {
+        const ref = await copyAssetIfPresent(f, 'image-ref', bucket.path, cache);
+        return ref ? [ref] : [];
+      }),
+    ];
+    const refGroups = await mapWithConcurrency(tasks, ASSET_EXPORT_CONCURRENCY, (task) => task());
+    return refGroups.flat();
+  });
+}
+
 /**
  * Export a full series (with its issues + linked universe + every asset).
  *
@@ -476,15 +504,12 @@ export async function exportSeries(seriesId, bucketId, opts = {}) {
     }
   }
 
-  // Copy media-job records + their assets — run all four groups in parallel.
-  const assetRefs = await withAssetIndex(bucket, async (cache) => {
-    const [jobRefGroups, imageRefs, videoRefs, imageRefRefs] = await Promise.all([
-      Promise.all([...allJobIds].map((jobId) => exportMediaJobAndAsset(jobId, bucket.path, cache))),
-      Promise.all([...allImageFiles].map((f) => copyAssetIfPresent(f, 'image', bucket.path, cache))),
-      Promise.all([...allVideoFiles].map((f) => copyAssetIfPresent(f, 'video', bucket.path, cache))),
-      Promise.all([...allImageRefFiles].map((f) => copyAssetIfPresent(f, 'image-ref', bucket.path, cache))),
-    ]);
-    return [...jobRefGroups.flat(), ...imageRefs.filter(Boolean), ...videoRefs.filter(Boolean), ...imageRefRefs.filter(Boolean)];
+  // Copy media-job records + their assets with bounded concurrency, preserving group order.
+  const assetRefs = await copyExportAssetGroups(bucket, {
+    jobIds: allJobIds,
+    imageFiles: allImageFiles,
+    videoFiles: allVideoFiles,
+    imageRefFiles: allImageRefFiles,
   });
 
   const manifest = { ...manifestStub, recordIds, assetRefs, reviewRefs, outlineRefs };
@@ -540,14 +565,11 @@ export async function exportUniverse(universeId, bucketId, opts = {}) {
   );
   const allImageRefFiles = new Set(universeRefs.directImageRefFilenames);
 
-  const assetRefs = await withAssetIndex(bucket, async (cache) => {
-    const [jobRefGroups, imageRefs, videoRefs, imageRefRefs] = await Promise.all([
-      Promise.all([...allJobIds].map((jobId) => exportMediaJobAndAsset(jobId, bucket.path, cache))),
-      Promise.all([...allImageFiles].map((f) => copyAssetIfPresent(f, 'image', bucket.path, cache))),
-      Promise.all([...allVideoFiles].map((f) => copyAssetIfPresent(f, 'video', bucket.path, cache))),
-      Promise.all([...allImageRefFiles].map((f) => copyAssetIfPresent(f, 'image-ref', bucket.path, cache))),
-    ]);
-    return [...jobRefGroups.flat(), ...imageRefs.filter(Boolean), ...videoRefs.filter(Boolean), ...imageRefRefs.filter(Boolean)];
+  const assetRefs = await copyExportAssetGroups(bucket, {
+    jobIds: allJobIds,
+    imageFiles: allImageFiles,
+    videoFiles: allVideoFiles,
+    imageRefFiles: allImageRefFiles,
   });
 
   const manifest = { ...manifestStub, recordIds: [universe.id], assetRefs };
@@ -598,11 +620,11 @@ export async function exportMedia(items, bucketId) {
   });
   const recordIds = resolved.filter((r) => r.job).map((r) => r.job.id);
   const assetRefs = await withAssetIndex(bucket, async (cache) => {
-    const results = await Promise.all(resolved.map(async (r) => {
+    const results = await mapWithConcurrency(resolved, ASSET_EXPORT_CONCURRENCY, async (r) => {
       if (r.job) return exportMediaJobAndAsset(r.job.id, bucket.path, cache);
       const copied = await copyAssetIfPresent(r.ref, r.kind, bucket.path, cache);
       return copied ? [copied] : [];
-    }));
+    });
     return results.flat();
   });
 
@@ -616,12 +638,12 @@ export async function exportMedia(items, bucketId) {
 export async function exportByKind({ kind, ids, items, bucketId }) {
   if (kind === 'series') {
     if (!Array.isArray(ids) || ids.length === 0) throw new Error('exportByKind: ids required for series');
-    const results = await Promise.all(ids.map((id) => exportSeries(id, bucketId)));
+    const results = await mapWithConcurrency(ids, BATCH_EXPORT_CONCURRENCY, (id) => exportSeries(id, bucketId));
     return { exports: results };
   }
   if (kind === 'universe') {
     if (!Array.isArray(ids) || ids.length === 0) throw new Error('exportByKind: ids required for universe');
-    const results = await Promise.all(ids.map((id) => exportUniverse(id, bucketId)));
+    const results = await mapWithConcurrency(ids, BATCH_EXPORT_CONCURRENCY, (id) => exportUniverse(id, bucketId));
     return { exports: results };
   }
   if (kind === 'media') {

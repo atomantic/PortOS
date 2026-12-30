@@ -368,4 +368,13 @@ describe('isHostControlRoute (#16018)', () => {
     }
     expect(isHostControlRoute('GET', '/api/music-video/mv-example')).toBe(false);
   });
+
+  it('gates Film start-check on GET and HEAD while keeping Writers Room work reads open', () => {
+    const path = '/api/writers-room/works/example/film/start-check';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/writers-room/works/:id/film/start-check');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/writers-room/works/example')).toBe(false);
+  });
 });

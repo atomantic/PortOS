@@ -177,6 +177,125 @@ describe('planner CLI', () => {
     expect(pullRequest(afterTestEdit).hygiene).toBe(true);
   });
 
+  it('automatically triggers owning full suites or DB jobs for newly extracted Vitest harness helpers', () => {
+    const { write, commit, pullRequest } = createRepo();
+    write('client/vitest.config.js', "export default { test: { environment: 'happy-dom', setupFiles: ['./src/test/setup.js'] } };\n");
+    write('client/src/test/setup.js', "export async function init() { return import('./freshClientHelper.js'); }\n");
+    write('client/src/test/freshClientHelper.js', 'export const helperVersion = 1;\n');
+    write('server/vitest.config.db.js', [
+      "import { join } from 'node:path';",
+      "import { DB_TEST_INCLUDE } from '../scripts/lib/dbTestFiles.js';",
+      "import { dbHarnessFlag } from './test/freshDbHelper.js';",
+      'export default {',
+      '  test: {',
+      '    include: DB_TEST_INCLUDE,',
+      "    globalSetup: [join(import.meta.dirname, './test/freshDbGlobal.js')],",
+      '  },',
+      '};',
+      'export { dbHarnessFlag };',
+    ].join('\n'));
+    write('server/test/freshDbHelper.js', "import { sharedValue } from '../lib/ordinaryLib.js';\nexport const dbHarnessFlag = sharedValue;\n");
+    write('server/test/freshDbGlobal.js', 'export default () => {};\n');
+    write('server/lib/ordinaryLib.js', 'export const sharedValue = 1;\n');
+    write('scripts/lib/dbTestFiles.js', "export const DB_TEST_INCLUDE = ['**/*.db.test.js'];\n");
+    const base = commit();
+
+    // Editing a newly extracted dynamic helper imported by client/src/test/setup.js triggers client: full only.
+    write('client/src/test/freshClientHelper.js', 'export const helperVersion = 2;\n');
+    const afterClientHelper = commit();
+    expect(pullRequest(base)).toMatchObject({
+      full: false,
+      client_mode: 'full',
+      server_mode: 'skip',
+      db: false,
+    });
+
+    // Editing a newly extracted helper imported by server/vitest.config.db.js triggers db: true without regex edits.
+    write('server/test/freshDbHelper.js', "import { sharedValue } from '../lib/ordinaryLib.js';\nexport const dbHarnessFlag = sharedValue + 1;\n");
+    const afterDbHelper = commit();
+    expect(pullRequest(afterClientHelper)).toMatchObject({
+      full: false,
+      server_mode: 'skip',
+      client_mode: 'skip',
+      db: true,
+      db_live_restore: true,
+    });
+
+    // Editing a newly configured DB globalSetup module triggers db: true.
+    write('server/test/freshDbGlobal.js', 'export default () => true;\n');
+    const afterDbGlobal = commit();
+    expect(pullRequest(afterDbHelper)).toMatchObject({
+      full: false,
+      db: true,
+      db_live_restore: true,
+    });
+
+    // Editing an ordinary server/lib module reached from a harness helper stays out of full-suite and DB triggers.
+    write('server/lib/ordinaryLib.js', 'export const sharedValue = 2;\n');
+    commit();
+    expect(pullRequest(afterDbGlobal)).toMatchObject({
+      full: false,
+      server_mode: 'skip',
+      client_mode: 'skip',
+      db: false,
+    });
+  });
+
+  it('handles cross-scope harness imports, quoted/root-relative config paths, and inconclusive fallback end-to-end', () => {
+    const { write, commit, pullRequest } = createRepo();
+    write('client/vitest.config.js', "export default { test: { environment: 'happy-dom', 'setupFiles': ['src/test/setup.js'] } };\n");
+    write('client/src/test/setup.js', "import '../../../server/test/clientOnlyHelper.js';\n");
+    write('client/src/test/serverOnlyHelper.js', 'export const serverHelper = 1;\n');
+    write('client/src/App.jsx', 'export const App = () => null;\n');
+    write('server/vitest.config.js', "export default { test: { setupFiles: ['vitest.setup.js'] } };\n");
+    write('server/vitest.setup.js', "import '../client/src/test/serverOnlyHelper.js';\n");
+    write('server/vitest.config.db.js', "export default { test: { 'globalSetup': ['test/quotedRootRelGlobal.js'] } };\n");
+    write('server/test/clientOnlyHelper.js', 'export const clientHelper = 1;\n');
+    write('server/test/quotedRootRelGlobal.js', 'export default () => {};\n');
+    const base = commit();
+
+    // Client setup imports server/test/clientOnlyHelper.js -> editing it runs client full, not server full.
+    write('server/test/clientOnlyHelper.js', 'export const clientHelper = 2;\n');
+    const afterClientCross = commit();
+    expect(pullRequest(base)).toMatchObject({
+      full: false,
+      client_mode: 'full',
+      server_mode: 'skip',
+      db: false,
+    });
+
+    // Server setup imports client/src/test/serverOnlyHelper.js -> editing it runs server full + db, not client full.
+    write('client/src/test/serverOnlyHelper.js', 'export const serverHelper = 2;\n');
+    const afterServerCross = commit();
+    expect(pullRequest(afterClientCross)).toMatchObject({
+      full: false,
+      server_mode: 'full',
+      client_mode: 'skip',
+      db: true,
+    });
+
+    // Quoted key with root-relative path in server/vitest.config.db.js triggers db: true.
+    write('server/test/quotedRootRelGlobal.js', 'export default () => true;\n');
+    commit();
+    expect(pullRequest(afterServerCross)).toMatchObject({
+      full: false,
+      db: true,
+      db_live_restore: true,
+    });
+
+    // Introducing an unbounded dynamic import in client setup makes client closure incomplete -> fails closed on client edits.
+    write('client/src/test/setup.js', 'export const load = (p) => import(p);\n');
+    const afterInconclusive = commit();
+    write('client/src/App.jsx', 'export const App = () => "updated";\n');
+    commit();
+    expect(pullRequest(afterInconclusive)).toMatchObject({
+      full: false,
+      client_mode: 'full',
+      server_mode: 'skip',
+      db: false,
+    });
+  });
+
   it('plans a push from what changed since the last green run of main, and runs the database tests when nobody knows', () => {
     const { write, commit, plan } = createRepo();
     const push = (green, firstParent = '') => plan({ CI_EVENT_TIER: 'push', CI_GATED_BASE_SHA: green, CI_PREDECESSOR_GREEN_SHA: firstParent });
@@ -323,7 +442,7 @@ describe('database job', () => {
   it.each([
     'docker-compose.yml', 'server/scripts/init-db.sql', 'server/lib/databaseMaintenanceSchema.js', 'server/lib/schemaVersions/music.js',
     'server/services/catalog/catalogDB.js', 'server/services/backupDatabaseDump.js', 'server/routes/catalogIngest.js',
-    'scripts/rehearsal-scratch-db.js', 'scripts/lib/migrationFiles.js', 'scripts/lib/dbImage.js',
+    'scripts/rehearsal-scratch-db.js', 'scripts/lib/migrationFiles.js', 'scripts/lib/dbImage.js', 'scripts/lib/dbImageParser.js',
     // How the database tests are chosen, started and given their tools.
     'server/vitest.config.db.js', 'server/test/dbRunExclusivity.js', 'server/test/dbPhaseDiagnostics.js', 'scripts/lib/dbTestFiles.js',
     'scripts/setup-db.js', 'scripts/db.sh', 'scripts/lib/dbPgvector.sh', 'scripts/ci-install-db-tools.sh', '.github/actions/db-tools/action.yml',

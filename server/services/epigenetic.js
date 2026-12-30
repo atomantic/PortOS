@@ -16,7 +16,7 @@ const queueWrite = createFileWriteQueue();
  * Curated neuroprotective interventions with evidence-based dosage ranges.
  * Each intervention maps to genetic markers it addresses.
  */
-export const CURATED_INTERVENTIONS = [
+const CURATED_INTERVENTIONS = [
   {
     id: 'creatine',
     name: 'Creatine Monohydrate',

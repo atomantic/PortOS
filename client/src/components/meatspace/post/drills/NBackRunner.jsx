@@ -67,6 +67,7 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   const [pos, setPos] = useState(-1); // -1 = pre-roll
   const [blank, setBlank] = useState(false); // in the gap between two stimuli
   const [pressed, setPressed] = useState(false); // current stimulus registered a Match press
+  const posRef = useRef(-1);
   const answersRef = useRef(seq.map(() => ({ answered: null, responseMs: 0 })));
   // Drawn once for the whole stream (lazy ref, not useMemo): re-rolling mid-run
   // would recolor the letter already on screen, which reads as a new stimulus.
@@ -84,8 +85,14 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
     hasCompletedDrills,
     benchmark,
     hasProgress: decisionDone > 0 || pressed,
-    hasEarlyEvidence: () => decisionDone > 0 || pressed || answersRef.current.some(a => a.answered === 'match'),
+    hasEarlyEvidence: () => posRef.current > n || answersRef.current.some(a => a.answered === 'match'),
     getQuestions: () => buildNBackQuestions(seq, n, answersRef.current),
+    getEarlyQuestions: () => {
+      const curPos = posRef.current;
+      const currentAnswered = curPos >= n && curPos < seq.length && answersRef.current[curPos]?.answered === 'match';
+      const lastIndex = currentAnswered ? curPos : curPos - 1;
+      return buildNBackQuestions(seq, n, answersRef.current, lastIndex);
+    },
   });
 
   // Show the letter, blank the slot, then advance. The blank is the whole point:
@@ -101,6 +108,7 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
     const step = () => {
       if (i >= seq.length) { finishRef.current(); return; }
       const cur = i;
+      posRef.current = cur;
       setPos(cur);
       setBlank(false);
       setPressed(false);
@@ -115,17 +123,15 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
   }, []);
 
   const registerMatch = useCallback(() => {
-    setPos(curPos => {
-      if (curPos < n) return curPos;
-      const a = answersRef.current[curPos];
-      if (a && a.answered !== 'match') {
-        a.answered = 'match';
-        a.responseMs = Date.now() - stimStartRef.current;
-        setPressed(true);
-      }
-      return curPos;
-    });
-  }, [n]);
+    const curPos = posRef.current;
+    if (curPos < n || curPos >= seq.length) return;
+    const a = answersRef.current[curPos];
+    if (a && a.answered !== 'match') {
+      a.answered = 'match';
+      a.responseMs = Date.now() - stimStartRef.current;
+      setPressed(true);
+    }
+  }, [n, seq.length]);
 
   // Spacebar / Enter registers a match for the current stimulus. Claimed in the
   // capture phase so the voice widget's global push-to-talk hotkey (Space by

@@ -57,7 +57,7 @@ export function stripDerivedFields(record) {
 // `2024-02-30`) or a loose numeric like `"0"` — which would otherwise yield a bogus level
 // instead of the "fix your birth date" CTA (#2757, codex review). Non-string / non-date-shaped
 // input is not usable.
-export function usableBirthDate(birthDate) {
+function usableBirthDate(birthDate) {
   if (typeof birthDate !== 'string') return false;
   const m = birthDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return false;

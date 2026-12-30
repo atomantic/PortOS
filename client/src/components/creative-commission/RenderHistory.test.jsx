@@ -190,6 +190,65 @@ describe('RenderHistory render state', () => {
     expect(screen.queryByText('Render removed')).toBeNull();
     expect(screen.queryByText(/no longer available/)).toBeNull();
   });
+
+  it('shows Unavailable and keeps runs out of removed grouping when project hydration failed', () => {
+    mount({ projectsLoading: false, projectsById: new Map(), projectsError: new Error('offline'), projectsReady: false });
+    expect(screen.getAllByText('Unavailable')).toHaveLength(3);
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText('Project deleted')).toBeNull();
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it('keeps a surviving single cached sketch visible when a project refresh fails', () => {
+    const picture = { id: 's-1', run_id: 'run-removed', kind: 'image', status: 'ready', title: 'Salt on glass', media_key: 'image:i-1.png', rating: null, note: null };
+    mount({
+      projectsById,
+      projectsLoading: false,
+      projectsError: new Error('refresh offline'),
+      projectsReady: false,
+      sketchesByRun: new Map([['run-removed', [picture]]]),
+    });
+    expect(screen.getByRole('button', { name: 'Open Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Like Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText('Project deleted')).toBeNull();
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it('shows Unavailable instead of Render removed and avoids removed grouping when sketch loading failed', () => {
+    mount({ sketchesByRun: null, sketchesError: new Error('sketches offline') });
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it('shows Loading… instead of Render removed and avoids removed grouping while sketches load or retry', () => {
+    mount({ sketchesByRun: null, sketchesLoading: true, sketchesError: null, sketchesReady: false });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it('shows Sketches unavailable instead of Loading sketches… when a sketch-set read failed', () => {
+    render(
+      <MemoryRouter>
+        <RenderHistory
+          runs={[{ id: 'run-set', ranAt: now, status: 'completed', projectId: null, sketchIds: ['s-1', 's-2'] }]}
+          feedback={[]}
+          projectsById={new Map()}
+          projectsLoading={false}
+          sketchesByRun={null}
+          sketchesLoading={false}
+          sketchesError={new Error('sketches offline')}
+          onRate={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Sketches unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Loading sketches…')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show 2 sketches/i })).toBeNull();
+  });
 });
 
 it('links directly to the native editor for a commissioned film', () => {

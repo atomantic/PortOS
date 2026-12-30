@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { Headphones, CheckCircle, XCircle, Play, Volume2 } from '../../../icons';
-import { canAdvanceMorseLevel, selectMorsePrompt } from '../../../../lib/morsePractice.js';
+import { MIN_ADVANCE_EFFECTIVE_WPM, canAdvanceMorseLevel, selectMorsePrompt } from '../../../../lib/morsePractice.js';
 import PostCompletionActions from '../PostCompletionActions';
 import { startRetryableSaves } from '../completionSave';
 import { KOCH_ORDER, ROUND_SIZE, playMorse, toMorse, resultsToItems } from './morseData';
@@ -15,7 +15,8 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   const [playing, setPlaying] = useState(false);
   const [playbackError, setPlaybackError] = useState(null);
   const [done, setDone] = useState(false);
-  const [endedEarly, setEndedEarly] = useState(false);
+  const [unlockedLetter, setUnlockedLetter] = useState(null);
+  const [unlockBlockedBySpeed, setUnlockBlockedBySpeed] = useState(false);
   const [selection, setSelection] = useState(null);
   const inputRef = useRef(null);
   const roundStartRef = useRef(0);
@@ -39,7 +40,8 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     setVerdictOpen(false);
     setSelection(null);
     setDone(false);
-    setEndedEarly(false);
+    setUnlockedLetter(null);
+    setUnlockBlockedBySpeed(false);
     roundStartRef.current = Date.now();
     await playPrompt(true);
   }
@@ -141,7 +143,16 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     if (!early && canAdvanceMorseLevel({ items, accuracy, wpm: prefs.wpm, effectiveWpm: prefs.effectiveWpm }) && prefs.kochLevel < KOCH_ORDER.length) {
       patch.kochLevel = prefs.kochLevel + 1;
     }
-    setEndedEarly(early);
+    const nextUnlockedLetter = patch.kochLevel ? KOCH_ORDER[patch.kochLevel - 1] : null;
+    const effectiveSpeed = Number.isFinite(prefs.effectiveWpm) ? prefs.effectiveWpm : prefs.wpm;
+    setUnlockedLetter(nextUnlockedLetter);
+    setUnlockBlockedBySpeed(
+      !early &&
+      !nextUnlockedLetter &&
+      accuracy >= 90 &&
+      effectiveSpeed < MIN_ADVANCE_EFFECTIVE_WPM &&
+      prefs.kochLevel < KOCH_ORDER.length,
+    );
     updatePrefs(patch);
     setDone(true);
     const durationMs = roundStartRef.current ? Date.now() - roundStartRef.current : 0;
@@ -182,15 +193,18 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
     const correctCount = results.filter((r) => r.correct).length;
     const accuracy = Math.round((correctCount / results.length) * 100);
     const accColor = accuracy >= 90 ? 'text-port-success' : accuracy >= 70 ? 'text-port-warning' : 'text-port-error';
-    const unlocked = !endedEarly && accuracy >= 90;
     return (
       <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-4">
         <div className="text-center">
           <div className={`text-5xl font-mono font-bold ${accColor}`}>{accuracy}%</div>
           <div className="text-gray-400 text-sm mt-1">{correctCount} / {results.length} correct</div>
-          {unlocked && prefs.kochLevel <= KOCH_ORDER.length && (
+          {unlockedLetter ? (
             <div className="text-port-success text-sm mt-3">
-              ✓ Next letter unlocked: <span className="font-mono">{KOCH_ORDER[prefs.kochLevel - 1]}</span>
+              ✓ Next letter unlocked: <span className="font-mono">{unlockedLetter}</span>
+            </div>
+          ) : unlockBlockedBySpeed && (
+            <div className="text-port-text-muted text-sm mt-3">
+              Unlocking the next letter requires at least {MIN_ADVANCE_EFFECTIVE_WPM} WPM effective speed.
             </div>
           )}
         </div>
@@ -246,12 +260,13 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
   // The question just answered: shown as the verdict while it is open, then as
   // a persistent recap under the next prompt.
   const latest = results[results.length - 1];
+  const currentQuestion = verdictOpen ? results.length : results.length + 1;
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-6 space-y-4">
       {playbackError && <p role="alert" className="text-sm text-port-error">{playbackError}</p>}
       <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
-        <span>Question {results.length + 1} / {ROUND_SIZE}</span>
+        <span>Question {currentQuestion} / {ROUND_SIZE}</span>
         <div className="flex items-center gap-3">
           {results.length > 0 && (
             <button

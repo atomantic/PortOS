@@ -5,7 +5,7 @@
  * Complements the vector-based semantic search with keyword matching.
  */
 
-import { promises as fs } from 'node:fs'
+import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import {
   addDocument,

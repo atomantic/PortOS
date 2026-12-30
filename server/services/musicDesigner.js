@@ -100,7 +100,7 @@ export function buildDescribePrompt(input = {}) {
 // Songs render at roughly 6 sung seconds per lyric line, so the line budget is
 // what actually steers the finished length. Lives outside the overridable
 // template (like the output contract) so a customised template still gets it.
-export const DEFAULT_TARGET_SECONDS = 180;
+const DEFAULT_TARGET_SECONDS = 180;
 const lengthContract = (targetSeconds) => {
   const sec = Math.round(targetSeconds ?? DEFAULT_TARGET_SECONDS);
   const lines = Math.round(sec / 6);
@@ -138,7 +138,7 @@ const designerAdditions = ({ template, defaultTemplate, instructionsLabel, extra
 
 // The review pass is not user-overridable (no `template`): it edits a draft in
 // place, so its constraints are the contract rather than a creative brief.
-export const LYRICS_REVIEW_SEPARATOR = '---';
+const LYRICS_REVIEW_SEPARATOR = '---';
 const LYRICS_REVIEW_INSTRUCTIONS = [
   'You are a lyric editor. Review the draft song lyrics below against the musical description, then revise them.',
   'Keep the title and the song\'s subject. Keep every bracketed section tag and the section order; each tag stays alone on its own line.',

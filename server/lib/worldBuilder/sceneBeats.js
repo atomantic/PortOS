@@ -31,7 +31,7 @@ export const BEAT_DEFAULT_SECONDS = Object.freeze({ sit: 1.5, lie: 2, stand: 1.5
 // One repeat of an action shorter than this is a flicker, not a movement.
 const MIN_REPEAT_SECONDS = 0.15;
 // The rig actions each kind plays (cast actions from the rig run's contract).
-export const BEAT_ACTOR_ACTIONS = Object.freeze({
+const BEAT_ACTOR_ACTIONS = Object.freeze({
   walk_to: ['walk'], sit: ['sit'], stand: ['sit'], pick_up: ['reach', 'carry'], place_on: ['reach'], read: ['carry'],
 });
 const DEFAULT_READ_ACTION = 'open';

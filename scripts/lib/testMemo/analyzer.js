@@ -7,7 +7,9 @@
 
 import { posix } from 'node:path';
 import { FIXTURE_OWNERS, getAlwaysRunTests } from '../ciPlanRules.js';
+import { readPinnedDbImage } from '../dbImageParser.js';
 import { isGuardTest } from '../guardScanners.js';
+import { workspaceOf } from '../workspaceTests.js';
 import {
   GUARD_SUFFIX_REASON, JS_EXT, TEST_MEMO_ENV, TEST_MEMO_NEVER, TEST_MEMO_REQUIRED_TOOLS, WORKSPACE_BASE_INPUTS,
   WORKSPACE_SELECTION_MODULES, WORKSPACE_SETUP_ENTRIES,
@@ -41,11 +43,24 @@ function lockedPackages(fs, workspace) {
  * earlier run when a file's bytes, the setup's replaced sources and every
  * cross-file constant it looked up are unchanged; null extracts every file.
  */
-export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, caseFilter = [], listFiles = null, factsCache = null }) {
+function resolveDbImage(fs) {
+  const raw = fs.read('docker-compose.yml');
+  if (!raw) return { image: null, problem: 'missing docker-compose.yml' };
+  try {
+    return { image: readPinnedDbImage(raw.toString('utf8')), problem: null };
+  } catch (error) {
+    return { image: null, problem: error.message };
+  }
+}
+
+export function createTestMemoAnalyzer({ fs, workspaceRel, scope = workspaceRel, env = {}, platform = process.platform, arch = process.arch, nodeVersion = process.versions.node, toolVersion = () => null, requireToolVersions = false, planBeforeClientSetup = false, caseFilter = [], listFiles = null, factsCache = null }) {
+  const dbImage = scope === 'db' ? resolveDbImage(fs) : { image: null, problem: null };
   const a = {
     fs,
     factsCache,
     workspaceRel,
+    scope,
+    dbImageProblem: dbImage.problem,
     toolVersion,
     requireToolVersions,
     clientPackages: planBeforeClientSetup ? lockedPackages(fs, 'client') : null,
@@ -62,7 +77,7 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
     listing: undefined, // undefined until first asked; null when git cannot list the tree
     setupMembers: (entry) => closureOf(a, entry, null, null, { followMockOnly: false }).members,
     setupReplaced: null,
-    environmentLines: environmentLinesFor(env, caseFilter, { nodeVersion, platform, arch }),
+    environmentLines: environmentLinesFor(env, caseFilter, { nodeVersion, platform, arch, dbImage: dbImage.image }),
     testPython: env.PORTOS_TEST_PYTHON,
   };
   return {
@@ -71,7 +86,7 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
   };
 }
 
-function environmentLinesFor(runEnv, runCaseFilter, { nodeVersion, platform, arch }) {
+function environmentLinesFor(runEnv, runCaseFilter, { nodeVersion, platform, arch, dbImage = null }) {
   return [
     `node ${nodeVersion} ${platform} ${arch}`,
     ...TEST_MEMO_ENV.map((name) => `env ${name} ${runEnv[name] === undefined ? '<unset>' : runEnv[name]}`),
@@ -80,6 +95,7 @@ function environmentLinesFor(runEnv, runCaseFilter, { nodeVersion, platform, arc
     // an input; an unfiltered run adds no line and keeps its keys.
     // Version 2 only accepts skips proven to be outside the active filter.
     ...runCaseFilter.map((arg) => `case-filter-v2 ${arg}`),
+    ...(dbImage ? [`db-image ${dbImage}`] : []),
   ];
 }
 
@@ -143,7 +159,7 @@ function walkWorkspaceBase(a, roots, setupStops) {
   const files = new Set();
   const packageVersions = new Map();
   const directoryInputs = new Set();
-  const unresolved = [];
+  const unresolved = a.dbImageProblem ? [a.dbImageProblem] : [];
   for (const root of roots) {
     if (stop.has(root)) continue;
     if (a.fs.kind(root) !== 'file') { unresolved.push(`missing workspace input ${root}`); continue; }
@@ -258,9 +274,9 @@ function recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served,
  * `served` to the files its real-browser fixture served (`analyzeTest`).
  * `readCoverage` also names the keyed files and directories of a verdict.
  */
-export function computeTestMemoKeys(testFiles, { fs, workspace, env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, records = new Map(), served = new Map(), factsCache = null, planBeforeClientSetup = false, readCoverage = false }) {
-  const analyzer = createTestMemoAnalyzer({ fs, workspaceRel: workspace, env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, factsCache, planBeforeClientSetup });
-  const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS[workspace] ?? [], WORKSPACE_SETUP_ENTRIES[workspace] ?? []);
+export function computeTestMemoKeys(testFiles, { fs, workspace, scope = workspace, env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, records = new Map(), served = new Map(), factsCache = null, planBeforeClientSetup = false, readCoverage = false }) {
+  const analyzer = createTestMemoAnalyzer({ fs, scope, workspaceRel: workspaceOf(scope), env, platform, arch, nodeVersion, toolVersion, caseFilter, listFiles, factsCache, planBeforeClientSetup });
+  const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS[scope] ?? [], WORKSPACE_SETUP_ENTRIES[scope] ?? []);
   const out = new Map();
   for (const test of testFiles) {
     out.set(test, analyzer.analyzeTest(test, { baseClosure, recorded: records.get(test) ?? null, served: served.get(test) ?? null, readCoverage }));

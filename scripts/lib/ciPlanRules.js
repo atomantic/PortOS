@@ -403,11 +403,31 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
 
 export const uniqueSorted = (values) => [...new Set(values)].sort();
 
+const hasPath = (collection, path) => (collection instanceof Set ? collection.has(path) : Array.isArray(collection) && collection.includes(path));
+
 /** The first changed path that needs whole suites, with its reason; null when the nearest tests are enough. */
-export function fullTriggerFor(changed) {
+export function fullTriggerFor(changed, vitestHarness = null) {
   for (const path of changed) {
     const rule = FULL_TRIGGER_RULES.find(({ re }) => re.test(path));
     if (rule) return { path, reason: rule.reason };
+    const inServer = hasPath(vitestHarness?.server, path);
+    const inClient = hasPath(vitestHarness?.client, path);
+    if (inServer && inClient) return { path, reason: 'shared test harness helper changed' };
+    if (inServer) return { path, reason: 'server test harness helper changed' };
+    if (inClient) return { path, reason: 'client test harness helper changed' };
+  }
+  const incompleteServer = hasPath(vitestHarness?.incomplete, 'server');
+  const incompleteClient = hasPath(vitestHarness?.incomplete, 'client');
+  if (incompleteServer || incompleteClient) {
+    const firstRelevant = changed.find((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
+    if (firstRelevant) {
+      const reason = incompleteServer && incompleteClient
+        ? 'test harness closure incomplete'
+        : incompleteServer
+          ? 'server test harness closure incomplete'
+          : 'client test harness closure incomplete';
+      return { path: firstRelevant, reason };
+    }
   }
   return null;
 }

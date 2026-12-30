@@ -565,23 +565,28 @@ function scoreNBack(drillData, questions) {
   const sequence = drillData?.sequence || [];
   const n = drillData?.config?.n ?? 2;
   const refMs = drillData?.config?.stimulusMs || 2500;
-  const recomputed = questions.map(q => {
-    const i = Number.isInteger(q.index) ? q.index : -1;
-    const isTarget = i >= n && sequence[i] != null && sequence[i] === sequence[i - n];
+  const totalCount = Math.max(0, sequence.length - n);
+  const seen = new Set();
+  const recomputed = [];
+  for (const q of questions) {
+    const i = Number.isInteger(q?.index) ? q.index : -1;
+    if (i < n || i >= sequence.length || seen.has(i)) continue;
+    seen.add(i);
+    const isTarget = sequence[i] != null && sequence[i] === sequence[i - n];
     const expected = isTarget ? 'match' : 'no-match';
     // Withholding a press IS the "no-match" answer — n-back is a go/no-go task,
-    // so a skip is a deliberate response, not an unreached trial.
+    // so a skip on a reached trial is a deliberate response.
     const answered = q.answered === 'match' ? 'match' : q.answered == null ? null : 'no-match';
     const effective = answered === 'match' ? 'match' : 'no-match';
-    return {
-      prompt: q.prompt ?? (i >= 0 ? sequence[i] : ''),
+    recomputed.push({
+      prompt: q.prompt ?? (sequence[i] ?? ''),
       index: i,
       expected,
       answered,
       correct: effective === expected,
       responseMs: clampMs(q.responseMs, refMs),
-    };
-  });
+    });
+  }
 
   // Signal-detection tally: hits/misses over targets, correct-rejections/false-
   // alarms over non-targets. Scoring on RAW position accuracy (the old behaviour)
@@ -623,12 +628,10 @@ function scoreNBack(drillData, questions) {
     score: accuracy == null ? 0 : Math.min(100, Math.max(0, Math.round(accuracy * 100))),
     questions: recomputed,
     accuracy,
-    // Every trial in a go/no-go n-back gets a decision, so completion is 1 when
-    // any trial ran (the metric exists for reader uniformity, not signal).
-    completion: recomputed.length ? 1 : null,
+    completion: totalCount > 0 ? recomputed.length / totalCount : null,
     avgResponseMs,
     answeredCount: recomputed.length,
-    totalCount: recomputed.length,
+    totalCount,
     hits,
     misses,
     falseAlarms,

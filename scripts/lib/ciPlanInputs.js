@@ -12,6 +12,7 @@ import { escapeRegExp } from '../../server/lib/textUtils.js';
 import { MODULE_SOURCE_RE } from './moduleGraph.js';
 import { TEST_FILE_GLOBS, isExecutable, isTestFile, sourceReferencePattern } from './ciPlanRules.js';
 import { selectShellFiles } from './shellcheck.js';
+import { resolveVitestHarnessClosures } from './vitestHarness.js';
 
 /** Each changed module's text at the base commit, null for one the change adds. The nearest tests compare it with today's. */
 export function collectPreviousTexts(files, { cwd, baseSha }) {
@@ -200,5 +201,7 @@ export function collectPlanInputs({ ciTier, baseSha, gatedBaseSha, cwd = process
     shellFiles: selectShellFiles(changedFiles.filter((path) => present.has(path)), { repoRoot: cwd }),
     // By basename, because a mirror test names the client copy only as 'canonPrompt.js', never by its full path (#6363).
     pathContractTests: collectPathContractTests(changedFiles.filter((path) => isExecutable(path) && !isTestFile(path)), trackedFiles, { cwd }),
+    // Derived from workspace Vitest config/setup closures so extracted harness helpers never drift from memoization.
+    vitestHarness: resolveVitestHarnessClosures(trackedFiles, { cwd }),
   };
 }

@@ -375,7 +375,7 @@ export function resolveCustomFieldIds(instance) {
  * (GDPR retired `name`/`key`); Server/DC still uses `name`. Returned raw so
  * callers can pick the field their endpoint expects.
  */
-export async function getMyself(instanceId) {
+async function getMyself(instanceId) {
   const instance = await resolveInstance(instanceId);
   const client = createJiraClient(instance);
   const response = await client.get('/rest/api/2/myself');

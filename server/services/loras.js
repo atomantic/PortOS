@@ -398,7 +398,7 @@ const queueSidecarWrite = createKeyedFileWriteQueue();
 // The sidecar is the record that first names freshly installed or trained
 // weights, which are already on disk under their final name, so writing it is
 // the commit that takes backup admission (#9982).
-export const writeLoraSidecar = (filename, sidecar) => queueSidecarWrite(filename, () => withBackupAssetPublication(async () => {
+const writeLoraSidecar = (filename, sidecar) => queueSidecarWrite(filename, () => withBackupAssetPublication(async () => {
   const loraPath = join(PATHS.loras, filename);
   if (!existsSync(loraPath)) {
     throw new ServerError(`LoRA not found: ${filename}`, { status: 404, code: 'NOT_FOUND' });

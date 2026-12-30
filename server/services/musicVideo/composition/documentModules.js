@@ -18,7 +18,7 @@ export const PREVIEW_DOCUMENT_BASE = 'https://document.portos.invalid/';
  * percent-encoding, matching how the document's own files are keyed.
  */
 export function previewDocumentPath(value, base) {
-  if (typeof URL !== 'undefined' && value instanceof URL) value = value.href;
+  if (value instanceof URL) value = value.href;
   if (typeof value !== 'string' || !value.startsWith(base)) return value;
   const path = value.slice(base.length).split(/[?#]/)[0];
   try { return decodeURIComponent(path); } catch { return path; }
