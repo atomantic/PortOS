@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -89,6 +90,7 @@ describe('CosAgentPanel StatusPill placement', () => {
 describe('CosAgentPanel compact collapsed layout', () => {
   it('preserves compact four-stat grid and shared CosDaemonControls without mounting avatars or EventLog when desktopCollapsed is true', () => {
     const onToggleDesktop = vi.fn();
+    const onRestoreDesktopFromMobile = vi.fn();
     const { container, rerender } = render(
       <MemoryRouter>
         <CosAgentPanel
@@ -103,6 +105,7 @@ describe('CosAgentPanel compact collapsed layout', () => {
           riggedAvatars={[]}
           desktopCollapsed
           onToggleDesktop={onToggleDesktop}
+          onRestoreDesktopFromMobile={onRestoreDesktopFromMobile}
         />
       </MemoryRouter>,
     );
@@ -162,6 +165,7 @@ describe('CosAgentPanel compact collapsed layout', () => {
     const handleResume = vi.fn();
     const handleStop = vi.fn();
     const onToggleDesktop = vi.fn();
+    const onRestoreDesktopFromMobile = vi.fn();
 
     const makeCos = (overrides) => ({
       status: { running: false, paused: false, stats: {} },
@@ -183,6 +187,7 @@ describe('CosAgentPanel compact collapsed layout', () => {
           riggedAvatars={[]}
           desktopCollapsed
           onToggleDesktop={onToggleDesktop}
+          onRestoreDesktopFromMobile={onRestoreDesktopFromMobile}
         />
       </MemoryRouter>,
     );
@@ -206,7 +211,8 @@ describe('CosAgentPanel compact collapsed layout', () => {
 
     restoreBtn.focus();
     await user.keyboard(' ');
-    expect(onToggleDesktop).toHaveBeenCalledTimes(1);
+    expect(onRestoreDesktopFromMobile).toHaveBeenCalledTimes(1);
+    expect(onToggleDesktop).not.toHaveBeenCalled();
 
     // Running state exposes Pause and Stop outside the toggle button.
     rerender(
@@ -217,6 +223,7 @@ describe('CosAgentPanel compact collapsed layout', () => {
           riggedAvatars={[]}
           desktopCollapsed
           onToggleDesktop={onToggleDesktop}
+          onRestoreDesktopFromMobile={onRestoreDesktopFromMobile}
         />
       </MemoryRouter>,
     );
@@ -234,6 +241,7 @@ describe('CosAgentPanel compact collapsed layout', () => {
           riggedAvatars={[]}
           desktopCollapsed
           onToggleDesktop={onToggleDesktop}
+          onRestoreDesktopFromMobile={onRestoreDesktopFromMobile}
         />
       </MemoryRouter>,
     );
@@ -248,11 +256,49 @@ describe('CosAgentPanel compact collapsed layout', () => {
           riggedAvatars={[]}
           desktopCollapsed
           onToggleDesktop={onToggleDesktop}
+          onRestoreDesktopFromMobile={onRestoreDesktopFromMobile}
         />
       </MemoryRouter>,
     );
     expect(screen.getByRole('button', { name: 'Resume Chief of Staff scheduling' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Stop Chief of Staff agent' })).toBeDisabled();
+  });
+
+  it('expands FullPanel and focuses the visible mobile toggle on narrow restore instead of the hidden wide Collapse button', async () => {
+    const user = userEvent.setup();
+    const onToggleDesktop = vi.fn();
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(true);
+      return (
+        <MemoryRouter>
+          <CosAgentPanel
+            cos={{ status: { running: true, paused: false, stats: {} }, agentState: 'working', avatarStyle: 'svg' }}
+            activeTab="tasks"
+            riggedAvatars={[]}
+            desktopCollapsed={collapsed}
+            onToggleDesktop={onToggleDesktop}
+            onRestoreDesktopFromMobile={() => setCollapsed(false)}
+          />
+        </MemoryRouter>
+      );
+    }
+
+    render(<Harness />);
+    const restoreBtn = screen.getByRole('button', { name: 'Restore full Chief of Staff panel' });
+    restoreBtn.focus();
+    await user.keyboard('{Enter}');
+
+    expect(onToggleDesktop).not.toHaveBeenCalled();
+    const mobileToggle = screen.getByRole('button', { name: /^Chief of Staff\b/i });
+    const desktopCollapse = screen.getByRole('button', { name: 'Collapse Chief of Staff panel' });
+    expect(mobileToggle).toHaveClass('cos-wide:hidden');
+    expect(mobileToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(mobileToggle).toHaveFocus();
+    expect(desktopCollapse).toHaveClass('hidden', 'cos-wide:flex');
+    expect(desktopCollapse).not.toHaveFocus();
+    const panel = document.getElementById('cos-agent-panel');
+    expect(panel).toHaveClass('flex');
+    expect(panel).not.toHaveClass('hidden');
   });
 
   it('preserves TerminalPanel behavior for ascii avatar style when desktopCollapsed is true', () => {

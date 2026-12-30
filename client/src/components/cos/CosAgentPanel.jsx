@@ -103,9 +103,10 @@ export function CosStatusPlaceholder({ failed, onRetry }) {
 }
 
 // The phone-width header that toggles the panel body.
-function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, className = '', hideStateOnNarrow = false }) {
+function MobilePanelToggle({ status, agentState, collapsed, onToggle, controls, className = '', hideStateOnNarrow = false, buttonRef }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onToggle}
       className={`${className ? `${className} ` : ''}flex items-center justify-between gap-2 w-full px-3 py-2 bg-port-card/60 border-b border-port-accent-2/20 min-h-[44px] min-w-0`}
@@ -182,7 +183,7 @@ function TerminalPanel({ cos, desktopCollapsed, onToggleDesktop, desktopToggleRe
 // Desktop rail collapsed: a hidden placeholder there, the compact avatar-free
 // header (with sibling quick controls + restore affordance) and four-tile grid
 // + shared daemon controls when expanded on phones.
-function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile, onToggleDesktop }) {
+function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile, onRestoreDesktop }) {
   return (
     <>
       <div className="hidden cos-wide:block overflow-hidden min-w-0" />
@@ -199,10 +200,10 @@ function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile, onToggleDesktop 
           />
           <div className="flex items-center gap-1 pr-2 shrink-0">
             {mobileCollapsed && <CosDaemonControls cos={cos} compact />}
-            {onToggleDesktop && (
+            {onRestoreDesktop && (
               <button
                 type="button"
-                onClick={onToggleDesktop}
+                onClick={onRestoreDesktop}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-md text-port-text-muted hover:text-port-text hover:bg-port-card/60 transition-colors"
                 aria-label={`Restore full ${WORKSPACES.chiefOfStaff.label} panel`}
                 title={`Restore full ${WORKSPACES.chiefOfStaff.label} panel`}
@@ -226,7 +227,7 @@ function CollapsedPanel({ cos, mobileCollapsed, onToggleMobile, onToggleDesktop 
   );
 }
 
-function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile }) {
+function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobileCollapsed, onToggleMobile, mobileToggleRef }) {
   const { status, agentState, speaking, statusMessage, avatarStyle } = cos;
   const hasCanvasAvatar = CANVAS_AVATAR_STYLES.has(avatarStyle) || isRiggedAvatarStyle(avatarStyle);
   const avatar = (background) => (
@@ -247,7 +248,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
       </button>
 
       {/* Mobile Collapse Toggle Header */}
-      <MobilePanelToggle className="cos-wide:hidden" status={status} agentState={agentState} collapsed={mobileCollapsed} onToggle={onToggleMobile} controls="cos-agent-panel" />
+      <MobilePanelToggle buttonRef={mobileToggleRef} className="cos-wide:hidden" status={status} agentState={agentState} collapsed={mobileCollapsed} onToggle={onToggleMobile} controls="cos-agent-panel" />
 
       {/* Collapsible Content */}
       <div
@@ -334,10 +335,11 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
  * @param {string} props.activeTab Route tab; the Tasks tab starts the mobile panel collapsed.
  * @param {Array} props.riggedAvatars Verified animated avatar records for rigged styles.
  * @param {boolean} props.desktopCollapsed Whether the desktop rail is collapsed (owned by the page).
- * @param {() => void} props.onToggleDesktop Toggles the desktop rail.
+ * @param {() => void} props.onToggleDesktop Toggles the desktop rail (wide viewport keyboard focus path).
+ * @param {() => void} [props.onRestoreDesktopFromMobile] Restores the full panel from the narrow compact header without focusing the hidden wide toggle.
  * @param {import('react').Ref<HTMLButtonElement>} props.desktopToggleRef Focus target when the desktop rail expands.
  */
-export default function CosAgentPanel({ cos, activeTab, riggedAvatars, desktopCollapsed, onToggleDesktop, desktopToggleRef }) {
+export default function CosAgentPanel({ cos, activeTab, riggedAvatars, desktopCollapsed, onToggleDesktop, onRestoreDesktopFromMobile, desktopToggleRef }) {
   // A landscape phone has no height to spare: the stacked agent panel would
   // push all tab content out of view, so short viewports start collapsed too.
   const shortViewport = useMediaQuery('(max-height: 500px)');
@@ -355,6 +357,24 @@ export default function CosAgentPanel({ cos, activeTab, riggedAvatars, desktopCo
     setMobileCollapsed(value => !value);
   };
 
+  // Explicit narrow restore path: reveal the full panel body and move focus to
+  // FullPanel's visible mobile toggle once CollapsedPanel unmounts, instead of
+  // targeting the hidden cos-wide Collapse button.
+  const mobileToggleRef = useRef(null);
+  const restoreMobileToggleFocus = useRef(false);
+  const onRestoreDesktop = onRestoreDesktopFromMobile
+    ? () => {
+        restoreMobileToggleFocus.current = true;
+        setMobileCollapsed(false);
+        onRestoreDesktopFromMobile();
+      }
+    : undefined;
+  useEffect(() => {
+    if (!restoreMobileToggleFocus.current || desktopCollapsed) return;
+    restoreMobileToggleFocus.current = false;
+    mobileToggleRef.current?.focus();
+  }, [desktopCollapsed]);
+
   if (typeof cos.status?.running !== 'boolean') {
     return (
       <div className="min-w-0 overflow-hidden border-b cos-wide:border-r border-port-border">
@@ -370,7 +390,7 @@ export default function CosAgentPanel({ cos, activeTab, riggedAvatars, desktopCo
     return <TerminalPanel cos={cos} desktopCollapsed={desktopCollapsed} onToggleDesktop={onToggleDesktop} desktopToggleRef={desktopToggleRef} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} />;
   }
   if (desktopCollapsed) {
-    return <CollapsedPanel cos={cos} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} onToggleDesktop={onToggleDesktop} />;
+    return <CollapsedPanel cos={cos} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} onRestoreDesktop={onRestoreDesktop} />;
   }
-  return <FullPanel cos={cos} riggedAvatars={riggedAvatars} onToggleDesktop={onToggleDesktop} desktopToggleRef={desktopToggleRef} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} />;
+  return <FullPanel cos={cos} riggedAvatars={riggedAvatars} onToggleDesktop={onToggleDesktop} desktopToggleRef={desktopToggleRef} mobileCollapsed={mobileCollapsed} onToggleMobile={onToggleMobile} mobileToggleRef={mobileToggleRef} />;
 }

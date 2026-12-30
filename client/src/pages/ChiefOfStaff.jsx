@@ -112,6 +112,10 @@ export default function ChiefOfStaff() {
     restoreDesktopPanelFocus.current = true;
     setDesktopPanelCollapsed((prev) => !prev);
   };
+  const restoreDesktopPanelFromMobile = () => {
+    restoreDesktopPanelFocus.current = false;
+    setDesktopPanelCollapsed(false);
+  };
   useEffect(() => {
     if (!restoreDesktopPanelFocus.current) return;
     restoreDesktopPanelFocus.current = false;
@@ -202,6 +206,7 @@ export default function ChiefOfStaff() {
           riggedAvatars={riggedAvatars}
           desktopCollapsed={desktopPanelCollapsed}
           onToggleDesktop={toggleDesktopPanel}
+          onRestoreDesktopFromMobile={restoreDesktopPanelFromMobile}
           desktopToggleRef={desktopPanelToggleRef}
         />
       )}
