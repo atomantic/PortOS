@@ -637,10 +637,15 @@ describe('A shot\'s own references and end frame', () => {
     const end = { frame: 'end', shotIds: ['A1'] };
     const preview = await stills('/preview', end);
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
-    expect(preview.body.shots[0].prompt).toContain('The lamp is dark.');
+    const [shot] = preview.body.shots;
+    expect(shot.sentPrompt).toContain('The lamp is dark.');
+    const note = shot.promptAdditions.find(({ id }) => id === 'lead-picture');
+    expect(note.text).toMatch(/^The first attached image is the start frame.*The other attached images/);
+    expect(shot.sentPrompt).toContain(note.text);
     expect(preview.body.shots[0].referenceFiles).toEqual(['lamp.png', 'lantern.png']);
     expect((await stills('', end)).status).toBe(202);
     const { params } = state.enqueue.mock.calls[0][0];
+    expect(params.prompt).toContain(note.text);
     expect(params.filmShot).toMatchObject({ shotId: 'A1', frame: 'end' });
     expect(params.filmShot).not.toHaveProperty('onlyWithoutTake');
     expect(params.referenceImagePaths).toEqual([join(PATHS.images, 'lamp.png'), join(PATHS.images, 'lantern.png')]);
@@ -713,7 +718,7 @@ describe('Refining a Film still', () => {
     const preview = await stills('/preview', { refine });
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     const [shot] = preview.body.shots;
-    expect(shot.prompt).toBe('Remove the hand.');
+    expect(shot.sentPrompt).toContain('Remove the hand.\nThe first attached image is the picture to edit.');
     expect(shot.sentPrompt).not.toContain('Grainy film');
     expect(shot.referenceFiles[0]).toBe('lamp.png');
 
@@ -721,7 +726,7 @@ describe('Refining a Film still', () => {
     expect(queued.status).toBe(202);
     expect(queued.body.jobs).toEqual([{ jobId: 'still-job-1', shotId: 'A1', addsTake: true }]);
     const { params } = state.enqueue.mock.calls[0][0];
-    expect(params.prompt).toBe(shot.prompt);
+    expect(shot.sentPrompt).toContain(params.prompt);
     expect(params.referenceImagePaths[0]).toBe(join(PATHS.images, 'lamp.png'));
     expect(params.filmShot).toMatchObject({ shotId: 'A1', refine });
     expect(params.filmShot).not.toHaveProperty('onlyWithoutTake');
@@ -731,6 +736,7 @@ describe('Refining a Film still', () => {
     const { stills } = await setup();
     const res = await stills('/preview', { refine: { ...refine, includeReferences: false } });
     expect(res.body.shots[0].referenceFiles).toEqual(['lamp.png']);
+    expect(res.body.shots[0].sentPrompt).not.toContain('other attached images');
   });
 
   it.each([

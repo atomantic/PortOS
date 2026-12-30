@@ -225,6 +225,14 @@ function splitReferences(shot, target) {
   return { sent, skipped };
 }
 
+/** Says what the first of several attached pictures is, which a model cannot tell from their order. Null when an end frame or an edit does not lead with its still. */
+function leadPictureNote({ end }, sent) {
+  if (!sent[0]?.start) return null;
+  const lead = end ? 'The first attached image is the start frame of this shot, and this is a later moment of the same shot. Keep everything the text above does not change.'
+    : 'The first attached image is the picture to edit. Keep everything the text above does not change.';
+  return promptAddition('lead-picture', end ? 'Start frame' : 'Still to refine', sent.length > 1 ? `${lead} The other attached images only show what the people, places and things in it look like.` : lead);
+}
+
 /**
  * The request one still is rendered from: the film's source size, the panel's prompt and the cast's reference sheets.
  * Its `filmShot` identity lets Image Gen add the shot's continuity facts (labelled chips and any reference stills
@@ -234,6 +242,7 @@ function stillBody(workId, plan, shot, target) {
   const { mode, local, cloud } = target;
   const { sent } = splitReferences(shot, target);
   // A reference chip carries the sheet it attaches, so the preview shows it beside the text additions.
+  const lead = leadPictureNote(plan, sent);
   const sheets = sent.map(({ name, filename, start }, index) => ({
     ...promptAddition(`reference-sheet-${index + 1}`, start ? name : `${shot.picked ? 'Reference' : 'Reference sheet'}: ${name}`, `Sent as a reference image with this still: ${filename}`),
     referenceImages: [filename],
@@ -241,7 +250,7 @@ function stillBody(workId, plan, shot, target) {
   return {
     mode, ...(local ? { modelId: local.id } : {}), ...(cloud ? { cloudModel: cloud.modelId } : {}),
     ...(local ? fitLocalImageSize(local, plan.frame) : plan.frame),
-    prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
+    prompt: lead ? `${shot.prompt}\n${lead.text}` : shot.prompt, promptAdditions: [...shot.promptAdditions, ...(lead ? [lead] : []), ...sheets],
     ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
     ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
     filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, ...stillKind(plan) },
