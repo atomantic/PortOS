@@ -420,3 +420,23 @@ it('saves a take note on leaving the field and rejects only the takes the shot d
   fireEvent.click(screen.getByRole('button', { name: 'Reject 1' }));
   expect(onRejectUnused).toHaveBeenCalledWith([takes[2]]);
 });
+
+it('edits the take on screen from one button, and opens on the still it was asked to edit', async () => {
+  const onRefine = vi.fn();
+  const props = { workId: 'w', onRefine, inlineRender: { stable: true, blocked: null, revision: { id: 'd1', contentHash: 'h', finishing: {} }, stillJobs: [], clipJobs: [] } };
+  const first = renderEditor([clip, saved(null)], props);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit this clip' }));
+  expect(onRefine).toHaveBeenCalledWith(clip);
+  expect(screen.queryByRole('button', { name: 'Edit clip' })).toBeNull();
+  first.unmount();
+  const rejected = renderEditor([saved('rejected')], props);
+  expect(screen.queryByRole('button', { name: 'Edit this still' })).toBeNull();
+  rejected.unmount();
+  const button = renderEditor([saved(null)], props);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit this still' }));
+  expect(await screen.findByRole('button', { name: /^Render edited/ })).toBeInTheDocument();
+  button.unmount();
+  renderEditor([clip, saved(null)], { ...props, editStill: 'door.png' });
+  expect(await screen.findByRole('button', { name: /^Render edited/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit this still' })).toBeInTheDocument();
+});

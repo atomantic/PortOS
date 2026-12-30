@@ -262,8 +262,9 @@ export function FilmTakesPromptPanel({
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
-  onOpenEditor = null, inlineRender = null, videoRef = null, onSave = null,
+  onOpenEditor = null, onEditTake = null, editBlocked = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
+  const editable = onEditTake && take?.filename && !take.file && (take.video || take.review !== 'rejected');
   const defaultTake = filmDefaultTake(shot);
   const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
@@ -301,9 +302,15 @@ export function FilmTakesPromptPanel({
           <span className="min-w-0 truncate text-xs font-medium text-port-text">
             {take ? take.name : `Shot ${shot.sceneId}`}
           </span>
-          <button type="button" className="port-studio-btn shrink-0" onClick={() => onOpenEditor(shot)}>
-            <Maximize2 size={12} aria-hidden="true" /> Shot editor
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {editable && (
+              <button type="button" className="port-studio-btn" disabled={Boolean(editBlocked)} title={editBlocked ?? undefined}
+                onClick={() => onEditTake(take)}>{take.video ? 'Edit clip' : 'Edit still'}</button>
+            )}
+            <button type="button" className="port-studio-btn" onClick={() => onOpenEditor(shot)}>
+              <Maximize2 size={12} aria-hidden="true" /> Shot editor
+            </button>
+          </div>
         </div>
       )}
 

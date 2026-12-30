@@ -292,11 +292,15 @@ export default function FilmShotEditor({
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
-  onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null,
+  onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null, editStill = null,
 }) {
   const [group, setGroup] = useState('all');
   // A version comparison opens with the old take on the left and the new one on the right.
-  const [candidate, setCandidate] = useState(() => (versionCompare ? versionCompare.before.src : null));
+  const [candidate, setCandidate] = useState(() => {
+    if (versionCompare) return versionCompare.before.src;
+    const still = editStill && choices.find(item => !item.file && item.filename === editStill);
+    return still ? keyOf(still) : null;
+  });
   const [compare, setCompare] = useState(Boolean(versionCompare));
   const [otherCandidate, setOtherCandidate] = useState(() => (versionCompare ? versionCompare.after.src : null));
   const [clipDurations, setClipDurations] = useState({});
@@ -327,7 +331,8 @@ export default function FilmShotEditor({
   const version = repairOwner?.version ?? null;
   const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
   // The still being edited in words or checked: `{ kind, filename }`. It closes when that take leaves the shot or is rejected.
-  const [panel, setPanel] = useState(null);
+  // `editStill` names the still the editor was opened to edit.
+  const [panel, setPanel] = useState(() => (editStill ? { kind: 'refine', filename: editStill } : null));
   const panelTake = panel && choices.find(item => !item.file && item.filename === panel.filename && item.review !== 'rejected');
   const openPanel = (kind) => (inlineRender?.stable && !busy ? (take) => {
     // The panel sits with the single-take actions, so a comparison closes on that take.

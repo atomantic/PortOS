@@ -144,6 +144,8 @@ export default function FilmWorkspace({
   const [versionCompare, setVersionCompare] = useState(null);
   // The saved clip take Edit clip is open for (#25120).
   const [refining, setRefining] = useState(null);
+  // The still the shot editor was opened to edit, if any.
+  const [editingStill, setEditingStill] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
   const [loadedClip, setLoadedClip] = useState(null);
   const reportClipLength = useCallback((src, sec) => {
@@ -362,6 +364,7 @@ export default function FilmWorkspace({
     [finishing.cameras, finishing.shots, currentShotId],
   );
   const reviewShot = (item, section = 'takes') => {
+    setEditingStill(null);
     select(item);
     if (section !== 'effects' && item.creditsCard && onSaveCredits) {
       setEditorSection(null);
@@ -792,6 +795,11 @@ export default function FilmWorkspace({
     savedReferences: finishing.shots[shot.sceneId]?.frameReferences ?? null,
     onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
   };
+  const editTake = (item) => {
+    if (item.video) return setRefining({ shotId: shot.sceneId, source: item.filename });
+    setEditingStill(item.filename);
+    setEditorSection('takes');
+  };
   const inlineRender = shot && {
     revision: stillsRevision,
     stable: stableIds.has(shot.sceneId),
@@ -828,6 +836,8 @@ export default function FilmWorkspace({
           onSave={dirty && !disabled && !saving ? onSave : null}
           clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
           onOpenEditor={reviewShot}
+          onEditTake={disabled || saving || !workId || !stableIds.has(shot.sceneId) ? null : editTake}
+          editBlocked={dirty ? 'Save the draft before editing a take.' : null}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}
@@ -1248,18 +1258,18 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
+        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
           projectFit={finishing.frame?.fit}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
           finishingSaving={finishing.inFlight} finishingError={finishing.error} onRetryFinishing={finishing.retry}
-          onClose={() => { setEditorSection(null); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
+          onClose={() => { setEditorSection(null); setVersionCompare(null); setEditingStill(null); }} onSelect={(item) => { setEditingStill(null); select(item); }} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onNote={disabled ? null : noteTake}
           onRejectUnused={disabled ? null : rejectTakes}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
-          onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}
+          onRefine={disabled ? null : editTake}
           onEditScript={() => { setEditorSection(null); editShot(shot.sceneId); }}
           onOpenText={openText && (() => { setEditorSection(null); openText(); })}
           onSave={onSave} dirty={dirty} busy={saving || disabled}

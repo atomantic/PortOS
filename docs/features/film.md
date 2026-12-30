@@ -254,7 +254,8 @@ sends it to a video edit model such as Gemini Omni with your instruction and any
 cast, environment, object or gallery pictures you pick. **Edit this still** does
 the same with an image model. A clip's motion can also be borrowed for a new
 performance with a connected [Runway](../RUNWAY_MODELS.md) workspace. Each adds a
-new take and leaves the original alone. See
+new take and leaves the original alone. The shot page offers the same two edits
+beside **Shot editor**. See
 [video generation](video-generation.md) for renderers.
 
 An agent can upload a clip or still made in another app and file it under a shot
