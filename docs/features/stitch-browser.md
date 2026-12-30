@@ -48,6 +48,14 @@ configuration change; it does not start recommendations or enable PortOS. Save
 local automation off or dry-run first if it was enabled in live mode. There is
 no automatic native mode change or retry after an uncertain result. To run live,
 explicitly enable the loop and turn off dry-run.
+An unattended PortOS update waits for active Stitch work, including detached
+rank preparation and server-side browser delivery after a CoS evaluator has
+already finished. The maintenance reservation remains held across the quiet
+gaps between Starts, receipt confirmation, browser close and report settlement.
+Once the updater takes its drain hold, new Stitch runs wait; it does not restart
+Chrome in the middle of a recommendation batch. A forced interruption or
+unexpected process crash still uses the existing receipt recovery path.
+
 A manual live run or scheduled run starts the currently verified pending
 recommended assessments sequentially. Each is revalidated with uncached official
 CLI reads immediately before clicking its own exact rank-A Start. New suggestions
@@ -63,9 +71,18 @@ receipt. PortOS releases the shared browser queue during these pauses and rechec
 authorization before navigating again. No GitHub merge or review settings change.
 
 The local attempt is persisted before clicking. If Stitch confirms `taskCreated`
-for that exact assessment, the next eligible assessment may start. If Start may
-have been dispatched but confirmation is missing, automation stops for that
-repository; future checks can reconcile an exact positive task-created response.
+for that exact assessment, the next eligible assessment may start. Task creation
+can be asynchronous: after an immediate negative readback, PortOS can make two
+additional exact, read-only CLI checks, after 15 seconds and another 45 seconds.
+It keeps the original receipt and scoped rate-limit listener, releases the shared
+browser queue during these waits, and rechecks local authority before each read.
+No page reload, additional Start, or new browser tab occurs during confirmation.
+A successful delayed confirmation restarts the five-second same-loop or one-minute
+cross-loop quiet interval. If the result is still uncertain, automation stops for
+that repository. Future checks at the normal configured interval can reconcile
+an exact positive task-created response and evaluate a fresh cohort, rather than
+replay old held selections. An exact historical uncertain app decision is updated
+to reflect later confirmation, preserving the original batch's time and held outcomes.
 PortOS never retries an uncertain assessment or dismisses unexpected dialogs.
 Inspect recent activity, and use Stitch's own web UI to investigate a held or
 uncertain result. Login, layout, incomplete/ambiguous metadata, and rate-limit

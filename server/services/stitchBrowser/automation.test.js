@@ -4,10 +4,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStitchBrowserStore } from './store.js';
-import { createStitchBrowserAutomation } from './automation.js';
+import { createStitchBrowserAutomation as createAutomation, reserveStitchActivity } from './automation.js';
+import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
+import { trackedRenderMap, listActiveRenders } from '../renderActivity.js';
+import { summarizeSystemActivity } from '../../lib/systemIdle.js';
 import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
 import { stitchRiskAllowed } from '../../lib/stitchEvaluationPolicy.js';
 import { stitchBrowserConfigSchema } from '../../lib/stitchBrowserValidation.js';
+
+const createStitchBrowserAutomation = options => createAutomation({ beginOperation: () => async () => {}, ...options });
 
 const target = { appId: 'app-1', loopId: 'loop-1' };
 const base = stitchBrowserConfigSchema.parse({ workspaceId: 'workspace-1', workspaceSlug: 'owner-123', loopName: 'Improve quality' });
@@ -334,6 +339,72 @@ describe('Stitch browser automation', () => {
     status = await service.run(target, { dryRun: false });
     expect(click.mock.calls).toEqual([['item-1'], ['item-2']]);
     expect(status.entries[0].lastStart.state).toBe('confirmed');
+  });
+  it('uses bounded delayed CLI confirmation outside the browser callback without repeating a Start', async () => {
+    const reads = [];
+    let inBrowser = false;
+    const originalBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => {
+      inBrowser = true;
+      try { return await originalBrowser(...args); } finally { inBrowser = false; }
+    });
+    service = setup({ readAttempt: async entry => {
+      reads.push([entry.lastStart.itemId, now, inBrowser]);
+      return candidates.some(value => value.itemId === entry.lastStart.itemId && value.insightId === entry.lastStart.insightId && value.taskCreated);
+    } });
+    await configure({ enabled: true, dryRun: false });
+    confirm = false;
+    const startAt = now;
+    sleep.mockImplementationOnce(async ms => {
+      expect(inBrowser).toBe(false);
+      expect(ms).toBe(15_000);
+      now += ms;
+      candidates.find(value => value.itemId === 'item-1').taskCreated = true;
+      confirm = true;
+    });
+    const result = await service.run(target, { dryRun: false });
+    expect(click.mock.calls).toEqual([['item-1'], ['item-2']]);
+    expect(reads).toEqual([['item-1', startAt, true], ['item-1', startAt + 15_000, false], ['item-2', startAt + 20_000, true]]);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([15_000, 5_000]);
+    expect(result.entries[0].lastStart).toMatchObject({ itemId: 'item-2', state: 'confirmed' });
+    expect(createBrowserSession).toHaveBeenCalledTimes(1);
+    expect(session.close).toHaveBeenCalledTimes(1);
+  });
+  it('stops after two negative spaced readbacks and waits the full interval from final hold', async () => {
+    const readAttempt = vi.fn(async () => false);
+    service = setup({ readAttempt });
+    await configure({ enabled: true, dryRun: false });
+    confirm = false;
+    const startAt = now;
+    const result = await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-1');
+    expect(readAttempt).toHaveBeenCalledTimes(3);
+    expect(readAttempt.mock.calls.every(([entry]) => entry.lastStart.itemId === 'item-1')).toBe(true);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([15_000, 45_000]);
+    expect(result.entries[0].lastResult).toMatchObject({ outcome: 'uncertain', at: new Date(startAt + 60_000).toISOString() });
+    expect(result.entries[0].lastStart).toMatchObject({ itemId: 'item-1', state: 'pending' });
+    now += 120 * 60_000 - 1;
+    await service.tick();
+    expect(readAttempt).toHaveBeenCalledTimes(3);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+  it.each(['feature', 'settings', '429'])('halts delayed readback on %s without another remote read or click', async interruption => {
+    const readAttempt = vi.fn(async () => false);
+    service = setup({ readAttempt });
+    await configure({ enabled: true, dryRun: false });
+    confirm = false;
+    sleep.mockImplementationOnce(async ms => {
+      now += ms;
+      if (interruption === 'feature') feature.mockResolvedValue(false);
+      if (interruption === 'settings') await configure({ enabled: false, dryRun: true });
+      if (interruption === '429') session.checkNavigation = () => { throw Object.assign(new Error('delayed 429'), { stitchReason: 'browser-rate-limited' }); };
+    });
+    const result = await service.run(target, { dryRun: false });
+    expect(readAttempt).toHaveBeenCalledTimes(1);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-1');
+    expect(result.entries[0].lastStart).toMatchObject({ itemId: 'item-1', state: 'pending' });
+    expect(result.entries[0].lastResult.outcome).toBe('uncertain');
+    if (interruption === '429') expect(result.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
   });
   it('blocks native asset creation mode and rechecks mode immediately before a Start', async () => {
     await configure({ enabled: true, dryRun: false });
@@ -756,8 +827,8 @@ describe('app-wide scheduled evaluator', () => {
     await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, policy, bindings: [binding] });
     return discover;
   };
-  const setupGroupedEvaluation = async () => {
-    await setupEvaluation(false);
+  const setupGroupedEvaluation = async (overrides = {}) => {
+    await setupEvaluation(false, overrides);
     const extra = { workspaceId: binding.workspaceId, loopId: target.loopId, loopName: base.loopName,
       insightId: 'insight-3', insightTitle: 'Another same-loop improvement', assessments: [{ itemId: 'item-5', rank: 1,
         solutionTitle: 'Another default', axes: { risk: { level: 'LOW' } }, selectable: true, specSha256: hash(plan('item-5')) }] };
@@ -779,6 +850,126 @@ describe('app-wide scheduled evaluator', () => {
     });
     return { snapshot: await service.prepareEvaluation(target.appId), selected, sessions };
   };
+  function realActivityGate() {
+    const admission = createMaintenanceAdmission(dir);
+    const activity = trackedRenderMap('stitch-activity-test', { noun: 'Stitch operation', admission });
+    return { admission, beginOperation: () => reserveStitchActivity(activity) };
+  }
+
+  it('fences automatic update during post-model browser delivery, even with zero active CoS agents', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    await setupEvaluation(false, { beginOperation });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const gate = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementationOnce(async (...args) => {
+      entered.resolve();
+      await gate.promise;
+      return actualBrowser(...args);
+    });
+    const delivery = service.executeEvaluation(snapshot, payload);
+    await entered.promise;
+    expect(summarizeSystemActivity({ agents: { active: 0, queued: 0 }, renders: listActiveRenders() }).blockers)
+      .toContainEqual(expect.objectContaining({ kind: 'render:stitch-activity-test', label: '1 Stitch operation running' }));
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    gate.resolve();
+    expect(await delivery).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect((await store.read()).evaluationApps[0].lastResult.outcome).toBe('completed');
+    expect(listActiveRenders().some(row => row.kind === 'stitch-activity-test')).toBe(false);
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    const calls = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId)).toMatchObject({ skip: { recordExecution: false } });
+    expect(readMetadata).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps the update fence through the full inter-loop quiet gap and final report', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    const { snapshot, selected } = await setupGroupedEvaluation({ beginOperation });
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    sleep.mockImplementation(async ms => {
+      if (ms === 60_000) {
+        entered.resolve();
+        await gate.promise;
+      }
+      now += ms;
+    });
+    const delivery = service.executeEvaluation(snapshot, selected);
+    await entered.promise;
+    expect(click.mock.calls).toEqual([['item-2'], ['item-5']]);
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    gate.resolve();
+    expect(await delivery).toBe(true);
+    expect(click.mock.calls).toEqual([['item-2'], ['item-5'], ['item-4']]);
+    expect((await store.read()).evaluationApps[0].lastResult.outcome).toBe('completed');
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+  });
+
+  it.each([true, false])('fences update through both delayed confirmation waits and terminal cleanup (exact positive: %s)', async positive => {
+    const { admission, beginOperation } = realActivityGate();
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation({ beginOperation });
+    selected.decisions[1].assessmentId = null;
+    selected.decisions[2].assessmentId = null;
+    confirm = false;
+    let update;
+    const waits = [];
+    sleep.mockImplementation(async ms => {
+      waits.push(ms);
+      expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+      if (!update) update = admission.deferredUpdate.request();
+      expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+      expect(listActiveRenders().some(row => row.kind === 'stitch-activity-test')).toBe(true);
+      now += ms;
+      if (ms === 45_000 && positive) candidates.find(value => value.itemId === 'item-2').taskCreated = true;
+      sessions[0].close.mockImplementation(async () => {
+        expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+        expect((await store.read()).entries[0].lastStart.state).toBe(positive ? 'confirmed' : 'pending');
+      });
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(positive);
+    expect(waits).toEqual([15_000, 45_000]);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    const state = await store.read();
+    expect(state.evaluationApps[0].lastResult.outcome).toBe(positive ? 'completed' : 'uncertain');
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe(positive ? 'started' : 'uncertain');
+    expect(listActiveRenders().some(row => row.kind === 'stitch-activity-test')).toBe(false);
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+  });
+
+  it('holds completed model output without remote work if maintenance won before delivery admission', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    await setupEvaluation(false, { beginOperation });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(browser).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).evaluationApps[0].lastResult).toMatchObject({
+      outcome: 'held', message: expect.stringMatching(/maintenance.*No Start was attempted/),
+    });
+  });
+
+  it('refuses new native or direct browser work after an update wins admission', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    service = setup({ beginOperation });
+    await configure({ enabled: true, dryRun: false });
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    await expect(service.queueRun(target, { dryRun: false })).rejects.toHaveProperty('code', 'MAINTENANCE_HELD');
+    await expect(service.switchNativeMode(target, { workspaceId: base.workspaceId })).rejects.toHaveProperty('code', 'MAINTENANCE_HELD');
+    expect(readMetadata).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    expect((await store.read()).entries[0].lastAttemptAt).toBeNull();
+  });
+
   it('groups exact same-loop Starts in one session at five seconds, keeps the long cross-loop gap, and preserves report order', async () => {
     const { snapshot, selected, sessions } = await setupGroupedEvaluation();
     const times = [];
@@ -801,6 +992,81 @@ describe('app-wide scheduled evaluator', () => {
     expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
     expect(click).toHaveBeenCalledTimes(3);
     expect(sessions).toHaveLength(2);
+  });
+  it('delayed exact confirmation allows the rest of a freshly verified app cohort without clicking twice', async () => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    confirm = false;
+    sleep.mockImplementationOnce(async ms => {
+      expect(ms).toBe(15_000);
+      expect(sessions[0].close).not.toHaveBeenCalled();
+      // No other app/loop can enter delivery while the original receipt waits.
+      await expect(service.run(target, { dryRun: false })).rejects.toThrow(/Another Stitch/);
+      expect((await service.status()).running).toHaveLength(1);
+      now += ms;
+      candidates.find(value => value.itemId === 'item-2').taskCreated = true;
+      confirm = true;
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(true);
+    expect(click.mock.calls).toEqual([['item-2'], ['item-5'], ['item-4']]);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([15_000, 5_000, 60_000]);
+    expect(sessions).toHaveLength(2);
+    const state = await store.read();
+    expect(state.evaluationApps[0].lastDecisions.every(value => value.outcome === 'started')).toBe(true);
+    expect(state.entries[0].startedIds).toEqual(['item-2', 'item-5']);
+  });
+  it('reconciles only an exact historical uncertain receipt on the next due app evaluation without changing its cadence', async () => {
+    const { snapshot, selected } = await setupGroupedEvaluation();
+    confirm = false;
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    const prior = (await store.read()).evaluationApps[0].reports[0];
+    expect(prior.decisions.map(value => value.outcome)).toEqual(['uncertain', 'held', 'held']);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    // A stale or wrong item cannot release the fence even after the bounded checks.
+    candidates.find(value => value.itemId === 'item-1').taskCreated = true;
+    now += 120 * 60_000 - 1;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true })).toHaveProperty('skip.reason', 'stitch-evaluation-cooldown');
+    now += 1;
+    candidates.find(value => value.itemId === 'item-2').taskCreated = true;
+    // Recreate the service to prove no process-local acknowledgement is needed.
+    service.stop();
+    const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo',
+      loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
+    service = setup({ discover: async () => ({ workspaces: [workspace] }) });
+    const fresh = await service.prepareEvaluation(target.appId, { scheduled: true });
+    expect(fresh.cohort.find(value => value.insightId === 'insight-1').assessments.every(value => !value.selectable)).toBe(true);
+    expect(fresh.cohort.find(value => value.insightId === 'insight-2').assessments.some(value => value.selectable)).toBe(true);
+    const settled = await store.read();
+    const historical = settled.evaluationApps[0].reports[0];
+    expect(historical).toMatchObject({ id: prior.id, at: prior.at, outcome: 'held' });
+    expect(historical.decisions.map(value => value.outcome)).toEqual(['started', 'held', 'held']);
+    expect(historical.decisions[0].deliveryReason).toMatch(/Stitch now confirms/);
+    expect(settled.evaluationApps[0].lastResult.at).toBe(prior.at);
+    expect(settled.entries[0].lastStart).toMatchObject({ itemId: 'item-2', state: 'confirmed' });
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+  });
+  it('keeps exact delayed confirmation when 429 arrives during readback and stops the remaining app delivery', async () => {
+    let limited = false;
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation({ readAttempt: async entry => {
+      const confirmed = candidates.some(value => value.itemId === entry.lastStart.itemId && value.insightId === entry.lastStart.insightId && value.taskCreated);
+      if (confirmed) limited = true;
+      return confirmed;
+    } });
+    confirm = false;
+    sleep.mockImplementationOnce(async ms => {
+      now += ms;
+      candidates.find(value => value.itemId === 'item-2').taskCreated = true;
+      // The read starts with a healthy listener, then observes the 429
+      // while its already-dispatched receipt gets positive readback.
+      sessions[0].checkNavigation.mockImplementation(() => {
+        if (limited) throw Object.assign(new Error('delayed 429'), { stitchReason: 'browser-rate-limited' });
+      });
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    const state = await store.read();
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(state.entries[0].lastStart).toMatchObject({ state: 'confirmed', itemId: 'item-2' });
+    expect(state.evaluationApps[0].lastDecisions.map(value => value.outcome)).toEqual(['started', 'held', 'held']);
+    expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
   });
   it.each([5_000, 60_000])('retains the prior listener through a %d ms evaluation gap and persists delayed 429 without another Start', async gap => {
     const { snapshot, selected, sessions } = await setupGroupedEvaluation();
@@ -1106,6 +1372,31 @@ describe('app-wide scheduled evaluator', () => {
     expect(readMetadata).not.toHaveBeenCalled();
     expect(browser).not.toHaveBeenCalled();
   });
+  it('holds maintenance admission until detached rank browser work has finished and revalidates before consuming', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    const woke = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    await setupEvaluation(false, { beginOperation, wakeEvaluation: woke.resolve });
+    readMetadata.mockImplementation(async (entry, options) => unrankedMetadata(entry, options));
+    browser.mockImplementation(async () => {
+      entered.resolve();
+      await gate.promise;
+      return observedRanks;
+    });
+    expect(await service.prepareEvaluation(target.appId, { deferRanks: true })).toMatchObject({ skip: { reason: 'stitch-evaluation-preparing' } });
+    await entered.promise;
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    gate.resolve();
+    await woke.promise;
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId, { deferRanks: true })).toMatchObject({ skip: { recordExecution: false } });
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(click).not.toHaveBeenCalled();
+  });
+
   it('holds a detached rank proof if CLI generation changed before its model is prepared', async () => {
     let done;
     const finished = new Promise(resolve => { done = resolve; });
