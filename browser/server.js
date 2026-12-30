@@ -193,7 +193,7 @@ export function createBrowserSupervisor(options = {}) {
     try {
       return Boolean(await deps.checkCdp());
     } catch (err) {
-      lastError = err.message;
+      lastError = `CDP check failed (code=${systemErrorCode(err)})`;
       console.error(`❌ CDP check failed: ${err.message}`);
       return false;
     }
@@ -242,10 +242,10 @@ export function createBrowserSupervisor(options = {}) {
       Promise.resolve()
         .then(() => deps.sleep(ms))
         .then(finish, (err) => {
-          lastError = err?.message || 'sleep failed';
+          lastError = `Browser supervise wait failed (code=${systemErrorCode(err)})`;
           sawFailure = true;
           relaunching = true;
-          console.error(`❌ Browser supervise wait failed: ${lastError}`);
+          console.error(`❌ Browser supervise wait failed: ${err?.message || 'sleep failed'}`);
           finish();
         });
     });
@@ -287,7 +287,7 @@ export function createBrowserSupervisor(options = {}) {
       } catch (err) {
         sawFailure = true;
         relaunching = true;
-        lastError = err.message;
+        lastError = `Browser supervise loop error (code=${systemErrorCode(err)})`;
         console.error(`❌ Browser supervise loop error: ${err.message}`);
         wait = takeFailureWait();
       }

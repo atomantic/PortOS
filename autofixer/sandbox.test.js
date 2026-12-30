@@ -831,6 +831,28 @@ describe('execGit command lifecycle', () => {
     } finally { log.mockRestore(); }
   });
 
+  it('runs git without server secrets and with terminal prompts disabled', async () => {
+    vi.stubEnv('PATH', '/example/bin');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-example-not-real');
+    vi.stubEnv('PGPASSWORD', 'example-password');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault-key');
+    vi.stubEnv('PORTOS_API_TOKEN', 'example-token');
+    try {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      spawnMock.mockReturnValueOnce(child);
+      const result = execGit(['status'], '/example/repo');
+      child.emit('close', 0);
+      await result;
+      const env = spawnMock.mock.calls.at(-1)[2].env;
+      for (const secret of ['OPENAI_API_KEY', 'PGPASSWORD', 'PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN']) {
+        expect(env, secret).not.toHaveProperty(secret);
+      }
+      expect(env).toMatchObject({ PATH: '/example/bin', GIT_TERMINAL_PROMPT: '0' });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('preserves nonzero exit output and settles spawn errors without rejection', async () => {
     for (const spawnError of [false, true]) {
       const child = new EventEmitter();

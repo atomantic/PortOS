@@ -11,12 +11,16 @@
 // connection, it just isn't annotated with the peer address.
 const NO_NETWORK_SW_SOURCES = new Set(['cache-storage', 'http-cache', 'fallback-code']);
 
+// CDP's `remoteIPAddress` and WHATWG's `hostname` both bracket IPv6 literals;
+// `verifyRemoteIp` predicates take the bare address.
+const unbracket = (host) => host.replace(/^\[|\]$/g, '');
+
 // Hostname of a URL, or null when it isn't parseable. Used wherever the only
 // address signal available is the URL itself (WebSockets and connectionless
 // hops), never as a substitute for a verified peer IP.
 const hostOf = (raw) => {
   if (typeof raw !== 'string') return null;
-  try { return new URL(raw).hostname; } catch { return null; }
+  try { return unbracket(new URL(raw).hostname); } catch { return null; }
 };
 
 // One main-frame hop from a CDP `Network.Response` (a `responseReceived`
@@ -245,7 +249,7 @@ export function ssrfPinRefusalReason(messages, verifyRemoteIp, _url, topFrameId 
   // real `remoteIPAddress` surfaces it here. (`isBlockedIngestHost` blocks only
   // loopback/link-local/metadata, not RFC1918 LAN, so LAN pages aren't refused.)
   for (const conn of collectConnectedIps(messages)) {
-    if (!verifyRemoteIp(conn.remoteIPAddress)) {
+    if (!verifyRemoteIp(unbracket(conn.remoteIPAddress))) {
       return 'Chrome connected to a disallowed address';
     }
   }

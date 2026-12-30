@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execGit } from '../../lib/execGit.js';
-import { abandonStitchEvaluation, buildTaskInput, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, processTaskOutput } from './evaluationTask.js';
+import { abandonStitchEvaluation, buildTaskInput, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, processTaskOutput, isTaskOutputPayload } from './evaluationTask.js';
 import { getTaskInputHook, getTaskOutputHook, isProgrammaticIoTaskType } from '../taskTypeHooks.js';
 import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
 
@@ -15,7 +15,9 @@ const snapshot = {
     assessments: [{ itemId: 'rank-one', rank: 1, selectable: true, solutionTitle: 'Rewrite docs' },
       { itemId: 'rank-two', rank: 2, selectable: true, solutionTitle: 'Fix one example' }] }],
 };
-const payload = { decisions: [{ workspaceId: 'workspace', insightId: 'insight', assessmentId: 'rank-two', rationale: 'Existing goal documentation is clear; fix one example' }] };
+const rationale = 'Existing goal documentation is clear; fix one example';
+const payload = { decisions: [[1, 2, rationale]] };
+const canonicalPayload = { decisions: [{ workspaceId: 'workspace', insightId: 'insight', assessmentId: 'rank-two', rationale }] };
 const app = { id: 'test-app', repoPath: '/synthetic/repo' };
 
 describe('Stitch scheduled task input and output boundary', () => {
@@ -40,9 +42,76 @@ describe('Stitch scheduled task input and output boundary', () => {
     const deps = { execute, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
     const output = { appId: app.id, task, success: true, payload };
     expect(await processTaskOutput(output, deps)).toMatchObject({ accepted: true, summary: expect.stringContaining('0 default, 1 alternative, 0 skipped') });
-    expect(execute).toHaveBeenCalledExactlyOnceWith(snapshot, payload, { contextStillCurrent: expect.any(Function) });
+    expect(execute).toHaveBeenCalledExactlyOnceWith(snapshot, canonicalPayload, { contextStillCurrent: expect.any(Function) });
     expect(await processTaskOutput(output, deps)).toMatchObject({ accepted: false });
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps an entire 60-insight, 180-option cohort across workspaces with compact explicit rows', async () => {
+    const large = {
+      ...snapshot,
+      loops: Array.from({ length: 3 }, (_, i) => ({ workspaceId: `workspace-${i}`, loopId: `loop-${i}`, loopName: `Loop ${i}` })),
+      cohort: Array.from({ length: 60 }, (_, i) => ({
+        workspaceId: `workspace-${i % 3}`, insightId: `insight-${i}`, loopId: `loop-${i % 3}`, loopName: `Loop ${i % 3}`,
+        insightTitle: `Improve component ${i}`, description: 'Actual insight context '.repeat(14),
+        assessments: Array.from({ length: 3 }, (_, index) => ({
+          itemId: `assessment-${i}-${index}`, rank: index + 1, selectable: i !== 59, solutionTitle: `Candidate ${i}-${index}`,
+          summary: 'Specific implementation summary '.repeat(20), specSha256: 'a'.repeat(64),
+          axes: { risk: { level: index === 2 ? 'HIGH' : 'LOW', justification: 'Observed engineering risk' } },
+        })),
+      })),
+    };
+    const input = await buildTaskInput({ app }, { prepare: async () => large, screen: async () => ({ ok: true, safe: true }),
+      collect: async () => ({ commit, files: [], omitted: 0 }) });
+    const task = { id: 'large-task', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    const deps = { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
+    const prompt = await prepareStitchEvaluationPrompt(task, deps);
+    const data = JSON.parse(prompt.slice(prompt.lastIndexOf('): {') + 3));
+    expect(prompt).toContain('ALL 60 insights');
+    expect(data.insights).toHaveLength(60);
+    expect(data.insights[59]).toMatchObject({ insightHandle: 60, workspaceId: 'workspace-2', assessments: [
+      expect.objectContaining({ choiceHandle: 178, selectable: false }), expect.objectContaining({ choiceHandle: 179 }), expect.objectContaining({ choiceHandle: 180 }),
+    ] });
+    expect(data.insights[0]).not.toHaveProperty('insightId');
+    expect(data.insights[0].assessments[0]).not.toHaveProperty('itemId');
+    expect(data.insights[0].assessments[0]).toMatchObject({ summary: large.cohort[0].assessments[0].summary, axes: large.cohort[0].assessments[0].axes });
+    expect(data.insights[0].assessments[0]).not.toHaveProperty('specSha256');
+    expect(large.cohort[0].assessments[0].specSha256).toBe('a'.repeat(64));
+    const decisions = large.cohort.map((_, i) => i === 59 ? [i + 1, 0]
+      : i === 0 ? [i + 1, 3, 'Solves the root design defect; higher refactoring risk is justified.']
+        : i === 1 ? [i + 1, 0, 'Feature already exists in repository.']
+          : [i + 1, i * 3 + 1]);
+    const compact = { decisions };
+    expect(isTaskOutputPayload(compact)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(compact))).toBeLessThan(1000);
+    const execute = vi.fn(async () => true);
+    expect(await processTaskOutput({ appId: app.id, task, success: true, payload: compact }, { ...deps, execute })).toMatchObject({
+      accepted: true, summary: expect.stringContaining('57 default, 1 alternative, 1 skipped, 1 ineligible'),
+    });
+    const delivered = execute.mock.calls[0][1].decisions;
+    expect(delivered).toHaveLength(60);
+    expect(delivered[0]).toEqual({ workspaceId: 'workspace-0', insightId: 'insight-0', assessmentId: 'assessment-0-2', rationale: decisions[0][2] });
+    expect(delivered[1]).toEqual({ workspaceId: 'workspace-1', insightId: 'insight-1', assessmentId: null, rationale: decisions[1][2] });
+    expect(delivered[58]).toEqual({ workspaceId: 'workspace-1', insightId: 'insight-58', assessmentId: 'assessment-58-0', rationale: expect.stringMatching(/^Server note:/) });
+    expect(delivered[59]).toMatchObject({ workspaceId: 'workspace-2', insightId: 'insight-59', assessmentId: null });
+  });
+
+  it('returns a whole-app invalid verdict for 22 of 50 otherwise valid compact decisions', async () => {
+    const large = { ...snapshot, cohort: Array.from({ length: 50 }, (_, i) => ({
+      ...snapshot.cohort[0], insightId: `insight-${i}`,
+      assessments: snapshot.cohort[0].assessments.map(option => ({ ...option, itemId: `${option.itemId}-${i}` })),
+    })) };
+    const input = await buildTaskInput({ app }, { prepare: async () => large, screen: async () => ({ ok: true, safe: true }),
+      collect: async () => ({ commit, files: [], omitted: 0 }) });
+    const task = { id: 'partial-task', metadata: { analysisType: STITCH_EVALUATION_TASK_TYPE, app: app.id, ...input.hookMetadata } };
+    const deps = { validateGrant: async () => {}, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
+    await prepareStitchEvaluationPrompt(task, deps);
+    const partial = { decisions: Array.from({ length: 22 }, (_, i) => [i + 1, i * 2 + 1]) };
+    expect(isTaskOutputPayload(partial)).toBe(true);
+    const execute = vi.fn();
+    expect(await processTaskOutput({ appId: app.id, task, success: true, payload: partial }, { ...deps, execute })).toMatchObject({ accepted: false, reason: 'stitch-evaluation-invalid-decision' });
+    expect(deps.report).toHaveBeenCalledExactlyOnceWith(large.grant, 'invalid', expect.any(String));
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('forwards automatic cooldown deferral without screening, collecting, or advancing the report', async () => {
@@ -95,7 +164,7 @@ describe('Stitch scheduled task input and output boundary', () => {
     const execute = vi.fn();
     const report = vi.fn();
     expect(await processTaskOutput({ appId: app.id, task, success: true,
-      payload: { decisions: [{ ...payload.decisions[0], assessmentId: 'unknown' }] } }, { execute, report })).toMatchObject({ accepted: false });
+      payload: { decisions: [[1, 999, rationale]] } }, { execute, report })).toMatchObject({ accepted: false });
     expect(report).toHaveBeenCalledWith(snapshot.grant, 'invalid', expect.any(String));
     expect(execute).not.toHaveBeenCalled();
   });

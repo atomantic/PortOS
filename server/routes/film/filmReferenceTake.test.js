@@ -9,7 +9,7 @@ import { atomicWrite, PATHS, readJSONFile, sha256File } from '../../lib/fileUtil
 
 const ROOT = 'portos-film-reference-';
 const state = vi.hoisted(() => ({
-  listTools: vi.fn(), call: vi.fn(), uploadVideo: vi.fn(), uploadImages: vi.fn(), download: vi.fn(), enqueue: vi.fn(), seconds: 6, chips: [],
+  listTools: vi.fn(), call: vi.fn(), uploadVideo: vi.fn(), uploadImages: vi.fn(), download: vi.fn(), enqueue: vi.fn(), seconds: 6, chips: [], continuity: [],
 }));
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-film-reference-') }));
 vi.mock('../../lib/fileUtils.js', async (original) => {
@@ -34,7 +34,7 @@ vi.mock('../../services/writersRoom/characters.js', async (original) => ({
 vi.mock('../../services/writersRoom/places.js', async (original) => ({
   ...await original(), listPlaces: async () => [{ id: 'p1', name: 'Cabin', slugline: 'INT. CABIN - DAY', imageRefs: ['cabin.png'] }],
 }));
-vi.mock('../../services/continuityAudit/renderInputs.js', async (original) => ({ ...await original(), continuityForRender: async () => ({ chips: state.chips }) }));
+vi.mock('../../services/continuityAudit/renderInputs.js', async (original) => ({ ...await original(), continuityForRender: async (...args) => { state.continuity.push(args); return { chips: state.chips }; } }));
 vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({ ...await original(), enqueueJob: state.enqueue, listJobs: () => [] }));
 vi.mock('../../services/runwayCreative/auth.js', () => ({ getRunwayCreativeAccessToken: async () => 'test-token', runwayCreativeStatus: async () => ({ connected: true }) }));
 vi.mock('../../services/runwayCreative/client.js', async (original) => ({
@@ -124,6 +124,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   state.seconds = 6;
   state.chips = [FACT];
+  state.continuity.length = 0;
   state.listTools.mockResolvedValue(tools());
   runway();
   state.uploadVideo.mockResolvedValue({ url: 'https://media.runwayml.com/staged.mp4', durationSeconds: 6 });
@@ -164,6 +165,18 @@ describe('Film motion-reference take', () => {
     state.listTools.mockResolvedValue(tools({ estimate: unquoted }));
     expect((await post('/models', {})).body).toMatchObject({ models: [], unavailable: [{ id: row.id, reason: expect.stringContaining('cannot quote') }] });
     untouched();
+  });
+
+  it('hands the shot its continuity from the preloaded Film context instead of reloading the work', async () => {
+    const { options } = await film();
+    const [[scope, render]] = state.continuity;
+    expect(scope).toEqual({ kind: 'film', id: expect.any(String), draftId: options.draft.draftVersionId, shotId: 'ROW1' });
+    expect(render.context).toEqual({
+      universeId: null, draftId: options.draft.draftVersionId, activeDraftId: options.draft.draftVersionId,
+      shots: [
+        expect.objectContaining({ sceneId: 'ROW1', stable: true }), expect.objectContaining({ sceneId: 'ROW2', stable: true }),
+      ],
+    });
   });
 
   it('previews roles, facts, omissions, prompt and credits without sharing the script or uploading', async () => {

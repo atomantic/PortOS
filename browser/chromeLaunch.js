@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
 import { getSystemErrorMap } from 'node:util';
 import { browserExecutablePath, deriveMacAppBundleFromChromePath } from '../server/lib/browserConfig.js';
+import { withoutServerSecretsEnv } from '../server/lib/serverSecretEnv.js';
 
 const LAUNCH_POLL_MS = 500;
 const LAUNCH_POLLS = 20;
@@ -204,7 +205,7 @@ export function createChromeLauncher(deps, {
 
   async function spawnChrome(chromePath, macAppBundle, args) {
     // PM2 runs the Node processes in UTC. Chrome, also through `open`, would inherit that zone for every page.
-    const { TZ: _processZone, ...env } = process.env;
+    const { TZ: _processZone, ...env } = withoutServerSecretsEnv();
     // macOS headed mode: launch via LaunchServices (`open -na`) so Chrome owns
     // its own TCC identity. As a direct subprocess of node/PM2, Chrome inherits
     // PM2's responsibility for AppleEvents + LaunchServices calls — every shell

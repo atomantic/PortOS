@@ -9,7 +9,7 @@
  */
 
 import { join } from 'node:path';
-import { isPrivateAddress } from '../lib/safeUrlFetch.js';
+import { isPublicPinnedHost } from '../lib/safeUrlFetch.js';
 import { atomicWrite, PATHS, readJSONFile, sleep } from '../lib/fileUtils.js';
 import { analyzeImportedData } from './digitalTwin/digital-twin-import.js';
 import { readSpotifyRecords } from './spotifyImport.js';
@@ -139,7 +139,7 @@ async function ensureSpotifyPrivacyPage() {
   // origin is checked against Chrome's actual network connections before the
   // page is handed to the user for authentication.
   const page = await navigateToUrlPinned(SPOTIFY_PRIVACY_URL, {
-    verifyRemoteIp: (ip) => !isPrivateAddress(ip),
+    verifyRemoteIp: isPublicPinnedHost,
     settleMs: PAGE_SETTLE_MS,
     closeAfterRead: false,
   }).catch(() => null);

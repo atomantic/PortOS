@@ -1,4 +1,4 @@
-import { isPrivateAddress } from '../lib/safeUrlFetch.js';
+import { isPublicPinnedHost } from '../lib/safeUrlFetch.js';
 import { closeCdpPage, navigateToUrlPinned } from './browserService.js';
 
 const ORIGIN = 'https://x.com';
@@ -55,7 +55,7 @@ export const verifyFinalXPath = (requestedUrl, finalUrl) => {
 export async function openXHandoff({ kind, value = '' }) {
   const target = fixedXUrl(kind, value);
   const page = await navigateToUrlPinned(target, {
-    verifyRemoteIp: (ip) => !isPrivateAddress(ip),
+    verifyRemoteIp: isPublicPinnedHost,
     settleMs: 500,
     closeAfterRead: false,
   });

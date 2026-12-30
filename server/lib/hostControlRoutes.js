@@ -439,6 +439,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/browser/update-preflight',
   'GET /api/browser/downloads/:name',
   'GET /api/browser/logs',
+  // Every read probes the live CDP endpoint and reports its connection details and last error (#27763).
+  'GET /api/browser/health',
   // Browser configuration includes private host filesystem paths.
   'GET /api/browser/config',
   // Filled post drafts: a picture of the signed-in account page, and each read may reconnect to its tab (#26131).

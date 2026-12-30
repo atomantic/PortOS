@@ -19,6 +19,7 @@ import { filmScript, insertFilmTake, stableFilmShotIds } from '../../../lib/film
 import { matchShotCast } from '../../../lib/film/filmShotPrompt.js';
 import { referenceLegend, referenceOmissions, tagReferences } from '../../../lib/film/reference/referenceTake.js';
 import { resolveGalleryImage, resolveGalleryVideo, resolveImageRef } from '../../../lib/pathSafety.js';
+import { filmContinuityContext } from '../../continuityAudit/ledger.js';
 import { applyContinuityText, continuityForRender } from '../../continuityAudit/renderInputs.js';
 import { withFilmHouseRules } from '../../productionRules/houseRules.js';
 import { runwayCreativeStatus } from '../../runwayCreative/auth.js';
@@ -68,8 +69,9 @@ function offeredGuides({ shot, scenes, characters, places, matched, chips }) {
 async function shotContext(manifest, active, plan, stable, shotId) {
   const shot = plan.scenes.find((scene) => scene.sceneId === shotId);
   if (!shot || !stable.has(shotId)) throw fail('This shot is not a named [[SHOT]] in the saved script.', 404, 'NOT_FOUND');
+  const context = manifest.kind === 'screenplay' ? filmContinuityContext(manifest, active.id, plan.scenes, stable) : null;
   const [cast, continuity] = await Promise.all([
-    loadWorkCast(manifest.id), continuityForRender({ kind: 'film', id: manifest.id, draftId: active.id, shotId }),
+    loadWorkCast(manifest.id), context && continuityForRender({ kind: 'film', id: manifest.id, draftId: active.id, shotId }, { context }),
   ]);
   const chips = continuity?.chips ?? [];
   const composed = composeFilmShot(manifest, active, shot, cast);
