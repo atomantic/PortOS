@@ -8,7 +8,7 @@
  * 4. Realtime audience connection status.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -19,6 +19,7 @@ import {
   Speaker,
   X,
 } from '../icons';
+import Banner from '../ui/Banner';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -29,6 +30,7 @@ import {
   preflightHostedLoomSession,
   updateHostedLoomSession,
 } from '../../services/apiFableLoom.js';
+import useLoomPreflight from './useLoomPreflight.js';
 
 export default function LoomHostedSessionModal({
   loom,
@@ -42,34 +44,26 @@ export default function LoomHostedSessionModal({
   hasAudienceConnected = false,
 }) {
   const [loading, setLoading] = useState(false);
-  const [preflight, setPreflight] = useState(null);
-  const [preflightLoading, setPreflightLoading] = useState(false);
   const [joinData, setJoinData] = useState(null); // { session, token, joinUrl }
   const [pendingAudioTarget, setPendingAudioTarget] = useState('host');
   const [updatingAudio, setUpdatingAudio] = useState(false);
   const mutationInFlight = useRef(false);
 
-  useEffect(() => {
-    if (!isOpen || !loom?.id || !episode?.id) return;
-    let canceled = false;
-    setPreflightLoading(true);
-
-    preflightHostedLoomSession(loom.id, episode.id, { silent: true })
-      .then((data) => {
-        if (!canceled) {
-          setPreflight(data);
-          setPreflightLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!canceled) {
-          if (!err.toasted) toast.error(`Preflight check failed: ${err.message}`);
-          setPreflightLoading(false);
-        }
-      });
-
-    return () => { canceled = true; };
-  }, [isOpen, loom?.id, episode?.id]);
+  const canPreflight = Boolean(isOpen && loom?.id && episode?.id);
+  const preflightIdentity = canPreflight ? JSON.stringify([loom.id, episode.id]) : '';
+  const {
+    status: preflightStatus,
+    preflight,
+    error: preflightError,
+    retry: retryPreflight,
+  } = useLoomPreflight({
+    enabled: canPreflight,
+    identity: preflightIdentity,
+    run: () => preflightHostedLoomSession(loom.id, episode.id, { silent: true }),
+    onError: (err) => {
+      if (!err.toasted) toast.error(`Preflight check failed: ${err.message}`);
+    },
+  });
 
   if (!isOpen) return null;
 
@@ -80,9 +74,10 @@ export default function LoomHostedSessionModal({
   const audioTarget = activeSession?.audioTarget || activeSession?.session?.audioTarget
     || joinData?.session?.audioTarget || pendingAudioTarget;
   const selectedAudioTarget = updatingAudio ? pendingAudioTarget : audioTarget;
+  const canStartSession = !loading && preflightStatus === 'ready' && Boolean(preflight?.ready);
 
   const handleStartSession = async () => {
-    if (mutationInFlight.current) return;
+    if (mutationInFlight.current || !canStartSession) return;
     mutationInFlight.current = true;
     try {
       setLoading(true);
@@ -166,11 +161,29 @@ export default function LoomHostedSessionModal({
         {/* Body */}
         <div className="p-6 space-y-6 overflow-y-auto">
           {/* Readiness Preflight Checklist */}
-          {preflightLoading ? (
+          {preflightStatus === 'checking' ? (
             <div role="status" className="flex items-center justify-center py-6 text-port-muted">
               <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin mr-2" />
               <span>Checking system and HTTPS readiness…</span>
             </div>
+          ) : preflightStatus === 'failed' ? (
+            <Banner
+              tone="error"
+              size="md"
+              icon={AlertCircle}
+              title="Readiness preflight failed"
+              actions={(
+                <button
+                  type="button"
+                  onClick={retryPreflight}
+                  className="port-btn port-btn-secondary text-xs"
+                >
+                  Retry preflight
+                </button>
+              )}
+            >
+              {preflightError}
+            </Banner>
           ) : preflight ? (
             <div className="space-y-3 p-3.5 rounded-lg bg-port-bg/40 border border-port-border text-xs">
               <div className="flex items-center justify-between font-medium text-port-text">
@@ -323,7 +336,7 @@ export default function LoomHostedSessionModal({
           ) : (
             <button
               onClick={handleStartSession}
-              disabled={loading || (preflight && !preflight.ready)}
+              disabled={!canStartSession}
               className="port-studio-btn port-studio-btn-primary shadow flex gap-1.5"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
