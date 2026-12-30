@@ -85,6 +85,50 @@ describe('pipeline issues store facade — file backend', () => {
     expect((await s.loadAll())[0].stages).toEqual(record.stages);
   });
 
+  it('listSummariesBySeries omits stage bodies, computes hasTextContent, preserves cover, and handles malformed stages', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    const cover = { script: 'Hero pose', filename: 'cover-1.png' };
+    await s.saveOneNow('iss-text', {
+      id: 'iss-text', seriesId: 'ser-1', number: 1, title: 'Has Text',
+      stages: {
+        teleplay: { input: '', output: 'FADE IN:' },
+        comicPages: { cover, pages: [{ pageNumber: 1, prompt: 'big' }] },
+      },
+    });
+    await s.saveOneNow('iss-blank', {
+      id: 'iss-blank', seriesId: 'ser-1', number: 2, title: 'Blank',
+      stages: {
+        idea: { input: '   \n\t ', output: '' },
+        audio: { lines: [{ text: 'audio only' }] },
+      },
+    });
+    await s.saveOneNow('iss-malformed', {
+      id: 'iss-malformed', seriesId: 'ser-1', number: 3, title: 'Malformed',
+      stages: { idea: 'bad', comicPages: { cover: ['not-object'] } },
+    });
+    await s.saveOneNow('iss-dead', {
+      id: 'iss-dead', seriesId: 'ser-1', number: 4, title: 'Deleted', deleted: true,
+    });
+    await s.saveOneNow('iss-other', {
+      id: 'iss-other', seriesId: 'ser-2', number: 1, title: 'Other',
+    });
+
+    const summaries = await s.listSummariesBySeries('ser-1');
+    expect(summaries.map((r) => r.id).sort()).toEqual(['iss-blank', 'iss-malformed', 'iss-text']);
+    const withText = summaries.find((r) => r.id === 'iss-text');
+    expect(withText).not.toHaveProperty('stages');
+    expect(withText.cover).toEqual(cover);
+    expect(withText.hasTextContent).toBe(true);
+    const blank = summaries.find((r) => r.id === 'iss-blank');
+    expect(blank).not.toHaveProperty('stages');
+    expect(blank.cover).toBeNull();
+    expect(blank.hasTextContent).toBe(false);
+    const malformed = summaries.find((r) => r.id === 'iss-malformed');
+    expect(malformed).not.toHaveProperty('stages');
+    expect(malformed.cover).toBeNull();
+    expect(malformed.hasTextContent).toBe(false);
+  });
+
   it('listIds({ includeDeleted: false }) drops tombstones; default keeps them (#2540)', async () => {
     const s = getIssuesStore(passthroughSanitize);
     await s.saveOneNow('iss-live', { id: 'iss-live', seriesId: 'ser-1', title: 'Live' });

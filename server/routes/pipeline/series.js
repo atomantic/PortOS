@@ -182,14 +182,19 @@ router.get('/series/:id/issues', asyncHandler(async (req, res) => {
   // Validate the series exists so a typo returns 404 instead of [] (less
   // confusing for the UI).
   await seriesSvc.getSeries(req.params.id).catch((err) => { throw mapServiceError(err); });
-  // List endpoints strip per-stage runHistory; the UI never renders it on
-  // these views and a maxed-out issue can otherwise ship ~12MB of payload.
-  // Detail reads (`GET /issues/:id`) stay on the full shape.
+  // `?view=summary` returns compact metadata + cover + hasTextContent without
+  // transferring or sanitizing stage bodies. Default omits runHistory only so
+  // external callers keep the existing shape; detail reads stay full.
+  const isSummary = query.view === 'summary';
   if (isPaginationRequested(query)) {
     const { offset = 0, limit = 1000 } = query;
-    res.json(await issuesSvc.listIssues({ seriesId: req.params.id, offset, limit, paginated: true, withHistory: false }));
+    res.json(isSummary
+      ? await issuesSvc.listIssueSummaries({ seriesId: req.params.id, offset, limit, paginated: true })
+      : await issuesSvc.listIssues({ seriesId: req.params.id, offset, limit, paginated: true, withHistory: false }));
   } else {
-    res.json(await issuesSvc.listIssues({ seriesId: req.params.id, withHistory: false }));
+    res.json(isSummary
+      ? await issuesSvc.listIssueSummaries({ seriesId: req.params.id })
+      : await issuesSvc.listIssues({ seriesId: req.params.id, withHistory: false }));
   }
 }));
 

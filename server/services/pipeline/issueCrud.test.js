@@ -697,4 +697,88 @@ describe('pipeline issues service', () => {
       expect(result.reassigned).toBe(3);
     });
   });
+
+  describe('listIssueSummaries', () => {
+    it('projects metadata, sanitized cover, and hasTextContent without stage bodies', async () => {
+      const a = await svc.createIssue({
+        seriesId: 'ser-1',
+        title: 'First',
+        stages: {
+          idea: { output: 'Beat sheet content' },
+          comicPages: { cover: { script: 'Front cover', filename: 'cov-a.png' } },
+        },
+      });
+      const b = await svc.createIssue({
+        seriesId: 'ser-1',
+        title: 'Second',
+        stages: {
+          prose: { input: '   \n ', output: '' },
+          comicPages: { pages: [{ pageNumber: 1 }] },
+        },
+      });
+      const dead = await svc.createIssue({ seriesId: 'ser-1', title: 'Deleted' });
+      await svc.deleteIssue(dead.id);
+      await svc.createIssue({ seriesId: 'ser-2', title: 'Other Series' });
+
+      const summaries = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      expect(summaries.map((i) => i.id)).toEqual([a.id, b.id]);
+      expect(summaries[0]).not.toHaveProperty('stages');
+      expect(summaries[0]).toMatchObject({
+        id: a.id,
+        seriesId: 'ser-1',
+        number: 1,
+        title: 'First',
+        hasTextContent: true,
+        cover: expect.objectContaining({ script: 'Front cover', filename: 'cov-a.png' }),
+      });
+      expect(summaries[1]).not.toHaveProperty('stages');
+      expect(summaries[1]).toMatchObject({
+        id: b.id,
+        seriesId: 'ser-1',
+        number: 2,
+        title: 'Second',
+        hasTextContent: false,
+        cover: null,
+      });
+    });
+
+    it('supports pagination and sorts by issue number', async () => {
+      const first = await svc.createIssue({ seriesId: 'ser-1', title: 'One', number: 1 });
+      const second = await svc.createIssue({ seriesId: 'ser-1', title: 'Two', number: 2 });
+      const third = await svc.createIssue({ seriesId: 'ser-1', title: 'Three', number: 3 });
+
+      const page = await svc.listIssueSummaries({ seriesId: 'ser-1', offset: 1, limit: 1, paginated: true });
+      expect(page).toEqual({
+        items: [expect.objectContaining({ id: second.id, number: 2 })],
+        total: 3,
+        offset: 1,
+        limit: 1,
+      });
+      expect(page.items[0]).not.toHaveProperty('stages');
+
+      const all = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      expect(all.map((i) => i.id)).toEqual([first.id, second.id, third.id]);
+    });
+
+    it('handles malformed stages from raw store records without throwing', async () => {
+      const store = svc.issueStore();
+      await store.saveOneNow('iss-raw-malformed', {
+        id: 'iss-raw-malformed',
+        seriesId: 'ser-1',
+        number: 1,
+        title: 'Malformed Raw',
+        stages: 'corrupt',
+      });
+
+      const summaries = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({
+        id: 'iss-raw-malformed',
+        title: 'Malformed Raw',
+        cover: null,
+        hasTextContent: false,
+      });
+      expect(summaries[0]).not.toHaveProperty('stages');
+    });
+  });
 });

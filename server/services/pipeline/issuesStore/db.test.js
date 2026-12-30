@@ -150,6 +150,75 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
     expect(await svc.listIssues({ withHistory: false })).toHaveLength(4);
   });
 
+  it('listSummariesBySeries projects metadata, cover, and hasTextContent without stage bodies', async () => {
+    const cover = { script: 'front', filename: 'cov-1.png', proofImage: null, finalImage: null };
+    await db.writeRaw('iss-text', I('iss-text', {
+      number: 2,
+      title: 'With Text',
+      status: 'needs-review',
+      seasonId: 'sea-1',
+      arcPosition: 2,
+      arcRole: 'climax',
+      stages: {
+        prose: { input: '   ', output: 'Draft prose body', runHistory: [{ runId: 'r1', output: 'old' }] },
+        comicPages: { cover, pages: [{ pageNumber: 1, prompt: 'huge' }] },
+      },
+    }));
+    await db.writeRaw('iss-blank', I('iss-blank', {
+      number: 1,
+      title: 'Blank Text',
+      stages: {
+        idea: { input: ' \n\t ', output: '' },
+        comicPages: { pages: [{ pageNumber: 1 }] },
+        audio: { lines: [{ text: 'spoken' }] },
+      },
+    }));
+    await db.writeRaw('iss-deleted', I('iss-deleted', { deleted: true, deletedAt: '2026-02-02T00:00:00.000Z' }));
+    await db.writeRaw('iss-other', I('iss-other', { seriesId: 'ser-2' }));
+
+    const rows = await db.listSummariesBySeries('ser-1');
+    expect(rows.map((r) => r.id).sort()).toEqual(['iss-blank', 'iss-text']);
+    const withText = rows.find((r) => r.id === 'iss-text');
+    expect(withText).not.toHaveProperty('stages');
+    expect(withText).toMatchObject({
+      id: 'iss-text',
+      seriesId: 'ser-1',
+      number: 2,
+      title: 'With Text',
+      status: 'needs-review',
+      seasonId: 'sea-1',
+      arcPosition: 2,
+      arcRole: 'climax',
+      cover,
+      hasTextContent: true,
+    });
+    const blank = rows.find((r) => r.id === 'iss-blank');
+    expect(blank).not.toHaveProperty('stages');
+    expect(blank.cover).toBeNull();
+    expect(blank.hasTextContent).toBe(false);
+  });
+
+  it('listSummariesBySeries tolerates malformed stages and cover containers', async () => {
+    const malformed = [
+      null,
+      [],
+      'invalid',
+      { idea: [], comicPages: [] },
+      { idea: 'invalid', comicPages: { cover: 'not-an-object' } },
+      { prose: { input: 123, output: ['nope'] }, comicPages: { cover: [] } },
+    ];
+    for (const [n, stages] of malformed.entries()) {
+      await db.writeRaw(`iss-sum-bad-${n}`, I(`iss-sum-bad-${n}`, { number: n + 1, stages }));
+    }
+    const rows = await db.listSummariesBySeries('ser-1');
+    expect(rows).toHaveLength(malformed.length);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('stages');
+      expect(row.cover).toBeNull();
+      expect(row.hasTextContent).toBe(false);
+    }
+  });
+
   it('upsert updates the record and the mirror columns (series_id/number/status)', async () => {
     await db.writeRaw('iss-1', I('iss-1', { number: 1, status: 'draft' }));
     await db.writeRaw('iss-1', I('iss-1', { number: 3, status: 'shipped', updatedAt: '2026-03-03T00:00:00.000Z' }));

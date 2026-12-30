@@ -12,10 +12,12 @@ vi.mock('../../services/pipeline/series.js', async (importOriginal) => ({
 }));
 const createIssue = vi.fn();
 const listIssues = vi.fn();
+const listIssueSummaries = vi.fn();
 vi.mock('../../services/pipeline/issues.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createIssue: (...a) => createIssue(...a),
   listIssues: (...a) => listIssues(...a),
+  listIssueSummaries: (...a) => listIssueSummaries(...a),
 }));
 
 const seriesRoutes = (await import('./series.js')).default;
@@ -86,6 +88,7 @@ describe('GET /api/pipeline/series/:id/issues query validation (#21778)', () => 
   beforeEach(() => {
     getSeries.mockReset().mockResolvedValue({ id: 's1' });
     listIssues.mockReset();
+    listIssueSummaries.mockReset();
   });
 
   it('returns the bare list without pagination when offset and limit are omitted', async () => {
@@ -94,6 +97,7 @@ describe('GET /api/pipeline/series/:id/issues query validation (#21778)', () => 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([{ id: 'iss-1' }]);
     expect(listIssues).toHaveBeenCalledWith({ seriesId: 's1', withHistory: false });
+    expect(listIssueSummaries).not.toHaveBeenCalled();
   });
 
   it('applies defaults when only one pagination param is supplied', async () => {
@@ -101,9 +105,31 @@ describe('GET /api/pipeline/series/:id/issues query validation (#21778)', () => 
     const res = await request(app).get('/api/pipeline/series/s1/issues?offset=5');
     expect(res.status).toBe(200);
     expect(listIssues).toHaveBeenCalledWith({ seriesId: 's1', offset: 5, limit: 1000, paginated: true, withHistory: false });
+    expect(listIssueSummaries).not.toHaveBeenCalled();
   });
 
-  it.each(['?offset=-1', '?limit=0', '?limit=1001', '?offset=abc', '?limit=', '?offset=1&offset=2', '?limit=1&limit=2'])(
+  it('dispatches ?view=summary (unpaginated) to listIssueSummaries', async () => {
+    listIssueSummaries.mockResolvedValue([{ id: 'iss-1', cover: null, hasTextContent: false }]);
+    const res = await request(app).get('/api/pipeline/series/s1/issues?view=summary');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ id: 'iss-1', cover: null, hasTextContent: false }]);
+    expect(listIssueSummaries).toHaveBeenCalledWith({ seriesId: 's1' });
+    expect(listIssues).not.toHaveBeenCalled();
+  });
+
+  it('dispatches ?view=summary with pagination params to listIssueSummaries', async () => {
+    listIssueSummaries.mockResolvedValue({ items: [], total: 0, offset: 2, limit: 10 });
+    const res = await request(app).get('/api/pipeline/series/s1/issues?view=summary&offset=2&limit=10');
+    expect(res.status).toBe(200);
+    expect(listIssueSummaries).toHaveBeenCalledWith({ seriesId: 's1', offset: 2, limit: 10, paginated: true });
+    expect(listIssues).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '?offset=-1', '?limit=0', '?limit=1001', '?offset=abc', '?limit=',
+    '?offset=1&offset=2', '?limit=1&limit=2',
+    '?view=full', '?view=', '?view=summary&view=summary',
+  ])(
     'rejects invalid query %s with 400 before reading the series or issues',
     async (qs) => {
       const res = await request(app).get(`/api/pipeline/series/s1/issues${qs}`);
@@ -111,6 +137,7 @@ describe('GET /api/pipeline/series/:id/issues query validation (#21778)', () => 
       expect(res.body.code).toBe('VALIDATION_ERROR');
       expect(getSeries).not.toHaveBeenCalled();
       expect(listIssues).not.toHaveBeenCalled();
+      expect(listIssueSummaries).not.toHaveBeenCalled();
     },
   );
 });

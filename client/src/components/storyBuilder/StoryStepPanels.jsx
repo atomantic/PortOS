@@ -447,6 +447,7 @@ export default function StepPanel({
   // True when at least one issue already carries text content — the prerequisite
   // for backfilling an upstream step (idea / arc) FROM the downstream work.
   const issuesHaveContent = useMemo(() => (issues || []).some((iss) => {
+    if (typeof iss.hasTextContent === 'boolean') return iss.hasTextContent;
     const st = iss.stages || {};
     return ['comicScript', 'teleplay', 'prose', 'idea']
       .some((sid) => (st[sid]?.input?.trim() || st[sid]?.output?.trim()));

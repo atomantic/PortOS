@@ -153,6 +153,7 @@ const optionalQueryInt = (schema) => z.preprocess(
 export const issuesListQuerySchema = z.object({
   offset: optionalQueryInt(z.number().int().min(0)),
   limit: optionalQueryInt(z.number().int().min(1).max(1000)),
+  view: z.enum(['summary']).optional(),
 });
 
 // Query params for GET /api/pipeline/issues: the most recently edited issues across every series. `status` is a

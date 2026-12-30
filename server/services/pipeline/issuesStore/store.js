@@ -16,7 +16,42 @@ import {
   createMemoizedDualStore,
   isTombstoneBefore,
 } from '../../../lib/dualCollectionStore.js';
+import { TEXT_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 import { bumpPipelineMutationEpoch } from '../syncEpoch.js';
+
+const extractIssueCover = (stages) => {
+  if (!stages || typeof stages !== 'object' || Array.isArray(stages)) return null;
+  const comicPages = stages.comicPages;
+  if (!comicPages || typeof comicPages !== 'object' || Array.isArray(comicPages)) return null;
+  const cover = comicPages.cover;
+  return cover && typeof cover === 'object' && !Array.isArray(cover) ? cover : null;
+};
+
+const hasStageTextContent = (stages) => {
+  if (!stages || typeof stages !== 'object' || Array.isArray(stages)) return false;
+  return TEXT_STAGE_IDS.some((stageId) => {
+    const stage = stages[stageId];
+    if (!stage || typeof stage !== 'object' || Array.isArray(stage)) return false;
+    return (typeof stage.input === 'string' && stage.input.trim().length > 0)
+      || (typeof stage.output === 'string' && stage.output.trim().length > 0);
+  });
+};
+
+const projectIssueSummary = (r) => ({
+  id: r.id,
+  seriesId: r.seriesId,
+  number: r.number,
+  title: r.title,
+  status: r.status,
+  seasonId: r.seasonId,
+  arcPosition: r.arcPosition,
+  arcRole: r.arcRole,
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+  ephemeral: r.ephemeral,
+  cover: extractIssueCover(r.stages),
+  hasTextContent: hasStageTextContent(r.stages),
+});
 
 // Strip history before file-backend sanitization; PG already removes it in
 // SQL. Detail, exports, and inbound merge need full records. Sanitized lean
@@ -92,6 +127,9 @@ const memo = createMemoizedDualStore(
           const wanted = new Set(seriesIds);
           return (await listRaw()).filter((r) => wanted.has(r.seriesId));
         },
+        listSummariesBySeries: async (seriesId) => (await listRaw())
+          .filter((r) => r && !r.deleted && r.seriesId === seriesId)
+          .map(projectIssueSummary),
         writeRaw: (id, record) => cs.saveOne(id, record),
       }),
       extendPgBackend: (db) => ({
@@ -102,11 +140,12 @@ const memo = createMemoizedDualStore(
         deleteTombstonesBefore: db.deleteTombstonesBefore,
         listRawBySeries: db.listRawBySeries,
         listRawBySeriesIds: db.listRawBySeriesIds,
+        listSummariesBySeries: db.listSummariesBySeries,
       }),
       delegateMethods: [
         'listSeriesIdsForIssues', 'getDeletionStatus', 'listLiveIssueSeriesIds',
         'listTombstoneIdsBefore', 'deleteTombstonesBefore',
-        'listRaw', 'listRawBySeries', 'listRawBySeriesIds',
+        'listRaw', 'listRawBySeries', 'listRawBySeriesIds', 'listSummariesBySeries',
       ],
     });
 

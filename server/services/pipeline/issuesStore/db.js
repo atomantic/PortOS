@@ -16,7 +16,7 @@
 
 import { query } from '../../../lib/db.js';
 import { createJsonbLeafDb } from '../../../lib/jsonbLeafDb.js';
-import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
+import { PIPELINE_STAGE_IDS, TEXT_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 
 const leaf = createJsonbLeafDb({
   table: 'pipeline_issues',
@@ -100,4 +100,52 @@ export async function listRawBySeriesIds(seriesIds, { withHistory = true } = {})
     [seriesIds],
   );
   return rows.map((r) => r.data);
+}
+
+// Guard every JSONB traversal with jsonb_typeof so malformed legacy `stages`
+// containers (null, array, primitive) never throw and match LEAN_DATA tolerance.
+const HAS_TEXT_CONTENT_SQL = `COALESCE(
+  jsonb_typeof(data->'stages') = 'object' AND (
+    ${TEXT_STAGE_IDS.map((stageId) => `(
+      jsonb_typeof(data->'stages'->'${stageId}') = 'object' AND (
+        (jsonb_typeof(data->'stages'->'${stageId}'->'input') = 'string' AND (data->'stages'->'${stageId}'->>'input') ~ '\\S')
+        OR (jsonb_typeof(data->'stages'->'${stageId}'->'output') = 'string' AND (data->'stages'->'${stageId}'->>'output') ~ '\\S')
+      )
+    )`).join(' OR ')}
+  ),
+  FALSE
+)`;
+
+const SUMMARY_COVER_SQL = `CASE
+  WHEN jsonb_typeof(data->'stages') = 'object'
+   AND jsonb_typeof(data->'stages'->'comicPages') = 'object'
+   AND jsonb_typeof(data->'stages'->'comicPages'->'cover') = 'object'
+  THEN data->'stages'->'comicPages'->'cover'
+  ELSE NULL
+END`;
+
+/**
+ * Compact per-series issue summary rows (metadata + cover + hasTextContent,
+ * no stage bodies). Filters `deleted = FALSE` via `idx_issues_series`.
+ */
+export async function listSummariesBySeries(seriesId) {
+  const { rows } = await query(
+    `SELECT id,
+            series_id AS "seriesId",
+            number,
+            data->>'title' AS title,
+            status,
+            season_id AS "seasonId",
+            data->'arcPosition' AS "arcPosition",
+            data->>'arcRole' AS "arcRole",
+            data->>'createdAt' AS "createdAt",
+            data->>'updatedAt' AS "updatedAt",
+            ephemeral,
+            ${SUMMARY_COVER_SQL} AS cover,
+            ${HAS_TEXT_CONTENT_SQL} AS "hasTextContent"
+       FROM pipeline_issues
+      WHERE series_id = $1 AND deleted = FALSE`,
+    [seriesId],
+  );
+  return rows;
 }
