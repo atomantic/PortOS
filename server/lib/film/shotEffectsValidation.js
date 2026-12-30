@@ -1,5 +1,6 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
+import { FILM_PICTURE_FILE, FILM_REFERENCE_NAME_MAX, FILM_REFERENCE_ROLES, FILM_SHOT_REFERENCE_LIMIT } from './shotFrames.js';
 import { SHOT_TEXT_ENTRANCES, SHOT_TEXT_EXITS, SHOT_TEXT_LIMITS, SHOT_TEXT_POSITIONS, SHOT_TEXT_STYLES } from './shotText.js';
 import { TITLE_DESIGN_LIMITS, titleCodeProblem } from './title/titleDesign.js';
 import { TITLE_CARD_FONTS } from '../musicVideo/musicVideoTitleCard.js';
@@ -121,6 +122,12 @@ export const shotTextSchema = z.object({
 export const FILM_START_SIGNATURE_MAX = 1000;
 export const cropFields = { x: z.number().min(0).max(100), y: z.number().min(0).max(100) };
 
+const shotReferencesSchema = z.array(z.object({
+  filename: z.string().max(500).regex(FILM_PICTURE_FILE),
+  name: z.string().trim().min(1).max(FILM_REFERENCE_NAME_MAX),
+  role: z.enum(FILM_REFERENCE_ROLES).optional(),
+}).strict()).max(FILM_SHOT_REFERENCE_LIMIT);
+
 export const shotFinishingSchema = z.object({
   ...shotFinishingFields,
   textEffect: shotTextSchema.nullable().optional(),
@@ -130,6 +137,12 @@ export const shotFinishingSchema = z.object({
   motionMode: z.boolean().nullable().optional(),
   // The director's motion text for that clip, saved and reset apart from `prompt`; null clears it (Reset motion).
   motionPrompt: filmShotPromptSchema.nullable().optional(),
+  // The shot's own render inputs (shotFrames.js): null frame references are Automatic (the cast its text names), null clip references are none.
+  frameReferences: shotReferencesSchema.nullable().optional(),
+  clipReferences: shotReferencesSchema.nullable().optional(),
+  // The still take a clip ends on, and the prompt an end frame renders from; null clears each.
+  endFrame: z.string().max(500).regex(FILM_PICTURE_FILE).nullable().optional(),
+  endFramePrompt: filmShotPromptSchema.nullable().optional(),
   // The default video take's own sound (0 to MAX_VOLUME, where 1 is its recorded level) and where the clip starts, in seconds. Film-only; null clears.
   clipVolume: z.number().min(0).max(MAX_VOLUME).nullable().optional(),
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),

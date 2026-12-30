@@ -39,6 +39,11 @@ export const saveFilmStartFrame = (id, shotId, input, options = {}) => request(`
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
+// A silent looping clip of the shot's own stills, encoded on this machine. Resolves `{ filename, seconds, work }`.
+export const createFilmFrameLoop = (id, shotId, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/frame-loop`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
 export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
 export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {

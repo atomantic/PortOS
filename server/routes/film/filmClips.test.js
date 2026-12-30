@@ -626,3 +626,57 @@ describe('Film clips for retimed shots (#25485)', () => {
     expect((await request(app).post(url(workId, '/retry-failed'))).body).toMatchObject({ retried: 1, changed: [] });
   });
 });
+
+describe('A clip\'s own references and end frame', () => {
+  const references = [{ filename: 'stairs.png', name: 'Mara', role: 'character' }, { filename: 'missing.png', name: 'Lost', role: 'prop' }];
+  async function directed(entry, lane) {
+    const script = SCRIPT.replace('[[TAKE lamp.png | Image Gen still | approved]]', '[[TAKE lamp.png | Image Gen still | approved]]\n[[TAKE rain.png | End]]');
+    const film = await screenplay({ script });
+    const put = await request(app).put(`/api/writers-room/works/${film.workId}/versions/${film.snapshot.draftVersionId}/finishing`)
+      .send({ baseRevision: null, shots: { A1: entry } });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    state.settings = { imageGen: { grok: { enabled: true } }, videoGen: { google: { apiKey: 'example-key' } } };
+    const send = (path) => request(app).post(url(film.workId, path)).send({ ...film.snapshot, model: undefined, ...lane, shotIds: ['A1'], acceptUnpriced: true });
+    const preview = await send('/preview');
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const queued = await send('');
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    return { shot: preview.body.shots[0], sent: state.submit.mock.calls[0][0] };
+  }
+
+  it('sends the picked references with a chip each and names one whose file is gone', async () => {
+    const { shot, sent } = await directed({ clipReferences: references }, { lane: 'grok' });
+    expect(sent.referenceImageFiles).toEqual(['stairs.png']);
+    expect(sent.promptAdditions).toContainEqual(expect.objectContaining({ label: 'Reference: Mara', text: expect.stringContaining('stairs.png') }));
+    expect(shot.skippedReferences).toEqual([expect.objectContaining({ filename: 'missing.png', reason: 'missing' })]);
+  });
+
+  it('says a picture kept outside the gallery goes with frames only', async () => {
+    await mkdir(PATHS.imageRefs, { recursive: true });
+    await writeFile(join(PATHS.imageRefs, 'stored.png'), 'png');
+    const { shot, sent } = await directed({ clipReferences: [{ filename: 'stored.png', name: 'Stored' }] }, { lane: 'grok' });
+    expect(shot.skippedReferences).toEqual([expect.objectContaining({ filename: 'stored.png', reason: 'stills-only' })]);
+    expect(sent).not.toHaveProperty('referenceImageFiles');
+  });
+
+  it('renders toward the end frame on a model that takes one, and leaves references behind where both cannot go', async () => {
+    const { shot, sent } = await directed({ endFrame: 'rain.png', clipReferences: references.slice(0, 1) }, { lane: 'google', model: 'veo-3.1-generate-001' });
+    expect(sent).toMatchObject({ sourceImageFile: 'lamp.png', lastImageFile: 'rain.png' });
+    expect(shot.endFrameSkipped).toBeNull();
+    expect(shot.skippedReferences).toEqual([expect.objectContaining({ filename: 'stairs.png', reason: 'unsupported' })]);
+    expect(sent).not.toHaveProperty('referenceImageFiles');
+  });
+
+  it('renders without the end frame, and says why, on a lane that takes none', async () => {
+    const { shot, sent } = await directed({ endFrame: 'rain.png' }, { lane: 'grok' });
+    expect(sent).not.toHaveProperty('lastImageFile');
+    expect(shot.endFrameSkipped).toEqual(expect.any(String));
+  });
+
+  it('sends nothing extra for a shot with no picks', async () => {
+    const { shot, sent } = await directed({ mirror: true }, { lane: 'grok' });
+    expect(sent).not.toHaveProperty('referenceImageFiles');
+    expect(sent).not.toHaveProperty('lastImageFile');
+    expect(shot.skippedReferences).toEqual([]);
+  });
+});

@@ -98,16 +98,18 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       if (!state.shots[fromId] && !video) return state;
       const from = state.shots[fromId] ?? {};
       const [firstEffects, secondEffects] = splitShotEffects(from, firstSec);
-      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera } = from;
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera } = from;
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
       const shots = applyShotPatch(state.shots, fromId, {
         ...firstEffects,
+        // The picture the shot ends on is now the second half's.
+        endFrame: null, endFramePrompt: null,
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, frameReferences, clipReferences, endFrame, endFramePrompt, speedFps, reverse, holdLastFrame, screenTravel, mirror, framing, camera, ...secondEffects,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       }) };
     });

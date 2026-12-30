@@ -23,6 +23,7 @@ import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
+import VideoGifExport from '../media/VideoGifExport.jsx';
 import VideoTrimControl from '../media/VideoTrimControl.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
@@ -35,6 +36,7 @@ import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
+import { filmTakeAssetId } from './filmTakes.js';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
@@ -553,6 +555,9 @@ export default function FilmShotEditor({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
                     <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />
+                    {preview.video && preview.filename && !preview.file && (
+                      <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
+                    )}
                   </div>
                 )}
 

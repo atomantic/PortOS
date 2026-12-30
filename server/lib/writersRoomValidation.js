@@ -31,6 +31,8 @@ import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/sound
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { FILM_START_SIGNATURE_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
+import { FILM_PICTURE_FILE } from './film/shotFrames.js';
+import { FRAME_LOOP_FRAMES, FRAME_LOOP_HOLD_SEC } from './film/frameLoop.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import { FILM_CLIP_LANES } from './film/filmClipLanes.js';
@@ -340,15 +342,28 @@ export const writersRoomFilmStillsSchema = z.object({
   shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
   mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
   model: z.string().trim().min(1).max(128).nullable().optional(),
+  // One shot's end frame, rendered from its own prompt with its start frame as the first reference; absent renders the shot's still.
+  frame: z.enum(['end']).optional(),
+  // The shot settings the preview was made from: they hold the prompts and references.
+  expectedFinishingRevision: z.string().max(128).nullable().optional(),
   // false leaves the owner's house rules out of these stills (#25770).
   houseRules: z.boolean().optional(),
-}).strict();
+}).strict().refine(input => !input.frame || input.shotIds?.length === 1, { message: 'Choose exactly one shot for an end frame.', path: ['frame'] });
 
 // Save a clip head as a shot's start still (#27727): the saved draft and the comparison the start check returned.
 export const writersRoomFilmStartFrameSchema = z.object({
   draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
   expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
   signature: z.string().min(1).max(FILM_START_SIGNATURE_MAX),
+}).strict();
+
+// A loop of one shot's own stills (services/writersRoom/film/frameLoop.js): which ones in order, and how long each stays up.
+export const writersRoomFilmLoopSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  frames: z.array(z.string().max(500).regex(FILM_PICTURE_FILE)).min(FRAME_LOOP_FRAMES.min).max(FRAME_LOOP_FRAMES.max),
+  holdSec: z.number().min(FRAME_LOOP_HOLD_SEC.min).max(FRAME_LOOP_HOLD_SEC.max),
+  pingPong: z.boolean().optional(),
 }).strict();
 
 // Film clips batch (#24730): the saved draft the dialog read, the renderer lane and model the director

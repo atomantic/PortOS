@@ -585,3 +585,106 @@ describe('Film stills and a cast member\'s guide-only photographic sheet (#27729
     expect(keeper.promptAdditions.filter(({ label }) => label.startsWith('Reference sheet'))).toEqual([]);
   });
 });
+
+describe('A shot\'s own references and end frame', () => {
+  const prop = { filename: 'lantern.png', name: 'Brass lantern', role: 'prop' };
+  const setup = async (shots) => {
+    await mkdir(PATHS.images, { recursive: true });
+    await Promise.all(['mara-sheet.png', 'lantern.png', 'lamp.png'].map((file) => writeFile(join(PATHS.images, file), 'png')));
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+    const film = await screenplay();
+    const base = `/api/writers-room/works/${film.workId}`;
+    const save = async (next, baseRevision = null) => {
+      const res = await request(app).put(`${base}/versions/${film.snapshot.draftVersionId}/finishing`).send({ baseRevision, shots: next });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body.revision;
+    };
+    const revision = await save(shots);
+    const stills = (path, input) => request(app).post(`${base}/film/stills${path}`).send({ ...film.snapshot, ...input });
+    return { ...film, base, save, revision, stills };
+  };
+
+  it('sends the picks instead of the automatic sheets, sends none for an empty list, and goes back to automatic', async () => {
+    const { stills, save, revision } = await setup({ A2: { frameReferences: [prop] } });
+    const shot = async () => (await stills('/preview', { shotIds: ['A2'] })).body.shots[0];
+    const picked = await shot();
+    expect(picked.referenceFiles).toEqual(['lantern.png']);
+    expect(picked.promptAdditions).toContainEqual(expect.objectContaining({ label: 'Reference: Brass lantern', referenceImages: ['lantern.png'] }));
+    await stills('', { shotIds: ['A2'] });
+    expect(state.enqueue.mock.calls[0][0].params.referenceImagePaths).toEqual([join(PATHS.images, 'lantern.png')]);
+
+    const emptied = await save({ A2: { frameReferences: [] } }, revision);
+    expect((await shot()).referenceFiles).toEqual([]);
+    await save({ A2: { prompt: 'The keeper turns.' } }, emptied);
+    expect((await shot()).referenceFiles).toEqual(['mara-sheet.png']);
+  });
+
+  it('describes a character picked for a shot whose text never names them', async () => {
+    const { stills } = await setup({ A4: { frameReferences: [{ filename: 'mara-sheet.png', name: 'Mara', role: 'character' }] } });
+    const [shot] = (await stills('/preview', { shotIds: ['A4'] })).body.shots;
+    expect(shot.referenceFiles).toEqual(['mara-sheet.png']);
+    expect(shot.sentPrompt).toContain('weathered keeper in an oilskin coat');
+  });
+
+  it('renders one end frame from its own prompt with the start frame first, and refuses one with no start or no prompt', async () => {
+    const { stills } = await setup({ A1: { endFramePrompt: 'The lamp is dark.', frameReferences: [prop] }, A2: { endFramePrompt: 'She looks up.' } });
+    const end = { frame: 'end', shotIds: ['A1'] };
+    const preview = await stills('/preview', end);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.shots[0].prompt).toContain('The lamp is dark.');
+    expect(preview.body.shots[0].referenceFiles).toEqual(['lamp.png', 'lantern.png']);
+    expect((await stills('', end)).status).toBe(202);
+    const { params } = state.enqueue.mock.calls[0][0];
+    expect(params.filmShot).toMatchObject({ shotId: 'A1', frame: 'end' });
+    expect(params.filmShot).not.toHaveProperty('onlyWithoutTake');
+    expect(params.referenceImagePaths).toEqual([join(PATHS.images, 'lamp.png'), join(PATHS.images, 'lantern.png')]);
+
+    const refused = async (input) => { const res = await stills('', input); return [res.status, res.body.code]; };
+    expect(await refused({ frame: 'end', shotIds: ['A2'] })).toEqual([422, 'FILM_END_FRAME_NO_START']);
+    expect((await stills('', { frame: 'end', shotIds: ['A1', 'A2'] })).status).toBe(400);
+    expect((await stills('', { frame: 'end' })).status).toBe(400);
+    expect(state.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a still previewed before the shot settings changed, though the script did not', async () => {
+    const { stills, save, revision } = await setup({ A2: { frameReferences: [prop] } });
+    const input = { shotIds: ['A2'], expectedFinishingRevision: revision };
+    expect((await stills('/preview', input)).status).toBe(200);
+    const next = await save({ A2: { frameReferences: [] } }, revision);
+    const stale = await stills('', input);
+    expect([stale.status, stale.body.code]).toEqual([409, 'FILM_STILLS_STALE']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect((await stills('', { ...input, expectedFinishingRevision: next })).status).toBe(202);
+  });
+
+  it('retries a failed end frame until the shot ends on another one', async () => {
+    const endFramePrompt = 'The lamp is dark.';
+    const { workId, snapshot, base, stills, save, revision } = await setup({ A1: { endFramePrompt } });
+    await stills('', { frame: 'end', shotIds: ['A1'] });
+    const { params } = state.enqueue.mock.calls[0][0];
+    const failed = () => { state.jobs = [stillJob('end-failed', 'failed', workId, snapshot, 'A1', { params: { filmShot: params.filmShot } })]; };
+    failed();
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 1, changed: [] });
+    await save({ A1: { endFramePrompt, endFrame: 'lamp.png' } }, revision);
+    failed();
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 0, changed: ['A1'] });
+  });
+
+  it('refuses an end frame that has no prompt yet', async () => {
+    const { stills } = await setup({ A1: { mirror: true } });
+    const res = await stills('', { frame: 'end', shotIds: ['A1'] });
+    expect([res.status, res.body.code]).toEqual([422, 'FILM_END_FRAME_UNPROMPTED']);
+  });
+
+  it('offers every approved picture of the linked cast, places and objects with the bible\'s own', async () => {
+    const { base } = await setup({});
+    await writeFile(join(PATHS.images, 'pier.png'), 'png');
+    const picture = (mediaKey) => ({ kind: 'reference', role: null, mediaKey, metadata: {}, library: { guide: true } });
+    state.linked = [['cat-lantern', 'object', 'Brass lantern'], ['cat-pier', 'place', 'Pier'], ['cat-note', 'concept', 'Mood']]
+      .map(([id, type, name]) => ({ role: type, ingredient: { id, type, name, payload: {} } }));
+    state.media = { 'cat-lantern': [picture('lantern.png'), picture('gone.png')], 'cat-pier': [picture('pier.png')], 'cat-note': [picture('lamp.png')] };
+    const { references } = (await request(app).get(`${base}/cast`)).body;
+    expect(references.map(({ filename, role }) => [filename, role])).toEqual([['mara-sheet.png', 'character'], ['pier.png', 'set'], ['lantern.png', 'prop']]);
+    expect(references[2].name).toContain('Brass lantern');
+  });
+});

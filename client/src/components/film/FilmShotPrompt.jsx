@@ -4,11 +4,11 @@ import { useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
 import { ExternalLink, Maximize2 } from '../icons';
 import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
+import { OverLimit, useSavedText } from './render/savedPromptText.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, suggestedMotionPrompt } from '../../lib/filmShotPrompt.js';
-import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
@@ -45,27 +45,6 @@ function PromptChips({ chips, note, onToggle }) {
   );
 }
 
-// A director's text box that saves on blur: null when blank or back at `fallback`, never over the limit.
-function useSavedText(saved, fallback, onSave) {
-  const [typed, setTyped] = useState(null);
-  const text = typed ?? saved ?? fallback;
-  const over = text.length > FILM_SHOT_PROMPT_MAX;
-  const commit = () => {
-    if (over || typed == null || text === (saved ?? fallback)) { if (!over) setTyped(null); return; }
-    onSave(!text.trim() || text === fallback ? null : text);
-    // Drop the typed draft so the saved or starting text shows again, including after a blank save.
-    setTyped(null);
-  };
-  const reset = () => { setTyped(null); onSave(null); };
-  return { text, over, setTyped, commit, reset };
-}
-
-const OverLimit = ({ length }) => (
-  <p role="alert" className="text-[11px] text-port-error">
-    This prompt is {length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
-  </p>
-);
-
 const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
 // Keep the same form in both surfaces. The dock can stay mounted during playback, so it
@@ -97,7 +76,7 @@ export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, on
 }
 
 // #25114: Frame is the still's full visual prompt; Clip is what Video Gen gets, the motion text alone when a clip starts from the shot's still.
-function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked, idPrefix = 'film', advanced = false }) {
+function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, savedReferences = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked, idPrefix = 'film', advanced = false }) {
   const [view, setView] = useState('frame');
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
@@ -111,7 +90,7 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
   // The typed motion text counts at once, so the sent box follows the editor before the blur saves it.
   const motionText = startImage && motionOn ? shotMotionText(shot, { motionMode: true, motionPrompt: motion.text }, { startImage }) : null;
   const compose = (more) => composeShotPrompt({ title, shot, text: frame.text, worldStyle, characters: cast.characters, places: cast.places, screenTravel, mirrored, camera, ...more });
-  const still = useMemo(() => compose({ dropped }), [title, shot, frame.text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored, camera]);
+  const still = useMemo(() => compose({ dropped, picked: savedReferences }), [title, shot, frame.text, worldStyle, cast.characters, cast.places, dropped, screenTravel, mirrored, camera, savedReferences]);
   const moving = useMemo(
     () => (motionText == null ? null : compose({ dropped: droppedMotion, motion: motionText })),
     [title, shot, frame.text, worldStyle, cast.characters, cast.places, droppedMotion, screenTravel, mirrored, camera, motionText],
@@ -161,7 +140,7 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
           {moving && <p className="mb-1.5 text-[11px] text-port-text-muted">Video Gen gets the Clip view&apos;s motion text, starting from the shot&apos;s still.</p>}
           {still.referenceFiles.length > 0 && (
             <p className="mb-1.5 break-words text-[11px] text-port-text-muted">
-              Image Gen opens with {plural(still.referenceFiles.length, 'reference sheet')} loaded: {still.references.map((reference) => `${reference.name} (${reference.filename})`).join(', ')}.
+              Image Gen opens with {plural(still.referenceFiles.length, savedReferences ? 'reference' : 'reference sheet')} loaded: {still.references.map((reference) => `${reference.name} (${reference.filename})`).join(', ')}.
             </p>
           )}
         </>

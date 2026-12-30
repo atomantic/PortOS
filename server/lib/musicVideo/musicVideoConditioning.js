@@ -41,7 +41,8 @@ const MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT = GROK_CLIP_REFERENCE_LIMIT;
 export function musicVideoClipReferenceCapacity(backend, model = null, { endFrame = false, startFrameLayout = false } = {}) {
   if (backend === 'grok') return MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT - (startFrameLayout ? 1 : 0);
   if (backend === 'gemini') return GEMINI_WEB_CLIP_REFERENCE_LIMIT - (endFrame ? 1 : 0);
-  if (backend === 'higgsfield') return model?.maxReferenceImages || 0;
+  // Higgsfield's reference route takes no end frame, and the start frame fills its first slot.
+  if (backend === 'higgsfield') return endFrame ? 0 : Math.max(0, (model?.maxReferenceImages || 0) - 1);
   if (backend === 'google') return 0;
   // Vivix keyframes cannot mix with references; otherwise the start frame takes reference slot 1.
   if (backend === 'vivix') return endFrame ? 0 : Math.max(0, Math.min(MUSIC_VIDEO_MAX_REFERENCE_CHOICES, (model?.maxReferenceImages || 0) - 1));
@@ -60,6 +61,21 @@ export function musicVideoClipReferenceCapacity(backend, model = null, { endFram
     return Math.max(0, Math.min(MUSIC_VIDEO_MAX_REFERENCE_CHOICES, images - 1, total - 1));
   }
   return 0;
+}
+
+/**
+ * Whether a clip's start frame only guides the opening instead of being its exact first picture, given how many
+ * `references` go with it. Most Runway models cannot mix keyframes with references, Higgsfield and Vivix send the start
+ * frame as reference 1 beside references or song audio, and some models only ever take it as a reference.
+ */
+export function clipStartFrameIsGuide({ backend, model = null, references = 0, songAudio = false, startFrameLayout = false,
+  capacity = musicVideoClipReferenceCapacity(backend, model, { startFrameLayout }) }) {
+  const frameAsReference = backend === 'higgsfield' || (backend === 'vivix' && capacity > 0);
+  return (frameAsReference && (references > 0 || songAudio))
+    || (backend === 'fal' && !!model?.referenceImages && !model.image)
+    || (backend === 'runway' && capacity > 0 && !!model?.referenceImages && !model.referenceImages.keepsFrames && references > 0)
+    || (backend === 'local' && model?.fastvideoFamily === 'fasth3omni')
+    || (backend === 'grok' && startFrameLayout && references > 0);
 }
 
 /**

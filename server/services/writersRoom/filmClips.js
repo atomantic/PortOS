@@ -22,15 +22,19 @@ import { filmShotSourceWindow } from '../../lib/film/retime/shotSourceWindow.js'
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GEMINI_OMNI_WEB_MODEL, geminiWebRendersCanvas } from '../../lib/geminiWebVideo.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
-import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
-import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
-import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, vivixShotRequestFields } from '../../lib/video/vivixVideoModels.js';
+import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields, higgsfieldVideoClipQuote } from '../../lib/higgsfieldVideoModels.js';
+import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, estimateRunwayVideoCostUsd, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
+import { VIVIX_DEFAULT_VIDEO_MODEL, getVivixVideoModel, vivixShotRequestFields, vivixVideoClipQuote } from '../../lib/video/vivixVideoModels.js';
 import { VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import {
   falSceneTake, falTakeRequestFields, googleSceneTake, grokCoverage, higgsfieldSceneTake, runwaySceneTake, vivixSceneTake, runwayTakeRequestFields,
 } from '../../lib/musicVideo/musicVideoShotTiming.js';
-import { resolveGalleryImage } from '../../lib/pathSafety.js';
+import { clipStartFrameIsGuide, musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { sceneEndFramePlan, sceneEndFrameRequestFields } from '../../lib/musicVideo/musicVideoEndFrame.js';
+import { promptAddition } from '../../lib/modelInput.js';
+import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
+import { shotEndFrame } from '../../lib/film/shotFrames.js';
 import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
 import { generateBodySchema } from '../../lib/video/videoGenValidation.js';
 import { checkedFilmScript, composeFilmShot, shotPromptHash } from './filmStills.js';
@@ -91,8 +95,8 @@ function clipSize({ width, height }) {
   return scale === 1 ? { width, height } : { width: Math.round(width * scale / 2) * 2, height: Math.round(height * scale / 2) * 2 };
 }
 
-// A clip starts from the still, so the cast's reference sheets (a still's inputs) are not carried.
-const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
+// A clip starts from the still, so the cast's automatic sheets (a still's inputs) are not carried: only references picked for the clip are.
+const clipReferencesOnly = ({ referenceFiles, references, picked, ...shot }) => ({ ...shot, references: picked ? references : [] });
 
 // Resolve against the saved shot for both preview and submit. A missing selection must never silently use another take.
 function startFrame(shot, filename) {
@@ -122,9 +126,6 @@ function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip =
  */
 export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const { active, plan, stable } = checkedFilmScript(work, body, input);
-  if (input.expectedFinishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.expectedFinishingRevision) {
-    throw fail('The shot finishing changed. Reload the film before rendering.', 409, 'FILM_STILLS_STALE');
-  }
   const eligible = [];
   const skipped = [];
   const onlyApproved = input.onlyApproved !== false;
@@ -166,10 +167,11 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     pinnedStill: Boolean(input.startStill),
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
-      ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+      ...clipReferencesOnly(composeFilmShot(work, active, shot, { characters, places, clip: true })),
       hasClip: hasUsableFilmClip(shot),
       ...clipNeed(shot, active.finishing),
       still: startFrame(shot, input.startStill).filename,
+      endFrame: shotEndFrame(shot, active.finishing?.shots?.[shot.sceneId])?.filename ?? null,
     })),
   };
 }
@@ -236,7 +238,7 @@ function laneTake(target, seconds) {
     }
     case VIDEO_GEN_MODE.RUNWAY: {
       const take = runwaySceneTake({ scene, videoSettings: { runwayModelId: target.modelId } });
-      return { fields: runwayTakeRequestFields(take), clipSec: take.seconds, costUsd: take.costUsd };
+      return { fields: runwayTakeRequestFields(take), clipSec: take.seconds, resolution: take.resolution, costUsd: take.costUsd };
     }
     case VIDEO_GEN_MODE.GOOGLE: {
       const take = googleSceneTake({ scene, videoSettings: { googleModelId: target.modelId } });
@@ -249,13 +251,13 @@ function laneTake(target, seconds) {
       if (take.seconds === null) {
         throw fail(`${getHiggsfieldVideoModel(target.modelId).label} takes at most ${getHiggsfieldVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
       }
-      return { fields: higgsfieldShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
+      return { fields: higgsfieldShotRequestFields(settings, seconds), clipSec: take.seconds, resolution: take.resolution, costUsd: take.costUsd };
     }
     case VIDEO_GEN_MODE.VIVIX: {
       const settings = { vivixModelId: target.modelId };
       const take = vivixSceneTake({ scene, videoSettings: settings });
       if (take.seconds === null) throw fail(`${getVivixVideoModel(target.modelId).label} takes at most ${getVivixVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
-      return { fields: vivixShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
+      return { fields: vivixShotRequestFields(settings, seconds), clipSec: take.seconds, resolution: take.resolution, costUsd: take.costUsd };
     }
     case VIDEO_GEN_MODE.GEMINI:
       return { fields: {}, clipSec: GEMINI_OMNI_WEB_MODEL.clipSeconds, costUsd: null };
@@ -274,6 +276,69 @@ function laneTake(target, seconds) {
 /** What a clip of this planned shot is rendered for; a failed clip with another record no longer fits the shot. */
 const plannedExpectation = shot => ({ seconds: shot.seconds, still: shot.still, promptHash: shotPromptHash(shot) });
 
+// The catalog row that says which extra pictures the lane's model takes.
+function laneModel({ lane, modelId, localModel }) {
+  switch (lane) {
+    case VIDEO_GEN_MODE.FAL: return getFalVideoModel(modelId);
+    case VIDEO_GEN_MODE.RUNWAY: return getRunwayVideoModel(modelId);
+    case VIDEO_GEN_MODE.HIGGSFIELD: return getHiggsfieldVideoModel(modelId);
+    case VIDEO_GEN_MODE.GOOGLE: return getGoogleVideoModel(modelId);
+    case VIDEO_GEN_MODE.VIVIX: return getVivixVideoModel(modelId);
+    default: return localModel;
+  }
+}
+
+/**
+ * The end frame and picked references this model takes beside the start frame, as request fields and labelled chips,
+ * with what stays behind and why. A shot renders without them rather than being refused. The end frame goes first where
+ * a model cannot send both.
+ */
+function clipPictures(shot, target) {
+  const { lane, modelId } = target;
+  const model = laneModel(target);
+  const scene = { endImageId: shot.endFrame };
+  const options = {
+    backend: lane, mode: 'image', localRuntime: model?.runtime ?? null,
+    falModelId: modelId, runwayModelId: modelId, googleModelId: modelId, higgsfieldModelId: modelId, vivixModelId: modelId,
+  };
+  const endPlan = sceneEndFramePlan(scene, options);
+  const endMissing = endPlan.used && !resolveGalleryImage(shot.endFrame);
+  const endUsed = endPlan.used && !endMissing;
+  // A local first-and-last-frame render takes no other pictures.
+  const capacity = endUsed && lane === VIDEO_GEN_MODE.LOCAL ? 0 : musicVideoClipReferenceCapacity(lane, model, { endFrame: endUsed });
+  const sent = [];
+  const skippedReferences = [];
+  for (const reference of shot.references) {
+    if (reference.filename === shot.still) continue;
+    // A clip request takes gallery files only; a still also takes the reference store's.
+    if (!resolveGalleryImage(reference.filename)) skippedReferences.push({ ...reference, reason: resolveImageInputPath(reference.filename) ? 'stills-only' : 'missing' });
+    else if (sent.length >= capacity) skippedReferences.push({ ...reference, reason: 'unsupported' });
+    else sent.push(reference);
+  }
+  return {
+    fields: { ...(endUsed ? sceneEndFrameRequestFields(scene, options) : {}), ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}) },
+    chips: [
+      ...(endUsed ? [{ ...promptAddition('end-frame', 'End frame', `Sent as the last picture of this clip: ${shot.endFrame}`), referenceImages: [shot.endFrame] }] : []),
+      ...sent.map(({ name, filename }, index) => ({
+        ...promptAddition(`reference-sheet-${index + 1}`, `Reference: ${name}`, `Sent as a reference image with this clip: ${filename}`), referenceImages: [filename],
+      })),
+    ],
+    skippedReferences,
+    endFrameSkipped: endMissing ? 'The end frame is not in the gallery' : endPlan.reason,
+    startFrameGuides: clipStartFrameIsGuide({ backend: lane, model, references: sent.length }),
+  };
+}
+
+/** The clip's price with the extra pictures it sends: Runway and Vivix charge for them and Higgsfield renders references on a dearer route. */
+function priceWithPictures({ lane, modelId }, take, { references, endFrame }) {
+  const quote = { modelId, seconds: take.clipSec, resolution: take.resolution };
+  if (!references && !endFrame) return take.costUsd;
+  if (lane === VIDEO_GEN_MODE.RUNWAY) return estimateRunwayVideoCostUsd({ ...quote, inputImages: 1 + references + (endFrame ? 1 : 0) });
+  if (references && lane === VIDEO_GEN_MODE.HIGGSFIELD) return higgsfieldVideoClipQuote({ ...quote, route: 'reference' })?.costUsd ?? null;
+  if (references && lane === VIDEO_GEN_MODE.VIVIX) return vivixVideoClipQuote({ ...quote, referenceImages: 1 + references })?.costUsd ?? null;
+  return take.costUsd;
+}
+
 /** The request one clip is rendered from, shaped like the Video Gen form's, plus its price and length. */
 function clipRequest(plan, shot, target, workId) {
   let take;
@@ -288,11 +353,14 @@ function clipRequest(plan, shot, target, workId) {
   if (target.lane === VIDEO_GEN_MODE.GEMINI && !geminiWebRendersCanvas(null, plan.frame.width, plan.frame.height)) {
     return { refused: 'Gemini needs a 16:9 or 9:16 source. Enable widescreen capture in Project or choose another renderer' };
   }
+  const { fields, chips, ...pictures } = clipPictures(shot, target);
+  const promptAdditions = [...shot.promptAdditions, ...chips];
   const body = {
     backend: target.lane, mode: 'image', sourceImageFile: shot.still,
-    prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
+    prompt: shot.prompt, ...(promptAdditions.length ? { promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
+    ...fields,
     filmShot: {
       workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules,
       ...(plan.pinnedStill ? { pinnedStill: true } : {}), expected: plannedExpectation(shot),
@@ -300,7 +368,8 @@ function clipRequest(plan, shot, target, workId) {
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
-  return { body: parsed.data, costUsd: take.costUsd, clipSec: take.clipSec };
+  const costUsd = priceWithPictures(target, take, { references: fields.referenceImageFiles?.length ?? 0, endFrame: Boolean(fields.lastImageFile) });
+  return { body: parsed.data, costUsd, clipSec: take.clipSec, ...pictures };
 }
 
 async function loadClipsInput(workId, input) {
