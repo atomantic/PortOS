@@ -57,8 +57,9 @@ navigation, with at least five seconds of quiet between completed visits in
 that retained tab. Opening another scratch page or moving to another loop or
 workspace retains the full one-minute quiet interval; PortOS neither repeatedly
 reloads nor recreates a page for every Start. The prior scoped navigation rate
-limit listener stays alive through the gap before closing a tab. PortOS
-releases the shared browser queue during these pauses and rechecks saved
+limit listener stays alive through the gap and terminal browser cleanup; a
+late rate limit still pauses subsequent checks without undoing a confirmed
+receipt. PortOS releases the shared browser queue during these pauses and rechecks saved
 authorization before navigating again. No GitHub merge or review settings change.
 
 The local attempt is persisted before clicking. If Stitch confirms `taskCreated`

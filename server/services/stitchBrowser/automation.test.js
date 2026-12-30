@@ -604,6 +604,21 @@ describe('Stitch browser automation', () => {
     expect(browser).toHaveBeenCalledTimes(1);
     expect(session.close).toHaveBeenCalledTimes(1);
   });
+  it.each([true, false])('persists terminal direct-close 429 after an exact %s confirmation, without retrying its receipt', async confirmed => {
+    await configure({ enabled: true, dryRun: false });
+    candidates = [item(1)];
+    confirm = confirmed;
+    let limited = false;
+    session.checkNavigation = () => { if (limited) throw Object.assign(new Error('late final 429'), { stitchReason: 'browser-rate-limited' }); };
+    session.close.mockImplementation(async () => { limited = true; });
+    const result = await service.run(target, { dryRun: false });
+    expect(result.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(result.entries[0]).toMatchObject({ startedIds: ['item-1'], lastStart: { state: confirmed ? 'confirmed' : 'pending', itemId: 'item-1' },
+      lastResult: { outcome: confirmed ? 'error' : 'uncertain' } });
+    expect(result.entries[0].history.some(event => event.outcome === (confirmed ? 'started' : 'uncertain'))).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-1');
+    expect(session.close).toHaveBeenCalledExactlyOnceWith();
+  });
   it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
     await configure();
     await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);
@@ -725,6 +740,29 @@ describe('app-wide scheduled evaluator', () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
     expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
+  });
+  it.each([true, false])('persists terminal evaluation-close 429 while preserving %s confirmed/uncertain receipts and decisions', async confirmed => {
+    const { snapshot, selected, sessions } = await setupGroupedEvaluation();
+    selected.decisions[1].assessmentId = null;
+    selected.decisions[2].assessmentId = null;
+    confirm = confirmed;
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => {
+      const result = await actualBrowser(...args);
+      sessions[0].close.mockImplementation(async () => {
+        sessions[0].checkNavigation.mockImplementation(() => { throw Object.assign(new Error('late final 429'), { stitchReason: 'browser-rate-limited' }); });
+      });
+      return result;
+    });
+    expect(await service.executeEvaluation(snapshot, selected)).toBe(false);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect(sessions[0].close).toHaveBeenCalledExactlyOnceWith();
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    const state = await store.read();
+    expect(state.entries[0]).toMatchObject({ startedIds: ['item-2'], lastStart: { state: confirmed ? 'confirmed' : 'pending' } });
+    expect(state.evaluationApps[0].lastResult.outcome).toBe(confirmed ? 'held' : 'uncertain');
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe(confirmed ? 'started' : 'uncertain');
+    expect(await service.prepareEvaluation(target.appId)).toHaveProperty('skip.reason', 'stitch-evaluation-rate-limit');
   });
   it('revokes app authority during the short same-loop gap without another CLI read, browser visit, or receipt', async () => {
     const { snapshot, selected, sessions } = await setupGroupedEvaluation();

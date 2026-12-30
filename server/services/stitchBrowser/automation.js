@@ -292,14 +292,23 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   }
   const browserScope = entry => JSON.stringify([entry.appId, entry.workspaceId, entry.workspaceSlug, entry.repository,
     entry.repoSlug, entry.loopId, entry.loopName, entry.revision, entry.ownerInstanceId]);
-  async function closeBrowserGroup(group, verifyNavigation = false) {
+  async function closeBrowserGroup(group) {
     const session = group.session;
     group.session = null;
     group.scope = null;
-    await session?.close();
-    // Closing itself waits for the shared browser queue. Preserve any scoped
-    // navigation 429 observed before the listener detached during that wait.
-    if (verifyNavigation) session?.checkNavigation?.();
+    try { await session?.close(); } finally {
+      // Closing itself waits for the shared browser queue. Preserve any scoped
+      // navigation 429 observed before the listener detached during that wait.
+      session?.checkNavigation?.();
+    }
+  }
+  async function finishFailedBrowserGroup(group, failure) {
+    try { await closeBrowserGroup(group); } catch (error) {
+      // Keep the original failure unless the closing tab proved a stronger
+      // install-wide rate-limit hold. An uncertain Start remains uncertain.
+      if (error?.stitchReason === 'browser-rate-limited') return error;
+    }
+    return failure;
   }
   async function paceBrowserGroup(group, initial, dryRun, evaluation, verifyAuthority) {
     // Keep the prior tab's listener alive even on a cross-loop wait or a
@@ -722,18 +731,20 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         if (decision.outcome === 'uncertain' || decision.outcome === 'held') break;
       }
       for (const decision of decisions) if (decision.outcome === 'selected') Object.assign(decision, { outcome: 'held', deliveryReason: NOT_CHECKED_AFTER_HOLD });
-      if (!decisions.some(d => d.outcome === 'uncertain' || d.outcome === 'held' && d.selection !== 'held')) browserGroup.session?.checkNavigation?.();
+      // Complete the owned browser cleanup before finalizing the app report.
+      // A delayed 429 during any preceding report write or the serialized
+      // close must pass through the same failure/cooldown path as navigation.
+      await closeBrowserGroup(browserGroup);
       const outcome = decisions.some(d => d.outcome === 'uncertain') ? 'uncertain' : decisions.some(d => d.outcome === 'held' && d.selection !== 'held') ? 'held' : grant.dryRun ? 'dry-run' : 'completed';
       await recordEvaluation(grant, outcome, 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
       return outcome !== 'held' && outcome !== 'uncertain';
     } catch (failure) {
-      let error = failure;
-      try { browserGroup.session?.checkNavigation?.(); } catch (navigationError) { error = navigationError; }
+      const error = await finishFailedBrowserGroup(browserGroup, failure);
       const message = boundedDeliveryReason(safeFailure(error, 'cohort', true));
       for (const decision of decisions) if (decision.outcome === 'selected') Object.assign(decision, {
         outcome: 'held', deliveryReason: checkingDecision && checkingDecision !== decision ? NOT_CHECKED_AFTER_HOLD : message,
       });
-      await recordEvaluation(grant, 'held', message, decisions,
+      await recordEvaluation(grant, decisions.some(value => value.outcome === 'uncertain') ? 'uncertain' : 'held', message, decisions,
         ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason) ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined, reportId);
       return false;
     } finally {
@@ -929,7 +940,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
           // before closing it or following the next verified visible link.
           group.session?.checkNavigation?.();
           if (!reused) {
-            await closeBrowserGroup(group, true);
+            await closeBrowserGroup(group);
             group.session = createBrowserSession(initial);
             group.scope = browserScope(initial);
           }
@@ -982,11 +993,15 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
           if (outcome === 'uncertain') break;
         }
       }
+      // Direct runs own this tab. Close it inside the outcome boundary so a
+      // final delayed 429 still records the install-wide cooldown.
+      if (!browserGroup) await closeBrowserGroup(group);
     } catch (failure) {
       let error = failure;
       // A delayed official navigation may have returned 429 during the quiet
       // gap, even if a local disable interrupted that wait. Preserve the hold.
       try { group.session?.checkNavigation?.(); } catch (navigationError) { error = navigationError; }
+      if (!browserGroup) error = await finishFailedBrowserGroup(group, error);
       const rateLimited = ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason);
       if (!initial || !await feature() && !reserved && !rateLimited) throw error;
       const rateLimitUntil = rateLimited ? new Date(now() + initial.intervalMinutes * CHECK_MS).toISOString() : undefined;

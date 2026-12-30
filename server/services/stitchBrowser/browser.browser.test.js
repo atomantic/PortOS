@@ -271,6 +271,34 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     }
     expect(context.pages()).toHaveLength(1);
   });
+  it('retains a terminal scoped navigation 429 while the scratch tab waits to close', async () => {
+    let limited = false;
+    const connect = await connectFor({ rateLimitNavigation: url => limited && url.pathname === insight });
+    const { serializeBrowserOperation } = await import('../musicVideo/publish/browser.js');
+    const session = createStitchBrowserSession(entry, { connect, timeout: 1000 });
+    try {
+      await withStitchBrowser(entry, metadata, async control => control.start(async ({ verify, click }) => { await verify(); await click(() => {}); }), { session });
+      const scratch = context.pages().find(p => p.url() !== 'about:blank');
+      const entered = Promise.withResolvers();
+      const proceed = Promise.withResolvers();
+      const queued = serializeBrowserOperation(async () => {
+        entered.resolve();
+        await proceed.promise;
+        limited = true;
+        expect((await scratch.reload({ waitUntil: 'domcontentloaded' })).status()).toBe(429);
+      }, { label: 'terminal fixture' });
+      await entered.promise;
+      const closing = session.close();
+      expect(() => session.checkNavigation()).not.toThrow();
+      proceed.resolve();
+      await queued;
+      await closing;
+      expect(() => session.checkNavigation()).toThrow('browser-rate-limited');
+      expect(context.pages()).toHaveLength(1);
+    } finally {
+      await session.close();
+    }
+  });
   it('does not treat a same-origin subresource 429 as an official navigation rate limit', async () => {
     const connect = await connectFor({ rateLimitSubresource: true });
     const visit = vi.fn(async () => {});
