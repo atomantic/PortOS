@@ -135,8 +135,8 @@ export function useVideoGenForm({
   } = caps;
 
   useEffect(() => {
-    if (wantsRunway && backend !== 'runway') setBackend('runway');
-  }, [wantsRunway, backend, setBackend]);
+    if (wantsRunway) setBackend('runway');
+  }, [wantsRunway, setBackend]);
   const { vivixModel, vivixAvatar } = caps.vivix;
   const { falModel } = caps.fal;
   const { runwayClip: { modelId: runwayModelId }, setRunwayClip, setRunwayInputs } = caps.runway;
