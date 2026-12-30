@@ -275,4 +275,96 @@ describe('buildAppQualityHistory incremental sweep equivalence', () => {
       expect(actual).toEqual(expected);
     }
   });
+
+  it('preserves exact-tie semantics for valid/malformed records in both input orders across fresh, expiry, and pre-window days', () => {
+    const now = Date.parse('2026-09-10T16:00:00.000Z');
+    const makePartialPair = (category, assessedAt, score) => {
+      const baseReport = {
+        version: 1,
+        category,
+        score,
+        worstSeverity: 4,
+        coverage: 'partial',
+        confidence: 'medium',
+        scannedFiles: 25,
+        totalFiles: 100,
+      };
+      return {
+        valid: { category, agentId: `${category}-valid`, assessedAt, report: { ...baseReport, summary: 'Valid partial summary' } },
+        malformed: { category, agentId: `${category}-malformed`, assessedAt, report: { ...baseReport, summary: '   ' } },
+      };
+    };
+    const makeBroadPair = (category, assessedAt, score) => {
+      const baseReport = {
+        version: 1,
+        category,
+        score,
+        worstSeverity: 2,
+        coverage: 'broad',
+        confidence: 'high',
+        scannedFiles: 100,
+        totalFiles: 100,
+      };
+      return {
+        valid: { category, agentId: `${category}-valid`, assessedAt, report: { ...baseReport, summary: 'Valid broad summary' } },
+        malformed: { category, agentId: `${category}-malformed`, assessedAt, report: { ...baseReport, summary: '' } },
+      };
+    };
+
+    // Active window tied pair that expires mid-range (assessed 2026-08-05, expires on 2026-09-05)
+    const activeSecurity = makePartialPair('security', '2026-08-05T12:00:00Z', 62);
+    // Pre-window tied pair (older than 30d + 30d freshness window before 2026-09-10)
+    const preWindowPrivacy = makePartialPair('privacy', '2026-05-01T12:00:00Z', 58);
+    // Qualifying broad vs malformed exact tie that expires mid-range
+    const activeApi = makeBroadPair('api-contract', '2026-08-05T12:00:00Z', 84);
+
+    const validFirst = [
+      preWindowPrivacy.valid, preWindowPrivacy.malformed,
+      activeSecurity.valid, activeSecurity.malformed,
+      activeApi.valid, activeApi.malformed,
+    ];
+    const malformedFirst = [
+      preWindowPrivacy.malformed, preWindowPrivacy.valid,
+      activeSecurity.malformed, activeSecurity.valid,
+      activeApi.malformed, activeApi.valid,
+    ];
+
+    for (const ordered of [validFirst, malformedFirst]) {
+      for (const days of [30, 90]) {
+        const actual = buildAppQualityHistory(ordered, days, now);
+        const expected = referenceBuildAppQualityHistory(ordered, days, now);
+        expect(actual).toEqual(expected);
+      }
+    }
+
+    // Explicit assertions on the active/expiry/pre-window transitions for both input orders
+    const histValidFirst = buildAppQualityHistory(validFirst, 90, now);
+    const histMalformedFirst = buildAppQualityHistory(malformedFirst, 90, now);
+    const pointOn = (hist, date) => hist.points.find(p => p.date === date);
+
+    // While fresh (2026-08-10): stable newest-first picks the first exact tie
+    expect(pointOn(histValidFirst, '2026-08-10').categories.security).toEqual({
+      score: 62, coverage: 'partial', confidence: 'medium',
+    });
+    expect(pointOn(histMalformedFirst, '2026-08-10').categories.security).toEqual({
+      score: null, coverage: 'unavailable', confidence: null,
+    });
+
+    // After 30-day expiration (2026-09-06): latest-per-category retention keeps the last exact tie
+    expect(pointOn(histValidFirst, '2026-09-06').categories.security).toEqual({
+      score: null, coverage: 'unavailable', confidence: null,
+    });
+    expect(pointOn(histMalformedFirst, '2026-09-06').categories.security).toEqual({
+      score: null, coverage: 'partial', confidence: 'medium',
+    });
+
+    // Pre-window tied records on day 1 (2026-06-13): latest-per-category retention keeps the last exact tie
+    const firstDate = histValidFirst.points[0].date;
+    expect(pointOn(histValidFirst, firstDate).categories.privacy).toEqual({
+      score: null, coverage: 'unavailable', confidence: null,
+    });
+    expect(pointOn(histMalformedFirst, firstDate).categories.privacy).toEqual({
+      score: null, coverage: 'partial', confidence: 'medium',
+    });
+  });
 });

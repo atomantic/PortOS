@@ -691,8 +691,9 @@ function createHistoryCategoryState(id, isActiveDefinition) {
   return {
     id,
     isActiveDefinition,
-    newestRun: null,
-    newestStale: false,
+    newestFreshRun: null,
+    newestLatestRun: null,
+    newestExpired: false,
     freshQualifying: [],
     head: 0,
     dirty: false,
@@ -703,7 +704,7 @@ function createHistoryCategoryState(id, isActiveDefinition) {
 }
 
 function recomputeHistoryCategoryState(state, asOf) {
-  const { id, isActiveDefinition, freshQualifying, head, newestRun } = state;
+  const { id, isActiveDefinition, freshQualifying, head, newestFreshRun, newestLatestRun } = state;
   const activeCount = freshQualifying.length - head;
   let winner = null;
   if (activeCount > 0) {
@@ -714,9 +715,10 @@ function recomputeHistoryCategoryState(state, asOf) {
     const window = selectEligibleWinner(id, qualifyingDesc);
     winner = window[0] || null;
   }
+  const expired = Boolean(newestLatestRun) && !isFreshMs(newestLatestRun.meta.assessedMs, asOf);
+  state.newestExpired = expired;
   if (winner) {
     const score = qualityRunScore(winner.report);
-    state.newestStale = false;
     state.point = {
       score,
       coverage: winner.report.coverage,
@@ -725,10 +727,10 @@ function recomputeHistoryCategoryState(state, asOf) {
     state.contributes = isActiveDefinition;
     state.contributedScore = isActiveDefinition ? score : null;
   } else {
+    const newestRun = expired ? newestLatestRun : newestFreshRun;
     const valid = Boolean(newestRun?.valid);
-    const stale = valid && !isFreshMs(newestRun.meta.assessedMs, asOf);
+    const stale = valid && expired;
     const runScore = valid ? qualityRunScore(newestRun.report) : null;
-    state.newestStale = stale;
     state.point = {
       score: stale ? null : runScore,
       coverage: valid ? newestRun.report.coverage : 'unavailable',
@@ -831,7 +833,13 @@ export function buildAppQualityHistory(records, days, now = Date.now()) {
           statesById.set(id, state);
           orderedStates.push(state);
         }
-        state.newestRun = run;
+        if (!state.newestLatestRun || comparePreparedRecords(state.newestLatestRun.meta, run.meta) < 0) {
+          state.newestFreshRun = run;
+          state.newestLatestRun = run;
+          state.newestExpired = false;
+        } else {
+          state.newestLatestRun = run;
+        }
         if (run.isQualifying && run.meta.assessedMs >= freshnessCutoff) {
           state.freshQualifying.push(run);
         }
@@ -848,7 +856,7 @@ export function buildAppQualityHistory(records, days, now = Date.now()) {
         state.head++;
         state.dirty = true;
       }
-      if (!state.dirty && !state.newestStale && state.newestRun?.valid && state.newestRun.meta.assessedMs < freshnessCutoff) {
+      if (!state.dirty && !state.newestExpired && state.newestLatestRun && state.newestLatestRun.meta.assessedMs < freshnessCutoff) {
         state.dirty = true;
       }
       if (state.dirty) recomputeHistoryCategoryState(state, asOf);
