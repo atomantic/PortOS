@@ -4,7 +4,7 @@
  * Split out of `services/stageRunner.js` so the browser can import it: the budget meter on a provider card and the server's manuscript chunker must resolve the same window, or the card promises a budget the budgeter won't use (silent, ~8x off). Pure: no Node built-ins, nothing outside `server/lib`. `effectiveContextWindow` (the full planning walk, which also needs `promptRunner.js`'s local-endpoint test) stays in `stageRunner.js`.
  */
 
-import { bareLocalModelId, isAntigravityProvider, isCodexProvider, isGrokProvider, isKimiProvider } from './providerModels.js';
+import { bareLocalModelId, hasNonSubscriptionCodexBackend, isAntigravityProvider, isCodexProvider, isGrokProvider, isKimiProvider } from './providerModels.js';
 
 // A conservative-large window ASSUMED for frontier CLI / cloud-API providers that declared none: 128K is below every current frontier model's real ceiling (often ~1M), so a typical whole manuscript fits in one call without over-promising.
 // A floor to escape, not a cap to honor: a models refresh records each model's real window (`modelContextWindows`) and an explicit `contextWindow` overrides both.
@@ -44,7 +44,8 @@ export function knownModelContextWindow(model) {
 /** The vendor window for a configured-default CLI/TUI provider, or `null`. Keyed on the shared vendor predicates (shipped ids and command basename), so a path-configured `/opt/homebrew/bin/grok` resolves like a bare `grok`, as the effort ladders do. */
 export function knownProviderContextWindow(provider) {
   if (provider?.type !== 'cli' && provider?.type !== 'tui') return null;
-  if (isCodexProvider(provider)) return CODEX_CONTEXT_WINDOW;
+  // A third-party or local backend behind Codex serves its own window, not OpenAI's.
+  if (isCodexProvider(provider)) return hasNonSubscriptionCodexBackend(provider) ? null : CODEX_CONTEXT_WINDOW;
   if (isAntigravityProvider(provider)) return GEMINI_CONTEXT_WINDOW;
   if (isGrokProvider(provider)) return GROK_CONTEXT_WINDOW;
   if (isKimiProvider(provider)) return KIMI_CONTEXT_WINDOW;

@@ -1,12 +1,28 @@
 // Exercises setup-image-video.sh through the shared shell fixture.
 import { REPO_ROOT, REQUIREMENTS_DIR, createTempRoot, installTestHooks, lockedCudaInstaller, source } from './setup-image-video.testFixtures.js';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveBashBinary } from '../server/lib/bashResolver.js';
 
 installTestHooks();
+
+// The staging helper lives outside the install sections, so harnesses load it too.
+const stagingHelper = source.slice(source.indexOf('install_staged_acestep() {'), source.indexOf('\n}\n', source.indexOf('install_staged_acestep() {')) + 3);
+
+// A real git checkout standing in for an upstream ACE-Step clone, so the
+// staged `git archive` runs for real.
+function makeUpstream(root, files) {
+  const repo = join(root, 'upstream');
+  mkdirSync(repo, { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+  const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'];
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  execFileSync('git', [...identity, 'add', '-A'], { cwd: repo });
+  execFileSync('git', [...identity, 'commit', '-q', '-m', 'upstream'], { cwd: repo });
+  return repo;
+}
 
 describe('shared mflux Apple Silicon install is hash-pinned', () => {
   const scriptDir = join(REPO_ROOT, 'scripts').split(sep).join('/');
@@ -160,7 +176,8 @@ echo "py $*" >> "${log}"
 if [[ "$*" == *version_info* ]]; then exit ${oldPython ? 1 : 0}; fi
 `);
     chmodSync(fakePython, 0o755);
-    if (repair) mkdirSync(join(dir, '.portos', 'acestep', '.git'), { recursive: true });
+    const upstream = makeUpstream(dir, { 'requirements.txt': 'torch==2.15.0\npeft==0.19.0\n' });
+    if (repair) cpSync(upstream, join(dir, '.portos', 'acestep'), { recursive: true });
     const script = `set -euo pipefail
 INSTALL_ACESTEP=1; PYTHON_BIN="${fakePython}"; SCRIPT_DIR="${join(REPO_ROOT, 'scripts')}"; HOME="${dir}"
 is_apple_silicon() { return ${appleSilicon ? 0 : 1}; }
@@ -169,7 +186,12 @@ venv_exists() { return ${repair ? 0 : 1}; }
 venv_python() { echo "${fakePython}"; }
 reset_universal_venv() { :; }
 pin_venv_arm64() { :; }
-git() { echo "git $*" >> "${log}"; }
+git() {
+  echo "git $*" >> "${log}"
+  if [[ "$1" == clone ]]; then cp -R "${upstream}" "\${@: -1}"; return 0; fi
+  if [[ "$3" == fetch ]]; then return 0; fi
+  command git "$@"
+}
 git_checkout_pin() { echo "git checkout $2" >> "${log}"; }
 portos_uv() {
   echo "uv $*" >> "${log}"
@@ -178,6 +200,7 @@ portos_uv() {
   return 0
 }
 probe_or_fail() { echo "probe" >> "${log}"; return ${failure === 'probe' ? 43 : 0}; }
+${stagingHelper}
 ${section}`;
     const result = spawnSync(resolveBashBinary(), ['-c', script], { encoding: 'utf8' });
     return { ...result, calls: existsSync(log) ? readFileSync(log, 'utf8') : '' };
@@ -313,7 +336,7 @@ describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
     expect(localInstalls).toHaveLength(2);
     for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation');
     expect(commands.filter((line) => line.includes(' archive --format=zip '))).toHaveLength(2);
-    expect(commands.filter((line) => /^python - .*requirements-acestep-cuda\.txt$/.test(line))).toHaveLength(2);
+    expect(commands.filter((line) => /^python - .*requirements-acestep-cuda\.txt requirements\.txt$/.test(line))).toHaveLength(2);
     expect(install.commands()).not.toMatch(/--upgrade|git\+|python -m pip/);
     expect(install.commands()).toContain('from acestep.pipeline_ace_step import ACEStepPipeline');
   });
@@ -348,7 +371,8 @@ describe('ACE-Step 1.5 Apple Silicon install is hash-pinned', () => {
   it('Apple Silicon installs from the lock with --require-hashes and resolves nothing', () => {
     expect(appleBranch).toContain('is_apple_silicon');
     expect(appleBranch).toContain('pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-acestep15-mlx.lock.txt"');
-    expect(appleBranch).toContain('pip install --no-deps --no-build-isolation --ignore-requires-python "${ACESTEP15_DIR}"');
+    expect(appleBranch).toContain('install_staged_acestep "$ACESTEP15_PY" "$ACESTEP15_DIR"');
+    expect(appleBranch).toContain('"$ACESTEP15_PY" -m pip install --no-deps --no-build-isolation --ignore-requires-python');
     expect(appleBranch).not.toMatch(/pip install --upgrade/);
   });
 
@@ -415,7 +439,7 @@ describe.each(['windows', 'linux'])('ACE-Step 1.5 %s Install/Repair', (target) =
     expect(localInstalls).toHaveLength(2);
     for (const line of localInstalls) expect(line).toContain('--no-deps --no-build-isolation --python');
     expect(commands.filter((line) => line.includes(' archive --format=zip '))).toHaveLength(2);
-    expect(commands.filter((line) => /^python - .*requirements-acestep15-cuda\.txt$/.test(line))).toHaveLength(2);
+    expect(commands.filter((line) => /^python - .*requirements-acestep15-cuda\.txt pyproject\.toml$/.test(line))).toHaveLength(2);
     expect(install.commands()).not.toMatch(/--upgrade|git\+|python -m pip/);
   });
 
@@ -426,5 +450,133 @@ describe.each(['windows', 'linux'])('ACE-Step 1.5 %s Install/Repair', (target) =
     expect(result).toBeDefined();
     expect(result.stdout).not.toContain('ACE-Step 1.5 venv ready');
     expect(install.commands()).not.toContain('uv pip install');
+  });
+});
+
+describe.each([
+  {
+    name: 'ACE-Step v1', flag: 'INSTALL_ACESTEP', start: 'if [[ "$INSTALL_ACESTEP" == "1"', end: 'INSTALL_ACESTEP15="${',
+    venv: 'venv-acestep', checkout: 'acestep', mlx: 'requirements-acestep-mlx.txt', manifest: 'requirements.txt',
+    upstream: { 'requirements.txt': 'torch==2.15.0\npeft==0.19.0\ntensorboard>=2.0\nsetuptools\nwheel\n' },
+    buildOnly: ['setuptools', 'wheel'], ready: 'ACE-Step venv ready',
+  },
+  {
+    name: 'ACE-Step 1.5', flag: 'INSTALL_ACESTEP15', start: 'if [[ "$INSTALL_ACESTEP15" == "1"', end: 'INSTALL_MINIMAX_MUSIC3="${',
+    venv: 'venv-acestep15', checkout: 'acestep15', mlx: 'requirements-acestep15-mlx.txt', manifest: 'pyproject.toml',
+    upstream: { 'pyproject.toml': '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n\n[project]\nname = "acestep"\nversion = "0.0.0"\ndependencies = [\n    "torch==2.15.0",\n    "peft>=0.1",\n    "gradio",\n]\n' },
+    buildOnly: ['hatchling'], ready: 'ACE-Step 1.5 venv ready',
+  },
+])('$name Apple Silicon install stages inference metadata', (spec) => {
+  const scripts = join(REPO_ROOT, 'scripts');
+  const section = source.slice(source.indexOf(spec.start), source.indexOf(spec.end));
+  const expectedDependencies = () => readFileSync(join(REQUIREMENTS_DIR, spec.mlx), 'utf8')
+    .split(/\r?\n/).map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && !spec.buildOnly.includes(line));
+
+  // Runs the real Apple Silicon block with real git and a real python3 for the
+  // staging heredoc. Only the uv/pip installs, venv creation and the probe are
+  // stubbed; the installs record the staged copy they were handed.
+  const run = ({ repair = false, upstream = spec.upstream, oldPython = false } = {}) => {
+    const home = createTempRoot('portos-acestep-stage-');
+    const log = join(home, 'calls.log');
+    const staged = join(home, 'staged');
+    const fakePython = join(home, 'python3');
+    const checkoutDir = join(home, '.portos', spec.checkout);
+    const upstreamDir = makeUpstream(home, upstream);
+    mkdirSync(join(home, '.portos'), { recursive: true });
+    if (repair) cpSync(upstreamDir, checkoutDir, { recursive: true });
+    writeFileSync(fakePython, `#!/bin/bash
+echo "py $*" >> "${log}"
+if [[ "$*" == *version_info* ]]; then exit ${oldPython ? 1 : 0}; fi
+if [[ "$1 $2" == "-m venv" ]]; then mkdir -p "\${@: -1}"; exit 0; fi
+if [[ "$1 $2" == "-m pip" ]]; then
+  if [[ -d "\${@: -1}" ]]; then cp -R "\${@: -1}" "${staged}"; fi
+  exit 0
+fi
+exec python3 "$@"
+`);
+    chmodSync(fakePython, 0o755);
+    const script = `set -euo pipefail
+${spec.flag}=1; PYTHON_BIN="${fakePython}"; SCRIPT_DIR="${scripts}"; HOME="${home}"
+is_apple_silicon() { return 0; }
+is_macos() { return 0; }
+venv_exists() { return 0; }
+venv_python() { echo "${fakePython}"; }
+reset_universal_venv() { :; }
+pin_venv_arm64() { :; }
+git_checkout_pin() { :; }
+git() {
+  echo "git $*" >> "${log}"
+  if [[ "$1" == clone ]]; then cp -R "${upstreamDir}" "\${@: -1}"; return 0; fi
+  if [[ "$3" == fetch ]]; then return 0; fi
+  command git "$@"
+}
+portos_uv() {
+  echo "uv $*" >> "${log}"
+  if [[ "$1 $2" == "pip install" && -d "\${@: -1}" ]]; then cp -R "\${@: -1}" "${staged}"; fi
+  return 0
+}
+probe_or_fail() { echo "probe" >> "${log}"; }
+${stagingHelper}
+${section}`;
+    const result = spawnSync(resolveBashBinary(), ['-c', script], { encoding: 'utf8' });
+    return {
+      ...result,
+      calls: existsSync(log) ? readFileSync(log, 'utf8') : '',
+      staged: existsSync(staged) ? readFileSync(join(staged, spec.manifest), 'utf8') : null,
+      checkoutDir,
+      upstreamDir,
+      home,
+    };
+  };
+
+  // The dependency list the staged manifest declares, from requirements.txt or
+  // the pyproject `dependencies` array.
+  const declaredDependencies = (text) => {
+    if (spec.manifest === 'requirements.txt') return text.split(/\r?\n/).filter((line) => line.trim());
+    const match = text.match(/^dependencies = (.*)$/m);
+    return JSON.parse(match[1]);
+  };
+
+  it.each([false, true])('builds from a staged copy whose metadata is the MLX requirements, leaving the checkout clean (repair=%s)', (repair) => {
+    const result = run({ repair });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(spec.ready);
+    expect(result.staged, 'the install must receive the staged copy').not.toBeNull();
+    expect(declaredDependencies(result.staged)).toEqual(expectedDependencies());
+    for (const dependency of expectedDependencies()) expect(result.staged).toContain(dependency);
+    expect(result.staged).not.toMatch(/peft==0\.19\.0|tensorboard|gradio/);
+    // The git checkout is only archived: no edits, and no staging dirs left behind.
+    const checkoutStatus = execFileSync('git', ['-C', result.checkoutDir, 'status', '--porcelain'], { encoding: 'utf8' });
+    expect(checkoutStatus).toBe('');
+    expect(readFileSync(join(result.checkoutDir, spec.manifest), 'utf8')).toBe(spec.upstream[spec.manifest]);
+    const staleBuilds = readdirSync(join(result.home, '.portos')).filter((name) => name.includes('-build.'));
+    expect(staleBuilds).toEqual([]);
+  });
+
+  it('syncs the MLX lock and keeps the install on the --no-deps --no-build-isolation path', () => {
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toContain('--no-deps --no-build-isolation');
+    expect(result.calls).toContain(`${spec.mlx}`);
+  });
+
+  it('keeps the Apple Silicon lock sync binary-only, with the three source-only packages named', () => {
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const sync = result.calls.split('\n').find((line) => line.includes('pip sync'));
+    if (spec.manifest === 'requirements.txt') {
+      expect(sync).toContain('--only-binary :all: --no-binary docopt --no-binary unidic-lite --no-binary mojimoji');
+    } else {
+      expect(sync).toBeUndefined();
+      expect(result.calls).toContain('-m pip install --no-deps --no-build-isolation --ignore-requires-python');
+    }
+  });
+
+  it.runIf(spec.manifest === 'pyproject.toml')('refuses to report ready when the staged metadata cannot be rewritten', () => {
+    const result = run({ upstream: { 'pyproject.toml': '[project]\nname = "acestep"\n' } });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).not.toContain(spec.ready);
+    expect(result.staged).toBeNull();
   });
 });

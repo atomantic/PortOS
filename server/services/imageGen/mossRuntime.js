@@ -13,7 +13,7 @@ export { assertMossInputs };
 export const MOSS_MANIFEST = manifest;
 export const mossRuntimeRoot = () => join(PATHS.data, 'repos', 'moss-swift-runtime');
 export const mossRuntimeDirectory = () => join(mossRuntimeRoot(), `v${manifest.adapterVersion}-${manifest.sourceRevision}`);
-export const mossBinary = () => join(mossRuntimeDirectory(), 'moss-image');
+const mossBinary = () => join(mossRuntimeDirectory(), 'moss-image');
 export const mossSnapshot = () => join(getHfCacheRoot(), repoToDirName(manifest.repo), 'snapshots', manifest.revision);
 const exec = promisify(execFile);
 

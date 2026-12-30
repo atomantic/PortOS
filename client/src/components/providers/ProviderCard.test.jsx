@@ -436,7 +436,7 @@ describe('ProviderCard "Add interactive mode"', () => {
     // pins, so a stale list still refuses rather than offering a second TUI
     // mode beside the one already on the card. (Which RECORDS qualify — a TUI
     // record, an api record, a CLI-only harness — is the server's rule, pinned
-    // where it lives in routes/providers.tuiMode.test.js; the card reads only
+    // where it lives in routes/providers.tuiLaunch.test.js; the card reads only
     // the flag and never looks at `type`.)
     const cli = cliRecord();
     const tui = wrapper({ id: 'opencode-tui', name: 'OpenCode TUI' });

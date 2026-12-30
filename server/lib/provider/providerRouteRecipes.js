@@ -136,6 +136,27 @@ const serviceMarkers = (definition, { wrapper }) => {
   return {};
 };
 
+/** The backend markers a harness's materialized record carries for a service. */
+const routeMarkers = (harness, definition) => ({
+  ...(definition.id === 'openai-compatible' && harness.id === 'opencode' ? { customOpenaiBacked: true } : {}),
+  ...serviceMarkers(definition, { wrapper: Boolean(harness.recipe) }),
+});
+
+/**
+ * The fields a materialized route is classified by (its `endpoint` and backend
+ * markers), for a caller that asks about a pairing without composing it, so a
+ * missing credential or bootstrap app does not hide what the backend accepts.
+ *
+ * @param {object} harness - harness registry row
+ * @param {object|string} serviceInstance
+ */
+export function routeClassificationFields(harness, serviceInstance) {
+  const instance = resolveServiceInstance(serviceInstance);
+  const binding = firstCompatibleBinding(harness, instance);
+  const endpoint = binding ? resolveRouteEndpoint(binding, instance, instance.definition).endpoint : null;
+  return { ...(endpoint ? { endpoint } : {}), ...routeMarkers(harness, instance.definition) };
+}
+
 /**
  * The connection kind a service instance reads back as — the same key space
  * {@link connectionKindMarkers} and {@link opencodeNamespace} are keyed on, so
@@ -309,10 +330,9 @@ export function materializeRouteOutcome({
     serviceId: instance.slug,
     servicePlan: instance.plan,
     ...(custom && trustedOrigin ? { customEndpointOrigin: trustedOrigin, allowCustomEndpoint: true } : {}),
-    ...(custom && harness.id === 'opencode' ? { customOpenaiBacked: true } : {}),
     ...(custom && trustedOrigin && instance.plan === 'free' ? { noProviderFallback: true } : {}),
     ...fields,
-    ...serviceMarkers(definition, { wrapper: Boolean(recipe) }),
+    ...routeMarkers(harness, definition),
     ...executableRecordTail({ recipe, mode: method, args, enabled: true, envVars, secretEnvVars }),
     defaultModel: selection.model ?? null,
     ...(selection.effort ? { effort: selection.effort } : {}),

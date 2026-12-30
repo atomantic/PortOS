@@ -65,6 +65,16 @@ describe('providerContextWindows — known provider windows', () => {
     expect(knownProviderContextWindow(null)).toBeNull();
   });
 
+  it('claims no Codex window for a route that is not on the subscription', () => {
+    expect(knownProviderContextWindow(SHIPPED_PROVIDERS['codex-lmstudio'])).toBeNull();
+    expect(knownProviderContextWindow(SHIPPED_PROVIDERS['codex-ollama'])).toBeNull();
+    expect(knownProviderContextWindow({ type: 'cli', command: 'codex', codexAuthMode: 'api' })).toBeNull();
+    expect(knownProviderContextWindow({ type: 'tui', command: 'codex', gatewayBacked: 'nvidia-nim' })).toBeNull();
+    expect(knownProviderContextWindow(SHIPPED_PROVIDERS.codex)).toBe(CODEX_CONTEXT_WINDOW);
+    // A record that names no command still reads as Codex by its shipped id.
+    expect(knownProviderContextWindow({ id: 'codex', type: 'cli' })).toBe(CODEX_CONTEXT_WINDOW);
+  });
+
   it('normalizes command paths to the basename for vendor windows (#2337)', () => {
     // Absolute path to the binary (common when the service PATH can't resolve the CLI).
     expect(knownProviderContextWindow({ id: 'custom', type: 'cli', command: '/opt/homebrew/bin/grok' })).toBe(GROK_CONTEXT_WINDOW);

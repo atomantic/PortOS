@@ -29,7 +29,7 @@
 import { parseProviderRef } from '../lib/provider/providerRef.js';
 import { isDerivedPreset } from '../lib/provider/providerGraphRecords.js';
 import { PROVIDER_HARNESSES, harnessById, isCompatible } from '../lib/provider/providerHarnesses.js';
-import { materializeRouteOutcome } from '../lib/provider/providerRouteRecipes.js';
+import { materializeRouteOutcome, routeClassificationFields } from '../lib/provider/providerRouteRecipes.js';
 import { bootstrapInputFor } from '../lib/provider/providerPresets.js';
 import { applyServicePlanFilter, instanceForConnection } from '../lib/provider/providerServiceInstances.js';
 import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
@@ -77,6 +77,17 @@ export function resolveCompositeParts({ harnessId, method, serviceSlug, bootstra
   return { harness, connection, instance, bootstrap, code: null, reason: null };
 }
 
+/** The models a composed route lists, and the one a run with no model pick gets. */
+function composedModels(connection, instance) {
+  const pinnedFree = instance.definition.id === 'openai-compatible' && Boolean(instance.trustedEndpointOrigin) && instance.plan === 'free';
+  const models = pinnedFree && connection.catalog?.state !== 'known'
+    ? [] : applyServicePlanFilter(instance.definition, instance.plan, connection.catalog?.models || []);
+  // No model pin unless the selection pairs one; the catalog's first entry
+  // is the default — mirroring a record with no `defaultModel`, whose runs
+  // take the first of `models` today. A trusted free endpoint pins nothing.
+  return { models, defaultModel: pinnedFree ? null : models[0] ?? null };
+}
+
 /**
  * Resolve, with the reason for a refusal. Pure over its inputs so the tests
  * pin the policy without a store: the graph, the settings and the bootstrap
@@ -104,9 +115,7 @@ export function materializeComposite(id, { graph, settings, bootstraps, runtimes
   if (connection.enabled === false) return refuse('service-disabled', `Service "${ref.serviceSlug}" is switched off`);
   if (!isCompatible(harness, instance)) return refuse('incompatible', `${harness.label} cannot be pointed at ${instance.definition.label}`);
 
-  const pinnedFree = instance.definition.id === 'openai-compatible' && Boolean(instance.trustedEndpointOrigin) && instance.plan === 'free';
-  const models = pinnedFree && connection.catalog?.state !== 'known'
-    ? [] : applyServicePlanFilter(instance.definition, instance.plan, connection.catalog?.models || []);
+  const { models, defaultModel } = composedModels(connection, instance);
   const { record, error } = materializeRouteOutcome({
     harness,
     method: ref.method,
@@ -114,10 +123,7 @@ export function materializeComposite(id, { graph, settings, bootstraps, runtimes
     bootstrap,
     providerId: id,
     name: `${harness.label} · ${connection.label || instance.definition.label}`,
-    // No model pin unless the selection pairs one; the catalog's first entry
-    // is the default a run with no model gets — mirroring a record with no
-    // `defaultModel`, whose runs take the first of `models` today.
-    selection: { model: pinnedFree ? null : models[0] ?? null },
+    selection: { model: defaultModel },
     overrides: { models: [...models] },
   });
   // A refusal is a REASON on this composite, not a failure of the lookup: the
@@ -246,11 +252,28 @@ export async function withCompositeCandidates(providersMap, ids) {
  * one entry per rung (`<base>-low|medium|high`), so `effortLevelsForProvider`
  * needs the surrounding catalog to tell which rungs a model actually offers.
  * Omitting it collapsed every per-model ladder onto the harness default.
+ * `backend` is the service's `routeClassificationFields`: OpenCode and direct
+ * API have a ladder only on a marked backend.
  */
-const harnessEffortLevels = (harness, model = null, models = []) => effortLevelsForProvider(
-  { harnessId: harness.id, command: harness.recipe?.command ?? null, type: harness.modes[0], models },
+const harnessEffortLevels = (harness, model = null, models = [], backend = {}) => effortLevelsForProvider(
+  { ...backend, harnessId: harness.id, command: harness.recipe?.command ?? null, type: harness.modes[0], models },
   model,
 );
+
+const sameLadder = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((rung, i) => rung === b[i]));
+
+/** `{ model: ladder }` for only the models whose ladder differs from `base`. */
+const narrowedLadders = (harness, base, models, backend) => Object.fromEntries(models
+  .map((model) => [model, harnessEffortLevels(harness, model, models, backend)])
+  .filter(([, ladder]) => !sameLadder(ladder, base)));
+
+/** One (harness, service) pairing's ladders; `default` is for a run with no model pick. */
+function serviceEffortLevels(harness, { connection, instance }) {
+  const { models, defaultModel } = composedModels(connection, instance);
+  const backend = routeClassificationFields(harness, instance);
+  const base = harnessEffortLevels(harness, defaultModel, models, backend);
+  return { default: base, byModel: narrowedLadders(harness, base, models, backend) };
+}
 
 /**
  * The composition catalog (`GET /api/providers/catalog`): every axis a picker
@@ -275,20 +298,19 @@ export async function buildProviderCatalog({ presets = [] } = {}) {
   const compatible = new Map(PROVIDER_HARNESSES.map((harness) => [harness.id, instances.filter(({ instance }) => isCompatible(harness, instance))]));
   const compatibility = Object.fromEntries([...compatible].map(([harnessId, rows]) => [harnessId, rows.map(({ instance }) => instance.slug)]));
   const effortLevels = Object.fromEntries(PROVIDER_HARNESSES.map((harness) => [harness.id, harnessEffortLevels(harness)]));
-  const sameLadder = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((rung, i) => rung === b[i]));
   // Per-model ladders, only where a model narrows or widens the harness's own
   // (Codex's Ultra-capable models, Antigravity's per-model rungs): every
   // catalog model of a compatible service, keyed under the harness.
   const effortLevelsByModel = Object.fromEntries(PROVIDER_HARNESSES.map((harness) => {
-    const base = effortLevels[harness.id];
     const models = new Set(compatible.get(harness.id)
       .flatMap(({ connection, instance }) => applyServicePlanFilter(instance.definition, instance.plan, connection.catalog?.models || [])));
-    const catalogModels = [...models];
-    const perModel = catalogModels
-      .map((model) => [model, harnessEffortLevels(harness, model, catalogModels)])
-      .filter(([, ladder]) => !sameLadder(ladder, base));
-    return [harness.id, Object.fromEntries(perModel)];
+    return [harness.id, narrowedLadders(harness, effortLevels[harness.id], [...models])];
   }));
+  // The two maps above carry no backend, so they are null for OpenCode and
+  // direct API; a composed route's exact ladder is here. They stay for older clients.
+  const effortLevelsByService = Object.fromEntries(PROVIDER_HARNESSES.map((harness) => [harness.id,
+    Object.fromEntries(compatible.get(harness.id).map((row) => [row.instance.slug, serviceEffortLevels(harness, row)])),
+  ]));
 
   return {
     harnesses,
@@ -297,6 +319,7 @@ export async function buildProviderCatalog({ presets = [] } = {}) {
     compatibility,
     effortLevels,
     effortLevelsByModel,
+    effortLevelsByService,
     presets,
   };
 }

@@ -8,6 +8,9 @@ import {
 } from './opencodeConfig.js';
 import { LOCAL_RUNTIMES } from './localProviderRuntime.js';
 import { PUBLIC_REVIEW_GATE_EXECUTION_PROFILE } from './agent/agentExecutionProfiles.js';
+import { PROVIDER_GATEWAY_IDS } from './provider/providerGateways.js';
+import { CUSTOM_OPENAI_NAMESPACE } from './serviceDefinitions.js';
+import { generationControlsFor } from './provider/providerGenerationControls.js';
 
 // Spelled out rather than imported from the module under test: these three
 // permissions ARE the contract (OpenCode's own defaults deny them because no
@@ -775,5 +778,23 @@ describe('hardenOpencodeConfigForNoTool', () => {
     const config = harden({ command: 'opencode', ollamaBacked: true, models: ['gemma3:27b'] }, 'gemma3:27b');
     expect(config.provider.ollama.options.baseURL).toBe('http://127.0.0.1:11434/v1');
     expect(config.small_model).toBe('ollama/gemma3:27b');
+  });
+});
+
+describe('the provider form offers exactly the settings OpenCode forwards', () => {
+  const generation = { temperature: 0.73, topP: 0.91, thinking: false };
+  const opencode = (marker) => ({ id: 'opencode-example', type: 'tui', command: 'opencode', ...marker });
+
+  it.each([
+    ...Object.keys(LOCAL_RUNTIMES).map((id) => [id, opencode({ [`${id}Backed`]: true })]),
+    ...PROVIDER_GATEWAY_IDS.map((id) => [id, opencode({ gatewayBacked: id })]),
+    [CUSTOM_OPENAI_NAMESPACE, opencode({ customOpenaiBacked: true })],
+  ])('%s', (namespace, provider) => {
+    const build = buildAgentGeneration(generation, namespace);
+    expect(generationControlsFor(provider)).toEqual({
+      temperature: build.temperature === generation.temperature,
+      topP: build.topP === generation.topP,
+      thinking: typeof (build.think ?? build.chat_template_kwargs?.enable_thinking) === 'boolean',
+    });
   });
 });

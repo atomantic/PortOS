@@ -889,11 +889,16 @@ describe('World Builder asset build (#25620)', () => {
       blender.reports = [1, 2, 3].map(() => ({ publishable: true, findings: [] }));
       say(answer(MODEL_PY, {}));
       const gate = holdRecording();
-      const posts = ['lamp', 'chair', 'desk', 'lamp'].map((id) => request(app).post(`${BASE}/${ID}/runs`).send(target(id)));
-      const pending = Promise.all(posts.map((p) => p.then((res) => res)));
-      await until(() => expect(gate.held).toHaveLength(3));
+      const post = (id) => request(app).post(`${BASE}/${ID}/runs`).send(target(id)).then((res) => res);
+      const posts = [];
+      // Each request is held before the next is sent, so they overlap in a known order.
+      for (const id of ['lamp', 'chair', 'desk']) {
+        posts.push(post(id));
+        await until(() => expect(gate.held).toHaveLength(posts.length));
+      }
+      posts.push(post('lamp'));
       gate.releaseAll();
-      const results = await pending;
+      const results = await Promise.all(posts);
       expect(results.map((r) => r.body.code ?? r.status)).toEqual([200, 200, 200, 'WORLD_BUILD_RUNNING']);
       const statuses = Object.fromEntries(project().runs.map((r) => [r.target.catalogId, r.status]));
       expect(statuses).toEqual({ lamp: 'running', chair: 'running', desk: 'queued' });

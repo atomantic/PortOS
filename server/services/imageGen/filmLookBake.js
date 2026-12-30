@@ -25,7 +25,7 @@ import { persistVariant, prepareVariantBaseMeta } from './variants.js';
 export const FILM_LOOK_SCRATCH_DIR = 'film-look-bakes';
 // The composition browser screenshots the whole viewport in one frame; past
 // this a 4K-plus still would stall it rather than finish.
-export const FILM_LOOK_BAKE_MAX_SIDE = 4096;
+const FILM_LOOK_BAKE_MAX_SIDE = 4096;
 const SOURCE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
 /** Follow film-only ancestry; cleaning before the first grade stays intact. */
