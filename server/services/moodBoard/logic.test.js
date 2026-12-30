@@ -15,7 +15,6 @@ import {
   sanitizeBoardForSync,
   mergeBoardRecord,
   imageUrlToAppAsset,
-  MAX_ITEMS_PER_BOARD,
   summarizeBoard,
   SUMMARY_PREVIEW_ITEMS,
   applyPinterestLink,
@@ -30,6 +29,7 @@ import {
   applyRenderedItem,
   projectQueuedNoteRenders,
 } from './logic.js';
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 
 describe('buildBoardRecord', () => {
   it('builds a board with empty items, mirrored timestamps, and the soft-delete trio', () => {

@@ -17,16 +17,10 @@ import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { localImageFilename, assetBasename } from '../../lib/localImageFilename.js';
-import { isVideoItemMediaKey } from '../../lib/moodBoardValidation.js';
+import { isVideoItemMediaKey, MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import { isStr } from '../../lib/textUtils.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import { hasItemDisplaySource } from '../../lib/mediaItemKey.js';
-
-// Bound the inline items[] so a single board row's JSONB can't grow without
-// limit (a board is loaded/serialized whole on every read/write). Far above any
-// realistic hand-curated board. Enforced in addItem (the add route surfaces the
-// BOARD_FULL error); the item schema validates a single item, not the count.
-export const MAX_ITEMS_PER_BOARD = 500;
 
 // Build a fresh board record from a validated create input. `id`/`now` are
 // injected by the caller (db.js) so this stays pure and testable.

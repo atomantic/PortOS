@@ -15,6 +15,7 @@ vi.mock('../browserService.js', () => browser);
 
 const fileUtils = vi.hoisted(() => ({
   ensureDir: vi.fn(),
+  writeFileGuarded: vi.fn(),
   PATHS: { images: '/tmp/portos-mood-board-tests/images' },
 }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
@@ -23,14 +24,13 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
     ...original,
     PATHS: { ...original.PATHS, ...fileUtils.PATHS },
     ensureDir: (...args) => fileUtils.ensureDir(...args),
+    writeFileGuarded: (...args) => fileUtils.writeFileGuarded(...args),
   };
 });
 
-const resolvePublicUrl = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/safeUrlFetch.js', async (importOriginal) => ({ ...(await importOriginal()), resolvePublicUrl }));
-
-const downloadPinImage = vi.hoisted(() => vi.fn());
-vi.mock('./pinterest.js', () => ({ downloadPinImage }));
+const { resolvePublicUrl, fetchPublicBinary } = vi.hoisted(() => ({ resolvePublicUrl: vi.fn(), fetchPublicBinary: vi.fn() }));
+vi.mock('../../lib/safeUrlFetch.js', async (importOriginal) => ({ ...(await importOriginal()), resolvePublicUrl, fetchPublicBinary }));
+vi.mock('../externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn() }));
 
 const emitRecordUpdated = vi.hoisted(() => vi.fn());
 vi.mock('../sharing/recordEvents.js', () => ({ emitRecordUpdated }));
@@ -41,20 +41,49 @@ const BOARD_URL = 'https://www.pinterest.com/example-user/example-board/';
 const firstPin = {
   source: 'https://www.pinterest.com/pin/9999999999999999999/',
   imageUrl: 'https://i.pinimg.com/736x/example/first.jpg',
-  imageUrlOriginal: 'https://i.pinimg.com/originals/example/first.jpg',
-  caption: 'Example pin one',
 };
 const secondPin = {
   source: 'https://www.pinterest.com/pin/9999999999999999998/',
   imageUrl: 'https://i.pinimg.com/736x/example/second.jpg',
-  imageUrlOriginal: '',
-  caption: 'Example pin two',
 };
 
-function mockReadableBoard(snapshot) {
+const LOCAL_IMAGE = /^\/data\/images\/pinterest-[0-9a-f]{16}\.jpg$/;
+
+// What Pinterest's own page API answers for one pin.
+const apiPin = ({ source, imageUrl }, fields = {}) => ({
+  type: 'pin', id: source.match(/\d+/)[0], seo_url: new URL(source).pathname,
+  images: { '736x': { url: imageUrl }, orig: { url: imageUrl.replace('/736x/', '/originals/') } }, ...fields,
+});
+
+/**
+ * Run the shipped page script against a stand-in for Pinterest's page API.
+ * `resources` maps a resource name to `(options) => ({ status, data, bookmark })`.
+ */
+function mockPinterest(resources, { signedIn = true, landedUrl } = {}) {
+  const requests = [];
+  const fetch = async (path, { headers }) => {
+    const url = new URL(path, BOARD_URL);
+    const resource = url.pathname.match(/^\/resource\/(\w+)Resource\/get\/$/)[1];
+    const { options } = JSON.parse(url.searchParams.get('data'));
+    requests.push({ resource, options });
+    const { status = 200, data, bookmark } = headers['X-Pinterest-PWS-Handler'] ? resources[resource](options) : { status: 403 };
+    return {
+      ok: status < 400,
+      json: async () => ({ client_context: { is_authenticated: signedIn }, resource_response: { data, bookmark } }),
+    };
+  };
   browser.getHealthStatus.mockResolvedValue({ connected: true });
-  browser.navigateToUrlPinned.mockResolvedValue({ url: BOARD_URL, evalResult: snapshot });
+  browser.navigateToUrlPinned.mockImplementation(async (url, { evaluateExpression }) => ({
+    url: landedUrl ?? url,
+    evalResult: structuredClone(await runInNewContext(evaluateExpression, { fetch, URLSearchParams })),
+  }));
+  return requests;
 }
+
+const boardOf = (pins, pinCount = pins.length) => ({
+  Board: () => ({ data: { id: '42', pin_count: pinCount } }),
+  BoardFeed: () => ({ data: pins.map((pin) => apiPin(pin)) }),
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -63,13 +92,13 @@ beforeEach(() => {
     board: { id: 'mb-example', items },
     added: items.length,
   }));
-  downloadPinImage.mockResolvedValue('/data/images/pinterest-example.jpg');
+  fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) });
 });
 
 describe('importPrivatePinterestBoard', () => {
   it('opens the resolved canonical board for a share link and imports its pins', async () => {
     resolvePublicUrl.mockResolvedValue(BOARD_URL + '?invite_code=example');
-    mockReadableBoard({ boardTitle: 'Example Board', loginRequired: false, expectedCount: 1, pins: [firstPin] });
+    mockPinterest(boardOf([firstPin]));
     expect(await importPrivatePinterestBoard('mb-example', { url: 'https://pin.it/example' }))
       .toMatchObject({ added: 1, found: 1 });
     expect(browser.navigateToUrlPinned).toHaveBeenCalledWith(BOARD_URL, expect.anything());
@@ -97,7 +126,7 @@ describe('importPrivatePinterestBoard', () => {
 
     expect(await importPrivatePinterestBoard('mb-example', { url })).toMatchObject({ added: 1, found: 1, skipped: 0 });
     expect(browser.navigateToUrlPinned).toHaveBeenCalledWith(firstPin.source, expect.objectContaining({ evaluateExpression: expect.any(String) }));
-    expect(store.appendImportedItems).toHaveBeenCalledWith('mb-example', [{ imageUrl: '/data/images/pinterest-example.jpg', source: firstPin.source }]);
+    expect(store.appendImportedItems).toHaveBeenCalledWith('mb-example', [{ imageUrl: expect.stringMatching(LOCAL_IMAGE), source: firstPin.source }]);
   });
 
   it('imports the Pin a share link lands on (/pin/<id>/sent/?invite_code=…)', async () => {
@@ -116,7 +145,7 @@ describe('importPrivatePinterestBoard', () => {
     browser.navigateToUrlPinned.mockResolvedValue({ url: firstPin.source, evalResult: { expectedCount: 1, pins: [firstPin] } });
 
     expect(await importPrivatePinterestBoard('mb-example', { url: firstPin.source })).toMatchObject({ added: 0, found: 1, skipped: 1 });
-    expect(downloadPinImage).not.toHaveBeenCalled();
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
     expect(store.appendImportedItems).not.toHaveBeenCalled();
   });
 
@@ -125,7 +154,7 @@ describe('importPrivatePinterestBoard', () => {
     browser.navigateToUrlPinned.mockResolvedValue({ url: secondPin.source, evalResult: { expectedCount: 1, pins: [firstPin] } });
     await expect(importPrivatePinterestBoard('mb-example', { url: firstPin.source }))
       .rejects.toMatchObject({ code: 'PINTEREST_BOARD_REDIRECTED' });
-    expect(downloadPinImage).not.toHaveBeenCalled();
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -137,7 +166,7 @@ describe('importPrivatePinterestBoard', () => {
     browser.navigateToUrlPinned.mockResolvedValue({ url: firstPin.source, evalResult: { expectedCount: 1, pins } });
     await expect(importPrivatePinterestBoard('mb-example', { url: firstPin.source }))
       .rejects.toMatchObject({ code: 'PINTEREST_PIN_UNAVAILABLE' });
-    expect(downloadPinImage).not.toHaveBeenCalled();
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
     expect(store.appendImportedItems).not.toHaveBeenCalled();
   });
 
@@ -146,13 +175,13 @@ describe('importPrivatePinterestBoard', () => {
       id: 'mb-example',
       items: [{ source: firstPin.source }],
     });
-    mockReadableBoard({ boardTitle: 'Example Board', loginRequired: false, expectedCount: 2, pins: [firstPin, secondPin] });
+    mockPinterest(boardOf([firstPin, secondPin]));
 
     const result = await importPrivatePinterestBoard('mb-example', { url: BOARD_URL });
 
     expect(browser.navigateToUrlPinned).toHaveBeenCalledWith(BOARD_URL, expect.objectContaining({
       settleMs: expect.any(Number),
-      evaluateTimeoutMs: 70000,
+      evaluateTimeoutMs: expect.any(Number),
       evaluateExpression: expect.any(String),
       verifyRemoteIp: expect.any(Function),
     }));
@@ -160,34 +189,90 @@ describe('importPrivatePinterestBoard', () => {
     expect(verifyRemoteIp('93.184.216.34')).toBe(true);
     expect(verifyRemoteIp('127.0.0.1')).toBe(false);
     expect(fileUtils.ensureDir).toHaveBeenCalledWith(fileUtils.PATHS.images);
-    expect(downloadPinImage).toHaveBeenCalledTimes(1);
-    expect(downloadPinImage).toHaveBeenCalledWith(expect.objectContaining({ ...secondPin, pinUrl: secondPin.source }));
+    expect(fetchPublicBinary).toHaveBeenCalledTimes(1);
+    expect(fetchPublicBinary).toHaveBeenCalledWith(secondPin.imageUrl, expect.anything());
     expect(store.appendImportedItems).toHaveBeenCalledWith('mb-example', [{
-      imageUrl: '/data/images/pinterest-example.jpg',
+      imageUrl: expect.stringMatching(LOCAL_IMAGE),
       source: secondPin.source,
     }]);
-    expect(result).toMatchObject({ added: 1, found: 2, skipped: 1 });
+    expect(result).toMatchObject({ added: 1, found: 2, skipped: 1, notice: null });
     expect(emitRecordUpdated).toHaveBeenCalledWith('moodBoard', 'mb-example');
   });
 
-  it('reports the signed-in-browser login requirement without writing board items', async () => {
-    mockReadableBoard({ boardTitle: '', loginRequired: true, expectedCount: null, pins: [] });
+  it('reads every page of a board, section pins included, and skips entries that are not pins', async () => {
+    const requests = mockPinterest({
+      Board: () => ({ data: { id: '42', pin_count: 2 } }),
+      BoardFeed: ({ bookmarks }) => (bookmarks
+        // An opaque id: the page link still holds the pin number.
+        ? { data: [apiPin(secondPin, { id: 'opaque-example' })], bookmark: '-end-' }
+        : { data: [{ type: 'story', id: '7' }, apiPin(firstPin)], bookmark: 'next' }),
+    });
 
-    await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
-      .rejects.toMatchObject({ status: 401, code: 'PINTEREST_LOGIN_REQUIRED' });
+    expect(await importPrivatePinterestBoard('mb-example', { url: BOARD_URL })).toMatchObject({ added: 2, found: 2 });
+    expect(store.appendImportedItems.mock.calls[0][1].map((item) => item.source)).toEqual([firstPin.source, secondPin.source]);
+    expect(requests[0]).toMatchObject({ resource: 'Board', options: { username: 'example-user', slug: 'example-board' } });
+    expect(requests[1].options).toMatchObject({ board_id: '42', filter_section_pins: false });
+    expect(requests[2].options.bookmarks).toEqual(['next']);
+  });
 
-    expect(downloadPinImage).not.toHaveBeenCalled();
+  it('imports only the section a section URL names', async () => {
+    const requests = mockPinterest({
+      BoardSection: () => ({ data: { id: '77', pin_count: 1 } }),
+      BoardSectionPins: () => ({ data: [apiPin(firstPin)] }),
+    });
+    expect(await importPrivatePinterestBoard('mb-example', { url: `${BOARD_URL}example-section/` })).toMatchObject({ added: 1 });
+    expect(requests.map(({ options }) => options)).toMatchObject([
+      { board_slug: 'example-board', section_slug: 'example-section' }, { section_id: '77' },
+    ]);
+  });
+
+  it.each([
+    [false, { status: 401, code: 'PINTEREST_LOGIN_REQUIRED' }],
+    [true, { status: 403, code: 'PINTEREST_BOARD_UNAVAILABLE' }],
+  ])('reports a board the browser cannot open without writing items (signed in: %s)', async (signedIn, error) => {
+    mockPinterest({ Board: () => ({ status: 404 }) }, { signedIn });
+
+    await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL })).rejects.toMatchObject(error);
+
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
     expect(store.appendImportedItems).not.toHaveBeenCalled();
   });
 
-  it('fails closed when Pinterest reports more pins than the snapshot loaded', async () => {
-    mockReadableBoard({ boardTitle: 'Example Board', loginRequired: false, expectedCount: 2, pins: [firstPin] });
+  it('imports the pins it can read when Pinterest counts more than it lists', async () => {
+    mockPinterest(boardOf([firstPin], 2));
+    expect(await importPrivatePinterestBoard('mb-example', { url: BOARD_URL })).toMatchObject({ added: 1, found: 2, notice: null });
+  });
 
+  it('keeps the pins read before Pinterest stops answering and says the import is partial', async () => {
+    mockPinterest({
+      ...boardOf([], 2),
+      BoardFeed: ({ bookmarks }) => (bookmarks ? { status: 429 } : { data: [apiPin(firstPin)], bookmark: 'next' }),
+    });
+    expect(await importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
+      .toMatchObject({ added: 1, found: 2, notice: expect.stringContaining('partway') });
+  });
+
+  it.each([
+    ['no pins', boardOf([], 2), 'PINTEREST_NO_PINS_READ'],
+    ['only images from another host', boardOf([{ ...firstPin, imageUrl: 'https://example.com/736x/a.jpg' }]), 'PINTEREST_NO_PINS_READ'],
+  ])('refuses a board that lists %s', async (_label, resources, code) => {
+    mockPinterest(resources);
+    await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL })).rejects.toMatchObject({ status: 502, code });
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
+  });
+
+  it('refuses a board page redirected to a different board', async () => {
+    mockPinterest(boardOf([firstPin]), { landedUrl: 'https://www.pinterest.com/example-user/other-board/' });
     await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
-      .rejects.toMatchObject({ status: 502, code: 'PINTEREST_BOARD_INCOMPLETE' });
+      .rejects.toMatchObject({ code: 'PINTEREST_BOARD_REDIRECTED' });
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
+  });
 
-    expect(downloadPinImage).not.toHaveBeenCalled();
-    expect(store.appendImportedItems).not.toHaveBeenCalled();
+  it('reports when no pin image could be downloaded', async () => {
+    mockPinterest(boardOf([firstPin]));
+    fetchPublicBinary.mockResolvedValue(null);
+    await expect(importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
+      .rejects.toMatchObject({ code: 'PINTEREST_IMAGE_DOWNLOAD_FAILED' });
   });
 
   it('does not navigate when the PortOS browser is unavailable', async () => {
@@ -254,9 +339,7 @@ describe('single Pin closeup snapshot', () => {
     ]);
 
     expect(await importSinglePinFrom(page)).toMatchObject({ added: 1, found: 1 });
-    expect(downloadPinImage).toHaveBeenCalledWith(expect.objectContaining({
-      source: firstPin.source, imageUrl: 'https://i.pinimg.com/1200x/example/own.jpg',
-    }));
+    expect(fetchPublicBinary).toHaveBeenCalledWith('https://i.pinimg.com/1200x/example/own.jpg', expect.anything());
   });
 
   it('refuses a page whose only closeup image belongs to a related-pin card', async () => {
@@ -265,6 +348,6 @@ describe('single Pin closeup snapshot', () => {
     ]);
 
     await expect(importSinglePinFrom(page)).rejects.toMatchObject({ status: 502, code: 'PINTEREST_PIN_UNAVAILABLE' });
-    expect(downloadPinImage).not.toHaveBeenCalled();
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { AtSign, Download, Link2, RefreshCw, Unlink } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
@@ -22,6 +23,8 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const [syncing, setSyncing] = useState(false);
   const [importPin, importingPinterest] = useAsyncAction((url) => importMoodBoardPinterest(id, url, { silent: true }));
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
+  // Why the last sync or import left pins out: `{ text, limited }`, or null.
+  const [notice, setNotice] = useState(null);
 
   // X.com (Twitter) post import — one-shot, no persisted link.
   const [xPostUrl, setXPostUrl] = useState('');
@@ -53,23 +56,27 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const handleSyncPinterest = async () => {
     if (!mountedRef.current) return;
     setSyncing(true);
+    setNotice(null);
     const result = await syncMoodBoardPinterest(id).catch(() => null);
     if (!mountedRef.current) return;
     setSyncing(false);
     if (!result?.board) return;
     onBoardChange(result.board);
-    toast.success(result.added > 0
-      ? `Added ${result.added} new pin${result.added === 1 ? '' : 's'}`
-      : 'Up to date — no new pins');
+    setNotice(result.notice ? { text: result.notice, limited: result.limited } : null);
+    if (result.added > 0) toast.success(`Added ${formatCount(result.added)} new pin${result.added === 1 ? '' : 's'}`);
+    else if (result.notice) toast.warning('No new pins were added');
+    else toast.success('Up to date — no new pins');
   };
 
   const handleImportPinterest = async () => {
     if (!mountedRef.current || importingPinterest) return;
     if (!pinUrl.trim()) { toast.error('Enter a Pinterest Pin or board URL'); return; }
+    setNotice(null);
     const result = await importPin(pinUrl.trim());
     if (!mountedRef.current) return;
     if (!result?.board) return;
     onBoardChange(result.board);
+    setNotice(result.notice ? { text: result.notice, limited: false } : null);
     toast.success(result.added > 0
       ? `Added ${formatCount(result.added)} of ${formatCount(result.found)} Pinterest pin${result.found === 1 ? '' : 's'}`
       : result.found > 0 ? 'No new Pinterest pins were added' : 'The Pinterest board has no pins');
@@ -94,6 +101,10 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   // click Link, hits Sync, and the OLD board syncs.
   const pinDirty = pinUrl.trim() !== linkedBoardUrl;
   const isLinked = !!linkedFeedUrl;
+
+  const signInHint = (
+    <>Private boards need Pinterest signed in to the <Link to="/browser" className="text-port-accent hover:underline">PortOS browser</Link>.</>
+  );
 
   const renderPinUrlForm = (buttonText) => (
     <div>
@@ -156,11 +167,8 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
                 {lastSyncedAt ? `Last synced ${timeAgo(lastSyncedAt)}` : 'Not synced yet'}
               </span>
             </div>
-            <p className="text-[11px] text-gray-500">
-              Pinterest’s feed exposes only the most-recent ~25 pins, so a sync pulls those — not the entire board.
-            </p>
-            <p className="text-[11px] text-gray-500">
-              Use “Import pins” below to read the full board from your signed-in PortOS browser.
+            <p className="text-[11px] text-port-text-muted">
+              Sync adds every new pin on the board, sections included. {signInHint}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -196,10 +204,16 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
         ) : (
           <div>
             {renderPinUrlForm('Link board')}
-            <p className="text-[11px] text-gray-500 mt-2">
-              Paste a Pin, board or pin.it share link. “Import pins” saves the images from your signed-in PortOS browser. “Link board” connects a public board to sync its newest ~25 pins.
+            <p className="text-[11px] text-port-text-muted mt-2">
+              Paste a Pin, board or pin.it share link. “Import pins” adds its pins once. “Link board” keeps the board here so you can sync new pins later. {signInHint}
             </p>
           </div>
+        )}
+        {notice && (
+          <p role="status" className="mt-3 text-xs text-port-warning">
+            {notice.text}
+            {notice.limited && <>{' '}<Link to="/browser" className="text-port-accent hover:underline">Open Browser</Link></>}
+          </p>
         )}
       </div>
 

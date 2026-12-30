@@ -1,17 +1,17 @@
 /**
  * Mood Board — Pinterest importer (link + manual sync).
  *
- * A mood board can be linked to a public Pinterest board's RSS feed. "Sync now"
- * fetches the feed, downloads each NEW pin's image into the local gallery
+ * A mood board can be linked to a Pinterest board. "Sync now" reads every pin on
+ * it through the signed-in PortOS browser (`pinterestPage.js`), private boards
+ * and sections included, downloads each NEW pin's image into the local gallery
  * (`data/images/`, so it federates as a normal board-item asset and survives
  * Pinterest link rot), and appends it as an image item — deduping by the pin
- * permalink stored as the item's `source`. The very first sync on a freshly
- * linked board pulls everything the feed exposes; later syncs add only what's
- * new. NOTE: Pinterest's RSS returns the most-recent pins only (~25), NOT the
- * full board — the UI states this; we never claim a complete backfill.
+ * permalink stored as the item's `source`. When the browser cannot read the
+ * board, the sync falls back to the board's public RSS feed, which lists only
+ * the newest ~25 pins, and says so in its `notice`.
  *
- * Network I/O (feed fetch + image downloads) runs OUTSIDE the board row lock;
- * the resulting items land in a single locked `appendPinterestItems` write.
+ * Network I/O (board read + image downloads) runs OUTSIDE the board row lock;
+ * the resulting items land in locked `appendPinterestItems` writes.
  * Re-exported through index.js (the public moodBoard entry) so the route imports
  * one module; the federation emit is fired here after each store mutation.
  */
@@ -23,11 +23,13 @@ import { PATHS, ensureDir, writeFileGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { normalizePinterestFeedUrl, parsePinterestRss } from '../../lib/pinterestFeed.js';
 import { fetchPublicText, fetchPublicBinary } from '../../lib/safeUrlFetch.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
-import { MAX_ITEMS_PER_BOARD } from './logic.js';
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import * as store from './db.js';
 import { fileExternalMedia } from '../externalMediaCollection.js';
+import { readPinterestBoard } from './pinterestPage.js';
 import { resolvePinterestBoardUrl } from './pinterestUrl.js';
 
 const FEED_TIMEOUT_MS = 20000;
@@ -38,9 +40,13 @@ const PINTEREST_UA = 'Mozilla/5.0 (compatible; PortOS Mood Board/1.0; +https://g
 const FEED_HEADERS = { 'User-Agent': PINTEREST_UA, Accept: 'application/rss+xml, application/xml, text/xml' };
 const IMAGE_HEADERS = { 'User-Agent': PINTEREST_UA, Accept: 'image/*' };
 // One origin (i.pinimg.com) serves every pin and 403s bot-ish traffic, so keep
-// the download fan-out small — fast enough for a 25-pin first sync, polite enough
-// to avoid rate-limiting. The caller ensures data/images/ exists once up front.
+// the download fan-out small to avoid rate-limiting.
 const DOWNLOAD_CONCURRENCY = 3;
+// Save a long import as it goes, so an open board shows pins arriving and an
+// interrupted import keeps what it has. A multiple of DOWNLOAD_CONCURRENCY.
+const SAVE_EVERY = 60;
+
+const syncs = createSingleFlight();
 
 /**
  * Download a pin's image into data/images/ and return its served path
@@ -68,6 +74,50 @@ export async function downloadPinImage({ pinUrl, imageUrl, imageUrlOriginal }) {
 }
 
 /**
+ * Download the pins a board does not have yet and hand them to `save(items)`,
+ * an append that resolves `{ board, added, aborted? }`, in groups of SAVE_EVERY.
+ * `save` runs once with no items when nothing is new. `full` means pins were
+ * left out because the board has no room.
+ */
+export async function importPins(board, pins, save) {
+  const items = Array.isArray(board.items) ? board.items : [];
+  const seen = new Set(items.map((it) => it?.source).filter(Boolean));
+  const fresh = pins.filter((pin) => pin.pinUrl && !seen.has(pin.pinUrl));
+  // Dedupe and cap BEFORE downloading, so no image is fetched only to be dropped.
+  const candidates = fresh.slice(0, Math.max(0, MAX_ITEMS_PER_BOARD - items.length));
+  const result = { board, added: 0, failed: 0, full: candidates.length < fresh.length, aborted: false };
+
+  await ensureDir(PATHS.images);
+  let start = 0;
+  do {
+    const group = candidates.slice(start, start + SAVE_EVERY);
+    const imported = [];
+    for (let i = 0; i < group.length; i += DOWNLOAD_CONCURRENCY) {
+      const urls = await Promise.all(group.slice(i, i + DOWNLOAD_CONCURRENCY)
+        .map(async (pin) => ({ imageUrl: await downloadPinImage(pin).catch(() => null), source: pin.pinUrl })));
+      // A pin's title and description are someone else's words, so none is kept.
+      imported.push(...urls.filter((item) => item.imageUrl));
+    }
+    result.failed += group.length - imported.length;
+    const saved = await save(imported);
+    result.board = saved.board;
+    if (saved.aborted) return { ...result, aborted: true };
+    result.added += saved.added;
+    start += SAVE_EVERY;
+  } while (start < candidates.length);
+  return result;
+}
+
+/** What kept an import from adding every pin, as one sentence for the user, or null. */
+export function importNotice({ complete, limitedBy }, { failed, full }) {
+  if (full) return `This mood board is full at ${MAX_ITEMS_PER_BOARD.toLocaleString('en-US')} items, so some pins were left out.`;
+  if (limitedBy) return `Only the newest pins were checked. ${limitedBy}.`;
+  if (!complete) return 'Pinterest stopped answering partway through the board. Sync or import it again to get the rest.';
+  if (failed) return `${failed} pin image${failed === 1 ? '' : 's'} could not be downloaded. Sync or import again to retry.`;
+  return null;
+}
+
+/**
  * Link a board to a Pinterest board URL (or `.rss` feed URL). Validates +
  * normalizes the URL (throws 400 on a non-Pinterest host) and stores the link.
  */
@@ -85,17 +135,39 @@ export async function unlinkPinterestBoard(boardId) {
   return board;
 }
 
+// Every pin through the PortOS browser, else the newest ones from the public
+// feed with the reason in `limitedBy`. A board neither can read reports the
+// browser's reason, which is the one the user can act on.
+async function readLinkedBoard(boardUrl, feedUrl) {
+  const read = await readPinterestBoard(boardUrl).catch((error) => {
+    if (error instanceof ServerError) return { error };
+    throw error;
+  });
+  if (!read.error) return read;
+  const xml = await fetchPublicText(feedUrl, { timeoutMs: FEED_TIMEOUT_MS, headers: FEED_HEADERS });
+  // Pinterest can answer a private board's feed URL with an HTML page.
+  if (!xml || !/<rss[\s>]/i.test(xml)) throw read.error;
+  const pins = parsePinterestRss(xml);
+  console.log(`📌 Pinterest sync: read the public feed only (${read.error.code})`);
+  return { pins, pinCount: null, complete: false, limitedBy: read.error.message };
+}
+
 /**
- * Sync the linked Pinterest board: fetch the feed, download every NEW pin's
- * image, append them in one locked write. Returns `{ board, added, skipped,
- * feedCount }`. Throws 404 (no board), 400 (not linked), or 502 (feed
- * unreachable).
+ * Sync the linked Pinterest board: read it, download every NEW pin's image and
+ * append them. Returns `{ board, added, found, notice, limited }`: `notice` says
+ * why some pins are missing, or is null, and `limited` is true when only the
+ * public feed was readable. A second call during a sync joins it. Throws 404 (no
+ * board), 400 (not linked), or the browser's error when neither source is readable.
  */
 export async function syncPinterestBoard(boardId) {
-  let board = await store.getBoard(boardId);
+  const board = await store.getBoard(boardId);
   if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
   if (!board.pinterest?.feedUrl) throw new ServerError('This board is not linked to a Pinterest board', { status: 400, code: 'NOT_LINKED' });
+  return syncs.run(`${boardId} ${board.pinterest.boardUrl || board.pinterest.feedUrl}`, () => syncLinkedBoard(boardId, board));
+}
 
+async function syncLinkedBoard(boardId, linkedBoard) {
+  let board = linkedBoard;
   // Self-heal links saved before section detection: a section URL was stored with
   // a `/user/board/section.rss` feed that Pinterest serves as HTML (0 pins). Re-
   // normalize the stored link (preferring the displayed boardUrl, which retains
@@ -126,46 +198,26 @@ export async function syncPinterestBoard(boardId) {
   const feedUrl = healedFeedUrl;
   if (board.pinterest?.feedUrl !== feedUrl) {
     console.log(`📌 Pinterest sync: board ${boardId} aborted — link changed mid-sync`);
-    return { board, added: 0, feedCount: 0, aborted: true };
+    return { board, added: 0, found: 0, notice: null, limited: false, aborted: true };
   }
 
-  const xml = await fetchPublicText(feedUrl, { timeoutMs: FEED_TIMEOUT_MS, headers: FEED_HEADERS });
-  if (!xml) throw new ServerError('Could not fetch the Pinterest feed (it may be private or rate-limited)', { status: 502, code: 'FEED_FETCH_FAILED' });
-
-  const pins = parsePinterestRss(xml);
-  const items = Array.isArray(board.items) ? board.items : [];
-  const seen = new Set(items.map((it) => it?.source).filter(Boolean));
-  const capacity = Math.max(0, MAX_ITEMS_PER_BOARD - items.length);
-  // Pre-dedupe by pin permalink BEFORE downloading so we don't fetch images we'd
-  // discard, and cap to remaining board capacity to avoid orphan downloads.
-  const candidates = pins.filter((p) => p.pinUrl && !seen.has(p.pinUrl)).slice(0, capacity);
-
-  // Download in small concurrent batches (preserving feed order) instead of one
-  // at a time — the candidates are independent, sha1-named by permalink.
-  await ensureDir(PATHS.images);
-  const imported = [];
-  for (let i = 0; i < candidates.length; i += DOWNLOAD_CONCURRENCY) {
-    const batch = candidates.slice(i, i + DOWNLOAD_CONCURRENCY);
-    const results = await Promise.all(batch.map(async (pin) => {
-      const localUrl = await downloadPinImage(pin);
-      // A pin's title and description are someone else's words, so none is kept.
-      return localUrl ? { imageUrl: localUrl, source: pin.pinUrl } : null;
-    }));
-    for (const r of results) if (r) imported.push(r);
-  }
-
-  // Pass the feed we actually fetched so the locked append aborts if the user
-  // unlinked / repointed the board while downloads ran (fetch is outside the lock).
+  const read = await readLinkedBoard(healedBoardUrl, feedUrl);
+  const found = read.pinCount ?? read.pins.length;
   const syncedAt = new Date().toISOString();
-  // The append first names the downloaded pins, so it commits under the lease.
-  const { board: nextBoard, added, aborted } = await withBackupAssetPublication(
-    () => store.appendPinterestItems(boardId, imported, { syncedAt, expectedFeedUrl: feedUrl }),
-  );
-  if (aborted) {
+  const result = await importPins(board, read.pins, async (items) => {
+    // The append first names the downloaded pins, so it commits under the lease.
+    // It aborts if the user unlinked or repointed the board while downloads ran.
+    const saved = await withBackupAssetPublication(
+      () => store.appendPinterestItems(boardId, items, { syncedAt, expectedFeedUrl: feedUrl }),
+    );
+    if (!saved.aborted) emitRecordUpdated('moodBoard', boardId);
+    return saved;
+  });
+  const outcome = { board: result.board, added: result.added, found, limited: Boolean(read.limitedBy) };
+  if (result.aborted) {
     console.log(`📌 Pinterest sync: board ${boardId} aborted — link changed mid-sync`);
-    return { board: nextBoard, added: 0, feedCount: pins.length, aborted: true };
+    return { ...outcome, notice: null, aborted: true };
   }
-  emitRecordUpdated('moodBoard', boardId);
-  console.log(`📌 Pinterest sync: board ${boardId} +${added} new (${pins.length} pins in feed)`);
-  return { board: nextBoard, added, feedCount: pins.length };
+  console.log(`📌 Pinterest sync: board ${boardId} +${result.added} new (${read.pins.length} pins read)`);
+  return { ...outcome, notice: importNotice(read, result) };
 }

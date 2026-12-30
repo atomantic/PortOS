@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { parseLLMJSON } from '../aiProvider.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { moodBoardTasteSchema } from '../../lib/moodBoardValidation.js';
+import { MAX_ITEMS_PER_BOARD, moodBoardTasteSchema } from '../../lib/moodBoardValidation.js';
 import { assertProvider, assertVisionRunUsedImages, runPromptThroughProvider } from '../promptRunner.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { PATHS } from '../../lib/paths.js';
@@ -205,7 +205,7 @@ export function normalizeTaste(parsed, measurement, llm) {
     });
   }
   const imageItemIds = Array.isArray(measurement.imageItemIds)
-    ? measurement.imageItemIds.filter((id) => typeof id === 'string' && id).slice(0, 500)
+    ? measurement.imageItemIds.filter((id) => typeof id === 'string' && id).slice(0, MAX_ITEMS_PER_BOARD)
     : undefined;
   const taste = {
     feels,
@@ -257,7 +257,7 @@ export async function extractBoardTaste({ board, providerId, model, effort, meas
     const imageItemIds = (Array.isArray(board?.items) ? board.items : [])
       .filter((item) => item?.type === 'image' && typeof item.id === 'string' && item.id)
       .map((item) => item.id)
-      .slice(0, 500);
+      .slice(0, MAX_ITEMS_PER_BOARD);
     console.log(`🎨 Mood board ${String(board?.id || '').slice(0, 8)}: taste demo from ${screenshots.length} image(s), ${measurement.sampledItemCount} palette sample(s)`);
     const result = await runPromptThroughProvider({
       provider,
