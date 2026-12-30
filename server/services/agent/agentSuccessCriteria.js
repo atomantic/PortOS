@@ -6,6 +6,7 @@ import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { retryHoldMetadata } from '../../lib/taskRetryHold.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
+import { isStitchEvaluationTask, retireStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { resolveTaskOutcome } from '../../lib/agent/agentOutcome.js';
@@ -261,6 +262,10 @@ async function resolveCompletionTaskUpdate({
   task, preHookTask, hookMetadata, hookResult, verdict, taskOutcome, reportedTaskOutcome, deliveryHeld, deliverySuccess,
   executionInterruption, terminatedByUser, agentId, providerId, model,
 }) {
+  if (isStitchEvaluationTask(task) && !deliverySuccess) {
+    return retireStitchEvaluationTask(preHookTask, taskOutcome?.reason || verdict.errorAnalysis?.message,
+      hookResult?.outcome?.reason || verdict.errorAnalysis?.category);
+  }
   const terminalFailure = !verdict.success && (verdict.errorAnalysis?.actionable || verdict.errorAnalysis?.permanent)
     && !(verdict.source === 'reported' && verdict.errorAnalysis?.category === `task-${reportedTaskOutcome?.status}`);
   const deliveryRecovers = !deliverySuccess && (deliveryHeld || verdict.success) && !terminatedByUser
@@ -451,6 +456,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     providerId: ctx.providerId || cleanupOwner?.metadata?.providerId || null,
     model: cleanupOwner?.metadata?.model || null,
   });
+  if (isStitchEvaluationTask(task) && !deliverySuccess) taskOutcome = taskUpdate.metadata.taskOutcome;
   if (taskUpdate.runtimeRecoveryContext || (taskOutcome?.recovery?.mode === 'github-ci' && taskUpdate.metadata?.taskOutcome)) {
     taskOutcome = taskUpdate.metadata.taskOutcome;
   }

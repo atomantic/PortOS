@@ -82,6 +82,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   // was stamped. Provider resolution enforces it in memory, but the CAS must
   // compare the exact pre-normalization persisted metadata, never the patch.
   const stitchExpectedMetadata = isStitchEvaluationTask(task) ? structuredClone(task.metadata || {}) : null;
+  if (stitchExpectedMetadata) context.stitchExpectedDispatch = { status: task.status || null, metadata: stitchExpectedMetadata };
   const config = await getConfig();
   const resolution = await resolveAgentProviderAndModel(task);
   if (!resolution.ok) {
@@ -89,7 +90,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
       reason: resolution.error,
       infrastructureCode: resolution.infrastructureCode,
       category: PROVIDER_CONFIG_BLOCKED_CATEGORY,
-      persist: resolution.permanent,
+      persist: resolution.permanent || Boolean(stitchExpectedMetadata),
       emitPayload: {
         ...(resolution.providerId && { providerId: resolution.providerId }),
         ...(resolution.providerStatus && { providerStatus: resolution.providerStatus }),
@@ -235,11 +236,14 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   let stitchPrompt = null;
   if (stitchEvaluation) {
     try {
-      stitchPrompt = await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task));
+      // Bind the in-memory prompt claim to this exact pre-launch dispatch,
+      // independently of the task's durable claim/lease.
+      context.stitchPromptClaim = { task: { ...task, metadata: structuredClone(task.metadata) }, id: agentId };
+      stitchPrompt = await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task, { claimId: agentId }));
     } catch {
       // An expired/abandoned input cannot be re-used by a pending-task retry.
       return { exit: { value: await context.blockAndBail({
-        reason: 'Prepared Stitch evaluation is unavailable or no longer current. Run a fresh app evaluation.',
+        reason: 'Prepared Stitch evaluation is unavailable or no longer current.',
         category: 'stitch-evaluation-preparation-unavailable',
         expectedDispatch: { status: d.expectedDispatchStatus, metadata: d.expectedDispatchMetadata },
       }) } };
@@ -369,6 +373,10 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
   // shutdown marker never saw: the next boot would charge it as a genuine
   // orphan (#14170). The task stays pending; cleanup releases claim and tree.
   if (isHostShuttingDown()) {
+    if (isStitchEvaluationTask(task)) return { exit: { value: await context.blockAndBail({
+      reason: 'PortOS shut down before the Stitch evaluator launched.', category: 'stitch-evaluation-interrupted',
+      expectedDispatch: { status: d.expectedDispatchStatus, metadata: d.expectedDispatchMetadata },
+    }) } };
     await context.cleanupOnError('PortOS is shutting down');
     return { exit: { value: null } };
   }
@@ -489,6 +497,8 @@ async function persistInProgressDispatch(d, prep) {
     // A registered owner and prepared checkout now exist. A failed CAS is
     // not authority to release a possibly changed claim or discard work.
     context.claimAcquired = false;
+    context.stitchOwnershipLost = true;
+    await context.releaseStitchPromptClaim?.();
     context.spawnWorktree = null;
     context.spawnClaimCheckout = null;
     await context.cleanupOnError(reason);
@@ -514,6 +524,7 @@ async function persistInProgressDispatch(d, prep) {
   // Unpersisted scheduled jobs retain their original task on the expected miss.
   const dispatchedTask = !updateResult.error && !updateResult.statusChanged && updateResult.id === task.id && updateResult.metadata
     ? { ...task, ...updateResult, taskType: task.taskType || 'user' } : task;
+  if (isStitchEvaluationTask(task) && dispatchedTask !== task) context.stitchExpectedDispatch = { status: dispatchedTask.status, metadata: dispatchedTask.metadata };
   if (!updateResult.error && !updateResult.statusChanged) await bindCompletionTaskDispatch(agentId, dispatchedTask,
     { ...task, status: expectedDispatchStatus, metadata: expectedDispatchMetadata });
 

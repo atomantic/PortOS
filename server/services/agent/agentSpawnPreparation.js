@@ -18,7 +18,7 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { isDeepStrictEqual } from 'node:util';
-import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
+import { isStitchEvaluationTask, retireStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 
 const ROOT_DIR = PATHS.root;
 
@@ -38,9 +38,21 @@ export function createAgentSpawnContext(task) {
     registeredRunId: null,
   };
 
+  context.releaseStitchPromptClaim = async () => {
+    const claim = context.stitchPromptClaim;
+    if (!claim) return;
+    context.stitchPromptClaim = null;
+    await import('../stitchBrowser/evaluationTask.js')
+      .then(({ releaseStitchEvaluationPrompt }) => releaseStitchEvaluationPrompt(claim.task, claim.id))
+      .catch(err => emitLog('warn', `Failed to release unlaunched Stitch prompt claim: ${err.message}`, { taskId: context.task.id }));
+  };
+
   context.cleanupOnError = async (error) => {
-    if (isStitchEvaluationTask(context.task)) await import('../stitchBrowser/evaluationTask.js')
-      .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.task))
+    // A transient/pre-claim hold does not own the persisted snapshot. Only a
+    // successful terminal CAS or a verified ephemeral job may abandon it.
+    if (context.stitchOwnershipLost) await context.releaseStitchPromptClaim();
+    if (context.stitchAbandonTask && !context.stitchOwnershipLost) await import('../stitchBrowser/evaluationTask.js')
+      .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.stitchAbandonTask))
       .catch(err => emitLog('warn', `Failed to retire Stitch evaluation preparation: ${err.message}`, { taskId: context.task.id }));
 
     if (context.claimAcquired) {
@@ -101,7 +113,12 @@ export function createAgentSpawnContext(task) {
     // line is its only record; without it the lane cycles silently (#16177).
     if (!persist) emitLog('info', `⏸️ Task ${context.task.id} stays pending: ${reason}`, { taskId: context.task.id });
     if (persist) {
-      const blocked = await updateTask(context.task.id, {
+      // Closing a one-shot task is terminal; fence even early setup refusals.
+      if (isStitchEvaluationTask(context.task) && !expectedDispatch) {
+        expectedDispatch = context.stitchExpectedDispatch ?? { status: context.task.status || 'pending', metadata: context.task.metadata };
+      }
+      const taskUpdate = isStitchEvaluationTask(context.task)
+        ? retireStitchEvaluationTask({ ...context.task, metadata: expectedDispatch.metadata }, reason, category) : {
         status: 'blocked',
         metadata: {
           ...context.task.metadata,
@@ -109,17 +126,24 @@ export function createAgentSpawnContext(task) {
           blockedCategory: category,
           blockedAt: new Date().toISOString(),
         },
-      }, context.task.taskType || 'user', ...(expectedDispatch ? [{ expectedStatus: expectedDispatch.status, expectedTask: { metadata: expectedDispatch.metadata } }] : [])).catch((err) => {
+      };
+      const blocked = await updateTask(context.task.id, taskUpdate, context.task.taskType || 'user', ...(expectedDispatch ? [{ expectedStatus: expectedDispatch.status, expectedTask: { metadata: expectedDispatch.metadata } }] : [])).catch((err) => {
         emitLog('warn', `Failed to persist blocked state for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });
         return { error: err.message || 'blocked write failed' };
       });
       // Only for a blocked task: a pending one would be redispatched at once by
       // `agent:completed`, so there the sweep's delay stays as the backoff. An
       // unpersisted scheduled job has no queued task to redispatch.
-      if (expectedDispatch && (!blocked || blocked.error || blocked.statusChanged)) {
+      const ownedEphemeralMiss = context.stitchAbandonTask && isExpectedUnpersistedMiss(context.task, blocked?.error);
+      if (expectedDispatch && (!blocked || blocked.error || blocked.statusChanged) && !ownedEphemeralMiss) {
         // A concurrent task edit/claim owns the row now; do not release it.
         context.claimAcquired = false;
+        context.stitchOwnershipLost = true;
       } else if (!blocked?.error || isExpectedUnpersistedMiss(context.task, blocked.error)) {
+        if (taskUpdate.status === 'completed') {
+          context.stitchAbandonTask = { ...context.task, metadata: expectedDispatch.metadata };
+          setImmediate(() => cosEvents.emit('cos:dequeue-requested'));
+        }
         await context.retireRegisteredRun(reason);
       }
     }
@@ -179,6 +203,12 @@ export async function prepareAgentSpawn(task, context = createAgentSpawnContext(
   if (checked.failed || (!checkedTask && !isExpectedUnpersistedMiss(task, 'Task not found'))) {
     emitLog('warn', `Holding task ${task.id}: task state is unavailable`, { taskId: task.id });
     await context.cleanupOnError('task state unavailable');
+    return null;
+  }
+  if (isStitchEvaluationTask(task) && checkedTask
+    && (!isStitchEvaluationTask(checkedTask) || checkedTask.metadata?.stitchEvaluationId !== task.metadata?.stitchEvaluationId)) {
+    emitLog('info', `Holding task ${task.id}: Stitch preparation changed before claim`, { taskId: task.id });
+    await context.cleanupOnError('Stitch preparation changed before claim');
     return null;
   }
   if (isCleanupOnlyRecovery(task) && await settleCleanupBeforeSpawn(task)) {
@@ -246,6 +276,10 @@ export async function prepareAgentSpawn(task, context = createAgentSpawnContext(
     }
     context.claimAcquired = true;
     task.metadata = claimUpdate.metadata;
+  } else if (isStitchEvaluationTask(task) && isExpectedUnpersistedMiss(task, 'Task not found')) {
+    // Both reads proved the generated job is intentionally unpersisted, and
+    // the task's unique job-run id exclusively identifies this snapshot.
+    context.stitchAbandonTask = { ...task, metadata: structuredClone(task.metadata) };
   }
 
   context.setupCatchArmed = true;

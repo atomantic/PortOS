@@ -31,6 +31,7 @@ import { EXECUTION_OPTIONS_ERROR } from '../../lib/executionOptions.js';
 import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 
 import { join } from 'node:path';
@@ -148,7 +149,7 @@ async function runAdmittedAgentSpawn(task, permit) {
     await context.blockAndBail({
       reason: setupError,
       category: optionRefusal ? PROVIDER_CONFIG_BLOCKED_CATEGORY : 'private-security-setup-failed',
-      persist: privateSecurity || optionRefusal,
+      persist: privateSecurity || optionRefusal || isStitchEvaluationTask(task),
       emit: optionRefusal ? null : 'agent:error',
     });
     if (task.metadata?.jobId) {

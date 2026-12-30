@@ -46,7 +46,7 @@ function DecisionList({ decisions }) {
   </ul>;
 }
 
-export default function StitchEvaluationReport({ config }) {
+export default function StitchEvaluationReport({ config, appId }) {
   const id = useId();
   const [showAll, setShowAll] = useState(false);
   const [reportId, setReportId] = useState('');
@@ -105,6 +105,9 @@ export default function StitchEvaluationReport({ config }) {
         {showAll ? 'Hide all decisions' : `View all decisions (${decisions.length})`}
       </button>
     </>}
+    {!selected && !decisions.length && ['invalid', 'held', 'error'].includes(result.outcome) && appId && <p className="text-sm text-port-text-muted">
+      This attempt cannot be replayed. Use Run now in the app's <Link to={`/apps/${encodeURIComponent(appId)}/automation`} className="text-port-accent hover:underline">Automation</Link> tab for a fresh Stitch recommendation evaluation.
+    </p>}
     <p className="text-xs text-port-text-muted"><Link to="/cos/tasks" className="text-port-accent hover:underline">Chief of Staff task history</Link> for previous evaluation runs.</p>
   </section>;
 }

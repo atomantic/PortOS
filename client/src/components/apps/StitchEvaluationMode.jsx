@@ -140,6 +140,6 @@ export default function StitchEvaluationMode({ app, state, workspaces, discovery
       <p className="flex flex-wrap items-center gap-2 text-sm text-port-text"><Pill tone={saved.dryRun ? 'accent' : 'warning'}>{saved.dryRun ? 'Evaluation dry run' : 'Evaluation live mode'}</Pill><Pill>{EVALUATION_POLICIES[saved.policy]?.label ?? 'Unverified policy'}</Pill></p>
       <p className="text-xs text-port-text-muted">Configure cadence and provider in this app's <Link to={`/apps/${encodeURIComponent(app.id)}/automation`} className="text-port-accent hover:underline">Automation</Link> tab under Stitch recommendation evaluation. Saving the mode does not enable its schedule.</p>
     </div>}
-    <StitchEvaluationReport config={config} />
+    <StitchEvaluationReport config={config} appId={app.id} />
   </section>;
 }
