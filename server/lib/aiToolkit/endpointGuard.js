@@ -39,6 +39,7 @@
  * private-range literals below still block the direct-IP SSRF vector.
  */
 
+import { embeddedIPv4Candidates } from '../ipv6EmbeddedV4.js';
 import { customOpenAiOrigin } from '../serviceDefinitions.js';
 // Cloud-metadata hosts that must NEVER receive a bearer token (IMDS credential
 // theft is the classic SSRF payoff). Blocked regardless of opt-in.
@@ -106,16 +107,16 @@ function unwrapMappedV4(host) {
 }
 
 /**
- * Collapse an IPv4-mapped (`::ffff:...`) or deprecated IPv4-compatible (`::...`)
- * IPv6 address down to its dotted-decimal v4 literal for conservative
+ * Check whether an IPv6 literal carries an embedded cloud-metadata IPv4 address
+ * (IPv4-mapped, deprecated IPv4-compatible, SIIT, NAT64 well-known/local-use
+ * across RFC 6052 /48, /56, /64, and /96 layouts, or 6to4) for conservative
  * cloud-metadata deny checks — otherwise an embedded-v4 metadata address would
  * bypass the "metadata always blocked" invariant. (Bare decimal/hex/octal IPv4
  * like `0xa9fea9fe` is already canonicalized to dotted-decimal by `new URL()`,
  * so it needs no handling here.)
  */
-function unwrapEmbeddedV4(host) {
-  const m = /^::(?:ffff:)?(.+)$/.exec(host.toLowerCase());
-  return (m && parseEmbeddedV4Tail(m[1])) || host;
+function hasEmbeddedMetadataHost(host) {
+  return embeddedIPv4Candidates(host).some((ip) => METADATA_HOSTS.has(ip));
 }
 
 function isLoopbackOrPrivateV4(host) {
@@ -187,7 +188,7 @@ export function evaluateSecretEndpoint(endpoint, { allowCustomEndpoint = false, 
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
 
   // Metadata hosts are blocked unconditionally — even with opt-in or without a secret.
-  if (METADATA_HOSTS.has(host) || METADATA_HOSTS.has(unwrapEmbeddedV4(host))) {
+  if (METADATA_HOSTS.has(host) || hasEmbeddedMetadataHost(host)) {
     return { allowed: false, reason: `cloud-metadata endpoint blocked: ${host}` };
   }
 

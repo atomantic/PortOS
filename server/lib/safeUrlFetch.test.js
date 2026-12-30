@@ -414,9 +414,22 @@ describe('IP literal canonicalization (#27760)', () => {
   });
 
   it('decodes an IPv4 address carried by a NAT64, 6to4 or IPv4-translated literal', () => {
-    const blocked = ['64:ff9b::127.0.0.1', '64:ff9b:1::7f00:1', '2002:7f00:1::', '2002:7f00:1:0:0:0:0:1', '::ffff:0:127.0.0.1', '::ffff:100.100.100.200'];
-    const lan = ['64:ff9b::192.168.1.1', '2002:c0a8:101::1', '::ffff:0:10.0.0.1'];
-    const open = ['64:ff9b::93.184.216.34', '2002:5db8:d822::1', '::ffff:0:93.184.216.34', '2001:db8::7f00:1'];
+    const blocked = [
+      '64:ff9b::127.0.0.1', '64:ff9b:1::7f00:1',
+      // RFC 6052 /48, /56, /64, and /96 local-use NAT64 metadata & loopback layouts
+      '64:ff9b:1:a9fe:a9:fe00::', '64:ff9b:1:12a9:fe:a9fe::', '64:ff9b:1:1234:a9:fea9:fe00::',
+      '64:ff9b:1:1234:5678:9abc:169.254.169.254',
+      '64:ff9b:1:7f00:0:100::', '64:ff9b:1:127f:0:1::', '64:ff9b:1:1234:7f:0:100::',
+      // Ambiguous u=0 local-use NAT64 fails closed rather than inferring a safe public IP
+      '64:ff9b:1::93.184.216.34',
+      '2002:7f00:1::', '2002:7f00:1:0:0:0:0:1', '::ffff:0:127.0.0.1', '::ffff:100.100.100.200',
+    ];
+    const lan = [
+      '64:ff9b::192.168.1.1', '64:ff9b:1:1234:5678::192.168.1.1', '2002:c0a8:101::1', '::ffff:0:10.0.0.1',
+    ];
+    const open = [
+      '64:ff9b::93.184.216.34', '64:ff9b:1:1234:5678::93.184.216.34', '2002:5db8:d822::1', '::ffff:0:93.184.216.34', '2001:db8::7f00:1',
+    ];
     for (const ip of blocked.flatMap(forms)) expect([isBlockedIngestHost(ip), isPrivateAddress(ip)], ip).toEqual([true, true]);
     for (const ip of lan.flatMap(forms)) expect([isBlockedIngestHost(ip), isPrivateAddress(ip)], ip).toEqual([false, true]);
     for (const ip of open.flatMap(forms)) expect([isBlockedIngestHost(ip), isPrivateAddress(ip)], ip).toEqual([false, false]);
