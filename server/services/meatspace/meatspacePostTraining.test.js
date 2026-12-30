@@ -740,4 +740,114 @@ describe('submitTrainingRun — memory-sequence generated long-line round-trip',
     expect(reviewStore.skills['powers:L3'].reviewsTaken).toBe(1);
     expect(reviewStore.skills['powers:L3'].reviewsPassed).toBe(0);
   });
+
+  it('passes a due Train-mode review with 7/8 answered out of 10 and fails a 5/5 low-completion run', async () => {
+    let trainingStore = { entries: [] };
+    let reviewStore = {
+      skills: {
+        'multiplication:L7': {
+          skillId: 'multiplication:L7',
+          kind: 'multiplication',
+          label: 'Multiplication 3×3-digit',
+          drillType: 'multiplication',
+          level: 7,
+          factors: [3, 3],
+          masteredAt: '2026-06-01T00:00:00.000Z',
+          lastPracticedAt: '2026-06-08T00:00:00.000Z',
+          lastReviewedAt: '2026-06-08T00:00:00.000Z',
+          reviewStage: 1,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 1,
+          reviewsTaken: 1,
+          verificationPasses: 1,
+          reviewHistory: [{ date: '2026-06-08T00:00:00.000Z', passed: true }],
+        },
+        'multiplication:L6': {
+          skillId: 'multiplication:L6',
+          kind: 'multiplication',
+          label: 'Multiplication 2×3-digit',
+          drillType: 'multiplication',
+          level: 6,
+          factors: [2, 3],
+          masteredAt: '2026-06-01T00:00:00.000Z',
+          lastPracticedAt: '2026-06-08T00:00:00.000Z',
+          lastReviewedAt: '2026-06-08T00:00:00.000Z',
+          reviewStage: 1,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 1,
+          reviewsTaken: 1,
+          verificationPasses: 1,
+          reviewHistory: [{ date: '2026-06-08T00:00:00.000Z', passed: true }],
+        },
+      },
+    };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      if (p.includes('post-review-schedule')) return Promise.resolve(structuredClone(reviewStore));
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) trainingStore = data;
+      if (p.includes('post-review-schedule')) reviewStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    // 7 correct out of 8 answered + 2 unanswered (10 total), with accuracy omitted:
+    // answered accuracy = 7/8 = 0.875 (>= 0.80), completion = 8/10 = 0.80 (>= 0.75) → PASS.
+    const partialPassingQuestions = [
+      ...Array.from({ length: 7 }, () => ({ prompt: '12 x 12', answered: 144, correct: true, responseMs: 2000 })),
+      { prompt: '12 x 13', answered: 150, correct: false, responseMs: 2400 },
+      { prompt: '12 x 14', answered: null, correct: false, responseMs: 0 },
+      { prompt: '12 x 15', answered: null, correct: false, responseMs: 0 },
+    ];
+    await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777775',
+      startedAt: '2026-07-08T00:00:00.000Z',
+      completedAt: '2026-07-08T00:01:00.000Z',
+      attempts: [{
+        id: 'train-due-partial-pass',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 7, review: true, reviewSkillId: 'multiplication:L7' },
+        questionCount: 10,
+        correctCount: 7,
+        completion: 0.8,
+        latencyMs: 16400,
+        questions: partialPassingQuestions,
+      }],
+    });
+    expect(reviewStore.skills['multiplication:L7'].status).toBe('fresh');
+    expect(reviewStore.skills['multiplication:L7'].reviewStage).toBe(2);
+    expect(reviewStore.skills['multiplication:L7'].verificationPasses).toBe(2);
+    expect(reviewStore.skills['multiplication:L7'].reviewsPassed).toBe(2);
+
+    // 5 correct out of 5 answered + 5 unanswered (10 total):
+    // answered accuracy = 5/5 = 1.0 (>= 0.80), completion = 5/10 = 0.50 (< 0.75) → FAIL.
+    const lowCompletionQuestions = [
+      ...Array.from({ length: 5 }, () => ({ prompt: '12 x 12', answered: 144, correct: true, responseMs: 1800 })),
+      ...Array.from({ length: 5 }, () => ({ prompt: '12 x 14', answered: null, correct: false, responseMs: 0 })),
+    ];
+    await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777776',
+      startedAt: '2026-07-08T01:00:00.000Z',
+      completedAt: '2026-07-08T01:01:00.000Z',
+      attempts: [{
+        id: 'train-due-low-completion',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 6, review: true, reviewSkillId: 'multiplication:L6' },
+        questionCount: 10,
+        correctCount: 5,
+        latencyMs: 9000,
+        questions: lowCompletionQuestions,
+      }],
+    });
+    expect(reviewStore.skills['multiplication:L6'].status).toBe('needs-refresh');
+    expect(reviewStore.skills['multiplication:L6'].reviewStage).toBe(0);
+    expect(reviewStore.skills['multiplication:L6'].verificationPasses).toBe(0);
+  });
 });

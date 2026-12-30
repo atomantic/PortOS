@@ -68,6 +68,7 @@ import {
   POST_BENCHMARK_PROTOCOL,
 } from './meatspacePost.js';
 import { getAppliedNumeracyProgress, getSessionSkillContext } from './postProgress.js';
+import { summarizeSkillEvidence, trainingEntryTask } from './postSkillEvidence.js';
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
@@ -2012,5 +2013,84 @@ describe('causal date bounds on backdated POST progress and ladder stats', () =>
       expect(cognitive.floorLevel).toBe(1);
       expect(Object.keys(cognitive.stats)).toEqual(['1']);
     }
+  });
+});
+
+describe('trainingEntryTask — answered-only accuracy derivation vs legacy summary fallback', () => {
+  it('derives answered-only accuracy, completion, and avgResponseMs when questions[] is non-empty and accuracy is omitted', async () => {
+    const d = todayStr();
+    const questions = [
+      ...Array.from({ length: 7 }, () => ({ prompt: '8 x 9', answered: 72, correct: true, responseMs: 1500 })),
+      { prompt: '8 x 7', answered: 54, correct: false, responseMs: 2300 },
+      { prompt: '8 x 6', answered: null, correct: false, responseMs: 0 },
+      { prompt: '8 x 5', answered: null, correct: false, responseMs: 0 },
+    ];
+    const entry = {
+      id: 'train-partial-1',
+      runId: 'run-partial-1',
+      date: d,
+      timestamp: `${d}T12:00:00.000Z`,
+      module: 'mental-math',
+      drillType: 'multiplication',
+      difficulty: { level: 3 },
+      questionCount: 10,
+      correctCount: 7,
+      totalMs: 12800,
+      questions,
+    };
+
+    const normalized = trainingEntryTask(entry);
+    expect(normalized.accuracy).toBe(0.875);
+    expect(normalized.completion).toBe(0.8);
+    expect(normalized.avgResponseMs).toBe(1600);
+    expect(normalized.totalCount).toBe(10);
+
+    const evidence = summarizeSkillEvidence([], [entry]);
+    expect(evidence.evidenceByDrillAccuracy['mental-math:multiplication']).toBe(0.875);
+    expect(evidence.evidenceByDrillCompletion['mental-math:multiplication']).toBe(0.8);
+
+    state.training = [entry];
+    const progress = await getPostProgress({ days: 30 });
+    expect(progress.series.byDrill.multiplication[0].accuracy).toBe(0.875);
+  });
+
+  it('returns null accuracy and 0 completion when questions[] has zero answered items', () => {
+    const normalized = trainingEntryTask({
+      id: 'train-unanswered',
+      module: 'mental-math',
+      drillType: 'multiplication',
+      questionCount: 2,
+      correctCount: 0,
+      totalMs: 5000,
+      questions: [
+        { prompt: '8 x 6', answered: null, correct: false, responseMs: 0 },
+        { prompt: '8 x 5', answered: null, correct: false, responseMs: 0 },
+      ],
+    });
+    expect(normalized.accuracy).toBeNull();
+    expect(normalized.completion).toBe(0);
+    expect(normalized.avgResponseMs).toBeNull();
+  });
+
+  it('falls back to correctCount / questionCount for legacy summary-only entries without questions[]', () => {
+    const morseEntry = {
+      id: 'legacy-morse-1',
+      module: 'morse',
+      drillType: 'morse-copy',
+      questionCount: 5,
+      correctCount: 4,
+      totalMs: 60000,
+    };
+    const normalized = trainingEntryTask(morseEntry);
+    expect(normalized.accuracy).toBe(0.8);
+    expect(normalized.completion).toBe(1);
+    expect(normalized.avgResponseMs).toBe(12000);
+
+    const emptyQuestionsEntry = { ...morseEntry, id: 'legacy-morse-2', questions: [] };
+    expect(trainingEntryTask(emptyQuestionsEntry).accuracy).toBe(0.8);
+
+    const evidence = summarizeSkillEvidence([], [morseEntry]);
+    expect(evidence.evidenceByDrillAccuracy['morse:morse-copy']).toBe(0.8);
+    expect(evidence.evidenceByDrillCompletion['morse:morse-copy']).toBe(1);
   });
 });

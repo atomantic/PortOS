@@ -18,6 +18,7 @@ import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCogni
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
 import { applySessionToMemoryItems } from './meatspacePostMemory.js';
 import { syncReviewScheduleForSession } from './postProgress.js';
+import { deriveTaskCompletion, trainingEntryTask } from './postSkillEvidence.js';
 
 export { getAllTrainingEntries };
 
@@ -66,7 +67,11 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
       ? (questionCount > 0 ? correctCount === questionCount : null)
       : normalized.correct !== undefined ? normalized.correct : (questionCount > 0 ? correctCount === questionCount : null),
     score,
-    completion: normalized.completion !== undefined ? normalized.completion : (questionCount > 0 ? 1 : null),
+    completion: normalized.completion !== undefined
+      ? normalized.completion
+      : Array.isArray(normalized.questions) && normalized.questions.some((q) => q && 'answered' in q)
+        ? deriveTaskCompletion({ type: normalized.drillType, questions: normalized.questions })
+        : (questionCount > 0 ? 1 : null),
     hintUsed: normalized.hintUsed === true,
     confidence: normalized.confidence ?? null,
     inputMode: normalized.inputMode || 'unknown',
@@ -145,20 +150,7 @@ export async function submitTrainingRun(input) {
   if (saved.isNew && status !== 'lapsed') {
     try {
       await syncReviewScheduleForSession({
-        tasks: saved.run.attempts.map((attempt) => ({
-          ...(attempt.data || {}),
-          module: attempt.module,
-          type: attempt.drillType,
-          config: attempt.difficulty || {},
-          questions: attempt.data?.questions || [],
-          score: attempt.score,
-          accuracy: typeof attempt.data?.accuracy === 'number'
-            ? attempt.data.accuracy
-            : attempt.data?.questionCount > 0
-              ? attempt.data.correctCount / attempt.data.questionCount
-              : null,
-          completion: attempt.completion,
-        })),
+        tasks: saved.run.attempts.map((attempt) => trainingEntryTask(attempt.data || attempt)),
       }, new Date(saved.run.completedAt || now));
     } catch (err) {
       console.error(`❌ POST training retention sync failed (run ${run.id} still saved): ${scrubHomePath(err?.message || String(err))}`);
