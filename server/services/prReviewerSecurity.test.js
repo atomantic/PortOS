@@ -19,9 +19,12 @@ vi.mock('./github/github.js', () => ({
 vi.mock('./github/ghSelfLogin.js', () => ({
   getSelfLogin: (...args) => getSelfLoginMock(...args),
 }))
-// Mirrors the real contract: `ok` is true when screening ran, and the verdict rides in `screening`.
+// Like the real screen, `ok` is true only for content that passed; `screening` carries the verdict either way.
 vi.mock('./untrustedContent.js', () => ({
-  screenUntrustedContent: async args => ({ ok: true, screening: await runModelAbuseScanMock(args) }),
+  screenUntrustedContent: async args => {
+    const screening = await runModelAbuseScanMock(args)
+    return { ok: screening?.ok === true && screening.safe === true, screening }
+  },
 }))
 vi.mock('../lib/gitRemote.js', () => ({
   getOriginInfo: (...args) => getOriginInfoMock(...args),
