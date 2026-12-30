@@ -155,7 +155,7 @@ const { planShotSegments } = await import('../render/shotSegmentPlan.js');
   };
 }
 
-async function finalRenderSlicePreview(project, scene, { canRender, signal } = {}) {
+async function finalRenderSlicePreview(project, scene, { canRender, signal, extract = true } = {}) {
   if (!hasTimedSongSpan(scene)) {
     return { available: false, reason: 'untimed', canRender: false };
   }
@@ -188,6 +188,9 @@ async function finalRenderSlicePreview(project, scene, { canRender, signal } = {
   });
   const name = `shot-preview-${sliceKey}.mp4`;
   const targetPath = join(shotSegmentDir(project.id), name);
+  if (!existsSync(targetPath) && extract === false) {
+    return { available: false, reason: 'not-cached', canRender: false };
+  }
   await extractFinalRenderSlice({ finalPath: final.path, sliceStart, sliceDuration, targetPath, signal });
   const { stale, staleReasons } = shotRenderStaleness(project, scene.sceneId);
   return {
@@ -211,13 +214,13 @@ async function finalRenderSlicePreview(project, scene, { canRender, signal } = {
  * Never invokes an external AI provider; only reads cached segments or slices
  * the already-rendered final video on disk.
  */
-export async function getShotFinalPreview(projectId, sceneId, { signal, ...options } = {}) {
+export async function getShotFinalPreview(projectId, sceneId, { signal, extract = true, ...options } = {}) {
   const { project, scene } = await loadProjectAndScene(projectId, sceneId);
   const mode = project.composition?.mode || 'concat';
   if (mode === 'composed') {
     const cachedSegment = await composedShotPreview(project, scene, options);
     if (cachedSegment) return cachedSegment;
-    return finalRenderSlicePreview(project, scene, { canRender: true, signal });
+    return finalRenderSlicePreview(project, scene, { canRender: true, signal, extract });
   }
   if (mode === 'document') {
     if (!hasTimedSongSpan(scene)) {
@@ -245,9 +248,9 @@ export async function getShotFinalPreview(projectId, sceneId, { signal, ...optio
         fps,
       };
     }
-    return finalRenderSlicePreview(project, scene, { canRender: true, signal });
+    return finalRenderSlicePreview(project, scene, { canRender: true, signal, extract });
   }
-  return finalRenderSlicePreview(project, scene, { canRender: false, signal });
+  return finalRenderSlicePreview(project, scene, { canRender: false, signal, extract });
 }
 
 /**

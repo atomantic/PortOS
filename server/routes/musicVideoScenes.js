@@ -53,6 +53,7 @@ import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import { announceRunwayTakeSpend, renderedTakeCost } from '../services/musicVideo/render/renderSpend.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../lib/film/takeRepair/takeRepairPinValidation.js';
 import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../services/musicVideo/shots/takeRepairPins.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 
 const router = Router();
 
@@ -132,7 +133,7 @@ router.post('/:id/scenes/:sceneId/download', asyncHandler(async (req, res, next)
 router.get('/:id/scenes/:sceneId/final-preview', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { getShotFinalPreview } = await import('../services/musicVideo/shots/shotFinalPreview.js');
-  res.json(await getShotFinalPreview(req.params.id, req.params.sceneId));
+  res.json(await getShotFinalPreview(req.params.id, req.params.sceneId, { extract: requestHasHostControl(req) }));
 }));
 
 router.post('/:id/scenes/:sceneId/final-preview', asyncHandler(async (req, res) => {

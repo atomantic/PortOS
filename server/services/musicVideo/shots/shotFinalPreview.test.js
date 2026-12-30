@@ -57,6 +57,8 @@ const { shotSegmentDir } = await import('../render/shotSegmentPaths.js');
 const { shotSegmentFile } = await import('../render/shotRenderJobs.js');
 const { getShotFinalPreview, renderShotFinalPreview } = await import('./shotFinalPreview.js');
 
+afterAll(cleanupTempDataRoots);
+
 describe.skipIf(!available)('shotFinalPreview', () => {
   beforeAll(() => {
     mkdirSync(PATHS.videos, { recursive: true });
@@ -71,8 +73,6 @@ describe.skipIf(!available)('shotFinalPreview', () => {
       join(PATHS.videos, 'final.mp4'),
     ]);
   });
-
-  afterAll(cleanupTempDataRoots);
 
   beforeEach(() => {
     state.project = null;
@@ -183,5 +183,30 @@ describe.skipIf(!available)('shotFinalPreview', () => {
     expect(await getShotFinalPreview('mv-doc-2', 'untimed')).toEqual({ available: false, reason: 'untimed', canRender: false });
     expect(await getShotFinalPreview('mv-doc-2', 'timed')).toEqual({ available: false, reason: 'no-final-render', canRender: true });
     await expect(getShotFinalPreview('mv-doc-2', 'missing')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
+  });
+});
+
+describe('shotFinalPreview extract: false defense-in-depth', () => {
+  beforeEach(() => {
+    mkdirSync(PATHS.videos, { recursive: true });
+    writeFileSync(join(PATHS.videos, 'final-readonly.mp4'), 'stub-final-render');
+    state.historyItem = { id: 'final-readonly', filename: 'final-readonly.mp4', fps: 24, numFrames: 72, songStartSec: 0 };
+    state.composedPlan = null;
+    state.encodeDocumentCalls = 0;
+  });
+
+  it('returns not-cached without creating directories or spawning ffmpeg on a cache miss when extract is false', async () => {
+    state.project = {
+      id: 'mv-readonly-miss',
+      composition: { mode: 'document' },
+      renderHistoryId: 'final-readonly',
+      scenes: [{ sceneId: 'shot-a', startSec: 0, endSec: 1, videoHistoryId: 'clip-a' }],
+    };
+    const segDir = shotSegmentDir('mv-readonly-miss');
+    expect(existsSync(segDir)).toBe(false);
+
+    const preview = await getShotFinalPreview('mv-readonly-miss', 'shot-a', { extract: false });
+    expect(preview).toEqual({ available: false, reason: 'not-cached', canRender: false });
+    expect(existsSync(segDir)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { request } from '../lib/testHelper.js';
-import { expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -33,6 +33,7 @@ const effects = vi.hoisted(() => {
     checkOverlayTextInBackground: vi.fn(),
     startDependencyRepair: resolves({ project }),
     getDependencyImpact: resolves({ shots: [], evidence: [] }),
+    getShotFinalPreview: resolves({ available: true, source: 'final-render', stale: false, staleReasons: [], canRender: true, name: 'shot-preview-example.mp4', url: '/api/music-video/example-project/shot-renders/shot-preview-example.mp4' }),
     getPublishKitCropPreview: resolves({ renderHistoryId: 'render-1', filename: 'final.mp4', width: 1920, height: 1080, startSec: 0, endSec: 15 }),
     describePublishFrameSource: resolves({ kind: 'final', src: '/api/music-video/example-project/publish-kit/video?render=render-1', durationSec: 30, fps: 24, mirrored: false }),
     reviewArtifact: resolves({ project }),
@@ -178,6 +179,10 @@ vi.mock('../services/musicVideo/vocalStem.js', async (importOriginal) => ({
   ...await importOriginal(),
   attachVocalStem: effects.attachVocalStem,
 }));
+vi.mock('../services/musicVideo/shots/shotFinalPreview.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getShotFinalPreview: effects.getShotFinalPreview,
+}));
 
 import musicVideoRoutes from './musicVideo/index.js';
 
@@ -217,6 +222,8 @@ const operations = [
   ['post', `${PROJECT}/dependency-repairs`, { basis: 'example-basis' }, effects.startDependencyRepair, 201],
   // The preview decodes the song master with ffmpeg (#13097).
   ['get', `${PROJECT}/dependency-impact`, undefined, effects.getDependencyImpact, 200],
+  // Extracts a shot slice from the final render with ffmpeg on cache misses.
+  ['get', `${PROJECT}/scenes/example-scene/final-preview`, undefined, effects.getShotFinalPreview, 200],
   // Both publish-kit previews probe the final render or shot clip with ffprobe.
   ['get', `${PROJECT}/publish-kit/crop-preview`, undefined, effects.getPublishKitCropPreview, 200],
   ['get', `${PROJECT}/publish-kit/frame-source`, undefined, effects.describePublishFrameSource, 200],
@@ -271,6 +278,30 @@ describe('Music Video pre-guard writes behind the default-deny gate (#13055, #16
       [`${PROJECT}/publish-kit/crop-preview`, effects.getPublishKitCropPreview],
       [`${PROJECT}/publish-kit/frame-source`, effects.describePublishFrameSource],
     ]) await expectRemoteRefusal(mounts, ['get', path, undefined, effect]);
+  });
+
+  it('refuses shot final-preview reads from remote callers and managed-app credentials, and allows operator sessions', async () => {
+    const path = `${PROJECT}/scenes/example-scene/final-preview`;
+    await expectRemoteRefusal(mounts, ['get', path, undefined, effects.getShotFinalPreview]);
+
+    const managed = await callRoute(
+      await hostControlApp('127.0.0.1', mounts),
+      ['get', path],
+      { Authorization: 'Bearer mu1_example' },
+    );
+    expect([managed.status, managed.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(effects.getShotFinalPreview).not.toHaveBeenCalled();
+
+    const { createSession } = await import('../services/auth.js');
+    auth.enabled = true;
+    const operator = await createSession();
+    const allowed = await callRoute(
+      await hostControlApp(REMOTE_ADDRESS, mounts),
+      ['get', path],
+      { Authorization: `Bearer ${operator.token}` },
+    );
+    expect(allowed.status).toBe(200);
+    expect(effects.getShotFinalPreview).toHaveBeenCalledWith('example-project', 'example-scene', { extract: true });
   });
 
   it('refuses a remote composition import or vocal-stem upload and starts the overlay check for a local import', async () => {
