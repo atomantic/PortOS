@@ -150,6 +150,341 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
     expect(await svc.listIssues({ withHistory: false })).toHaveLength(4);
   });
 
+  it('listSummariesBySeries projects metadata, cover, and hasTextContent without stage bodies', async () => {
+    const cover = { script: 'front', filename: 'cov-1.png', proofImage: null, finalImage: null };
+    await db.writeRaw('iss-text', I('iss-text', {
+      number: 2,
+      title: 'With Text',
+      status: 'needs-review',
+      seasonId: 'sea-1',
+      arcPosition: 2,
+      arcRole: 'climax',
+      stages: {
+        prose: { input: '   ', output: 'Draft prose body', runHistory: [{ runId: 'r1', output: 'old' }] },
+        comicPages: { cover, pages: [{ pageNumber: 1, prompt: 'huge' }] },
+      },
+    }));
+    await db.writeRaw('iss-blank', I('iss-blank', {
+      number: 1,
+      title: 'Blank Text',
+      stages: {
+        idea: { input: ' \n\t ', output: '' },
+        comicPages: { pages: [{ pageNumber: 1 }] },
+        audio: { lines: [{ text: 'spoken' }] },
+      },
+    }));
+    await db.writeRaw('iss-deleted', I('iss-deleted', { deleted: true, deletedAt: '2026-02-02T00:00:00.000Z' }));
+    await db.writeRaw('iss-other', I('iss-other', { seriesId: 'ser-2' }));
+
+    const rows = await db.listSummariesBySeries('ser-1');
+    expect(rows.map((r) => r.id).sort()).toEqual(['iss-blank', 'iss-text']);
+    const withText = rows.find((r) => r.id === 'iss-text');
+    expect(withText).not.toHaveProperty('stages');
+    expect(withText).toMatchObject({
+      id: 'iss-text',
+      seriesId: 'ser-1',
+      number: 2,
+      title: 'With Text',
+      status: 'needs-review',
+      seasonId: 'sea-1',
+      arcPosition: 2,
+      arcRole: 'climax',
+      cover,
+      hasTextContent: true,
+    });
+    const blank = rows.find((r) => r.id === 'iss-blank');
+    expect(blank).not.toHaveProperty('stages');
+    expect(blank.cover).toBeNull();
+    expect(blank.hasTextContent).toBe(false);
+  });
+
+  it('listSummariesBySeries tolerates malformed stages and cover containers', async () => {
+    const malformed = [
+      null,
+      [],
+      'invalid',
+      { idea: [], comicPages: [] },
+      { idea: 'invalid', comicPages: { cover: 'not-an-object' } },
+      { prose: { input: 123, output: ['nope'] }, comicPages: { cover: [] } },
+    ];
+    for (const [n, stages] of malformed.entries()) {
+      await db.writeRaw(`iss-sum-bad-${n}`, I(`iss-sum-bad-${n}`, { number: n + 1, stages }));
+    }
+    const rows = await db.listSummariesBySeries('ser-1');
+    expect(rows).toHaveLength(malformed.length);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('stages');
+      expect(row.cover).toBeNull();
+      expect(row.hasTextContent).toBe(false);
+    }
+  });
+
+  it('listSummariesBySeries matches full listIssues and file backend on non-string titles, mismatched mirrors/deleted flags, and Unicode whitespace', async () => {
+    const svc = await import('../issueCrud.js');
+    const { sanitizeIssueSummary } = await import('../issuesShared.js');
+    const { TEXT_STAGE_IDS } = await import('../../../lib/pipeline/pipelineStages.js');
+    // All 25 ECMAScript String.prototype.trim() code points (WhiteSpace + LineTerminator).
+    const allJsWhitespace = '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+    expect(allJsWhitespace.trim()).toBe('');
+
+    const insertRow = async ({
+      id, seriesId = 'ser-1', number = 1, status = 'draft', seasonId = null,
+      ephemeral = false, deleted = false, data,
+    }) => {
+      await query(
+        `INSERT INTO pipeline_issues (id, series_id, number, status, season_id, ephemeral, deleted, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+        [id, seriesId, number, status, seasonId, ephemeral, deleted, JSON.stringify(data)],
+      );
+    };
+
+    // 1. Numeric title 999 must be rejected (NOT coerced to '999').
+    await insertRow({
+      id: 'iss-num-title',
+      data: { id: 'iss-num-title', seriesId: 'ser-1', number: 1, title: 999, createdAt: '2026-04-01T00:00:00.000Z' },
+    });
+    // 2. Mismatched mirror columns (number/status/season_id/ephemeral) + numeric createdAt/updatedAt.
+    await insertRow({
+      id: 'iss-mirror-drift',
+      number: 9,
+      status: 'running',
+      seasonId: 'sea-mirror',
+      ephemeral: true,
+      data: {
+        id: 'iss-mirror-drift',
+        seriesId: 'ser-1',
+        title: 'Mirror Drift',
+        createdAt: 12345,
+        updatedAt: 67890,
+      },
+    });
+    // 3. Mirror deleted=TRUE while JSONB deleted=false and ephemeral=true (mirror ephemeral=FALSE).
+    await insertRow({
+      id: 'iss-live-mirror-del',
+      number: 2,
+      ephemeral: false,
+      deleted: true,
+      data: {
+        id: 'iss-live-mirror-del',
+        seriesId: 'ser-1',
+        number: 2,
+        title: 'Live Despite Mirror Deleted',
+        ephemeral: true,
+        deleted: false,
+        createdAt: '2026-04-02T00:00:00.000Z',
+        updatedAt: '2026-04-02T00:00:00.000Z',
+      },
+    });
+    // 4. Mirror deleted=FALSE while JSONB deleted=true -> must be excluded.
+    await insertRow({
+      id: 'iss-json-del',
+      number: 3,
+      deleted: false,
+      data: {
+        id: 'iss-json-del',
+        seriesId: 'ser-1',
+        number: 3,
+        title: 'Deleted In JSON',
+        deleted: true,
+        createdAt: '2026-04-03T00:00:00.000Z',
+      },
+    });
+    // 5. Truthy non-boolean deleted ('yes') -> sanitizeSoftDeleteFields treats as live.
+    await insertRow({
+      id: 'iss-truthy-del',
+      number: 4,
+      deleted: false,
+      data: {
+        id: 'iss-truthy-del',
+        seriesId: 'ser-1',
+        number: 4,
+        title: 'Truthy Non-Bool Deleted',
+        deleted: 'yes',
+        createdAt: '2026-04-04T00:00:00.000Z',
+        updatedAt: '2026-04-04T00:00:00.000Z',
+      },
+    });
+    // 6. Mirror series_id='ser-1' while JSONB seriesId='ser-other' -> must be excluded.
+    await insertRow({
+      id: 'iss-wrong-ser',
+      seriesId: 'ser-1',
+      number: 5,
+      data: {
+        id: 'iss-wrong-ser',
+        seriesId: 'ser-other',
+        number: 5,
+        title: 'Wrong JSON Series',
+        createdAt: '2026-04-05T00:00:00.000Z',
+      },
+    });
+    // 7. Missing JSONB id while mirror id is set -> must be excluded.
+    await insertRow({
+      id: 'iss-missing-id',
+      number: 6,
+      data: {
+        seriesId: 'ser-1',
+        number: 6,
+        title: 'Missing JSON ID',
+        createdAt: '2026-04-06T00:00:00.000Z',
+      },
+    });
+    // 8. BOM-only & all-25-ECMAScript-whitespace stage content -> hasTextContent: false.
+    await insertRow({
+      id: 'iss-bom-only',
+      number: 7,
+      data: {
+        id: 'iss-bom-only',
+        seriesId: 'ser-1',
+        number: 7,
+        title: 'BOM Only Stage',
+        createdAt: '2026-04-07T00:00:00.000Z',
+        updatedAt: '2026-04-07T00:00:00.000Z',
+        stages: {
+          idea: { input: '\ufeff', output: allJsWhitespace },
+          prose: { input: '\u00a0\u2028\u2029\u3000', output: '\ufeff' },
+        },
+      },
+    });
+    // 9. Literal 'v' wrapped in Unicode whitespace -> hasTextContent: true (guards against \v bug).
+    await insertRow({
+      id: 'iss-literal-v',
+      number: 8,
+      data: {
+        id: 'iss-literal-v',
+        seriesId: 'ser-1',
+        number: 8,
+        title: 'Literal V Stage',
+        createdAt: '2026-04-08T00:00:00.000Z',
+        updatedAt: '2026-04-08T00:00:00.000Z',
+        stages: {
+          teleplay: { input: '', output: `${allJsWhitespace}v${allJsWhitespace}` },
+        },
+      },
+    });
+
+    // Freeze Date only (leave real timers intact for PostgreSQL I/O) for createdAt fallback parity.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'));
+    try {
+      const pgSummaries = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      const pgFull = await svc.listIssues({ seriesId: 'ser-1', withHistory: false });
+
+      const projectFullToSummary = (iss) => ({
+        id: iss.id,
+        seriesId: iss.seriesId,
+        number: iss.number,
+        title: iss.title,
+        status: iss.status,
+        seasonId: iss.seasonId,
+        arcPosition: iss.arcPosition,
+        arcRole: iss.arcRole,
+        createdAt: iss.createdAt,
+        updatedAt: iss.updatedAt,
+        ...(iss.ephemeral === true ? { ephemeral: true } : {}),
+        cover: iss.stages?.comicPages?.cover ?? null,
+        hasTextContent: TEXT_STAGE_IDS.some((sid) => (
+          (typeof iss.stages?.[sid]?.input === 'string' && iss.stages[sid].input.trim().length > 0)
+          || (typeof iss.stages?.[sid]?.output === 'string' && iss.stages[sid].output.trim().length > 0)
+        )),
+      });
+
+      const expectedFromFull = pgFull.map(projectFullToSummary);
+      expect(pgSummaries).toEqual(expectedFromFull);
+      expect(pgSummaries.map((i) => i.id)).toEqual([
+        'iss-mirror-drift',
+        'iss-live-mirror-del',
+        'iss-truthy-del',
+        'iss-bom-only',
+        'iss-literal-v',
+      ]);
+
+      // Verify specific edge cases explicitly.
+      const drift = pgSummaries.find((i) => i.id === 'iss-mirror-drift');
+      expect(drift).toMatchObject({
+        number: 0,
+        status: 'draft',
+        seasonId: null,
+        createdAt: '2026-05-01T00:00:00.000Z',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      });
+      expect(drift).not.toHaveProperty('ephemeral');
+      expect(pgSummaries.find((i) => i.id === 'iss-live-mirror-del').ephemeral).toBe(true);
+      expect(pgSummaries.find((i) => i.id === 'iss-bom-only').hasTextContent).toBe(false);
+      expect(pgSummaries.find((i) => i.id === 'iss-literal-v').hasTextContent).toBe(true);
+
+      // Pagination total/items parity after dropping invalid rows before slice.
+      const pgPage = await svc.listIssueSummaries({ seriesId: 'ser-1', offset: 1, limit: 2, paginated: true });
+      const fullPage = await svc.listIssues({ seriesId: 'ser-1', offset: 1, limit: 2, paginated: true, withHistory: false });
+      expect(pgPage).toEqual({
+        items: fullPage.items.map(projectFullToSummary),
+        total: fullPage.total,
+        offset: 1,
+        limit: 2,
+      });
+
+      // Direct file-backend parity on the exact same raw records.
+      const { mkdtemp, rm } = await import('node:fs/promises');
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      const { createCollectionStore } = await import('../../../lib/collectionStore.js');
+      const raw = await db.listRawBySeries('ser-1');
+      const tmpDir = await mkdtemp(join(tmpdir(), 'portos-series-summary-parity-'));
+      try {
+        const cs = createCollectionStore({ dir: tmpDir, type: 'pipelineIssues', schemaVersion: 1 });
+        for (const [idx, rec] of raw.entries()) await cs.saveOneNow(rec.id || `raw-missing-${idx}`, rec);
+        const fileRaw = (await Promise.all((await cs.listIds()).map((id) => cs.loadOneRaw(id)))).filter(Boolean);
+        const fileSummaries = fileRaw
+          .filter((r) => r && typeof r === 'object' && r.deleted !== true && r.seriesId === 'ser-1')
+          .map((r) => sanitizeIssueSummary({
+            id: r.id,
+            seriesId: r.seriesId,
+            number: r.number,
+            title: r.title,
+            status: r.status,
+            seasonId: r.seasonId,
+            arcPosition: r.arcPosition,
+            arcRole: r.arcRole,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+            deleted: r.deleted,
+            ephemeral: r.ephemeral,
+            cover: r.stages?.comicPages?.cover ?? null,
+            hasTextContent: TEXT_STAGE_IDS.some((sid) => (
+              (typeof r.stages?.[sid]?.input === 'string' && r.stages[sid].input.trim().length > 0)
+              || (typeof r.stages?.[sid]?.output === 'string' && r.stages[sid].output.trim().length > 0)
+            )),
+          }))
+          .filter((i) => i != null && i.seriesId === 'ser-1')
+          .sort((a, b) => (a.number || 0) - (b.number || 0));
+        expect(pgSummaries).toEqual(fileSummaries);
+      } finally {
+        await rm(tmpDir, { recursive: true, force: true });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('plans listSummariesBySeries using idx_issues_series_all', async () => {
+    await query(`INSERT INTO pipeline_issues (id, series_id, number)
+      SELECT 'iss-sum-plan-' || n, 'ser-sum-plan-' || n, 1 FROM generate_series(1, 10000) AS n`);
+    await db.writeRaw('iss-sum-target', I('iss-sum-target', { seriesId: 'ser-sum-target', number: 1 }));
+    await query('ANALYZE pipeline_issues');
+
+    const querySpy = vi.spyOn(dbConnection, 'query');
+    try {
+      const rows = await db.listSummariesBySeries('ser-sum-target');
+      expect(rows).toHaveLength(1);
+      expect(querySpy).toHaveBeenCalledTimes(1);
+      const [sql, params] = querySpy.mock.calls[0];
+      const { rows: planRows } = await query(`EXPLAIN ${sql}`, params);
+      const plan = planRows.map((r) => r['QUERY PLAN']).join('\n');
+      expect(plan).toMatch(/(?:Index Scan using|Bitmap Index Scan on) idx_issues_series_all\b/);
+    } finally {
+      querySpy.mockRestore();
+    }
+  });
+
   it('upsert updates the record and the mirror columns (series_id/number/status)', async () => {
     await db.writeRaw('iss-1', I('iss-1', { number: 1, status: 'draft' }));
     await db.writeRaw('iss-1', I('iss-1', { number: 3, status: 'shipped', updatedAt: '2026-03-03T00:00:00.000Z' }));

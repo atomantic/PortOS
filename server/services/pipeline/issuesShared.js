@@ -630,7 +630,7 @@ const sanitizeStages = (raw = {}) => {
   return out;
 };
 
-const sanitizeIssue = (raw) => {
+const sanitizeIssueMetadata = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
   if (!isStr(raw.id) || !raw.id) return null;
   if (!isStr(raw.seriesId) || !raw.seriesId) return null;
@@ -679,7 +679,6 @@ const sanitizeIssue = (raw) => {
     lengthProfile,
     pageTarget,
     minutesTarget,
-    stages: sanitizeStages(raw.stages || {}),
     // Share-bucket provenance — present on imported records, absent on locally-authored ones.
     origin: sanitizeOrigin(raw.origin),
     createdAt,
@@ -691,6 +690,42 @@ const sanitizeIssue = (raw) => {
     // series push payload from carrying it (sanitizeRecordForWire drops it
     // and the series's bundled-issues filter discards the null entry).
     ...(raw.ephemeral === true ? { ephemeral: true } : {}),
+  };
+};
+
+const sanitizeIssue = (raw) => {
+  const meta = sanitizeIssueMetadata(raw);
+  if (!meta) return null;
+  const { origin, createdAt, updatedAt, deleted, deletedAt, ephemeral, ...head } = meta;
+  return {
+    ...head,
+    stages: sanitizeStages(raw.stages || {}),
+    origin,
+    createdAt,
+    updatedAt,
+    deleted,
+    deletedAt,
+    ...(ephemeral === true ? { ephemeral: true } : {}),
+  };
+};
+
+const sanitizeIssueSummary = (raw) => {
+  const meta = sanitizeIssueMetadata(raw);
+  if (!meta || meta.deleted) return null;
+  return {
+    id: meta.id,
+    seriesId: meta.seriesId,
+    number: meta.number,
+    title: meta.title,
+    status: meta.status,
+    seasonId: meta.seasonId,
+    arcPosition: meta.arcPosition,
+    arcRole: meta.arcRole,
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+    ...(meta.ephemeral === true ? { ephemeral: true } : {}),
+    cover: sanitizeCoverLike(raw.cover),
+    hasTextContent: raw.hasTextContent === true,
   };
 };
 
@@ -751,6 +786,7 @@ export {
   saveIssuesNow,
   renumberInline,
   sanitizeIssue,
+  sanitizeIssueSummary,
   sanitizeTextStage,
   sanitizeVisualStage,
   sanitizeAudioStage,

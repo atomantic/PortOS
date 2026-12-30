@@ -16,7 +16,7 @@ import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import * as seriesSvc from './series.js';
 import {
   store, queueSeriesIssuesWrite, queueIssueSeriesWrites, queueIssueInsert, readState, readStateForSeries,
-  saveIssueNow, saveIssuesNow, renumberInline, sanitizeIssue,
+  saveIssueNow, saveIssuesNow, renumberInline, sanitizeIssue, sanitizeIssueSummary,
   snapshotRunHistory, ISSUE_ID_RE,
   ERR_NOT_FOUND, ERR_VALIDATION, ERR_DUPLICATE, ERR_SEASON_LOCKED, ERR_ARC_POSITION_CONFLICT,
   TITLE_MAX, SERIES_ID_MAX, ISSUES_PER_RESPONSE_MAX, ISSUE_STATUSES, issueError as codedError,
@@ -68,6 +68,35 @@ const normalizeRecentSummary = (row, seriesNames) => {
   const seriesName = isNonBlankStr(rawSeriesName) ? rawSeriesName : null;
   return { id: row.id, seriesId, seriesName, number, title, status, updatedAt };
 };
+
+/**
+ * Compact per-series issue summaries (metadata + cover + hasTextContent, no
+ * stage bodies) for list views and live refreshes. Excludes soft-deleted
+ * issues, sorts by `number`, and mirrors `listIssues` pagination.
+ */
+export async function listIssueSummaries({
+  seriesId,
+  offset = 0,
+  limit = ISSUES_PER_RESPONSE_MAX,
+  paginated = false,
+} = {}) {
+  const raw = await store().listSummariesBySeries(seriesId);
+  const live = raw
+    .map(sanitizeIssueSummary)
+    .filter((i) => i != null && i.seriesId === seriesId);
+  const sorted = [...live].sort((a, b) => (a.number || 0) - (b.number || 0));
+  const safeLimit = Math.min(Math.max(1, limit), ISSUES_PER_RESPONSE_MAX);
+  const safeOffset = Math.max(0, offset);
+  if (paginated) {
+    return {
+      items: sorted.slice(safeOffset, safeOffset + safeLimit),
+      total: sorted.length,
+      offset: safeOffset,
+      limit: safeLimit,
+    };
+  }
+  return sorted.slice(0, ISSUES_PER_RESPONSE_MAX);
+}
 
 /**
  * The most recently edited live issues across every series, as list-row summaries (no stage bodies or history),

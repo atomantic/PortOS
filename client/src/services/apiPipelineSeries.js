@@ -73,7 +73,7 @@ export { TITLE_LOGO_MAX as SERIES_TITLE_LOGO_MAX } from '../../../server/lib/sto
 
 // ---- Issues ----
 export const listPipelineIssues = (seriesId, options = {}) =>
-  request(`/pipeline/series/${encodeURIComponent(seriesId)}/issues`, options);
+  request(`/pipeline/series/${encodeURIComponent(seriesId)}/issues?view=summary`, options);
 
 // The most recently edited issues across every series, `{ items, total }`; `status` is a comma list of issue statuses.
 export const listRecentPipelineIssues = ({ limit, status } = {}, options = {}) =>

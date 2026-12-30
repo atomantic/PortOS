@@ -698,6 +698,138 @@ describe('pipeline issues service', () => {
     });
   });
 
+  describe('listIssueSummaries', () => {
+    it('projects metadata, sanitized cover, and hasTextContent without stage bodies', async () => {
+      const a = await svc.createIssue({
+        seriesId: 'ser-1',
+        title: 'First',
+        stages: {
+          idea: { output: 'Beat sheet content' },
+          comicPages: { cover: { script: 'Front cover', filename: 'cov-a.png' } },
+        },
+      });
+      const b = await svc.createIssue({
+        seriesId: 'ser-1',
+        title: 'Second',
+        stages: {
+          prose: { input: '   \n ', output: '' },
+          comicPages: { pages: [{ pageNumber: 1 }] },
+        },
+      });
+      const dead = await svc.createIssue({ seriesId: 'ser-1', title: 'Deleted' });
+      await svc.deleteIssue(dead.id);
+      await svc.createIssue({ seriesId: 'ser-2', title: 'Other Series' });
+
+      const summaries = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      expect(summaries.map((i) => i.id)).toEqual([a.id, b.id]);
+      expect(summaries[0]).not.toHaveProperty('stages');
+      expect(summaries[0]).toMatchObject({
+        id: a.id,
+        seriesId: 'ser-1',
+        number: 1,
+        title: 'First',
+        hasTextContent: true,
+        cover: expect.objectContaining({ script: 'Front cover', filename: 'cov-a.png' }),
+      });
+      expect(summaries[1]).not.toHaveProperty('stages');
+      expect(summaries[1]).toMatchObject({
+        id: b.id,
+        seriesId: 'ser-1',
+        number: 2,
+        title: 'Second',
+        hasTextContent: false,
+        cover: null,
+      });
+    });
+
+    it('supports pagination and sorts by issue number', async () => {
+      const first = await svc.createIssue({ seriesId: 'ser-1', title: 'One', number: 1 });
+      const second = await svc.createIssue({ seriesId: 'ser-1', title: 'Two', number: 2 });
+      const third = await svc.createIssue({ seriesId: 'ser-1', title: 'Three', number: 3 });
+
+      const page = await svc.listIssueSummaries({ seriesId: 'ser-1', offset: 1, limit: 1, paginated: true });
+      expect(page).toEqual({
+        items: [expect.objectContaining({ id: second.id, number: 2 })],
+        total: 3,
+        offset: 1,
+        limit: 1,
+      });
+      expect(page.items[0]).not.toHaveProperty('stages');
+
+      const all = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      expect(all.map((i) => i.id)).toEqual([first.id, second.id, third.id]);
+    });
+
+    it('handles malformed stages from raw store records without throwing', async () => {
+      const store = svc.issueStore();
+      await store.saveOneNow('iss-raw-malformed', {
+        id: 'iss-raw-malformed',
+        seriesId: 'ser-1',
+        number: 1,
+        title: 'Malformed Raw',
+        stages: 'corrupt',
+      });
+
+      const summaries = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({
+        id: 'iss-raw-malformed',
+        title: 'Malformed Raw',
+        cover: null,
+        hasTextContent: false,
+      });
+      expect(summaries[0]).not.toHaveProperty('stages');
+    });
+
+    it('matches listIssues parity on legacy non-string titles, non-string timestamps, truthy deleted, and Unicode whitespace', async () => {
+      const store = svc.issueStore();
+      const allJsWhitespace = '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+      await store.saveOneNow('iss-num-title', {
+        id: 'iss-num-title', seriesId: 'ser-1', number: 1, title: 999,
+      });
+      await store.saveOneNow('iss-num-ts', {
+        id: 'iss-num-ts', seriesId: 'ser-1', number: 2, title: 'Numeric TS',
+        createdAt: 12345, updatedAt: 67890,
+        stages: { idea: { input: '\ufeff', output: allJsWhitespace } },
+      });
+      await store.saveOneNow('iss-truthy-del', {
+        id: 'iss-truthy-del', seriesId: 'ser-1', number: 3, title: 'Truthy Deleted',
+        deleted: 'yes',
+        createdAt: '2026-04-03T00:00:00.000Z', updatedAt: '2026-04-03T00:00:00.000Z',
+        stages: { prose: { input: '', output: `${allJsWhitespace}v${allJsWhitespace}` } },
+      });
+      await store.saveOneNow('iss-real-del', {
+        id: 'iss-real-del', seriesId: 'ser-1', number: 4, title: 'Real Deleted',
+        deleted: true,
+      });
+
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'));
+      try {
+        const summaries = await svc.listIssueSummaries({ seriesId: 'ser-1' });
+        const full = await svc.listIssues({ seriesId: 'ser-1', withHistory: false });
+        expect(summaries.map((i) => i.id)).toEqual(full.map((i) => i.id));
+        expect(summaries.map((i) => i.id)).toEqual(['iss-num-ts', 'iss-truthy-del']);
+        expect(summaries[0]).toMatchObject({
+          id: 'iss-num-ts',
+          createdAt: '2026-05-01T00:00:00.000Z',
+          updatedAt: '2026-05-01T00:00:00.000Z',
+          hasTextContent: false,
+        });
+        expect(summaries[1]).toMatchObject({
+          id: 'iss-truthy-del',
+          hasTextContent: true,
+        });
+
+        const page = await svc.listIssueSummaries({ seriesId: 'ser-1', offset: 0, limit: 1, paginated: true });
+        expect(page.total).toBe(2);
+        expect(page.items.map((i) => i.id)).toEqual(['iss-num-ts']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('listRecentIssues', () => {
     it('projects recent live issues via listRecentSummaries without calling loadAll or listSeriesSummaries', async () => {
       const alpha = await seriesSvc.createSeries({ name: 'Alpha' });

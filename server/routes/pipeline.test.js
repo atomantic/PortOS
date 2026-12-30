@@ -339,6 +339,35 @@ describe('pipeline series and issue routes', () => {
       expect(items.find((i) => i.id === issueId).stages.idea.runHistory).toEqual([]);
       spy.mockRestore();
     });
+
+    it.each([
+      ['non-paginated', '?view=summary', (body) => body],
+      ['paginated', '?view=summary&offset=0&limit=10', (body) => body.items],
+    ])('GET /series/:id/issues (%s) returns compact summaries without stage bodies', async (_label, qs, pickItems) => {
+      const app = makeApp();
+      const { seriesId, issueId } = await seedIssueWithHistory(app);
+      const empty = await request(app).post(`/api/pipeline/series/${seriesId}/issues`).send({ title: 'Empty' });
+      expect(empty.status).toBe(201);
+
+      const r = await request(app).get(`/api/pipeline/series/${seriesId}/issues${qs}`);
+      expect(r.status).toBe(200);
+      const items = pickItems(r.body);
+      expect(items).toHaveLength(2);
+      const populated = items.find((i) => i.id === issueId);
+      const blank = items.find((i) => i.id === empty.body.id);
+      expect(populated).not.toHaveProperty('stages');
+      expect(populated).toMatchObject({ id: issueId, cover: null, hasTextContent: true });
+      expect(blank).not.toHaveProperty('stages');
+      expect(blank).toMatchObject({ id: empty.body.id, cover: null, hasTextContent: false });
+    });
+
+    it('GET /series/:id/issues rejects invalid view values with 400', async () => {
+      const app = makeApp();
+      const ser = await request(app).post('/api/pipeline/series').send({ name: 'S', universeId: 'u-test' });
+      const r = await request(app).get(`/api/pipeline/series/${ser.body.id}/issues?view=invalid`);
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe('VALIDATION_ERROR');
+    });
   });
 
   // -----------------------

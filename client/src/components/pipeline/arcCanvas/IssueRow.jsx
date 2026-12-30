@@ -15,7 +15,7 @@ const ISSUE_STATUS_COLORS = {
 };
 
 function issueCoverRecord(issue) {
-  return issue?.stages?.comicPages?.cover || null;
+  return issue?.cover ?? issue?.stages?.comicPages?.cover ?? null;
 }
 
 export default function IssueRow({ issue, seasons, onIssuesUpdate }) {

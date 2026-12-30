@@ -17,7 +17,7 @@
 import { query } from '../../../lib/db.js';
 import { JS_WHITESPACE_TRIM_SQL } from '../../../lib/db/schema/pipeline.js';
 import { createJsonbLeafDb } from '../../../lib/jsonbLeafDb.js';
-import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
+import { PIPELINE_STAGE_IDS, TEXT_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 import {
   ISSUE_STATUSES,
   ISSUE_TITLE_MAX,
@@ -106,6 +106,63 @@ export async function listRawBySeriesIds(seriesIds, { withHistory = true } = {})
     [seriesIds],
   );
   return rows.map((r) => r.data);
+}
+
+// Guard every JSONB traversal with jsonb_typeof so malformed legacy `stages`
+// containers (null, array, primitive) never throw and match LEAN_DATA tolerance.
+// Uses JS_WHITESPACE_TRIM_SQL + btrim so BOM and all 25 ECMAScript trim() code
+// points match JS String.prototype.trim() (PostgreSQL regex `\S` treats BOM as
+// non-whitespace).
+const HAS_TEXT_CONTENT_SQL = `COALESCE(
+  jsonb_typeof(data) = 'object' AND jsonb_typeof(data->'stages') = 'object' AND (
+    ${TEXT_STAGE_IDS.map((stageId) => `(
+      jsonb_typeof(data->'stages'->'${stageId}') = 'object' AND (
+        (jsonb_typeof(data->'stages'->'${stageId}'->'input') = 'string' AND btrim(data->'stages'->'${stageId}'->>'input', ${JS_WHITESPACE_TRIM_SQL}) <> '')
+        OR (jsonb_typeof(data->'stages'->'${stageId}'->'output') = 'string' AND btrim(data->'stages'->'${stageId}'->>'output', ${JS_WHITESPACE_TRIM_SQL}) <> '')
+      )
+    )`).join(' OR ')}
+  ),
+  FALSE
+)`;
+
+const SUMMARY_COVER_SQL = `CASE
+  WHEN jsonb_typeof(data) = 'object'
+   AND jsonb_typeof(data->'stages') = 'object'
+   AND jsonb_typeof(data->'stages'->'comicPages') = 'object'
+   AND jsonb_typeof(data->'stages'->'comicPages'->'cover') = 'object'
+  THEN data->'stages'->'comicPages'->'cover'
+  ELSE NULL
+END`;
+
+/**
+ * Compact per-series issue summary rows (typed JSONB metadata + cover +
+ * hasTextContent, no stage bodies). Preserves `listRawBySeries`'s scoped
+ * `WHERE series_id = $1` predicate (`idx_issues_series_all`) and excludes only
+ * JSONB `deleted === true` tombstones so mismatched mirror columns and legacy
+ * non-string fields sanitize identically to full `listRawBySeries` reads.
+ */
+export async function listSummariesBySeries(seriesId) {
+  const { rows } = await query(
+    `SELECT data->'id' AS id,
+            data->'seriesId' AS "seriesId",
+            data->'number' AS number,
+            data->'title' AS title,
+            data->'status' AS status,
+            data->'seasonId' AS "seasonId",
+            data->'arcPosition' AS "arcPosition",
+            data->'arcRole' AS "arcRole",
+            data->'createdAt' AS "createdAt",
+            data->'updatedAt' AS "updatedAt",
+            data->'deleted' AS deleted,
+            data->'ephemeral' AS ephemeral,
+            ${SUMMARY_COVER_SQL} AS cover,
+            ${HAS_TEXT_CONTENT_SQL} AS "hasTextContent"
+       FROM pipeline_issues
+      WHERE series_id = $1
+        AND (data->'deleted') IS DISTINCT FROM 'true'::jsonb`,
+    [seriesId],
+  );
+  return rows;
 }
 
 const VALID_STATUS_LITERALS = ISSUE_STATUSES.map((s) => `'${s}'`).join(', ');
