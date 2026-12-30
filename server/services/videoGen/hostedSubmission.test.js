@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { FAL_AUDIO_VIDEO_MODEL } from '../../lib/falVideoModels.js';
+import { GEMINI_OMNI_WEB_MODEL } from '../../lib/geminiWebVideo.js';
+import { buildGoogleVideoRequest } from '../../lib/googleVideoModels.js';
+import { buildHiggsfieldVideoRequest } from '../../lib/higgsfieldVideoModels.js';
+import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
+import { buildVivixVideoRequest } from '../../lib/video/vivixVideoModels.js';
 import { HOSTED_VIDEO_SUBMISSIONS, hostedVideoRetryValidator } from './hostedSubmission.js';
 import { validateRunwayVideoInput } from './runwayVideoInputs.js';
 
@@ -14,6 +19,21 @@ vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
   ...await importOriginal(),
   probeVideoDuration: vi.fn(),
 }));
+
+vi.mock('../../lib/higgsfieldVideoModels.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, buildHiggsfieldVideoRequest: vi.fn((...args) => actual.buildHiggsfieldVideoRequest(...args)) };
+});
+
+vi.mock('../../lib/video/vivixVideoModels.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, buildVivixVideoRequest: vi.fn((...args) => actual.buildVivixVideoRequest(...args)) };
+});
+
+vi.mock('../../lib/googleVideoModels.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, buildGoogleVideoRequest: vi.fn((...args) => actual.buildGoogleVideoRequest(...args)) };
+});
 
 vi.mock('./runwayVideoInputs.js', () => ({
   validateRunwayVideoInput: vi.fn(),
@@ -116,6 +136,103 @@ it('preserves the Higgsfield catalog error code for rejected inputs', async () =
 
   await expect(HOSTED_VIDEO_SUBMISSIONS.higgsfield.stageInputs(ctx))
     .rejects.toMatchObject({ status: 400, code: 'HIGGSFIELD_VIDEO_INPUT_INVALID' });
+});
+
+describe('cutaway musicVideo reference policy and error-code parity', () => {
+  const referenceUpload = { path: '/upload/reference.png' };
+
+  it.each([
+    { backend: 'runway', body: { runwayModelId: 'klingO3_pro' } },
+    { backend: 'google', body: { googleModelId: 'veo-3.1-generate-001' } },
+  ])('skips gallery and uploaded references for $backend Music Video shots while preserving end frames', async ({ backend, body }) => {
+    const ctx = stagingContext({
+      body: {
+        prompt: 'A test shot',
+        ...body,
+        lastImageFile: 'end.png',
+        musicVideo: true,
+        referenceImageFiles: ['missing.png'],
+      },
+      uploads: { referenceImageUpload0: referenceUpload },
+      sourceImagePath: startFrame,
+    });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx))
+      .resolves.toStrictEqual({ lastImagePath: '/gallery/end.png' });
+    expect(resolveGalleryImage).toHaveBeenCalledExactlyOnceWith('end.png');
+    expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { backend: 'higgsfield', body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
+    { backend: 'vivix', body: {} },
+  ])('preserves and stages explicit gallery and uploaded references for $backend Music Video shots', async ({ backend, body }) => {
+    const ctx = stagingContext({
+      body: {
+        prompt: 'A test shot',
+        ...body,
+        musicVideo: { projectId: 'project-1', sceneId: 'scene-1' },
+        referenceImageFiles: ['present.png'],
+      },
+      uploads: { referenceImageUpload0: referenceUpload },
+      sourceImagePath: startFrame,
+      stageUploadDurable: vi.fn(async () => '/staged/reference.png'),
+    });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx)).resolves.toStrictEqual({
+      referenceImagePaths: ['/gallery/present.png', '/staged/reference.png'],
+      uploadedTempPaths: ['/staged/reference.png'],
+    });
+    expect(resolveGalleryImage).toHaveBeenCalledExactlyOnceWith('present.png');
+    expect(ctx.stageUploadDurable).toHaveBeenCalledExactlyOnceWith(referenceUpload, 'reference');
+  });
+
+  it.each([
+    { backend: 'higgsfield', body: { higgsfieldModelId: 'bytedance/seedance-2.5' } },
+    { backend: 'vivix', body: {} },
+  ])('refuses missing explicit gallery references on $backend Music Video shots before staging uploads', async ({ backend, body }) => {
+    const ctx = stagingContext({
+      body: {
+        prompt: 'A test shot',
+        ...body,
+        musicVideo: { projectId: 'project-1', sceneId: 'scene-1' },
+        referenceImageFiles: ['missing.png'],
+      },
+      uploads: { referenceImageUpload0: referenceUpload },
+      sourceImagePath: startFrame,
+    });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx))
+      .rejects.toMatchObject(validationError(/missing\.png.*could not be found/));
+    expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { backend: 'vivix', body: { prompt: 'A test shot', lastImageFile: 'end.png', referenceImageFiles: ['present.png'] }, sourceImagePath: startFrame, code: 'VIVIX_VIDEO_INPUT_INVALID' },
+    { backend: 'google', body: { prompt: 'A test shot', lastImageFile: 'end.png' }, sourceImagePath: null, code: 'GOOGLE_VIDEO_INPUT_INVALID' },
+  ])('preserves the $backend catalog error code for rejected inputs', async ({ backend, body, sourceImagePath, code }) => {
+    const ctx = stagingContext({ body, sourceImagePath });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx))
+      .rejects.toMatchObject({ status: 400, code });
+    expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { backend: 'higgsfield', builder: buildHiggsfieldVideoRequest, error: new Error('Missing code') },
+    { backend: 'higgsfield', builder: buildHiggsfieldVideoRequest, error: Object.assign(new Error('Empty code'), { code: '' }) },
+    { backend: 'vivix', builder: buildVivixVideoRequest, error: new Error('Missing code') },
+    { backend: 'vivix', builder: buildVivixVideoRequest, error: Object.assign(new Error('Empty code'), { code: '' }) },
+    { backend: 'google', builder: buildGoogleVideoRequest, error: new Error('Missing code') },
+    { backend: 'google', builder: buildGoogleVideoRequest, error: Object.assign(new Error('Empty code'), { code: '' }) },
+  ])('normalizes missing or empty dry-run error codes to VALIDATION_ERROR for $backend', async ({ backend, builder, error }) => {
+    vi.mocked(builder).mockImplementationOnce(() => { throw error; });
+    const ctx = stagingContext({ body: { prompt: 'A test shot' } });
+
+    await expect(HOSTED_VIDEO_SUBMISSIONS[backend].stageInputs(ctx))
+      .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR', message: error.message });
+    expect(ctx.stageUploadDurable).not.toHaveBeenCalled();
+  });
 });
 
 describe('fal hosted submission', () => {
@@ -382,6 +499,172 @@ describe('Vivix hosted submission', () => {
     });
 
     await expect(stageInputs(ctx)).resolves.toStrictEqual(expected);
+  });
+});
+
+describe('HOSTED_VIDEO_SUBMISSIONS buildParams parity', () => {
+  it('builds GROK params with aspect-ratio fallback, guidance, and without leaking lastImagePath', () => {
+    const adapter = HOSTED_VIDEO_SUBMISSIONS.grok;
+    const prepared = {
+      grok: { grokPath: '/tools/grok', aspectRatio: '16:9' },
+      lastImagePath: '/gallery/ignored.png',
+      uploadedTempPaths: ['/staged/ref.png'],
+      guidanceImagePath: '/gallery/guide.png',
+    };
+
+    expect(adapter.buildParams({ width: 1280, height: 720 }, prepared)).toStrictEqual({
+      duration: undefined,
+      grokPath: '/tools/grok',
+      aspectRatio: '16:9',
+      width: 1280,
+      height: 720,
+      uploadedTempPaths: ['/staged/ref.png'],
+      guidanceImagePath: '/gallery/guide.png',
+      referenceImagePaths: [],
+    });
+
+    expect(adapter.buildParams({
+      grokDuration: 10,
+      width: 1080,
+      height: 1920,
+      visualConditioning: { render: { parameters: { aspectRatio: '9:16' } } },
+    }, { grok: { grokPath: '/tools/grok', aspectRatio: '16:9' } })).toMatchObject({
+      grokPath: '/tools/grok',
+      aspectRatio: '9:16',
+      width: 1080,
+      height: 1920,
+    });
+  });
+
+  it('builds FAL params with basename clipReferenceLabels unless storyboard guidance owns references', () => {
+    const adapter = HOSTED_VIDEO_SUBMISSIONS.fal;
+    const body = {
+      falModelId: 'bytedance/seedance-2.5/reference-to-video',
+      falDuration: 5,
+      falResolution: '1080p',
+      falGenerateAudio: true,
+      width: 1920,
+      height: 1080,
+      visualConditioning: { render: { parameters: { aspectRatio: '16:9' } } },
+    };
+
+    expect(adapter.buildParams(body, {
+      lastImagePath: '/gallery/end.png',
+      referenceImagePaths: ['/gallery/hero.png', '/staged/prop.png'],
+      uploadedTempPaths: ['/staged/prop.png'],
+    })).toStrictEqual({
+      modelId: 'bytedance/seedance-2.5/reference-to-video',
+      duration: 5,
+      resolution: '1080p',
+      generateAudio: true,
+      lastImagePath: '/gallery/end.png',
+      referenceImagePaths: ['/gallery/hero.png', '/staged/prop.png'],
+      clipReferenceLabels: [{ label: 'hero.png' }, { label: 'prop.png' }],
+      uploadedTempPaths: ['/staged/prop.png'],
+      aspectRatio: '16:9',
+      width: 1920,
+      height: 1080,
+    });
+
+    const guided = adapter.buildParams(body, {
+      referenceImagePaths: ['/gallery/hero.png'],
+      guidanceImagePath: '/gallery/guide.png',
+    });
+    expect(guided).not.toHaveProperty('clipReferenceLabels');
+    expect(guided.guidanceImagePath).toBe('/gallery/guide.png');
+    expect(guided.referenceImagePaths).toStrictEqual(['/gallery/hero.png']);
+  });
+
+  it('builds RUNWAY params with form reference labels and special video paths', () => {
+    const adapter = HOSTED_VIDEO_SUBMISSIONS.runway;
+    const body = {
+      runwayModelId: 'klingO3_pro',
+      runwayDuration: 5,
+      mode: 'image',
+      runwayTargetAspect: '16:9',
+      runwayRatio: '1280:720',
+      runwayBodyControl: true,
+      runwayExpressionIntensity: 3,
+      width: 1280,
+      height: 720,
+    };
+
+    expect(adapter.buildParams(body, {
+      runwayVideoPath: '/staged/source.mp4',
+      runwayCharacterVideoPath: '/staged/char.mp4',
+      lastImagePath: '/gallery/end.png',
+      referenceImagePaths: ['/gallery/a.png', '/gallery/b.png'],
+      uploadedTempPaths: ['/staged/source.mp4'],
+    })).toStrictEqual({
+      modelId: 'klingO3_pro',
+      duration: 5,
+      videoMode: 'image',
+      runwayVideoPath: '/staged/source.mp4',
+      runwayCharacterVideoPath: '/staged/char.mp4',
+      targetAspectRatio: '16:9',
+      ratio: '1280:720',
+      bodyControl: true,
+      expressionIntensity: 3,
+      lastImagePath: '/gallery/end.png',
+      referenceImagePaths: ['/gallery/a.png', '/gallery/b.png'],
+      clipReferenceLabels: [{ label: RUNWAY_FORM_REFERENCE_LABEL }, { label: RUNWAY_FORM_REFERENCE_LABEL }],
+      uploadedTempPaths: ['/staged/source.mp4'],
+      aspectRatio: undefined,
+      width: 1280,
+      height: 720,
+    });
+  });
+
+  it.each(['higgsfield', 'google', 'vivix'])('builds standard clip params with references for %s', (backend) => {
+    const adapter = HOSTED_VIDEO_SUBMISSIONS[backend];
+    const body = {
+      [`${backend}ModelId`]: 'test-model',
+      [`${backend}Duration`]: 5,
+      width: 1280,
+      height: 720,
+      visualConditioning: { render: { parameters: { aspectRatio: '16:9' } } },
+    };
+
+    expect(adapter.buildParams(body, {
+      lastImagePath: '/gallery/end.png',
+      referenceImagePaths: ['/gallery/ref-1.png'],
+      uploadedTempPaths: ['/staged/ref-1.png'],
+    })).toStrictEqual({
+      modelId: 'test-model',
+      duration: 5,
+      lastImagePath: '/gallery/end.png',
+      referenceImagePaths: ['/gallery/ref-1.png'],
+      uploadedTempPaths: ['/staged/ref-1.png'],
+      aspectRatio: '16:9',
+      width: 1280,
+      height: 720,
+    });
+  });
+
+  it('builds GEMINI and REACTOR params with provider-specific fields', () => {
+    expect(HOSTED_VIDEO_SUBMISSIONS.gemini.buildParams(
+      { width: 1280, height: 720, visualConditioning: { render: { parameters: { aspectRatio: '16:9' } } } },
+      { lastImagePath: '/gallery/end.png', uploadedTempPaths: ['/staged/end.png'] },
+    )).toStrictEqual({
+      modelId: GEMINI_OMNI_WEB_MODEL.id,
+      lastImagePath: '/gallery/end.png',
+      uploadedTempPaths: ['/staged/end.png'],
+      aspectRatio: '16:9',
+      width: 1280,
+      height: 720,
+    });
+
+    expect(HOSTED_VIDEO_SUBMISSIONS.reactor.buildParams({
+      reactorClipId: 'clip-1',
+      reactorSeconds: 6,
+      reactorSeed: 42,
+      reactorAspect: '16:9',
+    })).toStrictEqual({
+      continueFromClipId: 'clip-1',
+      seconds: 6,
+      seed: 42,
+      aspect: '16:9',
+    });
   });
 });
 
