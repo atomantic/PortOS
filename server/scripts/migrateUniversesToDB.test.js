@@ -172,7 +172,7 @@ describe('migrateUniversesToDB', () => {
     recordsByDir['/fake/data/universes/u-1/index.json'] = rec('u-1');
     renameShouldFail = true;
     const result = await importer();
-    expect(result).toMatchObject({ ok: true, reason: 'imported-rename-failed', imported: 1 });
+    expect(result).toMatchObject({ ok: true, reason: 'imported-rename-failed', imported: 1, runs: 0, skipped: 0 });
     expect(MARKER in files).toBe(false); // no marker → retry next boot
     expect(uTable.has('u-1')).toBe(true); // rows already landed; retry is safe (ON CONFLICT)
   });

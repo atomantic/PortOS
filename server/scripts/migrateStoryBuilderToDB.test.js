@@ -37,7 +37,10 @@ vi.mock('node:fs/promises', () => ({
     if (renameShouldFail) throw new Error('EACCES');
     renamed.push([toPosix(from), toPosix(to)]);
   }),
-  readdir: vi.fn(async () => (dirEntries === null ? [] : dirEntries)),
+  readdir: vi.fn(async () => {
+    if (dirEntries === null) return [];
+    return dirEntries.map(name => ({ name, isDirectory: () => name !== 'index.json' && !name.startsWith('.') }));
+  }),
   stat: vi.fn(async (path) => {
     if (toPosix(path) === '/fake/data/story-builder') {
       if (dirEntries === null) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }

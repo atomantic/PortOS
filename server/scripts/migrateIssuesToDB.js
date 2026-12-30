@@ -19,12 +19,8 @@
  *     the dir → next boot retries (ON CONFLICT DO NOTHING makes the retry safe).
  */
 
-import { rename, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { PATHS } from '../lib/fileUtils.js';
-import { markerExists, writeMarker } from '../lib/migrationMarker.js';
 import { query } from '../lib/db.js';
-import { readLegacyJSON, legacyDirectory, incompleteImport } from './legacyImport.js';
+import { migrateLegacyCollectionDir } from './legacyImport.js';
 import { mirrorTimestamp } from '../lib/pgTimestamp.js';
 import { toPgJson } from '../lib/pgJson.js';
 
@@ -60,47 +56,18 @@ export async function importRecord(record, execute = query) {
 }
 
 export async function migrateIssuesToDB() {
-  if (await markerExists(MARKER_FILENAME)) return { ok: true, reason: 'already-applied', imported: 0 };
-
-  const legacyDir = join(PATHS.data, LEGACY_DIRNAME);
-  const dirStat = await legacyDirectory(legacyDir);
-
-  if (!dirStat) {
-    return { ok: true, reason: 'fresh-install', imported: 0 };
-  }
-
-  const entries = await readdir(legacyDir);
-  let imported = 0;
-  let skipped = 0;
-  const incomplete = [];
-  for (const name of entries) {
-    if (!RECORD_RE.test(name)) continue;
-    const recordPath = join(legacyDir, name, 'index.json');
-    const source = await readLegacyJSON(recordPath);
-    if (source.status === 'missing') {
-      // Current DB-backed records may own file-primary siblings without legacy
-      // metadata. Confirm the row instead of treating those directories as loss.
-      const existing = await query('SELECT id FROM pipeline_issues WHERE id = $1', [name]);
-      if (!existing.rows.length) incomplete.push(recordPath);
-      skipped += 1;
-      continue;
-    }
-    if (source.status !== 'valid' || source.value?.id !== name) { incomplete.push(recordPath); continue; }
-    const inserted = await importRecord(source.value);
-    if (inserted === null) { incomplete.push(recordPath); continue; }
-    if (inserted) imported += 1;
-    else skipped += 1;
-  }
-
-  if (incomplete.length) return incompleteImport('Issues', { imported, skipped }, incomplete);
-
-  try {
-    await rename(legacyDir, join(PATHS.data, IMPORTED_DIRNAME));
-  } catch (err) {
-    console.warn(`⚠️ pipeline-issues→DB import: imported ${imported} issue(s) but renaming ${LEGACY_DIRNAME} aside failed (${err.message}) — leaving dir, will retry marker next boot`);
-    return { ok: true, reason: 'imported-rename-failed', imported, skipped };
-  }
-  await writeMarker(MARKER_FILENAME, { migratedAt: new Date().toISOString(), imported, skipped, reason: 'imported' });
-  console.log(`📚 pipeline-issues→DB import: imported ${imported} issue(s) (${skipped} skipped); data/${LEGACY_DIRNAME} renamed to ${IMPORTED_DIRNAME}`);
-  return { ok: true, reason: 'imported', imported, skipped };
+  return migrateLegacyCollectionDir({
+    domain: 'Issues',
+    legacyDirname: LEGACY_DIRNAME,
+    importedDirname: IMPORTED_DIRNAME,
+    markerFilename: MARKER_FILENAME,
+    table: 'pipeline_issues',
+    recordPattern: RECORD_RE,
+    importRecord,
+    followSymlinks: true,
+    formatRenameFailedLog: ({ imported }, err) =>
+      `⚠️ pipeline-issues→DB import: imported ${imported} issue(s) but renaming ${LEGACY_DIRNAME} aside failed (${err.message}) — leaving dir, will retry marker next boot`,
+    formatImportedLog: ({ imported, skipped }) =>
+      `📚 pipeline-issues→DB import: imported ${imported} issue(s) (${skipped} skipped); data/${LEGACY_DIRNAME} renamed to ${IMPORTED_DIRNAME}`,
+  });
 }
