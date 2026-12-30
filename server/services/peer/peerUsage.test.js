@@ -1140,6 +1140,204 @@ describe('fleet report', () => {
     await getFleetUsage({ from: '2026-08-01', to: '2026-08-31', providers });
     expect(buildUsageReport).toHaveBeenCalledTimes(6);
   });
+
+  it('preserves per-day pricing in monthly aggregation for inconsistent provider/model, token-tier, and mixed legacy/imported/peer buckets', async () => {
+    const providers = [
+      { id: 'anthropic', type: 'api' },
+      { id: 'xai', type: 'api' },
+    ];
+
+    // Local history: exact reproduction (day 1 unattributed $15 + day 2 over-attributed $50 = $65)
+    // plus pure legacy flat counts, mixed legacy+provider residual, and normalized provider key collision.
+    localUsage = {
+      totalSessions: 10,
+      totalMessages: 20,
+      totalToolCalls: 0,
+      totalTokens: { input: 1_500_000, output: 5_000_000 },
+      dailyActivity: {
+        // Day 1: Anthropic provider output 1M, no model ($15 at provider default rate).
+        '2026-08-01': {
+          sessions: 1,
+          messages: 2,
+          tokens: 1_000_000,
+          byProvider: {
+            anthropic: { name: 'Anthropic', sessions: 1, messages: 2, tokensOut: 1_000_000 },
+          },
+        },
+        // Day 2: Anthropic provider output 1M, claude-opus-5 output 2M ($50; clamped gap = 0).
+        '2026-08-02': {
+          sessions: 1,
+          messages: 2,
+          tokens: 1_000_000,
+          byProvider: {
+            anthropic: {
+              name: 'Anthropic',
+              sessions: 1,
+              messages: 2,
+              tokensOut: 1_000_000,
+              byModel: { 'claude-opus-5': { sessions: 1, messages: 2, tokensOut: 2_000_000 } },
+            },
+          },
+        },
+        // Day 3: pure flat legacy bucket (no byProvider).
+        '2026-08-03': {
+          sessions: 2,
+          messages: 4,
+          tokensIn: 500_000,
+          tokensOut: 500_000,
+        },
+        // Day 4: mixed flat legacy residual + consistent provider/model bucket.
+        '2026-08-04': {
+          sessions: 3,
+          messages: 6,
+          tokensIn: 1_000_000,
+          tokensOut: 1_500_000,
+          byProvider: {
+            anthropic: {
+              name: 'Anthropic',
+              sessions: 1,
+              messages: 2,
+              tokensIn: 500_000,
+              tokensOut: 500_000,
+              byModel: { 'claude-opus-5': { sessions: 1, messages: 2, tokensIn: 500_000, tokensOut: 500_000 } },
+            },
+          },
+        },
+        // Day 5: normalized provider key collision ('anthropic' + ' anthropic ') where combined model sum > combined provider total.
+        '2026-08-05': {
+          sessions: 2,
+          messages: 4,
+          tokens: 1_000_000,
+          byProvider: {
+            anthropic: { name: 'Anthropic', sessions: 1, messages: 2, tokensOut: 1_000_000 },
+            ' anthropic ': {
+              name: 'Anthropic',
+              sessions: 1,
+              messages: 2,
+              tokensOut: 0,
+              byModel: { 'claude-opus-5': { sessions: 1, messages: 2, tokensOut: 1_500_000 } },
+            },
+          },
+        },
+      },
+      monthlyActivity: {},
+      hourlyActivity: Array(24).fill(0),
+      earliestActivityDay: '2026-08-01',
+      lastUpdated: '2026-08-30T12:00:00.000Z',
+    };
+
+    // Exact 2-day reproduction check on local-only window [2026-08-01, 2026-08-02]:
+    // Day 1 = $15, Day 2 = $50 -> must be $65, not $50.
+    const repro = await getFleetUsage({ from: '2026-08-01', to: '2026-08-02', providers });
+    expect(repro.monthly.history).toHaveLength(1);
+    expect(repro.monthly.history[0].estimatedCost).toBe(65);
+
+    // Peer-imported digest accepted by peerUsageSanitize with both base and non-base (longTokensOut) discrepancies.
+    const peerUsage = {
+      totalSessions: 4,
+      totalMessages: 8,
+      totalToolCalls: 0,
+      totalTokens: { input: 0, output: 4_000_000 },
+      dailyActivity: {
+        // Day 1: unattributed xai longTokensOut gap (1M).
+        '2026-08-01': {
+          sessions: 1,
+          messages: 2,
+          tokensOut: 1_000_000,
+          byProvider: {
+            xai: { name: 'xAI', sessions: 1, messages: 2, tokensOut: 1_000_000, longTokensOut: 1_000_000 },
+          },
+        },
+        // Day 2: xai model longTokensOut (1M) exceeds provider longTokensOut (200k).
+        '2026-08-02': {
+          sessions: 1,
+          messages: 2,
+          tokensOut: 1_000_000,
+          byProvider: {
+            xai: {
+              name: 'xAI',
+              sessions: 1,
+              messages: 2,
+              tokensOut: 1_000_000,
+              longTokensOut: 200_000,
+              byModel: {
+                'grok-4.7': { sessions: 1, messages: 2, tokensOut: 1_000_000, longTokensOut: 1_000_000 },
+              },
+            },
+          },
+        },
+        // Day 3 & Day 4: consistent peer buckets that should remain batched together.
+        '2026-08-03': {
+          sessions: 1,
+          messages: 2,
+          tokensOut: 1_000_000,
+          byProvider: {
+            xai: {
+              name: 'xAI',
+              sessions: 1,
+              messages: 2,
+              tokensOut: 1_000_000,
+              byModel: { 'grok-4.7': { sessions: 1, messages: 2, tokensOut: 1_000_000 } },
+            },
+          },
+        },
+        '2026-08-04': {
+          sessions: 1,
+          messages: 2,
+          tokensOut: 1_000_000,
+          byProvider: {
+            xai: {
+              name: 'xAI',
+              sessions: 1,
+              messages: 2,
+              tokensOut: 1_000_000,
+              byModel: { 'grok-4.7': { sessions: 1, messages: 2, tokensOut: 1_000_000 } },
+            },
+          },
+        },
+      },
+      monthlyActivity: {},
+      hourlyActivity: Array(24).fill(0),
+      earliestActivityDay: '2026-08-01',
+      lastUpdated: '2026-08-30T12:00:00.000Z',
+    };
+    const peerClasses = { xai: { free: false, family: 'grok' } };
+    await applyUsageRemote({
+      instances: {
+        'inst-peer': peerEntry({
+          usage: peerUsage,
+          providerClasses: peerClasses,
+        }),
+      },
+    });
+
+    const fleet = await getFleetUsage({ from: '2026-08-01', to: '2026-08-31', providers });
+
+    // Compute per-day reference via instanceDailyUsage over the exact same sanitized peer + local data.
+    const storedPeer = (await readStoreFile()).instances['inst-peer'];
+    const span = Array.from({ length: 31 }, (_, i) => `2026-08-${String(i + 1).padStart(2, '0')}`);
+    const labels = new Map();
+    const refCosts = {};
+    let refTokens = 0;
+    const refHistories = [
+      { daily: localUsage.dailyActivity, monthly: {}, transcript: {}, providerClasses: { anthropic: { free: false, family: null }, xai: { free: false, family: null } } },
+      { daily: storedPeer.usage.dailyActivity, monthly: {}, transcript: {}, providerClasses: storedPeer.providerClasses },
+    ];
+    for (const history of refHistories) {
+      for (const usage of instanceDailyUsage(history, span, providers, labels)) {
+        addInto(refCosts, usage.costs);
+        refTokens += usage.tokens;
+      }
+    }
+    const { series, values } = stackCosts([refCosts], labels);
+    const expectedCost = roundCents(values[0].reduce((sum, v) => sum + v, 0));
+
+    expect(fleet.monthly.series).toEqual(series);
+    expect(fleet.monthly.history).toHaveLength(1);
+    expect(fleet.monthly.history[0].tokens).toBe(Math.round(refTokens));
+    expect(fleet.monthly.history[0].estimatedCost).toBe(expectedCost);
+    expect(fleet.monthly.history[0].values).toEqual(values[0].map(roundCents));
+  });
 });
 
 describe('selected-period hourly and image observations', () => {

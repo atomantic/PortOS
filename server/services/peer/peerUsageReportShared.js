@@ -3,6 +3,8 @@
 import { isPlainObject, POLLUTING_KEYS } from '../../lib/objects.js';
 import { familyLabel } from '../../lib/provider/providerFamilies.js';
 import { resolveEffectiveCategories } from '../../lib/instanceSyncCategories.js';
+import { TOKEN_TIER_FIELDS } from '../../lib/usageFields.js';
+import { normalizeProvider } from '../../lib/usageReport.js';
 import { buildUsageReport } from '../usage/usage.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { summarizeTranscriptDays } from '../claudeCodeModelReport.js';
@@ -222,10 +224,90 @@ export function instanceDailyUsage({ daily = {}, monthly = {}, transcript = {}, 
 }
 
 /**
+ * True when any normalized provider inside `bucket` has summed `byModel`
+ * counters exceeding its provider-level total in any `TOKEN_TIER_FIELDS` field
+ * (or carries negative token-tier counts). `buildUsageReport` clamps
+ * unattributed gaps (`Math.max(0, provider - models)`) after summing across
+ * buckets, so inconsistent days must be priced individually to match per-day
+ * summation.
+ */
+function hasOverattributedModels(bucket) {
+  const byProvider = bucket?.byProvider;
+  if (!isPlainObject(byProvider)) return false;
+  const entries = Object.entries(byProvider);
+  if (entries.length === 0) return false;
+
+  const normalizedProviders = new Map();
+  for (const [pid, pDay] of entries) {
+    if (!isPlainObject(pDay)) continue;
+    const { id } = normalizeProvider(pid, pDay.name);
+    let acc = normalizedProviders.get(id);
+    if (!acc) {
+      acc = {
+        provider: new Float64Array(TOKEN_TIER_FIELDS.length),
+        models: new Float64Array(TOKEN_TIER_FIELDS.length),
+      };
+      normalizedProviders.set(id, acc);
+    }
+    for (let i = 0; i < TOKEN_TIER_FIELDS.length; i++) {
+      const value = pDay[TOKEN_TIER_FIELDS[i]] || 0;
+      if (value < 0) return true;
+      acc.provider[i] += value;
+    }
+    if (isPlainObject(pDay.byModel)) {
+      for (const mDay of Object.values(pDay.byModel)) {
+        if (!isPlainObject(mDay)) continue;
+        for (let i = 0; i < TOKEN_TIER_FIELDS.length; i++) {
+          const value = mDay[TOKEN_TIER_FIELDS[i]] || 0;
+          if (value < 0) return true;
+          acc.models[i] += value;
+        }
+      }
+    }
+  }
+
+  for (const acc of normalizedProviders.values()) {
+    for (let i = 0; i < TOKEN_TIER_FIELDS.length; i++) {
+      if (acc.models[i] > acc.provider[i]) return true;
+    }
+  }
+  return false;
+}
+
+function priceActiveDailyBuckets(entries, beginDay, endDay, providers, providerClasses, labels, costs) {
+  let tokens = 0;
+  const batchable = [];
+  for (const [day, bucket] of entries) {
+    if (hasOverattributedModels(bucket)) {
+      const usage = dailyUsage(
+        buildUsageReport({ [day]: bucket }, { from: day, to: day, providers, providerClasses }),
+        labels,
+        providers,
+      );
+      addInto(costs, usage.costs);
+      tokens += usage.tokens;
+    } else {
+      batchable.push([day, bucket]);
+    }
+  }
+  if (batchable.length > 0) {
+    const usage = dailyUsage(
+      buildUsageReport(Object.fromEntries(batchable), { from: beginDay, to: endDay, providers, providerClasses }),
+      labels,
+      providers,
+    );
+    addInto(costs, usage.costs);
+    tokens += usage.tokens;
+  }
+  return tokens;
+}
+
+/**
  * Aggregate one instance's usage across `[beginDay, endDay]` within `month`.
  * Active daily buckets that need no day-level Claude transcript reconciliation
- * are priced in a single `buildUsageReport` call; days carrying a transcript
- * entry and rolled-up months containing Claude usage keep exact reconciliation.
+ * and have consistent provider/model token totals are priced in a single
+ * `buildUsageReport` call; over-attributed buckets, days carrying a transcript
+ * entry, and rolled-up months containing Claude usage keep exact reconciliation.
  */
 export function instanceMonthlyUsage(history, month, beginDay, endDay, daysInMonth, providers, labels) {
   const { daily, monthly, providerClasses, dailyByMonth, dailyKeyCountsByMonth, transcriptByMonth } = history;
@@ -275,13 +357,7 @@ export function instanceMonthlyUsage(history, month, beginDay, endDay, daysInMon
       tokens += rollupUsage.tokens * (missingCount / divisor);
 
       if (activeInSpan.length > 0) {
-        const activeUsage = dailyUsage(
-          buildUsageReport(Object.fromEntries(activeInSpan), { from: beginDay, to: endDay, providers, providerClasses }),
-          labels,
-          providers,
-        );
-        addInto(costs, activeUsage.costs);
-        tokens += activeUsage.tokens;
+        tokens += priceActiveDailyBuckets(activeInSpan, beginDay, endDay, providers, providerClasses, labels, costs);
       }
 
       if (extraCost) costs.claude = (costs.claude || 0) + (extraCost / daysInMonth) * spanDaysCount;
@@ -296,13 +372,7 @@ export function instanceMonthlyUsage(history, month, beginDay, endDay, daysInMon
 
   if (transcriptInSpan.length === 0) {
     if (activeInSpan.length > 0) {
-      const activeUsage = dailyUsage(
-        buildUsageReport(Object.fromEntries(activeInSpan), { from: beginDay, to: endDay, providers, providerClasses }),
-        labels,
-        providers,
-      );
-      addInto(costs, activeUsage.costs);
-      tokens += activeUsage.tokens;
+      tokens += priceActiveDailyBuckets(activeInSpan, beginDay, endDay, providers, providerClasses, labels, costs);
     }
     if (rollupUsage) {
       addInto(costs, rollupUsage.costs, missingCount / divisor);
@@ -315,13 +385,7 @@ export function instanceMonthlyUsage(history, month, beginDay, endDay, daysInMon
   const transcriptDays = new Set(transcriptInSpan.map(([day]) => day));
   const batchedActive = activeInSpan.filter(([day]) => !transcriptDays.has(day));
   if (batchedActive.length > 0) {
-    const batchedUsage = dailyUsage(
-      buildUsageReport(Object.fromEntries(batchedActive), { from: beginDay, to: endDay, providers, providerClasses }),
-      labels,
-      providers,
-    );
-    addInto(costs, batchedUsage.costs);
-    tokens += batchedUsage.tokens;
+    tokens += priceActiveDailyBuckets(batchedActive, beginDay, endDay, providers, providerClasses, labels, costs);
   }
 
   let transcriptMissingCount = 0;
