@@ -7,7 +7,7 @@
 
 import { posix } from 'node:path';
 import { FIXTURE_OWNERS, getAlwaysRunTests } from '../ciPlanRules.js';
-import { readPinnedDbImage } from '../dbImage.js';
+import { readPinnedDbImage } from '../dbImageParser.js';
 import { isGuardTest } from '../guardScanners.js';
 import { workspaceOf } from '../workspaceTests.js';
 import {
