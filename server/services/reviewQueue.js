@@ -11,6 +11,8 @@ import { isTerminalThreadStatus } from '../lib/brainThreads.js';
 import { mutateQueueTriage, readQueueTriageForProjection } from './reviewQueueActions.js';
 import { ACTION_KINDS, PRODUCERS_BY_SOURCE, SEVERITY_ORDER, gatherQueueSources } from './reviewQueueProducers.js';
 import { readQueuePage, sourceShownCounts } from './reviewQueueSnapshots.js';
+import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
+import { ADAPTER_OWNED_ACTION_SOURCES } from './reviewActionAdapters.js';
 
 export { MAX_REVIEW_QUEUE_SNOOZE_MS, promoteAskQueueItem, resolveQueueItem } from './reviewQueueActions.js';
 export { REVIEW_QUEUE_SOURCE_READ_LIMIT, __resetAlertsCache } from './reviewQueueProducers.js';
@@ -225,8 +227,13 @@ export function applyQueueTriage(items, entries = [], now = new Date(), { includ
   });
 }
 
-// These row prefixes are shared by the adapters for stored items and notifications.
-const ADAPTED_TRIAGE_SOURCES = new Set(['cos', 'memory', 'plan', 'content', 'autopilot']);
+// Row prefixes minted by the notification and stored-review adapters. Triage also reads the
+// review and notifications producers for them, alongside any direct producer of the same prefix
+// (cos, music-video). Derived from the policy so a new NOTIFICATION_ACTION_POLICY source cannot 404.
+const ADAPTED_TRIAGE_SOURCES = new Set([
+  ...Object.values(NOTIFICATION_ACTION_POLICY).map((policy) => policy.actionSource),
+  ...ADAPTER_OWNED_ACTION_SOURCES,
+]);
 
 function triageProducerSources(source) {
   const sources = Object.hasOwn(PRODUCERS_BY_SOURCE, source) ? [source] : [];

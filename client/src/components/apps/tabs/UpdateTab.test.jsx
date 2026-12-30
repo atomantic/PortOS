@@ -6,8 +6,18 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 const handlers = new Map();
 vi.mock('../../../services/socket', () => ({
   default: {
-    on: (event, fn) => { handlers.set(event, fn); },
-    off: (event, fn) => { if (handlers.get(event) === fn) handlers.delete(event); },
+    // Fans out like the real socket: the tab and the restart watch both take step frames.
+    on: (event, fn) => {
+      if (!handlers.has(event)) {
+        const listeners = new Set();
+        handlers.set(event, Object.assign((...args) => { for (const listener of listeners) listener(...args); }, { listeners }));
+      }
+      handlers.get(event).listeners.add(fn);
+    },
+    off: (event, fn) => {
+      handlers.get(event)?.listeners.delete(fn);
+      if (handlers.get(event)?.listeners.size === 0) handlers.delete(event);
+    },
   },
 }));
 
@@ -31,7 +41,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 }));
 
 vi.mock('./AutoUpdatePanel', () => ({ default: () => null }));
-vi.mock('./NodeRuntimePanel', () => ({ default: () => null }));
+vi.mock('./NodeRuntimePanel', () => ({ default: ({ busy }) => <output data-testid="node-runtime" data-busy={String(!!busy)} /> }));
 vi.mock('./ChromeUpdatePanel', () => ({ default: () => null }));
 
 const UpdateTab = (await import('./UpdateTab')).default;
@@ -482,4 +492,115 @@ it('reads once per recovery, coalesces events, never polls, and releases listene
   view.unmount();
   expect(handlers.size).toBe(0);
   vi.useRealTimers();
+});
+
+describe('UpdateTab — a self-update this page did not start', () => {
+  const idle = {
+    ...OUT_OF_SYNC_STATUS,
+    updateAvailable: true,
+    latestRelease: { version: '2.25.0' },
+    remoteInfo: { isFork: true, hasOrigin: true, fullName: 'example/PortOS' },
+    ignoredVersions: ['2.23.0'],
+  };
+  const running = { ...idle, updateInProgress: true, deferredUpdate: { phase: 'running' } };
+  const waiting = { ...idle, updateInProgress: false, deferredUpdate: { phase: 'waiting' } };
+  const CONTROLS = ['Check for Updates', 'Sync Fork & Reconcile', 'Reconcile from Fork As-Is', 'Sync Fork & Update',
+    'Sync Fork Only', 'Update from Fork As-Is', /Ignore v2\.25\.0/, /Clear All/];
+  const expectControls = enabled => {
+    for (const name of CONTROLS) {
+      const button = screen.getByRole('button', { name });
+      if (enabled) expect(button).toBeEnabled();
+      else expect(button).toBeDisabled();
+    }
+    expect(screen.getByTestId('node-runtime')).toHaveAttribute('data-busy', String(!enabled));
+  };
+  const emit = async (event, payload = {}) => { await act(async () => { handlers.get(event)(payload); }); };
+
+  beforeEach(() => {
+    handlers.clear();
+    mockGetUpdateStatus.mockReset().mockResolvedValue(running);
+    mockCheckHealth.mockReset().mockResolvedValue({ version: '2.24.0', uptime: 120 });
+    mockExecutePortosUpdate.mockReset();
+    mockToast.loading.mockClear();
+    mockToast.success.mockClear();
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('locks the controls, says why, and watches the restart from a pm2-stop step', async () => {
+    render(<UpdateTab />);
+
+    expect(await screen.findByText('A PortOS update is running')).toBeInTheDocument();
+    expectControls(false);
+
+    await act(async () => {});
+    await emit('portos:update:step', { step: 'pm2-stop', status: 'running' });
+    expect(mockToast.loading).toHaveBeenCalledOnce();
+    expect(mockExecutePortosUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each(['starting', 'running'])('watches a confirmed disconnect when the deferred phase is %s', async phase => {
+    mockGetUpdateStatus.mockResolvedValue({ ...idle, deferredUpdate: { phase } });
+    render(<UpdateTab />);
+    await screen.findByText('A PortOS update is running');
+
+    mockCheckHealth.mockResolvedValue(null);
+    await fireDisconnectAndConfirm();
+
+    expect(mockToast.loading).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the first restart baseline when a later read already reports the new version', async () => {
+    render(<UpdateTab />);
+    await screen.findByText('A PortOS update is running');
+
+    mockGetUpdateStatus.mockResolvedValue({ ...running, currentVersion: '2.26.0' });
+    await emit('maintenance:changed');
+    expect(await screen.findByText('v2.26.0')).toBeInTheDocument();
+
+    // Uptime has not dropped, so only the version difference can prove the restart.
+    mockCheckHealth.mockResolvedValue({ version: '2.26.0', uptime: 500 });
+    vi.useFakeTimers();
+    await emit('portos:update:step', { step: 'restart', status: 'running' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(mockToast.success).toHaveBeenCalledWith('Updated to v2.26.0', expect.anything());
+    vi.clearAllTimers();
+  });
+
+  it.each([
+    ['settles without a restart', 'maintenance:changed', undefined],
+    ['fails', 'portos:update:error', { message: 'Update failed at step "build"' }],
+  ])('re-enables the controls once the run %s', async (_, event, payload) => {
+    render(<UpdateTab />);
+    await screen.findByText('A PortOS update is running');
+
+    mockGetUpdateStatus.mockResolvedValue(idle);
+    await emit(event, payload);
+
+    await waitFor(() => expect(screen.queryByText('A PortOS update is running')).toBeNull());
+    expectControls(true);
+    if (payload) expect(screen.getByRole('alert')).toHaveTextContent(payload.message);
+    mockCheckHealth.mockResolvedValue(null);
+    await fireDisconnectAndConfirm();
+    expect(mockToast.loading).not.toHaveBeenCalled();
+  });
+
+  it('shows a waiting update without locking the controls, then locks them when it starts', async () => {
+    mockGetUpdateStatus.mockResolvedValue(waiting);
+    render(<UpdateTab />);
+
+    expect(await screen.findByText('A PortOS update is waiting')).toBeInTheDocument();
+    expectControls(true);
+    mockCheckHealth.mockResolvedValue(null);
+    await fireDisconnectAndConfirm();
+    expect(mockToast.loading).not.toHaveBeenCalled();
+
+    mockGetUpdateStatus.mockResolvedValue(running);
+    await emit('maintenance:changed');
+
+    expect(await screen.findByText('A PortOS update is running')).toBeInTheDocument();
+    expect(screen.queryByText('A PortOS update is waiting')).toBeNull();
+    expectControls(false);
+  });
 });

@@ -29,7 +29,7 @@ const SKIP_LABELS = {
   'runtime-persistence-unavailable': 'Could not save the updater state',
 };
 
-const STATUS_EVENTS = ['portos:auto-update:changed', 'portos:update:checked', 'system:activity'];
+const STATUS_EVENTS = ['portos:auto-update:changed', 'portos:update:checked', 'system:activity', 'maintenance:changed'];
 
 const CHANNELS = [
   { id: 'release', label: 'Releases', icon: Tag, hint: 'Same as “Update Now” — installs each newer GitHub release at its tagged commit.' },

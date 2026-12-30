@@ -127,6 +127,36 @@ describe('Feature agent AI provider controls', () => {
       effort: 'high',
     })));
   });
+
+  it('shows saved execution options, keeps a new choice, and clears it on provider switch', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({
+      options: [{ key: 'serviceTier', label: 'Speed', values: ['standard', 'fast'] }],
+    }) }));
+    const agent = {
+      id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-example',
+      providerId: 'codex', model: 'gpt-5', executionOptions: { serviceTier: 'fast' },
+    };
+    api.updateFeatureAgent.mockImplementation(async (_id, config) => ({ ...agent, ...config }));
+    render(<ConfigTab agent={agent} apps={[{ id: 'app-example', name: 'Example App' }]} />);
+    const save = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Config' })); });
+    await screen.findByRole('option', { name: 'Standard' });
+    expect(screen.getByLabelText('Speed')).toHaveValue('fast');
+
+    fireEvent.change(screen.getByLabelText('Speed'), { target: { value: 'standard' } });
+    expect(screen.getByLabelText('Speed')).toHaveValue('standard');
+    await save();
+    expect(api.updateFeatureAgent).toHaveBeenLastCalledWith('saved-agent', expect.objectContaining({
+      executionOptions: { serviceTier: 'standard' },
+    }));
+
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: '' } });
+    await save();
+    expect(api.updateFeatureAgent).toHaveBeenLastCalledWith('saved-agent', expect.objectContaining({
+      executionOptions: {},
+    }));
+    vi.unstubAllGlobals();
+  });
+
   it('sends one create request for rapid repeated submissions', async () => {
     const created = { id: 'fa-example' };
     let finishCreate;

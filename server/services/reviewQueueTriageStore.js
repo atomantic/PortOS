@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { atomicWrite, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { createPgFileFacade, resolvePgBackend, POSTGRES_SETUP_HINT } from '../lib/pgFileFacade.js';
+import { toPgJson } from '../lib/pgJson.js';
 
 const triageFile = () => join(PATHS.data, 'review-queue-triage.json');
 const queueFileWrite = createFileWriteQueue();
@@ -132,7 +133,7 @@ function makePgBackend(db) {
            dismissed = EXCLUDED.dismissed,
            delivery_generation = EXCLUDED.delivery_generation,
            delivery = EXCLUDED.delivery`,
-        [value.actionKey, value.occurrence, value.revision, value.snoozedUntil, value.dismissed, value.deliveryGeneration, value.delivery || null],
+        [value.actionKey, value.occurrence, value.revision, value.snoozedUntil, value.dismissed, value.deliveryGeneration, value.delivery ? toPgJson(value.delivery) : null],
       );
     },
     async remove(value) {

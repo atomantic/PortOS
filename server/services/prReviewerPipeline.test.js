@@ -1122,6 +1122,32 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(guardMock.writePublicReviewInputSnapshot).toHaveBeenCalledWith({ scanKey: 'scan-key-1', pullRequests: [] });
   });
 
+  it('queues the next sweep refill after a low-confidence withholding only while the sweep has PRs left', async () => {
+    const lowConfidence = (number, headRefOid) => ({
+      ...report(number, headRefOid, false),
+      layers: { deterministic: 'passed', classifier: 'blocked', verdict: 'validated' },
+      minBenignScore: 0.58,
+      securityFindings: [{ severity: 'blocking', category: 'prompt-classifier-confidence' }],
+    });
+    const scanWithheld = (number, headRefOid) => scanResult({
+      passed: false, code: 'security-scan-findings', reports: [lowConfidence(number, headRefOid)], reviewedPrs: [lowConfidence(number, headRefOid)],
+    });
+
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanWithheld(12, HEAD_12));
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule()))
+      .resolves.toMatchObject({ skipped: true, reason: 'security-guard-low-confidence' });
+    expect(taskScheduleMock.triggerOnDemandTask).toHaveBeenCalledExactlyOnceWith('pr-reviewer', APP.id, { origin: 'refill' });
+
+    taskScheduleMock.triggerOnDemandTask.mockClear();
+    listed(externalPr(13, HEAD_13));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanWithheld(13, HEAD_13));
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule()))
+      .resolves.toMatchObject({ skipped: true, reason: 'security-guard-low-confidence' });
+    expect(taskScheduleMock.triggerOnDemandTask).not.toHaveBeenCalled();
+  });
+
   it('writes a synthetic stage-0 result that hands only safe PRs to the gate and applies the next stage as a real hand-off would', async () => {
     listed(externalPr(12, HEAD_12), externalPr(13, HEAD_13));
     const reports = [report(12, HEAD_12, true), report(13, HEAD_13, false)];
