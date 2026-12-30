@@ -1,10 +1,28 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { photoStackLayouts } from '../../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import FilmShotInlineRender from './FilmShotInlineRender.jsx';
 import { FAL_IMAGE_MODEL_OPTIONS } from '../../../lib/imageGenBackends';
 import { FFMPEG_MISSING_MESSAGE } from '../../../../../server/lib/ffmpeg/missing.js';
+import { __resetInstanceFeatureCache } from '../../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../../meatspace/post/RenderPracticeOffer.jsx';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+  getPostStats: vi.fn(() => Promise.resolve({ completedToday: true })),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 const mocks = vi.hoisted(() => ({
   previewFilmStills: vi.fn(),
@@ -518,5 +536,87 @@ describe('FilmShotInlineRender frame joins (#27770)', () => {
     rerender(view({ endFrame: 'end.png', startFrameLayout: true }));
     expect(screen.getByLabelText(/Start frame for layout only/)).toBeChecked();
     expect(await screen.findByText(/The clip starts on the start frame\. Grok needs a clip reference/)).toBeInTheDocument();
+  });
+});
+
+describe('FilmShotInlineRender — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows RenderPracticeOffer while a still or clip is rendering inline and hides it when finished', async () => {
+    const view = render(
+      <MemoryRouter>
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          stillJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+          clipJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    view.rerender(
+      <MemoryRouter>
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          stillJobs={{ rendering: new Set([SHOT.sceneId]), failed: new Map(), add: vi.fn() }}
+          clipJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    view.rerender(
+      <MemoryRouter>
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          stillJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+          clipJobs={{ rendering: new Set([SHOT.sceneId]), failed: new Map(), add: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+
+    view.rerender(
+      <MemoryRouter>
+        <FilmShotInlineRender
+          workId="wr-1"
+          shot={SHOT}
+          revision={REVISION}
+          stable
+          stillJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+          clipJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

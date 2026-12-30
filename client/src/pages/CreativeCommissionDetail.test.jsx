@@ -724,6 +724,49 @@ describe('CreativeCommissionDetail — RenderPracticeOffer', () => {
     });
     expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
+
+  it.each(['planning', 'rendering', 'stitching'])(
+    'keeps RenderPracticeOffer visible after runCommissionNow resolves while a linked project is %s and hides once complete',
+    async (activeStatus) => {
+      const startedRun = {
+        id: 'run-live',
+        projectId: 'cd-live',
+        status: 'started',
+        trigger: 'manual',
+        ranAt: '2026-05-05T10:00:00.000Z',
+      };
+      getCommission.mockResolvedValue({ ...COMMISSION, runs: [] });
+      runCommissionNow.mockResolvedValueOnce({
+        status: 'started',
+        commission: { ...COMMISSION, runs: [startedRun] },
+      });
+      getCreativeDirectorProjectsByIds
+        .mockResolvedValueOnce([{ id: 'cd-live', status: activeStatus }])
+        .mockResolvedValueOnce([{ id: 'cd-live', status: 'complete', finalVideoId: 'vid-1' }]);
+
+      await renderPage();
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: `Run commission ${COMMISSION.name} now` }));
+      });
+
+      expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+
+      await fireSocket('creative-director:project:changed', { id: 'cd-live' });
+      await waitFor(() => expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull());
+    },
+  );
+
+  it('does not show RenderPracticeOffer when all linked projects are in terminal or idle states', async () => {
+    getCreativeDirectorProjectsByIds.mockResolvedValue([
+      { id: 'cd-1', status: 'complete' },
+      { id: 'cd-2', status: 'paused' },
+    ]);
+    await renderPage();
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
 });
 
 describe('CreativeCommissionDetail render gallery fetch errors and retry', () => {
@@ -790,6 +833,8 @@ describe('CreativeCommissionDetail render gallery fetch errors and retry', () =>
     expect(alert).toHaveTextContent('Could not load sketches — Sketches DB offline');
     expect(screen.queryByRole('button', { name: /Show 2 sketches/i })).toBeNull();
     expect(screen.queryByText(/no longer available/i)).toBeNull();
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
     expect(screen.getByText('Sketches unavailable')).toBeInTheDocument();
 
     let resolveRetry;
@@ -798,6 +843,10 @@ describe('CreativeCommissionDetail render gallery fetch errors and retry', () =>
     );
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(within(alert).getByRole('button', { name: 'Retrying…' })).toBeDisabled());
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText(/no longer available/i)).toBeNull();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.getByText('Loading sketches…')).toBeInTheDocument();
     expect(listSketches).toHaveBeenCalledTimes(2);
 
     await act(async () => {
@@ -810,6 +859,51 @@ describe('CreativeCommissionDetail render gallery fetch errors and retry', () =>
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.getByRole('heading', { level: 4, name: 'First sketch' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 4, name: 'Second sketch' })).toBeInTheDocument();
+    expect(screen.getByText('1 older render is no longer available')).toBeInTheDocument();
+  });
+
+  it('preserves a surviving single cached sketch across a transient project refresh failure and recovers on Retry', async () => {
+    const commissionWithDeletedProject = {
+      ...COMMISSION,
+      runs: [
+        { id: 'run-deleted', projectId: 'cd-deleted', status: 'started', ranAt: '2026-05-03T10:00:00.000Z' },
+      ],
+    };
+    const survivingSketch = {
+      id: 's-1',
+      run_id: 'run-deleted',
+      kind: 'image',
+      status: 'ready',
+      title: 'Salt on glass',
+      media_key: 'image:i-1.png',
+      rating: null,
+      note: null,
+    };
+    getCommission.mockResolvedValue(commissionWithDeletedProject);
+    listSketches.mockResolvedValue([survivingSketch]);
+    getCreativeDirectorProjectsByIds
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('Transient CD failure'))
+      .mockResolvedValueOnce([]);
+
+    await renderPage();
+    expect(await screen.findByRole('button', { name: 'Open Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByText('Project deleted')).toBeInTheDocument();
+    expect(screen.queryByText(/no longer available/i)).toBeNull();
+
+    await fireSocket('creative-director:project:changed', { id: 'cd-deleted' });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not refresh render details — Transient CD failure');
+    expect(screen.getByRole('button', { name: 'Open Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Render removed')).toBeNull();
+    expect(screen.queryByText(/no longer available/i)).toBeNull();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Open Salt on glass' })).toBeInTheDocument();
+    expect(screen.getByText('Project deleted')).toBeInTheDocument();
   });
 
   it('keeps loaded previews visible and shows a refresh error banner with Retry when a background project refresh fails', async () => {

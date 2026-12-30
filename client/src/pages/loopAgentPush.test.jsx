@@ -25,6 +25,7 @@ vi.mock('../services/apiAgents.js', () => ({
   getAgents: vi.fn(),
   killAgent: vi.fn(),
 }));
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 import socket from '../services/socket';
 import { getLoops, getLoopProviders } from '../services/apiLoops.js';
 import { getAgents } from '../services/apiAgents.js';

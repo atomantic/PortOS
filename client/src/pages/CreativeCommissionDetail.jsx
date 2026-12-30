@@ -52,6 +52,7 @@ import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffe
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
 const SKETCH_EVENTS = ['creative-sketch:changed'];
+const ACTIVE_PROJECT_STATUSES = new Set(['planning', 'rendering', 'stitching']);
 
 // These updates change a part of the record. A read under way can hold another change, such as a used note, so read again.
 const REREAD = { reconcilePending: true };
@@ -119,7 +120,10 @@ function CommissionDetail({ id }) {
     },
   );
   const projectsById = useMemo(() => new Map((projects || []).map(project => [project.id, project])), [projects]);
-  const projectsReady = Array.isArray(projects) && !projectsLoading && !projectsError;
+  const hasActiveProject = useMemo(
+    () => Array.from(projectsById.values()).some((project) => ACTIVE_PROJECT_STATUSES.has(project?.status)),
+    [projectsById],
+  );
 
   // The newest sketches of this commission in one read; an older sketch set loads its own on request.
   // A finished render is a sketch too, so rating it here and in the Ideas feed is one reaction.
@@ -139,6 +143,8 @@ function CommissionDetail({ id }) {
   );
   const [retryingProjects, setRetryingProjects] = useState(false);
   const [retryingSketches, setRetryingSketches] = useState(false);
+  const projectsReady = Array.isArray(projects) && !projectsLoading && !retryingProjects && !projectsError;
+  const sketchesReady = Array.isArray(sketches) && !sketchesLoading && !retryingSketches && !sketchesError;
   const handleRetryProjects = useCallback(async () => {
     if (retryingProjects) return;
     setRetryingProjects(true);
@@ -368,7 +374,7 @@ function CommissionDetail({ id }) {
           }
           actions={
             <div className="flex flex-wrap items-center gap-1">
-              {running && <RenderPracticeOffer />}
+              {(running || hasActiveProject) && <RenderPracticeOffer />}
               {/* In a narrow workspace the configuration comes after every render. */}
               <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary @min-[62rem]/commission:hidden">Configure</button>
               <button
@@ -461,6 +467,7 @@ function CommissionDetail({ id }) {
             sketchesByRun={sketchesByRun}
             sketchesLoading={sketchesLoading || retryingSketches}
             sketchesError={sketchesError}
+            sketchesReady={sketchesReady}
             onRateSketch={handleRateSketch}
             onSketchesLoaded={(rows) => setOlderSketches((prev) => [...prev, ...rows])}
           />

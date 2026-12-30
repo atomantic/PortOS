@@ -76,13 +76,24 @@ function seriesLink(project) {
 // A reaction from while the run was made still steers the next one, so it stays on the card until the finished work has its own.
 const hasOnlyRunReaction = (run, { rating, note }, reaction) => !rating && !note && reaction?.id === `cfeedback-${run.id}`;
 
-function renderState(run, project, { projectsLoading, projectsError, projectsHydrated, hasSketches }) {
+function renderState(run, project, {
+  projectsLoading,
+  projectsError,
+  projectsHydrated,
+  sketchesLoading,
+  sketchesError,
+  sketchesHydrated,
+  hasSketches,
+}) {
   if (run.synthTrackId) return PROJECT_STATE.complete;
   if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-port-text-muted'] : null);
   if (!run.projectId) return null;
   if (projectsLoading) return ['Loading…', 'text-port-text-muted'];
   if (projectsError || !projectsHydrated) return ['Unavailable', 'text-port-warning'];
-  return [hasSketches ? 'Project deleted' : 'Render removed', 'text-port-text-muted'];
+  if (hasSketches) return ['Project deleted', 'text-port-text-muted'];
+  if (sketchesLoading) return ['Loading…', 'text-port-text-muted'];
+  if (sketchesError || !sketchesHydrated) return ['Unavailable', 'text-port-warning'];
+  return ['Render removed', 'text-port-text-muted'];
 }
 
 /**
@@ -102,6 +113,7 @@ export default function RenderHistory({
   sketchesByRun,
   sketchesLoading = false,
   sketchesError = null,
+  sketchesReady = sketchesByRun !== null && !sketchesLoading && !sketchesError,
   onRateSketch,
   onSketchesLoaded,
 }) {
@@ -151,28 +163,34 @@ export default function RenderHistory({
 
   const gridClass = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] items-start gap-4';
   const projectsHydrated = projectsReady && !projectsLoading && !projectsError;
+  const sketchesHydrated = sketchesReady && !sketchesLoading && !sketchesError;
   const isDeleted = (r) => !!r.projectId && projectsHydrated && !projectsById.get(r.projectId);
   // What the run made stays in the Ideas feed when its project is deleted, so the run still shows it.
-  // Keep runs out of the removed disclosure when sketch loading failed so we do not hide live outputs.
-  const isRemoved = (r) => isDeleted(r) && !sketchesError && !sketchesByRun?.get(r.id)?.length;
+  // Only conclude a run is removed after both project and sketch hydration succeeded without error.
+  const isRemoved = (r) => isDeleted(r) && sketchesHydrated && !sketchesByRun?.get(r.id)?.length;
   const liveRuns = orderedRuns.filter((r) => !isRemoved(r));
   const removedRuns = orderedRuns.filter(isRemoved);
   const focusIsRemoved = removedRuns.some((r) => r.id === focusRunId);
   const renderCard = (r) => {
     const made = sketchesByRun?.get(r.id);
+    const project = r.projectId ? projectsById.get(r.projectId) : null;
     return <RunCard
       key={r.id}
       run={r}
-      project={r.projectId ? projectsById.get(r.projectId) : null}
+      project={project}
       focused={r.id === focusRunId}
       projectsLoading={projectsLoading}
       projectsError={projectsError}
       projectsHydrated={projectsHydrated}
+      sketchesLoading={sketchesLoading}
+      sketchesError={sketchesError}
+      sketchesHydrated={sketchesHydrated}
+      hasSketches={Boolean(made?.length)}
       current={feedbackByRun[r.id]}
       onRate={onRate}
       onlySketch={!r.sketchIds && made?.length === 1 && !hasOnlyRunReaction(r, made[0], feedbackByRun[r.id]) ? made[0] : null}
       onRateSketch={onRateSketch}
-      sketches={(r.sketchIds || made?.length > 1 || (made?.length && isDeleted(r))) && (sketchesByRun ? (
+      sketches={(r.sketchIds || made?.length > 1 || (made?.length && !project)) && (sketchesByRun ? (
         <SketchSetRun run={r} sketches={made} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
       ) : sketchesError && !sketchesLoading ? (
         <p className="text-xs text-port-text-muted">Sketches unavailable</p>
@@ -219,8 +237,33 @@ export default function RenderHistory({
   );
 }
 
-function RunCard({ run: r, project, focused, projectsLoading, projectsError, projectsHydrated, current, onRate, onlySketch, onRateSketch, sketches, removeControl }) {
-  const state = renderState(r, project, { projectsLoading, projectsError, projectsHydrated, hasSketches: !!sketches });
+function RunCard({
+  run: r,
+  project,
+  focused,
+  projectsLoading,
+  projectsError,
+  projectsHydrated,
+  sketchesLoading,
+  sketchesError,
+  sketchesHydrated,
+  hasSketches,
+  current,
+  onRate,
+  onlySketch,
+  onRateSketch,
+  sketches,
+  removeControl,
+}) {
+  const state = renderState(r, project, {
+    projectsLoading,
+    projectsError,
+    projectsHydrated,
+    sketchesLoading,
+    sketchesError,
+    sketchesHydrated,
+    hasSketches,
+  });
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   const length = lengthNote(project);

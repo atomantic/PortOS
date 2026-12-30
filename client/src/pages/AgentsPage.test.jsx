@@ -1,13 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentsPage } from './AgentsPage';
 import { MemoryRouter } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const DEFAULT_ROWS = [
   { pid: 4242, agentName: 'agent', cpu: 1, memory: 2, command: 'node x' },
   { pid: 4243, agentName: 'agent', cpu: 1, memory: 2, command: 'node y' },
 ];
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+  getPostStats: vi.fn(() => Promise.resolve({ completedToday: true })),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 const mocks = vi.hoisted(() => ({
   killAgent: vi.fn(),
@@ -187,5 +205,46 @@ describe('AgentsPage CoS-started process and mobile parity', () => {
     expect(metadataRow).toContainElement(runtimeEl);
     expect(leftColumn).toHaveClass('min-w-0', 'flex-1', 'overflow-hidden');
     expect(leftColumn).not.toContainElement(killBtn);
+  });
+});
+
+describe('AgentsPage — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    mocks.rows = null;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  afterEach(() => {
+    mocks.rows = null;
+    vi.unstubAllGlobals();
+  });
+
+  it('displays RenderPracticeOffer when agents are running and hides it when idle', async () => {
+    const view = render(<MemoryRouter><AgentsPage /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    mocks.rows = [];
+    view.rerender(<MemoryRouter><AgentsPage /></MemoryRouter>);
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
+
+  it('hides RenderPracticeOffer for the day when dismissed', async () => {
+    render(<MemoryRouter><AgentsPage /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

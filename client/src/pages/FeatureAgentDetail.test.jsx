@@ -1,7 +1,25 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(() => Promise.resolve({ features: [] })),
+  getPostStats: vi.fn(() => Promise.resolve({ completedToday: true })),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
 // Deferred-promise registry so a test can resolve A's load *after* navigating
 // to B, reproducing the stale-result race the guard is meant to defeat.
@@ -241,5 +259,58 @@ describe('FeatureAgentDetail load race', () => {
     // If the mounted guard were stuck false (non-StrictMode-safe pattern) the
     // result would be ignored and the spinner would hang forever.
     await waitFor(() => expect(screen.getByText('Agent Alpha')).toBeInTheDocument());
+  });
+});
+
+describe('FeatureAgentDetail — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    __resetRenderPracticeOfferCache();
+    for (const k of Object.keys(deferreds)) delete deferreds[k];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows RenderPracticeOffer when currentAgentId is set and hides it once the run finishes', async () => {
+    const runningAgent = { id: 'agent-a', name: 'Agent Alpha', appId: 'app1', currentAgentId: 'cos-agent-42' };
+    getFeatureAgent.mockResolvedValueOnce(runningAgent);
+
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/agent-a/overview']}>
+        <Harness />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    getFeatureAgent.mockResolvedValueOnce({ ...runningAgent, currentAgentId: null });
+    const [, onComplete] = socket.on.mock.calls.find(([event]) => event === 'cos:feature-agent:run-complete');
+    await act(async () => { onComplete({ id: 'agent-a' }); });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull());
+  });
+
+  it('does not mount RenderPracticeOffer on the create route', async () => {
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/create']}>
+        <Routes>
+          <Route path="/feature-agents/create" element={<FeatureAgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });

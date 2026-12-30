@@ -52,6 +52,7 @@ import { fetchMyCurrentSprintTickets } from './jira.js';
 import { IN_PROGRESS_LABEL } from '../lib/dispatchLabels.js';
 import { resolveAppForgeTarget, resolveRepoForgeTarget } from '../lib/workTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
 // Bound the forge queries.
 const GH_LIST_LIMIT = 200;
@@ -59,6 +60,17 @@ const GH_LIST_LIMIT = 200;
 const GL_PER_PAGE = 100;
 const MERGED_LOOKUP_LIMIT = 20;
 const UNCOVERED_ISSUE_LIMIT = 25;
+// Cap concurrent forge CLI read lookups to avoid secondary rate limits and subprocess spikes.
+const FORGE_LOOKUP_CONCURRENCY = 5;
+
+/** True when a forge CLI error indicates a primary/secondary rate limit or quota pause. */
+function isForgeQuotaError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.code === 'GITHUB_QUOTA_WAIT' || Number.isFinite(err.retryAt)) return true;
+  const text = `${err.ghStderr || ''}\n${err.message || ''}`;
+  if (/rate limiting is not enabled/i.test(text)) return false;
+  return /rate limit exceeded|secondary rate limit|HTTP 429|too many requests/i.test(text);
+}
 const GH_MERGED_FIELDS = 'number,headRefName,body,url,mergedAt';
 // `gh pr list` orders by creation, which cannot bound when an omitted PR merged.
 const GH_MERGED_WINDOW_QUERY = 'query($owner:String!,$repo:String!,$after:String){repository(owner:$owner,name:$repo){'
@@ -371,22 +383,30 @@ async function resolveMergedHistory(inProgress, mergedPrs, limit, coveredSince, 
   if (deferred.length) {
     console.log(`⏭️ issue-reconcile: merged history lookup deferred for ${deferred.map(({ number }) => `#${number}`).join(', ')} in ${fullName}`);
   }
-  for (const { number } of uncovered.slice(0, UNCOVERED_ISSUE_LIMIT)) {
-    if (!Number.isSafeInteger(number) || number < 1) continue;
-    const results = await Promise.allSettled(lookupMerged(number));
-    const pages = results.map((result) => result.status === 'fulfilled' ? result.value : null);
-    if (!pages.every((page) => Array.isArray(page) && page.every((pr) => Number.isSafeInteger(pr?.number) && pr.number > 0))) {
-      console.log(`⏭️ issue-reconcile: merged history lookup unavailable for #${number} in ${fullName}`);
-      continue;
-    }
-    const matches = pages.flat().filter((pr) => prReferencesIssue(pr, number));
-    // A full page can hide a match beyond the lookup limit.
-    if (!matches.length && pages.some((page) => page.length >= MERGED_LOOKUP_LIMIT)) {
-      console.log(`⏭️ issue-reconcile: merged history lookup reached the limit for #${number} in ${fullName}`);
-      continue;
-    }
-    for (const pr of matches) mergedByNumber.set(pr.number, pr);
-    excluded.delete(number);
+  const lookupOutcomes = await mapWithConcurrency(
+    uncovered.slice(0, UNCOVERED_ISSUE_LIMIT),
+    FORGE_LOOKUP_CONCURRENCY,
+    async ({ number }) => {
+      if (!Number.isSafeInteger(number) || number < 1) return null;
+      const results = await Promise.allSettled(lookupMerged(number));
+      const pages = results.map((result) => result.status === 'fulfilled' ? result.value : null);
+      if (!pages.every((page) => Array.isArray(page) && page.every((pr) => Number.isSafeInteger(pr?.number) && pr.number > 0))) {
+        console.log(`⏭️ issue-reconcile: merged history lookup unavailable for #${number} in ${fullName}`);
+        return null;
+      }
+      const matches = pages.flat().filter((pr) => prReferencesIssue(pr, number));
+      // A full page can hide a match beyond the lookup limit.
+      if (!matches.length && pages.some((page) => page.length >= MERGED_LOOKUP_LIMIT)) {
+        console.log(`⏭️ issue-reconcile: merged history lookup reached the limit for #${number} in ${fullName}`);
+        return null;
+      }
+      return { number, matches };
+    },
+  );
+  for (const outcome of lookupOutcomes) {
+    if (!outcome) continue;
+    for (const pr of outcome.matches) mergedByNumber.set(pr.number, pr);
+    excluded.delete(outcome.number);
   }
   return {
     inProgress: inProgress.filter(({ number }) => !excluded.has(number)),
@@ -469,13 +489,15 @@ async function getGithubState(repoPath, { repoSpec, fullName, apiHost = null }, 
   const trust = await createGithubActorTrust({
     runGh: (args) => execGh(args, undefined, execOpts), host: apiHost, repoFullName: fullName,
   });
-  const trustedIssues = [];
-  for (const issue of inProgressRaw) {
-    const author = issue.author?.login;
-    if (await trust.isTrusted(author) || isListedTrustedIssueAuthor(app, apiHost || 'github.com', fullName, author)) {
-      trustedIssues.push(issue);
-    }
-  }
+  const trustFlags = await mapWithConcurrency(
+    inProgressRaw,
+    FORGE_LOOKUP_CONCURRENCY,
+    async (issue) => {
+      const author = issue.author?.login;
+      return await trust.isTrusted(author) || isListedTrustedIssueAuthor(app, apiHost || 'github.com', fullName, author);
+    },
+  );
+  const trustedIssues = inProgressRaw.filter((_, index) => trustFlags[index]);
   const mergedHistory = await resolveMergedHistory(
     trustedIssues.map(normalizeGithubIssue), mergedPrs, GH_LIST_LIMIT,
     mergedWindowCoverage(mergedPrs, 0), fullName,
@@ -818,27 +840,41 @@ export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullN
   const execOpts = await forgeExecOptionsOrSkip('issue-reconcile', repoPath, forgeAccount);
   if (!execOpts) return 0;
   let released = 0;
+  const seen = new Set();
   for (const issue of abandoned) {
     const number = String(issue.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
     const isReservation = issue.state === 'RESERVED';
     const note = isReservation
       ? reservationReleaseNote(issue)
       : `Releasing the \`${IN_PROGRESS_LABEL}\` claim: this issue has had no linked pull request, no claim branch, and no activity for ${issue.staleDays} days. It is back in the queue — comment again to pick it up.`;
     const unassign = issue.assignees.flatMap((login) => ['--remove-assignee', login]);
+    let quotaHit = false;
     const ok = await execGh(['issue', 'edit', number, '--repo', repoSpec,
       '--remove-label', IN_PROGRESS_LABEL, ...unassign], undefined, execOpts)
       .then(() => true)
       .catch((err) => {
         console.error(`❌ issue-reconcile: could not release abandoned #${number} in ${fullName}: ${err.message}`);
+        if (isForgeQuotaError(err)) quotaHit = true;
         return false;
       });
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping abandoned claim releases in ${fullName} after forge rate limit`);
+      break;
+    }
     if (!ok) continue;
     released += 1;
     console.log(`🔓 issue-reconcile released #${number} in ${fullName}: ${isReservation ? 'reservation' : 'claim'} stale ${issue.staleDays}d, ${isReservation ? 'never claimed' : 'nothing shipped'}`);
     await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', note], undefined, execOpts)
       .catch((err) => {
         console.log(`⏭️ issue-reconcile: released #${number} in ${fullName} but could not comment: ${err.message}`);
+        if (isForgeQuotaError(err)) quotaHit = true;
       });
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping abandoned claim releases in ${fullName} after forge rate limit`);
+      break;
+    }
   }
   return released;
 }
@@ -858,19 +894,33 @@ export async function releaseClosedClaims(closed, { forge, repoSpec, fullName, r
   const execOpts = forge === 'github' ? await forgeExecOptionsOrSkip('issue-reconcile', repoPath, forgeAccount) : null;
   if (forge === 'github' && !execOpts) return 0;
   let released = 0;
+  const seen = new Set();
   for (const issue of closed) {
     const number = String(issue.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
     let ok = false;
+    let quotaHit = false;
     if (forge === 'github' && repoSpec) {
       ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', IN_PROGRESS_LABEL], undefined, execOpts)
         .then(() => true)
         .catch((err) => {
           console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}: ${err.message}`);
+          if (isForgeQuotaError(err)) quotaHit = true;
           return false;
         });
     } else if (forge === 'gitlab' && repoPath) {
-      ok = (await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath)) !== null;
+      ok = await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath, undefined, { rejectOnError: true })
+        .then((res) => res !== null)
+        .catch((err) => {
+          if (isForgeQuotaError(err)) quotaHit = true;
+          return false;
+        });
       if (!ok) console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}`);
+    }
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping closed claim releases in ${fullName} after forge rate limit`);
+      break;
     }
     if (!ok) continue;
     released += 1;
@@ -896,21 +946,41 @@ function reservationReleaseNote(issue) {
 async function releaseGitlabReservations(abandoned, { fullName, repoPath }) {
   if (!repoPath || !abandoned?.length) return 0;
   let released = 0;
+  const seen = new Set();
   for (const issue of abandoned) {
     const number = String(issue.number);
     if (issue.state !== 'RESERVED') {
       console.log(`⏭️ issue-reconcile: not releasing #${number} in ${fullName}: only an expired reservation is released on GitLab (state ${issue.state})`);
       continue;
     }
-    const unlabeled = await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath);
+    if (seen.has(number)) continue;
+    seen.add(number);
+    let quotaHit = false;
+    const unlabeled = await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath, undefined, { rejectOnError: true })
+      .catch((err) => {
+        if (isForgeQuotaError(err)) quotaHit = true;
+        return null;
+      });
     if (unlabeled === null) {
       console.error(`❌ issue-reconcile: could not release expired reservation #${number} in ${fullName}`);
+      if (quotaHit) {
+        console.log(`⏳ issue-reconcile: stopping reservation releases in ${fullName} after forge rate limit`);
+        break;
+      }
       continue;
     }
-    const noted = await execGlab(['issue', 'note', number, '--message', reservationReleaseNote(issue)], repoPath);
+    const noted = await execGlab(['issue', 'note', number, '--message', reservationReleaseNote(issue)], repoPath, undefined, { rejectOnError: true })
+      .catch((err) => {
+        if (isForgeQuotaError(err)) quotaHit = true;
+        return null;
+      });
     if (noted === null) console.error(`❌ issue-reconcile: could not comment on released reservation #${number} in ${fullName}`);
     released += 1;
     console.log(`🔓 issue-reconcile released #${number} in ${fullName}: reservation stale ${issue.staleDays}d, never claimed`);
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping reservation releases in ${fullName} after forge rate limit`);
+      break;
+    }
   }
   return released;
 }
