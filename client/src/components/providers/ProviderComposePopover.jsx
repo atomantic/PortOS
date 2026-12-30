@@ -148,7 +148,6 @@ export default function ProviderComposePopover({
   const selectedService = services.find(service => service.slug === serviceSlug);
   const models = selectedService ? sortProviderModels(catalog.modelsFor(serviceSlug)) : [];
   const chosenModel = target?.model || model;
-  const effortLevels = catalog.effortLevelsFor(harnessId, chosenModel || null);
   const bootstraps = catalog.bootstraps || [];
   const bothModes = method === 'both';
   const mode = bothModes ? 'cli' : method;
@@ -156,6 +155,7 @@ export default function ProviderComposePopover({
   const bootstrapEligible = !!selectedService && (mode === 'cli' || mode === 'tui') && bootstraps.length > 0;
   const bootstrapRequired = selectedService?.credentialVia === 'bootstrap';
   const resolvedServiceSlug = target ? (target.slug || splashServiceSlug(target.port)) : selectedService?.slug;
+  const effortLevels = catalog.effortLevelsFor(harnessId, chosenModel || null, resolvedServiceSlug);
   const compositeId = selectedHarness && mode && resolvedServiceSlug
     ? `${harnessId}.${mode}@${resolvedServiceSlug}${bootstrapSlug ? `+${bootstrapSlug}` : ''}`
     : null;
@@ -237,7 +237,7 @@ export default function ProviderComposePopover({
   const handleModelChange = (value) => {
     setModel(value);
     setExecutionOptions(undefined);
-    const nextLevels = catalog.effortLevelsFor(harnessId, value || null);
+    const nextLevels = catalog.effortLevelsFor(harnessId, value || null, resolvedServiceSlug);
     if (effort && !nextLevels.includes(effort)) setEffort('');
   };
 
@@ -381,8 +381,9 @@ export default function ProviderComposePopover({
 
         {(selectedService || target) && effortLevels.length > 0 && (
           <FormField label="Thinking effort" className="mb-0">
+            {/* The ladder alone: naming the harness would re-derive it without the service. */}
             <EffortSelect
-              provider={{ harnessId, effort: '', type: mode }}
+              provider={{ effortLevels }}
               model={chosenModel || null}
               value={effort}
               onChange={setEffort}

@@ -251,6 +251,42 @@ describe('ProviderComposePopover', () => {
     expect(onCompose).toHaveBeenCalledWith('pi.tui@nvidia-nim-free', { model: 'tierless-model', effort: '' });
   });
 
+  // Through the real catalog lookups: the popover must show exactly the service-scoped rungs.
+  it('offers the composed service\'s rungs for each model', async () => {
+    const { default: useRealCatalog, __resetProviderCatalogCache } = await vi.importActual('../../hooks/useProviderCatalog.js');
+    __resetProviderCatalogCache();
+    mocked.useProviderCatalog.mockImplementation(useRealCatalog);
+    const models = ['gemini-3.8-flash', 'claude-sonnet-4-6', 'gemini-3.1-pro', 'gemini-4'];
+    request.mockImplementation(async (path) => (path.startsWith('/providers/catalog') ? {
+      harnesses: [{ id: 'opencode', label: 'OpenCode', modes: ['cli'], enabled: true }],
+      services: [{ slug: 'gateway', label: 'Gateway', enabled: true, readiness: 'ready', catalog: { models } }],
+      compatibility: { opencode: ['gateway'] },
+      effortLevels: { opencode: null },
+      effortLevelsByModel: { opencode: {} },
+      effortLevelsByService: { opencode: { gateway: { default: ['low', 'medium', 'high'], byModel: {
+        'claude-sonnet-4-6': null, 'gemini-3.1-pro': ['high'], 'gemini-4': ['low', 'xhigh'],
+      } } } },
+    } : { options: [], slots: [] }));
+    render(<ProviderComposePopover open onClose={vi.fn()} onCompose={vi.fn()} />);
+    await screen.findByRole('option', { name: 'OpenCode' });
+    // Choosing a harness starts the Splash instance read; settle it here.
+    await act(async () => { fireEvent.change(screen.getByLabelText('Harness'), { target: { value: 'opencode' } }); });
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'cli' } });
+    fireEvent.change(screen.getByLabelText('Service'), { target: { value: 'gateway' } });
+    const rungs = () => [...screen.getByLabelText('Thinking effort').options].slice(1).map((option) => option.value);
+    const pickModel = (value) => fireEvent.change(screen.getByLabelText('Model'), { target: { value } });
+    expect(rungs()).toEqual(['low', 'medium', 'high']);
+    pickModel('gemini-3.1-pro');
+    expect(rungs()).toEqual(['high']);
+    pickModel('gemini-4');
+    expect(rungs()).toEqual(['low', 'xhigh']);
+    fireEvent.change(screen.getByLabelText('Thinking effort'), { target: { value: 'xhigh' } });
+    pickModel('claude-sonnet-4-6');
+    expect(screen.queryByLabelText('Thinking effort')).toBeNull();
+    pickModel('gemini-3.8-flash');
+    expect(screen.getByLabelText('Thinking effort')).toHaveValue('');
+  });
+
   it('disables "Use once" until harness, method and service are all chosen', () => {
     render(<ProviderComposePopover open onClose={vi.fn()} onCompose={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Use once' })).toBeDisabled();

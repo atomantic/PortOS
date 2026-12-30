@@ -349,6 +349,64 @@ describe('describeCompositeProvider / resolveCompositeProvider over the live sto
   });
 });
 
+describe('catalog effort ladders per service', () => {
+  // Every backend-dependent ladder: a gateway (with a narrowed model), MTPLX (with a
+  // templated one), a custom endpoint, Ollama thinking models, and OpenCode Zen (none).
+  const ladderGraph = {
+    ...GRAPH,
+    connections: [
+      ...GRAPH.connections.filter((row) => !['nvidia-nim', 'ollama'].includes(row.slug)),
+      { ...GRAPH.connections[0], catalog: { state: 'known', models: ['nvidia/example-nemotron', 'moonshotai/kimi-k3'] } },
+      { ...GRAPH.connections[2], catalog: { state: 'known', models: ['example-llama', 'gpt-oss:20b'] } },
+      connection(8, { kind: 'mtplx', label: 'MTPLX', slug: 'mtplx', definitionId: 'mtplx', plan: 'local',
+        transports: { openai: { baseUrl: 'http://127.0.0.1:8000/v1' } }, credentials: {},
+        catalog: { state: 'known', models: ['example-qwen', 'example-inkling'] } }),
+      connection(9, { kind: 'api', label: 'Custom', slug: 'custom', definitionId: 'openai-compatible', plan: 'paid',
+        transports: { openai: { baseUrl: 'http://127.0.0.1:9999/v1' } }, credentials: {},
+        catalog: { state: 'known', models: ['example-model'] } }),
+      connection(0, { kind: 'api', label: 'OpenCode Zen', slug: 'opencode-zen', definitionId: 'opencode-zen', plan: 'free',
+        credentials: {}, catalog: { state: 'known', models: ['opencode/example'] } }),
+    ],
+  };
+  const runtimes = Object.fromEntries(['pi', 'claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok', 'kimi', 'hermes']
+    .map((id) => [id, { installed: true, version: '1.0.0' }]));
+
+  it('publishes for each composed route the ladder its materialized record accepts', async () => {
+    const { effortLevelsForProvider } = await import('../lib/provider/providerModels.js');
+    graphState.current = ladderGraph;
+    invalidateGraphCache();
+    const { effortLevelsByService, compatibility } = await composite.buildProviderCatalog();
+
+    const compared = new Set();
+    for (const [harnessId, slugs] of Object.entries(compatibility)) {
+      for (const slug of slugs) {
+        const published = effortLevelsByService[harnessId][slug];
+        const method = harnessId === 'direct' ? 'api' : 'cli';
+        const { record: route } = resolve(`${harnessId}.${method}@${slug}`, { graph: ladderGraph, runtimes });
+        if (!route) continue;
+        compared.add(`${harnessId}@${slug}`);
+        expect(published.default, `${harnessId}@${slug}`).toEqual(effortLevelsForProvider(route, route.defaultModel));
+        for (const model of route.models) {
+          const ladder = Object.hasOwn(published.byModel, model) ? published.byModel[model] : published.default;
+          expect(ladder, `${harnessId}@${slug} ${model}`).toEqual(effortLevelsForProvider(route, model));
+        }
+      }
+    }
+    expect([...compared]).toEqual(expect.arrayContaining(
+      ['opencode@ollama', 'opencode@nvidia-nim', 'opencode@mtplx', 'opencode@custom', 'direct@ollama', 'direct@mtplx'],
+    ));
+
+    const { opencode, direct } = effortLevelsByService;
+    expect(opencode.ollama.default).toEqual(['low', 'medium', 'high']);
+    expect(opencode.custom.default).toEqual(['low', 'medium', 'high']);
+    expect(opencode['nvidia-nim'].byModel).toEqual({ 'moonshotai/kimi-k3': ['low', 'high', 'max'] });
+    expect(opencode.mtplx.byModel['example-inkling']).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+    expect(opencode['opencode-zen']).toEqual({ default: null, byModel: {} });
+    expect(direct.mtplx.byModel['example-inkling']).toContain('xhigh');
+    expect(direct.ollama.byModel['gpt-oss:20b']).toEqual(expect.any(Array));
+  });
+});
+
 describe('trusted free custom endpoint composition', () => {
   it('never chooses an unverified first catalog model and clears unavailable catalog offerings', () => {
     const row = connection(8, {
