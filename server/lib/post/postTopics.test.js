@@ -5,6 +5,7 @@ import {
   resolveTopicForDrillType,
   getTopic,
   isTopicEnabled,
+  isBenchmarkEnabled,
   isMemoryItemEnabled,
 } from './postTopics.js';
 import { LLM_DRILL_TYPES, MATH_DRILL_TYPES, MEMORY_DRILL_TYPES, COGNITIVE_DRILL_TYPES, MORSE_DRILL_TYPES } from './postValidation.js';
@@ -89,6 +90,22 @@ describe('isTopicEnabled — absent = enabled (no migration)', () => {
 
   it('treats an unknown topic id as enabled (forward-compat)', () => {
     expect(isTopicEnabled({ topics: {} }, 'not-a-topic')).toBe(true);
+  });
+});
+
+describe('isBenchmarkEnabled', () => {
+  it('enables benchmarks under legacy, absent, or both-enabled configs', () => {
+    expect(isBenchmarkEnabled(undefined)).toBe(true);
+    expect(isBenchmarkEnabled(null)).toBe(true);
+    expect(isBenchmarkEnabled({})).toBe(true);
+    expect(isBenchmarkEnabled({ topics: { math: { enabled: true }, cognitive: { enabled: true } } })).toBe(true);
+    expect(isBenchmarkEnabled({ topics: { memory: { enabled: false }, learn: { enabled: false } } })).toBe(true);
+  });
+
+  it('disables benchmarks when math, cognitive, or both topics are disabled', () => {
+    expect(isBenchmarkEnabled({ topics: { math: { enabled: false } } })).toBe(false);
+    expect(isBenchmarkEnabled({ topics: { cognitive: { enabled: false } } })).toBe(false);
+    expect(isBenchmarkEnabled({ topics: { math: { enabled: false }, cognitive: { enabled: false } } })).toBe(false);
   });
 });
 

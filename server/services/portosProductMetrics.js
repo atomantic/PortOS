@@ -19,7 +19,7 @@ import { getAllTrainingEntries } from './postTrainingLogStore.js';
 import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
 import { getInstanceFeatureStatus } from './instanceFeatures.js';
-import { isTopicEnabled } from '../lib/post/postTopics.js';
+import { isBenchmarkEnabled } from '../lib/post/postTopics.js';
 import {
   computeUnifiedStreak,
   filterPostEvidenceHistory,
@@ -62,7 +62,7 @@ function daysSinceDate(lastDate, today) {
  */
 export function isPostBenchmarkDue({ sessions = [], config = null, today, timezone }) {
   if (typeof today !== 'string' || !today || !isObject(config) || config.status === 'unavailable') return false;
-  if (!isTopicEnabled(config, 'math') || !isTopicEnabled(config, 'cognitive')) return false;
+  if (!isBenchmarkEnabled(config)) return false;
 
   let compatibleCount = 0;
   let latestCompatibleDate = null;
