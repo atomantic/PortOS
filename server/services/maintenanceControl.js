@@ -11,6 +11,9 @@ let diskTimer;
 let readinessInFlight = false;
 let changesInFlight = false;
 let changesQueued = false;
+let lastStatusKey = null;
+// One outage log line per watcher outage; cleared when the watcher re-attaches.
+let outageLogged = false;
 
 export function getMaintenanceStatus() {
   const agentDiskPressure = maintenance.agentDiskPressure();
@@ -34,10 +37,6 @@ export function readinessProjection(status = getMaintenanceStatus()) {
     ...(agentDiskPressure && { agentDiskPressure }) };
 }
 
-async function readinessProjectionAsync() {
-  return readinessProjection(await getMaintenanceStatusAsync());
-}
-
 function emitReadiness(next) {
   if (lastReadiness?.state === next.state && lastReadiness.blockerCount === next.blockerCount
     && lastReadiness.agentDiskPressure === next.agentDiskPressure) return;
@@ -50,11 +49,28 @@ function emitReadiness(next) {
   }
 }
 
+const statusKey = status => `${status.state}:${status.revision}`;
+
+// Outage path: with no watcher, journal changes arrive only as status differences.
+function emitIfStatusChanged(status) {
+  const key = statusKey(status);
+  if (key === lastStatusKey) return;
+  lastStatusKey = key;
+  emitToOperatorsOn(boundIo, 'maintenance:changed');
+  maintenance.events.emit('changed', status);
+}
+
 async function pollReadiness() {
   if (readinessInFlight) return;
   readinessInFlight = true;
   try {
-    emitReadiness(await readinessProjectionAsync());
+    // The 15 s tick is the only re-arm path: a lost watcher cannot signal its own recovery.
+    // The watcher is attached before the read, so a change between them is not missed.
+    const watchDown = !watcher;
+    if (watchDown) tryArmWatcher();
+    const status = await getMaintenanceStatusAsync();
+    emitReadiness(readinessProjection(status));
+    if (watchDown) emitIfStatusChanged(status);
   } catch (err) {
     console.error(`❌ Maintenance readiness check failed: ${err.message}`);
   } finally {
@@ -73,8 +89,8 @@ async function emitChanges() {
       changesQueued = false;
       emitToOperatorsOn(boundIo, 'maintenance:changed');
       const status = await getMaintenanceStatusAsync();
+      lastStatusKey = statusKey(status);
       emitReadiness(readinessProjection(status));
-      if (!watcher && boundIo) bindMaintenanceIo(boundIo);
       // The updater can release its hold in a separate process; queues here wait for this event.
       maintenance.events.emit('changed', status);
     } while (changesQueued);
@@ -94,25 +110,43 @@ export function bindMaintenanceIo(io) {
   }
   if (watcher) return;
   lastReadiness = readinessProjection();
-  assertNotRealDataWrite(maintenance.directory, 'maintenance notifications');
-  mkdirSync(maintenance.directory, { recursive: true, mode: 0o700 });
-  // Cross-process runner settlements also invalidate the UI. Payload contains
-  // no operation capability or private resource identity; GET remains auth gated.
+  lastStatusKey = statusKey(getMaintenanceStatus());
+  tryArmWatcher();
+}
+
+function reportOutage(message) {
+  if (outageLogged) return;
+  outageLogged = true;
+  console.error(message);
+}
+
+// The only place a directory watch is attached: at boot and from the poll tick
+// after a loss. Never throws; a failed attach is retried on the next tick.
+function tryArmWatcher() {
   try {
-    watcher = watch(maintenance.directory, () => {
+    assertNotRealDataWrite(maintenance.directory, 'maintenance notifications');
+    mkdirSync(maintenance.directory, { recursive: true, mode: 0o700 });
+    // Cross-process runner settlements also invalidate the UI. Payload contains
+    // no operation capability or private resource identity; GET remains auth gated.
+    const next = watch(maintenance.directory, () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => { timer = null; void emitChanges(); }, 100);
       timer.unref?.();
     });
-    watcher.on('error', (err) => {
-      console.error(`❌ Maintenance directory watcher error: ${err.message}`);
-      watcher?.close();
-      watcher = null;
+    next.on('error', (err) => {
+      reportOutage(`❌ Maintenance directory watcher error: ${err.message}`);
+      next.close?.();
+      if (watcher === next) watcher = null;
     });
-    watcher.unref?.();
+    next.unref?.();
+    watcher = next;
   } catch (err) {
-    console.error(`❌ Failed to watch maintenance directory: ${err.message}`);
-    watcher = null;
+    reportOutage(`❌ Failed to watch maintenance directory: ${err.message}`);
+    return;
+  }
+  if (outageLogged) {
+    outageLogged = false;
+    console.log('✅ Maintenance directory watcher re-attached');
   }
 }
 
