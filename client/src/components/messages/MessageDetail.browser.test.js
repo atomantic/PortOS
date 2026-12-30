@@ -11,6 +11,12 @@ const chrome = resolveTestChrome();
 const root = join(import.meta.dirname, '../../..');
 const fixturePath = 'message-detail-security-fixture';
 const PORTOS_HTTPS_ORIGIN = 'https://portos.invalid';
+const SYNTHETIC_SESSION_COOKIE = {
+  name: 'portos_synthetic_session',
+  value: 'synthetic-session-sentinel',
+  url: PORTOS_HTTPS_ORIGIN,
+};
+const PARENT_DOCUMENT_SENTINEL = 'portos-parent-document-sentinel';
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64',
@@ -19,8 +25,39 @@ const TINY_DATA_PNG = `data:image/png;base64,${TINY_PNG.toString('base64')}`;
 
 async function installInterceptedHttpsRoutes(context, viteOrigin) {
   const interceptedRequests = [];
+  const sameOriginPopupRequests = [];
   await context.route('**/*', async (route) => {
     const reqUrl = new URL(route.request().url());
+
+    // Intercept same-origin relative/absolute navigation probes (e.g. /synthetic-popup)
+    // on the PortOS HTTPS origin so any regression records forwarded cookies and probes
+    // window.opener.parent.document sentinel.
+    if (reqUrl.origin === PORTOS_HTTPS_ORIGIN && reqUrl.pathname.startsWith('/synthetic-popup')) {
+      const record = {
+        url: reqUrl.href,
+        resourceType: route.request().resourceType(),
+        cookie: route.request().headers().cookie || '',
+        referer: route.request().headers().referer || '',
+      };
+      interceptedRequests.push(record);
+      sameOriginPopupRequests.push(record);
+      if (route.request().resourceType() === 'document') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><html><head><title>Same-Origin Synthetic Popup</title></head><body>'
+            + '<script>'
+            + 'let parentSentinel = null;'
+            + 'try { parentSentinel = window.opener?.parent?.document?.documentElement?.dataset?.portosSentinel ?? null; } catch {}'
+            + 'window.__popupState = { hasOpener: window.opener !== null, parentSentinel, referrer: document.referrer, scriptRan: true };'
+            + '</script>'
+            + '</body></html>',
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'image/png', body: TINY_PNG });
+      return;
+    }
 
     // Serve the local Vite fixture under an HTTPS PortOS origin without DNS or live network.
     if (reqUrl.origin === PORTOS_HTTPS_ORIGIN) {
@@ -36,6 +73,7 @@ async function installInterceptedHttpsRoutes(context, viteOrigin) {
       interceptedRequests.push({
         url: reqUrl.href,
         resourceType: route.request().resourceType(),
+        cookie: route.request().headers().cookie || '',
         referer: route.request().headers().referer || '',
       });
       if (route.request().resourceType() === 'document') {
@@ -55,17 +93,18 @@ async function installInterceptedHttpsRoutes(context, viteOrigin) {
     // Fail closed on any unexpected network request.
     await route.abort('blockedbyclient');
   });
-  return interceptedRequests;
+  return { interceptedRequests, sameOriginPopupRequests };
 }
 
 async function openFixturePage(fixture) {
   const context = await fixture.browser.newContext();
-  const interceptedRequests = await installInterceptedHttpsRoutes(context, fixture.origin);
+  await context.addCookies([SYNTHETIC_SESSION_COOKIE]);
+  const { interceptedRequests, sameOriginPopupRequests } = await installInterceptedHttpsRoutes(context, fixture.origin);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   await page.goto(`${PORTOS_HTTPS_ORIGIN}/${fixturePath}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof window.__renderEmailHtml === 'function');
-  return { context, page, interceptedRequests };
+  return { context, page, interceptedRequests, sameOriginPopupRequests };
 }
 
 describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressions', () => {
@@ -150,7 +189,7 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
               res.setHeader('Content-Type', 'text/html');
               res.end(await vite.transformIndexHtml(
                 `/${fixturePath}`,
-                '<!doctype html><html><head><title>MessageDetail Security</title></head><body><div id="root"></div><script type="module" src="/message-detail-fixture.jsx"></script></body></html>',
+                `<!doctype html><html data-portos-sentinel="${PARENT_DOCUMENT_SENTINEL}"><head><title>MessageDetail Security</title></head><body><div id="root"></div><script type="module" src="/message-detail-fixture.jsx"></script></body></html>`,
               ));
             });
           },
@@ -162,23 +201,33 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
 
   afterAll(async () => { await fixture?.close(); });
 
-  it('prevents window.opener and escaped popups from protocol-relative, relative, same-origin, credentialed, and area links on HTTPS PortOS', async () => {
-    const { context, page, interceptedRequests } = await openFixturePage(fixture);
+  it('prevents window.opener and escaped popups from same-origin relative, protocol-relative, same-origin, credentialed, and area links on HTTPS PortOS', async () => {
+    const { context, page, interceptedRequests, sameOriginPopupRequests } = await openFixturePage(fixture);
     try {
+      // Confirm the parent PortOS HTTPS document has both the sentinel and the synthetic app session cookie.
+      const hostContext = await page.evaluate(() => ({
+        sentinel: document.documentElement.dataset.portosSentinel,
+        cookie: document.cookie,
+      }));
+      expect(hostContext.sentinel).toBe(PARENT_DOCUMENT_SENTINEL);
+      expect(hostContext.cookie).toContain(`${SYNTHETIC_SESSION_COOKIE.name}=${SYNTHETIC_SESSION_COOKIE.value}`);
+
       await page.evaluate(({ dataPng, sameOrigin }) => {
         window.__renderEmailHtml([
           '<a id="abs-https" href="https://attacker.invalid/abs" target="_blank" rel="opener">Abs HTTPS</a>',
           '<a id="proto-rel" href="//attacker.invalid/proto" target="_blank" rel="opener">Proto Rel</a>',
-          '<a id="rel-path" href="/api/secret" target="_blank" rel="opener">Rel Path</a>',
-          `<a id="same-origin" href="${sameOrigin}/settings" target="_blank" rel="opener">Same Origin</a>`,
+          '<a id="rel-synthetic-popup" href="/synthetic-popup" target="_blank" rel="opener">Rel Synthetic Popup</a>',
+          '<a id="rel-bare-popup" href="synthetic-popup" target="_blank" rel="opener">Bare Rel Popup</a>',
+          `<a id="same-origin" href="${sameOrigin}/synthetic-popup" target="_blank" rel="opener">Same Origin</a>`,
           '<a id="cred-link" href="https://user:pass@attacker.invalid/cred" target="_blank" rel="opener">Cred</a>',
           '<a id="frag-link" href="#anchor-target" target="_blank" rel="opener">Frag</a>',
           '<div id="anchor-target">Anchor</div>',
           '<map name="email-map">',
           '<area id="abs-area" shape="rect" coords="0,0,40,40" href="https://attacker.invalid/area" target="_blank" rel="opener" alt="Area">',
           '<area id="proto-area" shape="rect" coords="40,0,80,40" href="//attacker.invalid/area-proto" target="_blank" rel="opener" alt="ProtoArea">',
+          '<area id="rel-area" shape="rect" coords="80,0,120,40" href="/synthetic-popup" target="_blank" rel="opener" alt="RelArea">',
           '</map>',
-          `<img id="map-img" usemap="#email-map" src="${dataPng}" width="80" height="40" alt="Map">`,
+          `<img id="map-img" usemap="#email-map" src="${dataPng}" width="120" height="40" alt="Map">`,
         ].join(''));
       }, { dataPng: TINY_DATA_PNG, sameOrigin: PORTOS_HTTPS_ORIGIN });
 
@@ -205,11 +254,13 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
       expect(areaState).toEqual({ hasOpener: false, referrer: '', scriptRan: true });
       await areaPopup.close();
 
-      // Unapproved links & areas must be inert and stripped of target/rel; clicking them opens no popup.
+      // Unapproved links & areas (including same-origin relative /synthetic-popup) must be inert and stripped
+      // of target/rel; clicking them must never open an escaped popup, forward the session cookie, or expose
+      // window.opener.parent.document sentinel.
       let unexpectedPopups = 0;
       context.on('page', () => { unexpectedPopups += 1; });
 
-      for (const selector of ['#proto-rel', '#rel-path', '#same-origin', '#cred-link']) {
+      for (const selector of ['#proto-rel', '#rel-synthetic-popup', '#rel-bare-popup', '#same-origin', '#cred-link']) {
         const locator = frame.locator(selector);
         expect(await locator.getAttribute('href')).toBeNull();
         expect(await locator.getAttribute('target')).toBeNull();
@@ -223,16 +274,19 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
       expect(await frame.locator('#frag-link').getAttribute('rel')).toBeNull();
       await frame.locator('#frag-link').click();
 
-      // Protocol-relative <area> is stripped and clicking its hotspot opens no popup.
-      expect(await frame.locator('#proto-area').getAttribute('href')).toBeNull();
-      expect(await frame.locator('#proto-area').getAttribute('target')).toBeNull();
-      expect(await frame.locator('#proto-area').getAttribute('rel')).toBeNull();
-      await frame.locator('#map-img').click({ position: { x: 60, y: 20 } });
+      // Protocol-relative and same-origin relative <area> hotspots are stripped and open no popup.
+      for (const [selector, x] of [['#proto-area', 60], ['#rel-area', 100]]) {
+        expect(await frame.locator(selector).getAttribute('href')).toBeNull();
+        expect(await frame.locator(selector).getAttribute('target')).toBeNull();
+        expect(await frame.locator(selector).getAttribute('rel')).toBeNull();
+        await frame.locator('#map-img').click({ position: { x, y: 20 } });
+      }
 
       expect(unexpectedPopups).toBe(0);
-      expect(interceptedRequests.map(r => r.url)).toEqual([
-        'https://attacker.invalid/abs',
-        'https://attacker.invalid/area',
+      expect(sameOriginPopupRequests).toEqual([]);
+      expect(interceptedRequests).toEqual([
+        { url: 'https://attacker.invalid/abs', resourceType: 'document', cookie: '', referer: '' },
+        { url: 'https://attacker.invalid/area', resourceType: 'document', cookie: '', referer: '' },
       ]);
     } finally {
       await context.close();
@@ -276,12 +330,13 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
   });
 
   it('shows no notice and makes zero requests for resources blocked even after img-src https: opt-in', async () => {
-    const { context, page, interceptedRequests } = await openFixturePage(fixture);
+    const { context, page, interceptedRequests, sameOriginPopupRequests } = await openFixturePage(fixture);
     try {
       await page.evaluate(() => {
         window.__renderEmailHtml([
           '<p id="ready-marker">Non-image remote refs</p>',
           '<img src="http://cdn.invalid/insecure.png" alt="">',
+          '<img src="/synthetic-popup-pixel.png" alt="">',
           '<style>@import url(https://cdn.invalid/track.css);</style>',
           '<video src="https://cdn.invalid/clip.mp4"><source src="https://cdn.invalid/clip.webm"></video>',
         ].join(''));
@@ -290,6 +345,7 @@ describe.skipIf(!chrome)('MessageDetail SafeHtmlBody Chromium security regressio
       const frame = page.frameLocator('iframe[title="Email content"]');
       await frame.locator('#ready-marker').waitFor({ state: 'visible' });
       expect(await page.getByText('Remote images blocked').count()).toBe(0);
+      expect(sameOriginPopupRequests).toEqual([]);
       expect(interceptedRequests).toEqual([]);
     } finally {
       await context.close();
