@@ -27,12 +27,19 @@ export default function useLoomPreflight({ enabled, identity, run, onError }) {
   runRef.current = run;
   onErrorRef.current = onError;
 
-  const execute = useCallback((currentIdentity, currentAttempt) => {
+  useEffect(() => {
+    if (!enabled) {
+      begin();
+      setState((previous) => (previous === IDLE_STATE ? previous : IDLE_STATE));
+      return undefined;
+    }
+
+    let active = true;
     const isCurrent = begin();
     setState({
       status: 'checking',
-      identity: currentIdentity,
-      attempt: currentAttempt,
+      identity,
+      attempt,
       data: null,
       error: '',
     });
@@ -46,42 +53,34 @@ export default function useLoomPreflight({ enabled, identity, run, onError }) {
 
     pending.then(
       (result) => {
-        if (!isCurrent()) return;
+        if (!active || !isCurrent()) return;
         setState({
           status: 'ready',
-          identity: currentIdentity,
-          attempt: currentAttempt,
+          identity,
+          attempt,
           data: result,
           error: '',
         });
       },
       (err) => {
-        if (!isCurrent()) return;
+        if (!active || !isCurrent()) return;
         const message = err?.message || 'Preflight check failed.';
         setState({
           status: 'failed',
-          identity: currentIdentity,
-          attempt: currentAttempt,
+          identity,
+          attempt,
           data: null,
           error: message,
         });
         onErrorRef.current?.(err);
       },
     );
-  }, [begin]);
 
-  useEffect(() => {
-    if (!enabled) {
-      begin();
-      setState((previous) => (previous === IDLE_STATE ? previous : IDLE_STATE));
-      return undefined;
-    }
-
-    execute(identity, attempt);
     return () => {
+      active = false;
       begin();
     };
-  }, [enabled, identity, attempt, begin, execute]);
+  }, [enabled, identity, attempt, begin]);
 
   const retry = useCallback(() => {
     if (!enabledRef.current) return;
