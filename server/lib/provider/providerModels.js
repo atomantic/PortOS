@@ -2,7 +2,7 @@
  * Shared sentinel and helpers for provider model resolution.
  */
 
-import { CUSTOM_OPENAI_NAMESPACE } from '../serviceDefinitions.js';
+import { CUSTOM_OPENAI_NAMESPACE, serviceDefinitionById } from '../serviceDefinitions.js';
 import { gatewayIdForProvider, isGatewayNamespace } from './providerGateways.js';
 import { isLocalInstanceEndpoint } from '../localEndpoint.js';
 import { isPlainObject } from '../objects.js';
@@ -233,6 +233,21 @@ export function isCodexProvider(provider) {
 }
 
 /**
+ * True when a Codex record generates or bills somewhere other than the ChatGPT subscription: a local
+ * runtime, a gateway or custom backend, API-key billing, a base-URL override, or another service.
+ *
+ * `serviceId` is an instance slug the user can choose (`codex-subscription-2`), so only a slug naming
+ * another service DEFINITION counts; a renamed API-key instance is caught by its base URL.
+ * @param {object|null|undefined} provider - raw or sanitized
+ * @returns {boolean}
+ */
+export function hasNonSubscriptionCodexBackend(provider) {
+  if (getOpencodeLocalProviderNamespace(provider) !== null || provider?.codexAuthMode === 'api') return true;
+  if (String(provider?.envVars?.OPENAI_BASE_URL ?? '').trim() !== '') return true;
+  return provider?.serviceId !== 'codex-subscription' && serviceDefinitionById(provider?.serviceId) !== null;
+}
+
+/**
  * Keyed on the COMMAND, not the id: a user who cloned `codex` into `codex-review` still runs the
  * same binary against the same ChatGPT sign-in, and hard-coding two ids would leave that card
  * blank.
@@ -243,7 +258,7 @@ export function isCodexSubscriptionProvider(provider) {
   if (provider?.type !== 'cli' && provider?.type !== 'tui') return false;
   const command = typeof provider?.command === 'string' ? provider.command.trim() : '';
   if (!isCodexCommand(command)) return false;
-  return localRuntimeNamespace(provider) === null;
+  return !hasNonSubscriptionCodexBackend(provider);
 }
 
 /**

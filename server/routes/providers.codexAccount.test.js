@@ -89,6 +89,30 @@ describe('GET /api/providers/codex/account', () => {
   });
 });
 
+describe('GET /api/providers', () => {
+  it('attaches the ChatGPT account and catalog to subscription Codex presets only', async () => {
+    const thirdParty = {
+      ...CODEX, id: 'codex.cli@openai', serviceId: 'openai',
+      envVars: { OPENAI_BASE_URL: 'https://api.openai.com/v1', OPENAI_API_KEY: 'test-key' }, secretEnvVars: ['OPENAI_API_KEY', 'OPENAI_BASE_URL'],
+    };
+    const apiBilled = { ...CODEX, id: 'codex-api', codexAuthMode: 'api' };
+    codexAppServer.peekCodexAccountReadiness.mockReturnValue(READY);
+
+    const res = await request(appWith([CODEX, thirdParty, apiBilled])).get('/api/providers');
+
+    const [subscription, ...others] = res.body.providers;
+    expect(subscription).toHaveProperty('codexAccount');
+    expect(subscription).toHaveProperty('codexModelCatalog');
+    for (const provider of others) {
+      expect(provider).not.toHaveProperty('codexAccount');
+      expect(provider).not.toHaveProperty('codexModelCatalog');
+    }
+    // The markers the browser re-derives the verdict from survive sanitizing.
+    expect(others[0]).toMatchObject({ serviceId: 'openai', envVars: { OPENAI_BASE_URL: '***' } });
+    expect(others[1].codexAuthMode).toBe('api');
+  });
+});
+
 describe('POST /api/providers/codex/account/login', () => {
   it('starts the browser flow and returns only the URL and login id', async () => {
     codexAppServer.startCodexChatGptLogin.mockResolvedValue({
