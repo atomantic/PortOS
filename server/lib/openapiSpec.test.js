@@ -117,6 +117,23 @@ describe('buildInternalOpenApiSpec', () => {
     expect(spec.paths['/api/cos/mind/runtime'].get.responses.default).toBeDefined();
   });
 
+  it('models the Splash Glimmer companion operations and omits the upgrade and uninstall the primary has', async () => {
+    const spec = await getInternalSpec();
+    const base = '/api/local-llm/splash-companion';
+    const status = spec.paths[`${base}/status`].get;
+    const install = spec.paths[`${base}/install`].post;
+    const cancel = spec.paths[`${base}/cancel`].post;
+    for (const action of ['start', 'stop']) expect(spec.paths[`${base}/${action}`].post['x-portos-contract-status'], action).toBe('modeled');
+    expect(status['x-portos-contract-status']).toBe('modeled');
+    expect(install['x-portos-contract-status']).toBe('modeled');
+    expect(cancel['x-portos-contract-status']).toBe('modeled');
+    expect(spec.paths[`${base}/upgrade`]).toBeUndefined();
+    expect(spec.paths[`${base}/uninstall`]).toBeUndefined();
+    expect(status.responses.default).toBeUndefined();
+    expect(install.responses['202']).toBeDefined();
+    expect(cancel.requestBody).toBeDefined();
+  });
+
   it('documents the settings PATCH input envelope and allowed slice paths', async () => {
     const spec = await getInternalSpec();
     const body = spec.paths['/api/settings/slice'].patch.requestBody.content['application/json'].schema;

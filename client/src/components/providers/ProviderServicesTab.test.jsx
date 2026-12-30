@@ -161,6 +161,18 @@ describe('ProviderServicesTab', () => {
     expect(await screen.findByRole('link', { name: /Get a key/ })).toHaveAttribute('href', 'https://build.nvidia.com');
   });
 
+  it('keeps headings outside the disclosure buttons, at consecutive levels, with a panel only while open', async () => {
+    api.getProviderServices.mockResolvedValue({ services: [{ ...nvidia, credentialVia: 'stored', credentialSource: 'settings', hasCredentials: true }, ollama] });
+    renderTab('/ai/services/nvidia-nim');
+    const card = await screen.findByRole('article', { name: /NVIDIA NIM/ });
+    await within(card).findByRole('heading', { name: /Credential pool/ });
+    expect(within(card).getAllByRole('heading').map((h) => h.tagName)).toEqual(['H2', 'H3', 'H3']);
+    for (const button of screen.getAllByRole('button')) expect(button.querySelector('h1,h2,h3,h4,h5,h6,p')).toBeNull();
+    const toggle = within(card).getByRole('button', { name: /^NVIDIA NIM/ });
+    expect(document.getElementById(toggle.getAttribute('aria-controls'))).toBeInTheDocument();
+    expect(within(screen.getByRole('article', { name: /Ollama/ })).getByRole('button', { name: /^Ollama/ })).not.toHaveAttribute('aria-controls');
+  });
+
   it('refreshes a catalog only on the explicit click, re-derives presets and re-reads the composition catalog', async () => {
     const onChanged = vi.fn();
     api.refreshProviderServiceCatalog.mockResolvedValue({ service: { ...ollama, revision: 2, catalog: { state: 'known', models: ['qwen3:8b', 'llama3:8b', 'phi4'] } } });
@@ -263,10 +275,10 @@ describe('ProviderServicesTab', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Move NVIDIA_API_KEY_2 up' }));
     await waitFor(() => expect(api.updateServiceCredentialPool).toHaveBeenCalledWith('nvidia-nim', { order: ['primary', 'env:NVIDIA_API_KEY_2', 'key-1'] }));
 
-    fireEvent.click(await within(card).findByRole('button', { name: 'Re-bind to current endpoint' }));
+    fireEvent.click(await within(card).findByRole('button', { name: 'Re-bind to current endpoint Old host key nvapi-…0002' }));
     await waitFor(() => expect(api.updateServiceCredentialPoolKey).toHaveBeenCalledWith('nvidia-nim', 'key-1', { rebindOrigin: true }));
 
-    fireEvent.click(await within(card).findByRole('button', { name: 'Reset cooldown' }));
+    fireEvent.click(await within(card).findByRole('button', { name: 'Reset cooldown NVIDIA_API_KEY_2' }));
     await waitFor(() => expect(api.resetServiceCredentialPoolCooldowns).toHaveBeenCalledWith('nvidia-nim', { credentialId: 'env:NVIDIA_API_KEY_2' }));
     await waitFor(() => expect(within(card).queryByText(/Cooling \(quota\)/)).not.toBeInTheDocument());
   });

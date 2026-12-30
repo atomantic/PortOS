@@ -51,13 +51,14 @@ const bundleAction = (label, action, schema = managedInklingActionSchema) => ({
   },
 });
 
-const bundleRuntime = (prefix, label, { installSchema } = {}) => ({
+// A companion shares the primary's installed release, so it has no upgrade or uninstall of its own.
+const bundleRuntime = (prefix, label, { installSchema, upgrade = true, uninstall = true } = {}) => ({
   [`${prefix}/status`]: statusOperation(label),
   [`${prefix}/install`]: bundleAction(label, 'Install', installSchema),
-  [`${prefix}/upgrade`]: bundleAction(label, 'Upgrade'),
+  ...(upgrade ? { [`${prefix}/upgrade`]: bundleAction(label, 'Upgrade') } : {}),
   [`${prefix}/start`]: bundleAction(label, 'Start'),
   [`${prefix}/stop`]: bundleAction(label, 'Stop'),
-  [`${prefix}/uninstall`]: bundleAction(label, 'Uninstall'),
+  ...(uninstall ? { [`${prefix}/uninstall`]: bundleAction(label, 'Uninstall') } : {}),
   [`${prefix}/cancel`]: {
     post: {
       ...summarized(`Cancel the active ${label} install or upgrade`, 'Whether a matching download was cancelled, with its operation'),
@@ -71,6 +72,7 @@ export const LOCAL_RUNTIME_API_CONTRACTS = {
   ...processRuntime('/api/local-llm/mtplx', 'MTPLX', localLlmMtplxStartSchema),
   ...processRuntime('/api/local-llm/slotstream', 'Slotstream', localLlmSlotstreamStartSchema),
   ...bundleRuntime('/api/local-llm/splash', 'Splash'),
+  ...bundleRuntime('/api/local-llm/splash-companion', 'Splash Glimmer companion', { upgrade: false, uninstall: false }),
   ...bundleRuntime('/api/local-llm/omlx', 'oMLX'),
   ...bundleRuntime('/api/local-llm/mkserve', 'mkserve', { installSchema: mkserveInstallSchema }),
 };

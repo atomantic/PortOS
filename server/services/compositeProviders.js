@@ -36,47 +36,18 @@ import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
 import { listCredentialBootstraps, presentCredentialBootstraps } from './credentialBootstrapApps.js';
 import { harnessEnablementFrom, harnessSettingsRevision, listHarnessEnablement } from './harnessEnablement.js';
 import { findConnectionByRef, providerGraphEnabled } from './provider/providerGraph.js';
-import { readGraph } from './provider/providerGraphStore.js';
+import { readGraphCached } from './provider/providerGraphStore.js';
 import { isManagedSplashConnection, listServices } from './provider/providerServices.js';
 import { peekProviderRuntimeStatuses } from './provider/providerRuntimeInstaller.js';
 import { getSettings } from './settings.js';
-import { createSingleFlight } from '../lib/singleFlight.js';
-
-/**
- * Short TTL on the graph read. The hot path is an N-way failure storm — each
- * failing run re-resolves its provider — and a composite lookup would otherwise
- * be three SELECTs each time. Human-paced edits to a service arrive on the next
- * tick; the materialized record itself is keyed on the row's revision below.
- */
-const GRAPH_SNAPSHOT_TTL_MS = 1000;
-let graphSnapshot = null;
-let graphSnapshotAt = -Infinity;
-// One read per cold window even when N callers miss it together.
-const graphReads = createSingleFlight();
 
 /**
  * id → { key, outcome } — one entry per composite, replaced when its inputs
- * move. The key is the graph snapshot's timestamp plus the settings revision:
- * a service edit lands on the next snapshot, a settings save bumps the
- * revision, and a warm hit costs no I/O at all.
+ * move. The key is the graph read's version plus the settings revision: a
+ * store write or an expired read yields a new version, a settings save bumps
+ * the revision, and a warm hit costs no I/O at all.
  */
 const materialized = new Map();
-
-/** Drop every cached derivation. Exported for tests and for a caller that just changed a service row. */
-export function invalidateCompositeCache() {
-  graphSnapshot = null;
-  graphSnapshotAt = -Infinity;
-  materialized.clear();
-}
-
-async function graphWithinTtl() {
-  if (graphSnapshot && Date.now() - graphSnapshotAt < GRAPH_SNAPSHOT_TTL_MS) return graphSnapshot;
-  return graphReads.run('graph', async () => {
-    graphSnapshot = await readGraph();
-    graphSnapshotAt = Date.now();
-    return graphSnapshot;
-  });
-}
 
 /**
  * The parts a (harness, method, service, bootstrap) tuple names, or the reason
@@ -182,8 +153,8 @@ export async function describeCompositeProvider(id) {
   if (!providerGraphEnabled()) {
     return { id, eligible: false, code: 'graph-unavailable', reason: 'Service instances are unavailable on this install', parts: null, record: null };
   }
-  const graph = await graphWithinTtl();
-  const key = `${graphSnapshotAt}|${harnessSettingsRevision()}`;
+  const { graph, version } = await readGraphCached();
+  const key = `${version}|${harnessSettingsRevision()}`;
   const cached = materialized.get(id);
   if (cached && cached.key === key) return { id, ...cached.outcome };
   const [settings, bootstraps] = await Promise.all([getSettings(), listCredentialBootstraps()]);
@@ -235,7 +206,7 @@ export async function resolveDerivedProviderAvailability(record) {
   if (!match) return record;
   const expectedPort = Number(match[1]);
   if (!Number.isInteger(expectedPort) || expectedPort <= 0) return record;
-  const graph = await graphWithinTtl();
+  const { graph } = await readGraphCached();
   const connection = findConnectionByRef(graph, record.serviceId);
   const isManaged = isManagedSplashConnection(connection, expectedPort);
   if (isManaged && connection.enabled !== false) return record;
@@ -291,7 +262,7 @@ const harnessEffortLevels = (harness, model = null, models = []) => effortLevels
  */
 export async function buildProviderCatalog({ presets = [] } = {}) {
   const graphEnabled = providerGraphEnabled();
-  const graph = graphEnabled ? await graphWithinTtl() : { connections: [] };
+  const graph = graphEnabled ? (await readGraphCached()).graph : { connections: [] };
   const [harnesses, bootstraps, services] = await Promise.all([
     listHarnessEnablement(),
     listCredentialBootstraps(),

@@ -375,6 +375,95 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     expect(runUntrustedContentAnalysis).not.toHaveBeenCalled();
   });
 
+  // A 304 sync that records a new PR refusal must still reach an open Inbox; a repeat of the same refusal must not.
+  it('emits one change for a 304 sync that records a new PR refusal, and none for a repeat or a no-op 304', async () => {
+    await updateAccount(account.id, { mode: 'autopilot', agentRules: [{ id: 'deps', kind: 'dependabot-pr', repo: '*', action: 'merge', mergeMethod: 'squash', deleteBranch: false }] });
+    vi.mocked(getAllApps).mockResolvedValue([]);
+    const repo = `${account.login}/hello`;
+    const notice = thread('2013', { owner: account.login, reason: 'subscribed' });
+    mockGh(args => githubListing(args, [notice]), {
+      [`repos/${repo}/pulls/2013`]: { author: 'dependabot[bot]', authorType: 'Bot', state: 'open' },
+    });
+    const fallback = vi.mocked(execGh).getMockImplementation();
+    let passing = false;
+    let verifiedBot = true;
+    vi.mocked(execGh).mockImplementation(async (args, ...rest) => {
+      if (args[0] !== 'pr') return fallback(args, ...rest);
+      return JSON.stringify({ number: 2013, state: 'OPEN', author: { login: verifiedBot ? 'app/dependabot' : 'mallory', is_bot: verifiedBot },
+        headRefOid: 'e'.repeat(40), headRefName: 'dependabot/example', baseRefName: 'main', isDraft: false,
+        mergeStateStatus: passing ? 'CLEAN' : 'BLOCKED', mergeable: 'MERGEABLE', reviewDecision: '',
+        statusCheckRollup: [{ name: 'CI', status: passing ? 'COMPLETED' : 'IN_PROGRESS', conclusion: passing ? 'SUCCESS' : '' }] });
+    });
+    const lapseCooldown = () => query(`UPDATE github_notifications SET evidence = jsonb_set(evidence, '{pullRequestAttempt,at}', to_jsonb($2::text))
+      WHERE account_id = $1 AND thread_id = '2013' AND evidence ? 'pullRequestAttempt'`, [account.id, new Date(Date.now() - 6 * 60 * 1000).toISOString()]);
+    const changed = vi.fn();
+    githubNotificationEvents.on('changed', changed);
+    const emitsForAccount = () => changed.mock.calls.filter(([event]) => event.accountId === account.id).length;
+    try {
+      await syncAccountNotifications(account.id);
+      expect((await getNotification(account.id, '2013')).evidence.pullRequestAttempt).toMatchObject({ reason: 'GITHUB_PR_NOT_READY' });
+      changed.mockClear();
+
+      // Same thread, no new GitHub activity: a 304. The bot identity no longer matches, so the rule refuses.
+      await lapseCooldown();
+      passing = true;
+      verifiedBot = false;
+      await syncAccountNotifications(account.id);
+      expect((await getNotification(account.id, '2013')).evidence.pullRequestAttempt).toMatchObject({ action: 'merge', reason: 'GITHUB_PR_NOT_DEPENDABOT' });
+      expect(emitsForAccount()).toBe(1);
+
+      // The same refusal re-recorded on a later retry changes nothing the Inbox shows.
+      changed.mockClear();
+      await lapseCooldown();
+      await syncAccountNotifications(account.id);
+      expect(emitsForAccount()).toBe(0);
+
+      // A 304 with nothing due (the retry cooldown holds) emits nothing.
+      await syncAccountNotifications(account.id);
+      expect(emitsForAccount()).toBe(0);
+    } finally {
+      githubNotificationEvents.off('changed', changed);
+    }
+  });
+
+  // A 304 sync that records a skipped Autopilot hand-off must reach an open Inbox; the skip is the only change in it.
+  it('emits one change for a 304 sync that records a skipped Autopilot hand-off, and none for a repeat', async () => {
+    vi.mocked(getAllApps).mockResolvedValue([{ id: 'app-acme', name: 'Acme App', repoPath: '/example/acme-app' }]);
+    vi.mocked(triggerOnDemandTask).mockReset().mockImplementation(async (taskType) => ({ id: `demand-${taskType}` }));
+    mockGh(args => githubListing(args, [thread('2301', { owner: 'acme', repo: 'app', reason: 'review_requested' })]), {
+      'repos/acme/app/pulls/2301': { author: 'mallory', association: 'NONE', state: 'open', merged: false },
+      'repos/acme/app/collaborators/mallory/permission': { user: { login: 'mallory' }, permission: 'read' },
+    });
+    // Observe-mode full sync: the managed review request is triaged, nothing is handed off yet.
+    await syncAccountNotifications(account.id);
+    expect(await getNotification(account.id, '2301')).toMatchObject({ decision: 'suggest-untrusted-review' });
+    expect((await getNotification(account.id, '2301')).evidence.handoff).toBeUndefined();
+
+    // The app is gone and Autopilot is switched on, so the next (304) sync hands off and the lane has no app to run in.
+    vi.mocked(getAllApps).mockResolvedValue([]);
+    await updateAccount(account.id, { mode: 'autopilot', agentRules: [{ id: 'rule-review', kind: 'review-request', repo: '*', agent: true }] });
+    const changed = vi.fn();
+    githubNotificationEvents.on('changed', changed);
+    const emitsForAccount = () => changed.mock.calls.filter(([event]) => event.accountId === account.id).length;
+    try {
+      const sync = await syncAccountNotifications(account.id);
+      expect(sync).toMatchObject({ changed: false });
+      // Only the recorded skip differs from a no-op sync: no triage, Assist or read changes.
+      expect(sync.triage.triaged).toBe(0);
+      expect(sync.assist).toMatchObject({ sorted: 0, acted: 0, handedOff: 0, recordedSkips: 1 });
+      expect((await getNotification(account.id, '2301')).evidence.handoff).toMatchObject({ skipped: 'no-managed-app' });
+      expect(triggerOnDemandTask).not.toHaveBeenCalled();
+      expect(emitsForAccount()).toBe(1);
+
+      // The skip is written once per activity, so a second 304 has nothing to change.
+      changed.mockClear();
+      await syncAccountNotifications(account.id);
+      expect(emitsForAccount()).toBe(0);
+    } finally {
+      githubNotificationEvents.off('changed', changed);
+    }
+  });
+
   it('rechecks the current forge state for inbox merges, preserves refusals and requires a confirmed merge', async () => {
     const repo = `${account.login}/hello`;
     mockGh(() => listing([thread('2012', { owner: account.login, reason: 'subscribed' })]), {

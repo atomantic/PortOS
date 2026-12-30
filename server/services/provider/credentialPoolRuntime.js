@@ -27,38 +27,19 @@ import {
   resolvePoolEntries,
   usablePoolEntries,
 } from '../../lib/provider/credentialPool.js';
-import { createSingleFlight } from '../../lib/singleFlight.js';
 
-
-/** Same short TTL as the composite resolver: a failure storm re-reads per request, edits land next tick. */
-const GRAPH_SNAPSHOT_TTL_MS = 1000;
-let graphSnapshot = null;
-let graphSnapshotAt = -Infinity;
-const graphReads = createSingleFlight();
 let ledger = createPoolLedger();
 
-async function graphWithinTtl() {
-  if (graphSnapshot && Date.now() - graphSnapshotAt < GRAPH_SNAPSHOT_TTL_MS) return graphSnapshot;
-  return graphReads.run('graph', async () => {
-    // Deferred: the store pulls the DB client, which a run path that never
-    // meets a pooled service must not pay for (server/AGENTS.md "Import scoping").
-    const { readGraph } = await import('./providerGraphStore.js');
-    graphSnapshot = await readGraph();
-    graphSnapshotAt = Date.now();
-    return graphSnapshot;
-  });
+async function cachedGraph() {
+  // Deferred: the store pulls the DB client, which a run path that never
+  // meets a pooled service must not pay for (server/AGENTS.md "Import scoping").
+  const { readGraphCached } = await import('./providerGraphStore.js');
+  return (await readGraphCached()).graph;
 }
 
-/** Drop the cached graph read — called after a pool edit so the next request sees it. */
-export function invalidateCredentialPoolCache() {
-  graphSnapshot = null;
-  graphSnapshotAt = -Infinity;
-}
-
-/** Test seam: a fresh ledger and no cached graph. */
+/** Test seam: a fresh ledger. */
 export function resetCredentialPoolRuntime() {
   ledger = createPoolLedger();
-  invalidateCredentialPoolCache();
 }
 
 /**
@@ -88,7 +69,7 @@ export function poolForConnection(connection, { env = process.env, endpoint = nu
 export async function openCredentialSession(provider, model, deps = {}) {
   const slug = typeof provider?.serviceId === 'string' ? provider.serviceId : null;
   if (!slug || typeof provider.apiKey !== 'string' || provider.apiKey === '') return null;
-  const graph = deps.graph ?? await graphWithinTtl().catch((err) => {
+  const graph = deps.graph ?? await cachedGraph().catch((err) => {
     console.log(`🔑 Credential pool lookup skipped for ${slug}: ${err.message}`);
     return null;
   });

@@ -1420,7 +1420,7 @@ describe('local LLM default switching', () => {
     const app = makeApp();
     const res = await request(app).post('/api/local-llm/switch').send({ to: 'lmstudio' });
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe(error);
+    expect(res.body).toMatchObject({ error, code: 'BACKEND_OVERRIDE_CONFLICT' });
     const progress = app.get('io').emit.mock.calls;
     expect(progress.some(([, payload]) => payload.event === 'complete')).toBe(false);
     expect(progress.some(([, payload]) => payload.event === 'error' && payload.message === error)).toBe(true);

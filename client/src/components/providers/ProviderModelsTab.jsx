@@ -213,7 +213,7 @@ export default function ProviderModelsTab({
 
       {/* Model Tiers */}
       <div className="border-t border-port-border pt-4 mt-4">
-        <h4 className="text-sm font-medium text-gray-300 mb-3">Model Tier Overrides</h4>
+        <h3 className="text-sm font-medium text-gray-300 mb-3">Model Tier Overrides</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {TIER_FIELDS.map(({ key, label, dot, placeholder }) => {
             const tierLabel = <><span className={`inline-block w-2 h-2 rounded-full ${dot} mr-1`}></span>{label}</>;

@@ -204,7 +204,8 @@ async function runAutomation(account, env, automate, managedApps) {
     // emit: false, because syncAccountNow announces the whole pass once.
     act: (threadId, action, detail, extra = {}) => applyNotificationAction(account.id, threadId, action, { actor: 'automation', detail, account, env, emit: false, ...extra }),
   });
-  return { ...assist, handedOff: autopilot.handedOff, agentRuns: autopilot.agentRuns, ...(autopilot.merged ? { merged: autopilot.merged } : {}) };
+  // Present only when Autopilot wrote skip evidence, so other modes keep their result shape.
+  return { ...assist, handedOff: autopilot.handedOff, agentRuns: autopilot.agentRuns, ...(autopilot.merged ? { merged: autopilot.merged } : {}), ...(autopilot.recordedSkips ? { recordedSkips: autopilot.recordedSkips } : {}) };
 }
 
 const listedIds = (listing) => listing.threads.map((thread) => String(thread?.id));
@@ -255,7 +256,7 @@ async function syncAccountNow(account, automate) {
     // Threads past the last run's triage cap still need a decision.
     const triage = await triageAccountNotifications(account, env, { managedApps });
     const assist = await runAutomation(account, env, automate, managedApps);
-    if (readOnGithub || refreshed || triage.triaged || assist.sorted || assist.acted || assist.handedOff) githubNotificationEvents.emit('changed', { accountId: account.id });
+    if (readOnGithub || refreshed || triage.triaged || assist.sorted || assist.acted || assist.handedOff || assist.merged || assist.recordedSkips) githubNotificationEvents.emit('changed', { accountId: account.id });
     return { accountId: account.id, changed: false, fetched: 0, triage, assist };
   }
   // The `all=true` listing can run past MAX_PAGES and is a delta after the

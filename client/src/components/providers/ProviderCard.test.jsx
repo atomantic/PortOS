@@ -471,7 +471,7 @@ describe('ProviderCard default highlight', () => {
     expect(cardEl.className).not.toContain('bg-port-card');
     expect(cardEl.className).toContain('ring-1 ring-port-accent/60');
     expect(screen.getByText('DEFAULT')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Set Default' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set Default OpenCode OpenRouter TUI' })).toBeNull();
   });
 
   it('renders standard card background when not default', () => {
@@ -481,7 +481,7 @@ describe('ProviderCard default highlight', () => {
     expect(cardEl.className).not.toContain('bg-port-accent/10');
     expect(cardEl.className).not.toContain('ring-port-accent');
     expect(screen.queryByText('DEFAULT')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Set Default' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set Default OpenCode OpenRouter TUI' })).toBeInTheDocument();
   });
 });
 
@@ -532,12 +532,29 @@ describe('ProviderCard shared CLI/TUI config', () => {
       onRecover,
     });
     expect(screen.getByText(/TUI benched: TUI binary not found/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry TUI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry TUI OpenCode TUI' }));
     expect(onRecover).toHaveBeenCalledWith('opencode-tui');
   });
 
   it('shows no shared-config pill on a single-mode card', () => {
     renderCard(wrapper({ id: 'solo-tui', name: 'Solo TUI' }));
     expect(screen.queryByText('Shared CLI/TUI config')).toBeNull();
+  });
+});
+
+describe('ProviderCard labelled repeated controls (#27881)', () => {
+  it('labels every model tier and names the card on its Test button', () => {
+    renderCard(wrapper({
+      lightModel: 'light-model',
+      mediumModel: 'medium-model',
+      heavyModel: 'heavy-model',
+      ultraModel: 'ultra-model',
+    }));
+
+    expect(screen.getByText('Light: light-model')).toBeInTheDocument();
+    expect(screen.getByText('Medium: medium-model')).toBeInTheDocument();
+    expect(screen.getByText('Heavy: heavy-model')).toBeInTheDocument();
+    expect(screen.getByText('Ultra: ultra-model')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test OpenCode OpenRouter TUI' })).toBeInTheDocument();
   });
 });

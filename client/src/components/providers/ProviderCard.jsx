@@ -172,6 +172,7 @@ export default function ProviderCard({
         )}
         <ProviderCardDetails
           provider={provider}
+          displayName={displayName}
           providersById={providersById}
           daemonReadiness={daemonReadiness}
           runtime={runtime}

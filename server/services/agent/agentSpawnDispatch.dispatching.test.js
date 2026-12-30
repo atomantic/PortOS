@@ -19,11 +19,11 @@ vi.mock('../cos/cosTaskStore.js', () => ({
 vi.mock('../../lib/db.js', async original => ({
   ...await original(),
   query: vi.fn(),
-  withTransaction: vi.fn(async work => work({ query: vi.fn() })),
+  withTransaction: vi.fn(async work => work({ query: vi.fn(async () => ({ rowCount: 1 })) })),
 }));
 vi.mock('../apps.js', async original => ({ ...await original(), getAllApps: vi.fn(async () => []) }));
 vi.mock('../github/githubNotificationPullRequest.js', () => ({
-  automateNotificationPullRequests: vi.fn(async () => ({ reviews: 0, merged: 0 })),
+  automateNotificationPullRequests: vi.fn(async () => ({ reviews: 0, merged: 0, refused: 0 })),
 }));
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
   registerAgent: vi.fn(async () => { await f.registerGate; }),

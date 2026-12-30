@@ -26,7 +26,7 @@ const store = {
   mergeServiceInstances: vi.fn().mockResolvedValue(undefined),
   saveConnectionSettings: vi.fn(),
 };
-vi.mock('../services/provider/providerGraphStore.js', () => store);
+vi.mock('../services/provider/providerGraphStore.js', async () => (await import('../test/helpers/providerGraphStoreDouble.js')).withGraphReadCache(store));
 
 const providerService = {
   getAllProviders: vi.fn(),
@@ -44,6 +44,7 @@ vi.mock('../lib/aiToolkitState.js', async (importOriginal) => ({
 const graph = await import('../services/provider/providerGraph.js');
 const { openCredentialSession, resetCredentialPoolRuntime } = await import('../services/provider/credentialPoolRuntime.js');
 const { createPortOSProviderRoutes } = await import('./providers.js');
+const { invalidateGraphCache } = await import('../services/provider/providerGraphStore.js');
 
 const NIM = '33333333-3333-4333-8333-333333333333';
 const CLAUDE_SUB = '55555555-5555-4555-8555-555555555555';
@@ -83,6 +84,7 @@ beforeEach(async () => {
   rows = fixture();
   graph.resetProviderGraphState();
   resetCredentialPoolRuntime();
+  invalidateGraphCache();
   store.readGraph.mockImplementation(async () => ({ connections: structuredClone(rows), bindings: [], routes: [] }));
   store.saveConnectionSettings.mockImplementation(async (next) => {
     const row = rows.find((candidate) => candidate.id === next.id);

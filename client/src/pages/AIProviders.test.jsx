@@ -68,12 +68,12 @@ describe('AIProviders page load error handling', () => {
     expect(await screen.findByRole('heading', { name: 'Example', exact: true })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Example API' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Install OpenCode CLI/ })).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Launch in Shell' })).toHaveAttribute('href', '/shell?provider=example-tui');
-    expect(screen.getByRole('button', { name: 'CLI default' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Set TUI default' }));
+    expect(screen.getByRole('link', { name: 'Launch in Shell Example' })).toHaveAttribute('href', '/shell?provider=example-tui');
+    expect(screen.getByRole('button', { name: 'CLI default Example CLI' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Set TUI default Example TUI' }));
     await waitFor(() => expect(api.setActiveProvider).toHaveBeenCalledWith('example-tui'));
-    expect(await screen.findByRole('button', { name: 'TUI default' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Set CLI default' }));
+    expect(await screen.findByRole('button', { name: 'TUI default Example TUI' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Set CLI default Example CLI' }));
     await waitFor(() => expect(api.setActiveProvider).toHaveBeenLastCalledWith('example'));
   });
 
@@ -86,9 +86,9 @@ describe('AIProviders page load error handling', () => {
       { id: 'codex-tui', name: 'Codex TUI', type: 'tui', command: 'codex', enabled: true, textTransportEnabled: false, executionModes },
     ] });
     await renderPage();
-    await findEnabledByRole('button', { name: 'Set CLI default' });
-    expect(screen.getByRole('button', { name: 'Set TUI default' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Set TUI default' }));
+    await findEnabledByRole('button', { name: 'Set CLI default Codex CLI' });
+    expect(screen.getByRole('button', { name: 'Set TUI default Codex TUI' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Set TUI default Codex TUI' }));
     await waitFor(() => expect(api.setActiveProvider).toHaveBeenCalledWith('codex-tui'));
   });
 
@@ -494,7 +494,7 @@ describe('handleAddSample error handling', () => {
   ])('shows one toast and re-enables Add after HTTP %i', async (status, body, message) => {
     await renderPage();
     await clickLoadSamples();
-    const addButton = await screen.findByRole('button', { name: 'Add' });
+    const addButton = await screen.findByRole('button', { name: 'Add Sample AI' });
 
     await withFailedSampleRequest(status, body, async () => {
       await act(async () => {
@@ -503,7 +503,7 @@ describe('handleAddSample error handling', () => {
       });
 
       expect(api.createProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'sample-1' }), { silent: true });
-      expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Add Sample AI' })).toBeEnabled();
       expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
     });
   });
@@ -1369,5 +1369,124 @@ describe('AIProviders jump to the default card', () => {
     view.unmount();
     window.matchMedia = original;
     delete Element.prototype.scrollIntoView;
+  });
+});
+
+describe('AIProviders status announcements (#27881)', () => {
+  const provider = (overrides) => ({ type: 'api', enabled: true, models: ['m'], hardwareUnavailable: false, ...overrides });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetProviderCatalogCache();
+    api.getApps.mockResolvedValue([]);
+    api.getProviderStatuses.mockResolvedValue({ providers: {} });
+    api.getProviderRuntimes.mockResolvedValue({ runtimes: {} });
+    api.getProviderReadiness.mockResolvedValue({ readiness: {} });
+  });
+
+  it('toasts the provider that became the default', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [provider({ id: 'prov-a', name: 'Provider A' }), provider({ id: 'prov-b', name: 'Provider B' })],
+      activeProvider: 'prov-a',
+    });
+    api.setActiveProvider.mockResolvedValue({ id: 'prov-b' });
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Set Default Provider B' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Provider B is now the default'));
+    expect(api.setActiveProvider).toHaveBeenCalledWith('prov-b');
+  });
+
+  it('announces the enabled state the server stored, not the one requested', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [provider({ id: 'prov-b', name: 'Provider B' })],
+      activeProvider: null,
+    });
+    // The request asks to disable; the server answers that the provider is still enabled.
+    api.updateProvider.mockResolvedValue({ id: 'prov-b', enabled: true });
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Provider B' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Provider B enabled'));
+    expect(api.updateProvider).toHaveBeenCalledWith('prov-b', { enabled: false });
+  });
+
+  it('toasts a deleted provider after the confirmation', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [provider({ id: 'prov-b', name: 'Provider B' })],
+      activeProvider: null,
+    });
+    api.deleteProvider.mockResolvedValue({});
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Provider B' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete provider' }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Provider B deleted'));
+    expect(api.deleteProvider).toHaveBeenCalledWith('prov-b');
+  });
+
+  it('toasts a grouped mode deletion on the re-read path too', async () => {
+    const executionModes = [
+      { id: 'example-cli', type: 'cli', name: 'Example CLI' },
+      { id: 'example-tui', type: 'tui', name: 'Example TUI' },
+    ];
+    api.getProviders.mockResolvedValue({
+      providers: [
+        provider({ id: 'example-cli', name: 'Example CLI', type: 'cli', command: 'opencode', executionModes }),
+        provider({ id: 'example-tui', name: 'Example TUI', type: 'tui', command: 'opencode', tuiCommandLine: 'opencode', executionModes }),
+      ],
+      activeProvider: null,
+    });
+    api.deleteProvider.mockResolvedValue({});
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Example' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete provider' }));
+
+    // The card deletes its own record (the CLI mode); the grouped re-read path runs for it.
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Example CLI deleted'));
+    expect(api.deleteProvider).toHaveBeenCalledWith('example-cli');
+  });
+
+  it('reports the run state in a status line and a failed start in an alert', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [provider({ id: 'prov-1', name: 'Prov 1' })],
+      activeProvider: 'prov-1',
+    });
+    api.createRun.mockResolvedValueOnce({ runId: 'run-9' });
+    await renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Prompt' }));
+    fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Say hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+
+    expect(await screen.findByText('Running…')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(await screen.findByText('Run stopped.')).toHaveAttribute('role', 'status');
+    expect(api.stopRun).toHaveBeenCalledWith('run-9');
+
+    api.createRun.mockRejectedValueOnce(new Error('provider offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Run failed.');
+    expect(screen.getByText('Error: provider offline')).toBeInTheDocument();
+  });
+
+  it('announces sample loading as a status line', async () => {
+    api.getProviders.mockResolvedValue({ providers: [], activeProvider: null });
+    api.getSampleProviders.mockReturnValue(new Promise(() => {}));
+    await renderPage();
+
+    await clickLoadSamples();
+
+    expect(await screen.findByText('Loading sample providers...')).toHaveAttribute('role', 'status');
   });
 });

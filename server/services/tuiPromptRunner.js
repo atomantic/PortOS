@@ -43,7 +43,7 @@ import { isCodexCommand } from '../lib/codex.js';
 import {
   countPasteMarkers, createPromptSubmissionGate, detectMissingTuiBinary, OUTPUT_BUFFER_CAP, OUTPUT_BUFFER_HEADROOM,
 } from '../lib/tuiHandshake.js';
-import { finalizeRunRecord } from './runner.js';
+import { finalizeUnlaunchedRun } from './runner.js';
 import { pasteToSession } from './shell.js';
 import { prepareInvocation } from './tuiPromptRunner/prepareInvocation.js';
 import { runTuiSession, finishTuiExit } from './tuiPromptRunner/sessionLifecycle.js';
@@ -110,7 +110,8 @@ const ONE_SHOT_PROMPT_WORK_EVIDENCE_MS = 2500;
  */
 export async function executeTuiRun(options) {
   const permit = maintenance.admit('tui-run', options.runId, { continuation: true });
-  const lifecycle = { spawned: false, exited: false, cleaned: false, removeImages: null,
+  const startTime = Date.now();
+  const lifecycle = { spawned: false, exited: false, cleaned: false, recordClosed: false, removeImages: null,
     // Runs when the run has settled and no child is left: Codex may read a staged image late.
     settle() {
       if (!this.cleaned || (this.spawned && !this.exited)) return;
@@ -121,11 +122,11 @@ export async function executeTuiRun(options) {
     } };
   try { return await permit.run(() => executeAdmittedTuiRun(options, lifecycle)); }
   catch (err) {
-    // Nothing launched, so no terminal event will settle the run record.
-    if (err.code === 'EXECUTION_OPTIONS_UNSUPPORTED' || err.code === 'INVALID_IMAGE') {
-      await finalizeRunRecord({ runId: options.runId, output: '', exitCode: 1, success: false, error: err.message, startTime: Date.now(), reportFailure: false });
+    if (lifecycle.spawned) permit.markUnsettled();
+    else if (!lifecycle.recordClosed) {
+      await finalizeUnlaunchedRun({ runId: options.runId, error: err, startTime, reportFailure: options.reportFailure });
     }
-    if (lifecycle.spawned) permit.markUnsettled(); throw err; }
+    throw err; }
   finally { lifecycle.cleaned = true; await lifecycle.settle(); }
 }
 

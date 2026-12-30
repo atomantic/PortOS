@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from './pregate.js';
@@ -479,7 +479,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     expect(result.stdout).toContain('python lint (ruff) passed');
     const calls = readFileSync(join(fixture.root, '.cache/ruff-calls'), 'utf8').trim().split('\n').map(JSON.parse);
     expect(calls[0]).toEqual(['fixture-ruff', '--version']);
-    expect(calls[1].slice(0, 5)).toEqual(['fixture-ruff', 'check', '--no-cache', '--config', join(fixture.root, 'ruff.toml')]);
+    expect(calls[1].slice(0, 5)).toEqual(['fixture-ruff', 'check', '--no-cache', '--config', join(realpathSync(fixture.root), 'ruff.toml')]);
     expect(calls[1]).toContain('scripts/ml/sample.py');
     expect(calls[1]).toContain('scripts/ml/untracked_helper.py');
 

@@ -18,7 +18,7 @@ describe('provider card vision diagnostics', () => {
     request.mockResolvedValueOnce({ available: true }).mockResolvedValueOnce({ success: true, response: 'A sample interface with a button.' });
     renderCard();
     expect(request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Test vision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test vision Vision provider' }));
     await screen.findByText(/Endpoint reachable/);
     expect(request).toHaveBeenNthCalledWith(1, '/providers/vision-provider/vision-health', { silent: true });
     fireEvent.change(screen.getByLabelText('Stored screenshot filename'), { target: { value: 'sample.png' } });
@@ -34,10 +34,10 @@ describe('provider card vision diagnostics', () => {
   it('gives every dialog button a button type and a 44px touch target', async () => {
     request.mockResolvedValueOnce({ available: true });
     renderCard();
-    const trigger = screen.getByRole('button', { name: 'Test vision' });
+    const trigger = screen.getByRole('button', { name: 'Test vision Vision provider' });
     fireEvent.click(trigger);
     await screen.findByText(/Endpoint reachable/);
-    const buttons = ['Test vision', 'Close', 'Run image test', 'Run vision suite', 'Check endpoint'].map((name) => screen.getByRole('button', { name, hidden: true }));
+    const buttons = ['Test vision Vision provider', 'Close', 'Run image test', 'Run vision suite', 'Check endpoint'].map((name) => screen.getByRole('button', { name, hidden: true }));
     for (const button of buttons) {
       expect(button).toHaveAttribute('type', 'button');
       expect(button.className).toContain('min-h-[44px]');
@@ -49,7 +49,7 @@ describe('provider card vision diagnostics', () => {
     let finish;
     request.mockResolvedValueOnce({ available: true }).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockRejectedValueOnce(new Error('Connection lost'));
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Test vision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test vision Vision provider' }));
     await screen.findByText(/Endpoint reachable/);
     fireEvent.click(screen.getByRole('button', { name: 'Run vision suite' }));
     expect(screen.getByRole('button', { name: 'Run vision suite' })).toBeDisabled();
@@ -69,11 +69,11 @@ describe('provider card vision diagnostics', () => {
       .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
       .mockResolvedValueOnce({ available: true });
     renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Test vision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test vision Vision provider' }));
     await screen.findByText(/Endpoint reachable/);
     fireEvent.click(screen.getByRole('button', { name: 'Run vision suite' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Test vision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test vision Vision provider' }));
     await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     expect(screen.getByRole('button', { name: 'Run vision suite' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Run vision suite' }));
@@ -86,12 +86,12 @@ describe('provider card vision diagnostics', () => {
   it('shows unavailable health and refuses test calls, and offers no vision action for CLI providers', async () => {
     request.mockResolvedValueOnce({ available: false, error: 'API endpoint not reachable' });
     const { unmount } = renderCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Test vision' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test vision Vision provider' }));
     await screen.findByText('API endpoint not reachable');
     expect(screen.getByRole('button', { name: 'Run vision suite' })).toBeDisabled();
     expect(request).toHaveBeenCalledTimes(1);
     unmount();
     renderCard({ type: 'cli', command: 'example' });
-    expect(screen.queryByRole('button', { name: 'Test vision' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test vision Vision provider' })).toBeNull();
   });
 });

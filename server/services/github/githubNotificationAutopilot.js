@@ -123,9 +123,11 @@ function withRunPin(account, plan, perRun) {
   return Object.keys(pin).length ? { ...rest, pin } : rest;
 }
 
+// Resolves true only when the thread row was written, so a caller counting
+// recorded evidence never counts a thread that vanished mid-run.
 async function recordHandoff(account, row, handoff, actor = 'automation') {
-  await withTransaction(async (client) => {
-    await client.query(
+  return withTransaction(async (client) => {
+    const { rowCount } = await client.query(
       `UPDATE github_notifications SET decision = CASE WHEN $3::boolean THEN 'handed-off' ELSE decision END,
          evidence = evidence || jsonb_build_object('handoff', $4::jsonb), updated_at = NOW()
        WHERE account_id = $1 AND thread_id = $2`,
@@ -137,6 +139,7 @@ async function recordHandoff(account, row, handoff, actor = 'automation') {
         [account.id, row.thread_id, actor, toPgJson({ lane: handoff.lane, appId: handoff.appId, previousDecision: row.decision })],
       );
     }
+    return rowCount > 0;
   });
 }
 
@@ -167,12 +170,12 @@ async function listAutopilotCandidates(account) {
 export const __testing = { listAutopilotCandidates, candidateFilter };
 
 export async function autopilotAccountNotifications(account, env = null, { managedApps = managedAppsByRepoKey } = {}) {
-  if (account.mode !== 'autopilot') return { handedOff: 0, agentRuns: 0 };
+  if (account.mode !== 'autopilot') return { handedOff: 0, agentRuns: 0, recordedSkips: 0 };
   const { automateNotificationPullRequests } = await import('./githubNotificationPullRequest.js');
   const pullRequests = await automateNotificationPullRequests(account, env, { managedApps });
   const rows = await listAutopilotCandidates(account);
   const plans = rows.map((row) => ({ row, plan: withRunPin(account, autopilotHandoff({ account, row })) })).filter((entry) => entry.plan);
-  if (!plans.length) return { handedOff: pullRequests.reviews, agentRuns: pullRequests.reviews, merged: pullRequests.merged };
+  if (!plans.length) return { handedOff: pullRequests.reviews, agentRuns: pullRequests.reviews, merged: pullRequests.merged, recordedSkips: pullRequests.refused };
   const apps = await managedApps();
   const batches = new Map();
   const skipped = [];
@@ -200,6 +203,7 @@ export async function autopilotAccountNotifications(account, env = null, { manag
 
   let handedOff = 0;
   let agentRuns = 0;
+  let recordedSkips = 0;
   const record = async ({ row, plan, app, outcome }) => {
     const handoff = {
       lane: plan.lane,
@@ -212,8 +216,9 @@ export async function autopilotAccountNotifications(account, env = null, { manag
       ...outcome,
       at: new Date().toISOString(),
     };
-    await recordHandoff(account, row, handoff);
+    const written = await recordHandoff(account, row, handoff);
     if (handoff.skipped) {
+      if (written) recordedSkips += 1;
       console.log(`⏭️ Autopilot left GitHub notification ${row.thread_id} with you: ${handoff.skipped}${handoff.error ? ` (${handoff.error})` : ''}`);
     } else {
       handedOff += 1;
@@ -245,7 +250,7 @@ export async function autopilotAccountNotifications(account, env = null, { manag
     for (const entry of entries) await record({ ...entry, outcome });
     if (!queued.error) console.log(`🤝 Autopilot handed ${entries.length} GitHub notification(s) to one ${lane} run for ${app?.name || repo || 'your repositories'}`);
   }
-  return { handedOff: handedOff + pullRequests.reviews, agentRuns: agentRuns + pullRequests.reviews, merged: pullRequests.merged };
+  return { handedOff: handedOff + pullRequests.reviews, agentRuns: agentRuns + pullRequests.reviews, merged: pullRequests.merged, recordedSkips: recordedSkips + pullRequests.refused };
 }
 
 const REFUSED_MESSAGES = {

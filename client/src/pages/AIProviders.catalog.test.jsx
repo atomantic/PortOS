@@ -725,7 +725,7 @@ describe('Launch in Shell button on TUI provider cards', () => {
 
     await renderPage();
 
-    const picker = await screen.findByRole('combobox', { name: 'Launch in Shell in app' });
+    const picker = await screen.findByRole('combobox', { name: 'Launch in Shell Codex TUI in app' });
     // Only live apps with a checkout to cd into, alphabetical after the prompt.
     expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['Launch in Shell…', 'Alpha App', 'Beta App']);
     fireEvent.change(picker, { target: { value: 'app-b' } });
@@ -1142,9 +1142,9 @@ describe('compatibility matrix', () => {
     // Claude × NVIDIA: not in the compatibility map → unreachable, not blocked.
     expect(screen.getByRole('img', { name: 'Claude Code cannot reach NVIDIA NIM' })).toBeInTheDocument();
     // Pi is switched off → blocked with that reason, even on a ready service.
-    expect(screen.getByRole('img', { name: 'Pi on Ollama: Pi is switched off' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pi on Ollama: Pi is switched off' })).toBeInTheDocument();
     // Direct × NVIDIA: compatible and on, but the service still needs a key.
-    expect(screen.getByRole('img', { name: 'Direct API on NVIDIA NIM: NVIDIA NIM needs a credential' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Direct API on NVIDIA NIM: NVIDIA NIM needs a credential' })).toBeInTheDocument();
   });
 
   it('opens the compose flow on the clicked pair with only "Save as preset" as its exit, then lands on the new preset', async () => {
@@ -1411,7 +1411,7 @@ describe('provider list ordering', () => {
   // by adding a sample preset (which re-reads the list).
   const samples = ['s1', 's2'].map(id => ({ id, name: `Sample ${id}`, type: 'api', enabled: true, endpoint: 'https://example.test', models: ['m'] }));
   const reloadViaSample = async () => {
-    const addButton = (await screen.findAllByRole('button', { name: 'Add' }))[0];
+    const addButton = (await screen.findAllByRole('button', { name: /^Add Sample s\d$/ }))[0];
     await act(async () => { fireEvent.click(addButton); });
   };
 
@@ -1438,7 +1438,7 @@ describe('provider list ordering', () => {
     await clickLoadSamples();
     await reloadViaSample();
     await waitFor(() => expect(api.getProviders).toHaveBeenCalledTimes(2));
-    fireEvent.click(card('b').getByRole('button', { name: 'Set Default' }));
+    fireEvent.click(card('b').getByRole('button', { name: 'Set Default Provider b' }));
     await waitFor(() => expect(card('b').getByText('DEFAULT')).toBeInTheDocument());
     await act(async () => {
       if (outcome === 'success') resolveOld(snapshot('a', ['a']));
