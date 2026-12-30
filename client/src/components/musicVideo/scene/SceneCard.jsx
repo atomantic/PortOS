@@ -18,14 +18,15 @@ import ShotReferenceReview from '../shot/ShotReferenceReview.jsx';
 import SceneClipCoverageNotice from './SceneClipCoverageNotice.jsx';
 import SceneRejectUnused from './SceneRejectUnused.jsx';
 import ShotStoryboardPanel from '../shot/ShotStoryboardPanel.jsx';
-import { lastRenderTarget } from './SceneRenderTarget.jsx';
+import { lastRenderTarget } from './clipRenderer.js';
 import SceneHeaderControls from './SceneHeaderControls.jsx';
-import { ScenePromptField } from './ScenePromptField.jsx';
+import ShotPrompt from '../../shotStudio/ShotPrompt.jsx';
+import { clipPrompt } from './clipPrompt.js';
 import SceneVideoTakesSection from './SceneVideoTakesSection.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { CHECK_AGAIN_TITLE, DOWNLOAD_FIELDS, normalizeSceneCardProps } from './sceneCardProps.js';
 import { buildSceneRenderPlan } from './sceneCardRenderPlan.js';
-import { shotCardRequestProblem } from './SceneRenderInputs.jsx';
+import { shotCardRequestProblem } from './clipRequest.js';
 import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
 import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
 import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
@@ -167,7 +168,7 @@ export default function SceneCard({
   const [initialRender] = useState(() => lastRenderTarget({ performance: isPerformanceScene(scene), saved: media.falVideoSettings || {} }));
   const [renderPick, setRenderPick] = useState(initialRender.pick);
   const [renderOptions, setRenderOptions] = useState(initialRender.options);
-  // The card's input toggles (SceneRenderInputs); Whole sung line also re-plans the take below.
+  // The card's input toggles (clipRequest.js); Whole sung line also re-plans the take below.
   const [renderInputs, setRenderInputs] = useState({});
   // The Frames tab reports the image service for this shot. Retry and Clip from storyboard read it after the tab is hidden.
   const frameImageTarget = useRef(null);
@@ -335,9 +336,9 @@ export default function SceneCard({
               <div className="grid gap-3 @3xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] @3xl:items-start">
                 <div className="min-w-0 space-y-3">
                   {(layer !== 'footage' || codeShot) && (
-                    <ScenePromptField scene={scene} layer={layer} fromSheet={fromSheet} fieldId={fieldId}
-                      applyPatch={applyPatch} markDirty={markDirty} clearDirty={clearDirty} saveIfDirty={saveIfDirty}
-                      onEditLocal={actions.onEditLocal} onSave={actions.onSave} />
+                    <ShotPrompt prompt={clipPrompt({
+                      scene, layer, fromSheet, fieldId, applyPatch, markDirty, clearDirty, saveIfDirty, onEditLocal: actions.onEditLocal, onSave: actions.onSave,
+                    })} />
                   )}
                   {codeShot ? (
                     <p className="text-xs text-port-text-muted" data-testid="code-shot-note">

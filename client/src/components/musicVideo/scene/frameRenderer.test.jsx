@@ -12,10 +12,13 @@ vi.mock('../../../hooks/useFalImageCatalog.js', () => ({
   useFalImageCatalog: () => ({ models: [], bundled: true, stale: true, truncated: false, refresh: () => Promise.resolve() }),
 }));
 
-import SceneFrameRenderTarget, {
-  frameRenderTargetOverrides, lastFrameRenderTarget, rememberFrameRenderTarget,
-} from './SceneFrameRenderTarget.jsx';
+import ShotRenderer from '../../shotStudio/ShotRenderer.jsx';
+import {
+  frameRenderer, frameRenderTargetOverrides, lastFrameRenderTarget, rememberFrameRenderTarget,
+} from './frameRenderer.js';
 import { FAL_FEATURED_EDIT_MODEL_IDS, FAL_IMAGE_MODEL_OPTIONS } from '../../../lib/imageGenBackends';
+
+const FrameRenderer = (props) => <ShotRenderer renderer={frameRenderer(props)} />;
 
 beforeEach(() => localStorage.clear());
 
@@ -55,7 +58,7 @@ describe('frame Render on control', () => {
     const [value, setValue] = useState('');
     const [options, setOptions] = useState({});
     return (
-      <SceneFrameRenderTarget id="frame" value={value} options={options} project={project}
+      <FrameRenderer id="frame" value={value} options={options} project={project}
         onChange={setValue} onOptionsChange={setOptions} />
     );
   }
@@ -112,7 +115,7 @@ describe('frame Render on control', () => {
 
   it('leads the fal model list with the edit endpoints while a refine is open', () => {
     render(
-      <SceneFrameRenderTarget id="refine-frame" value="fal" options={{}} project={{ imageMode: 'fal' }}
+      <FrameRenderer id="refine-frame" value="fal" options={{}} project={{ imageMode: 'fal' }}
         editing onChange={() => {}} onOptionsChange={() => {}} />,
     );
     const model = screen.getByLabelText('Model');

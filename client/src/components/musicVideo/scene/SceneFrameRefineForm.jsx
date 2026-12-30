@@ -1,6 +1,8 @@
 import RefineForm from '../../shotStudio/RefineForm.jsx';
-import SceneFramePromptPreview from './SceneFramePromptPreview.jsx';
-import SceneFrameReferenceLimitNotice from './SceneFrameReferenceLimitNotice.jsx';
+import { ShotNotices } from '../../shotStudio/ShotFormParts.jsx';
+import ShotRequest from '../../shotStudio/ShotRequest.jsx';
+import { frameReferenceLimitNotice } from './frameReferenceLimit.js';
+import { useFrameRequest } from './useFrameRequest.js';
 import { FAL_FEATURED_EDIT_MODEL_IDS, FAL_IMAGE_MODEL_OPTIONS } from '../../../lib/imageGenBackends';
 import { framePrimaryButtonClass as PRIMARY_BUTTON, selectXsShrinkClass as SELECT } from '../controlClasses.js';
 
@@ -17,6 +19,7 @@ export default function SceneFrameRefineForm({
   // A fal Render on already leads its model list with these edit endpoints.
   const offerEditModel = (imageTarget?.mode || project?.imageMode) !== 'fal';
   const refineTarget = offerEditModel && editWith ? { mode: 'fal', cloudModel: editWith } : imageTarget;
+  const request = useFrameRequest({ project, scene, slot: which, referenceImageId: sourceImageId, instruction, includeReferences, enabled: shown, imageTarget: refineTarget });
 
   const submit = () => {
     onGenerate?.(scene, {
@@ -46,13 +49,12 @@ export default function SceneFrameRefineForm({
                 </select>
               </div>
             )}
-            {project && <SceneFramePromptPreview project={project} scene={scene} slot={which} referenceImageId={sourceImageId} instruction={instruction}
-              includeReferences={includeReferences} enabled={shown} imageTarget={refineTarget} />}
+            {project && <ShotRequest request={request} />}
           </>
         )}>
         {children}
       </RefineForm>
-      {project && includeReferences && <SceneFrameReferenceLimitNotice project={project} scene={scene} castMedia={castMedia} greybox={greybox} sourceImageId={sourceImageId} />}
+      {project && includeReferences && <ShotNotices notices={[frameReferenceLimitNotice({ project, scene, castMedia, greybox, sourceImageId })]} />}
     </>
   );
 }

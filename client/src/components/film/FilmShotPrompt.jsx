@@ -4,12 +4,13 @@ import { useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
 import { ExternalLink, Maximize2 } from '../icons';
 import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
-import { OverLimit, useSavedText } from './render/savedPromptText.jsx';
+import { useSavedText } from './render/useSavedText.js';
 import FilePickerButton from '../ui/FilePickerButton';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, suggestedMotionPrompt } from '../../lib/filmShotPrompt.js';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
+import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
@@ -19,6 +20,7 @@ import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 import ShotTakeBin from '../shotStudio/ShotTakeBin.jsx';
 import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
 import ShotLengthControl from '../shotStudio/ShotLengthControl.jsx';
+import { OverLimit } from '../shotStudio/ShotPrompt.jsx';
 
 // The chips PortOS adds to one view's prompt; clicking one leaves it out of that view's sent text.
 function PromptChips({ chips, note, onToggle }) {
@@ -121,7 +123,7 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
             onChange={(event) => frame.setTyped(event.target.value)}
             onBlur={frame.commit}
           />
-          {frame.over && <OverLimit length={frame.text.length} />}
+          {frame.over && <OverLimit length={frame.text.length} limit={FILM_SHOT_PROMPT_MAX} />}
           <PromptChips chips={still.chips} note="Added to the prompt from your work. Click to leave one out." onToggle={(id) => setDropped((current) => toggled(current, id))} />
           {still.guideChoices.map((choice) => (
             <div key={choice.characterId} role="group" aria-label={`Guide sheet for ${choice.name}`} className="mb-1.5 flex flex-wrap items-center gap-1">
@@ -169,7 +171,7 @@ function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt
                 onChange={(event) => motion.setTyped(event.target.value)}
                 onBlur={motion.commit}
               />
-              {motion.over && <OverLimit length={motion.text.length} />}
+              {motion.over && <OverLimit length={motion.text.length} limit={FILM_SHOT_PROMPT_MAX} />}
               <p className="text-[11px] text-port-text-muted">The still already shows the title&apos;s look, the place, the cast and the framing, so they are not repeated. Write any change you want, such as the light dimming.</p>
               <PromptChips chips={moving.chips} note="Added to the clip from the shot's camera and screen travel. Click to leave one out." onToggle={(id) => setDroppedMotion((current) => toggled(current, id))} />
             </>

@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 import { render, screen, within } from '@testing-library/react';
-import SceneRenderTarget, { lastRenderTarget, rememberRenderTarget, renderTargetOptions, renderTargetOverrides } from './SceneRenderTarget.jsx';
+import ShotRenderer from '../../shotStudio/ShotRenderer.jsx';
+import { lastRenderTarget, rememberRenderTarget, renderTargetOptions, renderTargetOverrides, useClipRenderer } from './clipRenderer.js';
 import { FAL_IMAGE_VIDEO_MODELS, falVideoResolutions } from '../../../lib/falVideoModels.js';
 import { RUNWAY_VIDEO_MODELS } from '../../../lib/runwayVideoModels.js';
+
+const SceneRenderer = (props) => <ShotRenderer renderer={useClipRenderer(props)} />;
 
 const models = [
   { id: 'ltx25_example', name: 'LTX-2.5 Example', runtime: 'ltx25', supportedModes: ['text', 'image', 'fflf', 'a2v'] },
@@ -11,7 +14,7 @@ const models = [
   { id: 'wan_example', name: 'Wan Example', runtime: 'wan22', supportedModes: ['text', 'image'] },
 ];
 const modelNames = (performance) => {
-  const { unmount } = render(<SceneRenderTarget id="pick" value="local" performance={performance} saved={{}} models={models}
+  const { unmount } = render(<SceneRenderer id="pick" value="local" performance={performance} saved={{}} models={models}
     scene={{ sceneId: 's1', startSec: 0, endSec: 4 }} onChange={() => {}} onOptionsChange={() => {}} />);
   const names = within(screen.getByLabelText('Model')).getAllByRole('option').map((option) => option.textContent);
   unmount();
@@ -45,7 +48,7 @@ describe('the shot card local model picker', () => {
     const context = { models, scene, performance: false };
     expect(renderTargetOverrides('local', {}, {}, context).numFrames).toBe(217);
     expect(renderTargetOverrides('local', {}, { numFrames: 193 }, context).numFrames).toBe(193);
-    render(<SceneRenderTarget id="pick" value="local" performance={false} saved={{}} models={models} scene={scene}
+    render(<SceneRenderer id="pick" value="local" performance={false} saved={{}} models={models} scene={scene}
       minFrames={121} onChange={() => {}} onOptionsChange={() => {}} />);
     expect(screen.getByLabelText('Clip length').value).toBe('217');
     expect(screen.getByRole('option', { name: /covers shot/ }).value).toBe('217');
@@ -57,7 +60,7 @@ describe('the shot card local model picker', () => {
   ])('uses the cold-open duration instead of song timing $startSec–$endSec', (songTiming) => {
     const scene = { sceneId: 's1', ...songTiming, preMusic: { durationSec: 8 } };
     expect(renderTargetOverrides('local', {}, {}, { models, scene, performance: false }).numFrames).toBe(193);
-    render(<SceneRenderTarget id="pick" value="local" performance={false} saved={{}} models={models} scene={scene}
+    render(<SceneRenderer id="pick" value="local" performance={false} saved={{}} models={models} scene={scene}
       minFrames={121} onChange={() => {}} onOptionsChange={() => {}} />);
     expect(screen.getByLabelText('Clip length').value).toBe('193');
   });
@@ -69,7 +72,7 @@ describe('hosted clip length labels', () => {
     [`fal:${FAL_IMAGE_VIDEO_MODELS.find((model) => model.duration)?.id}`, null],
     [`runway:${RUNWAY_VIDEO_MODELS[0].id}`, null],
   ])('shows %s lengths in seconds', (value, expected) => {
-    render(<SceneRenderTarget id="pick" value={value} performance={false} saved={{}} models={models}
+    render(<SceneRenderer id="pick" value={value} performance={false} saved={{}} models={models}
       scene={{ sceneId: 's1', startSec: 0, endSec: 4 }} onChange={() => {}} onOptionsChange={() => {}} />);
     const label = within(screen.getByLabelText('Clip length')).getByRole('option', { name: /covers shot/ }).textContent;
     expect(parseFloat(label)).toBeGreaterThanOrEqual(4);
@@ -77,7 +80,7 @@ describe('hosted clip length labels', () => {
   });
 
   it('keeps a hosted cold-open default aligned with the priced song-timing request', () => {
-    render(<SceneRenderTarget id="pick" value="fal:fal-ai/minimax/hailuo-02/standard/image-to-video" performance={false}
+    render(<SceneRenderer id="pick" value="fal:fal-ai/minimax/hailuo-02/standard/image-to-video" performance={false}
       saved={{}} models={models} scene={{ sceneId: 's1', startSec: 0, endSec: 10, preMusic: { durationSec: 3 } }}
       onChange={() => {}} onOptionsChange={() => {}} />);
     expect(within(screen.getByLabelText('Clip length')).getByRole('option', { name: /covers shot/ }).textContent).toBe('10s · covers shot');

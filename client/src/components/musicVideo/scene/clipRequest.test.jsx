@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import SceneRenderInputs, { shotCardRenderRequest, shotCardRequestProblem } from './SceneRenderInputs.jsx';
+import ShotRequest from '../../shotStudio/ShotRequest.jsx';
+import { clipRequest, shotCardRenderRequest, shotCardRequestProblem } from './clipRequest.js';
 import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
 import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
 
@@ -9,7 +10,7 @@ vi.mock('../../../services/apiImageVideo.js', () => ({ previewVideoPrompt: vi.fn
 // The shot card owns the preview hook (it also gates Render on the sent length); this stands in for it.
 function Inputs(props) {
   const preview = useModelInputPreview(previewVideoPrompt, props.previewBody, { enabled: !!props.previewBody });
-  return <SceneRenderInputs {...props} preview={preview} />;
+  return <ShotRequest request={clipRequest({ ...props, preview })} />;
 }
 
 const models = [
@@ -98,7 +99,7 @@ describe('shotCardRequestProblem', () => {
   });
 });
 
-describe('SceneRenderInputs prompt cap', () => {
+describe('clip request prompt cap', () => {
   it('counts a Higgsfield shot against its model cap, and shows nothing for Google', () => {
     const request = shotCardRenderRequest({ scene: scene({ prompt: 'x'.repeat(2600) }), settings: { backend: 'higgsfield', higgsfieldModelId: 'kling-video/v3.0/pro' } });
     expect(request.maxChars).toBe(2500);
@@ -108,7 +109,7 @@ describe('SceneRenderInputs prompt cap', () => {
   });
 });
 
-describe('SceneRenderInputs', () => {
+describe('clip request', () => {
   it('shows the exact prompt and reports a toggle', () => {
     const onChange = vi.fn();
     const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'local', modelId: 'ltx25_example' }, models });

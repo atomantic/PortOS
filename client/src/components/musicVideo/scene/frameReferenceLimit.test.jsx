@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import SceneFrameReferenceLimitNotice from './SceneFrameReferenceLimitNotice.jsx';
+import { ShotNotices } from '../../shotStudio/ShotFormParts.jsx';
+import { frameReferenceLimitNotice } from './frameReferenceLimit.js';
 
 // Catches the Codex-limit warning listing the figure blocking layout the server keeps.
 it('never lists the greybox plate or its blocking layout as left out on a tight renderer', () => {
@@ -12,7 +13,7 @@ it('never lists the greybox plate or its blocking layout as left out on a tight 
     reference: { id: 'mvr-greybox-wide', imageId: 'photo.png', role: 'set', label: 'Rink plate', greybox: true },
     blocking: { id: 'mvr-greybox-blocking-wide', imageId: 'layout.png', role: 'blocking', label: 'Rink blocking', greybox: true, blocking: true },
   };
-  render(<SceneFrameReferenceLimitNotice project={project} scene={scene} greybox={greybox} sourceImageId="start.png" />);
+  render(<ShotNotices notices={[frameReferenceLimitNotice({ project, scene, greybox, sourceImageId: 'start.png' })]} />);
   const notice = screen.getByRole('status').textContent;
   expect(notice).not.toMatch(/Rink (plate|blocking)/);
   expect(notice).toContain('Cast 3,');

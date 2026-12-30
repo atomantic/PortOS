@@ -30,7 +30,7 @@ import ShotEditorGroup from '../shot/ShotEditorGroup.jsx';
 import ShotFilmLook from '../shot/ShotFilmLook.jsx';
 import ShotFinalRender from '../shot/ShotFinalRender.jsx';
 import ShotSheetFields from '../shot/ShotSheetFields.jsx';
-import { SceneSpeakerField } from './ScenePromptField.jsx';
+import SceneSpeakerField from './SceneSpeakerField.jsx';
 import { LAYER_LABELS, SCENE_TIME_FIELDS, SECONDARY_BUTTON, SHOT_MODE_LABELS, STILL_MOVE_LABELS, frameAt, frameSpan } from './sceneCardProps.js';
 
 // Where the shot sits in the cut: move it a slot earlier or later (the song timing and

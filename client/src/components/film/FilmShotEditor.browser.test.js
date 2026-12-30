@@ -45,12 +45,13 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
                 const [dirty, setDirty] = React.useState(false);
                 const choices = still ? [...takes, still] : takes;
                 const docked = location.search === '?dock';
-                const render = docked || location.search === '?render';
+                const frameForm = location.search === '?frame';
+                const render = docked || frameForm || location.search === '?render';
                 const renderProps = render ? {
                   workId: 'example', dirty, onSave: () => setDirty(false),
                   inlineRender: { stable: true, blocked: dirty ? 'Save draft' : null, revision: {
                     id: 'd1', contentHash: 'example', finishing: { frame: { aspect: '4:3', sourceAspect: '16:9' } },
-                  } },
+                  }, ...(frameForm ? { entry: { prompt: 'A pier in heavy fog. '.repeat(12) }, onPatch: noop } : {}) },
                   onKeep: async item => {
                     setStill({ src: item.file, filename: 'captured.png', name: item.name });
                     setDirty(true);
@@ -140,6 +141,34 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
       expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       const queue = await panel.getByRole('button', { name: 'Queue clip' }).boundingBox();
       expect(queue.x + queue.width).toBeLessThanOrEqual(320);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // Uniquely catches a frame form that pushes the shot editor sideways on a phone.
+  it('keeps the frame form and its request inside a phone', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 840 }, hasTouch: true });
+    try {
+      await page.route('**/film/stills/preview', route => route.fulfill({ json: {
+        mode: 'codex', model: 'example-image-model-with-a-long-name', estimateUsd: null,
+        shots: [{ hasTake: true, prompt: 'A pier in heavy fog.', sentPrompt: 'A pier in heavy fog. '.repeat(20), promptAdditions: [], references: [
+          { filename: 'lead.png', label: 'Example Lead, front view in a long winter coat' }, { filename: 'pier.png', label: 'Example Pier' },
+        ] }],
+      } }));
+      await page.goto(`${fixture.origin}shot-test?frame`, { waitUntil: 'domcontentloaded' });
+      const panel = page.getByRole('region', { name: 'Render a take for this shot' });
+      await panel.getByRole('button', { name: 'Render new still' }).click();
+      await panel.getByLabel('Renderer').selectOption('codex');
+      await panel.getByText(/Render 1 still on/).waitFor();
+      await panel.getByRole('button', { name: 'Show full prompt' }).click();
+      expect(await panel.getByLabel('Model', { exact: true }).isVisible()).toBe(true);
+      expect(await panel.getByRole('textbox', { name: 'What this frame shows' }).isVisible()).toBe(true);
+      const outside = await panel.evaluate(region => [...region.querySelectorAll('button, select, input, textarea')]
+        .filter(control => { const rect = control.getBoundingClientRect(); return rect.width > 0 && (rect.left < 0 || rect.right > innerWidth); })
+        .map(control => control.textContent || control.id));
+      expect(outside).toEqual([]);
+      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     } finally {
       await page.close();
     }

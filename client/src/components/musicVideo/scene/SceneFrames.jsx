@@ -1,15 +1,15 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ArrowLeftRight, ArrowRight } from '../../icons';
+import { ArrowLeftRight } from '../../icons';
 import { musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import { resolveSourceTake } from '../../../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import { shotSheetDrivesPrompt } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
-import SceneFrameRenderTarget, { frameRenderProjectLabel, frameRenderTargetOverrides, lastFrameRenderTarget } from './SceneFrameRenderTarget.jsx';
+import ShotFrameForm from '../../shotStudio/ShotFrameForm.jsx';
+import { ShotToggle } from '../../shotStudio/ShotFormParts.jsx';
 import SceneCameoLink from './SceneCameoLink.jsx';
-import SceneFrameReferences from './SceneFrameReferences.jsx';
 import SceneResearchSeed from './SceneResearchSeed.jsx';
-import SceneFrameColumn from './SceneFrameColumn.jsx';
-import { sceneButtonClass as SECONDARY_BUTTON } from '../controlClasses.js';
+import { frameReferences } from './frameReferences.js';
+import { frameRenderer, frameRenderProjectLabel, frameRenderTargetOverrides, lastFrameRenderTarget } from './frameRenderer.js';
+import { useSceneFrame } from './useSceneFrame.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 
 // Opens only when the greybox layout toggle is on.
@@ -33,6 +33,7 @@ const SceneGreyboxReference = lazyWithReload(() => import('./SceneGreyboxReferen
  * Use end frame switches the end frame off (`scene.endFrameOff`): its column hides and
  * the shot plays its start frame only, keeping its selection, prompt and takes for switching back on.
  * `shown` false (the shot editor is on its clip view) holds the frame prompt previews until the frames show.
+ * The form itself is Film's too (`shotStudio/ShotFrameForm.jsx`); this maps the shot to it and adds Music Video's own parts.
  */
 export default function SceneFrames({
   project, castMedia, onReloadCastMedia, greyboxPlaces, greyboxSaving, onGreyboxSaving, motionGuide, scene, index, referenceTarget,
@@ -101,8 +102,8 @@ export default function SceneFrames({
   const [takeModel, setTakeModel] = useState(null);
   const framesDefaultLabel = frameRenderProjectLabel(framePick ? { imageMode: framePick, imageModelId: frameOptions.modelId } : project);
 
-  const columnProps = {
-    project, scene, index, endFrames, fromSheet, frames, sourceWindow, id, castMedia, greybox, greyboxBlocked, shown,
+  const shared = {
+    project, scene, index, endFrames, fromSheet, frames, sourceWindow, id, castMedia, greybox, greyboxBlocked,
     onEditLocal, onSave, onOpenPreview,
     rendering: { refs, setRefs, imageTarget, takeModel, setTakeModel, framesDefaultLabel },
     refine: {
@@ -115,54 +116,57 @@ export default function SceneFrames({
       assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake, onDeleteTake,
     },
   };
-  const frameReferences = <SceneFrameReferences project={project} scene={scene} castMedia={castMedia} onReloadCastMedia={onReloadCastMedia}
-    greybox={greybox} onEditLocal={onEditLocal} onSave={onSave} showEmpty={Boolean(referenceTarget)} />;
-  const startColumn = <SceneFrameColumn {...columnProps} which="start" generating={generatingFrame} onGenerate={onGenerateFrame} />;
+  const start = useSceneFrame({ ...shared, which: 'start', shown, generating: generatingFrame, onGenerate: onGenerateFrame });
+  const end = useSceneFrame({ ...shared, which: 'end', shown: shown && endFrames, generating: generatingEndFrame, onGenerate: onGenerateEndFrame });
 
-  return (
-    <section aria-label="Still" className="@container min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-xs font-medium">{endFrames ? 'Frames' : 'Still'}</h4>
-        {endFramesAllowed && endFrameToggle && (
-          <label htmlFor={id('use-end-frame')} className="flex items-center gap-1 text-xs text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0"
-            title="Off hides the end frame and clips start from the start frame only; its takes and prompt stay">
-            <input id={id('use-end-frame')} type="checkbox" checked={!endFrameOff} onChange={(e) => setEndFrameOn(e.target.checked)} />
-            Use end frame
-          </label>
-        )}
-      </div>
-      <SceneFrameRenderTarget id={id('frame-render')} value={framePick} options={frameOptions} project={project}
-        editing={refining != null} disabled={!!generatingFrame || !!generatingEndFrame} onChange={setFramePick} onOptionsChange={setFrameOptions} />
+  const setGreyboxOn = (on) => {
+    setGreyboxOpen(on);
+    if (on || !scene.setReference) return;
+    markGreyboxSaving(true);
+    Promise.resolve(saveGreybox(null)).finally(() => markGreyboxSaving(false));
+  };
+  const form = {
+    header: {
+      title: endFrames ? 'Frames' : 'Still',
+      toggle: endFramesAllowed && endFrameToggle ? {
+        id: id('use-end-frame'), label: 'Use end frame', checked: !endFrameOff, onChange: setEndFrameOn,
+        title: 'Off hides the end frame and clips start from the start frame only; its takes and prompt stay',
+      } : null,
+    },
+    renderer: frameRenderer({
+      id: id('frame-render'), value: framePick, options: frameOptions, project, editing: refining != null,
+      disabled: Boolean(generatingFrame || generatingEndFrame), onChange: setFramePick, onOptionsChange: setFrameOptions,
+    }),
+    references: frameReferences({ project, scene, castMedia, onReloadCastMedia, greybox, onEditLocal, onSave, showEmpty: Boolean(referenceTarget) }),
+    frames: endFrames ? [start.frame, end.frame] : [start.frame],
+    joins: [endFrames && onSwapFrames && frames.start && frames.end && {
+      id: 'swap', label: 'Swap start and end', icon: ArrowLeftRight, disabled: takeBusy, onClick: onSwapFrames,
+      title: 'The start frame becomes the end frame and the end frame the start, each with its prompt',
+    }],
+  };
+  const setup = (
+    <>
       <SceneCameoLink project={project} scene={scene} onApplyCameos={onApplyCameos} onEditLocal={onEditLocal} onSave={onSave} />
       {project && <SceneResearchSeed project={project} scene={scene} onEditLocal={onEditLocal} onSave={onSave} />}
-      {referenceTarget ? createPortal(frameReferences, referenceTarget) : frameReferences}
-      {hasGreyboxSets && (
-        <label htmlFor={id('greybox')} className="flex items-center gap-1 text-xs text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0"
-          title={scene.setReference ? 'Off removes this shot\'s greybox set and camera reference' : 'Pick a greybox set and camera to send as a layout reference'}>
-          <input id={id('greybox')} type="checkbox" checked={greyboxOn} disabled={greyboxSaving || referenceSaving}
-            onChange={(e) => { setGreyboxOpen(e.target.checked); if (!e.target.checked && scene.setReference) { markGreyboxSaving(true); Promise.resolve(saveGreybox(null)).finally(() => markGreyboxSaving(false)); } }} />
-          Greybox layout
-        </label>
-      )}
+    </>
+  );
+  const guides = (
+    <>
+      {hasGreyboxSets && <ShotToggle toggle={{
+        id: id('greybox'), label: 'Greybox layout', checked: greyboxOn, disabled: greyboxSaving || referenceSaving, onChange: setGreyboxOn,
+        title: scene.setReference ? 'Off removes this shot\'s greybox set and camera reference' : 'Pick a greybox set and camera to send as a layout reference',
+      }} />}
       {greyboxOn && (
         <Suspense fallback={<p className="text-xs text-port-text-muted" role="status">Loading greybox layout…</p>}>
           <SceneGreyboxReference project={project} scene={scene} places={greyboxPlaces} onSaving={markGreyboxSaving} onChange={saveGreybox} />
         </Suspense>
       )}
       {motionGuide}
-      {endFrames ? (
-        <div role="group" aria-label="Start and end frames" className="grid gap-3 @sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          {startColumn}
-          <ArrowRight size={14} aria-hidden="true" className="hidden self-start text-port-text-muted @sm:mt-12 @sm:block" />
-          <SceneFrameColumn {...columnProps} which="end" generating={generatingEndFrame} onGenerate={onGenerateEndFrame} />
-        </div>
-      ) : startColumn}
-      {endFrames && onSwapFrames && frames.start && frames.end && (
-        <button type="button" onClick={onSwapFrames} disabled={takeBusy} className={SECONDARY_BUTTON}
-          title="The start frame becomes the end frame and the end frame the start, each with its prompt">
-          <ArrowLeftRight size={14} /> Swap start and end
-        </button>
-      )}
+    </>
+  );
+  return (
+    <section aria-label="Still" className="min-w-0">
+      <ShotFrameForm form={form} referenceTarget={referenceTarget} slots={{ setup, guides, frames: { start: start.slots, end: end.slots } }} />
     </section>
   );
 }

@@ -1,20 +1,15 @@
-import { useState } from 'react';
-import { Plus } from '../../icons';
 import {
   MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT, clipStartFrameIsGuide, musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity, musicVideoClipReferenceChoices, musicVideoOfferedReferences, musicVideoSceneCastIds, resolvedFramePickIds,
 } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { isIncludedShotReference } from '../../../../../server/lib/musicVideo/musicVideoCastSelection.js';
-import ShotReferenceChip, { REFERENCE_CHIP } from '../../shotStudio/ShotReferenceChip.jsx';
-import ShotReferencePicker from '../../shotStudio/ShotReferencePicker.jsx';
 import { formatCount } from '../../../lib/formatters.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { isPerformanceScene } from '../../../../../server/lib/musicVideo/musicVideoShotTiming.js';
 
 const nameOf = (ref) => ref.label || ref.role || 'Reference';
 
-/** The extra images this model will receive alongside the shot's frame. */
-export default function SceneClipReferences({ project, scene, castMedia, backend, model, capacityOverride, songAudio = false, endFrameBlocksReferences = false, ltxReferencesOff = false, startFrameLayout = false, editStoredPicks = false, onEditLocal, onSave, onSaveState, saveState }) {
-  const [adding, setAdding] = useState(false);
+/** The extra images this model will receive alongside the shot's frame, as `ShotReferences` takes them. */
+export function clipReferences({ project, scene, castMedia, backend, model, capacityOverride, songAudio = false, endFrameBlocksReferences = false, ltxReferencesOff = false, startFrameLayout = false, editStoredPicks = false, onEditLocal, onSave, onSaveState, saveState }) {
   const allChoices = musicVideoClipReferenceChoices(project, scene, castMedia);
   const choices = musicVideoOfferedReferences(allChoices).filter((ref) => ref.imageId !== scene.referenceImageId);
   const chosen = musicVideoClipConditioningReferences(project, scene, castMedia);
@@ -53,41 +48,33 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
   };
   const update = (ids) => save(ids && [...ids, ...retained].slice(0, MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT));
 
-  return (
-    <div role="group" aria-label="Clip references" className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-port-text-muted">
-        <span className="font-medium text-port-text">Clip references</span>
-        {auto ? <span>Auto: cast from Frames</span> : <button type="button" className="min-h-[44px] underline pointer-fine:sm:min-h-0" disabled={locked} onClick={() => save(null)}>Back to auto</button>}
-      </div>
-      <p className="text-[11px] text-port-text-muted">
-        {scene.referenceImageId
-          ? frameAsReference && looseStart ? 'The reference route sends the selected references instead of the start frame.' : looseStart ? 'The selected start frame is a guide; this model does not pin the opening frame.' : 'The selected start frame is sent with the clip.'
-          : 'Select a start frame before rendering.'}
-        {!notSent && ` ${capacityNote}`}
-        {songUnheard && ' This model does not hear the song, so the clip renders without song audio.'}
-      </p>
-      {notSent && (
-        <p role="status" className="rounded border border-port-warning/40 bg-port-warning/10 px-2 py-1 text-xs text-port-warning">
-          These references are not sent with this clip. {capacityNote}
-        </p>
-      )}
-      {backend === 'fal' && capacity > 0 && <p className="text-[11px] text-port-text-muted">Reference inputs may add to the provider charge.</p>}
-      {runwayUnpinsStart && <p className="text-[11px] text-port-text-muted">Remove every reference to pin the opening frame.</p>}
-      <ul className="flex flex-wrap gap-1">
-        {chosen.map((ref, index) => (
-          <ShotReferenceChip key={ref.id} filename={ref.imageId} name={nameOf(ref)} note={index >= capacity ? 'not sent' : ''}
-            removeLabel={`Remove clip reference ${nameOf(ref)}`} disabled={locked} onRemove={() => update(chosenIds.filter((id) => id !== ref.id))} />
-        ))}
-        {others.length > 0 && availableSlots > 0 && (
-          <li><button type="button" className={REFERENCE_CHIP} disabled={locked} aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={12} aria-hidden="true" /> Add</button></li>
-        )}
-      </ul>
-      {capacity > 0 && !locked && unresolved.length > 0 && <p className="text-[11px] text-port-warning">Some saved references are unavailable. Restore them or return to auto before rendering.</p>}
-      {saveState === 'failed' && <button type="button" className={REFERENCE_CHIP} onClick={() => save(scene.clipReferenceIds ?? null)}>Retry saving clip references</button>}
-      <ShotReferencePicker open={adding && availableSlots > 0} references={others} label="Clip references to add"
-        hint={editStoredPicks ? `Save up to ${formatCount(availableSlots)} more for this shot.`
-          : `This model takes ${formatCount(availableSlots)} more.`} onClose={() => setAdding(false)}
-        tileProps={(ref) => ({ disabled: locked, onClick: () => { update([...chosenIds, ref.id]); setAdding(false); } })} />
-    </div>
-  );
+  const startNote = !scene.referenceImageId ? 'Select a start frame before rendering.'
+    : frameAsReference && looseStart ? 'The reference route sends the selected references instead of the start frame.'
+      : looseStart ? 'The selected start frame is a guide; this model does not pin the opening frame.' : 'The selected start frame is sent with the clip.';
+  return {
+    label: 'Clip references', disabled: locked, auto, autoText: 'Auto: cast from Frames',
+    reset: { label: 'Back to auto', onReset: () => save(null) },
+    above: [
+      {
+        id: 'start', text: [startNote, !notSent && capacityNote, songUnheard && 'This model does not hear the song, so the clip renders without song audio.'].filter(Boolean).join(' '),
+      },
+      notSent && { id: 'not-sent', role: 'status', tone: 'warning', boxed: true, text: `These references are not sent with this clip. ${capacityNote}` },
+      backend === 'fal' && capacity > 0 && { id: 'charge', text: 'Reference inputs may add to the provider charge.' },
+      runwayUnpinsStart && { id: 'unpins', text: 'Remove every reference to pin the opening frame.' },
+    ],
+    items: chosen.map((ref, index) => ({
+      id: ref.id, filename: ref.imageId, name: nameOf(ref), detail: ref.note, note: index >= capacity ? 'not sent' : '',
+      removeLabel: `Remove clip reference ${nameOf(ref)}`, onRemove: () => update(chosenIds.filter((id) => id !== ref.id)),
+    })),
+    add: others.length > 0 && availableSlots > 0 ? {
+      label: 'Add', pickerLabel: 'Clip references to add', offers: others, onAdd: (ref) => update([...chosenIds, ref.id]),
+      hint: editStoredPicks ? `Save up to ${formatCount(availableSlots)} more for this shot.` : `This model takes ${formatCount(availableSlots)} more.`,
+    } : null,
+    notices: [
+      capacity > 0 && !locked && unresolved.length > 0 && {
+        id: 'unavailable', tone: 'warning', text: 'Some saved references are unavailable. Restore them or return to auto before rendering.',
+      },
+      saveState === 'failed' && { id: 'unsaved', action: { label: 'Retry saving clip references', onClick: () => save(scene.clipReferenceIds ?? null) } },
+    ],
+  };
 }
