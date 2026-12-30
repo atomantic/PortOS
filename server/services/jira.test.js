@@ -103,6 +103,43 @@ describe('upsertInstance token preservation', () => {
   });
 });
 
+describe('deleteInstance erasure', () => {
+  const reportsDir = join(tempRoot, 'jira-reports');
+  const runsDir = join(tempRoot, 'runs');
+  const instance = { baseUrl: 'https://example.atlassian.net' };
+  afterEach(() => Promise.all([reportsDir, runsDir].map(dir => fs.rm(dir, { recursive: true, force: true }))));
+
+  async function seed() {
+    await saveInstances({ instances: { one: instance, two: instance } });
+    await fs.mkdir(reportsDir, { recursive: true });
+    await fs.writeFile(join(reportsDir, 'app-2026-03-01.json'), JSON.stringify({ instanceId: 'one' }));
+    await fs.writeFile(join(reportsDir, 'app-2026-03-08.json'), JSON.stringify({ instanceId: 'two' }));
+    for (const [id, source] of [['report-run', 'jira-status-report'], ['other-run', 'devtools']]) {
+      await fs.mkdir(join(runsDir, id), { recursive: true });
+      await fs.writeFile(join(runsDir, id, 'metadata.json'), JSON.stringify({ source }));
+    }
+  }
+
+  it('removes only that instance\'s reports, and report runs once no instance remains', async () => {
+    await seed();
+    await deleteInstance('one');
+    expect(await fs.readdir(reportsDir)).toEqual(['app-2026-03-08.json']);
+    expect((await fs.readdir(runsDir)).sort()).toEqual(['other-run', 'report-run']);
+
+    await deleteInstance('two');
+    expect(await fs.readdir(reportsDir)).toEqual([]);
+    expect(await fs.readdir(runsDir)).toEqual(['other-run']);
+  });
+
+  it('removes nothing for an unknown instance id', async () => {
+    await seed();
+    await saveInstances({ instances: {} });
+    await deleteInstance('unknown');
+    expect(await fs.readdir(reportsDir)).toHaveLength(2);
+    expect(await fs.readdir(runsDir)).toHaveLength(2);
+  });
+});
+
 describe('isCloudInstance', () => {
   it('treats *.atlassian.net hosts as Cloud', () => {
     expect(isCloudInstance('https://example.atlassian.net')).toBe(true);

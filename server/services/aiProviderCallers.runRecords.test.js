@@ -65,6 +65,7 @@ vi.mock('./jira.js', () => ({
   getInstances: async () => ({ instances: { 'example-instance': { baseUrl: 'https://jira.example.com' } } }),
   resolveCustomFieldIds: () => ({ storyPoints: 'customfield_10000' }),
   escapeJql: (s) => s,
+  runWhileInstanceExists: async (_id, task) => task(),
   createJiraClient: () => ({
     search: async () => ({ data: { issues: [{
       key: 'EX-1',
