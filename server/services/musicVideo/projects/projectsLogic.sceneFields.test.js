@@ -2,7 +2,7 @@
 // and a split, and the result is snapshotted. Rewriting how carryOver and the split
 // seed pick fields must leave this snapshot unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { buildProjectRecord, replaceScenes, applySceneSplit } from './projectsLogic.js';
+import { buildProjectRecord, replaceScenes, applySceneSplit, splitScene } from './projectsLogic.js';
 import { SCENE_FIELD_RULES } from '../../../lib/musicVideo/sceneFieldRules.js';
 import { musicVideoProjectCreateSchema } from '../../../lib/musicVideo/routeValidation/project.js';
 
@@ -100,14 +100,26 @@ describe('shot field survival (#21614 characterisation)', () => {
     expect(stable(scenes)).toMatchSnapshot();
   });
 
-  it('split of a fully set still shot', () => {
+  it('splits an opening by its actual length even if the old song slot still spans eight seconds', () => {
     const project = projectWith([fullShot()]);
+    expect(() => splitScene(project, 'mvs-prior', { atSec: 4 })).toThrow(/inside the shot/);
+    const [first, last] = splitScene(project, 'mvs-prior', { atSec: 2 }).scenes;
+    expect(first).toMatchObject({ sceneId: 'mvs-prior', startSec: 0, endSec: 8,
+      preMusic: { durationSec: 2, clipVolume: 0.8, layers: [] } });
+    expect(last).toMatchObject({ startSec: null, endSec: null, videoHistoryId: 'vh-1', referenceImageId: 'ref-img.png',
+      preMusic: { durationSec: 1.5, clipVolume: 0.8, layers: [{ effect: 'play-button', atSec: 1 }] } });
+    expect(project.scenes[0].preMusic.durationSec).toBe(3.5);
+  });
+
+  // These two fixtures exercise the song split policy with all applicable fields.
+  it('split of a fully set still shot', () => {
+    const project = projectWith([fullShot({ preMusic: undefined })]);
     const pieces = [{ startSec: 0, endSec: 4 }, { startSec: 4, endSec: 8 }];
     expect(stable(applySceneSplit(project, 'mvs-prior', pieces).project.scenes)).toMatchSnapshot();
   });
 
   it('split of a fully set footage shot', () => {
-    const project = projectWith([fullShot({ visualLayer: 'footage', shotMode: 'cutaway' })]);
+    const project = projectWith([fullShot({ preMusic: undefined, visualLayer: 'footage', shotMode: 'cutaway' })]);
     const pieces = [{ startSec: 0, endSec: 4 }, { startSec: 4, endSec: 8 }];
     expect(stable(applySceneSplit(project, 'mvs-prior', pieces, { needsBeat: true }).project.scenes)).toMatchSnapshot();
   });
