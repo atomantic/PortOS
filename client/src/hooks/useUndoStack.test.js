@@ -36,6 +36,19 @@ describe('useUndoStack', () => {
     expect(restore.mock.calls.at(-1)[0]).toBe('body-5');
   });
 
+  it('holds the newest edit back while it does not apply', () => {
+    const restore = vi.fn();
+    const { result, rerender } = renderHook(({ typed }) => useUndoStack({ baseline: 1, restore, applies: () => !typed }), { initialProps: { typed: false } });
+    act(() => { result.current.record('Reject', 'before'); });
+    rerender({ typed: true });
+    expect(result.current.top).toBeNull();
+    expect(result.current.undo()).toBe(false);
+    rerender({ typed: false });
+    expect(result.current.top.label).toBe('Reject');
+    act(() => { result.current.undo(); });
+    expect(restore).toHaveBeenCalledExactlyOnceWith('before', 'Reject');
+  });
+
   it('refuses a toast undo once a later edit is on top', () => {
     const { hook, edit, restore } = setup();
     const first = edit('Split shot', 'one');

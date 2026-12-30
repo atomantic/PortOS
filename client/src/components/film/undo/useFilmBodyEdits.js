@@ -1,29 +1,67 @@
-// Script edits for Film: a labelled edit is undoable from the board toast and Cmd/Ctrl+Z; typing is not.
-import { useCallback } from 'react';
+// Script edits for Film. A labelled edit is undoable from the board toast and Cmd/Ctrl+Z; typing is not. A choice about
+// a take or a shot's length also saves itself, unless the script already holds edits the director has not saved.
+import { useCallback, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
 import useBoardUndoShortcut from '../../../hooks/useBoardUndoShortcut.js';
 import useUndoStack from '../../../hooks/useUndoStack.js';
 
 export default function useFilmBodyEdits({ draft, activeDraftVersionId, setScriptEditReset }) {
+  const { body, savedBody, saving, switchingDraft, setBody, bodyRef, savedBodyRef, saveQuietly } = draft;
+  // `own` is the text whose unsaved part is only choices that save themselves; `sent` is the last text sent for one.
+  // After a failed save the text stays `sent`, so it waits for the Save button or the next choice instead of retrying.
+  const own = useRef(null);
+  const sent = useRef(null);
+  const savesItself = useCallback((next) => {
+    if (bodyRef.current === savedBodyRef.current || bodyRef.current === own.current) own.current = next;
+  }, [bodyRef, savedBodyRef]);
+  const autosaving = body === own.current && (saving || (body !== savedBody && body !== sent.current));
+  useEffect(() => {
+    if (saving || switchingDraft) return;
+    if (body === savedBody) sent.current = null;
+    else if (body === own.current && body !== sent.current) {
+      sent.current = body;
+      saveQuietly();
+    }
+  }, [body, savedBody, saving, switchingDraft, saveQuietly]);
+
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
-  const replaceBodyRaw = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
-  // A save, version switch, reload or a take filed onto the buffer moves the baseline: an undo must not drop a take that landed later.
-  const bodyUndo = useUndoStack({ baseline: `${activeDraftVersionId}\n${draft.savedBody}`, restore: replaceBodyRaw });
-  const { record, undo } = bodyUndo;
-  const { setBody, bodyRef } = draft;
-  const recordEdit = useCallback((label) => {
-    const id = record(label, bodyRef.current);
-    showBoardUndoToast(label, async () => {
+  const replaceBodyRaw = (next) => { setBody(next); setScriptEditReset(value => value + 1); };
+  // A Save, version switch, reload or a take filed onto the buffer moves the baseline: an undo must not drop a take that
+  // landed later. A choice saving itself only stores what is on screen, so its undo stays.
+  const baseline = useRef({ draftId: activeDraftVersionId, savedBody, moves: 0 });
+  const base = baseline.current;
+  if (base.draftId !== activeDraftVersionId || (base.savedBody !== savedBody && savedBody !== sent.current)) base.moves += 1;
+  base.draftId = activeDraftVersionId;
+  base.savedBody = savedBody;
+  // Typing after an edit would be lost by restoring the text from before it, so an edit is undone only from the text it left.
+  const bodyUndo = useUndoStack({ baseline: base.moves,
+    applies: ({ after }) => bodyRef.current === after, restore: ({ before }) => { savesItself(before); replaceBodyRaw(before); } });
+  const { record, undo, clear } = bodyUndo;
+  // The shot editor shows its own Undo button, so its edits raise no toast (`announce: false`).
+  const recordEdit = useCallback((next, label, announce) => {
+    const id = record(label, { before: bodyRef.current, after: next });
+    if (announce) showBoardUndoToast(label, async () => {
       if (undo(id)) return true;
       toast('That edit can no longer be undone.', { icon: 'ℹ️' });
       return false;
     });
   }, [record, undo, bodyRef]);
-  // A labelled edit is undoable; typing passes no label. Stable, because the script editor's keystrokes go through it.
-  const editBody = useCallback((body, label) => { if (label) recordEdit(label); setBody(body); }, [recordEdit, setBody]);
-  const replaceBody = (body, label) => { if (label) recordEdit(label); else record('Edit script', bodyRef.current); replaceBodyRaw(body); };
+  // Only typing passes no label. Stable, because the script editor's keystrokes go through it.
+  const editBody = useCallback((next, label, { announce = true } = {}) => {
+    if (label) { recordEdit(next, label, announce); savesItself(next); }
+    setBody(next);
+  }, [recordEdit, savesItself, setBody]);
+  // A deleted file leaves the script for good: an earlier text would list it again.
+  const dropDeletedTake = useCallback((next) => { clear(); savesItself(next); setBody(next); }, [clear, savesItself, setBody]);
+  const replaceBody = (next, label, { save = false, announce = true } = {}) => {
+    if (label) recordEdit(next, label, announce);
+    else record('Edit script', { before: bodyRef.current, after: next });
+    if (save) savesItself(next);
+    replaceBodyRaw(next);
+  };
   const undoEdit = () => { bodyUndo.undo(); };
-  useBoardUndoShortcut({ locked: draft.switchingDraft || draft.saving, boardUndo: bodyUndo, undoing: false, onUndo: undoEdit });
-  return { editBody, replaceBody };
+  useBoardUndoShortcut({ locked: switchingDraft || (saving && !autosaving), boardUndo: bodyUndo, undoing: false, onUndo: undoEdit });
+  const lastEdit = bodyUndo.top ? { label: bodyUndo.top.label, undo: undoEdit } : null;
+  return { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit };
 }

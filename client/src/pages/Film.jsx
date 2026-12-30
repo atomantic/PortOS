@@ -108,7 +108,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
     else onChange(updated);
   } });
-  const { editBody, replaceBody } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
+  const { editBody, replaceBody, dropDeletedTake, autosaving, lastEdit } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
@@ -245,7 +245,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
           subtitle={subtitle}
           actions={
             <>
-              <FilmDraftActions work={data} workId={workId} draft={draft} rename={rename} setRename={setRename} busy={busy}
+              <FilmDraftActions work={data} workId={workId} draft={draft} autosaving={autosaving} rename={rename} setRename={setRename} busy={busy}
                 slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
                 playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
                 finishing={finishing} cuts={cuts} updateCuts={updateCuts} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
@@ -296,13 +296,16 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             shotId={shotId}
             reading={script}
             disabled={draft.switchingDraft}
-            saving={draft.saving}
+            saving={draft.saving && !autosaving}
+            autosaving={autosaving}
             onSave={draft.handleSave}
             onSaveCredits={saveCredits}
             onDraftSaved={applySavedDraft}
             dirty={draft.dirty}
             onChange={editBody}
             onReplaceBody={replaceBody}
+            onDropDeleted={dropDeletedTake}
+            lastEdit={lastEdit}
             onView={onView}
             playingShotRef={playingShotRef}
             changeRequest={changeRequest}

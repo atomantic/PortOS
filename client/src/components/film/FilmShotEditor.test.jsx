@@ -25,16 +25,22 @@ function renderEditor(choices, props = {}) {
 }
 
 describe('FilmShotEditor default take (#24803)', () => {
-  it('disables Use in cut on a rejected saved take and names the fix', () => {
-    renderEditor([saved('rejected')]);
-    const button = screen.getByRole('button', { name: 'Use in cut' });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', 'Clear the rejection first to use this take in the cut.');
+  it.each([['rejected', false], [null, false], ['approved', true]])('offers Use in cut for a take marked %s: %s', (review, offered) => {
+    const playing = { ...saved(null), filename: 'playing.png', src: '/data/images/playing.png' };
+    renderEditor([saved(review)], { shot: { ...shot, takes: [playing] } });
+    expect(screen.queryAllByRole('button', { name: 'Use in cut' })).toHaveLength(offered ? 1 : 0);
   });
 
-  it('enables Use in cut once the rejection is cleared', () => {
-    renderEditor([saved(null)]);
-    expect(screen.getByRole('button', { name: 'Use in cut' })).toBeEnabled();
+  it('keeps Undo in its footer and asks for a save only when the script is unsaved', () => {
+    const undo = vi.fn();
+    const props = { dirty: true, lastEdit: { label: 'Reject take', undo } };
+    const { unmount } = renderEditor([saved(null)], { ...props, autosaving: true });
+    expect(screen.queryByRole('button', { name: 'Save script' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(undo).toHaveBeenCalledOnce();
+    unmount();
+    renderEditor([saved(null)], props);
+    expect(screen.getByRole('button', { name: 'Save script' })).toBeEnabled();
   });
 });
 
@@ -63,7 +69,8 @@ it('applies vertical framing in the cut and compare panes and opens the full cli
 it('compares any pair, with independent review, promotion and removal actions', () => {
   const still = saved(null);
   const onReview = vi.fn(), onChoose = vi.fn(), onRemove = vi.fn();
-  renderEditor([still, clip, secondStill, secondClip], { onReview, onChoose, onRemove });
+  const approvedStill = { ...secondStill, review: 'approved' };
+  renderEditor([still, clip, approvedStill, secondClip], { onReview, onChoose, onRemove });
   fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
   const left = within(screen.getByRole('region', { name: 'Left take' }));
   const right = within(screen.getByRole('region', { name: 'Right take' }));
@@ -75,7 +82,7 @@ it('compares any pair, with independent review, promotion and removal actions', 
   fireEvent.change(right.getByRole('combobox'), { target: { value: '2' } });
   expect(right.getByRole('img', { name: 'Alternate' })).toBeVisible();
   fireEvent.click(right.getByRole('button', { name: 'Use in cut' }));
-  expect(onChoose).toHaveBeenCalledWith(secondStill);
+  expect(onChoose).toHaveBeenCalledWith(approvedStill);
   fireEvent.change(left.getByRole('combobox'), { target: { value: '1' } });
   fireEvent.change(right.getByRole('combobox'), { target: { value: '3' } });
   expect(left.getByLabelText('Motion')).not.toHaveAttribute('controls');
@@ -123,7 +130,7 @@ it('disables comparison for a single take', () => {
 it('opens the shot\'s continuity ledger on the saved draft and holds binding while the script is unsaved', async () => {
   renderEditor([], { continuity: { workId: 'work-1', draftId: 'draft-1', stable: true }, dirty: true });
   fireEvent.click(screen.getByRole('button', { name: 'Continuity ledger' }));
-  expect(await screen.findByText('Save the draft to bind continuity: bindings follow the saved script.')).toBeInTheDocument();
+  expect(await screen.findByText('Save the script to bind continuity: bindings follow the saved script.')).toBeInTheDocument();
   expect(getContinuityLedger).toHaveBeenCalledWith({ kind: 'film', id: 'work-1', draftId: 'draft-1' }, { silent: true });
 });
 
@@ -137,7 +144,7 @@ it('offers Edit clip on a saved clip take only, and waits for unsaved script edi
   renderEditor([saved(null)], { onRefine });
   expect(screen.queryByRole('button', { name: 'Edit clip' })).not.toBeInTheDocument();
   renderEditor([clip], { onRefine, dirty: true });
-  expect(screen.getByRole('button', { name: 'Edit clip' })).toHaveAttribute('title', 'Save the draft before editing a clip.');
+  expect(screen.getByRole('button', { name: 'Edit clip' })).toHaveAttribute('title', 'Save the script before editing a clip.');
   expect(screen.getByRole('button', { name: 'Edit clip' })).toBeDisabled();
 });
 
@@ -394,10 +401,10 @@ it('names the take its footer buttons act on while another take is on screen', (
   const still = saved(null);
   const chosen = { ...shot, takes: [still, secondStill] };
   renderEditor([still, secondStill], { shot: chosen, scenes: [chosen], dirty: true });
-  const footer = () => screen.getByText(/^Unsaved draft changes/);
-  expect(footer()).toHaveTextContent('Unsaved draft changes · Still');
+  const footer = () => screen.getByText(/^Unsaved script changes/);
+  expect(footer()).toHaveTextContent('Unsaved script changes · Still');
   fireEvent.click(within(screen.getByRole('region', { name: 'Shot takes' })).getByRole('button', { name: /Alternate/ }));
-  expect(footer()).toHaveTextContent('Unsaved draft changes · Previewing · Alternate');
+  expect(footer()).toHaveTextContent('Unsaved script changes · Previewing · Alternate');
 });
 
 // #27769: a note for the next attempt per saved take, and one confirm to reject the takes nobody uses.

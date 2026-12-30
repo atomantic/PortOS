@@ -12,6 +12,9 @@ export function shotChoices(shot, takes) {
   ];
 }
 
+/** Approving puts a take in the cut, so only a take approved earlier, with another in the cut now, needs a way back. */
+export const canReturnToCut = (take, current) => Boolean(take && !take.file && take.review === 'approved' && take.src !== current?.src);
+
 // The cut uses each shot's default saved take. True when some shot shows a different take on screen.
 export function hasUnsavedDefaultTake(scenes, takes) {
   return scenes.some((shot) => {

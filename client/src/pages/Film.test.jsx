@@ -6,7 +6,7 @@ import {
   draft, durationField, editButton, editFullText, editShot, errorAlert, expectShotEditor, exportButtons, finishEditing, fullCutButton,
   fullScreenplay, importPicker, keepTakeButton, kodakTile, motionClip, motionTake, newVersionButton, open, openChapters, openFilm, openPanel,
   openProjectMenu, openPromptTools, openShotEditor, pickMotionTake, promptTools, rehearseButton, removeFromShot, removeNarrationButton,
-  saveDraftButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
+  approve, editorSaveButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
   staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt, compareSide,
   projectSummary, workspaceLayoutButton, exportBundleSummary, REQUEST_REVIEW, requestReviewButton, settleFilm, pushSocket,
 } from '../test/filmPageMocks.jsx';
@@ -70,17 +70,21 @@ describe('Film', () => {
     fireEvent.click(dialog.getByRole('button', { name: /Frames · 2/ }));
     fireEvent.click(dialog.getByRole('button', { name: /Rejected frame/ }));
     expect(dialog.getByRole('img', { name: 'Rejected frame' })).toHaveAttribute('src', '/data/images/old.jpg');
-    expect(saveDraftButton()).toBeDisabled();
     fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
     expect(motionClip(dialog)).toHaveAttribute('src', '/data/videos/test.mp4');
-    fireEvent.click(defaultButton(dialog));
-    const changed = body.replace('[[TAKE pier.png | Frame]]', '[[TAKE test.mp4 | Motion]]')
+    const changed = body.replace('[[TAKE pier.png | Frame]]', '[[TAKE test.mp4 | Motion | approved]]')
       .replace(' [[TAKE old.jpg | Rejected frame]]', ' [[TAKE pier.png | Frame]]')
       .replace('  [[TAKE test.mp4 | Motion]]', '  [[TAKE old.jpg | Rejected frame]]');
-    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
-    fireEvent.click(saveDraftButton());
-    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, { silent: true, baseDraft });
-    await waitFor(() => expect(saveDraftButton()).toBeDisabled());
+    saveWritersRoomDraft.mockClear();
+    approve(dialog);
+    await waitFor(() => expect(saveWritersRoomDraft.mock.calls).toEqual([['example', changed, { silent: true, baseDraft }]]));
+    expect(editorSaveButton()).not.toBeInTheDocument();
+    // Undo works after the save, and is saved too.
+    fireEvent.click(await dialog.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', body, { silent: true, baseDraft }));
+    await waitFor(() => expect(dialog.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument());
+    approve(dialog);
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', changed, { silent: true, baseDraft }));
     closeShotEditor();
     expect(motionClip()).toHaveAttribute('src', '/data/videos/test.mp4');
     fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 2' }));
@@ -111,15 +115,18 @@ describe('Film', () => {
     open('/film/example/shot/pier', work);
     const dialog = await waitFor(openShotEditor);
     fireEvent.click(motionTake(dialog));
+    saveWritersRoomDraft.mockClear();
+    saveWritersRoomDraft.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(dialog.getByRole('button', { name: 'Reject' }));
     expect(dialog.getByRole('button', { name: 'Reject' })).toHaveAttribute('aria-pressed', 'true');
     expect(motionTake(dialog)).toHaveTextContent('Rejected');
-    expect(saveDraftButton()).toBeEnabled();
     const changed = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion | rejected]]');
-    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
-    fireEvent.click(saveDraftButton());
-    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, expect.anything());
-    await waitFor(() => expect(saveDraftButton()).toBeDisabled());
+    // A save that failed leaves the choice on screen with the button to save it.
+    const save = await dialog.findByRole('button', { name: 'Save script' });
+    expect(saveWritersRoomDraft).toHaveBeenCalledExactlyOnceWith('example', changed, expect.anything());
+    fireEvent.click(save);
+    await waitFor(() => expect(editorSaveButton()).not.toBeInTheDocument());
+    expect(saveWritersRoomDraft).toHaveBeenCalledTimes(2);
   });
 
   it('returns "All drafts" to the library view the film was opened from', async () => {
@@ -130,7 +137,7 @@ describe('Film', () => {
     expect(await waitFor(allDraftsLink)).toHaveAttribute('href', '/film?status=archived&sort=title');
   });
 
-  it('keeps a previewed take only when it is made the default and saved, and says what the cut uses until then', async () => {
+  it('puts a previewed take in the cut only when it is approved, and says what the cut uses until then', async () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
     const work = { ...draft, activeDraftVersionId: 'one', drafts: [baseDraft] };
     open('/film/example/shot/pier', work);
@@ -140,20 +147,17 @@ describe('Film', () => {
     await waitFor(pickMotionTake);
     expect(motionClip()).toHaveAttribute('src', '/data/videos/test.mp4');
     expect(screen.getByText(hint)).toBeInTheDocument();
-    expect(saveScriptButton()).not.toBeInTheDocument();
-    fireEvent.click(defaultButton());
+    approve();
     expect(defaultButton()).not.toBeInTheDocument();
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
-    const changed = work.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE pier.png | Frame]]');
-    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
-    saveScript();
-    expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', changed, { silent: true, baseDraft });
+    const changed = work.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion | approved]]\n[[TAKE pier.png | Frame]]');
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', changed, { silent: true, baseDraft }));
     await waitFor(savedStatus);
   });
 
   describe('a take change with the shot script editor open', () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
-    const reordered = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE pier.png | Frame]]');
+    const reordered = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion | approved]]\n[[TAKE pier.png | Frame]]');
     const typed = (body) => body.replace('My return.', 'My return!');
 
     // Script beside the stage and the takes, so each stays visible while the shot editor is open.
@@ -181,16 +185,18 @@ describe('Film', () => {
     }
     const typeOne = (field) => fireEvent.change(field, { target: { value: field.value.replace('My return.', 'My return!') } });
     async function savedBody() {
-      saveWritersRoomDraft.mockResolvedValueOnce({ ...draft });
+      // A take change saving itself lands first; typing never does.
+      await act(async () => {});
+      expect(saveWritersRoomDraft.mock.calls.filter(([, body]) => body.includes('My return!'))).toEqual([]);
       finishEditing();
-      await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalled());
+      await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)?.[1]).toContain('My return!'));
       return saveWritersRoomDraft.mock.calls.at(-1)[1];
     }
 
-    it('keeps "Use in cut" when the next keystroke lands in the open editor', async () => {
+    it('keeps an approval when the next keystroke lands in the open editor', async () => {
       const field = await editPierShot();
       pickMotionTake();
-      fireEvent.click(defaultButton());
+      approve();
       expect(shotText()).toBe(field);
       typeOne(field);
       expect(await savedBody()).toBe(typed(reordered));
@@ -228,6 +234,27 @@ describe('Film', () => {
       expect(saveScriptButton()).not.toBeInTheDocument();
     });
 
+    it('undoes nothing once the script was typed on after an approval', async () => {
+      const field = await editPierShot();
+      pickMotionTake();
+      approve();
+      await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalled());
+      typeOne(field);
+      fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+      expect(await savedBody()).toBe(typed(reordered));
+    });
+
+    it('puts a double-clicked take in the cut as an approval, and shows the earlier take again after Undo', async () => {
+      await editPierShot();
+      fireEvent.click(motionTake());
+      fireEvent.doubleClick(motionTake());
+      await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)?.[1]).toBe(reordered));
+      expect(motionClip()).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+      await waitFor(() => expect(saveWritersRoomDraft.mock.calls.at(-1)[1]).toBe(draft.activeDraftBody));
+      expect(motionClip()).not.toBeInTheDocument();
+    });
+
     it('keeps "Keep this take" when the next keystroke lands in the open editor', async () => {
       const field = await editPierShot();
       tryClip(new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' }));
@@ -241,12 +268,12 @@ describe('Film', () => {
       expect(await savedBody()).toBe(typed(kept));
     });
 
-    it('keeps "Use in cut" (dialog) from the takes dialog when the next keystroke lands in the open editor', async () => {
+    it('keeps an approval from the shot editor when the next keystroke lands in the open editor', async () => {
       const field = await editPierShot();
       const dialog = openShotEditor();
       fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
       expect(dialog.getByRole('button', { name: 'Back to cut take' })).toBeEnabled();
-      fireEvent.click(dialog.getByRole('button', { name: 'Use in cut' }));
+      approve(dialog);
       closeShotEditor();
       expect(shotText()).toBe(field);
       typeOne(field);
@@ -258,7 +285,7 @@ describe('Film', () => {
       typeOne(field);
       expect(shotText()).toBe(field);
       pickMotionTake();
-      fireEvent.click(defaultButton());
+      approve();
       expect(shotText()).toHaveValue(field.value);
       expect(field.value).toContain('My return!');
       expect(await savedBody()).toBe(typed(reordered));
@@ -317,9 +344,7 @@ describe('Film', () => {
     await waitFor(() => expect(screen.getByLabelText('rehearsal.mp4')).toHaveAttribute('src', '/data/videos/upload-1234ab56.mp4'));
     expect(keepTakeButton()).not.toBeInTheDocument();
     const kept = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE upload-1234ab56.mp4 | rehearsal.mp4]]');
-    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: kept });
-    saveScript();
-    expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', kept, { silent: true, baseDraft });
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', kept, { silent: true, baseDraft }));
     await waitFor(savedStatus);
     await waitFor(() => tryClip(new File(['y'], 'later.mp4', { type: 'video/mp4' })));
     snapshotWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three', drafts: [{ ...baseDraft, label: 'First' }, { id: 'three', label: 'Draft 3' }] });

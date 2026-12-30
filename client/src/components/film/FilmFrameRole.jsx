@@ -14,7 +14,7 @@ export const takeRoles = (take, roles) => (take.filename && !take.file && !take.
 
 /**
  * `onStart(take)` makes the still the start frame in the script, and `onEnd(filename | null)` saves the end frame.
- * A cut that plays a still starts from that still, so there "Use in cut" chooses the start frame.
+ * A cut that plays a still starts from that still, so there approving a still chooses the start frame.
  */
 export default function FilmFrameRole({ shot, take, roles, onStart, onEnd, disabled = false, className = 'port-studio-btn' }) {
   if (!take?.filename || take.file || take.video || take.review === 'rejected') return null;

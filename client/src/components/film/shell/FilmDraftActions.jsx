@@ -35,7 +35,7 @@ export const FILM_PANEL_META = [
 ];
 
 export default function FilmDraftActions({
-  work, workId, draft, rename, setRename, busy, slotsBusy, revision, script, ready, selected, plan, playingShotRef, shotId,
+  work, workId, draft, autosaving, rename, setRename, busy, slotsBusy, revision, script, ready, selected, plan, playingShotRef, shotId,
   takes, soundtrack, finishing, cuts, updateCuts, stillJobs, clipJobs, developmentCount, dock,
   onView, onFocusPanel, onSwitchVersion, onReplaceBody, onChangeRequest,
 }) {
@@ -76,17 +76,17 @@ export default function FilmDraftActions({
     <>
       <span
         role="status"
-        className={`text-[11px] max-2xl:sr-only ${draft.dirty || finishing.error ? 'text-port-warning' : 'text-port-text-muted'}`}
+        className={`text-[11px] max-2xl:sr-only ${(draft.dirty && !autosaving) || finishing.error ? 'text-port-warning' : 'text-port-text-muted'}`}
       >
         {draft.switchingDraft
           ? 'Creating version…'
-          : draft.dirty
+          : autosaving ? 'Saving…' : draft.dirty
             ? 'Unsaved changes · Save before creating a version or preparing media.'
             : finishing.error
               ? 'Finishing not saved. Retry in Project.'
               : finishing.inFlight ? 'Saving finishing…' : 'Saved in Writers Room'}
       </span>
-      {(draft.dirty || draft.saving) && (
+      {(draft.dirty || draft.saving) && !autosaving && (
         // aria-disabled rather than disabled: a disabled button drops keyboard focus while the save runs.
         <button
           ref={saveRef}

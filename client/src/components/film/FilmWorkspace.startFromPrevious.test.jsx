@@ -49,7 +49,8 @@ describe('Film Start from previous shot (#24998)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start from previous shot' }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(mocks.handoff).toHaveBeenCalledWith('w1', 'b', { silent: true });
-    expect(onChange).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Clip]]\n\n[[SHOT b 6s]]\n[[TAKE handoff-a-3958.png | From previous shot]]\nTwo.');
+    expect(onChange).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.mp4 | Clip]]\n\n[[SHOT b 6s]]\n[[TAKE handoff-a-3958.png | From previous shot]]\nTwo.',
+      'Start from previous shot', { announce: true });
   });
 
   it('is disabled with the reason on the first shot, when the previous shot has no clip and while the script is unsaved', async () => {

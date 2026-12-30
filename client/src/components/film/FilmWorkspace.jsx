@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { approveFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmStartStill, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -119,8 +119,9 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // onChange applies a script edit the open shot editor follows (it folds any outside body change into its frozen excerpt);
 // onReplaceBody is for a rewrite it cannot follow and remounts the editor.
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
+// A labelled onChange also saves itself when nothing else was unsaved (`autosaving` until it lands); a rewrite does with `{ save: true }`.
 export default function FilmWorkspace({
-  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
+  workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange: onEditScript, onReplaceBody, onDropDeleted, lastEdit = null, onSave, saving, autosaving = false, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
   disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, onDraftSaved = null, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   onSaveCredits = null, development = EMPTY_DEVELOPMENT, cuts, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, showIngredients = false, activeDraftTextPending = false, initialInspectorSection = null, inspectorSectionRequest = null, onDockLayoutChange, onFocusPanel = null, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
@@ -139,6 +140,8 @@ export default function FilmWorkspace({
   const startStudy = () => setStudying(true);
   const [editorSection, setEditorSection] = useState(null);
   const reviewing = editorSection !== null;
+  // The shot editor has its own Undo button, so its edits raise no toast over its controls.
+  const onChange = (next, label) => onEditScript(next, label, { announce: !reviewing });
   const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
@@ -398,22 +401,17 @@ export default function FilmWorkspace({
     playback.preview(shot.startSec);
     setTakes((prev) => ({ ...prev, [shot.sceneId]: list }));
   };
+  // A local file is tried on the Stage; a saved take goes into the cut, which is what approving it does.
   const choose = (item) => {
-    if (!item.file) onChange(chooseFilmTake(body, shot, item.src), 'Choose take');
-    changeTakes([item, ...choices.filter(other => other !== item)]);
+    if (item.file) changeTakes([item, ...choices.filter(other => other !== item)]);
+    else reviewTake(item, 'approved');
     setStage3d(false);
   };
   const onTryFiles = (event) => {
     const files = Array.from(event.target.files, (file) => ({ file, name: file.name, video: file.type.startsWith('video/') }));
     if (files.length) changeTakes([...files, ...choices]);
   };
-  // The Take select and buttons only preview. This writes the on-screen saved take to the top of the shot's TAKE notes, an unsaved script edit.
-  const setDefaultTake = (saved) => {
-    if (!shot || !saved.filename) return;
-    const next = moveFilmTakeFirst(body, shot.sceneId, saved.filename);
-    if (next !== body) onChange(next, 'Use take in cut');
-  };
-  // The start still of the shot's clips; the take in the cut stays. Also an unsaved script edit.
+  // The start still of the shot's clips; the take in the cut stays.
   const setStartFrame = (saved) => {
     const next = setFilmStartStill(body, shot.sceneId, saved.filename);
     if (next !== body) onChange(next, 'Use as start frame');
@@ -441,10 +439,10 @@ export default function FilmWorkspace({
     setTakes((prev) => ({ ...prev, [sceneId]: (prev[sceneId] || []).map((entry) => (
       entry === item ? { name: item.name, video: item.video, src: `/data/${item.video ? 'videos' : 'images'}/${saved.filename}` } : entry
     )) }));
-    toast.success('Take added to the script. Save script to keep it.');
+    toast.success('Take added to the script.');
     return saved.filename;
   };
-  // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default, an unsaved script edit like Keep this take.
+  // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default.
   const trimTake = async (item, range) => {
     if (!shot || keeping || disabled || !item.filename) return;
     const { sceneId } = shot;
@@ -463,9 +461,9 @@ export default function FilmWorkspace({
       return;
     }
     if (next !== bodyRef.current) onChange(next, 'Trim take');
-    toast.success('Trimmed clip is now in the cut. Save script to keep it.');
+    toast.success('Trimmed clip is now in the cut.');
   };
-  // A storyboard picture becomes a take of the open shot, an unsaved script edit like Keep this take.
+  // A storyboard picture becomes a take of the open shot.
   const addStoryboardTake = (filename, label = 'Storyboard') => {
     if (!shot) return;
     const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, label);
@@ -474,9 +472,9 @@ export default function FilmWorkspace({
       return;
     }
     onChange(next, 'Add storyboard take');
-    toast.success('Take added to the script. Save script to keep it.');
+    toast.success('Take added to the script.');
   };
-  // The previous shot's last frame, extracted by the server from its saved clip, becomes a still take of the open shot (an unsaved script edit).
+  // The previous shot's last frame, extracted by the server from its saved clip, becomes a still take of the open shot.
   const startFromPrevious = async () => {
     if (!shot || handingOff || disabled) return;
     const { sceneId } = shot;
@@ -494,12 +492,21 @@ export default function FilmWorkspace({
     }
     // A shot with no clip yet shows this still, so make it the one its clip starts from; a shot with a clip keeps showing that clip.
     const next = hasUsableFilmClip(current) ? added : moveFilmTakeFirst(added, sceneId, frame.filename);
-    if (next !== bodyRef.current) onChange(next);
-    toast.success('Frame added to the script. Save script to keep it.');
+    if (next !== bodyRef.current) onChange(next, 'Start from previous shot');
+    toast.success('Frame added to the script.');
   };
+  // Approving a take also puts it in the cut. The Stage then follows the script again, so undoing it shows the earlier
+  // take; only files tried from this computer stay listed.
   const reviewTake = (saved, review, reasons) => {
-    const next = setFilmTakeReview(body, saved, review, reasons);
-    if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
+    const next = review === 'approved' ? approveFilmTake(body, shot, saved) : setFilmTakeReview(body, saved, review, reasons);
+    if (next === null || next === body) return;
+    if (review === 'approved' && takes[shot.sceneId]?.length) {
+      setTakes((prev) => {
+        const files = prev[shot.sceneId].filter((item) => item.file);
+        return { ...prev, [shot.sceneId]: files.length ? [saved, ...files] : [] };
+      });
+    }
+    onChange(next, { approved: 'Approved and in the cut', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
   };
   const noteTake = (saved, note) => {
     const next = setFilmTakeNote(body, saved, note ?? '');
@@ -513,7 +520,7 @@ export default function FilmWorkspace({
     const next = rejectFilmTakes(body, saved);
     if (next !== body) onChange(next, 'Reject unused takes');
   };
-  // Notes are script lines, so adding or finishing one is a normal unsaved script edit.
+  // Notes are script lines, so adding or finishing one is a normal script edit.
   const addNote = (text) => {
     if (!shot) return;
     const next = insertFilmNote(bodyRef.current, shot.sceneId, text);
@@ -542,7 +549,7 @@ export default function FilmWorkspace({
       ...prev, [shot.sceneId]: (prev[shot.sceneId] ?? []).filter(item => item.src !== saved.src),
     }));
   };
-  const deleteTake = useFilmTakeDelete({ body, dirty, onChange, onSave, setTakes, posterFile, onSetPoster });
+  const deleteTake = useFilmTakeDelete({ body, onDropDeleted, setTakes, posterFile, onSetPoster });
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   // Takes Plan coverage can sample or transcribe on request: each shot's clip takes, with where their source 0 sits on the timeline.
   const coverageMedia = useMemo(() => (ready ? plan.scenes.filter((shot) => !filmShotRetimed(finishing.shots?.[shot.sceneId])).flatMap((shot) => shot.takes.filter((t) => t.video && t.review !== 'rejected').map((t) => ({
@@ -741,7 +748,8 @@ export default function FilmWorkspace({
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const previzProblems = useMemo(() => filmPrevizProblems(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const stableIds = useMemo(() => stableFilmShotIds(previzScenes), [previzScenes]);
-  const shotLength = useFilmShotLength({ bodyRef, plan, shot, stableIds, disabled, preview: playback.preview, onReplaceBody });
+  const shotLength = useFilmShotLength({ bodyRef, plan, shot, stableIds, disabled, preview: playback.preview,
+    onReplaceBody: (next, label, options) => onReplaceBody(next, label, { ...options, announce: !reviewing }) });
   const startFromPreviousBlock = useMemo(() => {
     const at = filmProject.scenes.findIndex((scene) => scene.sceneId === shot?.sceneId);
     if (at < 1) return 'This is the first shot: there is no previous clip to start from.';
@@ -841,11 +849,11 @@ export default function FilmWorkspace({
           frameAspect={finishing.frame?.aspect}
           inlineRender={inlineRender}
           videoRef={stageVisible && !stage3d ? playback.video : null}
-          onSave={dirty && !disabled && !saving ? onSave : null}
+          onSave={dirty && !disabled && !saving && !autosaving ? onSave : null}
           clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
           onOpenEditor={reviewShot}
           onEditTake={disabled || saving || !workId || !stableIds.has(shot.sceneId) ? null : editTake}
-          editBlocked={dirty ? 'Save the draft before editing a take.' : null}
+          editBlocked={dirty ? 'Save the script before editing a take.' : null}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}
@@ -853,7 +861,7 @@ export default function FilmWorkspace({
           onTryFiles={onTryFiles}
           posterFile={posterFile}
           onSetPoster={onSetPoster}
-          onUseDefault={disabled ? null : setDefaultTake}
+          onUseDefault={disabled ? null : choose}
           onStartFrame={disabled || !stableIds.has(shot.sceneId) ? null : setStartFrame}
           onEndFrame={inlineRender.stable && inlineRender.onPatch ? (endFrame) => inlineRender.onPatch({ endFrame }) : null}
           onKeep={disabled || keeping ? null : keepTake}
@@ -1111,7 +1119,7 @@ export default function FilmWorkspace({
           key={`${scriptEditReset}:${editRequest?.sequence ?? 0}`}
           editShotId={reading ? editRequest?.id : null}
           body={body}
-          onChange={onChange}
+          onChange={onEditScript}
           onSave={onSave}
           saving={saving}
           plan={plan}
@@ -1284,7 +1292,7 @@ export default function FilmWorkspace({
           onRefine={disabled ? null : editTake}
           onEditScript={() => { setEditorSection(null); editShot(shot.sceneId); }}
           onOpenText={openText && (() => { setEditorSection(null); openText(); })}
-          onSave={onSave} dirty={dirty} busy={saving || disabled}
+          onSave={onSave} dirty={dirty} autosaving={autosaving} lastEdit={lastEdit} busy={saving || disabled}
           continuity={workId && activeDraftId ? { workId, draftId: activeDraftId, stable: stableIds.has(shot.sceneId) } : null}
           repairOwner={repairOwner} finishingShots={finishing.shots}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}

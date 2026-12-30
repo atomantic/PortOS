@@ -49,7 +49,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
                 const render = docked || frameForm || location.search === '?render';
                 const renderProps = render ? {
                   workId: 'example', dirty, onSave: () => setDirty(false),
-                  inlineRender: { stable: true, blocked: dirty ? 'Save draft' : null, revision: {
+                  inlineRender: { stable: true, blocked: dirty ? 'Save script' : null, revision: {
                     id: 'd1', contentHash: 'example', finishing: { frame: { aspect: '4:3', sourceAspect: '16:9' } },
                   }, ...(frameForm ? { entry: { prompt: 'A pier in heavy fog. '.repeat(12) }, onPatch: noop } : {}) },
                   onKeep: async item => {
@@ -72,7 +72,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
                   shotLength: { scope: 'film', filmSec: 1, minSec: 0.1, maxSec: 5, onChange: noop },
                   onPatchFinishing: noop, onPreviewFinishing: noop, onTrimTake: noop,
                   onReview: noop, onRemove: noop, onDelete: noop, onRefine: noop,
-                  continuity: { stable: true }, onClose: noop,
+                  continuity: { stable: true }, onClose: noop, lastEdit: { label: 'Reject take', undo: noop },
                 });
               }
               createRoot(document.getElementById('root')).render(React.createElement(Editor));
@@ -130,7 +130,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
         if (video.readyState < 2) await new Promise(resolve => video.addEventListener('loadeddata', resolve, { once: true }));
       });
       await panel.getByRole('button', { name: 'Use current frame' }).click();
-      await panel.getByRole('button', { name: 'Save draft to preview' }).click();
+      await panel.getByRole('button', { name: 'Save script to preview' }).click();
       await panel.getByText(/Queue 6 s clip/).waitFor();
       expect(await panel.getByLabel('Start frame').inputValue()).toBe('captured.png');
       await panel.locator('img').evaluate(img => img.decode());
@@ -196,7 +196,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
     }
   });
 
-  it('fits the preview, controls and save action in a narrow drawer', async () => {
+  it('fits the preview, controls and Undo in a narrow drawer', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true });
     try {
       await openEditor(page, fixture.origin);
@@ -205,15 +205,15 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
       expect(await drawer.getByRole('group', { name: 'Shot preview and takes' }).evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       const picture = await page.getByLabel('Motion', { exact: true }).boundingBox();
       expect(picture.y + picture.height).toBeLessThanOrEqual((await drawer.locator('footer').boundingBox()).y);
-      const save = await page.getByRole('button', { name: 'Save draft' }).boundingBox();
-      expect(save.y + save.height).toBeLessThanOrEqual(640);
+      const undo = await page.getByRole('button', { name: 'Undo' }).boundingBox();
+      expect(undo.y + undo.height).toBeLessThanOrEqual(640);
       await page.getByLabel('Effect 1 Scan lines').scrollIntoViewIfNeeded();
       await page.getByRole('checkbox', { name: 'Mirror' }).click();
       await page.getByRole('button', { name: 'Compare' }).click();
       const transport = await page.getByRole('button', { name: 'Play', exact: true }).boundingBox();
       const header = await drawer.locator('header').first().boundingBox();
       expect(transport.y).toBeGreaterThanOrEqual(header.y + header.height);
-      expect(transport.y + transport.height).toBeLessThan(save.y);
+      expect(transport.y + transport.height).toBeLessThan(undo.y);
       expect((await page.getByRole('slider', { name: 'Film time' }).boundingBox()).width).toBeGreaterThan(80);
     } finally {
       await page.close();

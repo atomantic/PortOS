@@ -367,6 +367,14 @@ export function setFilmTakeReview(body, saved, review, reasons = saved.reasons ?
   return rewriteTake(body, saved, { review, reasons: review === 'rejected' ? normalizeTakeReasons(reasons) : [] });
 }
 
+/** Approve one saved take of `shot` and put it in the cut. Returns null for a stale span. */
+export function approveFilmTake(body, shot, saved) {
+  const next = setFilmTakeReview(body, saved, 'approved');
+  // The review is written after the SHOT marker, so the marker still finds the shot, even one of a duplicated ID.
+  const current = next && filmScript(next).scenes.find(item => item.markerStart === shot.markerStart);
+  return current ? chooseFilmTake(next, current, saved.src) : null;
+}
+
 /** Set or clear (empty) one saved take's note for the next attempt. Returns null for a stale span. */
 export function setFilmTakeNote(body, saved, note) {
   return rewriteTake(body, saved, { note: cleanTakeNote(note), review: saved.review, reasons: saved.reasons ?? [] });

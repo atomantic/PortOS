@@ -401,7 +401,7 @@ describe('A shot\'s own references, end frame and loop', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit this clip' }));
     expect(onEdit).toHaveBeenCalledOnce();
     cleanup();
-    await show({ take: { filename: 'open.png' }, onEdit, editBlocked: 'Save the draft before editing a take.' });
+    await show({ take: { filename: 'open.png' }, onEdit, editBlocked: 'Save the script before editing a take.' });
     expect(screen.getByRole('button', { name: 'Edit this still' })).toBeDisabled();
     cleanup();
     await show({ take: { filename: 'open.png' } });

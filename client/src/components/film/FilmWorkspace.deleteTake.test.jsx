@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
@@ -25,6 +25,7 @@ vi.mock('./useFilmPrevizCatalog.js', () => ({ default: () => ({}) }));
 vi.mock('../../hooks/useFilmPlayheadFrame.js', () => ({ default: () => null }));
 
 const { default: FilmWorkspace } = await import('./FilmWorkspace.jsx');
+const { default: useFilmBodyEdits } = await import('./undo/useFilmBodyEdits.js');
 
 const script = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE old.mp4 | Old]]\n[[TAKE good.mp4 | Good]]\n\n[[SHOT b 6s]]\nTwo.\n[[TAKE old.mp4]]';
 const without = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE good.mp4 | Good]]\n\n[[SHOT b 6s]]\nTwo.\n';
@@ -36,8 +37,17 @@ function mount({ dirty = false } = {}) {
   function Page() {
     const [body, setBody] = useState(script);
     page.body = body;
-    return <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId="a" reading={false} dirty={dirty || body !== script}
-      onReplaceBody={vi.fn()} onChange={setBody} onSave={() => page.onSave(page.body)} onView={vi.fn()}
+    const bodyRef = useRef(body);
+    bodyRef.current = body;
+    const savedBody = dirty ? '' : script;
+    const savedBodyRef = useRef(savedBody);
+    const [saveQuietly] = useState(() => () => page.onSave(page.body));
+    const { editBody, dropDeletedTake, lastEdit } = useFilmBodyEdits({
+      draft: { body, savedBody, setBody, bodyRef, savedBodyRef, saveQuietly }, activeDraftVersionId: 'v1', setScriptEditReset: vi.fn(),
+    });
+    page.lastEdit = lastEdit;
+    return <FilmWorkspace workId="w1" title="T" body={body} plan={filmScript(body)} shotId="a" reading={false} dirty={body !== savedBody}
+      onReplaceBody={vi.fn()} onChange={editBody} onDropDeleted={dropDeletedTake} onSave={vi.fn()} onView={vi.fn()}
       dockLayout={createDockPane('main', ['inspector'])} onDockLayoutChange={vi.fn()}
       soundtrack={{ tracks: [], voices: {}, clearOverrun: vi.fn() }} takes={{}} setTakes={vi.fn()} />;
   }
@@ -58,8 +68,12 @@ beforeEach(() => {
 });
 
 // Uniquely catches a deleted clip staying listed in the saved script, or the shot's own listing blocking its delete.
-it('asks first, deletes the file, and saves the script without it', async () => {
+it('asks first, deletes the file, and saves the script without it, with nothing left to undo that names it', async () => {
   const page = mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+  expect(page.lastEdit.label).toBe('Reject take');
+  act(() => page.lastEdit.undo());
+  page.onSave.mockClear();
   const question = await ask();
   expect(question.getByText('is in use on this shot now.')).toBeVisible();
   expect(api.deleteVideoHistoryItem).not.toHaveBeenCalled();
@@ -67,6 +81,7 @@ it('asks first, deletes the file, and saves the script without it', async () => 
   await waitFor(() => expect(page.body).toBe(without));
   expect(api.deleteVideoHistoryItem).toHaveBeenCalledWith('old', expect.objectContaining({ force: true }));
   await waitFor(() => expect(page.onSave.mock.calls).toEqual([[without]]));
+  expect(page.lastEdit).toBeNull();
 });
 
 // Uniquely catches a delete saving the director's other unsaved edits for them.
