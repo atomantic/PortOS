@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, FastForward, Pause, Play, Rewind, X } from '../icons';
 import { NumberField } from './VideoTimelineInspector';
+import VideoTimelineSourceDialogue from './VideoTimelineSourceDialogue';
 import VideoTimelineSourcePreview from './VideoTimelineSourcePreview';
 import useSourceTransport from './useSourceTransport';
 import useKeyCapture from '../../hooks/useKeyCapture';
@@ -200,6 +201,11 @@ export default function VideoTimelineSource({ source, onMark, onClose, onStart, 
       {failed && (
         <button type="button" onClick={() => { setFailed(false); videoRef.current.load(); }} className="port-studio-btn pointer-coarse:min-h-11">Retry</button>
       )}
+      <VideoTimelineSourceDialogue
+        source={{ id: clip.id, durationSec: failed ? null : lengthSec, fps, cues: clip.captionCues, captionSrc: clip.captionSrc }}
+        onSeek={seek}
+        onMark={onMark}
+      />
       <label htmlFor="source-picture-only" className="flex items-center gap-2 pointer-coarse:min-h-11">
         <input id="source-picture-only" type="checkbox" checked={pictureOnly} onChange={(event) => setPictureOnly(event.target.checked)} />
         Picture only, without the take’s sound
