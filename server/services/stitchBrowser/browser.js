@@ -102,7 +102,7 @@ const isRecommendedLabel = card => card.evaluate(node => {
 /** Observe only the scratch tab's official top-level workspace navigations,
  * not iframe, subresource or API responses. A 429 may replace the expected
  * page so preserve the precise failure even when the layout check throws. */
-async function withNavigationRateLimit(page, overview, work) {
+function observeNavigationRateLimit(page, overview) {
   let rateLimited = false;
   const contextPath = overview.replace(/\/loops$/, '/context');
   const observe = response => {
@@ -117,16 +117,7 @@ async function withNavigationRateLimit(page, overview, work) {
   };
   const check = () => { if (rateLimited) throw problem('browser-rate-limited'); };
   page.on('response', observe);
-  try {
-    const result = await work(check);
-    check();
-    return result;
-  } catch (error) {
-    check();
-    throw error;
-  } finally {
-    page.off('response', observe);
-  }
+  return { check, detach: () => page.off('response', observe) };
 }
 
 /** A private scratch tab for one cohort. Navigation/dispatch and cleanup use
@@ -138,17 +129,24 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
   let browser;
   let page;
   let previousInsight;
+  let navigationRateLimit;
+  const checkNavigation = () => navigationRateLimit?.check();
   let closed = false;
   const visit = (metadata, fn, { beforeOpen = async () => {} } = {}) => serialize(async () => {
     if (closed) throw problem('browser-layout-unverified');
+    checkNavigation();
     await beforeOpen();
+    checkNavigation();
+    const overview = pathFor(entry);
     if (!page) {
       const connected = await connect({ launch: false });
       browser = connected.browser;
       page = await connected.context.newPage();
+      // Keep the scoped listener through the quiet gap: a Start can trigger
+      // a delayed official navigation after the previous visit has returned.
+      navigationRateLimit = observeNavigationRateLimit(page, overview);
     }
-    const overview = pathFor(entry);
-    return withNavigationRateLimit(page, overview, async checkNavigation => {
+    try {
       if (!previousInsight) {
         const navigation = await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
         if (navigation?.status() === 429) throw problem('browser-rate-limited');
@@ -203,7 +201,7 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
       };
       await verifiedAction();
       previousInsight = insight.pathname;
-      return await fn({ start: async admit => {
+      const result = await fn({ start: async admit => {
         const { start, frame, heading, card } = await verifiedAction();
         // This is only a capability to reverify and dispatch the already-scoped
         // control. The caller performs its final local authorization immediately
@@ -225,7 +223,12 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
           },
         });
       } });
-    });
+      checkNavigation();
+      return result;
+    } catch (error) {
+      checkNavigation();
+      throw error;
+    }
   }, { label: 'Stitch', status: 'checking recommendation' });
 
   const close = async () => {
@@ -233,11 +236,12 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
     closed = true;
     if (!page && !browser) return;
     await serialize(async () => {
+      navigationRateLimit?.detach();
       await page?.close().catch(() => {});
       await browser?.close().catch(() => {});
     }, { label: 'Stitch', status: 'closing check tab' });
   };
-  return { visit, close };
+  return { visit, close, checkNavigation };
 }
 
 /** Compatibility entry point for one check, or a supplied cohort session. */

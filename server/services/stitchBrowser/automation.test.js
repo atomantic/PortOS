@@ -587,6 +587,20 @@ describe('Stitch browser automation', () => {
     expect(click.mock.calls).toEqual([['item-1']]);
     expect(browser).toHaveBeenCalledTimes(1);
   });
+  it('persists a delayed browser rate limit during the deliberate gap without dispatching another candidate', async () => {
+    await configure({ enabled: true, dryRun: false });
+    let limited = false;
+    session.checkNavigation = () => {
+      if (limited) throw Object.assign(new Error('late navigation rate limit'), { stitchReason: 'browser-rate-limited' });
+    };
+    sleep.mockImplementationOnce(async ms => { now += ms; limited = true; });
+    const status = await service.run(target, { dryRun: false });
+    expect(status.automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(status.entries[0]).toMatchObject({ lastResult: { outcome: 'error' }, lastStart: { state: 'confirmed', itemId: 'item-1' }, startedIds: ['item-1'] });
+    expect(click.mock.calls).toEqual([['item-1']]);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(session.close).toHaveBeenCalledTimes(1);
+  });
   it('refuses a changed repo or workspace and never rewrites an unreadable store', async () => {
     await configure();
     await expect(configure({ workspaceId: 'other' })).rejects.toThrow(/identity/);

@@ -373,7 +373,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             await note(target, 'held', 'A previous Start is awaiting confirmation or this recommendation was already attempted.', candidate.itemId, mode);
             break;
           }
+          session.checkNavigation?.();
           await paceBrowser(initial, dryRun);
+          session.checkNavigation?.();
           const outcome = await browser(initial, { ...metadata, candidate }, async control => {
             if (dryRun) {
               await note(target, 'dry-run', `Verified the first pending recommended Start control (1 of ${metadata.pending.length}). No Start was clicked.`, candidate.itemId, mode);
@@ -418,7 +420,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
           if (outcome === 'uncertain') break;
         }
       }
-    } catch (error) {
+    } catch (failure) {
+      let error = failure;
+      // A delayed official navigation may have returned 429 during the quiet
+      // gap, even if a local disable interrupted that wait. Preserve the hold.
+      try { session?.checkNavigation?.(); } catch (navigationError) { error = navigationError; }
       const rateLimited = ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason);
       if (!initial || !await feature() && !reserved && !rateLimited) throw error;
       const rateLimitUntil = rateLimited ? new Date(now() + initial.intervalMinutes * CHECK_MS).toISOString() : undefined;

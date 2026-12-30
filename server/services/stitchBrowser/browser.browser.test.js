@@ -181,7 +181,33 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
       second = true;
       await expect(withStitchBrowser(aliased, metadata2, visit, { session })).rejects.toThrow('browser-rate-limited');
       expect(visit).toHaveBeenCalledTimes(1);
+      expect(off).not.toHaveBeenCalledWith('response', expect.any(Function));
+      await session.close();
       expect(off).toHaveBeenCalledWith('response', expect.any(Function));
+    } finally {
+      await session.close();
+    }
+    expect(context.pages()).toHaveLength(1);
+  });
+  it('observes a delayed official navigation 429 between visits and refuses the next navigation', async () => {
+    let limited = false;
+    const connect = await connectFor({ rateLimitNavigation: url => limited && url.pathname === insight });
+    const session = createStitchBrowserSession(entry, { connect, timeout: 1000 });
+    const start = control => control.start(async ({ verify, click }) => { await verify(); await click(() => {}); });
+    try {
+      await withStitchBrowser(entry, metadata, start, { session });
+      const scratch = context.pages().find(p => p.url() !== 'about:blank');
+      // Simulate a delayed post-Start reload from the real page during the quiet gap.
+      limited = true;
+      const response = await scratch.reload({ waitUntil: 'domcontentloaded' });
+      expect(response.status()).toBe(429);
+      expect(() => session.checkNavigation()).toThrow('browser-rate-limited');
+      const request = vi.fn();
+      scratch.on('request', request);
+      const second = vi.fn();
+      await expect(withStitchBrowser(entry, metadata2, second, { session })).rejects.toThrow('browser-rate-limited');
+      expect(second).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
     } finally {
       await session.close();
     }
