@@ -2093,4 +2093,92 @@ describe('trainingEntryTask — answered-only accuracy derivation vs legacy summ
     expect(evidence.evidenceByDrillAccuracy['morse:morse-copy']).toBe(0.8);
     expect(evidence.evidenceByDrillCompletion['morse:morse-copy']).toBe(1);
   });
+
+  it('preserves compact summary accuracy for response-only wordplay and rhetoric entries without explicit accuracy', async () => {
+    const d = todayStr();
+    const wordplayEntry = {
+      id: 'wordplay-response-only',
+      runId: 'run-wordplay-1',
+      date: d,
+      timestamp: `${d}T12:00:00.000Z`,
+      module: 'llm-drills',
+      drillType: 'compound-chain',
+      questionCount: 5,
+      correctCount: 4,
+      totalMs: 60000,
+      questions: [
+        { prompt: 'sun -> ?', response: 'sunflower', responseMs: 12000, score: 85, correct: true },
+        { prompt: 'moon -> ?', response: 'moonlight', responseMs: 11000, score: 90, correct: true },
+        { prompt: 'star -> ?', response: 'starfish', responseMs: 13000, score: 80, correct: true },
+        { prompt: 'rain -> ?', response: 'rainbow', responseMs: 10000, score: 95, correct: true },
+        { prompt: 'fire -> ?', response: 'fire', responseMs: 14000, score: 40, correct: false },
+      ],
+    };
+    const rhetoricEntry = {
+      id: 'rhetoric-response-only',
+      runId: 'run-rhetoric-1',
+      date: d,
+      timestamp: `${d}T13:00:00.000Z`,
+      module: 'rhetoric',
+      drillType: 'rhetoric-meter',
+      questionCount: 4,
+      correctCount: 3,
+      totalMs: 48000,
+      questions: [
+        { id: 'r1', prompt: 'Iambic line', response: 'Shall I compare...', responseMs: 12000, selfRating: 5, correct: true },
+        { id: 'r2', prompt: 'Trochaic line', response: 'Tell me not...', responseMs: 11000, selfRating: 4, correct: true },
+        { id: 'r3', prompt: 'Anapestic line', response: 'Twas the night...', responseMs: 13000, selfRating: 4, correct: true },
+        { id: 'r4', prompt: 'Dactylic line', response: 'Half a league...', responseMs: 12000, selfRating: 2, correct: false },
+      ],
+    };
+
+    const wpTask = trainingEntryTask(wordplayEntry);
+    expect(wpTask.accuracy).toBe(0.8);
+    expect(wpTask.completion).toBe(1);
+    expect(wpTask.avgResponseMs).toBe(12000);
+    expect(wpTask.totalCount).toBe(5);
+
+    const rhTask = trainingEntryTask(rhetoricEntry);
+    expect(rhTask.accuracy).toBe(0.75);
+    expect(rhTask.completion).toBe(1);
+    expect(rhTask.avgResponseMs).toBe(12000);
+    expect(rhTask.totalCount).toBe(4);
+
+    const evidence = summarizeSkillEvidence([], [wordplayEntry, rhetoricEntry]);
+    expect(evidence.evidenceByDrillAccuracy['llm-drills:compound-chain']).toBe(0.8);
+    expect(evidence.evidenceByDrillCompletion['llm-drills:compound-chain']).toBe(1);
+    expect(evidence.evidenceByDrillAccuracy['rhetoric:rhetoric-meter']).toBe(0.75);
+    expect(evidence.evidenceByDrillCompletion['rhetoric:rhetoric-meter']).toBe(1);
+
+    state.training = [wordplayEntry];
+    const progress = await getPostProgress({ days: 30 });
+    expect(progress.series.byDrill['compound-chain'][0].accuracy).toBe(0.8);
+  });
+
+  it('reconciles declared questionCount when it exceeds retained questions[] so completion is not inflated to 100%', () => {
+    const partialRetainedEntry = {
+      id: 'train-retained-mismatch',
+      module: 'mental-math',
+      drillType: 'multiplication',
+      questionCount: 10,
+      correctCount: 5,
+      totalMs: 9000,
+      questions: Array.from({ length: 5 }, () => ({
+        prompt: '8 x 9',
+        answered: 72,
+        correct: true,
+        responseMs: 1800,
+      })),
+    };
+
+    const normalized = trainingEntryTask(partialRetainedEntry);
+    expect(normalized.accuracy).toBe(1);
+    expect(normalized.completion).toBe(0.5);
+    expect(normalized.totalCount).toBe(10);
+    expect(normalized.avgResponseMs).toBe(1800);
+
+    const evidence = summarizeSkillEvidence([], [partialRetainedEntry]);
+    expect(evidence.evidenceByDrillAccuracy['mental-math:multiplication']).toBe(1);
+    expect(evidence.evidenceByDrillCompletion['mental-math:multiplication']).toBe(0.5);
+  });
 });

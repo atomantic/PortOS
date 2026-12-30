@@ -850,4 +850,107 @@ describe('submitTrainingRun — memory-sequence generated long-line round-trip',
     expect(reviewStore.skills['multiplication:L6'].reviewStage).toBe(0);
     expect(reviewStore.skills['multiplication:L6'].verificationPasses).toBe(0);
   });
+
+  it('does not qualify retention when declared questionCount exceeds retained answered questions[] (5 of 10)', async () => {
+    let trainingStore = { entries: [] };
+    let reviewStore = {
+      skills: {
+        'multiplication:L5': {
+          skillId: 'multiplication:L5',
+          kind: 'multiplication',
+          label: 'Multiplication 2×2-digit',
+          drillType: 'multiplication',
+          level: 5,
+          factors: [2, 2],
+          masteredAt: '2026-06-01T00:00:00.000Z',
+          lastPracticedAt: '2026-06-08T00:00:00.000Z',
+          lastReviewedAt: '2026-06-08T00:00:00.000Z',
+          reviewStage: 1,
+          nextReviewAt: '2026-07-08T00:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 1,
+          reviewsTaken: 1,
+          verificationPasses: 1,
+          reviewHistory: [{ date: '2026-06-08T00:00:00.000Z', passed: true }],
+        },
+      },
+    };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      if (p.includes('post-review-schedule')) return Promise.resolve(structuredClone(reviewStore));
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) trainingStore = data;
+      if (p.includes('post-review-schedule')) reviewStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    // Only 5 answered questions retained out of 10 declared planned, completion & accuracy omitted:
+    // completion must be 5/10 = 0.50 (< 0.75), NOT 5/5 = 1.0 → FAIL review.
+    const saved = await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777777',
+      startedAt: '2026-07-08T02:00:00.000Z',
+      completedAt: '2026-07-08T02:01:00.000Z',
+      attempts: [{
+        id: 'train-due-retained-mismatch',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        difficulty: { level: 5, review: true, reviewSkillId: 'multiplication:L5' },
+        questionCount: 10,
+        correctCount: 5,
+        latencyMs: 9000,
+        questions: Array.from({ length: 5 }, () => ({
+          prompt: '12 x 12',
+          answered: 144,
+          correct: true,
+          responseMs: 1800,
+        })),
+      }],
+    });
+
+    expect(saved.attempts[0].completion).toBe(0.5);
+    expect(reviewStore.skills['multiplication:L5'].status).toBe('needs-refresh');
+    expect(reviewStore.skills['multiplication:L5'].reviewStage).toBe(0);
+    expect(reviewStore.skills['multiplication:L5'].verificationPasses).toBe(0);
+  });
+
+  it('preserves summary completion for response-only wordplay training runs without answered fields', async () => {
+    let trainingStore = { entries: [] };
+    readJSONFile.mockImplementation((path, defaultValue) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) return Promise.resolve(trainingStore);
+      return Promise.resolve(defaultValue);
+    });
+    atomicWrite.mockImplementation((path, data) => {
+      const p = String(path);
+      if (p.includes('post-training-log')) trainingStore = data;
+      return Promise.resolve(undefined);
+    });
+
+    const saved = await submitTrainingRun({
+      id: '77777777-7777-4777-8777-777777777778',
+      startedAt: '2026-07-08T03:00:00.000Z',
+      completedAt: '2026-07-08T03:01:00.000Z',
+      attempts: [{
+        id: 'train-wordplay-response-only',
+        module: 'llm-drills',
+        drillType: 'compound-chain',
+        questionCount: 3,
+        correctCount: 2,
+        latencyMs: 30000,
+        questions: [
+          { prompt: 'sun -> ?', response: 'sunflower', responseMs: 10000, score: 85, correct: true },
+          { prompt: 'moon -> ?', response: 'moonlight', responseMs: 10000, score: 90, correct: true },
+          { prompt: 'fire -> ?', response: 'fire', responseMs: 10000, score: 40, correct: false },
+        ],
+      }],
+    });
+
+    expect(saved.attempts[0].completion).toBe(1);
+    expect(saved.attempts[0].correctCount).toBe(2);
+    expect(saved.attempts[0].questionCount).toBe(3);
+  });
 });

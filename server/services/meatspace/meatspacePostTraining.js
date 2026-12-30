@@ -69,8 +69,12 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
     score,
     completion: normalized.completion !== undefined
       ? normalized.completion
-      : Array.isArray(normalized.questions) && normalized.questions.some((q) => q && 'answered' in q)
-        ? deriveTaskCompletion({ type: normalized.drillType, questions: normalized.questions })
+      : Array.isArray(normalized.questions) && normalized.questions.some((q) => q != null && Object.hasOwn(q, 'answered'))
+        ? deriveTaskCompletion({
+          type: normalized.drillType,
+          questions: normalized.questions,
+          totalCount: Math.max(questionCount, normalized.questions.length),
+        })
         : (questionCount > 0 ? 1 : null),
     hintUsed: normalized.hintUsed === true,
     confidence: normalized.confidence ?? null,
