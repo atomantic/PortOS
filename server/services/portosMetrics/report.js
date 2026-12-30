@@ -28,6 +28,7 @@ import {
 } from '../../lib/post/postDrillTypes.js';
 import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
 import { MATH_LADDER_TYPES } from '../../lib/post/postMathLadder.js';
+import { COGNITIVE_LADDER_TYPES } from '../../lib/post/postProgression.js';
 import {
   isBenchmarkEnabled,
   isMemoryItemEnabled,
@@ -63,8 +64,8 @@ const BUILTIN_DRILL_TYPES = new Set([
   ...MORSE_DRILL_TYPES,
   ...RHETORIC_DRILL_TYPES,
 ]);
-const COGNITIVE_DRILL_TYPE_SET = new Set(COGNITIVE_DRILL_TYPES);
-const MATH_LADDER_TYPE_SET = new Set(MATH_LADDER_TYPES);
+const SORTED_MATH_LADDER_TYPES = [...MATH_LADDER_TYPES].sort();
+const SORTED_COGNITIVE_LADDER_TYPES = [...COGNITIVE_LADDER_TYPES].sort();
 const BUILTIN_DOMAIN_SET = new Set(POST_BUILTIN_DOMAINS);
 const SKILL_REVIEW_INTERVALS_DAYS = [7, 30, 90];
 const LEARN_INTERVALS_DAYS = [1, 3, 7, 30, 90];
@@ -165,19 +166,30 @@ const isAllMemoryItemsDisabled = (memoryItems, postConfig, storedCount) => {
 };
 
 const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-    return {
-      status: 'unavailable',
-      reason: 'ladder-progress-unavailable',
+  const hasEntry = Boolean(entry && typeof entry === 'object' && !Array.isArray(entry));
+  const base = hasEntry
+    ? {
+      level: finite(entry.level) ? entry.level : null,
+      floorLevel: finite(entry.floorLevel) ? entry.floorLevel : null,
+      ...(entry.recovery?.active ? { recovering: true } : {}),
+    }
+    : {
       level: null,
       floorLevel: null,
     };
+  if (hasReadablePostConfig(postConfig) && !isLadderEnabled(postConfig, sectionKey, drillType)) {
+    return {
+      status: 'disabled',
+      ...base,
+    };
   }
-  const base = {
-    level: finite(entry.level) ? entry.level : null,
-    floorLevel: finite(entry.floorLevel) ? entry.floorLevel : null,
-    ...(entry.recovery?.active ? { recovering: true } : {}),
-  };
+  if (!hasEntry) {
+    return {
+      status: 'unavailable',
+      reason: 'ladder-progress-unavailable',
+      ...base,
+    };
+  }
   if (isPostConfigUnavailable(postConfig)) {
     return {
       status: 'unavailable',
@@ -187,7 +199,7 @@ const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
   }
   if (hasReadablePostConfig(postConfig)) {
     return {
-      status: isLadderEnabled(postConfig, sectionKey, drillType) ? 'ok' : 'disabled',
+      status: 'ok',
       ...base,
     };
   }
@@ -241,20 +253,18 @@ const pickMorseDifficulty = (entry, postConfig) => {
  */
 export function summarizeDifficulty(mastery, postConfig) {
   const mathLadders = {};
-  if (mastery?.mathLadders && typeof mastery.mathLadders === 'object') {
-    for (const type of Object.keys(mastery.mathLadders).sort()) {
-      if (!MATH_LADDER_TYPE_SET.has(type)) continue;
-      const picked = pickLadderLevel(mastery.mathLadders[type], postConfig, 'mentalMath', type);
-      if (picked) mathLadders[type] = picked;
-    }
+  const mathSource = mastery?.mathLadders && typeof mastery.mathLadders === 'object' && !Array.isArray(mastery.mathLadders)
+    ? mastery.mathLadders
+    : null;
+  for (const type of SORTED_MATH_LADDER_TYPES) {
+    mathLadders[type] = pickLadderLevel(mathSource?.[type], postConfig, 'mentalMath', type);
   }
   const cognitive = {};
-  if (mastery?.cognitive && typeof mastery.cognitive === 'object') {
-    for (const type of Object.keys(mastery.cognitive).sort()) {
-      if (!COGNITIVE_DRILL_TYPE_SET.has(type)) continue;
-      const picked = pickLadderLevel(mastery.cognitive[type], postConfig, 'cognitive', type);
-      if (picked) cognitive[type] = picked;
-    }
+  const cognitiveSource = mastery?.cognitive && typeof mastery.cognitive === 'object' && !Array.isArray(mastery.cognitive)
+    ? mastery.cognitive
+    : null;
+  for (const type of SORTED_COGNITIVE_LADDER_TYPES) {
+    cognitive[type] = pickLadderLevel(cognitiveSource?.[type], postConfig, 'cognitive', type);
   }
   return {
     multiplication: pickLadderLevel(mastery?.multiplication, postConfig, 'mentalMath', 'multiplication'),

@@ -25,9 +25,9 @@ export const DEFAULT_ROOM = Object.freeze({ widthM: 6, depthM: 5, heightM: 2.8 }
 // The wide camera when the environment gives none: standing eye height, a normal lens.
 export const DEFAULT_CAMERA = Object.freeze({ cameraHeightM: 1.6, fovDeg: 50 });
 // How far an asset may sit off the floor or the asset under it before it reads as floating or buried.
-export const GROUND_TOLERANCE_M = 0.02;
+const GROUND_TOLERANCE_M = 0.02;
 // Overlap below this depth is contact, not a collision.
-export const OVERLAP_TOLERANCE_M = 0.02;
+const OVERLAP_TOLERANCE_M = 0.02;
 const GAP_M = 0.3;
 // In the open air new assets stand together within this many meters of the middle, not at a far edge of the place.
 const TOGETHER_M = 12;
@@ -53,7 +53,7 @@ export const anchorSchema = z.object({
 });
 // A door or window cut into a plain room's back, left or right wall (the front stays open for the camera).
 // `offsetM` is its center along the wall from the wall's center: toward +X on the back wall, toward +Y on the sides.
-export const OPENING_WALLS = Object.freeze(['back', 'left', 'right']);
+const OPENING_WALLS = Object.freeze(['back', 'left', 'right']);
 export const openingSchema = z.object({
   wall: z.enum(OPENING_WALLS),
   kind: z.enum(['door', 'window']),

@@ -73,8 +73,28 @@ const formatLadderLevel = (ladder) => {
   }
   if (ladder.level == null && ladder.floorLevel == null) return '—';
   const current = ladder.level != null ? `L${ladder.level}` : '—';
-  const floor = ladder.floorLevel != null ? `floor L${ladder.floorLevel}` : null;
-  return floor ? `${current} (${floor})` : current;
+  const details = [
+    ladder.floorLevel != null ? `floor L${ladder.floorLevel}` : null,
+    ladder.recovering ? 'recovering' : null,
+  ].filter(Boolean);
+  return details.length > 0 ? `${current} (${details.join(' · ')})` : current;
+};
+
+const formatLadderHint = (ladder) => {
+  if (ladder.status === 'disabled') return `Off in ${WORKSPACES.brainTraining.label} config`;
+  if (ladder.status === 'unavailable') {
+    if (ladder.reason === 'morse-progress-read-failed') return 'Morse progress unavailable';
+    if (ladder.reason === 'ladder-progress-unavailable') return 'Ladder progress unavailable';
+    return 'Config unavailable';
+  }
+  if (ladder.maxLevel != null) {
+    return ladder.levelSet === false ? 'Default Koch start' : 'Koch ladder';
+  }
+  const parts = [
+    ladder.floorLevel != null ? `Floor L${ladder.floorLevel}` : null,
+    ladder.recovering ? 'Recovering' : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : 'No samples yet';
 };
 
 const drillLadderLookup = (difficulty, drill) => {
@@ -141,17 +161,7 @@ function DrillDifficulty({ drills, difficulty }) {
                         ? (ladder.maxLevel != null ? `Koch ${ladder.level}/${ladder.maxLevel}` : `L${ladder.level}`)
                         : '—'
                 }
-                hint={
-                  ladder.status === 'disabled'
-                    ? `Off in ${WORKSPACES.brainTraining.label} config`
-                    : ladder.status === 'unavailable'
-                      ? (ladder.reason === 'morse-progress-read-failed' ? 'Morse progress unavailable' : 'Config unavailable')
-                      : ladder.maxLevel != null
-                        ? (ladder.levelSet === false ? 'Default Koch start' : 'Koch ladder')
-                        : ladder.floorLevel != null
-                          ? `Floor L${ladder.floorLevel}`
-                          : 'No samples yet'
-                }
+                hint={formatLadderHint(ladder)}
               />
             ))}
           </div>

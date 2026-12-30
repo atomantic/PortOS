@@ -49,6 +49,7 @@ import { isStr, trimTo } from '../../lib/textUtils.js';
 import { codedErrorFor } from '../../lib/codedError.js';
 import {
   ISSUE_TITLE_MAX as TITLE_MAX,
+  ISSUE_SERIES_ID_MAX as SERIES_ID_MAX,
   SEASON_ID_MAX,
   ARC_POSITION_MAX,
   STAGE_INPUT_MAX,
@@ -67,6 +68,7 @@ import {
 
 export {
   TITLE_MAX,
+  SERIES_ID_MAX,
   SEASON_ID_MAX,
   ARC_POSITION_MAX,
   STAGE_INPUT_MAX,
@@ -161,7 +163,6 @@ export const issueError = codedErrorFor({
 
 const ISSUE_ID_RE = /^iss-[A-Za-z0-9-]+$/;
 
-export const SERIES_ID_MAX = 64;
 export const ISSUES_PER_RESPONSE_MAX = 1000;
 // How many prior versions of a text stage to retain for the diff modal.
 // Each entry holds the full prior input+output, so the upper bound is

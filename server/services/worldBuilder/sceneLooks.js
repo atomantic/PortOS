@@ -23,7 +23,7 @@ const fixed = (n) => Number(n.toFixed(2));
 const listed = (times) => `at ${times.slice(0, -1).map(fixed).join(', ')} and ${fixed(times.at(-1))} s`;
 
 /** When a beat is looked at: at its start, middle and end, or at three points of a repeated action's cycle, since every cycle ends as it began. */
-export function beatMoments({ start, end, repeat = 1 }) {
+function beatMoments({ start, end, repeat = 1 }) {
   if (repeat < 2) return spanMoments(start, end);
   const cycle = (end - start) / repeat;
   return [0, Math.floor(repeat / 2) + 0.5, repeat - 0.25].map((cycles) => momentTime(start + cycles * cycle));

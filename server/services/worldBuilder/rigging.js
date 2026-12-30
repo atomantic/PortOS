@@ -22,7 +22,7 @@ import { MOTION_CONTRACT, motionLines } from './motionContract.js';
 import { subjectLines } from './reviewLoop.js';
 
 /** Concept types a rig run takes; an environment is the scene's shell and does not move. */
-export const RIGGABLE_TYPES = Object.freeze(['character', 'object']);
+const RIGGABLE_TYPES = Object.freeze(['character', 'object']);
 
 /** What a rig run starts from: the concept's published Blender model, its declared size, and what it looks like. Refuses an environment. */
 export async function rigContext(project, catalogId) {

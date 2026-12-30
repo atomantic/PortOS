@@ -17,6 +17,43 @@ import {
   isTombstoneBefore,
 } from '../../../lib/dualCollectionStore.js';
 import { bumpPipelineMutationEpoch } from '../syncEpoch.js';
+import {
+  ISSUE_STATUSES,
+  ISSUE_TITLE_MAX,
+  ISSUE_SERIES_ID_MAX,
+} from '../../../lib/pipeline/pipelineIssueConfig.js';
+import { isStr, trimTo } from '../../../lib/textUtils.js';
+import { mirrorTimestamp } from '../../../lib/pgTimestamp.js';
+
+// Chronological sort key matching PostgreSQL's `updated_at` TIMESTAMPTZ mirror
+// column (`mirrorTimestamp(updatedAt, mirrorTimestamp(createdAt, fallbackNow))`).
+// Intentional: orders timezone offsets and noncanonical ISO formats by actual
+// instant rather than lexical string order.
+export const recentSummarySortMs = (raw, fallbackNow) => {
+  const createdAt = mirrorTimestamp(raw?.createdAt, fallbackNow);
+  return Date.parse(mirrorTimestamp(raw?.updatedAt, createdAt));
+};
+
+// Scalar-only summary projection matching `sanitizeIssue` validity, defaults,
+// and timestamp fallback so the file backend has exact parity with SQL before
+// status filtering, counting, sorting, and limiting.
+export const sanitizeRecentSummary = (raw, fallbackNow) => {
+  if (!raw || typeof raw !== 'object' || raw.deleted === true) return null;
+  if (!isStr(raw.id) || !raw.id) return null;
+  const seriesId = trimTo(raw.seriesId, ISSUE_SERIES_ID_MAX);
+  if (!seriesId) return null;
+  const title = trimTo(raw.title, ISSUE_TITLE_MAX);
+  if (!title) return null;
+  const createdAt = isStr(raw.createdAt) ? raw.createdAt : fallbackNow;
+  return {
+    id: raw.id,
+    seriesId,
+    number: Number.isFinite(raw.number) ? Math.max(0, Math.floor(raw.number)) : 0,
+    title,
+    status: ISSUE_STATUSES.includes(raw.status) ? raw.status : 'draft',
+    updatedAt: isStr(raw.updatedAt) ? raw.updatedAt : createdAt,
+  };
+};
 
 // Strip history before file-backend sanitization; PG already removes it in
 // SQL. Detail, exports, and inbound merge need full records. Sanitized lean
@@ -92,6 +129,28 @@ const memo = createMemoizedDualStore(
           const wanted = new Set(seriesIds);
           return (await listRaw()).filter((r) => wanted.has(r.seriesId));
         },
+        listRecentSummaries: async ({ limit = 10, statuses = null } = {}) => {
+          if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
+          const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
+          const fallbackNow = new Date().toISOString();
+          const live = (await listRaw())
+            .map((r) => {
+              const summary = sanitizeRecentSummary(r, fallbackNow);
+              return summary ? { summary, sortMs: recentSummarySortMs(r, fallbackNow) } : null;
+            })
+            .filter(Boolean);
+          const matching = Array.isArray(statuses)
+            ? live.filter(({ summary }) => statuses.includes(summary.status))
+            : live;
+          const head = [...matching]
+            .sort((a, b) => (b.sortMs - a.sortMs) || b.summary.id.localeCompare(a.summary.id))
+            .slice(0, safeLimit)
+            .map(({ summary }) => summary);
+          return {
+            items: head,
+            total: matching.length,
+          };
+        },
         writeRaw: (id, record) => cs.saveOne(id, record),
       }),
       extendPgBackend: (db) => ({
@@ -102,11 +161,12 @@ const memo = createMemoizedDualStore(
         deleteTombstonesBefore: db.deleteTombstonesBefore,
         listRawBySeries: db.listRawBySeries,
         listRawBySeriesIds: db.listRawBySeriesIds,
+        listRecentSummaries: db.listRecentSummaries,
       }),
       delegateMethods: [
         'listSeriesIdsForIssues', 'getDeletionStatus', 'listLiveIssueSeriesIds',
         'listTombstoneIdsBefore', 'deleteTombstonesBefore',
-        'listRaw', 'listRawBySeries', 'listRawBySeriesIds',
+        'listRaw', 'listRawBySeries', 'listRawBySeriesIds', 'listRecentSummaries',
       ],
     });
 

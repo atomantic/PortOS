@@ -56,7 +56,7 @@ export async function writeSheet(rows, file) {
  * into one contact sheet per item in `dir`: `[{ label, path }]`. A moment that did not render fails
  * the run, so no sheet is ever short of one.
  */
-export async function renderMomentSheets(filmId, owner, signal, items, dir) {
+async function renderMomentSheets(filmId, owner, signal, items, dir) {
   const times = [...new Set(items.flatMap((item) => spanMoments(item.start, item.end)))];
   const stills = new Map((await renderSceneStills(filmId, owner, signal, times)).map((still) => [still.time, still]));
   const sheets = [];

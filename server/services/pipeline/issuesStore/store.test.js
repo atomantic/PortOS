@@ -137,4 +137,175 @@ describe('pipeline issues store facade — file backend', () => {
     expect(status.ok).toBe(true);
     expect(status.type).toBe('pipelineIssues');
   });
+
+  it('listRecentSummaries filters tombstones and statuses, sorts newest-first with id tie-break, and caps limit', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-a', {
+      id: 'iss-a', seriesId: 'ser-1', number: 1, title: 'Tie A', status: 'draft',
+      updatedAt: '2026-04-01T10:00:00.000Z', stages: { idea: { output: 'huge' } },
+    });
+    await s.saveOneNow('iss-b', {
+      id: 'iss-b', seriesId: 'ser-2', number: 2, title: 'Tie B', status: 'needs-review',
+      updatedAt: '2026-04-01T10:00:00.000Z', stages: { idea: { output: 'huge' } },
+    });
+    await s.saveOneNow('iss-c', {
+      id: 'iss-c', seriesId: 'ser-1', number: 3, title: 'Shipped', status: 'shipped',
+      updatedAt: '2026-04-02T10:00:00.000Z',
+    });
+    await s.saveOneNow('iss-dead', {
+      id: 'iss-dead', seriesId: 'ser-1', number: 4, title: 'Deleted', status: 'draft',
+      updatedAt: '2026-04-05T10:00:00.000Z', deleted: true,
+    });
+
+    expect(await s.listRecentSummaries({ limit: 10, statuses: [] })).toEqual({ items: [], total: 0 });
+
+    const filtered = await s.listRecentSummaries({ limit: 1, statuses: ['draft', 'needs-review'] });
+    expect(filtered).toEqual({
+      items: [{
+        id: 'iss-b', seriesId: 'ser-2', number: 2, title: 'Tie B', status: 'needs-review',
+        updatedAt: '2026-04-01T10:00:00.000Z',
+      }],
+      total: 2,
+    });
+    expect(filtered.items[0]).not.toHaveProperty('stages');
+    expect(filtered.items[0]).not.toHaveProperty('seriesName');
+
+    const all = await s.listRecentSummaries({ limit: 10 });
+    expect(all.total).toBe(3);
+    expect(all.items.map((r) => r.id)).toEqual(['iss-c', 'iss-b', 'iss-a']);
+  });
+
+  it('listRecentSummaries normalizes legacy rows before count/limit (missing/unknown status, invalid titles at head, updatedAt->createdAt)', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-bad-blank', {
+      id: 'iss-bad-blank', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: '   \t\n  ', updatedAt: '2026-04-10T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-bad-missing', {
+      id: 'iss-bad-missing', seriesId: 'ser-1', number: 2, status: 'draft',
+      updatedAt: '2026-04-09T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-bad-nonstring', {
+      id: 'iss-bad-nonstring', seriesId: 'ser-1', number: 3, status: 'draft',
+      title: 12345, updatedAt: '2026-04-08T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-unknown-status', {
+      id: 'iss-unknown-status', seriesId: 'ser-1', number: -4, status: 'legacy-archived',
+      title: '  Unknown Status  ', updatedAt: '2026-04-05T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-missing-status', {
+      id: 'iss-missing-status', seriesId: 'ser-1', title: 'Missing Status',
+      createdAt: '2026-04-04T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-created-fallback', {
+      id: 'iss-created-fallback', seriesId: 'ser-1', number: 2, status: 'running',
+      title: 'CreatedAt Fallback', createdAt: '2026-04-03T11:22:33.444Z',
+    });
+
+    const draftRes = await s.listRecentSummaries({ limit: 2, statuses: ['draft'] });
+    expect(draftRes).toEqual({
+      items: [
+        {
+          id: 'iss-unknown-status', seriesId: 'ser-1', number: 0,
+          title: 'Unknown Status', status: 'draft', updatedAt: '2026-04-05T00:00:00.000Z',
+        },
+        {
+          id: 'iss-missing-status', seriesId: 'ser-1', number: 0,
+          title: 'Missing Status', status: 'draft', updatedAt: '2026-04-04T00:00:00.000Z',
+        },
+      ],
+      total: 2,
+    });
+
+    const allLimited = await s.listRecentSummaries({ limit: 2 });
+    expect(allLimited.total).toBe(3);
+    expect(allLimited.items.map((r) => r.id)).toEqual(['iss-unknown-status', 'iss-missing-status']);
+
+    const fullAll = await s.listRecentSummaries({ limit: 10 });
+    expect(fullAll.items[2]).toEqual({
+      id: 'iss-created-fallback', seriesId: 'ser-1', number: 2,
+      title: 'CreatedAt Fallback', status: 'running', updatedAt: '2026-04-03T11:22:33.444Z',
+    });
+  });
+
+  it('listRecentSummaries supports limit=0 and orders chronologically across timezone offsets, noncanonical ISO, and createdAt fallback', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-tz-offset', {
+      id: 'iss-tz-offset', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: 'Timezone Offset (10:00Z)', updatedAt: '2026-04-01T12:00:00+02:00',
+    });
+    await s.saveOneNow('iss-utc-newer', {
+      id: 'iss-utc-newer', seriesId: 'ser-1', number: 2, status: 'draft',
+      title: 'UTC Newer (11:00Z)', updatedAt: '2026-04-01T11:00:00.000Z',
+    });
+    await s.saveOneNow('iss-no-ms', {
+      id: 'iss-no-ms', seriesId: 'ser-1', number: 3, status: 'draft',
+      title: 'No Millis (10:00:00Z)', updatedAt: '2026-04-01T10:00:00Z',
+    });
+    await s.saveOneNow('iss-with-ms', {
+      id: 'iss-with-ms', seriesId: 'ser-1', number: 4, status: 'draft',
+      title: 'With Millis (10:00:00.500Z)', updatedAt: '2026-04-01T10:00:00.500Z',
+    });
+    await s.saveOneNow('iss-created-only', {
+      id: 'iss-created-only', seriesId: 'ser-1', number: 5, status: 'draft',
+      title: 'CreatedAt Only (10:30Z)', createdAt: '2026-04-01T10:30:00.000Z',
+    });
+    await s.saveOneNow('iss-bad-ts', {
+      id: 'iss-bad-ts', seriesId: 'ser-1', number: 6, status: 'draft',
+      title: 'Unparseable UpdatedAt (09:00Z created)', createdAt: '2026-04-01T09:00:00.000Z',
+      updatedAt: 'not-a-timestamp',
+    });
+
+    expect(await s.listRecentSummaries({ limit: 0 })).toEqual({ items: [], total: 6 });
+
+    const res = await s.listRecentSummaries({ limit: 10 });
+    expect(res.total).toBe(6);
+    expect(res.items.map((r) => r.id)).toEqual([
+      'iss-utc-newer',
+      'iss-created-only',
+      'iss-with-ms',
+      'iss-tz-offset',
+      'iss-no-ms',
+      'iss-bad-ts',
+    ]);
+    expect(res.items.find((r) => r.id === 'iss-tz-offset').updatedAt).toBe('2026-04-01T12:00:00+02:00');
+  });
+
+  it('listRecentSummaries preserves literal "v" and trims/excludes ECMAScript Unicode whitespace', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-unicode-blank-title', {
+      id: 'iss-unicode-blank-title', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: '\u000b\u00a0\u1680\u2000\u2003\u2028\u2029\u202f\u205f\u3000\ufeff',
+      updatedAt: '2026-04-10T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-unicode-blank-series', {
+      id: 'iss-unicode-blank-series', seriesId: '\u00a0\u3000\ufeff', number: 2, status: 'draft',
+      title: 'Valid Title', updatedAt: '2026-04-09T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-vivid', {
+      id: 'iss-vivid', seriesId: 'vivid', number: 3, status: 'draft',
+      title: 'vivid', updatedAt: '2026-04-06T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-rev', {
+      id: 'iss-rev', seriesId: 'rev', number: 4, status: 'draft',
+      title: 'rev', updatedAt: '2026-04-05T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-single-v', {
+      id: 'iss-single-v', seriesId: 'v', number: 5, status: 'draft',
+      title: 'v', updatedAt: '2026-04-04T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-unicode-wrapped', {
+      id: 'iss-unicode-wrapped', seriesId: '\u000b\u00a0\u2003ser-uni\u3000\ufeff', number: 6, status: 'draft',
+      title: '\u000b\u00a0\u2028vivid\u2029\u202f\ufeff', updatedAt: '2026-04-03T00:00:00.000Z',
+    });
+
+    const res = await s.listRecentSummaries({ limit: 10 });
+    expect(res.total).toBe(4);
+    expect(res.items.map(({ id, seriesId, title }) => ({ id, seriesId, title }))).toEqual([
+      { id: 'iss-vivid', seriesId: 'vivid', title: 'vivid' },
+      { id: 'iss-rev', seriesId: 'rev', title: 'rev' },
+      { id: 'iss-single-v', seriesId: 'v', title: 'v' },
+      { id: 'iss-unicode-wrapped', seriesId: 'ser-uni', title: 'vivid' },
+    ]);
+  });
 });
