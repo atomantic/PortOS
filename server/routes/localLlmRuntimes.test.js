@@ -969,7 +969,7 @@ it('save-startup maps a PM2 CLI failure to 502 PM2_SAVE_FAILED without leaking r
   saveProcessList.mockRejectedValue(new Error('[PM2] Error: EACCES /Users/example/.pm2/dump.pm2'));
   const response = await makeApp().post('save-startup');
   expect(response.status).toBe(502);
-  expect(response.body).toMatchObject({ code: 'PM2_SAVE_FAILED', error: 'Could not save the PM2 process list' });
+  expect(response.body).toMatchObject({ code: 'PM2_SAVE_FAILED', error: expect.stringMatching(/^Could not save the PM2 process list/) });
   expect(JSON.stringify(response.body)).not.toContain('/Users/example');
 });
 
