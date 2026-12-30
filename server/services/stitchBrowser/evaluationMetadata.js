@@ -49,12 +49,16 @@ export function parseEvaluationAssessments(entry, insights, assessments, policy 
     const insightId = idOf(insight.name);
     if (!exact(insight, `${root}/insights/${insightId}`) || insight.state !== 'ACTIVE' || items.has(insightId)
       || !Array.isArray(insight.goals) || !insight.goals.includes(goal)) fail();
-    // The official find-insights projection can omit description. Preserve
-    // that as unknown evidence (null), not an empty authored description.
-    // A malformed present description still fails closed.
-    const segments = insight.description?.segments;
-    if (insight.description != null && (!Array.isArray(segments) || segments.length > 100)) fail();
-    const description = insight.description == null ? null : segments.map(segment => text(segment?.text, 8000)).join('\n');
+    // Official find-insights can return the description directly as text;
+    // detail reads may instead supply structured segments. Preserve omitted
+    // evidence as null, and reject malformed present descriptions.
+    let description = null;
+    if (typeof insight.description === 'string') description = text(insight.description, 8000);
+    else if (insight.description != null) {
+      const segments = insight.description.segments;
+      if (!Array.isArray(segments) || segments.length > 100) fail();
+      description = segments.map(segment => text(segment?.text, 8000)).join('\n');
+    }
     items.set(insightId, { workspaceId: entry.workspaceId, loopId: entry.loopId, loopName: entry.loopName, insightId,
       insightTitle: text(insight.title, 500), description, updatedAt: date(insight.updateTime), assessments: [] });
   }

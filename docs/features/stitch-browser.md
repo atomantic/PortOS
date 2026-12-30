@@ -112,7 +112,7 @@ Each task gathers a complete current CLI roster and all active insight
 assessment options across that app's loops, screens the complete candidate summaries, comparison axes and insight context (the full implementation plans are fingerprinted for freshness, not transmitted to the model) and evaluates
 one app-wide cohort in a tool-free model invocation. It sees a bounded subset
 of relevant committed repository files (not working-tree changes, credentials,
-or an unrestricted repository agent). If the official list omits an insight
+or an unrestricted repository agent). Official list descriptions can be plain text; detail descriptions may be segmented. If the official list omits an insight
 description, the evaluator sees the title, candidate summaries and axes,
 with description explicitly unavailable; it may skip insufficient evidence.
 If the API provides no explicit rank or an ambiguous rank/generation for one

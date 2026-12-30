@@ -64,7 +64,7 @@ describe('Stitch scheduled task input and output boundary', () => {
     const screen = vi.fn();
     const collect = vi.fn();
     const report = vi.fn();
-    const unranked = { ...snapshot, cohort: snapshot.cohort.map(item => ({ ...item, description: null,
+    const unranked = { ...snapshot, cohort: snapshot.cohort.map(item => ({ ...item, description: 'Official projected plain-text insight description',
       rankStatus: 'unranked', unavailableReason: 'Stitch did not supply explicit recommendation ranks',
       assessments: item.assessments.map(assessment => ({ ...assessment, rank: null, selectable: false })) })) };
     expect(await buildTaskInput({ app }, { prepare: async () => unranked, screen, collect, record: report })).toMatchObject({ skip: { reason: 'stitch-evaluation-no-selectable-options' } });
