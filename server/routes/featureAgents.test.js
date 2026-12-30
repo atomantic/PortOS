@@ -220,7 +220,25 @@ describe('GET /api/feature-agents/:id/runs', () => {
     expect(featureAgents.getFeatureAgentRuns).not.toHaveBeenCalled();
   });
 
+  it('404s for an unknown agent without reading its runs', async () => {
+    featureAgents.getFeatureAgent.mockResolvedValue(null);
+    const res = await request(app).get(`${base}/agent-missing/runs`);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+    expect(featureAgents.getFeatureAgentRuns).not.toHaveBeenCalled();
+  });
+
+  it('404s for a URL-encoded traversal id and never reads runs outside the agent store', async () => {
+    featureAgents.getFeatureAgent.mockResolvedValue(null);
+    const res = await request(app).get(`${base}/%2e%2e%2f%2e%2e/runs`);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('NOT_FOUND');
+    expect(featureAgents.getFeatureAgent).toHaveBeenCalledWith('../..');
+    expect(featureAgents.getFeatureAgentRuns).not.toHaveBeenCalled();
+  });
+
   it('defaults the limit to 20 and clamps to 500', async () => {
+    featureAgents.getFeatureAgent.mockResolvedValue(agent);
     featureAgents.getFeatureAgentRuns.mockResolvedValue([]);
     await request(app).get(`${agentUrl}/runs`);
     expect(featureAgents.getFeatureAgentRuns).toHaveBeenLastCalledWith('agent-1', 20);
