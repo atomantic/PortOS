@@ -171,7 +171,7 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
     offsetSec: 0, durationSec: songDurationSec, endSec: songDurationSec, gain: 1, muted: false }];
   addEffects(cues, project.audioLayers, anchor, songDurationSec, context);
   const settings = [], lines = [], selections = [], sources = [];
-  let end = 0;
+  let end = 0, previousSection;
   for (const shot of shots) {
     const { scene, sceneId, number, startSec, endSec } = shot;
     if (!FILM_SHOT_ID_PATTERN.test(sceneId) || !sceneId || Object.hasOwn(Object.prototype, sceneId)) {
@@ -196,6 +196,12 @@ export function planMusicVideoFilmCopy(project, { history = [], tracks = [], has
     const finish = shotSettings(shot, played, edit, video, context);
     if (finish) settings.push([sceneId, finish]);
     addEffects(cues, normalizePreMusic(scene.preMusic)?.layers, { anchorShotId: sceneId, anchorAtSec: startSec }, seconds, context);
+    // Keep the music edit navigable in Film even when the same section title recurs.
+    const opening = startSec < songStartSec;
+    const title = opening ? 'Pre-Music' : note(scene.sectionLabel || project.audioAnalysis?.sections?.[scene.sectionIndex]?.label) || 'Song';
+    const section = opening ? 'opening' : `song-${scene.sectionIndex ?? ''}-${title}`;
+    if (section !== previousSection) lines.push(`[[CHAPTER part-${number} | ${title}]]`, '');
+    previousSection = section;
     const direction = note(scene.label || scene.sectionLabel || `Shot ${number}`);
     lines.push(`[[SHOT ${sceneId} ${seconds}s | ${direction}]]`, ...rows, '');
     const takes = (scene.takes ?? []).map(({ takeId, kind, assetId, status, reasons, use, note, source, tier }) =>

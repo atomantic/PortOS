@@ -80,6 +80,7 @@ describe('Music Video Film publication', () => {
     expect(active.id).toBe(copy.draftVersionId);
     expect(active.film.runtimeSec).toBe(14.914);
     const script = filmScript(body);
+    expect(script.scenes.at(-1).heading).toBe('Credits');
     expect(script.scenes.at(-1).creditsCard.credits.title).toBe('Rail journey');
     expect(script.scenes.map(shot => shot.startSec)).toEqual([0, 2, 5.31, 8, 9.914]);
     const cut = filmChapterCutPlan(manifest, body, { draftId: active.id, contentHash: active.contentHash,

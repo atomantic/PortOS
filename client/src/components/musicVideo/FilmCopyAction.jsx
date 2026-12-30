@@ -91,7 +91,7 @@ export default function FilmCopyAction({ project, disabled }) {
       </>}
       {preview && <FilmCopyReport preview={preview} />}
       {stale && !busy && <p role="alert" className="text-port-warning">This edit changed. Refresh the preview before copying.</p>}
-      {(preview || state.error) && <div className="flex flex-wrap items-center gap-2">
+      {!state.loading && !state.filmId && <div className="flex flex-wrap items-center gap-2">
         {preview && <button type="button" ref={actionRef} className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0"
           disabled={disabled || busy || stale || preview.blockers.length > 0} onClick={create}>
           {state.creating ? 'Creating Film…' : 'Create Film copy'}

@@ -22,6 +22,15 @@ const base = { id: 'mv-trip', name: 'Trip', trackId: 'song', trackRenderId: 'pin
 const plan = change => planMusicVideoFilmCopy({ ...base, ...change }, { history, tracks });
 
 describe('Music Video to Film plan', () => {
+  it('builds navigable chapters for consecutive music sections, including repeated titles', () => {
+    const { body } = plan({ scenes: [0, 0, 1].map((sectionIndex, i) => ({
+      ...scene, sceneId: `clip-${i}`, sectionIndex, sectionLabel: 'Verse', startSec: i * 4, endSec: i * 4 + 4,
+    })) });
+    const { chapters, issues } = filmScript(body);
+    expect(issues).toEqual([]);
+    expect(chapters.map(c => [c.title, c.shotCount, c.startSec])).toEqual([['Verse', 2, 0], ['Verse', 1, 8]]);
+  });
+
   it('retains original selections, candidate reviews and source final approvals separately', () => {
     const project = { ...base, assetMarks: { 'video:alternate': 'bad' }, scenes: [{ ...scene, ...finalApprovalPatch(scene, true).patch }] };
     const before = structuredClone(project);
@@ -52,6 +61,7 @@ describe('Music Video to Film plan', () => {
     expect(report).toMatchObject({ durationSec: 10, songStartSec: 2, clipCount: 3, stillCount: 1, blockers: [] });
     const script = filmScript(body);
     expect(script.scenes.map(shot => [shot.sceneId, shot.startSec])).toEqual([['entry', 0], ['exterior', 2], ['ticket', 6], ['return', 8]]);
+    expect(script.sections.map(s => [s.label, s.startSec])).toEqual([['Pre-Music', 0], ['Song', 2]]);
     expect(filmDefaultTake(script.scenes[2]).filename).toBe('ticket.jpg');
     expect(finishing.shots.entry).toMatchObject({ speedFps: 12, clipStartSec: 1, clipVolume: 0.5, mirror: true, reverse: true });
     expect(finishing.shots.return.clipStartSec).toBe(1.5);

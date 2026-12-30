@@ -49,7 +49,7 @@ export async function stageFilmCopyMedia(plan, folder, signal) {
       ...frameSize(plan.finishing.frame), fps: 30, jobId: randomUUID(), signal });
     if (durationSec !== plan.report.creditsSec) throw failed('The credits render did not match the edit.');
     const filename = await stage('videos', 'credits', outputPath);
-    const linked = writeFilmCreditsShot(body, null, { credits: plan.credits, filename });
+    const linked = writeFilmCreditsShot(body + '\n[[CHAPTER end-credits | Credits]]\n', null, { credits: plan.credits, filename });
     if (!linked) throw failed('Film could not place the credits.');
     body = linked.body;
   }
