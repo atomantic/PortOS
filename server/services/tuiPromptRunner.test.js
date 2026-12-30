@@ -33,6 +33,7 @@ const { ptyInstances, ptySpawnMock, runnerMocks, shellMocks, runsTmpDirRef, resp
   responseFiles: new Map(),
   runnerMocks: {
     finalizeRunRecord: vi.fn(),
+    finalizeUnlaunchedRun: vi.fn(),
     patchRunMetadata: vi.fn().mockResolvedValue(undefined),
     failRunRecord: vi.fn(async ({ runId, error, exitCode, onData, onComplete }) => {
       const failure = { id: runId, success: false, exitCode, error };
@@ -574,8 +575,8 @@ describe('executeTuiRun', () => {
         await damage(sources[1]);
         await expect(run()).rejects.toMatchObject({ code: 'INVALID_IMAGE', message: expect.not.stringContaining('Holiday') });
         expect(ptySpawnMock).not.toHaveBeenCalled();
-        expect(runnerMocks.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
-          runId: 'run-staged', success: false, reportFailure: false,
+        expect(runnerMocks.finalizeUnlaunchedRun).toHaveBeenCalledWith(expect.objectContaining({
+          runId: 'run-staged', error: expect.objectContaining({ code: 'INVALID_IMAGE' }),
         }));
         expect(await stagedFolders()).toEqual([]);
       });

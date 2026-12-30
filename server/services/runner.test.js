@@ -449,6 +449,22 @@ it('settles the run record when an image cannot be cleaned, and spawns nothing',
     expect.objectContaining({ id: 'refused-image', success: false, error: 'Image is missing or unreadable' }));
 });
 
+it('removes the staged image when the launch fails before its spawn step', async () => {
+  const { prepareCliVisionRun } = await import('./visionCli.js');
+  const { getClaudeSettingsEnv } = await import('../lib/claudeSettingsEnv.js');
+  const cleanup = vi.fn().mockResolvedValue(undefined);
+  prepareCliVisionRun.mockResolvedValueOnce({
+    invocation: { command: 'claude', args: ['-p', '-'], stdin: 'Read the staged image', cwd: TEST_WORKSPACE },
+    cleanup,
+  });
+  getClaudeSettingsEnv.mockRejectedValueOnce(new Error('settings unreadable'));
+  await expect(executeCliRun({ runId: 'unlaunched-image', provider: { id: 'claude-code', type: 'cli', command: 'claude' },
+    prompt: 'Inspect this image', workspacePath: TEST_WORKSPACE, screenshots: ['frame.png'], toolFree: true }))
+    .rejects.toThrow('settings unreadable');
+  expect(spawn).not.toHaveBeenCalled();
+  expect(cleanup).toHaveBeenCalledOnce();
+});
+
 it('confines an untrusted Antigravity image read with session deny settings and trailing --print prompt', async () => {
   const { prepareCliVisionRun } = await import('./visionCli.js');
   prepareCliVisionRun.mockResolvedValueOnce({
