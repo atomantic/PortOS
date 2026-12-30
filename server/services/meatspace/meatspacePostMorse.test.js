@@ -421,8 +421,23 @@ describe('getMorseDifficultySummary', () => {
       levelSet: true,
     });
 
-    // Cutoff after practiced round with NO later round: must NOT claim live 2 or unlocked 3.
+    // Explicit useLiveLevel: true returns live kochLevel even when a shared clock Date is passed.
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'), { useLiveLevel: true })).toEqual({
+      level: 2,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+
+    // Cutoff after practiced round with NO later round (default or useLiveLevel: false): must NOT claim live 2 or unlocked 3.
     expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'), { useLiveLevel: false })).toEqual({
       status: 'unavailable',
       reason: 'untracked-koch-level-history',
       level: null,

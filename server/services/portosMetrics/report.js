@@ -816,7 +816,8 @@ export async function getPortosMetricsReport({ now } = {}) {
     progress = await import('../meatspace/postProgress.js')
       .then(({ getPostProgress }) => getPostProgress({
         days: PORTOS_METRICS_SERIES_DAYS,
-        ...(hasExplicitNow ? { now: effectiveNow } : {}),
+        now: effectiveNow,
+        useLiveMorseLevel: !hasExplicitNow,
         postConfig,
         ...(postHistory ? { history: postHistory } : {}),
       }))

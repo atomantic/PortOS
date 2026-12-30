@@ -549,6 +549,112 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     ]);
   });
 
+  it('forwards the exact shared effectiveNow clock to all report components across midnight when now is omitted and uses explicit live-level flag for Morse', async () => {
+    mock.getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    // Start just before local midnight: 2026-08-29 23:59:59 PDT (2026-08-30T06:59:59Z).
+    const preMidnightStart = new Date('2026-08-30T06:59:59.000Z');
+    const postMidnightTick = new Date('2026-08-30T07:00:05.000Z'); // 2026-08-30 00:00:05 PDT
+    vi.setSystemTime(preMidnightStart);
+
+    // Simulate the wall clock crossing local midnight while getProductEngagement reads sessions,
+    // before getPostProgress runs.
+    mock.getPostSessions.mockImplementation(async () => {
+      vi.setSystemTime(postMidnightTick);
+      return [
+        {
+          id: 'pre-midnight-session',
+          date: '2026-08-29',
+          startedAt: '2026-08-30T06:50:00.000Z',
+          durationMs: 600000,
+          score: 88,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 88, accuracy: 0.9, avgResponseMs: 1200 }],
+        },
+        {
+          id: 'post-midnight-session',
+          date: '2026-08-30',
+          startedAt: '2026-08-30T07:00:01.000Z',
+          durationMs: 1200000,
+          score: 50,
+          tasks: [{ module: 'mental-math', type: 'multiplication', score: 50, accuracy: 0.5, avgResponseMs: 2500 }],
+        },
+      ];
+    });
+    mock.getAllTrainingEntries.mockResolvedValue([]);
+
+    // Default live call (now omitted): must share preMidnightStart across engagement, outputs,
+    // and getPostProgress (plus all sub-stores), while passing useLiveLevel: true for Morse.
+    const liveReport = await getPortosMetricsReport();
+
+    expect(liveReport.today).toBe('2026-08-29');
+    expect(liveReport.post.today).toBe('2026-08-29');
+    expect(liveReport.daily.at(-1)).toEqual({
+      date: '2026-08-29',
+      postActive: true,
+      postScore: 88,
+      postMinutes: 10,
+    });
+    expect(liveReport.post.learning.minutesLast30).toBe(10);
+    expect(liveReport.post.activeDaysLast30).toBe(1);
+    expect(liveReport.daily.filter((day) => day.postActive)).toHaveLength(1);
+
+    const forwardedNow = mock.getOutputMetrics.mock.calls[0][0].now;
+    expect(forwardedNow).toBeInstanceOf(Date);
+    expect(forwardedNow.getTime()).toBe(preMidnightStart.getTime());
+    expect(mock.getRetentionReport).toHaveBeenCalledWith(forwardedNow);
+    expect(mock.getLearnMetrics).toHaveBeenCalledWith(forwardedNow);
+    expect(mock.getMorseDifficultySummary).toHaveBeenCalledWith(forwardedNow, { useLiveLevel: true });
+
+    // Explicit `now` call: forwards exact explicit `now` to all components and sets useLiveLevel: false
+    // so historical Morse unlock on untracked legacy stores remains unavailable.
+    vi.clearAllMocks();
+    mock.getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    mock.getInstanceFeatureStatus.mockResolvedValue('enabled');
+    mock.getPostSessions.mockResolvedValue([SAMPLE_SESSION]);
+    mock.getAllTrainingEntries.mockResolvedValue([]);
+    mock.readPostFunnel.mockResolvedValue({ status: 'ok', surfaces: {} });
+    mock.listCommissions.mockResolvedValue([]);
+    mock.getProjectsByIds.mockResolvedValue([]);
+    mock.getOutputMetrics.mockResolvedValue({ status: 'ok' });
+    mock.getMemoryItems.mockResolvedValue([]);
+    mock.getRetentionReport.mockResolvedValue({
+      retentionPct: null,
+      reviewsTaken: 0,
+      reviewsPassed: 0,
+      trackedCount: 0,
+      dueCount: 0,
+      skills: [],
+      stages: [],
+      refresh: { reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      unattributed: { reviewsTaken: 0, reviewsPassed: 0 },
+    });
+    mock.getLearnMetrics.mockResolvedValue(SAMPLE_LEARN);
+    mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
+    mock.getMorseDifficultySummary.mockResolvedValue({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: 41,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+
+    const explicitCutoff = new Date('2026-08-10T12:00:00.000Z');
+    const backdatedReport = await getPortosMetricsReport({ now: explicitCutoff });
+
+    expect(mock.getOutputMetrics).toHaveBeenCalledWith({ now: explicitCutoff });
+    expect(mock.getRetentionReport).toHaveBeenCalledWith(explicitCutoff);
+    expect(mock.getLearnMetrics).toHaveBeenCalledWith(explicitCutoff);
+    expect(mock.getMorseDifficultySummary).toHaveBeenCalledWith(explicitCutoff, { useLiveLevel: false });
+    expect(backdatedReport.post.learning.difficulty.morse).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: 41,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+  });
+
   it('propagates corrupt settings as unavailable with settings-read-failed for post and dailyStatus', async () => {
     mock.getInstanceFeatureStatus.mockResolvedValue('unavailable');
 

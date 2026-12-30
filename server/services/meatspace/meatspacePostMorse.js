@@ -231,14 +231,16 @@ function getLatestPracticedLevelAsOf(rounds, nowMs) {
 /**
  * Read-only Koch ladder summary for aggregate progress/metrics callers.
  * Skips rolling-window round scanning, timezone lookups, and confusion-matrix
- * computation while preserving strict store validation. When `now` is provided,
- * resolves the causal unlocked Koch level strictly from persisted
- * `kochLevelHistory` events on or before `now`; when historical unlock state is
- * untracked or truncated, reports `status: 'unavailable'` (with an optional
- * separate `lastPracticedLevel` from causal rounds) instead of treating a
- * practiced round level or live `data.kochLevel` as authoritative.
+ * computation while preserving strict store validation. When `now` is provided
+ * and `useLiveLevel` is false (default), resolves the causal unlocked Koch
+ * level strictly from persisted `kochLevelHistory` events on or before `now`;
+ * when historical unlock state is untracked or truncated, reports
+ * `status: 'unavailable'` (with an optional separate `lastPracticedLevel` from
+ * causal rounds) instead of treating a practiced round level or live
+ * `data.kochLevel` as authoritative. Pass `{ useLiveLevel: true }` on live
+ * snapshots that still forward a shared clock `now` across report components.
  */
-export async function getMorseDifficultySummary(now) {
+export async function getMorseDifficultySummary(now, { useLiveLevel = false } = {}) {
   const data = await loadMorseProgress();
   const liveLevelSet = typeof data.kochLevel === 'number' && Number.isFinite(data.kochLevel);
   const liveSummary = {
@@ -246,7 +248,7 @@ export async function getMorseDifficultySummary(now) {
     maxLevel: MAX_KOCH_LEVEL,
     levelSet: liveLevelSet,
   };
-  if (now === undefined || now === null) return liveSummary;
+  if (useLiveLevel || now === undefined || now === null) return liveSummary;
 
   const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
   if (Number.isNaN(nowMs)) return liveSummary;

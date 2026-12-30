@@ -2154,6 +2154,40 @@ describe('causal date bounds on backdated POST progress and ladder stats', () =>
       states: { new: 1, due: 0, scheduled: 0, learned: 0 },
     });
     expect(midWindow.mastery.newMaterial.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 0]);
+
+    // Legacy Morse store without kochLevelHistory: explicit `now` reports unavailable,
+    // while `useLiveMorseLevel: true` returns live level while still using `now` as the clock.
+    state.morse = {
+      kochLevel: 2,
+      settings: null,
+      rounds: [
+        { id: 'r1', timestamp: '2026-08-05T10:00:00.000Z', kochLevel: 3, items: [] },
+      ],
+    };
+    const legacyHistorical = await getPostProgress({ days: 30, now: new Date('2026-08-10T12:00:00.000Z') });
+    expect(legacyHistorical.mastery.morse).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: 41,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+    const legacyLiveWithSharedClock = await getPostProgress({
+      days: 30,
+      now: new Date('2026-08-10T12:00:00.000Z'),
+      useLiveMorseLevel: true,
+    });
+    expect(legacyLiveWithSharedClock.mastery.morse).toEqual({
+      level: 2,
+      maxLevel: 41,
+      levelSet: true,
+    });
+    // Shared clock `now` is still enforced for non-Morse stores when `useLiveMorseLevel: true`.
+    expect(legacyLiveWithSharedClock.mastery.reviews).toMatchObject({
+      trackedCount: 1,
+      dueCount: 1,
+    });
   });
 
   it('getCognitiveLevelStats counts aborted N-Back runs below 75% completion as incompleteSamples and excludes them from mastery samples', async () => {
