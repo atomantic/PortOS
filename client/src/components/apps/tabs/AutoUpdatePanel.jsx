@@ -14,6 +14,7 @@ const SKIP_LABELS = {
   cooldown: 'Waiting out the minimum interval',
   busy: 'Waiting for running work to finish',
   'repo-not-ready': 'Waiting on the checkout',
+  'fetch-failed': 'Could not fetch from origin',
   'up-to-date': 'Nothing to update to',
   'waiting-for-ci': 'Waiting for CI',
   'ci-check-unavailable': 'Could not check CI results',

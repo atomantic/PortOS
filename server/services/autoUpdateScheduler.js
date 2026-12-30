@@ -573,6 +573,12 @@ async function runAutoUpdateTickOnce({ io = ioRef } = {}) {
   // TIME is the repair agent — queued now, it is work the idle gate then waits
   // on, and the window after it finishes is the one that updates.
   const read = await readRepo(true);
+  // An unreachable origin is an outage, not a checkout fault: no repair agent,
+  // and no "up to date" claim from refs that were never refreshed.
+  if (read.reasons?.includes('fetch-failed')) {
+    await setRepairSettle(runtime, null);
+    return standDown('fetch-failed', read.summary);
+  }
   if (!read.ready && !isRepairableOnly(read)) {
     await queueRepairIfDue(read, config, runtime, now);
     return standDown('repo-not-ready', read.summary);

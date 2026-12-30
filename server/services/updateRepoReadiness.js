@@ -45,6 +45,7 @@ export { REPO_REPAIR_TASK_DESCRIPTION };
 /** Why a checkout is not ready, ordered most-blocking first for the UI. */
 const REASON_LABELS = {
   'git-unreadable': 'the checkout could not be inspected',
+  'fetch-failed': 'could not fetch from origin',
   'no-default-branch': 'the origin default branch could not be resolved',
   'merge-in-progress': 'a merge or rebase is in progress',
   'rebase-marker': 'a Git REBASE_HEAD marker must be resolved before updating',
@@ -116,9 +117,9 @@ export async function checkUpdateRepoReadiness({ repoPath, fetch = false, exclud
       ready: reasons.length === 0 && repairable.length === 0,
       // A checkout that is merely repairable must NOT wake an agent — that is
       // the whole point of the repairable/blocking split. Nor may an unreadable
-      // one: there is nothing for an agent to resolve if git itself is the
-      // problem.
-      needsAgent: reasons.length > 0 && !reasons.includes('git-unreadable'),
+      // one, or one whose origin is unreachable: there is nothing for an agent
+      // to resolve when git or the network is the problem.
+      needsAgent: reasons.length > 0 && !reasons.includes('git-unreadable') && !reasons.includes('fetch-failed'),
       // A repairable-only verdict is still `ready: false`, and the panel renders
       // `summary` for anything not ready — leaving it null there made the UI fall
       // back to a generic "wrong branch" line that named the wrong cause.
@@ -131,7 +132,13 @@ export async function checkUpdateRepoReadiness({ repoPath, fetch = false, exclud
   if (!(await isRepo(dir).catch(() => false))) {
     return verdict({ reasons: ['git-unreadable'] });
   }
-  if (fetch) await fetchOrigin(dir).catch(() => undefined);
+  // A refused fetch leaves the remote-tracking refs as they were, so `behind`
+  // would read "up to date" on a checkout that is simply stale. Refuse instead,
+  // with no counts and no raw error text (it can carry a remote URL or path).
+  if (fetch) {
+    const fetched = await fetchOrigin(dir).then(() => true, () => false);
+    if (!fetched) return verdict({ reasons: ['fetch-failed'] });
+  }
 
   // Five independent reads — nothing below depends on another's answer, and
   // serializing them cost ~110ms of git spawns on a path the Update tab polls.
