@@ -879,3 +879,18 @@ describe.each(ENGINES)('%s — preparation owns skipped execution cadence (#1257
     expect(mocks.addTask).not.toHaveBeenCalled();
   });
 });
+
+it('settles an automated Stitch maintenance request as held with no fake execution or task', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation', origin: 'quota-burn', burn: { family: 'codex', stepId: 'stitch-step' } });
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  mocks.clearOnDemandRequest.mockResolvedValue(request);
+  mocks.applyOnDemandRunResets.mockResolvedValue(false);
+  mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task: null, skip: { gate: 'stitch-evaluation-deferred', reason: 'stitch-evaluation-cooldown' } });
+  const { spawned, adapter } = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, adapter);
+  expect(spawned).toEqual([]);
+  expect(mocks.recordExecution).not.toHaveBeenCalled();
+  expect(mocks.addTask).not.toHaveBeenCalled();
+  expect(mocks.settleOnDemandRequest).toHaveBeenCalledWith(expect.objectContaining({ request }), { taskId: null, reason: 'Stitch evaluation is held by the app cooldown or an active batch. No evaluation was dispatched.' });
+});

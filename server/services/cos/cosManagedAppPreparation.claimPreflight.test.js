@@ -149,7 +149,7 @@ it('defers automatic Stitch input checks without recording a fake execution, whi
   const schedule = { recordExecution };
   for (const request of [{}, { onDemand: true, onDemandOrigin: 'agents-done' }, { onDemand: true, onDemandOrigin: 'refill' }]) {
     getTaskInputHook.mockResolvedValueOnce(hook);
-    expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule, request)).toEqual({ skip: true });
+    expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule, request)).toEqual({ skip: true, deferred: true, reason: 'stitch-evaluation-cooldown' });
     expect(hook).toHaveBeenLastCalledWith(expect.objectContaining({ scheduled: true }));
   }
   expect(recordExecution).not.toHaveBeenCalled();

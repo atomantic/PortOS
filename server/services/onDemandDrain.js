@@ -17,6 +17,7 @@
  * instead of clearing them (#3294, #6618).
  */
 
+import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
 import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 
 import { emitLog } from './cos/cosEvents.js';
@@ -185,6 +186,14 @@ async function processClaimedRequest(request, claim, activity, {
     ? await prepareAppRequestTask({ request, targetApp, state, cardId, lane, reviewStartedApps, taskScheduleMod, prepareManagedAppImprovementTask })
     : await prepareInstallRequestTask({ request, state, lane, taskScheduleMod, generateSelfImprovementTaskForType });
 
+  if (!task && request.taskType === STITCH_EVALUATION_TASK_TYPE && skip?.gate === 'stitch-evaluation-deferred') {
+    // An automated one-shot is not a clock occurrence. Settle it explicitly
+    // as not dispatched; the app's independent schedule owns the next check.
+    activity.refusalReason = 'Stitch evaluation is held by the app cooldown or an active batch. No evaluation was dispatched.';
+    emitLog('debug', activity.refusalReason, { requestId: request.id, reason: skip.reason });
+    await finishPreflightCard(cardId, { outcome: 'nothing-to-do', reason: skip.reason, note: activity.refusalReason });
+    return;
+  }
   applyOnDemandConsent(task);
   const { canSpawn, addTaskOptions } = dispatch;
   // Priority 0 capacity checks are committed: the request has already left the queue (#4834).

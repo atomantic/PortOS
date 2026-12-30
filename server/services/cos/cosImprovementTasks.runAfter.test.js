@@ -23,6 +23,10 @@ vi.mock('../../lib/fileUtils.js', async original => {
     readJSONFile: vi.fn((...args) => actual.readJSONFile(...args)),
   };
 });
+vi.mock('../instanceFeatures.js', async original => {
+  const actual = await original();
+  return { ...actual, isInstanceFeatureEnabled: vi.fn(feature => feature === 'stitch-loop' ? Promise.resolve(true) : actual.isInstanceFeatureEnabled(feature)) };
+});
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 vi.mock('./cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
 vi.mock('./cosState.js', async original => ({ ...(await original()), loadState: vi.fn(async () => f.state), isDaemonRunning: () => true }));
@@ -881,5 +885,59 @@ describe('clocked claim CPU deferral with the real schedule store', () => {
       f.state.config = originalConfig;
       for (const mock of [cpu, tracker, forge, work]) mock.mockRestore();
     }
+  });
+});
+
+describe('Stitch completion-relative cron hold', () => {
+  it('retains a clock occurrence through repeated local deferrals and queues at the exact completion-relative deadline', async () => {
+    const type = 'stitch-evaluation';
+    install({ [type]: { type: 'cron', cronExpression: '0 */2 * * *', enabled: true } });
+    const completionAt = Date.parse('2026-06-01T09:35:00Z');
+    const generate = f.prepare;
+    let preparations = 0;
+    f.prepare = async (...args) => {
+      preparations++;
+      if (Date.now() < completionAt + 120 * 60_000) return { task: null, skip: { gate: 'stitch-evaluation-deferred', reason: 'stitch-evaluation-cooldown' } };
+      return generate(...args);
+    };
+    await tick('01T10:00');
+    expect(record(type)).toMatchObject({ heldSlotAt: '2026-06-01T10:00:00.000Z' });
+    expect(record(type).lastSkipAt).toBeUndefined();
+    await tick('01T11:34');
+    expect(active()).toEqual([]);
+    expect(record(type).heldSlotAt).toBe('2026-06-01T10:00:00.000Z');
+    await tick('01T11:35');
+    expect(active()).toEqual([type]);
+    expect(record(type)).toMatchObject({ count: 1, lastRun: '2026-06-01T11:35:00.000Z' });
+    expect(record(type).heldSlotAt).toBeUndefined();
+    await tick('01T11:36');
+    expect(preparations).toBe(3);
+  });
+
+  it('preserves a due occurrence first encountered by idle review', async () => {
+    const type = 'stitch-evaluation';
+    install({ [type]: { type: 'cron', cronExpression: '0 */2 * * *', enabled: true } });
+    const generate = f.prepare;
+    f.prepare = async () => ({ task: null, skip: { gate: 'stitch-evaluation-deferred', reason: 'stitch-evaluation-cooldown' } });
+    at('30T10:00');
+    await (await import('../appActivity.js')).updateAppActivity(APP, { activeAgentId: null, lastReviewedAt: null });
+    expect((await generateIdleReviewTask(f.state, { isAppEligible: app => app.id === APP })).task).toBeNull();
+    expect(record(type).heldSlotAt).toBe('2026-06-30T10:00:00.000Z');
+    f.prepare = generate;
+    await tick('30T10:35');
+    expect(active()).toEqual([type]);
+    expect(record(type).heldSlotAt).toBeUndefined();
+  });
+
+  it('holds an occurrence while the previous app evaluation is still running', async () => {
+    const type = 'stitch-evaluation';
+    install({ [type]: { type: 'cron', cronExpression: '0 */2 * * *', enabled: true } });
+    f.tasks.push({ id: 'previous-evaluation', status: 'in_progress', metadata: { app: APP, analysisType: type } });
+    await tick('01T10:00');
+    expect(record(type).heldSlotAt).toBe('2026-06-01T10:00:00.000Z');
+    f.tasks[0].status = 'completed';
+    await tick('01T10:30');
+    expect(active()).toEqual([type]);
+    expect(record(type).heldSlotAt).toBeUndefined();
   });
 });

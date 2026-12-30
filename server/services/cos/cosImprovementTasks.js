@@ -18,7 +18,8 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { isProgrammaticScheduledTaskType, isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
 import { onDemandRequestMetadata } from '../../lib/scheduledStepOrigin.js';
-import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js';
+import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
+import { holdBlockedSlots, holdDeferredEvaluationSlot, settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 import { isImprovementEnabled, loadState } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
@@ -424,6 +425,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     dueTasks.filter(row => row.heldSlotAt).map(({ taskType, heldSlotAt }) => ({ taskType, appId: app?.id ?? null, heldSlotAt })));
   const skippedSlots = [];
   const unsettledClaimApps = new Set();
+  const deferredEvaluationApps = new Set();
   const dueTypesByApp = new Map([
     [null, new Set(installDueTasks.filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType)).map(row => row.taskType))],
     ...appDueSnapshots.map(({ app, dueTasks }) => [app.id, new Set(dueTasks.map(row => row.taskType))]),
@@ -524,6 +526,10 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
         continue;
       }
       if (existingTaskTypes.has(taskKey)) {
+        if (nextType === STITCH_EVALUATION_TASK_TYPE && cronTasks.some(row => row.taskType === nextType) && !blockedTaskTypes.has(taskKey)) {
+          deferredEvaluationApps.add(app.id);
+          await holdDeferredEvaluationSlot(nextType, app.id, { now: tickNow, hasActiveTask });
+        }
         if (blockedTaskTypes.has(taskKey)) {
           // A refused slot is over, so tasks that run after this one stop waiting.
           if (cronTasks.length > 0) skippedSlots.push({ taskType: nextType, appId: app.id });
@@ -542,6 +548,11 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
       // Regression-pinned in cos.test.js.
       const prepared = await prepareTask(nextType, app, state, { ignoreTaskId });
       if (!prepared.task) {
+        if (nextType === STITCH_EVALUATION_TASK_TYPE && prepared.skip?.gate === 'stitch-evaluation-deferred') {
+          deferredEvaluationApps.add(app.id);
+          if (cronTasks.some(row => row.taskType === nextType)) await holdDeferredEvaluationSlot(nextType, app.id, { now: tickNow, hasActiveTask });
+          continue;
+        }
         if (cronTasks.length > 0) skippedSlots.push({ taskType: nextType, appId: app.id });
         continue;
       }
@@ -585,7 +596,8 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // A dependency-held claim slot was not dispatched if CPU pressure won;
   // do not release it merely because the dependency cleared this tick.
   const completedReleasedSlots = releasedSlots.filter(slot =>
-    slot.taskType !== 'claim-issue' || !unsettledClaimApps.has(slot.appId));
+    (slot.taskType !== 'claim-issue' || !unsettledClaimApps.has(slot.appId))
+    && (slot.taskType !== STITCH_EVALUATION_TASK_TYPE || !deferredEvaluationApps.has(slot.appId)));
   if (completedReleasedSlots.length > 0 || skippedSlots.length > 0) {
     await settleCheckedSlots({ released: completedReleasedSlots, skipped: skippedSlots }, tickNow);
   }
@@ -773,6 +785,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
 
   let nextType;
   let selectionReason;
+  const selectionNow = Date.now();
   // A stolen on-demand request may be SCOPED to one PR (the PRs/MRs tab's
   // per-row pr-reviewer trigger). Carrying it is not optional: the generator
   // reads no target as "sweep every external PR", so dropping it here would
@@ -862,6 +875,13 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
       preflightCardId: stolenCardId
     });
     const { task, pendingPerpetualDispatch } = prepared;
+    if (nextType === STITCH_EVALUATION_TASK_TYPE && prepared.skip?.gate === 'stitch-evaluation-deferred') {
+      if (selectionReason === TASK_READINESS_REASON.CRON_DUE) await holdDeferredEvaluationSlot(nextType, app.id, { now: selectionNow, hasActiveTask: await taskSchedule.loadActiveTypeCheck({ ignoreTaskId }) });
+      else if (stolenRequest) {
+        emitLog('debug', 'Automated Stitch evaluation request held; the app schedule retains its normal cadence.', { requestId: stolenRequest.id, reason: prepared.skip.reason });
+        await finishPreflightCard(stolenCardId, { outcome: 'nothing-to-do', reason: prepared.skip.reason, note: 'Stitch evaluation is held by the app cooldown or an active batch. No evaluation was dispatched.' });
+      }
+    }
     if (task) await taskSchedule.recordExecution(`task:${nextType}`, app.id);
     // Idle-review can steal a queued on-demand request for this app. That
     // request is still a user Run — apply the same consent as Priority 0.
