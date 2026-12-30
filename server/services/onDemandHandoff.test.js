@@ -2,16 +2,22 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'on-demand-handoff-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
-const world = vi.hoisted(() => ({ tasks: [], fail: false }));
+const world = vi.hoisted(() => ({ tasks: [], archive: [], fail: false, onRead: null }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: async () => {
   if (world.fail) throw new Error('unreadable tasks');
-  return { cos: { tasks: world.tasks }, user: { tasks: [] } };
+  const tasks = [...world.tasks];
+  await world.onRead?.();
+  return { cos: { tasks }, user: { tasks: [] } };
+} }));
+vi.mock('./cos/cosTaskRepository.js', () => ({ getStoredTask: async id => {
+  const task = [...world.tasks, ...world.archive].find(entry => entry.id === id);
+  return task ? { source: 'internal', task } : null;
 } }));
 const { updateSchedule, loadSchedule } = await import('./taskScheduleStore.js');
-const { claimOnDemandRequest, settleOnDemandRequest, getOnDemandHandoffs, requeueStitchOnDemandRequest } = await import('./onDemandHandoff.js');
+const { claimOnDemandRequest, settleOnDemandRequest, getOnDemandHandoffs, requeueStitchOnDemandRequest, bindStitchOnDemandTask } = await import('./onDemandHandoff.js');
 const request = { id: 'demand-one', taskType: 'security', burn: { maintenanceRunId: 'maint-one', stepId: 'step-one' } };
 beforeEach(async () => {
-  world.tasks = []; world.fail = false;
+  world.tasks = []; world.archive = []; world.fail = false; world.onRead = null;
   await updateSchedule(async schedule => {
     schedule.onDemandRequests = [request]; schedule.onDemandHandoffs = {};
     return { changed: true };
@@ -162,5 +168,66 @@ it('requeues a temporary held live Stitch claim only by exact owner and token', 
   expect(await requeueStitchOnDemandRequest({ ...claim, token: 'wrong' })).toBe(false);
   expect(await requeueStitchOnDemandRequest(claim)).toBe(true);
   expect(await requeueStitchOnDemandRequest(claim)).toBe(false);
+  expect((await loadSchedule()).onDemandRequests).toEqual([stitch]);
+});
+
+async function markClaimsDead() {
+  await updateSchedule(async schedule => {
+    for (const claim of Object.values(schedule.onDemandHandoffs)) {
+      claim.owner = 'previous-process'; claim.ownerPid = 2147483647;
+    }
+    return { changed: true };
+  });
+  vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
+}
+
+it('finds archived model or terminal-card receipts outside the working set and never replays them', async () => {
+  const stitch = { id: 'demand-old', appId: 'portos', taskType: 'stitch-evaluation', origin: 'user' };
+  const revived = { ...stitch, id: 'demand-revived' };
+  const finished = { ...stitch, id: 'demand-finished-old' };
+  const legacy = { ...stitch, id: 'demand-legacy' };
+  await updateSchedule(async schedule => { schedule.onDemandRequests = [stitch, revived, finished, legacy]; return { changed: true }; });
+  expect((await claimOnDemandRequest(stitch.id)).intendedTaskId).toBe('sys-stitch-demand-demand-old');
+  const revivedClaim = await claimOnDemandRequest(revived.id);
+  expect(await bindStitchOnDemandTask(revivedClaim, 'sys-old-blocked-row')).toBe(true);
+  await claimOnDemandRequest(finished.id);
+  await claimOnDemandRequest(legacy.id);
+  await updateSchedule(async schedule => { delete schedule.onDemandHandoffs[legacy.id].intendedTaskId; return { changed: true }; });
+  world.archive = [
+    { id: 'sys-stitch-demand-demand-old', status: 'completed', metadata: { stitchOnDemandRequestId: stitch.id, app: 'portos', analysisType: 'stitch-evaluation', stitchEvaluationId: 'archived-input' } },
+    { id: 'sys-old-blocked-row', status: 'completed', metadata: { stitchOnDemandRequestId: revived.id, app: 'portos', analysisType: 'stitch-evaluation', stitchEvaluationId: 'archived-revival' } },
+    { id: `preflight-${finished.id}`, status: 'completed', metadata: { preflight: { requestId: finished.id, appId: 'portos', taskType: 'stitch-evaluation', phase: 'done', resultTaskId: 'archived-model' } } },
+  ];
+  await markClaimsDead();
+  const results = await getOnDemandHandoffs();
+  expect(results[stitch.id]).toMatchObject({ status: 'accepted', taskId: world.archive[0].id });
+  expect(results[revived.id]).toMatchObject({ status: 'accepted', taskId: world.archive[1].id });
+  expect(results[finished.id]).toMatchObject({ status: 'accepted', taskId: 'archived-model' });
+  expect(results[legacy.id]).toMatchObject({ status: 'interrupted' });
+  expect((await loadSchedule()).onDemandRequests).toEqual([]);
+});
+
+it('does not apply old task evidence to a dead claim introduced after the evidence read', async () => {
+  const stitch = { id: 'demand-first', appId: 'portos', taskType: 'stitch-evaluation', origin: 'user' };
+  const late = { ...stitch, id: 'demand-late' };
+  await updateSchedule(async schedule => { schedule.onDemandRequests = [stitch, late]; return { changed: true }; });
+  await claimOnDemandRequest(stitch.id);
+  await markClaimsDead();
+  world.onRead = async () => {
+    world.onRead = null;
+    await claimOnDemandRequest(late.id);
+    await updateSchedule(async schedule => {
+      const claim = schedule.onDemandHandoffs[late.id];
+      claim.owner = 'just-dead'; claim.ownerPid = 2147483647;
+      return { changed: true };
+    });
+    world.archive = [{ id: `sys-stitch-demand-${late.id}`, metadata: { stitchOnDemandRequestId: late.id, app: 'portos',
+      analysisType: 'stitch-evaluation', stitchEvaluationId: 'owned-input' } }];
+  };
+  const initial = await getOnDemandHandoffs();
+  expect(initial[stitch.id]).toBeUndefined();
+  expect(initial[late.id]).toMatchObject({ status: 'preparing' });
+  expect((await loadSchedule()).onDemandRequests).toEqual([stitch]);
+  expect((await getOnDemandHandoffs())[late.id]).toMatchObject({ status: 'accepted', taskId: world.archive[0].id });
   expect((await loadSchedule()).onDemandRequests).toEqual([stitch]);
 });

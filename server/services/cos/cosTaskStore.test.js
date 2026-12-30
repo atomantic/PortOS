@@ -614,12 +614,15 @@ describe('cosTaskStore.addTask', () => {
   });
 
   it('preserves explicit Stitch request provenance in the stored model task', async () => {
-    const task = await addTask({ id: 'sys-stitch-manual', description: 'Evaluate Stitch cohort', status: 'pending',
+    const task = await addTask({ id: 'sys-stitch-demand-demand-original', description: 'Evaluate Stitch cohort', status: 'pending',
       priority: 'HIGH', taskType: 'internal', metadata: { app: 'portos', analysisType: 'stitch-evaluation',
         stitchEvaluationId: 'prepared-id', stitchOnDemandRequestId: 'demand-original' } }, 'internal', { raw: true });
     expect((await getTaskById(task.id)).metadata).toMatchObject({
       app: 'portos', analysisType: 'stitch-evaluation', stitchEvaluationId: 'prepared-id', stitchOnDemandRequestId: 'demand-original',
     });
+    await updateTask(task.id, { status: 'completed' }, 'internal');
+    expect(await addTask({ ...task, status: 'pending' }, 'internal', { raw: true })).toMatchObject({ id: task.id, status: 'completed', duplicate: true });
+    expect(await getTaskById(`${task.id}-dup2`)).toBeNull();
   });
 
   it('keeps one immutable progress card per request even when its headline changes or the card is already closed', async () => {

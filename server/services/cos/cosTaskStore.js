@@ -9,6 +9,7 @@ import { isForgeMaintenanceTask, hasCurrentForgeMaintenanceEvidence, LEGACY_FORG
 import { isDeepStrictEqual } from 'node:util';
 import { spawnBudgetCount } from './cosSpawnBudget.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity, sameDevelopmentWork } from '../../lib/developmentWorkIdentity.js';
+import { STITCH_EVALUATION_TASK_TYPE, stitchOnDemandTaskId } from '../../lib/stitchEvaluationTypes.js';
 import { isScheduledClaimBatchSwarmTask } from '../../lib/cos/scheduledClaimBatches.js';
 import { sameMetaValue } from '../../lib/metadataFlags.js';
 import { hasKnownPrefix, toRepresentableTask, PRIORITY_VALUES } from '../../lib/taskParser.js';
@@ -173,7 +174,10 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
   const immutableBatchSlot = raw && batchSwarm;
   const immutablePreflightSlot = raw && taskType === 'internal' && Boolean(taskData.metadata?.preflight?.requestId)
     && taskData.id === `preflight-${taskData.metadata.preflight.requestId}`;
-  if (immutableBatchSlot || immutablePreflightSlot) {
+  const immutableStitchSlot = raw && taskType === 'internal' && taskData.metadata?.analysisType === STITCH_EVALUATION_TASK_TYPE
+    && Boolean(taskData.metadata?.stitchOnDemandRequestId)
+    && taskData.id === stitchOnDemandTaskId(taskData.metadata.stitchOnDemandRequestId);
+  if (immutableBatchSlot || immutablePreflightSlot || immutableStitchSlot) {
     // A swarm's clock slot or a progress card's request id is immutable.
     // Interrupted planners or progress updates must never mint a suffix, even
     // if the original task has completed and aged out of the working set.
@@ -267,7 +271,7 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
   // Ids are the row key and are minted from the clock, so two tasks created in the
   // same millisecond collide. Suffix `-dup2`, `-dup3`, ... as the Markdown reader
   // always did, but checked against every stored task, not just the working set.
-  if (newTask?.id && !immutableBatchSlot && !immutablePreflightSlot) {
+  if (newTask?.id && !immutableBatchSlot && !immutablePreflightSlot && !immutableStitchSlot) {
     const id = await uniqueTaskId(taskType, newTask.id, tasks);
     if (id !== newTask.id) newTask = { ...newTask, id };
   }

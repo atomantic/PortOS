@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   reserveStitchActivity: vi.fn(),
   releaseStitchActivity: vi.fn(async () => {}),
   requeueStitchOnDemandRequest: vi.fn(async () => true),
+  bindStitchOnDemandTask: vi.fn(async () => true),
   abandonStitchEvaluation: vi.fn(async () => true),
   isImprovementEnabled: vi.fn(() => true),
   loadState: vi.fn(async () => ({ stats: {} })),
@@ -51,9 +52,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./onDemandHandoff.js', async importOriginal => ({
   ...(await importOriginal()),
   reconcileOnDemandHandoffs: vi.fn(async () => {}),
-  claimOnDemandRequest: vi.fn(async (id) => { const request = await mocks.clearOnDemandRequest(id); return request ? { request, token: id } : null; }),
+  claimOnDemandRequest: vi.fn(async (id) => { const request = await mocks.clearOnDemandRequest(id); return request ? { request, token: id, intendedTaskId: `sys-stitch-demand-${id}` } : null; }),
   settleOnDemandRequest: mocks.settleOnDemandRequest,
   requeueStitchOnDemandRequest: mocks.requeueStitchOnDemandRequest,
+  bindStitchOnDemandTask: mocks.bindStitchOnDemandTask,
 }));
 
 vi.mock('./stitchBrowser/automation.js', () => ({ preflightStitchEvaluationRequest: mocks.preflightStitchEvaluationRequest, beginStitchManualRankHandoff: () => () => {}, reserveStitchActivity: mocks.reserveStitchActivity }));
@@ -1008,4 +1010,24 @@ it('requeues a claimed explicit Stitch request on a temporary deferral without c
   expect(mocks.recordExecution).not.toHaveBeenCalled();
   expect(mocks.finishPreflightCard).not.toHaveBeenCalled();
   expect(mocks.releaseStitchActivity).toHaveBeenCalledOnce();
+});
+
+it('binds the exact alternate blocked Stitch task receipt before revival and never revives a conflicting immutable row', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation' });
+  const task = { id: 'generated', status: 'pending', priority: 'HIGH', metadata: { app: APP.id, analysisType: 'stitch-evaluation', stitchEvaluationId: 'prepared' } };
+  const twin = { id: 'sys-old-stitch', status: 'blocked', metadata: { app: APP.id, analysisType: 'stitch-evaluation' }, duplicate: true };
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task, pendingPerpetualDispatch: null });
+  mocks.addTask.mockResolvedValue(twin);
+  mocks.reviveBlockedTask.mockResolvedValue({ id: twin.id });
+  const { adapter } = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, adapter);
+  expect(mocks.bindStitchOnDemandTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request }), twin.id);
+  expect(mocks.bindStitchOnDemandTask.mock.invocationCallOrder[0]).toBeLessThan(mocks.reviveBlockedTask.mock.invocationCallOrder[0]);
+  expect(mocks.settleOnDemandRequest).toHaveBeenCalledWith(expect.objectContaining({ request }), expect.objectContaining({ taskId: twin.id }));
+  mocks.reviveBlockedTask.mockClear();
+  mocks.addTask.mockResolvedValue({ ...twin, id: `sys-stitch-demand-${request.id}`, metadata: { app: 'wrong-app' } });
+  await expect(drainOnDemandRequests({ state: STATE }, adapter)).rejects.toThrow('conflicts with another row');
+  expect(mocks.reviveBlockedTask).not.toHaveBeenCalled();
 });

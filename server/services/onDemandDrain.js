@@ -17,12 +17,12 @@
  * instead of clearing them (#3294, #6618).
  */
 
-import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
+import { STITCH_EVALUATION_TASK_TYPE, stitchOnDemandTaskId } from '../lib/stitchEvaluationTypes.js';
 import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 
 import { emitLog } from './cos/cosEvents.js';
 import { isRefillRequest, isUserOriginRequest } from './taskScheduleConstants.js';
-import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs, isDurableStitchRequest, matchesOnDemandHandoffTask, requeueStitchOnDemandRequest } from './onDemandHandoff.js';
+import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs, isDurableStitchRequest, matchesOnDemandHandoffTask, requeueStitchOnDemandRequest, bindStitchOnDemandTask } from './onDemandHandoff.js';
 import { isMaintenanceHold } from '../lib/maintenanceAdmission.js';
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
@@ -125,6 +125,11 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
   // Stamp provenance before addTask so a blocked twin inherits it on revival
   // and any continuing perpetual drain can decide which lane to use.
   task.metadata = { ...(task.metadata || {}), ...onDemandRequestMetadata(request), ...(isDurableStitchRequest(request) ? { stitchOnDemandRequestId: request.id } : {}) };
+  if (isDurableStitchRequest(request)) {
+    const intendedTaskId = stitchOnDemandTaskId(request.id);
+    if (claim?.intendedTaskId !== intendedTaskId) throw new Error('Stitch request is missing its intended task receipt');
+    task.id = intendedTaskId;
+  }
   // The dequeue engine can exclude a completing task from duplicate detection
   // because agent:completed fires before its status is committed.
   const persisted = await addTask(task, 'internal', { raw: true, ...addTaskOptions, suppressDequeue: true });
@@ -133,8 +138,19 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
     activity.acceptedTaskId = persisted?.id || task.id;
     return { outcome: 'dispatch', spawnTask: task };
   }
+  if (isDurableStitchRequest(request) && persisted.id === task.id) {
+    if (!matchesOnDemandHandoffTask(persisted, request)) throw new Error('Stitch intended task identity conflicts with another row');
+    activity.acceptedTaskId = persisted.id;
+    return { outcome: 'duplicate', existingTask: persisted };
+  }
   if (persisted.status === 'blocked') {
-    // Explicit Run resumes a failure-blocked twin (#2614).
+    if (isDurableStitchRequest(request) && (persisted.metadata?.analysisType !== STITCH_EVALUATION_TASK_TYPE
+      || persisted.metadata?.app !== request.appId)) throw new Error('Stitch blocked task identity conflicts with another task type or app');
+    // Explicit Run resumes a failure-blocked twin (#2614). Record the exact
+    // alternate row before it can be revived or escape the working set.
+    if (isDurableStitchRequest(request) && !await bindStitchOnDemandTask(claim, persisted.id)) {
+      throw new Error('Stitch request lost its task revival receipt');
+    }
     const stored = await reviveBlockedTask(persisted.id, { priority: task.priority, metadata: task.metadata }, 'internal', { suppressDequeue: true });
     if (stored?.error || stored?.statusChanged) return { outcome: 'held' };
     activity.acceptedTaskId = stored?.id || persisted.id;
