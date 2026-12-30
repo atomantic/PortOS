@@ -83,6 +83,13 @@ it('maps stage create/delete races and preview of blank or missing templates', a
 
     const deletes = await race(() => request(app).delete('/api/prompts/example'));
     expect(outcomes(deletes)).toEqual(['200', ...Array(4).fill('404 NOT_FOUND')]);
+
+    // Hold the pre-check at "exists" to stand for an update that raced the delete.
+    const { app: staleApp } = makeApp({ ...service, getStage: () => ({ name: 'Example' }) });
+    for (const body of [{ model: 'new' }, { template: 'late body' }]) {
+      const late = await request(staleApp).put('/api/prompts/example').send(body);
+      expect([late.status, late.body.code]).toEqual([404, 'NOT_FOUND']);
+    }
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }

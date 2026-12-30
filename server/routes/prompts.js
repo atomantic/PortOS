@@ -15,7 +15,8 @@ import {
   promptPreviewBodySchema
 } from '../lib/promptValidation.js';
 
-const STAGE_ERROR_RESPONSES = {
+const PROMPT_ERROR_RESPONSES = {
+  PROMPT_VARIABLE_EXISTS: { status: 409, code: 'CONFLICT' },
   PROMPT_STAGE_EXISTS: { status: 409, code: 'CONFLICT' },
   PROMPT_STAGE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' },
   PROMPT_TEMPLATE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' }
@@ -23,8 +24,8 @@ const STAGE_ERROR_RESPONSES = {
 
 // The service re-checks inside its write queue, so a request that passed the
 // route's pre-check can still lose a race.
-function rethrowStageError(error) {
-  const response = STAGE_ERROR_RESPONSES[error.code];
+function rethrowPromptError(error) {
+  const response = PROMPT_ERROR_RESPONSES[error.code];
   if (response) throw new ServerError(error.message, response);
   throw error;
 }
@@ -65,12 +66,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
   // POST /api/prompts/variables - Create a variable
   router.post('/variables', asyncHandler(async (req, res) => {
     const { key, name, category, content } = validateRequest(promptVariableCreateBodySchema, req.body);
-    await promptsService.createVariable(key, { name, category, content }).catch((error) => {
-      if (error.code === 'PROMPT_VARIABLE_EXISTS') {
-        throw new ServerError(error.message, { status: 409, code: 'CONFLICT' });
-      }
-      throw error;
-    });
+    await promptsService.createVariable(key, { name, category, content }).catch(rethrowPromptError);
     res.json({ success: true, key });
   }));
 
@@ -110,7 +106,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
       throw new ServerError(`Stage ${stageName} already exists`, { status: 409, code: 'CONFLICT' });
     }
     const config = { name, description, model, returnsJson, variables };
-    await promptsService.createStage(stageName, config, template).catch(rethrowStageError);
+    await promptsService.createStage(stageName, config, template).catch(rethrowPromptError);
     res.json({ success: true, stageName });
   }));
 
@@ -127,10 +123,10 @@ export function createPortOSPromptsRoutes(aiToolkit) {
     const { template, ...config } = validateRequest(promptStageUpdateBodySchema, req.body ?? {});
 
     if (Object.keys(config).length > 0) {
-      await promptsService.updateStageConfig(req.params.stage, config);
+      await promptsService.updateStageConfig(req.params.stage, config).catch(rethrowPromptError);
     }
     if (template !== undefined) {
-      await promptsService.updateStageTemplate(req.params.stage, template);
+      await promptsService.updateStageTemplate(req.params.stage, template).catch(rethrowPromptError);
     }
     res.json({ success: true });
   }));
@@ -175,7 +171,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
     if (!promptsService.getStage(stageName)) {
       throw new ServerError('Stage not found', { status: 404 });
     }
-    await promptsService.deleteStage(stageName).catch(rethrowStageError);
+    await promptsService.deleteStage(stageName).catch(rethrowPromptError);
     res.json({ success: true });
   }));
 
@@ -185,7 +181,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
       throw new ServerError('Stage not found', { status: 404 });
     }
     const { testData } = validateRequest(promptPreviewBodySchema, req.body ?? {});
-    const preview = await promptsService.previewPrompt(req.params.stage, testData).catch(rethrowStageError);
+    const preview = await promptsService.previewPrompt(req.params.stage, testData).catch(rethrowPromptError);
     res.json({ preview });
   }));
 
