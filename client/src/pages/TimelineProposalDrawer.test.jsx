@@ -1,7 +1,9 @@
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
+import { resolvePlaybackLanes } from '../lib/videoTimelineModel';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import socket from '../services/socket';
 import cut from '../../../server/lib/fixtures/timelineProposalReview.json';
@@ -58,6 +60,7 @@ vi.mock('../services/apiTimelineProposals.js', () => ({
 }));
 
 const { default: VideoTimelineEditor } = await import('./VideoTimelineEditor');
+const { default: TimelineProposalCompare } = await import('./TimelineProposalCompare');
 const { showBoardUndoToast } = await import('../components/ui/BoardUndoToast.jsx');
 const { updateTimelineProject } = await import('../services/apiImageVideo');
 const { acceptTimelineProposal } = await import('../services/apiTimelineProposals.js');
@@ -362,6 +365,194 @@ describe('comparing', () => {
     expect(panel.getByText('Length: 0:12.00 to 0:10.00 (0:02.00 shorter)')).toBeInTheDocument();
     expect(panel.getByText(`${HOSTILE} and the reason`)).toBeInTheDocument();
     expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('updates slider, timecode, fade scrim, and overlays via DOM refs without per-frame React renders', async () => {
+    const seg = { _key: 's1', type: 'clip', clipId: IDS[0], inSec: 0, outSec: 6, fadeInSec: 5, fadeOutSec: 0, volume: 1 };
+    const overlay = { _key: 'o1', assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: 6, fadeInSec: 5, fadeOutSec: 0, x: 0.1, y: 0.1, width: 0.2 };
+    const lanes = { segments: [seg], overlays: [overlay], audio: { clipVolume: 1, tracks: [] } };
+    const proposed = { segments: [seg], overlays: [{ startSec: 0 }], audio: { tracks: [] } };
+    const metaFor = (id) => HISTORY.find((item) => item.id === id) ?? null;
+    const resolveLanes = (input) => resolvePlaybackLanes(input, { sourceDurationFor: () => 6, bedDurationFor: () => null });
+
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let rafCb = null;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { rafCb = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    let renders = 0;
+    const onRender = () => { renders += 1; };
+    const { container } = render(
+      <Profiler id="compare" onRender={onRender}>
+        <TimelineProposalCompare
+          lanes={lanes}
+          proposed={proposed}
+          resolveLanes={resolveLanes}
+          canvas="16:9"
+          finishing={{}}
+          metaFor={metaFor}
+          imageFor={() => null}
+          isSegmentMissing={() => false}
+          reportBedDuration={() => {}}
+          cue={null}
+        />
+      </Profiler>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Play' }));
+    renders = 0;
+
+    for (let tick = 1; tick <= 10; tick += 1) {
+      now = tick * 250; // 0.25s per tick -> 2.50s total, all inside the 6s clip
+      const cb = rafCb;
+      rafCb = null;
+      act(() => { cb(now); });
+    }
+
+    expect(renders).toBeLessThanOrEqual(2);
+    const range = screen.getByRole('slider', { name: 'Time in both cuts' });
+    expect(range).toHaveValue('2.5');
+    expect(range).toHaveAttribute('aria-valuetext', '0:02.50');
+    expect(screen.getByText('0:02.50')).toBeInTheDocument();
+    expect(screen.getByTestId('compare-overlay')).toHaveStyle({ opacity: '0.5' });
+    const scrim = container.querySelector('[aria-hidden="true"].bg-black');
+    expect(scrim).toHaveStyle({ opacity: '0.5' });
+  });
+
+  it('syncs discrete mid-clip silence transitions when an audio bed ends during playback', async () => {
+    const silentSeg = { _key: 's1', type: 'clip', clipId: IDS[0], inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 0 };
+    const bed = { _key: 'b1', assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 1, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
+    const lanes = { segments: [silentSeg], overlays: [], audio: { clipVolume: 1, tracks: [bed] } };
+    const proposed = { segments: [silentSeg], overlays: [], audio: { tracks: [{ startSec: 0 }] } };
+    const metaFor = (id) => HISTORY.find((item) => item.id === id) ?? null;
+    const resolveLanes = (input) => resolvePlaybackLanes(input, { sourceDurationFor: () => 4, bedDurationFor: () => 1 });
+
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let rafCb = null;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { rafCb = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    let renders = 0;
+    render(
+      <Profiler id="compare-silent" onRender={() => { renders += 1; }}>
+        <TimelineProposalCompare
+          lanes={lanes}
+          proposed={proposed}
+          resolveLanes={resolveLanes}
+          canvas="16:9"
+          finishing={{}}
+          metaFor={metaFor}
+          imageFor={() => null}
+          isSegmentMissing={() => false}
+          reportBedDuration={() => {}}
+          cue={null}
+        />
+      </Profiler>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Play' }));
+    renders = 0;
+
+    // 0.25s and 0.50s: bed is still active, no silence transition, zero renders.
+    for (const ms of [250, 500]) {
+      now = ms;
+      const cb = rafCb;
+      rafCb = null;
+      act(() => { cb(now); });
+    }
+    expect(renders).toBe(0);
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // 1.10s: bed ended, discrete silence transition commits once; 1.20s and 1.30s do not re-render.
+    for (const ms of [1100, 1200, 1300]) {
+      now = ms;
+      const cb = rafCb;
+      rafCb = null;
+      act(() => { cb(now); });
+    }
+    expect(renders).toBe(1);
+    expect(screen.getByText(/No sound here/)).toBeInTheDocument();
+  });
+
+  it('clears stale silence override when a failed audible clip recovers mid-playback past a bed end', async () => {
+    const audibleSeg = { _key: 's1', type: 'clip', clipId: IDS[0], inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 1 };
+    const bed = { _key: 'b1', assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 1, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
+    const lanes = { segments: [audibleSeg], overlays: [], audio: { clipVolume: 1, tracks: [bed] } };
+    const proposed = { segments: [audibleSeg], overlays: [], audio: { tracks: [{ startSec: 0 }] } };
+    const metaFor = (id) => HISTORY.find((item) => item.id === id) ?? null;
+    const resolveLanes = (input) => resolvePlaybackLanes(input, { sourceDurationFor: () => 4, bedDurationFor: () => 1 });
+
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let rafCb = null;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { rafCb = cb; return 1; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    let renders = 0;
+    render(
+      <Profiler id="compare-recovery" onRender={() => { renders += 1; }}>
+        <TimelineProposalCompare
+          lanes={lanes}
+          proposed={proposed}
+          resolveLanes={resolveLanes}
+          canvas="16:9"
+          finishing={{}}
+          metaFor={metaFor}
+          imageFor={() => null}
+          isSegmentMissing={() => false}
+          reportBedDuration={() => {}}
+          cue={null}
+        />
+      </Profiler>,
+    );
+
+    const stepTo = (ms) => {
+      now = ms;
+      const cb = rafCb;
+      rafCb = null;
+      act(() => { cb(now); });
+    };
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Play' }));
+    const video = screen.getByTestId('compare-video');
+
+    // Video fails while the 1s bed is still active: failure notice shows, bed still supplies sound.
+    stepTo(250);
+    fireEvent.error(video);
+    expect(screen.getAllByText(/Playback failed/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // Advance past the 1s bed end: discrete silentOverride becomes true.
+    stepTo(1100);
+    expect(screen.getByText(/No sound here/)).toBeInTheDocument();
+
+    // Recovered same clip fires loadeddata: both failure notice and silence label clear immediately.
+    fireEvent.loadedData(video);
+    expect(screen.queryByText(/Playback failed/)).toBeNull();
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // Subsequent rAF ticks stay audible without per-frame re-renders.
+    renders = 0;
+    stepTo(1200);
+    stepTo(1300);
+    expect(renders).toBe(0);
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+
+    // Failure after the bed has already ended immediately marks silence before the next rAF, and recovery clears it.
+    fireEvent.error(video);
+    expect(screen.getAllByText(/Playback failed/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/No sound here/)).toBeInTheDocument();
+    fireEvent.loadedData(video);
+    expect(screen.queryByText(/Playback failed/)).toBeNull();
+    expect(screen.queryByText(/No sound here/)).toBeNull();
+    renders = 0;
+    stepTo(1400);
+    expect(renders).toBe(0);
   });
 });
 
