@@ -413,6 +413,15 @@ describe('IP literal canonicalization (#27760)', () => {
     expect(isBlockedIngestHost('2606:4700:4700::1111')).toBe(false);
   });
 
+  it('decodes an IPv4 address carried by a NAT64, 6to4 or IPv4-translated literal', () => {
+    const blocked = ['64:ff9b::127.0.0.1', '64:ff9b:1::7f00:1', '2002:7f00:1::', '2002:7f00:1:0:0:0:0:1', '::ffff:0:127.0.0.1', '::ffff:100.100.100.200'];
+    const lan = ['64:ff9b::192.168.1.1', '2002:c0a8:101::1', '::ffff:0:10.0.0.1'];
+    const open = ['64:ff9b::93.184.216.34', '2002:5db8:d822::1', '::ffff:0:93.184.216.34', '2001:db8::7f00:1'];
+    for (const ip of blocked.flatMap(forms)) expect([isBlockedIngestHost(ip), isPrivateAddress(ip)], ip).toEqual([true, true]);
+    for (const ip of lan.flatMap(forms)) expect([isBlockedIngestHost(ip), isPrivateAddress(ip)], ip).toEqual([false, true]);
+    for (const ip of open.flatMap(forms)) expect([isBlockedIngestHost(ip), isPrivateAddress(ip)], ip).toEqual([false, false]);
+  });
+
   it('isPublicPinnedHost refuses blocked names and every private literal', () => {
     const hosts = ['', null, 'localhost', 'LocalHost.', 'sub.localhost', 'metadata.google.internal', '192.168.1.1.',
       ...privateLiterals.flatMap(forms)];
