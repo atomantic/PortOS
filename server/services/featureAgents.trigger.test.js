@@ -593,6 +593,59 @@ describe('triggerFeatureAgent', () => {
   });
 });
 
+describe('manual trigger keeps lastRunAt', () => {
+  const priorRun = '2026-12-01T00:00:00.000Z';
+  const saved = async () => JSON.parse(await readFile(dataPath(), 'utf8')).agents[0];
+  const seed = (fields) => writeFileSync(dataPath(), JSON.stringify({ version: 1, agents: [{ ...agent, lastRunAt: priorRun, ...fields }] }));
+  const recent = () => new Date(Date.now() - 60000).toISOString();
+
+  it.each([
+    ['continuous', { mode: 'continuous', pauseBetweenRunsMs: 3600000 }, {}],
+    ['interval', { mode: 'interval', intervalMs: 3600000 }, {}],
+    ['cron', { mode: 'cron', cronExpression: '0 0 1 1 *' }, { cronStartAt: '2025-12-30T00:00:00.000Z' }]
+  ])('a refused trigger on a %s agent leaves it not due ahead of schedule', async (_mode, schedule, extra) => {
+    const lastRunAt = recent();
+    writeFileSync(dataPath(), JSON.stringify({ version: 1, agents: [{ ...agent, lastRunAt, schedule, ...extra }] }));
+    forceSpawnTask.mockResolvedValueOnce({ error: 'NO_CAPACITY' });
+
+    const result = await triggerFeatureAgent(agent.id);
+
+    expect(result).toMatchObject({ triggered: false, reason: 'NO_CAPACITY' });
+    expect((await saved()).lastRunAt).toBe(lastRunAt);
+    expect(await getDueFeatureAgents()).toEqual([]);
+  });
+
+  it('keeps the prior lastRunAt while a forced run is queued and running', async () => {
+    seed({});
+    const result = await triggerFeatureAgent(agent.id);
+
+    expect(result).toMatchObject({ triggered: true, taskId: expect.any(String) });
+    expect((await saved()).currentAgentId).toBe(result.taskId);
+    expect((await saved()).lastRunAt).toBe(priorRun);
+  });
+
+  it('keeps the prior lastRunAt when a triggered run is stopped', async () => {
+    seed({});
+    await triggerFeatureAgent(agent.id);
+    await stopFeatureAgent(agent.id);
+
+    expect((await saved()).status).toBe('draft');
+    expect((await saved()).lastRunAt).toBe(priorRun);
+  });
+
+  it.each([
+    ['task:held', (taskId) => ({ taskId, reason: 'local endpoint at capacity' })],
+    ['agent:error', (taskId) => ({ taskId, error: 'worktree creation failed' })]
+  ])('keeps the prior lastRunAt when a triggered run is released by %s', async (event, payload) => {
+    seed({});
+    const first = await triggerFeatureAgent(agent.id);
+    cosEvents.emit(event, payload(first.taskId));
+    await vi.waitFor(async () => expect((await saved()).currentAgentId).toBeNull());
+
+    expect((await saved()).lastRunAt).toBe(priorRun);
+  });
+});
+
 describe('pending task pointer when dispatch never spawns', () => {
   const pointer = async () => JSON.parse(await readFile(dataPath(), 'utf8')).agents[0].currentAgentId;
 

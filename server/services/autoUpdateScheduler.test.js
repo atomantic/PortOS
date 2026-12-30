@@ -587,6 +587,20 @@ describe('checkout readiness gate', () => {
     expect(deps.prepareRepo).not.toHaveBeenCalled();
   });
 
+  // #27921: a refused origin fetch is an outage, not a checkout problem. No
+  // agent for it, no launch, no cooldown stamp, and no "up to date" claim.
+  it('stands down as fetch-failed without queuing a repair, launching, or stamping lastRunAt', async () => {
+    deps.readRepo.mockResolvedValue({ ready: false, needsAgent: false, reasons: ['fetch-failed'], summary: 'could not fetch from origin', repairable: [], ahead: null, behind: null });
+    deps.queueRepair.mockResolvedValue({ id: 'task-1' });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'fetch-failed' });
+    expect(deps.recordRuntime).toHaveBeenCalledWith({ lastSkip: expect.objectContaining({ reason: 'fetch-failed', detail: 'could not fetch from origin' }) });
+    expect(deps.recordRuntime).toHaveBeenCalledWith({ repairSettle: null });
+    expect(deps.queueRepair).not.toHaveBeenCalled();
+    expect(deps.prepareRepo).not.toHaveBeenCalled();
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+    expect(deps.recordRuntime).not.toHaveBeenCalledWith(expect.objectContaining({ lastRunAt: expect.any(String) }));
+  });
+
   it('leaves the agent unqueued when the user switched that off', async () => {
     deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, minIntervalHours: 6, resolveBlockersWithAgent: false } });
     deps.readRepo.mockResolvedValue(notReady);

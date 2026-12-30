@@ -210,6 +210,24 @@ describe('update repo readiness', () => {
     expect(verdict).toMatchObject({ ready: true, needsAgent: false, branch: 'main', defaultBranch: 'main', reasons: [], repairable: [] });
   });
 
+  // An outage must never read as "nothing to update to": the stale
+  // refs/remotes/origin/main below still equals HEAD, so only the refused fetch
+  // can tell the difference. The verdict must name that and carry no counts.
+  it('refuses with fetch-failed, not stale counts, when the origin fetch fails', async () => {
+    const repo = makeRepo();
+    git(repo, 'remote', 'set-url', 'origin', join(tmpdir(), 'portos-missing-origin-for-test.git'));
+    const verdict = await checkUpdateRepoReadiness({ repoPath: repo, fetch: true });
+    expect(verdict).toMatchObject({ ready: false, needsAgent: false, reasons: ['fetch-failed'], repairable: [], ahead: null, behind: null });
+    expect(verdict.summary).toBe('could not fetch from origin');
+    expect(JSON.stringify(verdict)).not.toContain('portos-missing-origin-for-test');
+  });
+
+  it('does not fetch, and so does not refuse on a fetch failure, for a status read', async () => {
+    const repo = makeRepo();
+    git(repo, 'remote', 'set-url', 'origin', join(tmpdir(), 'portos-missing-origin-for-test.git'));
+    expect(await checkUpdateRepoReadiness({ repoPath: repo, fetch: false })).toMatchObject({ ready: true, reasons: [] });
+  });
+
   // Uncommitted work is the case the whole gate exists for: update.sh would
   // stash it and print recovery instructions nobody is there to read.
   it('refuses uncommitted work and escalates it rather than repairing it', async () => {

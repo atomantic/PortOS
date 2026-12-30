@@ -1,7 +1,8 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
+import { pinPlatform } from '../lib/testHelper.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
 // The update contract: refusals happen before anything is downloaded, nvm gets
@@ -9,29 +10,41 @@ import { dirname, join } from 'node:path';
 // restart that actually launches.
 
 const TMP = mkdtempSync(join(tmpdir(), 'node-runtime-'));
-const NVM_DIR = join(TMP, 'nvm');
+// `.nvm` so the LaunchAgent rewrite recognizes these as nvm paths.
+const NVM_DIR = join(TMP, '.nvm');
 const ENV_PATH = join(TMP, '.env');
 mkdirSync(NVM_DIR, { recursive: true });
 writeFileSync(join(NVM_DIR, 'nvm.sh'), '# fixture\n');
 
 const mocks = vi.hoisted(() => ({
+  home: null,
+  failEnvWrite: false,
   activity: { idle: true, blockers: [] },
   runStreamingCommand: vi.fn(),
   startPortosSelfUpdate: vi.fn(),
   checkPortosUpdatePreflight: vi.fn(),
 }));
 
+// Keeps the LaunchAgent reads and writes away from the real home directory.
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, homedir: () => mocks.home ?? actual.homedir() };
+});
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: mocks.runStreamingCommand }));
 vi.mock('./activeProcessing.js', () => ({ getSystemActivity: async () => ({ activity: mocks.activity }) }));
 vi.mock('./updatePreflight.js', () => ({ checkPortosUpdatePreflight: mocks.checkPortosUpdatePreflight }));
 vi.mock('./portosSelfUpdate.js', () => ({ startPortosSelfUpdate: mocks.startPortosSelfUpdate }));
+vi.mock('./softwareHistory.js', () => ({ recordSoftwareMaintenance: async () => {} }));
 vi.mock('./pm2.js', () => ({ getDaemonIdentity: async () => ({ pm2Version: '7.0.4', nodeVersion: '26.0.0' }) }));
 vi.mock('../lib/portosEnv.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
     readPortosEnvValue: (key) => actual.readPortosEnvValue(key, ENV_PATH),
-    upsertPortosEnvLine: (key, value) => actual.upsertPortosEnvLine(key, value, ENV_PATH),
+    upsertPortosEnvLine: async (key, value) => {
+      if (mocks.failEnvWrite) throw new Error('disk full');
+      return actual.upsertPortosEnvLine(key, value, ENV_PATH);
+    },
   };
 });
 
@@ -43,6 +56,7 @@ const [major, minor, patch] = running.slice(1).split('.').map(Number);
 const NEXT = `v${major}.${minor}.${patch + 1}`;
 const nodeBinary = join(NVM_DIR, 'versions', 'node', NEXT, 'bin', 'node');
 const io = recordingOperatorIo();
+mocks.home = TMP;
 
 const readPin = () => readFileSync(ENV_PATH, 'utf8');
 
@@ -59,6 +73,7 @@ async function runNodeUpdate(options = {}) {
 }
 
 beforeEach(() => {
+  mocks.failEnvWrite = false;
   process.env.NVM_DIR = NVM_DIR;
   __testing.resetNodeRuntimeCaches();
   writeFileSync(ENV_PATH, 'PGMODE=docker\n');
@@ -179,5 +194,109 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
     expect(emit).toHaveBeenCalledWith('portos:update:error', expect.anything());
 
     expect(process.env.PORTOS_NODE_INTERPRETER).toBeUndefined();
+  });
+
+  it('forwards the busy acknowledgement to the restart preflight and the launch', async () => {
+    await runNodeUpdate({ acknowledgeBusy: true });
+
+    expect(mocks.checkPortosUpdatePreflight).toHaveBeenCalledTimes(2);
+    expect(mocks.checkPortosUpdatePreflight).toHaveBeenLastCalledWith({ acknowledgeFork: true, acknowledgeInterruption: true });
+    expect(mocks.startPortosSelfUpdate).toHaveBeenCalledWith(expect.objectContaining({ acknowledgeInterruption: true }));
+  });
+
+  it('does not acknowledge an interruption the owner did not', async () => {
+    await runNodeUpdate();
+
+    expect(mocks.checkPortosUpdatePreflight).toHaveBeenLastCalledWith({ acknowledgeFork: true, acknowledgeInterruption: false });
+    expect(mocks.startPortosSelfUpdate.mock.calls[0][0]).not.toHaveProperty('acknowledgeInterruption');
+  });
+
+  describe('after the launch', () => {
+    const oldBinary = join(NVM_DIR, 'versions', 'node', running, 'bin', 'node');
+    const agentPath = join(TMP, 'Library', 'LaunchAgents', `pm2.${userInfo().username}.plist`);
+    const oldAgent = `<string>${dirname(oldBinary)}:/usr/bin</string>`;
+    let completion;
+    let restorePlatform;
+
+    beforeEach(() => {
+      restorePlatform = pinPlatform('darwin');
+      mkdirSync(dirname(agentPath), { recursive: true });
+      writeFileSync(agentPath, oldAgent);
+      writeFileSync(ENV_PATH, `PORTOS_NODE_INTERPRETER=${oldBinary}\n`);
+      process.env.PORTOS_NODE_INTERPRETER = oldBinary;
+      completion = Promise.withResolvers();
+      mocks.startPortosSelfUpdate.mockResolvedValue({ started: true, completion: completion.promise });
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      restorePlatform();
+      rmSync(agentPath, { force: true });
+      vi.restoreAllMocks();
+    });
+
+    const expectRestored = () => vi.waitFor(() => {
+      expect(readPin()).toContain(`PORTOS_NODE_INTERPRETER=${oldBinary}`);
+      expect(process.env.PORTOS_NODE_INTERPRETER).toBe(oldBinary);
+      expect(readFileSync(agentPath, 'utf8')).toBe(oldAgent);
+    });
+    const settled = () => new Promise((resolve) => setImmediate(resolve));
+    const expectKept = () => {
+      expect(readPin()).toContain(`PORTOS_NODE_INTERPRETER=${nodeBinary}`);
+      expect(process.env.PORTOS_NODE_INTERPRETER).toBe(nodeBinary);
+      expect(readFileSync(agentPath, 'utf8')).toContain(dirname(nodeBinary));
+    };
+
+    it('restores the pin and the LaunchAgent when the update fails', async () => {
+      await runNodeUpdate();
+      expectKept();
+
+      completion.resolve({ success: false, failedStep: 'starting' });
+      await expectRestored();
+    });
+
+    it('restores them when the update cannot be observed to the end', async () => {
+      await runNodeUpdate();
+      completion.reject(new Error('supervisor lost'));
+      await expectRestored();
+    });
+
+    it.each([
+      ['succeeded', { success: true }],
+      ['was superseded', { success: false, superseded: true }],
+      ['has an unknown outcome', { success: false, uncertain: true }],
+    ])('keeps the pin when the update %s', async (_name, outcome) => {
+      await runNodeUpdate();
+      completion.resolve(outcome);
+      await settled();
+      expectKept();
+    });
+
+    it('leaves a newer pin and its LaunchAgent alone', async () => {
+      await runNodeUpdate();
+      const newer = join(NVM_DIR, 'versions', 'node', 'v99.0.0', 'bin', 'node');
+      writeFileSync(ENV_PATH, `PORTOS_NODE_INTERPRETER=${newer}\n`);
+      process.env.PORTOS_NODE_INTERPRETER = newer;
+      writeFileSync(agentPath, dirname(newer));
+
+      completion.resolve({ success: false });
+      await settled();
+
+      expect(readPin()).toContain(newer);
+      expect(process.env.PORTOS_NODE_INTERPRETER).toBe(newer);
+      expect(readFileSync(agentPath, 'utf8')).toBe(dirname(newer));
+    });
+
+    it('still restores the rest when one rollback step fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await runNodeUpdate();
+      mocks.failEnvWrite = true;
+
+      completion.resolve({ success: false });
+
+      await vi.waitFor(() => expect(readFileSync(agentPath, 'utf8')).toBe(oldAgent));
+      expect(process.env.PORTOS_NODE_INTERPRETER).toBe(oldBinary);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('disk full'));
+    });
   });
 });

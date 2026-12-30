@@ -363,3 +363,59 @@ describe('Feature agent quiet hours', () => {
     })));
   });
 });
+
+describe('Feature agent app selection', () => {
+  const activeApps = [{ id: 'app-active', name: 'Active App' }];
+  const savedAgent = { id: 'saved-agent', name: 'Saved', description: 'Maintain the app', appId: 'app-archived' };
+  const appSelect = () => screen.getByLabelText('App');
+
+  it('keeps a saved app that is no longer in the list selected so config edits can save', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: savedAgent.id });
+    render(<ConfigTab agent={savedAgent} apps={activeApps} />);
+    expect(appSelect()).toHaveValue('app-archived');
+    expect(appSelect().validity.valid).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Run mode'), { target: { value: 'standby' } });
+    expect(screen.getByLabelText('App').closest('form').checkValidity()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith(savedAgent.id, expect.objectContaining({
+      appId: 'app-archived',
+      autonomyLevel: 'standby',
+    })));
+  });
+
+  it('keeps the saved app selectable when apps failed to load (empty list)', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: savedAgent.id });
+    render(<ConfigTab agent={savedAgent} apps={[]} />);
+    expect(appSelect()).toHaveValue('app-archived');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith(savedAgent.id, expect.objectContaining({
+      appId: 'app-archived',
+    })));
+  });
+
+  it('lets the user switch to an active app and back to the saved app', async () => {
+    api.updateFeatureAgent.mockResolvedValue({ id: savedAgent.id });
+    render(<ConfigTab agent={savedAgent} apps={activeApps} />);
+    fireEvent.change(appSelect(), { target: { value: 'app-active' } });
+    fireEvent.change(appSelect(), { target: { value: 'app-archived' } });
+    expect(appSelect()).toHaveValue('app-archived');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Config' }));
+    await waitFor(() => expect(api.updateFeatureAgent).toHaveBeenCalledWith(savedAgent.id, expect.objectContaining({
+      appId: 'app-archived',
+    })));
+  });
+
+  it('still requires choosing an active app when creating', async () => {
+    render(<ConfigTab isCreate apps={activeApps} />);
+    await act(async () => {});
+    expect(appSelect()).toHaveValue('');
+    expect(appSelect()).toBeRequired();
+    expect(appSelect().validity.valid).toBe(false);
+    expect(screen.queryByRole('option', { name: /unavailable/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Maintain it' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    expect(api.createFeatureAgent).not.toHaveBeenCalled();
+  });
+});

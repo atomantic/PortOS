@@ -492,7 +492,6 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
         const target = data.agents.find(candidate => candidate.id === featureAgentId);
         if (!target) return null;
         target.currentAgentId = persisted.id;
-        if (force) target.lastRunAt = null;
         target.updatedAt = new Date().toISOString();
         await writeData(data);
         pendingTaskToAgentId.set(persisted.id, featureAgentId);

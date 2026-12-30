@@ -426,7 +426,7 @@ async function assertIdleForRestart({ acknowledgeBusy = false, action } = {}) {
   const { checkPortosUpdatePreflight } = await import('./updatePreflight.js');
   // A fork's own main is what it runs; a runtime switch is not the moment to
   // demand a fork sync.
-  await checkPortosUpdatePreflight({ acknowledgeFork: true });
+  await checkPortosUpdatePreflight({ acknowledgeFork: true, acknowledgeInterruption: acknowledgeBusy });
 }
 
 const childEnvFor = (nodeBinary) => withNodeBinOnPath(withoutServerSecretsEnv(process.env), nodeBinary);
@@ -460,9 +460,25 @@ async function installGlobalPm2(emit, nodeBinary, version) {
 const nodeVersionOf = (nodeBinary) => nodeBinary.match(/(v\d+\.\d+\.\d+)/)?.[1] || 'current';
 
 /**
+ * Put back the pin and boot script that pointed at `nodeBinary`. Runs outside the
+ * request lifecycle too, so it logs each failed step and never rejects.
+ */
+async function rollbackPin({ nodeBinary, previous, previousExported, undoStartup }) {
+  const warn = (what) => (error) => console.warn(`⚠️ Could not restore ${what}: ${error.message}`);
+  // A later update may have pinned another Node since; its pin and boot script stay.
+  if (!nodeBinary || readPortosEnvValue(NODE_INTERPRETER_ENV_KEY) !== nodeBinary) return;
+  if (previousExported === undefined) delete process.env[NODE_INTERPRETER_ENV_KEY];
+  else process.env[NODE_INTERPRETER_ENV_KEY] = previousExported;
+  await upsertPortosEnvLine(NODE_INTERPRETER_ENV_KEY, previous ?? '').catch(warn('the previous Node pin'));
+  await undoStartup?.().catch(warn('the pm2 LaunchAgent'));
+}
+
+/**
  * Pin PortOS to `nodeBinary` and run the restart lifecycle on it. Restores the
- * previous pin when the launch is refused, so a later plain restart never picks
- * up a runtime whose native modules were not rebuilt.
+ * previous pin when the launch is refused or the launched update fails, so a
+ * later plain restart never picks up a runtime whose native modules were not
+ * rebuilt. A failure after the update stopped PortOS is not seen here: this
+ * process is gone by then.
  */
 async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, applyPm2Privacy = false }) {
   await assertIdleForRestart({ acknowledgeBusy, action: nodeBinary ? undefined : PM2_RESTART_ACTION });
@@ -486,19 +502,21 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
       .catch((error) => { console.warn(`⚠️ Could not update the pm2 LaunchAgent: ${error.message}`); return null; })
     : null;
   const { startPortosSelfUpdate } = await import('./portosSelfUpdate.js');
-  // A refused launch puts the pin and the boot script back together, so boot
-  // never starts a Node PortOS is not running on.
-  await startPortosSelfUpdate({
+  const rollback = () => rollbackPin({ nodeBinary, previous, previousExported, undoStartup });
+  const launch = await startPortosSelfUpdate({
     io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh', ...(applyPm2Privacy ? { applyPm2Privacy } : {}),
+    ...(acknowledgeBusy ? { acknowledgeInterruption: true } : {}),
   }).catch(async (error) => {
-    if (nodeBinary) {
-      await upsertPortosEnvLine(NODE_INTERPRETER_ENV_KEY, previous ?? '');
-      if (previousExported === undefined) delete process.env[NODE_INTERPRETER_ENV_KEY];
-      else process.env[NODE_INTERPRETER_ENV_KEY] = previousExported;
-    }
-    await undoStartup?.().catch((undoError) => console.warn(`⚠️ Could not restore the pm2 LaunchAgent: ${undoError.message}`));
+    await rollback();
     throw error;
   });
+  // A launched update can still fail: the supervisor may refuse or exit before it
+  // restarts PortOS. Not awaited, because a successful one outlives this process.
+  // An `uncertain` update may still be running on the new pin, so it keeps it.
+  launch.completion?.then(
+    (outcome) => (outcome?.success || outcome?.superseded || outcome?.uncertain ? undefined : rollback()),
+    rollback,
+  );
 }
 
 function launchJob(kind, io, work, { restart = true, record }) {

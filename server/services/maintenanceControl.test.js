@@ -1,5 +1,5 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rmSync, watch } from 'node:fs';
 
 const gate = vi.hoisted(() => ({ root: null, admission: null, notify: null }));
@@ -205,5 +205,84 @@ describe('maintenance completion recovery wake-up', () => {
     await vi.waitFor(() => expect(resumeWork.queue).toHaveBeenCalledOnce());
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('fixture replay failure'));
     warn.mockRestore();
+  });
+});
+
+describe('maintenance watcher re-arm from the readiness tick', () => {
+  // The 15 s disk tick is created once per module instance under whichever clock
+  // is active then. Load a fresh instance so this block owns its fake clock.
+  let bind; let getWatcher; let fsWatch; let statusSpies = [];
+  const failWatch = () => fsWatch.mockImplementationOnce(() => { throw new Error('ENOSPC: no inotify watches'); });
+  // Status reads resolve in microtasks so fake-timer ticks settle deterministically.
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  const tick = async () => { await vi.advanceTimersByTimeAsync(15_000); await flush(); };
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ bindMaintenanceIo: bind, _getMaintenanceWatcher: getWatcher } = await import('./maintenanceControl.js'));
+    ({ watch: fsWatch } = await import('node:fs'));
+    const admission = gate.admission;
+    statusSpies = [
+      vi.spyOn(admission, 'statusAsync').mockImplementation(async () => admission.status()),
+      vi.spyOn(admission, 'agentDiskPressureAsync').mockImplementation(async () => admission.agentDiskPressure()),
+    ];
+    vi.useFakeTimers();
+    bind(io);
+  });
+  afterEach(() => { for (const spy of statusSpies) spy.mockRestore(); });
+
+  it('re-attaches a lost watcher on the next 15 s tick and logs the outage and recovery once', async () => {
+    const lostWatcher = getWatcher();
+    expect(lostWatcher).not.toBeNull();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    lostWatcher.emit('error', new Error('EPERM: operation not permitted'));
+    expect(getWatcher()).toBeNull();
+
+    // First two ticks: attach fails. The poll survives and logs nothing new.
+    failWatch();
+    failWatch();
+    await tick();
+    await tick();
+    expect(getWatcher()).toBeNull();
+    // The error event already logged this outage; failed retries stay silent.
+    expect(error).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('watcher error'));
+
+    // Third tick re-attaches without any manual bindMaintenanceIo call.
+    await tick();
+    expect(getWatcher()).not.toBeNull();
+    expect(error).toHaveBeenCalledOnce();
+    expect(log.mock.calls.filter(([line]) => String(line).includes('re-attached'))).toHaveLength(1);
+    error.mockRestore();
+    log.mockRestore();
+  });
+
+  it('emits a cross-process change that happened during the outage once, and only when status moved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const waiting = vi.fn();
+    gate.admission.events.on('changed', waiting);
+    const changedCount = () => count('maintenance:changed');
+    try {
+      const before = changedCount();
+      getWatcher().emit('error', new Error('EPERM'));
+      // The change lands between the error and the first tick, with no journal event delivered here.
+      const { hold } = createMaintenanceAdmission(gate.root).begin({ reason: 'outage fixture', owner: 'fixture' });
+      await tick();
+      expect(getWatcher()).not.toBeNull();
+      expect(waiting).toHaveBeenCalledOnce();
+      expect(waiting).toHaveBeenCalledWith(expect.objectContaining({ state: 'ready', hold: expect.objectContaining({ id: hold.id }) }));
+      expect(changedCount()).toBe(before + 1);
+
+      // A later tick with no state or revision change emits nothing.
+      await tick();
+      await tick();
+      expect(waiting).toHaveBeenCalledOnce();
+      expect(changedCount()).toBe(before + 1);
+      gate.admission.resume({ id: hold.id, revision: hold.revision });
+    } finally {
+      gate.admission.events.off('changed', waiting);
+      log.mockRestore();
+    }
   });
 });
