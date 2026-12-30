@@ -58,6 +58,7 @@ export function useIssueRunSettings(appId, { aggregate = false, enabled = true }
     }
   }, [claimReviewers?.prCompletion, prCompletionTouched]);
   const [reviewOverrides, setReviewOverrides] = useState({});
+  const [draftReviewOverrides, setDraftReviewOverrides] = useState(null);
   const [showReviewOverride, setShowReviewOverride] = useState(false);
   const reviewerModelOptions = useReviewerModelOptions({ enabled: enabled && (!aggregate || showReviewOverride) });
   // A claim needs someone it can wait on: a non-Copilot AI reviewer or a
@@ -66,15 +67,15 @@ export function useIssueRunSettings(appId, { aggregate = false, enabled = true }
     && Array.isArray(reviewOverrides.reviewers)
     && !reviewOverrides.reviewers.some(reviewer => reviewer !== 'copilot')
     && !(reviewOverrides.usernames ?? claimReviewers?.usernames ?? []).length;
-  const [showSettings, setShowSettings] = useState(aggregate);
-  // An invalid or active review override must never hide behind the collapsed summary.
-  // Overrides only render (and apply) under a policy that runs reviewers, so only they can lock the panel open.
-  const settingsForcedOpen = prCompletionReviews(prCompletion)
-    && (invalidReviewOverride || Object.keys(reviewOverrides).length > 0);
+  const [showSettings, setShowSettings] = useState(false);
+  // An invalid committed review override must never hide behind the collapsed summary
+  // because it disables Claim buttons. Valid overrides appear in the summary, so Hide stays available.
+  const settingsForcedOpen = prCompletionReviews(prCompletion) && invalidReviewOverride;
   const settingsOpen = showSettings || settingsForcedOpen;
   useEffect(() => {
     setOverrideContext('');
     setReviewOverrides({});
+    setDraftReviewOverrides(null);
     setShowReviewOverride(false);
     setPrCompletion(aggregate ? '' : DEFAULT_PR_COMPLETION);
     setPrCompletionTouched(false);
@@ -84,7 +85,8 @@ export function useIssueRunSettings(appId, { aggregate = false, enabled = true }
     aggregate, picker, pin: picker.pin, overrideContext, setOverrideContext, claimReviewers,
     contextOverLimit: isTextOverLimit(overrideContext, ISSUE_CONTEXT_LIMIT),
     prCompletion, setPrCompletion, prCompletionTouched, setPrCompletionTouched,
-    reviewOverrides, setReviewOverrides, reviewerModelOptions, invalidReviewOverride,
+    reviewOverrides, setReviewOverrides, draftReviewOverrides, setDraftReviewOverrides,
+    reviewerModelOptions, invalidReviewOverride,
     showReviewOverride, setShowReviewOverride, setShowSettings, settingsForcedOpen, settingsOpen
   };
 }
@@ -93,7 +95,8 @@ export default function IssueRunSettingsBar({ settings }) {
   const {
     aggregate, picker, overrideContext, setOverrideContext, claimReviewers,
     prCompletion, setPrCompletion, setPrCompletionTouched, reviewOverrides,
-    setReviewOverrides, reviewerModelOptions, invalidReviewOverride, showReviewOverride,
+    setReviewOverrides, draftReviewOverrides, setDraftReviewOverrides,
+    reviewerModelOptions, invalidReviewOverride, showReviewOverride,
     setShowReviewOverride, setShowSettings, settingsForcedOpen, settingsOpen
   } = settings;
   const runSettingsId = useId();
@@ -130,9 +133,28 @@ export default function IssueRunSettingsBar({ settings }) {
     overrideContext.trim() ? '+ context' : null,
   ].filter(Boolean).join(' · ');
 
+  const handleReviewOverrideChange = (next) => {
+    setDraftReviewOverrides(null);
+    setReviewOverrides(next);
+  };
+  const handleResetReviewOverrides = () => {
+    setReviewOverrides({});
+    setDraftReviewOverrides(null);
+    if (aggregate) setShowReviewOverride(false);
+  };
+  const handleToggleReviewOverride = () => {
+    if (showReviewOverride) {
+      setDraftReviewOverrides(null);
+      setShowReviewOverride(false);
+      return;
+    }
+    setDraftReviewOverrides(aggregate && !hasOverrides ? emptyReviewRoster() : null);
+    setShowReviewOverride(true);
+  };
+
   return (
     <div className="px-3 py-2 bg-port-card border border-port-border rounded-lg space-y-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex items-center gap-x-2.5 gap-y-1">
         <Bot size={14} className="text-port-text-muted shrink-0" />
         <span data-testid="run-settings-summary" className="flex-1 min-w-0 text-xs text-port-text break-words">{runSettingsSummary}</span>
         {!settingsForcedOpen && (
@@ -141,7 +163,7 @@ export default function IssueRunSettingsBar({ settings }) {
             aria-expanded={settingsOpen}
             aria-controls={runSettingsId}
             onClick={() => setShowSettings(value => !value)}
-            className="text-xs text-port-accent hover:underline shrink-0"
+            className="inline-flex items-center justify-center min-h-11 min-w-11 sm:min-h-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 text-xs text-port-accent hover:underline shrink-0"
           >
             {settingsOpen ? 'Hide' : 'Change'}
           </button>
@@ -170,7 +192,7 @@ export default function IssueRunSettingsBar({ settings }) {
                 <span className={RUN_FIELD_LABEL}>Reviewers</span>
                 <span className="flex-1" />
                 {hasOverrides && (
-                  <button type="button" aria-label="Use configured reviewers" onClick={() => { setReviewOverrides({}); if (aggregate) setShowReviewOverride(false); }} className="text-xs text-port-accent hover:underline min-h-7">
+                  <button type="button" aria-label="Use configured reviewers" onClick={handleResetReviewOverrides} className="text-xs text-port-accent hover:underline min-h-7">
                     Reset
                   </button>
                 )}
@@ -178,10 +200,7 @@ export default function IssueRunSettingsBar({ settings }) {
                   type="button"
                   aria-expanded={showReviewOverride}
                   aria-label={showReviewOverride ? 'Done editing reviewers' : aggregate && !hasOverrides ? 'Override reviewers for all apps' : 'Edit reviewers'}
-                  onClick={() => {
-                    if (aggregate && !hasOverrides) setReviewOverrides(emptyReviewRoster());
-                    setShowReviewOverride(value => !value);
-                  }}
+                  onClick={handleToggleReviewOverride}
                   className="text-xs text-port-accent hover:underline min-h-7"
                 >
                   {showReviewOverride ? 'Done' : aggregate && !hasOverrides ? 'Override' : 'Edit'}
@@ -198,7 +217,7 @@ export default function IssueRunSettingsBar({ settings }) {
               )}
               {aggregate && hasOverrides && <p className="text-xs text-port-text-muted">This preferred reviewer roster applies to Claims that run review. System fallback tiers still apply.</p>}
               {showReviewOverride && (
-                <ClaimReviewOverride defaults={reviewerDefaults} overrides={reviewOverrides} onChange={setReviewOverrides} modelOptions={reviewerModelOptions} />
+                <ClaimReviewOverride defaults={reviewerDefaults} overrides={draftReviewOverrides ?? reviewOverrides} onChange={handleReviewOverrideChange} modelOptions={reviewerModelOptions} />
               )}
             </div>
           )}

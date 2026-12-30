@@ -17,7 +17,12 @@ it('says what the picked choice does and explains every choice behind the info i
     expect(select).toHaveAccessibleDescription(description);
   }
 
-  fireEvent.click(screen.getByRole('button', { name: 'What each choice does' }));
+  const infoButton = screen.getByRole('button', { name: 'What each choice does' });
+  expect(infoButton.className).toContain('min-h-[44px]');
+  expect(infoButton.className).toContain('min-w-[44px]');
+  expect(infoButton.className).not.toContain('-my-[15px]');
+  expect(select.parentElement).toContainElement(infoButton);
+  fireEvent.click(infoButton);
   const help = within(screen.getByRole('tooltip'));
   expect(help.getAllByRole('term').map(term => term.textContent)).toEqual(CLAIM_PR_COMPLETION_OPTIONS.map(option => option.label));
   expect(help.getAllByRole('definition').map(definition => definition.textContent)).toEqual(CLAIM_PR_COMPLETION_OPTIONS.map(option => option.description));

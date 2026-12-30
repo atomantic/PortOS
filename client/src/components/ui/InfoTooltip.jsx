@@ -37,6 +37,7 @@ export default function InfoTooltip({
   iconSize = 14,
   align = 'center',
   placement = 'above',
+  flush = false,
 }) {
   const [pinned, setPinned] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -101,7 +102,7 @@ export default function InfoTooltip({
         }}
         onFocus={onFocus}
         onBlur={onBlur}
-        className="inline-flex shrink-0 items-center justify-center min-h-[44px] min-w-[44px] -my-[15px] rounded text-gray-500 transition-colors hover:text-gray-300 focus:text-gray-300 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent"
+        className={`inline-flex shrink-0 items-center justify-center min-h-[44px] min-w-[44px] ${flush ? '' : '-my-[15px] '}rounded text-gray-500 transition-colors hover:text-gray-300 focus:text-gray-300 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-port-accent`}
       >
         <Info size={iconSize} aria-hidden="true" />
       </button>

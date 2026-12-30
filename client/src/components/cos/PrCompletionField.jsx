@@ -16,9 +16,12 @@ export default function PrCompletionField({
   const helpId = `${id}-help`;
   return (
     <div className={className}>
-      <div className="mb-1 flex items-center">
-        <label htmlFor={id} className={labelClassName}>{label}</label>
-        <InfoTooltip label="What each choice does" placement="below" align="start" width={340}>
+      <label htmlFor={id} className={`mb-1 block ${labelClassName}`}>{label}</label>
+      <div className="flex items-center gap-1">
+        <select id={id} value={value} disabled={disabled} aria-describedby={helpId} onChange={event => onChange(event.target.value)} className={`min-w-0 ${selectClassName}`}>
+          {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        <InfoTooltip label="What each choice does" placement="below" align="end" width={340} flush>
           <dl className="space-y-2">
             {options.map(option => (
               <div key={option.value}>
@@ -29,9 +32,6 @@ export default function PrCompletionField({
           </dl>
         </InfoTooltip>
       </div>
-      <select id={id} value={value} disabled={disabled} aria-describedby={helpId} onChange={event => onChange(event.target.value)} className={selectClassName}>
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
       <p id={helpId} className="mt-1 text-xs text-port-text-muted">
         {options.find(option => option.value === value)?.description}
         {children}
