@@ -1,7 +1,8 @@
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
 import { RefreshCw } from '../../../icons';
 import { streakGlyph } from '../../../../lib/streakGlyph.js';
 import { MORSE_MATERIAL_MODES } from '../../../../lib/morsePractice.js';
+import InlineConfirmRow from '../../../ui/InlineConfirmRow';
 import ListLoadError from '../../../ui/ListLoadError';
 import { KOCH_ORDER } from './morseData';
 
@@ -34,6 +35,8 @@ function SliderRow({ label, value, min, max, step = 1, onChange, suffix = '', hi
 export default function MorseSettingsPanel({ prefs, updatePrefs, onResetProgress, trainingStats, progress, levelState, onRetryLevel }) {
   const adaptiveId = useId();
   const materialId = useId();
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const resetButtonRef = useRef(null);
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
       <SliderRow
@@ -106,13 +109,33 @@ export default function MorseSettingsPanel({ prefs, updatePrefs, onResetProgress
             <> · Targeted: <span className="text-white font-mono">{progress.practiceAccuracy.targeted.accuracy}%</span> vs coverage <span className="text-white font-mono">{progress.practiceAccuracy.coverage.accuracy == null ? '—' : `${progress.practiceAccuracy.coverage.accuracy}%`}</span></>
           )}
         </div>
-        <button
-          onClick={onResetProgress}
-          className="flex items-center gap-1 pointer-coarse:min-h-11 text-gray-400 hover:text-port-error transition-colors"
-        >
-          <RefreshCw size={12} /> Reset progress
-        </button>
+        {!confirmingReset && (
+          <button
+            ref={resetButtonRef}
+            type="button"
+            onClick={() => setConfirmingReset(true)}
+            className="flex items-center gap-1 pointer-coarse:min-h-11 text-gray-400 hover:text-port-error transition-colors"
+          >
+            <RefreshCw size={12} /> Reset progress
+          </button>
+        )}
       </div>
+      {confirmingReset && (
+        <InlineConfirmRow
+          className="sm:col-span-3"
+          tone="error"
+          autoFocus
+          dismissOnEscape
+          returnFocusRef={resetButtonRef}
+          question="Reset synced Koch level and best accuracy?"
+          confirmText="Reset progress"
+          onConfirm={() => {
+            onResetProgress();
+            setConfirmingReset(false);
+          }}
+          onCancel={() => setConfirmingReset(false)}
+        />
+      )}
     </div>
   );
 }
