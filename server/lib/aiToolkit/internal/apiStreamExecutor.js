@@ -68,7 +68,7 @@ export function createApiStreamExecutor({
       : join(screenshotsDir, basename(imagePath));
 
     if (!existsSync(fullPath)) {
-      throw new Error(`Image not found: ${fullPath}`);
+      throw new Error(`Image not found: ${basename(fullPath)}`);
     }
 
     const { stripImageMetadataOrRefuse } = await import('../../image/imageClean.js');
@@ -151,10 +151,11 @@ export function createApiStreamExecutor({
       console.log(`📸 Loading ${screenshots.length} screenshots for vision API`);
       const contentParts = [];
 
-      for (const screenshotPath of screenshots) {
+      for (const [index, screenshotPath] of screenshots.entries()) {
         const imageDataUrl = await loadImageAsBase64(screenshotPath).catch(err => {
           if (err.code === 'INVALID_IMAGE') imageRefusal = err.message;
-          console.error(`❌ Failed to load screenshot ${screenshotPath}: ${err.message}`);
+          // err.message can carry a host path from any fs error, so log the position and the code only.
+          console.error(`❌ Failed to load screenshot ${index + 1}/${screenshots.length}: ${err.code || err.name}`);
           return null;
         });
         if (imageDataUrl) {

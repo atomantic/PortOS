@@ -28,6 +28,7 @@ const shared = vi.hoisted(() => ({
   moreProviders: [],
   recordSession: vi.fn(async () => {}),
   recordRunUsage: vi.fn(async () => {}),
+  runWhileInstanceExists: vi.fn(async (_id, task) => task()),
   executeTuiRun: vi.fn(),
 }));
 const findProvider = (id) => [shared.provider, ...shared.moreProviders].find(p => p.id === id) || shared.provider;
@@ -65,7 +66,7 @@ vi.mock('./jira.js', () => ({
   getInstances: async () => ({ instances: { 'example-instance': { baseUrl: 'https://jira.example.com' } } }),
   resolveCustomFieldIds: () => ({ storyPoints: 'customfield_10000' }),
   escapeJql: (s) => s,
-  runWhileInstanceExists: async (_id, task) => task(),
+  runWhileInstanceExists: shared.runWhileInstanceExists,
   createJiraClient: () => ({
     search: async () => ({ data: { issues: [{
       key: 'EX-1',
@@ -344,6 +345,21 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
 
     expect(report.statusSummary).toContain('Example work');
     await expectTrackedRuns({ source: 'jira-status-report' });
+    expect((await records())[0].subjectRef).toBe('jira-instance:example-instance');
+  });
+
+  it('jiraReports: a run that finishes after its instance was deleted is removed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply('**In Progress:**\n- Example work (EX-1)')));
+    // The instance is there before the model call and gone when the report is saved.
+    shared.runWhileInstanceExists.mockImplementationOnce(async (_id, task) => task()).mockImplementationOnce(async () => null);
+    const { generateReport } = await import('./jiraReports.js');
+
+    await expect(generateReport('example-app', {
+      name: 'Example App', jira: { enabled: true, instanceId: 'example-instance', projectKey: 'EX' },
+    })).rejects.toMatchObject({ code: 'JIRA_INSTANCE_NOT_FOUND' });
+
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(await records()).toEqual([]);
   });
 
   it('jiraReports: a summary stopped from Runs does not fall through to the next provider', async () => {

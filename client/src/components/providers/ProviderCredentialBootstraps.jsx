@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Pencil, Plus, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import Banner from '../ui/Banner';
@@ -11,6 +11,7 @@ import { getProviderBootstraps, saveProviderBootstraps } from '../../services/ap
 import { invalidateProviderCatalog } from '../../hooks/useProviderCatalog';
 import { pluralize } from '../../lib/textUtils';
 import { formatCount } from '../../lib/formatters';
+import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { SERVICE_SLUG_RE } from '../../../../server/lib/serviceDefinitions.js';
 
 /**
@@ -61,11 +62,14 @@ function appFromDraft(draft) {
   };
 }
 
-function BootstrapForm({ draft, editing, harnesses, busy, onChange, onSubmit, onCancel }) {
+function BootstrapForm({ formRef, draft, editing, harnesses, busy, onChange, onSubmit, onCancel }) {
   const set = (key) => (e) => onChange({ ...draft, [key]: e.target.value });
   const setHarnessName = (id) => (e) => onChange({ ...draft, harnessNames: { ...draft.harnessNames, [id]: e.target.value } });
   return (
     <form
+      ref={formRef}
+      // A held Enter that opened the form must not save it. In the textarea it adds lines.
+      onKeyDown={(e) => { if (e.target.tagName !== 'TEXTAREA') preventAccidentalEnter(e); }}
       onSubmit={(e) => { e.preventDefault(); onSubmit(); }}
       className="bg-port-bg/60 border border-port-border rounded-lg p-3 space-y-3"
       aria-label={editing ? `Edit bootstrap ${draft.slug}` : 'Add bootstrap'}
@@ -142,6 +146,18 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
   // uncontrolled section would have already decided to stay collapsed.
   const [open, setOpen] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  // The Remove button hides while its question is up, so the ref follows the row last asked about.
+  const [removeSlug, setRemoveSlug] = useState(null);
+  const removeRef = useRef(null);
+  const formRef = useRef(null);
+  const addRef = useRef(null);
+  const returnTo = useRef(null); // the control that opened the form, read after it closes
+  const formKey = draft ? (draft.editing ? draft.slug : '+new') : null;
+
+  useLayoutEffect(() => {
+    if (formKey) formRef.current?.querySelector('input:not(:disabled)')?.focus();
+    else if (document.activeElement === document.body) returnTo.current?.()?.focus();
+  }, [formKey]);
 
   useEffect(() => {
     let active = true;
@@ -241,15 +257,21 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
                 <div className="flex gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setDraft({ ...draftFromApp(slug, app), editing: true })}
+                    onClick={(event) => {
+                      const opener = event.currentTarget;
+                      returnTo.current = () => opener;
+                      setDraft({ ...draftFromApp(slug, app), editing: true });
+                    }}
+                    onKeyDown={preventAccidentalEnter}
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-port-border text-gray-300 hover:text-white"
                   >
                     <Pencil className="w-3 h-3" aria-hidden="true" /> Edit
                   </button>
                   {!isConfirming(slug) && (
                     <button
+                      ref={removeSlug === slug ? removeRef : undefined}
                       type="button"
-                      onClick={() => requestDelete(slug)}
+                      onClick={() => { setRemoveSlug(slug); requestDelete(slug); }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-port-error/50 text-port-error hover:bg-port-error/10"
                     >
                       <Trash2 className="w-3 h-3" aria-hidden="true" /> Remove
@@ -262,6 +284,8 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
                   question={`Remove the "${app.label}" bootstrap? Presets that name +${slug} will refuse to run until it is re-added.`}
                   confirmText="Remove bootstrap"
                   autoFocus
+                  dismissOnEscape
+                  returnFocusRef={removeRef}
                   aria-label={`Confirm removing the ${app.label} bootstrap`}
                   onConfirm={() => confirmDelete(() => remove(slug))}
                   onCancel={cancelDelete}
@@ -273,6 +297,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
       )}
       {draft ? (
         <BootstrapForm
+          formRef={formRef}
           draft={draft}
           editing={Boolean(draft.editing)}
           harnesses={harnesses}
@@ -283,9 +308,11 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
         />
       ) : (
         <button
+          ref={addRef}
           type="button"
           disabled={apps === null}
-          onClick={() => setDraft({ ...EMPTY_DRAFT, editing: false })}
+          onClick={() => { returnTo.current = () => addRef.current; setDraft({ ...EMPTY_DRAFT, editing: false }); }}
+          onKeyDown={preventAccidentalEnter}
           className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg border border-port-border text-gray-300 hover:text-white disabled:opacity-50"
         >
           <Plus className="w-4 h-4" aria-hidden="true" /> Add bootstrap

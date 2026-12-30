@@ -1,10 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
 import { Layers, Plus, Trash2 } from '../icons';
 import { createMoaPreset, deleteMoaPreset, listMoaPresets, updateMoaPreset } from '../../services/apiProviders';
 import { filterSelectableModels } from '../../lib/providers/providerModels';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { formatCount } from '../../lib/formatters';
+import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
+import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion.js';
 import { FormField } from '../ui/FormField';
 import FormAlert from '../ui/FormAlert';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
@@ -96,7 +98,7 @@ function MemberFields({ label, member, apiProviders, onChange, withTemperature }
   );
 }
 
-function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instructions, onSaved }) {
+function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instructions, onSaved, onClose }) {
   const navigate = useNavigate();
   const errorId = useId();
   const [draft, setDraft] = useState(() => (preset ? toDraft(preset) : blankDraft()));
@@ -116,11 +118,13 @@ function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instruction
       .finally(() => setSaving(false));
     if (!saved) return;
     onSaved(saved);
+    onClose();
     navigate(BASE);
   };
 
   return (
-    <form onSubmit={save} aria-describedby={error ? errorId : undefined} className="bg-port-bg border border-port-border rounded-lg p-3 space-y-3">
+    // A held Enter that opened the editor must not save it.
+    <form onSubmit={save} onKeyDown={preventAccidentalEnter} aria-describedby={error ? errorId : undefined} className="bg-port-bg border border-port-border rounded-lg p-3 space-y-3">
       <h3 className="text-sm font-semibold text-white">{preset ? `Edit ${preset.name}` : 'New MoA preset'}</h3>
       <div className="grid gap-2 sm:grid-cols-2">
         <FormField label="Name">
@@ -190,13 +194,13 @@ function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instruction
         <button type="submit" disabled={saving || !complete} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : 'Save preset'}
         </button>
-        <Link to={BASE} className={buttonClass}>Cancel</Link>
+        <Link to={BASE} onClick={onClose} className={buttonClass}>Cancel</Link>
       </div>
     </form>
   );
 }
 
-function MoaPresetCard({ preset, providersById, onDeleted }) {
+function MoaPresetCard({ preset, providersById, onDeleted, onEdit }) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -236,7 +240,9 @@ function MoaPresetCard({ preset, providersById, onDeleted }) {
         )}
       </div>
       <div className="flex flex-wrap gap-2 shrink-0">
-        {!preset.invalid && <Link to={`${BASE}/moa/${preset.id}`} className={buttonClass}>Edit</Link>}
+        {!preset.invalid && (
+          <Link to={`${BASE}/moa/${preset.id}`} data-moa-opener={preset.id} onClick={onEdit} onKeyDown={preventAccidentalEnter} className={buttonClass}>Edit</Link>
+        )}
         {preset.id && (confirming ? (
           <ConfirmButtonPair prompt="Delete?" onConfirm={remove} onCancel={() => setConfirming(false)} busy={deleting} responsiveTouchTargets />
         ) : (
@@ -253,11 +259,14 @@ export default function MoaPresetsSection({ providers = [] }) {
   const [state, setState] = useState({ status: 'loading', presets: [], maxReferenceModels: 5, instructions: null, error: null });
   const [reloadKey, setReloadKey] = useState(0);
   const sectionRef = useRef(null);
+  const reducedMotion = usePrefersReducedMotion();
+  // Set by a click that opens or closes the editor, so a deep link or Back leaves focus alone.
+  const focusIntent = useRef(null);
 
   // The section sits below the preset list; a deep link to an editor brings it into view.
   useEffect(() => {
-    if (moaId) sectionRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-  }, [moaId]);
+    if (moaId) sectionRef.current?.scrollIntoView?.({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [moaId, reducedMotion]);
 
   useEffect(() => {
     let active = true;
@@ -272,6 +281,25 @@ export default function MoaPresetsSection({ providers = [] }) {
   const providersById = useMemo(() => Object.fromEntries(providers.map((p) => [p.id, p])), [providers]);
   const editing = moaId === 'new' ? null : state.presets.find((p) => p.id === moaId);
   const showEditor = state.status === 'ready' && (moaId === 'new' || (editing && !editing.invalid));
+
+  useLayoutEffect(() => {
+    const intent = focusIntent.current;
+    if (!intent) return;
+    const section = sectionRef.current;
+    if (intent.open) {
+      if (!showEditor) return;
+      section.querySelector('form input')?.focus({ preventScroll: true });
+    } else {
+      if (moaId) return;
+      // A save finishes later: leave focus where the user has since moved it.
+      if (document.activeElement === document.body) {
+        [...section.querySelectorAll('[data-moa-opener]')].find((el) => el.dataset.moaOpener === intent.returnTo)?.focus();
+      }
+    }
+    focusIntent.current = null;
+  }, [moaId, showEditor]);
+  const openEditor = () => { focusIntent.current = { open: true }; };
+  const closeEditor = () => { focusIntent.current = { returnTo: moaId }; };
 
   const onSaved = (saved) => setState((prev) => ({
     ...prev,
@@ -291,7 +319,7 @@ export default function MoaPresetsSection({ providers = [] }) {
           </p>
         </div>
         {moaId !== 'new' && (
-          <Link to={`${BASE}/moa/new`} className={buttonClass}><Plus size={14} aria-hidden="true" /> New MoA preset</Link>
+          <Link to={`${BASE}/moa/new`} data-moa-opener="new" onClick={openEditor} onKeyDown={preventAccidentalEnter} className={buttonClass}><Plus size={14} aria-hidden="true" /> New MoA preset</Link>
         )}
       </div>
 
@@ -307,6 +335,7 @@ export default function MoaPresetsSection({ providers = [] }) {
           maxReferenceModels={state.maxReferenceModels}
           instructions={state.instructions}
           onSaved={onSaved}
+          onClose={closeEditor}
         />
       )}
       {state.status === 'ready' && state.presets.length === 0 && !showEditor && (
@@ -315,7 +344,7 @@ export default function MoaPresetsSection({ providers = [] }) {
       {state.presets.length > 0 && (
         <div>
           {state.presets.map((preset) => (
-            <MoaPresetCard key={preset.id ?? preset.name} preset={preset} providersById={providersById} onDeleted={onDeleted} />
+            <MoaPresetCard key={preset.id ?? preset.name} preset={preset} providersById={providersById} onDeleted={onDeleted} onEdit={openEditor} />
           ))}
         </div>
       )}

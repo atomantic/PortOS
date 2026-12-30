@@ -395,7 +395,7 @@ export async function executeCliRun(options) {
   const permit = maintenance.admit('cli-run', options.runId, { continuation: true });
   try { return await permit.run(() => executeAdmittedCliRun(options, permit)); }
   catch (err) {
-    if (['EXECUTION_OPTIONS_UNSUPPORTED', 'HTML_PAGES_OPENCODE_INCOMPATIBLE'].includes(err.code)) {
+    if (['EXECUTION_OPTIONS_UNSUPPORTED', 'HTML_PAGES_OPENCODE_INCOMPATIBLE', 'INVALID_IMAGE'].includes(err.code)) {
       await finalizeRunRecord({ runId: options.runId, output: '', exitCode: 1, success: false, error: err.message, startTime: Date.now(), reportFailure: false });
     }
     await permit.finish(); throw err;
@@ -788,7 +788,7 @@ async function executeAdmittedCliRun({
       if (stallHandle) clearTimeout(stallHandle);
       toolkit.services.runner.unregisterExternalRun(runId);
       cleanupPromptFile();
-      await cleanupVisionFiles().catch((error) => console.error(`❌ Failed to clean CLI vision files: ${error.message}`));
+      await cleanupVisionFiles().catch((error) => console.error(`❌ Failed to clean CLI vision files: ${error.code || error.name}`));
       if (openCodeCwd) await removeOpenCodeCwd();
       if (spawnError) console.error(`❌ Run ${runId} spawn error: ${spawnError.message}`);
 
@@ -988,8 +988,8 @@ export async function deleteFailedRuns() {
   return requireToolkit().services.runner.deleteFailedRuns();
 }
 
-export async function deleteRunsBySource(sourceMatcher) {
-  return requireToolkit().services.runner.deleteRunsBySource(sourceMatcher);
+export async function deleteRunsBySource(sourceMatcher, filter) {
+  return requireToolkit().services.runner.deleteRunsBySource(sourceMatcher, filter);
 }
 
 export async function isRunActive(runId) {

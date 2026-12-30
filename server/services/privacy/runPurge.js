@@ -12,13 +12,14 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { purgeRunsDirectoryBySource } from '../../lib/aiToolkit/internal/runStore.js';
 import { PATHS } from '../../lib/fileUtils.js';
 
-export async function purgeStoredRunsBySource(sourceMatcher, options = {}) {
+/** Pass `subjectRef` to remove only the runs of that source made about one record. */
+export async function purgeStoredRunsBySource(sourceMatcher, { runsPath = PATHS.runs, ...filter } = {}) {
   const toolkitRunner = getAIToolkitInstance()?.services?.runner;
   if (typeof toolkitRunner?.deleteRunsBySource === 'function') {
-    return toolkitRunner.deleteRunsBySource(sourceMatcher);
+    return toolkitRunner.deleteRunsBySource(sourceMatcher, filter);
   }
-  const runsPath = 'runsPath' in options ? options.runsPath : PATHS.runs;
   return purgeRunsDirectoryBySource(runsPath, sourceMatcher, {
+    ...filter,
     withAssetPublication: withBackupAssetPublication,
   });
 }

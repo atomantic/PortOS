@@ -163,6 +163,27 @@ it('deleteRunsBySource removes matching runs and evicts cached history while kee
     expect(remaining.runs[0].id).toBe(otherRun.runId);
   });
 
+it('records a subjectRef only when given one, and narrows deleteRunsBySource to exactly that subject', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const provider = { id: 'example', type: 'api', endpoint: 'https://api.example.com/v1', defaultModel: 'example-model' };
+    const runner = createRunnerService({ dataDir, providerService: {} });
+    const create = (extra) => runner.createRun({ providerId: provider.id, provider, prompt: 'a', source: 'example-report', ...extra });
+    const owned = await create({ subjectRef: 'example:a' });
+    await create({ subjectRef: 'example:ab' });
+    const unowned = await create();
+
+    expect(owned.metadata.subjectRef).toBe('example:a');
+    expect(await runner.getRun(unowned.runId)).not.toHaveProperty('subjectRef');
+
+    // A filter with no value narrows to nothing, never to the whole source.
+    expect(await runner.deleteRunsBySource('example-report', { subjectRef: undefined })).toBe(0);
+    expect(await runner.deleteRunsBySource('example-report', { subjectRef: '' })).toBe(0);
+    expect(await runner.deleteRunsBySource('example-report', { subjectRef: 'example:a' })).toBe(1);
+    expect(await runner.getRun(owned.runId)).toBeNull();
+    expect((await runner.listRuns(50, 0, 'all')).total).toBe(2);
+  });
+
 it('resends on the key a host credential session rotates to, and hands the last failure to the finalizer', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);

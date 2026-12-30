@@ -2,7 +2,7 @@
 
 import { existsSync } from 'node:fs';
 import { chmod, unlink } from 'node:fs/promises';
-import { dirname, extname, join, resolve as resolvePath } from 'node:path';
+import { basename, dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';
@@ -637,7 +637,8 @@ export const optimizeForStreaming = async (videoPath) => {
   // Best-effort: faststart is a nicety, so a failed install is logged and
   // swallowed rather than surfaced — the original clip is already restored.
   const installed = await installEncodedVideo(tmpPath, videoPath, 'streaming-optimized');
-  if (!installed.ok) console.log(`⚠️ ${installed.reason} (at ${videoPath})`);
+  // `installed.reason` can hold the full host path.
+  if (!installed.ok) console.log(`⚠️ Failed to install streaming-optimized video ${basename(videoPath)}: ${installed.code}`);
 };
 
 /**

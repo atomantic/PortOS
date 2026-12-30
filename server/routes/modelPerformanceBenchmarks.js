@@ -1,5 +1,6 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { abortSignalFromResponse } from '../lib/requestAbort.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { getPortosModelBenchmarkObservations } from '../services/modelComparison.js';
 import { canRefreshModels } from '../lib/aiToolkit/internal/modelFetchers.js';
@@ -65,9 +66,12 @@ export function createModelPerformanceBenchmarkRoutes(providerService = { getAll
   }));
 
   router.post('/run', asyncHandler(async (req, res) => {
+    // Created before the first await so a client that hangs up during lookups is seen.
+    const signal = abortSignalFromResponse(res);
     const { providerId, model, effort = null } = validateRequest(modelComparisonBenchmarkRunSchema, req.body);
     const provider = toProviders(await providerService.getAllProviders())
       .find(item => item.id === providerId && item.enabled !== false);
+    signal.throwIfAborted();
     if (!provider || !eligibleBenchmarkProvider(provider)) {
       throw new ServerError('Provider is unavailable for PortOS benchmarking', { status: 400 });
     }
@@ -80,6 +84,7 @@ export function createModelPerformanceBenchmarkRoutes(providerService = { getAll
     // when the user starts the subsequent run.
     if (!modelAvailable && canRefreshModels(provider)) {
       const catalog = await providerService.fetchProviderModelCatalog(provider.id);
+      signal.throwIfAborted();
       if (Array.isArray(catalog?.models)) {
         const refreshed = applyModelAccess({ ...provider, models: catalog.models });
         modelAvailable = filterSelectableModels(refreshed.models).includes(model);
@@ -94,11 +99,7 @@ export function createModelPerformanceBenchmarkRoutes(providerService = { getAll
         throw new ServerError(`Effort is unavailable for this model${efforts.length ? `; choose ${efforts.join(', ')}` : ''}`, { status: 400 });
       }
     }
-    const controller = new AbortController();
-    res.once('close', () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    res.json(await runPortosModelBenchmark({ provider, model, effort, signal: controller.signal }));
+    res.json(await runPortosModelBenchmark({ provider, model, effort, signal }));
   }));
 
   return router;

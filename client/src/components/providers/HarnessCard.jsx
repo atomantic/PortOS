@@ -245,6 +245,7 @@ export default function HarnessCard({
             <InlineConfirmRow
               className="mt-2"
               autoFocus
+              dismissOnEscape
               aria-label={`Remove ${effectiveLabel}`}
               question={`Remove ${effectiveLabel}? PortOS will use npm to remove the package supplying \`${effectiveCommand}\` on its PATH. It cannot tell how it was installed; if another package manager installed it, cancel and use that manager. ${pluralize(detail?.providers?.length || 0, 'provider')} use \`${effectiveCommand}\` and will show as needing setup until it is reinstalled — their settings are kept.`}
               confirmText="Remove"

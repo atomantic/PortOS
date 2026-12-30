@@ -30,6 +30,7 @@ import { OTHER_HARNESS_GROUP, groupProvidersByHarness, presetEditPath } from '..
 import useProviderCatalog from '../hooks/useProviderCatalog';
 import useLocalModels from '../hooks/useLocalModels';
 import useMounted from '../hooks/useMounted.js';
+import usePrefersReducedMotion from '../hooks/usePrefersReducedMotion.js';
 import useListResource from '../hooks/useListResource.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import Banner from '../components/ui/Banner';
@@ -100,6 +101,7 @@ const UNAVAILABLE_SECTION = Object.freeze({
 });
 
 export default function AIProviders() {
+  const reducedMotion = usePrefersReducedMotion();
   const [providers, setProviders] = useState([]);
   const [presetStatus, setPresetStatus] = useState('enabled');
   // The CoS Agent Runner's exec allowlist, published by GET /api/providers.
@@ -713,10 +715,10 @@ export default function AIProviders() {
     const el = document.getElementById(`provider-card-${activeProviderId}`)
       || document.querySelector(`[data-mode-ids~="${activeProviderId}"]`);
     if (el) {
-      el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      el.scrollIntoView?.({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
       el.focus?.();
     }
-  }, [activeProviderId]);
+  }, [activeProviderId, reducedMotion]);
 
   if (loading) {
     return (

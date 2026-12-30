@@ -228,7 +228,7 @@ export async function testVision({ imagePath, prompt, expectedContent, providerI
       : new Error(message);
   });
 
-  console.log(`🔍 Testing vision with model: ${testModel} | image: ${imagePath}`);
+  console.log(`🔍 Testing vision with model: ${testModel}`);
 
   // Call vision API
   const apiResponse = await callVisionAPI({
@@ -252,8 +252,7 @@ export async function testVision({ imagePath, prompt, expectedContent, providerI
   );
   const allFound = foundTerms.length === expectedTerms.length;
 
-  console.log(`✅ Vision test completed in ${duration}ms`);
-  console.log(`📝 Response: ${responseContent.substring(0, 200)}...`);
+  console.log(`✅ Vision test completed in ${duration}ms (${responseContent.length} chars)`);
 
   return {
     success: allFound,

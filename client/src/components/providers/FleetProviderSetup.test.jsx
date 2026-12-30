@@ -363,3 +363,50 @@ it('reports incomplete host discovery in Fleet and lets the user retry without d
   await waitFor(() => expect(screen.queryByText(/Some peer model hosts could not be checked/)).not.toBeInTheDocument());
   expect(endpoint).toHaveValue('http://gpu-host.tailnet.ts.net:18022/v1');
 });
+
+describe('FleetProviderSetup Escape', () => {
+  const renderSetup = (path = '/ai/fleet?fleetStep=client') => {
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <FleetProviderSetup onClose={onClose} onCreate={vi.fn()} />
+      </MemoryRouter>
+    );
+    return onClose;
+  };
+  const pressEscape = async () => {
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    await act(async () => {});
+  };
+
+  it('closes an untouched drawer', async () => {
+    const onClose = renderSetup('/ai/fleet');
+    await pressEscape();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('stays open while this machine is still being read', async () => {
+    api.getFleetLlmHost.mockReturnValueOnce(new Promise(() => {}));
+    const onClose = renderSetup('/ai/fleet?fleetStep=client&selfHost=1');
+    await pressEscape();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks before dropping typed input, and a second Escape keeps editing', async () => {
+    const onClose = renderSetup();
+    const endpoint = screen.getByLabelText('GPU host endpoint');
+    endpoint.focus();
+    fireEvent.change(endpoint, { target: { value: 'gpu-host.example.ts.net' } });
+
+    await pressEscape();
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Discard unsaved fleet provider changes' }));
+    await pressEscape();
+    expect(screen.queryByRole('group', { name: 'Discard unsaved fleet provider changes' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(endpoint);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await pressEscape();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from '../../lib/router/index.js';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { filterSelectableModels } from '../../lib/providers/providerModels';
@@ -53,14 +55,22 @@ export default function ProviderPresetsTab({
     onSetActive, onEdit, onDelete, onAddTuiMode, onRecover, onInstallRuntime, onAutoSetupRuntime,
     onUseServedModel, onServeWantedModel,
   } = actions;
-  const defaultCardVisible = presetSections.some(section => section.providers.some(provider => provider.id === activeProviderId));
+  const [openSections, setOpenSections] = useState({});
+  const isSectionOpen = (section) => openSections[section.key] ?? Boolean(section.defaultOpen);
+  const setSectionOpen = (key, open) => setOpenSections(prev => ({ ...prev, [key]: open }));
+  const defaultSection = presetSections.find(section => section.providers.some(provider => provider.id === activeProviderId));
+  const jumpToDefaultCard = () => {
+    // A collapsed section has no card in the page yet; render it before looking it up.
+    if (!isSectionOpen(defaultSection)) flushSync(() => setSectionOpen(defaultSection.key, true));
+    onScrollToDefaultCard();
+  };
 
   return (
     <>
       {!loadError && (
         <DefaultProviderHelper
           provider={defaultProvider}
-          onScrollToCard={defaultCardVisible ? onScrollToDefaultCard : null}
+          onScrollToCard={defaultSection ? jumpToDefaultCard : null}
         />
       )}
 
@@ -299,7 +309,8 @@ export default function ProviderPresetsTab({
                 <CollapsibleSection
                   key={section.key}
                   size="lg"
-                  defaultOpen={section.defaultOpen}
+                  open={isSectionOpen(section)}
+                  onOpenChange={(open) => setSectionOpen(section.key, open)}
                   buttonClassName="flex-wrap border-b border-port-border/60 pb-1.5"
                   bodyClassName="grid gap-4 pt-3"
                   label={(
