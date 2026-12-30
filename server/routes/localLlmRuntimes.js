@@ -658,8 +658,18 @@ router.post('/slotstream/models/remove', asyncHandler(async (req, res) => {
 // Exclude runtimes that need not pin their checkpoints at boot. MTPLX and
 // Slotstream can start on demand; Splash and mkserve start from their controls.
 // The running processes are left alone; only this saved boot list changes.
+// `pm2 save` failures arrive as plain CLI errors from runPm2Command. Raw PM2
+// stderr can carry host-local paths, so the client gets a fixed message and the
+// raw text stays in the server log.
+function pm2SaveError(err) {
+  if (err instanceof ServerError) return err;
+  if (err?.code === 'PM2_TIMEOUT') return new ServerError(err.message, { status: 504, code: 'PM2_TIMEOUT' });
+  console.error(`❌ PM2 save failed: ${err?.message}`);
+  return new ServerError('Could not save the PM2 process list', { status: 502, code: 'PM2_SAVE_FAILED' });
+}
+
 router.post('/save-startup', asyncHandler(async (_req, res) => {
-  res.json(await saveProcessList(null, { exclude: onDemandRuntimeAppNames() }))
+  res.json(await saveProcessList(null, { exclude: onDemandRuntimeAppNames() }).catch(err => { throw pm2SaveError(err); }))
 }))
 
 export default router
