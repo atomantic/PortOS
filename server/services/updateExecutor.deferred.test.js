@@ -229,6 +229,52 @@ describe.skipIf(process.platform === 'win32')('service launch through the real d
     } finally { await render.finish(); }
   });
 
+  describe('taking over a waiting Node.js update', () => {
+    const agent = version => ({ file: '/example/pm2.plist', contents: `<string>${version}</string>` });
+    const first = { pinned: '/example/v2/node', saved: '/example/v1/node', exported: '/example/v1/node', launchAgent: agent('v1') };
+    const second = { pinned: '/example/v3/node', saved: first.pinned, exported: first.pinned, launchAgent: agent('v2') };
+
+    // Launches `waiting`, then the manual update that replaces it, and returns both with the record its script received.
+    async function takeOver(waiting, options, effect = '') {
+      installAdmittedUpdateFixture(root, `writeFileSync('restore-record', process.env.PORTOS_UPDATE_NODE_RESTORE || 'none');${effect}`);
+      const render = admission.admit('render:example', 'project-example');
+      try {
+        const replaced = await launchUpdate('v0.0.0', vi.fn(), { automatic: true, ...waiting });
+        expect(replaced.started, JSON.stringify(replaced.result)).toBe(true);
+        await vi.waitFor(() => expect(admission.deferredUpdate.operation()?.phase).toBe('waiting'), { timeout: 10000 });
+        const manual = await launchUpdate('v0.0.0', vi.fn(), { acknowledgeInterruption: true, ...options });
+        expect(manual.started, JSON.stringify(manual.result)).toBe(true);
+        const outcome = await manual.completion;
+        const record = await readFile(join(root, 'restore-record'), 'utf8');
+        return { replaced: await replaced.completion, outcome, record: record === 'none' ? null : JSON.parse(record) };
+      } finally { await render.finish(); }
+    }
+
+    it('hands its previous runtime to the manual update and leads to that update\'s failure', async () => {
+      const { replaced, outcome, record } = await takeOver({ nodePinRestore: first }, {}, 'process.exit(19);');
+      expect(record).toEqual(first);
+      expect(outcome).toMatchObject({ success: false, failedStep: 'starting' });
+      expect(replaced.superseded).toBe(true);
+      await expect(replaced.replacement).resolves.toBe(outcome);
+    });
+
+    it('goes back to the runtime from before the first of two Node.js updates', async () => {
+      const onNodePinInherited = vi.fn();
+      const { replaced, record } = await takeOver({ nodePinRestore: first }, { nodePinRestore: second, onNodePinInherited });
+      const inherited = { ...first, pinned: second.pinned };
+      expect(record).toEqual(inherited);
+      expect(onNodePinInherited).toHaveBeenCalledExactlyOnceWith(inherited);
+      await expect(replaced.replacement).resolves.toMatchObject({ success: true });
+    });
+
+    it('changes nothing when the waiting update did not switch Node', async () => {
+      const onNodePinInherited = vi.fn();
+      expect((await takeOver({}, {})).record).toBeNull();
+      expect((await takeOver({}, { nodePinRestore: second, onNodePinInherited })).record).toEqual(second);
+      expect(onNodePinInherited).not.toHaveBeenCalled();
+    });
+  });
+
   it('summarizes a failed detached manual update without including fixture output', async () => {
     installAdmittedUpdateFixture(root, "console.error('private fixture output'); process.exit(19);");
     const manual = await launchUpdate('v0.0.0', vi.fn());

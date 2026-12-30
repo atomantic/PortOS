@@ -277,9 +277,8 @@ async function getStartupStatus({ nodeBinary, platform = process.platform, home 
 /**
  * Repoint the LaunchAgent at `nodeBinary`'s nvm version. Takes effect at the
  * next login; nothing is restarted.
- * @returns {Promise<(() => Promise<void>)|null>} an undo that writes the
- *   previous agent back (it carries that `file` and `contents`), or null when
- *   nothing was rewritten
+ * @returns {Promise<{file: string, contents: string}|null>} the agent as it was
+ *   before the rewrite, or null when nothing was rewritten
  */
 export async function repairStartup(nodeBinary = resolvePinnedNodeInterpreter() || process.execPath) {
   const user = safeUserName();
@@ -290,7 +289,7 @@ export async function repairStartup(nodeBinary = resolvePinnedNodeInterpreter() 
   const next = rewriteLaunchAgent(previous, dirname(nodeBinary));
   if (next === null) return null;
   await atomicWrite(file, next);
-  return Object.assign(() => atomicWrite(file, previous), { file, contents: previous });
+  return { file, contents: previous };
 }
 
 function safeUserName() {
@@ -461,17 +460,24 @@ async function installGlobalPm2(emit, nodeBinary, version) {
 const nodeVersionOf = (nodeBinary) => nodeBinary.match(/(v\d+\.\d+\.\d+)/)?.[1] || 'current';
 
 /**
- * Put back the pin and boot script that pointed at `nodeBinary`. Runs outside the
- * request lifecycle too, so it logs each failed step and never rejects.
+ * Put back the runtime a restore record names (`scripts/lib/nodePinRestore.js` reads the same one). Runs
+ * outside the request lifecycle too, so it logs each failed step and never rejects.
  */
-async function rollbackPin({ nodeBinary, previous, previousExported, undoStartup }) {
+async function rollbackPin({ pinned, saved, exported, launchAgent }) {
   const warn = (what) => (error) => console.warn(`⚠️ Could not restore ${what}: ${error.message}`);
   // A later update may have pinned another Node since; its pin and boot script stay.
-  if (!nodeBinary || readPortosEnvValue(NODE_INTERPRETER_ENV_KEY) !== nodeBinary) return;
-  if (previousExported === undefined) delete process.env[NODE_INTERPRETER_ENV_KEY];
-  else process.env[NODE_INTERPRETER_ENV_KEY] = previousExported;
-  await upsertPortosEnvLine(NODE_INTERPRETER_ENV_KEY, previous ?? '').catch(warn('the previous Node pin'));
-  await undoStartup?.().catch(warn('the pm2 LaunchAgent'));
+  if (readPortosEnvValue(NODE_INTERPRETER_ENV_KEY) !== pinned) return;
+  if (exported === null) delete process.env[NODE_INTERPRETER_ENV_KEY];
+  else process.env[NODE_INTERPRETER_ENV_KEY] = exported;
+  await upsertPortosEnvLine(NODE_INTERPRETER_ENV_KEY, saved ?? '').catch(warn('the previous Node pin'));
+  if (launchAgent) await atomicWrite(launchAgent.file, launchAgent.contents).catch(warn('the pm2 LaunchAgent'));
+}
+
+/** How a launch ended; for one that was taken over, how the update that replaced it ended. */
+async function settledOutcome(completion) {
+  let outcome = await completion;
+  while (outcome?.superseded) outcome = await outcome.replacement;
+  return outcome;
 }
 
 /**
@@ -497,19 +503,18 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
   }
   // Best effort: a stale boot script only matters at the next login, and the
   // panel still shows the command when this could not fix it.
-  const undoStartup = nodeBinary
+  const launchAgent = nodeBinary
     ? await repairStartup(nodeBinary)
-      .then((undo) => { if (undo) emit('pm2-startup', 'done', 'Start-on-boot now uses the new Node'); return undo; })
+      .then((agent) => { if (agent) emit('pm2-startup', 'done', 'Start-on-boot now uses the new Node'); return agent; })
       .catch((error) => { console.warn(`⚠️ Could not update the pm2 LaunchAgent: ${error.message}`); return null; })
     : null;
   const { startPortosSelfUpdate } = await import('./portosSelfUpdate.js');
-  const rollback = () => rollbackPin({ nodeBinary, previous, previousExported, undoStartup });
-  const nodePinRestore = nodeBinary ? {
-    pinned: nodeBinary, saved: previous, exported: previousExported ?? null,
-    launchAgent: undoStartup ? { file: undoStartup.file, contents: undoStartup.contents } : null,
-  } : null;
+  let nodePinRestore = nodeBinary ? { pinned: nodeBinary, saved: previous, exported: previousExported ?? null, launchAgent } : null;
+  const rollback = async () => { if (nodePinRestore) await rollbackPin(nodePinRestore); };
   const launch = await startPortosSelfUpdate({
-    io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh', ...(nodePinRestore ? { nodePinRestore } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}),
+    io, acknowledgeFork: true, preflightAlreadyRun: true, mode: 'refresh',
+    ...(nodePinRestore ? { nodePinRestore, onNodePinInherited: (record) => { nodePinRestore = record; } } : {}),
+    ...(applyPm2Privacy ? { applyPm2Privacy } : {}),
     ...(acknowledgeBusy ? { acknowledgeInterruption: true } : {}),
   }).catch(async (error) => {
     await rollback();
@@ -518,10 +523,12 @@ async function pinAndRestart({ io, emit, nodeBinary, acknowledgeBusy = false, ap
   // A launched update can still fail: the supervisor may refuse or exit before it
   // restarts PortOS. Not awaited, because a successful one outlives this process.
   // An `uncertain` update may still be running on the new pin, so it keeps it.
-  launch.completion?.then(
-    (outcome) => (outcome?.success || outcome?.superseded || outcome?.uncertain ? undefined : rollback()),
-    rollback,
-  );
+  if (launch.completion) {
+    settledOutcome(launch.completion).then(
+      (outcome) => (outcome?.success || outcome?.uncertain ? undefined : rollback()),
+      rollback,
+    );
+  }
 }
 
 function launchJob(kind, io, work, { restart = true, record }) {
