@@ -17,6 +17,11 @@
 import { query } from '../../../lib/db.js';
 import { createJsonbLeafDb } from '../../../lib/jsonbLeafDb.js';
 import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
+import {
+  ISSUE_STATUSES,
+  ISSUE_TITLE_MAX,
+  ISSUE_SERIES_ID_MAX,
+} from '../../../lib/pipeline/pipelineIssueConfig.js';
 
 const leaf = createJsonbLeafDb({
   table: 'pipeline_issues',
@@ -102,36 +107,80 @@ export async function listRawBySeriesIds(seriesIds, { withHistory = true } = {})
   return rows.map((r) => r.data);
 }
 
+const WS_TRIM_CHARS = `E' \\t\\n\\r\\f\\v'`;
+const VALID_STATUS_LITERALS = ISSUE_STATUSES.map((s) => `'${s}'`).join(', ');
+
+// Matches `idx_issues_live_updated` partial index predicate and `sanitizeIssue`
+// scalar validity rules so invalid legacy rows are excluded BEFORE count/limit.
+const VALID_LIVE_ISSUE_SQL = `i.deleted = FALSE
+  AND jsonb_typeof(i.data) = 'object'
+  AND (i.data->'deleted') IS DISTINCT FROM 'true'::jsonb
+  AND jsonb_typeof(i.data->'id') = 'string'
+  AND i.data->>'id' <> ''
+  AND jsonb_typeof(i.data->'seriesId') = 'string'
+  AND btrim(i.data->>'seriesId', ${WS_TRIM_CHARS}) <> ''
+  AND jsonb_typeof(i.data->'title') = 'string'
+  AND btrim(i.data->>'title', ${WS_TRIM_CHARS}) <> ''`;
+
+// Matches `sanitizeIssue`'s status normalization: missing/unknown/non-string
+// statuses collapse to `'draft'` before status filtering and counting.
+const NORMALIZED_STATUS_SQL = `CASE
+  WHEN jsonb_typeof(i.data->'status') = 'string'
+   AND i.data->>'status' IN (${VALID_STATUS_LITERALS})
+  THEN i.data->>'status'
+  ELSE 'draft'
+END`;
+
 /**
  * Bounded head of the most recently updated live issues, projected in SQL so
  * PostgreSQL never transfers stage bodies or tombstones. Uses
- * `idx_issues_live_updated (updated_at DESC, id DESC) WHERE deleted = FALSE`.
+ * `idx_issues_live_updated (updated_at DESC, id DESC) WHERE ...` and applies
+ * `sanitizeIssue`-equivalent scalar validity, status normalization, number
+ * normalization, and `updatedAt -> createdAt -> updated_at` fallback BEFORE
+ * counting and limiting.
  */
 export async function listRecentSummaries({ limit = 10, statuses = null } = {}) {
   if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
   const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
   const hasStatuses = Array.isArray(statuses);
-  const statusFilter = hasStatuses ? ' AND i.status = ANY($1::text[])' : '';
+  const statusFilter = hasStatuses ? ` AND (${NORMALIZED_STATUS_SQL}) = ANY($1::text[])` : '';
+  const whereSql = `${VALID_LIVE_ISSUE_SQL}${statusFilter}`;
   const limitParam = hasStatuses ? '$2' : '$1';
-  const itemsSql = `SELECT i.id,
-         i.series_id AS "seriesId",
+  const itemsSql = `SELECT h.id,
+         h."seriesId",
          s.name AS "seriesName",
-         i.number,
-         i.data->>'title' AS title,
-         i.status,
-         COALESCE(
-           i.data->>'updatedAt',
-           to_char(i.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-         ) AS "updatedAt"
-    FROM pipeline_issues AS i
-    LEFT JOIN pipeline_series AS s ON s.id = i.series_id AND s.deleted = FALSE
-   WHERE i.deleted = FALSE${statusFilter}
-   ORDER BY i.updated_at DESC, i.id DESC
-   LIMIT ${limitParam}`;
+         h.number,
+         h.title,
+         h.status,
+         h."updatedAt"
+    FROM (
+      SELECT i.data->>'id' AS id,
+             left(btrim(i.data->>'seriesId', ${WS_TRIM_CHARS}), ${ISSUE_SERIES_ID_MAX}) AS "seriesId",
+             CASE
+               WHEN jsonb_typeof(i.data->'number') = 'number'
+               THEN GREATEST(0, floor((i.data->>'number')::double precision))
+               ELSE 0
+             END AS number,
+             left(btrim(i.data->>'title', ${WS_TRIM_CHARS}), ${ISSUE_TITLE_MAX}) AS title,
+             ${NORMALIZED_STATUS_SQL} AS status,
+             COALESCE(
+               CASE WHEN jsonb_typeof(i.data->'updatedAt') = 'string' THEN i.data->>'updatedAt' END,
+               CASE WHEN jsonb_typeof(i.data->'createdAt') = 'string' THEN i.data->>'createdAt' END,
+               to_char(i.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+             ) AS "updatedAt",
+             i.updated_at AS _sort_updated_at,
+             i.id AS _sort_id
+        FROM pipeline_issues AS i
+       WHERE ${whereSql}
+       ORDER BY i.updated_at DESC, i.id DESC
+       LIMIT ${limitParam}
+    ) AS h
+    LEFT JOIN pipeline_series AS s ON s.id = h."seriesId" AND s.deleted = FALSE
+   ORDER BY h._sort_updated_at DESC, h._sort_id DESC`;
   const itemsParams = hasStatuses ? [statuses, safeLimit] : [safeLimit];
   const countSql = `SELECT COUNT(*)::int AS total
-    FROM pipeline_issues
-   WHERE deleted = FALSE${hasStatuses ? ' AND status = ANY($1::text[])' : ''}`;
+    FROM pipeline_issues AS i
+   WHERE ${whereSql}`;
   const countParams = hasStatuses ? [statuses] : [];
   const [itemsRes, countRes] = await Promise.all([
     query(itemsSql, itemsParams),

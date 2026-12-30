@@ -264,7 +264,9 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
         seriesId: 'ser-recent-live', number: 4, status: 'draft', title: 'Tombstone',
         updatedAt: '2026-04-05T10:00:00.000Z', deleted: true, deletedAt: '2026-04-05T10:00:00.000Z',
       }));
-      // Row whose JSONB omits updatedAt — SQL must fall back to mirrored updated_at.
+      // Row whose JSONB omits status, number, createdAt, and updatedAt even though
+      // mirrored columns carry running/5 — SQL must match sanitizeIssue (draft/0)
+      // and fall back updatedAt to mirrored updated_at only when createdAt is also absent.
       await query(
         `INSERT INTO pipeline_issues (id, series_id, number, status, data, updated_at, deleted)
          VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz, FALSE)`,
@@ -280,7 +282,7 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
         expect(await db.listRecentSummaries({ limit: 10, statuses: [] })).toEqual({ items: [], total: 0 });
         expect(querySpy).not.toHaveBeenCalled();
 
-        const filtered = await db.listRecentSummaries({ limit: 2, statuses: ['draft', 'needs-review', 'running'] });
+        const filtered = await db.listRecentSummaries({ limit: 2, statuses: ['draft', 'needs-review'] });
         expect(filtered.total).toBe(3);
         expect(filtered.items).toEqual([
           {
@@ -293,18 +295,25 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
           },
         ]);
 
+        // Mirrored status='running' must NOT leak when JSONB omits status (normalizes to draft).
+        expect(await db.listRecentSummaries({ limit: 10, statuses: ['running'] })).toEqual({ items: [], total: 0 });
+
         const all = await db.listRecentSummaries({ limit: 10 });
         expect(all.total).toBe(4);
         expect(all.items.map((r) => r.id)).toEqual(['iss-c', 'iss-b', 'iss-a', 'iss-fallback-ts']);
         expect(all.items[0].seriesName).toBeNull();
-        expect(all.items[3].updatedAt).toBe('2026-03-01T12:34:56.789Z');
+        expect(all.items[3]).toEqual({
+          id: 'iss-fallback-ts', seriesId: 'ser-recent-live', seriesName: 'Live Saga',
+          number: 0, title: 'Fallback TS', status: 'draft', updatedAt: '2026-03-01T12:34:56.789Z',
+        });
         for (const item of all.items) {
           expect(Object.keys(item).sort()).toEqual(['id', 'number', 'seriesId', 'seriesName', 'status', 'title', 'updatedAt']);
         }
 
-        // Neither query selects the full `data` column (only scalar `data->>'...'` extractions).
+        // Neither query selects the full `data` column (only scalar `data->` / `data->>` extractions).
         for (const [sql] of querySpy.mock.calls) {
-          expect(sql).not.toMatch(/\bSELECT\b[\s\S]*\b(?:i\.)?data\b(?!->>)/i);
+          const selectPart = sql.split(/\bWHERE\b/i)[0];
+          expect(selectPart).not.toMatch(/\b(?:i\.)?data\b(?!-?>)/i);
           expect(sql).not.toContain('runHistory');
         }
       } finally {
@@ -315,13 +324,116 @@ describe.skipIf(!runDb)('pipeline issues DB adapter round-trip', () => {
     }
   });
 
+  it('listRecentSummaries normalizes legacy rows before count/limit (missing/unknown status, invalid titles at head, updatedAt->createdAt) with sanitizeIssue parity', async () => {
+    const { sanitizeIssue } = await import('../issuesShared.js');
+    // Newer rows with invalid titles (blank, missing, non-string) at the head of
+    // updated_at MUST NOT consume a LIMIT slot or inflate total.
+    await db.writeRaw('iss-bad-blank', {
+      id: 'iss-bad-blank', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: '   \t\n  ', updatedAt: '2026-04-10T00:00:00.000Z',
+    });
+    await db.writeRaw('iss-bad-missing', {
+      id: 'iss-bad-missing', seriesId: 'ser-1', number: 2, status: 'draft',
+      updatedAt: '2026-04-09T00:00:00.000Z',
+    });
+    await db.writeRaw('iss-bad-nonstring', {
+      id: 'iss-bad-nonstring', seriesId: 'ser-1', number: 3, status: 'draft',
+      title: 12345, updatedAt: '2026-04-08T00:00:00.000Z',
+    });
+    // Missing status + unknown status normalize to 'draft' and appear in draft queries.
+    await db.writeRaw('iss-unknown-status', {
+      id: 'iss-unknown-status', seriesId: 'ser-1', number: -4, status: 'legacy-archived',
+      title: '  Unknown Status  ', updatedAt: '2026-04-05T00:00:00.000Z',
+    });
+    await db.writeRaw('iss-missing-status', {
+      id: 'iss-missing-status', seriesId: 'ser-1', title: 'Missing Status',
+      createdAt: '2026-04-04T00:00:00.000Z',
+    });
+    // Missing updatedAt falls back to createdAt (even if updated_at column differs).
+    await query(
+      `INSERT INTO pipeline_issues (id, series_id, number, status, data, created_at, updated_at, deleted)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz, $7::timestamptz, FALSE)`,
+      [
+        'iss-created-fallback', 'ser-1', 9, 'running',
+        JSON.stringify({
+          id: 'iss-created-fallback', seriesId: 'ser-1', number: 2, status: 'running',
+          title: 'CreatedAt Fallback', createdAt: '2026-04-03T11:22:33.444Z',
+        }),
+        '2026-04-03T11:22:33.444Z',
+        '2026-04-03T11:22:33.444Z',
+      ],
+    );
+
+    const draftRes = await db.listRecentSummaries({ limit: 2, statuses: ['draft'] });
+    expect(draftRes.total).toBe(2);
+    expect(draftRes.items).toEqual([
+      {
+        id: 'iss-unknown-status', seriesId: 'ser-1', seriesName: null,
+        number: 0, title: 'Unknown Status', status: 'draft', updatedAt: '2026-04-05T00:00:00.000Z',
+      },
+      {
+        id: 'iss-missing-status', seriesId: 'ser-1', seriesName: null,
+        number: 0, title: 'Missing Status', status: 'draft', updatedAt: '2026-04-04T00:00:00.000Z',
+      },
+    ]);
+
+    const allRes = await db.listRecentSummaries({ limit: 2 });
+    expect(allRes.total).toBe(3);
+    expect(allRes.items.map((r) => r.id)).toEqual(['iss-unknown-status', 'iss-missing-status']);
+
+    const fullAll = await db.listRecentSummaries({ limit: 10 });
+    expect(fullAll.items[2].updatedAt).toBe('2026-04-03T11:22:33.444Z');
+
+    // Exact parity with the legacy sanitizeIssue -> filter -> sort -> slice pipeline.
+    const raw = await db.listRaw({ withHistory: false });
+    const sanitized = raw.map(sanitizeIssue).filter((r) => r && !r.deleted);
+    const expectedAll = [...sanitized]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
+      .map(({ id, seriesId, number, title, status, updatedAt }) => ({
+        id, seriesId, seriesName: null, number, title, status, updatedAt,
+      }));
+    expect(fullAll).toEqual({ items: expectedAll, total: expectedAll.length });
+
+    // Direct file-backend vs PG parity on the exact same legacy records.
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { createCollectionStore } = await import('../../../lib/collectionStore.js');
+    const { sanitizeRecentSummary } = await import('./store.js');
+    const tmpDir = await mkdtemp(join(tmpdir(), 'portos-issues-parity-'));
+    try {
+      const cs = createCollectionStore({ dir: tmpDir, type: 'pipelineIssues', schemaVersion: 1 });
+      for (const rec of raw) await cs.saveOneNow(rec.id, rec);
+      const fileRaw = (await Promise.all((await cs.listIds()).map((id) => cs.loadOneRaw(id)))).filter(Boolean);
+      const runFileRecent = (opts = {}) => {
+        const { limit = 10, statuses = null } = opts;
+        const fallbackNow = new Date().toISOString();
+        const live = fileRaw.map((r) => sanitizeRecentSummary(r, fallbackNow)).filter(Boolean);
+        const matching = Array.isArray(statuses) ? live.filter((r) => statuses.includes(r.status)) : live;
+        const items = [...matching]
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
+          .slice(0, limit);
+        return { items, total: matching.length };
+      };
+      const stripSeriesName = ({ items, total }) => ({
+        items: items.map(({ seriesName: _sn, ...rest }) => rest),
+        total,
+      });
+      expect(stripSeriesName(draftRes)).toEqual(runFileRecent({ limit: 2, statuses: ['draft'] }));
+      expect(stripSeriesName(allRes)).toEqual(runFileRecent({ limit: 2 }));
+      expect(stripSeriesName(fullAll)).toEqual(runFileRecent({ limit: 10 }));
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('plans listRecentSummaries using idx_issues_live_updated partial index', async () => {
     // Batch-stamped updated_at values (as produced by renumber/import passes)
     // plus tombstones make the composite partial index beat idx_issues_updated
     // + Incremental Sort at normal planner costs.
     await query(`INSERT INTO pipeline_issues (id, series_id, number, status, data, updated_at, deleted)
       SELECT 'iss-perf-' || n, 'ser-perf-1', n, 'draft',
-             jsonb_build_object('title', 'Issue ' || n),
+             jsonb_build_object('id', 'iss-perf-' || n, 'seriesId', 'ser-perf-1', 'number', n, 'status', 'draft', 'title', 'Issue ' || n),
              NOW() - ((n / 20) || ' minutes')::interval,
              (n % 5 = 0)
       FROM generate_series(1, 5000) AS n`);

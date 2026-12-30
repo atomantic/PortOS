@@ -174,4 +174,57 @@ describe('pipeline issues store facade — file backend', () => {
     expect(all.total).toBe(3);
     expect(all.items.map((r) => r.id)).toEqual(['iss-c', 'iss-b', 'iss-a']);
   });
+
+  it('listRecentSummaries normalizes legacy rows before count/limit (missing/unknown status, invalid titles at head, updatedAt->createdAt)', async () => {
+    const s = getIssuesStore(passthroughSanitize);
+    await s.saveOneNow('iss-bad-blank', {
+      id: 'iss-bad-blank', seriesId: 'ser-1', number: 1, status: 'draft',
+      title: '   \t\n  ', updatedAt: '2026-04-10T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-bad-missing', {
+      id: 'iss-bad-missing', seriesId: 'ser-1', number: 2, status: 'draft',
+      updatedAt: '2026-04-09T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-bad-nonstring', {
+      id: 'iss-bad-nonstring', seriesId: 'ser-1', number: 3, status: 'draft',
+      title: 12345, updatedAt: '2026-04-08T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-unknown-status', {
+      id: 'iss-unknown-status', seriesId: 'ser-1', number: -4, status: 'legacy-archived',
+      title: '  Unknown Status  ', updatedAt: '2026-04-05T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-missing-status', {
+      id: 'iss-missing-status', seriesId: 'ser-1', title: 'Missing Status',
+      createdAt: '2026-04-04T00:00:00.000Z',
+    });
+    await s.saveOneNow('iss-created-fallback', {
+      id: 'iss-created-fallback', seriesId: 'ser-1', number: 2, status: 'running',
+      title: 'CreatedAt Fallback', createdAt: '2026-04-03T11:22:33.444Z',
+    });
+
+    const draftRes = await s.listRecentSummaries({ limit: 2, statuses: ['draft'] });
+    expect(draftRes).toEqual({
+      items: [
+        {
+          id: 'iss-unknown-status', seriesId: 'ser-1', number: 0,
+          title: 'Unknown Status', status: 'draft', updatedAt: '2026-04-05T00:00:00.000Z',
+        },
+        {
+          id: 'iss-missing-status', seriesId: 'ser-1', number: 0,
+          title: 'Missing Status', status: 'draft', updatedAt: '2026-04-04T00:00:00.000Z',
+        },
+      ],
+      total: 2,
+    });
+
+    const allLimited = await s.listRecentSummaries({ limit: 2 });
+    expect(allLimited.total).toBe(3);
+    expect(allLimited.items.map((r) => r.id)).toEqual(['iss-unknown-status', 'iss-missing-status']);
+
+    const fullAll = await s.listRecentSummaries({ limit: 10 });
+    expect(fullAll.items[2]).toEqual({
+      id: 'iss-created-fallback', seriesId: 'ser-1', number: 2,
+      title: 'CreatedAt Fallback', status: 'running', updatedAt: '2026-04-03T11:22:33.444Z',
+    });
+  });
 });

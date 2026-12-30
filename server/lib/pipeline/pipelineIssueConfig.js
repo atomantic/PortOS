@@ -1,6 +1,7 @@
 // Shared vocabulary and bounds for issue records, stage artifacts, and render requests.
 
 export const ISSUE_TITLE_MAX = 300;
+export const ISSUE_SERIES_ID_MAX = 64;
 export const SEASON_ID_MAX = 64;
 
 // Issues fall back to position 0 when un-numbered; the cap keeps a runaway

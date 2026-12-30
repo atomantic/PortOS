@@ -790,5 +790,41 @@ describe('pipeline issues service', () => {
         namesSpy.mockRestore();
       }
     });
+
+    it('drops invalid titles at head and normalizes missing/unknown status and updatedAt->createdAt before count/limit', async () => {
+      const alpha = await seriesSvc.createSeries({ name: 'Alpha' });
+      const store = svc.issueStore();
+      await store.saveOneNow('iss-bad-head', {
+        id: 'iss-bad-head', seriesId: alpha.id, number: 1, status: 'draft',
+        title: '   ', updatedAt: '2026-04-10T00:00:00.000Z',
+      });
+      await store.saveOneNow('iss-nonstring-title', {
+        id: 'iss-nonstring-title', seriesId: alpha.id, number: 2, status: 'draft',
+        title: 999, updatedAt: '2026-04-09T00:00:00.000Z',
+      });
+      await store.saveOneNow('iss-unknown-st', {
+        id: 'iss-unknown-st', seriesId: alpha.id, number: -1, status: 'legacy-unknown',
+        title: 'Unknown Status', updatedAt: '2026-04-05T00:00:00.000Z',
+      });
+      await store.saveOneNow('iss-missing-st', {
+        id: 'iss-missing-st', seriesId: alpha.id, title: 'Missing Status',
+        createdAt: '2026-04-04T00:00:00.000Z',
+      });
+
+      const res = await svc.listRecentIssues({ limit: 2, statuses: ['draft'] });
+      expect(res).toEqual({
+        items: [
+          {
+            id: 'iss-unknown-st', seriesId: alpha.id, seriesName: 'Alpha',
+            number: 0, title: 'Unknown Status', status: 'draft', updatedAt: '2026-04-05T00:00:00.000Z',
+          },
+          {
+            id: 'iss-missing-st', seriesId: alpha.id, seriesName: 'Alpha',
+            number: 0, title: 'Missing Status', status: 'draft', updatedAt: '2026-04-04T00:00:00.000Z',
+          },
+        ],
+        total: 2,
+      });
+    });
   });
 });

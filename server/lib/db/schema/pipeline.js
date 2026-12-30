@@ -58,7 +58,7 @@ export const pipelineDdl = [
     `CREATE INDEX IF NOT EXISTS idx_issues_series_all ON pipeline_issues (series_id, number)`,
     `CREATE INDEX IF NOT EXISTS idx_issues_season ON pipeline_issues (season_id) WHERE season_id IS NOT NULL`,
     `CREATE INDEX IF NOT EXISTS idx_issues_updated ON pipeline_issues (updated_at)`,
-    `CREATE INDEX IF NOT EXISTS idx_issues_live_updated ON pipeline_issues (updated_at DESC, id DESC) WHERE deleted = FALSE`,
+    `CREATE INDEX IF NOT EXISTS idx_issues_live_updated ON pipeline_issues (updated_at DESC, id DESC) WHERE deleted = FALSE AND jsonb_typeof(data) = 'object' AND (data->'deleted') IS DISTINCT FROM 'true'::jsonb AND jsonb_typeof(data->'id') = 'string' AND data->>'id' <> '' AND jsonb_typeof(data->'seriesId') = 'string' AND btrim(data->>'seriesId', E' \\t\\n\\r\\f\\v') <> '' AND jsonb_typeof(data->'title') = 'string' AND btrim(data->>'title', E' \\t\\n\\r\\f\\v') <> ''`,
 
     // Story Builder sessions (issue #1016). One row per session; the conductor
     // bookkeeping (`steps` lock/integrity map, `syncedHashes` baseline,

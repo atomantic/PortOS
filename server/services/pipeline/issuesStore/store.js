@@ -17,6 +17,33 @@ import {
   isTombstoneBefore,
 } from '../../../lib/dualCollectionStore.js';
 import { bumpPipelineMutationEpoch } from '../syncEpoch.js';
+import {
+  ISSUE_STATUSES,
+  ISSUE_TITLE_MAX,
+  ISSUE_SERIES_ID_MAX,
+} from '../../../lib/pipeline/pipelineIssueConfig.js';
+import { isStr, trimTo } from '../../../lib/textUtils.js';
+
+// Scalar-only summary projection matching `sanitizeIssue` validity, defaults,
+// and timestamp fallback so the file backend has exact parity with SQL before
+// status filtering, counting, sorting, and limiting.
+export const sanitizeRecentSummary = (raw, fallbackNow) => {
+  if (!raw || typeof raw !== 'object' || raw.deleted === true) return null;
+  if (!isStr(raw.id) || !raw.id) return null;
+  const seriesId = trimTo(raw.seriesId, ISSUE_SERIES_ID_MAX);
+  if (!seriesId) return null;
+  const title = trimTo(raw.title, ISSUE_TITLE_MAX);
+  if (!title) return null;
+  const createdAt = isStr(raw.createdAt) ? raw.createdAt : fallbackNow;
+  return {
+    id: raw.id,
+    seriesId,
+    number: Number.isFinite(raw.number) ? Math.max(0, Math.floor(raw.number)) : 0,
+    title,
+    status: ISSUE_STATUSES.includes(raw.status) ? raw.status : 'draft',
+    updatedAt: isStr(raw.updatedAt) ? raw.updatedAt : createdAt,
+  };
+};
 
 // Strip history before file-backend sanitization; PG already removes it in
 // SQL. Detail, exports, and inbound merge need full records. Sanitized lean
@@ -95,23 +122,18 @@ const memo = createMemoizedDualStore(
         listRecentSummaries: async ({ limit = 10, statuses = null } = {}) => {
           if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
           const safeLimit = Math.max(0, Math.floor(Number.isFinite(limit) ? limit : 10));
-          const live = (await listRaw()).filter((r) => r && typeof r === 'object' && r.deleted !== true);
+          const fallbackNow = new Date().toISOString();
+          const live = (await listRaw())
+            .map((r) => sanitizeRecentSummary(r, fallbackNow))
+            .filter(Boolean);
           const matching = Array.isArray(statuses)
             ? live.filter((r) => statuses.includes(r.status))
             : live;
           const head = [...matching]
-            .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
-              || String(b.id || '').localeCompare(String(a.id || '')))
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
             .slice(0, safeLimit);
           return {
-            items: head.map(({ id, seriesId, number, title, status, updatedAt }) => ({
-              id,
-              seriesId,
-              number,
-              title,
-              status,
-              updatedAt,
-            })),
+            items: head,
             total: matching.length,
           };
         },
