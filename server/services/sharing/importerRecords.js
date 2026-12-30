@@ -1,12 +1,15 @@
 /** Load referenced records and check whether declared siblings have arrived. */
 
+import { access } from 'node:fs/promises';
 import { isPlainObject } from '../../lib/objects.js';
 import { isStr } from '../../lib/textUtils.js';
 import { bucketRecordsDir, bucketRecordPath } from './buckets.js';
-import { existsSync } from 'node:fs';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { readBucketJson } from './bucketRead.js';
 import { importArchivedJobs } from '../mediaJobQueue/index.js';
+
+const RECORD_READ_CONCURRENCY = 8;
 
 // A bundled media-job record is re-render metadata, never work to resume here:
 // the queue replays a persisted `queued` record at boot and re-enqueues some
@@ -31,14 +34,14 @@ function importableMediaJob(raw, recordId) {
 /** Hand bucket-bundled media-job records to the media queue, which owns data/media-jobs.json. */
 export async function mergeMediaJobRecords(bucketPath, recordIds) {
   const mediaDir = bucketRecordsDir(bucketPath, 'media');
-  if (!existsSync(mediaDir)) return;
-  const incoming = await Promise.all((recordIds || []).map(async (id) => {
+  const hasMediaDir = await access(mediaDir).then(() => true, () => false);
+  if (!hasMediaDir) return;
+  const incoming = await mapWithConcurrency(recordIds || [], RECORD_READ_CONCURRENCY, async (id) => {
     if (!isSafeRecordId(id)) return null;
     const recordPath = bucketRecordPath(bucketPath, 'media', id);
-    if (!existsSync(recordPath)) return null;
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
     return importableMediaJob(await readBucketJson(bucketPath, recordPath), id);
-  }));
+  });
   const records = incoming.filter(Boolean);
   if (records.length) await importArchivedJobs(records);
 }
@@ -59,11 +62,11 @@ export async function mergeMediaJobRecords(bucketPath, recordIds) {
 // still pending; legacy manifests (no reviewRefs) → [].
 export async function missingDeclaredReviews(bucketPath, manifest) {
   const refs = (Array.isArray(manifest.reviewRefs) ? manifest.reviewRefs : []).filter(isSafeRecordId);
-  const checks = await Promise.all(refs.map(async (sid) => {
+  const checks = await mapWithConcurrency(refs, RECORD_READ_CONCURRENCY, async (sid) => {
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
     const r = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'reviews', sid));
     return r == null ? sid : null;
-  }));
+  });
   return checks.filter(Boolean);
 }
 
@@ -74,11 +77,11 @@ export async function missingDeclaredReviews(bucketPath, manifest) {
 // manifests (no outlineRefs) → [].
 export async function missingDeclaredOutlines(bucketPath, manifest) {
   const refs = (Array.isArray(manifest.outlineRefs) ? manifest.outlineRefs : []).filter(isSafeRecordId);
-  const checks = await Promise.all(refs.map(async (sid) => {
+  const checks = await mapWithConcurrency(refs, RECORD_READ_CONCURRENCY, async (sid) => {
     // Input-only bucket record: unreadable data is skipped/deferred, never written back here.
     const r = await readBucketJson(bucketPath, bucketRecordPath(bucketPath, 'outlines', sid));
     return r == null ? sid : null;
-  }));
+  });
   return checks.filter(Boolean);
 }
 
@@ -110,7 +113,7 @@ export async function readReferencedRecords(bucketPath, manifest) {
     if (med) return { kind: 'media', record: med };
     return { kind: 'missing', id };
   };
-  const resolved = await Promise.all((manifest.recordIds || []).map(resolveOne));
+  const resolved = await mapWithConcurrency(manifest.recordIds || [], RECORD_READ_CONCURRENCY, resolveOne);
   for (const r of resolved) {
     // `importDraft` (issue #727) is a LOCAL-only importer-orphan GC marker —
     // never trust an inbound value from a share bucket, or a crafted/stale
