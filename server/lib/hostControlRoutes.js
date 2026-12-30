@@ -453,6 +453,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/fableloom/:id/export/:jobId/download',
   // Decodes the song master with ffmpeg; the client shows a refusal as unavailable.
   'GET /api/music-video/:id/dependency-impact',
+  // Extracts a shot slice from the final render with ffmpeg on cache misses; sibling POST final-preview requires host control.
+  'GET /api/music-video/:id/scenes/:sceneId/final-preview',
   // Probes the final render or shot clip with ffprobe; sibling publish-kit actions require host control.
   'GET /api/music-video/:id/publish-kit/crop-preview',
   'GET /api/music-video/:id/publish-kit/frame-source',

@@ -185,3 +185,30 @@ describe.skipIf(!available)('shotFinalPreview', () => {
     await expect(getShotFinalPreview('mv-doc-2', 'missing')).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
   });
 });
+
+describe('shotFinalPreview extract: false defense-in-depth', () => {
+  afterAll(cleanupTempDataRoots);
+
+  beforeEach(() => {
+    mkdirSync(PATHS.videos, { recursive: true });
+    writeFileSync(join(PATHS.videos, 'final-readonly.mp4'), 'stub-final-render');
+    state.historyItem = { id: 'final-readonly', filename: 'final-readonly.mp4', fps: 24, numFrames: 72, songStartSec: 0 };
+    state.composedPlan = null;
+    state.encodeDocumentCalls = 0;
+  });
+
+  it('returns not-cached without creating directories or spawning ffmpeg on a cache miss when extract is false', async () => {
+    state.project = {
+      id: 'mv-readonly-miss',
+      composition: { mode: 'document' },
+      renderHistoryId: 'final-readonly',
+      scenes: [{ sceneId: 'shot-a', startSec: 0, endSec: 1, videoHistoryId: 'clip-a' }],
+    };
+    const segDir = shotSegmentDir('mv-readonly-miss');
+    expect(existsSync(segDir)).toBe(false);
+
+    const preview = await getShotFinalPreview('mv-readonly-miss', 'shot-a', { extract: false });
+    expect(preview).toEqual({ available: false, reason: 'not-cached', canRender: false });
+    expect(existsSync(segDir)).toBe(false);
+  });
+});
