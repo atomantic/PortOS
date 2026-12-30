@@ -346,4 +346,197 @@ describe('getMorseDifficultySummary', () => {
     readJSONFile.mockResolvedValueOnce(42);
     await expect(getMorseDifficultySummary()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
   });
+
+  it('tracks causal unlock events in setKochLevel and resolves exact historical unlock across practice below unlocked and manual reset with no later round', async () => {
+    let store = EMPTY();
+    readJSONFile.mockImplementation(async () => JSON.parse(JSON.stringify(store)));
+    atomicWrite.mockImplementation(async (_path, data) => { store = JSON.parse(JSON.stringify(data)); });
+
+    vi.useFakeTimers();
+    try {
+      // Pre-first-round preference: unlocked to 6 on Aug 1 before any round is played.
+      vi.setSystemTime(new Date('2026-08-01T10:00:00.000Z'));
+      await setKochLevel({ kochLevel: 6 });
+
+      // User practices level 3 (below unlocked 6) on Aug 5.
+      vi.setSystemTime(new Date('2026-08-05T10:00:00.000Z'));
+      await appendMorseRound({
+        mode: 'copy',
+        kochLevel: 3,
+        items: [{ sent: 'K', guessed: 'K', correct: true }],
+      });
+
+      // Manual reset to 2 on Aug 15 with NO later round.
+      vi.setSystemTime(new Date('2026-08-15T10:00:00.000Z'));
+      await setKochLevel({ kochLevel: 2 });
+
+      // Before the first unlock event on a complete-from-install store -> genuinely unset.
+      expect(await getMorseDifficultySummary(new Date('2026-07-31T23:59:59.000Z'))).toEqual({
+        level: DEFAULT_KOCH_LEVEL,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: false,
+      });
+
+      // Pre-first-round preference (Aug 3, after setKochLevel(6) and before first round) -> level 6, NOT levelSet:false.
+      expect(await getMorseDifficultySummary(new Date('2026-08-03T12:00:00.000Z'))).toEqual({
+        level: 6,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: true,
+      });
+
+      // After practicing level 3 and before manual reset to 2 (with NO later round) -> true historical unlock 6,
+      // never practiced level 3 and never post-cutoff live level 2.
+      expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+        level: 6,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: true,
+      });
+
+      // At/after manual reset to 2 -> unlocked level 2.
+      expect(await getMorseDifficultySummary(new Date('2026-08-15T10:00:00.000Z'))).toEqual({
+        level: 2,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports unavailable (never practiced level or live reset level) for legacy stores without kochLevelHistory', async () => {
+    // Legacy store: user practiced level 3 while unlocked 6, then manually reset to 2
+    // after the cutoff without another round — no kochLevelHistory persisted.
+    readJSONFile.mockResolvedValue({
+      kochLevel: 2,
+      settings: null,
+      rounds: [
+        { id: 'r1', timestamp: '2026-08-05T10:00:00.000Z', kochLevel: 3, items: [] },
+      ],
+    });
+
+    // Live call (no cutoff) still returns live kochLevel.
+    expect(await getMorseDifficultySummary()).toEqual({
+      level: 2,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+
+    // Explicit useLiveLevel: true returns live kochLevel even when a shared clock Date is passed.
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'), { useLiveLevel: true })).toEqual({
+      level: 2,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+
+    // Cutoff after practiced round with NO later round (default or useLiveLevel: false): must NOT claim live 2 or unlocked 3.
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'), { useLiveLevel: false })).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+
+    // Cutoff before first round on legacy store: must NOT claim default/levelSet:false without evidence.
+    expect(await getMorseDifficultySummary(new Date('2026-08-01T12:00:00.000Z'))).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: null,
+    });
+  });
+
+  it('does not claim levelSet:false before an adopt event or before migrating a legacy store', async () => {
+    let store = EMPTY();
+    readJSONFile.mockImplementation(async () => JSON.parse(JSON.stringify(store)));
+    atomicWrite.mockImplementation(async (_path, data) => { store = JSON.parse(JSON.stringify(data)); });
+
+    vi.useFakeTimers();
+    try {
+      // Adopt migrates an unknown-age browser localStorage level on Aug 10.
+      vi.setSystemTime(new Date('2026-08-10T10:00:00.000Z'));
+      await setKochLevel({ kochLevel: 9, adopt: true });
+
+      expect(await getMorseDifficultySummary(new Date('2026-08-09T10:00:00.000Z'))).toEqual({
+        status: 'unavailable',
+        reason: 'untracked-koch-level-history',
+        level: null,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: null,
+      });
+      expect(await getMorseDifficultySummary(new Date('2026-08-10T10:00:00.000Z'))).toEqual({
+        level: 9,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: true,
+      });
+
+      // Legacy store with existing kochLevel: 6 that later resets to 2 on Aug 15.
+      store = {
+        kochLevel: 6,
+        settings: null,
+        rounds: [{ id: 'r1', timestamp: '2026-08-05T10:00:00.000Z', kochLevel: 3, items: [] }],
+      };
+      vi.setSystemTime(new Date('2026-08-15T10:00:00.000Z'));
+      await setKochLevel({ kochLevel: 2 });
+
+      expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+        status: 'unavailable',
+        reason: 'untracked-koch-level-history',
+        level: null,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: null,
+        lastPracticedLevel: 3,
+      });
+      expect(await getMorseDifficultySummary(new Date('2026-08-15T10:00:00.000Z'))).toEqual({
+        level: 2,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports levelSet:false for a fresh never-set store even with a backdated cutoff', async () => {
+    readJSONFile.mockResolvedValue(EMPTY());
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+      level: DEFAULT_KOCH_LEVEL,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: false,
+    });
+  });
+
+  it('reports truncated-koch-level-history when unlock history is capped at MAX_KOCH_LEVEL_HISTORY and cutoff predates retained events', async () => {
+    const startMs = Date.parse('2026-08-01T00:00:00.000Z');
+    const kochLevelHistory = Array.from({ length: 2000 }, (_, i) => ({
+      timestamp: new Date(startMs + i * 60_000).toISOString(),
+      kochLevel: 6,
+      action: 'set',
+    }));
+    readJSONFile.mockResolvedValue({
+      kochLevel: 6,
+      kochLevelHistory,
+      kochLevelHistoryComplete: false,
+      settings: null,
+      rounds: [{ id: 'r0', timestamp: '2026-07-01T00:00:00.000Z', kochLevel: 4, items: [] }],
+    });
+    expect(await getMorseDifficultySummary(new Date('2026-07-15T00:00:00.000Z'))).toEqual({
+      status: 'unavailable',
+      reason: 'truncated-koch-level-history',
+      level: null,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: null,
+      lastPracticedLevel: 4,
+    });
+  });
 });

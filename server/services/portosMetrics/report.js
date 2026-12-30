@@ -214,6 +214,7 @@ const pickMorseDifficulty = (entry, postConfig) => {
       level: finite(entry.level) ? entry.level : null,
       maxLevel: finite(entry.maxLevel) ? entry.maxLevel : null,
       levelSet: typeof entry.levelSet === 'boolean' ? entry.levelSet : null,
+      ...(finite(entry.lastPracticedLevel) ? { lastPracticedLevel: entry.lastPracticedLevel } : {}),
     }
     : {
       level: null,
@@ -230,6 +231,13 @@ const pickMorseDifficulty = (entry, postConfig) => {
     return {
       status: 'unavailable',
       reason: 'morse-progress-read-failed',
+      ...base,
+    };
+  }
+  if (entry.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: entry.reason || 'historical-state-unavailable',
       ...base,
     };
   }
@@ -292,55 +300,69 @@ export function summarizeRecallHorizons(mastery, postConfig) {
   const reviews = mastery?.reviews;
   let skills;
   if (reviews && typeof reviews === 'object') {
-    const stages = SKILL_REVIEW_INTERVALS_DAYS.map((intervalDays) => {
-      const stage = Array.isArray(reviews.stages)
-        ? reviews.stages.find((entry) => entry?.intervalDays === intervalDays)
-        : null;
-      return {
-        intervalDays,
-        tracked: nonNegInt(stage?.tracked),
-        due: nonNegInt(stage?.due),
-        reviewsTaken: nonNegInt(stage?.reviewsTaken),
-        reviewsPassed: nonNegInt(stage?.reviewsPassed),
-        retentionPct: finite(stage?.retentionPct) ? round(stage.retentionPct) : null,
+    if (reviews.status === 'unavailable') {
+      skills = {
+        status: 'unavailable',
+        reason: reviews.reason || 'historical-state-unavailable',
+        ...(finite(reviews.unreconstructableCount) ? { unreconstructableCount: nonNegInt(reviews.unreconstructableCount) } : {}),
       };
-    });
-    const reviewsTaken = finite(reviews.reviewsTaken)
-      ? nonNegInt(reviews.reviewsTaken)
-      : stages.reduce((sum, stage) => sum + stage.reviewsTaken, 0);
-    const reviewsPassed = finite(reviews.reviewsPassed)
-      ? nonNegInt(reviews.reviewsPassed)
-      : stages.reduce((sum, stage) => sum + stage.reviewsPassed, 0);
-    const refreshTaken = nonNegInt(reviews.refresh?.reviewsTaken);
-    const refreshPassed = nonNegInt(reviews.refresh?.reviewsPassed);
-    const refreshRetentionPct = refreshTaken
-      ? (finite(reviews.refresh?.retentionPct) ? round(reviews.refresh.retentionPct) : Math.round((refreshPassed / refreshTaken) * 100))
-      : null;
-    skills = {
-      status: 'ok',
-      windowDays: finite(reviews.windowDays) ? reviews.windowDays : 90,
-      trackedCount: nonNegInt(reviews.trackedCount),
-      dueCount: nonNegInt(reviews.dueCount),
-      reviewsTaken,
-      reviewsPassed,
-      retentionPct: finite(reviews.retentionPct) ? round(reviews.retentionPct) : null,
-      states: {
-        fresh: nonNegInt(reviews.states?.fresh),
-        due: nonNegInt(reviews.states?.due),
-        'needs-refresh': nonNegInt(reviews.states?.['needs-refresh']),
-        permanent: nonNegInt(reviews.states?.permanent),
-      },
-      stages,
-      refresh: {
-        reviewsTaken: refreshTaken,
-        reviewsPassed: refreshPassed,
-        retentionPct: refreshRetentionPct,
-      },
-      unattributed: {
-        reviewsTaken: nonNegInt(reviews.unattributed?.reviewsTaken),
-        reviewsPassed: nonNegInt(reviews.unattributed?.reviewsPassed),
-      },
-    };
+    } else {
+      const stages = SKILL_REVIEW_INTERVALS_DAYS.map((intervalDays) => {
+        const stage = Array.isArray(reviews.stages)
+          ? reviews.stages.find((entry) => entry?.intervalDays === intervalDays)
+          : null;
+        return {
+          intervalDays,
+          tracked: nonNegInt(stage?.tracked),
+          due: nonNegInt(stage?.due),
+          reviewsTaken: nonNegInt(stage?.reviewsTaken),
+          reviewsPassed: nonNegInt(stage?.reviewsPassed),
+          retentionPct: finite(stage?.retentionPct) ? round(stage.retentionPct) : null,
+        };
+      });
+      const reviewsTaken = finite(reviews.reviewsTaken)
+        ? nonNegInt(reviews.reviewsTaken)
+        : stages.reduce((sum, stage) => sum + stage.reviewsTaken, 0);
+      const reviewsPassed = finite(reviews.reviewsPassed)
+        ? nonNegInt(reviews.reviewsPassed)
+        : stages.reduce((sum, stage) => sum + stage.reviewsPassed, 0);
+      const refreshTaken = nonNegInt(reviews.refresh?.reviewsTaken);
+      const refreshPassed = nonNegInt(reviews.refresh?.reviewsPassed);
+      const refreshRetentionPct = refreshTaken
+        ? (finite(reviews.refresh?.retentionPct) ? round(reviews.refresh.retentionPct) : Math.round((refreshPassed / refreshTaken) * 100))
+        : null;
+      skills = {
+        status: reviews.status === 'partial' ? 'partial' : 'ok',
+        ...(reviews.status === 'partial'
+          ? {
+            reason: reviews.reason || 'truncated-review-history',
+            ...(finite(reviews.unreconstructableCount) ? { unreconstructableCount: nonNegInt(reviews.unreconstructableCount) } : {}),
+          }
+          : {}),
+        windowDays: finite(reviews.windowDays) ? reviews.windowDays : 90,
+        trackedCount: nonNegInt(reviews.trackedCount),
+        dueCount: nonNegInt(reviews.dueCount),
+        reviewsTaken,
+        reviewsPassed,
+        retentionPct: finite(reviews.retentionPct) ? round(reviews.retentionPct) : null,
+        states: {
+          fresh: nonNegInt(reviews.states?.fresh),
+          due: nonNegInt(reviews.states?.due),
+          'needs-refresh': nonNegInt(reviews.states?.['needs-refresh']),
+          permanent: nonNegInt(reviews.states?.permanent),
+        },
+        stages,
+        refresh: {
+          reviewsTaken: refreshTaken,
+          reviewsPassed: refreshPassed,
+          retentionPct: refreshRetentionPct,
+        },
+        unattributed: {
+          reviewsTaken: nonNegInt(reviews.unattributed?.reviewsTaken),
+          reviewsPassed: nonNegInt(reviews.unattributed?.reviewsPassed),
+        },
+      };
+    }
   } else {
     skills = { status: 'unavailable', reason: 'review-schedule-read-failed' };
   }
@@ -351,30 +373,42 @@ export function summarizeRecallHorizons(mastery, postConfig) {
     : learnDisabled
       ? { status: 'disabled' }
       : newMaterial && typeof newMaterial === 'object'
-        ? {
-          status: 'ok',
-          windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
-          totalCards: nonNegInt(newMaterial.totalCards),
-          dueCount: nonNegInt(newMaterial.dueCount),
-          states: {
-            new: nonNegInt(newMaterial.states?.new),
-            due: nonNegInt(newMaterial.states?.due),
-            scheduled: nonNegInt(newMaterial.states?.scheduled),
-            learned: nonNegInt(newMaterial.states?.learned),
-          },
-          intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
-            const bucket = Array.isArray(newMaterial.intervals)
-              ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
-              : null;
-            return {
-              intervalDays,
-              cards: nonNegInt(bucket?.cards),
-              reviews: nonNegInt(bucket?.reviews),
-              passed: nonNegInt(bucket?.passed),
-              recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
-            };
-          }),
-        }
+        ? newMaterial.status === 'unavailable'
+          ? {
+            status: 'unavailable',
+            reason: newMaterial.reason || 'historical-state-unavailable',
+            ...(finite(newMaterial.unreconstructableCount) ? { unreconstructableCount: nonNegInt(newMaterial.unreconstructableCount) } : {}),
+          }
+          : {
+            status: newMaterial.status === 'partial' ? 'partial' : 'ok',
+            ...(newMaterial.status === 'partial'
+              ? {
+                reason: newMaterial.reason || 'historical-state-partial',
+                ...(finite(newMaterial.unreconstructableCount) ? { unreconstructableCount: nonNegInt(newMaterial.unreconstructableCount) } : {}),
+              }
+              : {}),
+            windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
+            totalCards: nonNegInt(newMaterial.totalCards),
+            dueCount: nonNegInt(newMaterial.dueCount),
+            states: {
+              new: nonNegInt(newMaterial.states?.new),
+              due: nonNegInt(newMaterial.states?.due),
+              scheduled: nonNegInt(newMaterial.states?.scheduled),
+              learned: nonNegInt(newMaterial.states?.learned),
+            },
+            intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
+              const bucket = Array.isArray(newMaterial.intervals)
+                ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
+                : null;
+              return {
+                intervalDays,
+                cards: nonNegInt(bucket?.cards),
+                reviews: nonNegInt(bucket?.reviews),
+                passed: nonNegInt(bucket?.passed),
+                recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
+              };
+            }),
+          }
         : { status: 'unavailable', reason: 'learn-cards-read-failed' };
 
   const memory = configUnavailable
@@ -598,6 +632,13 @@ export function summarizeSkillRetention(reviews) {
   if (!reviews || typeof reviews !== 'object') {
     return { status: 'unavailable', reason: 'review-schedule-read-failed' };
   }
+  if (reviews.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: reviews.reason || 'historical-state-unavailable',
+      ...(finite(reviews.unreconstructableCount) ? { unreconstructableCount: nonNegInt(reviews.unreconstructableCount) } : {}),
+    };
+  }
   const reviewsTaken = finite(reviews.reviewsTaken)
     ? nonNegInt(reviews.reviewsTaken)
     : Array.isArray(reviews.stages)
@@ -609,7 +650,13 @@ export function summarizeSkillRetention(reviews) {
       ? reviews.stages.reduce((sum, stage) => sum + nonNegInt(stage?.reviewsPassed), 0)
       : 0;
   return {
-    status: 'ok',
+    status: reviews.status === 'partial' ? 'partial' : 'ok',
+    ...(reviews.status === 'partial'
+      ? {
+        reason: reviews.reason || 'truncated-review-history',
+        ...(finite(reviews.unreconstructableCount) ? { unreconstructableCount: nonNegInt(reviews.unreconstructableCount) } : {}),
+      }
+      : {}),
     reviewsTaken,
     reviewsPassed,
     retentionPct: finite(reviews.retentionPct) ? round(reviews.retentionPct) : null,
@@ -622,9 +669,22 @@ export function summarizeSkillRetention(reviews) {
  */
 export function summarizeNewMaterial(learn) {
   if (!learn) return { status: 'unavailable', reason: 'learn-cards-read-failed' };
+  if (learn.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      reason: learn.reason || 'historical-state-unavailable',
+      ...(finite(learn.unreconstructableCount) ? { unreconstructableCount: nonNegInt(learn.unreconstructableCount) } : {}),
+    };
+  }
   const { windowDays, cardsAdded, reviews, recallPct, cardsCheckedAt7Days, cardsRetainedAt7Days } = learn;
   return {
-    status: 'ok',
+    status: learn.status === 'partial' ? 'partial' : 'ok',
+    ...(learn.status === 'partial'
+      ? {
+        reason: learn.reason || 'historical-state-partial',
+        ...(finite(learn.unreconstructableCount) ? { unreconstructableCount: nonNegInt(learn.unreconstructableCount) } : {}),
+      }
+      : {}),
     windowDays,
     deckCount: nonNegInt(learn.deckCount),
     totalCards: nonNegInt(learn.totalCards),
@@ -733,10 +793,12 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   };
 }
 
-export async function getPortosMetricsReport({ now = new Date() } = {}) {
+export async function getPortosMetricsReport({ now } = {}) {
+  const hasExplicitNow = now != null;
+  const effectiveNow = hasExplicitNow ? now : new Date();
   const [engagement, outputs] = await Promise.all([
-    getProductEngagement({ now, includePostHistory: true, includePostConfig: true }),
-    getOutputMetrics({ now }),
+    getProductEngagement({ now: effectiveNow, includePostHistory: true, includePostConfig: true }),
+    getOutputMetrics({ now: effectiveNow }),
   ]);
   const { postHistory, postConfig: sharedPostConfig, ...engagementReport } = engagement;
   const postReadable = engagementReport.post?.status === 'ok';
@@ -754,7 +816,8 @@ export async function getPortosMetricsReport({ now = new Date() } = {}) {
     progress = await import('../meatspace/postProgress.js')
       .then(({ getPostProgress }) => getPostProgress({
         days: PORTOS_METRICS_SERIES_DAYS,
-        now,
+        now: effectiveNow,
+        useLiveMorseLevel: !hasExplicitNow,
         postConfig,
         ...(postHistory ? { history: postHistory } : {}),
       }))

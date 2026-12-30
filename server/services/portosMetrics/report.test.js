@@ -1016,9 +1016,112 @@ describe('summarizeSkillRetention', () => {
       retentionPct: 67,
     });
   });
+  it('propagates partial and unavailable historical status from skill retention', () => {
+    expect(summarizeSkillRetention({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 2,
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 2,
+    });
+    expect(summarizeSkillRetention({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      reviewsTaken: 4,
+      reviewsPassed: 3,
+      retentionPct: 75,
+    })).toEqual({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      reviewsTaken: 4,
+      reviewsPassed: 3,
+      retentionPct: 75,
+    });
+  });
 });
 
 describe('summarizeNewMaterial', () => {
+  it('propagates partial and unavailable historical status from Learn metrics and recall horizons', () => {
+    expect(summarizeNewMaterial({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+    });
+    expect(summarizeNewMaterial({
+      status: 'partial',
+      reason: 'deleted-history-unreconstructable',
+      windowDays: 30,
+      deckCount: 1,
+      totalCards: 2,
+      dueCount: 0,
+      states: { new: 2, due: 0, scheduled: 0, learned: 0 },
+      cardsAdded: 2,
+      reviews: 0,
+      recallPct: null,
+      cardsCheckedAt7Days: 0,
+      cardsRetainedAt7Days: null,
+    })).toMatchObject({
+      status: 'partial',
+      reason: 'deleted-history-unreconstructable',
+      totalCards: 2,
+    });
+
+    const horizons = summarizeRecallHorizons({
+      reviews: {
+        status: 'partial',
+        reason: 'truncated-review-history',
+        unreconstructableCount: 1,
+        trackedCount: 2,
+        dueCount: 0,
+        states: { fresh: 1, due: 0, 'needs-refresh': 0, permanent: 0 },
+        stages: [],
+      },
+      newMaterial: {
+        status: 'unavailable',
+        reason: 'truncated-review-history',
+        unreconstructableCount: 3,
+      },
+      memoryItems: [],
+    });
+    expect(horizons.skills).toMatchObject({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+    });
+    expect(horizons.learn).toEqual({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 3,
+    });
+
+    const difficulty = summarizeDifficulty({
+      morse: {
+        status: 'unavailable',
+        reason: 'untracked-koch-level-history',
+        level: null,
+        maxLevel: 41,
+        levelSet: null,
+        lastPracticedLevel: 3,
+      },
+    });
+    expect(difficulty.morse).toEqual({
+      status: 'unavailable',
+      reason: 'untracked-koch-level-history',
+      level: null,
+      maxLevel: 41,
+      levelSet: null,
+      lastPracticedLevel: 3,
+    });
+  });
+
   it('allowlists inventory and 30-day fields, sanitizes counts, and strips card and deck text', () => {
     expect(summarizeNewMaterial(null)).toEqual({ status: 'unavailable', reason: 'learn-cards-read-failed' });
     expect(summarizeNewMaterial({

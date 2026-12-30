@@ -660,7 +660,7 @@ function finalizeMetricSeries(map) {
  * `accuracy`/`avgResponseMs` are preferred, with a per-question derivation
  * fallback for legacy sessions.
  */
-export async function getPostProgress({ days = 90, history, now, postConfig } = {}) {
+export async function getPostProgress({ days = 90, history, now, postConfig, useLiveMorseLevel } = {}) {
   const postHistory = history ?? await loadPostHistory();
   const atDate = resolveAtDate(now);
   const timezone = await getUserTimezone();
@@ -868,6 +868,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
   // schedule, Learn decks) degrade to null when unreadable rather than crashing
   // the rest of the progress snapshot.
   const clockOptions = { now: atDate, timezone };
+  const morseUseLiveLevel = typeof useLiveMorseLevel === 'boolean' ? useLiveMorseLevel : now == null;
   const [mulProgress, powersProgress, appliedNumeracyProgress, mathLaddersProgress, cognitiveProgress, morseProgress, memoryItems, resolvedPostConfig, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory, clockOptions),
     getPowersProgress(postHistory, clockOptions),
@@ -875,7 +876,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig } = 
     getMathLaddersProgress(postHistory, clockOptions),
     getCognitiveProgress(postHistory, clockOptions),
     // Null, not default rung, when the Morse store cannot be read; the rest of the page still loads.
-    getMorseDifficultySummary().catch((error) => {
+    getMorseDifficultySummary(atDate, { useLiveLevel: morseUseLiveLevel }).catch((error) => {
       console.log(`⚠️ POST progress: Morse progress unavailable (${scrubHomePath(error?.message || String(error))})`);
       return null;
     }),
