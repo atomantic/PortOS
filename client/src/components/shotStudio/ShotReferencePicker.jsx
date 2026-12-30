@@ -70,10 +70,10 @@ export default function ShotReferencePicker({ open, references, label, hint, onC
       <div className="flex items-center justify-between gap-2 p-4 border-b border-port-border">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-white">{label}</h2>
-          {hint && <p className="text-sm text-gray-400">{hint}</p>}
+          {hint && <p className="text-sm text-port-text-muted">{hint}</p>}
         </div>
         <button type="button" onClick={onClose} aria-label="Close reference picker"
-          className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-400 hover:text-white">
+          className="min-h-11 min-w-11 flex items-center justify-center rounded text-port-text-muted hover:text-white">
           <X size={18} aria-hidden="true" />
         </button>
       </div>
