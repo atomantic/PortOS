@@ -486,6 +486,9 @@ describe('MemoryPractice daily routine actions', () => {
     expect(submittedResults).toHaveLength(2);
     expect(submittedResults[0].hintUsed).toBe(true);
     expect('hintUsed' in submittedResults[1]).toBe(false);
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 correct')).toBeInTheDocument();
+    expect(screen.getByText('1 hinted answer excluded from score')).toBeInTheDocument();
     unmountLearning();
   });
 
@@ -713,7 +716,7 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     expect(getTrack).not.toHaveBeenCalled();
   });
 
-  it('counts each answer toward the section its line is in', async () => {
+  it('counts each answer toward the section its tested target line is in', async () => {
     show({ mode: 'sequence' });
     for (const answer of ['rain on slate', 'hold the rope', 'hold the light']) {
       fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: answer } });
@@ -723,7 +726,64 @@ describe('MemoryPractice on a track\'s lyrics', () => {
     await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
     const [, payload] = submitMemoryPractice.mock.calls[0];
     expect(payload.chunkId).toBeNull();
-    expect(payload.results.map(({ correct, chunkId }) => [correct, chunkId])).toEqual([[true, 'chunk-1'], [true, 'chunk-1'], [true, 'chunk-2']]);
+    expect(payload.results.map(({ correct, chunkId }) => [correct, chunkId])).toEqual([[true, 'chunk-1'], [true, 'chunk-2'], [true, 'chunk-2']]);
+  });
+
+  it('attaches target line elements in sequence mode, omits empty elements, and keeps 0-based chunkId in fill-blank', async () => {
+    const elementsItem = {
+      id: 'elements-song',
+      title: 'The Elements Song',
+      content: {
+        lines: [
+          { text: 'Hydrogen intro', elements: ['H'] },
+          { text: 'Helium and Lithium', elements: ['He', 'Li'] },
+          { text: 'Plain bridge line', elements: [] },
+          { text: 'Beryllium finale', elements: ['Be'] },
+        ],
+        chunks: [
+          { id: 'chunk-1', label: 'Part 1', lineRange: [0, 1] },
+          { id: 'chunk-2', label: 'Part 2', lineRange: [2, 3] },
+        ],
+      },
+    };
+    const { unmount } = show({ item: elementsItem, mode: 'sequence' });
+    for (const answer of ['Helium and Lithium', 'Plain bridge line', 'Beryllium finale']) {
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: answer } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Next|Finish)$/ }));
+    }
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    const [, seqPayload] = submitMemoryPractice.mock.calls[0];
+    expect(seqPayload.results.map(r => r.chunkId)).toEqual(['chunk-1', 'chunk-2', 'chunk-2']);
+    expect(seqPayload.results[0].elements).toEqual(['He', 'Li']);
+    expect(Object.hasOwn(seqPayload.results[1], 'elements')).toBe(false);
+    expect(seqPayload.results[2].elements).toEqual(['Be']);
+    unmount();
+
+    submitMemoryPractice.mockClear();
+    const twoLineItem = {
+      id: 'fill-blank-item',
+      title: 'Fill Blank Item',
+      content: {
+        lines: [
+          { text: 'Alpha beta gamma' },
+          { text: 'Delta epsilon zeta' },
+        ],
+        chunks: [
+          { id: 'chunk-1', label: 'Part 1', lineRange: [0, 0] },
+          { id: 'chunk-2', label: 'Part 2', lineRange: [1, 1] },
+        ],
+      },
+    };
+    show({ item: twoLineItem, mode: 'fill-blank' });
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Next|Finish)$/ }));
+    }
+    await waitFor(() => expect(submitMemoryPractice).toHaveBeenCalledTimes(1));
+    const [, fillPayload] = submitMemoryPractice.mock.calls[0];
+    expect(fillPayload.results.map(r => r.chunkId)).toEqual(['chunk-1', 'chunk-2']);
+    expect(fillPayload.results.every(r => !Object.hasOwn(r, 'elements'))).toBe(true);
   });
 
   it('fires onPracticeStart once on first answer and saves only answered items on Finish & save in sequence mode', async () => {
