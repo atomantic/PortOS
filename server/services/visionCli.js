@@ -12,10 +12,11 @@
  *     the spawn cwd, and the prompt references them by basename.
  */
 
-import { rm, mkdtemp, copyFile } from 'node:fs/promises';
+import { rm, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { detectImageFormat } from '../lib/mimeTypes.js';
 import { buildCliArgs } from '../lib/cliProviderArgs.js';
 import { resolveCliModel, isCodexProvider, buildCodexStartupArgs, buildEffortArgs } from '../lib/provider/providerModels.js';
 
@@ -102,14 +103,21 @@ export async function prepareCliVisionRun({ provider, imagePaths, prompt, model,
     if (!existsSync(imagePath)) throw new Error(`Vision image not found: ${imagePath}`);
   }
   const dir = await mkdtemp(join(tmpdir(), 'portos-vision-run-'));
-  const imageNames = [];
-  for (let index = 0; index < paths.length; index += 1) {
-    const name = `vision-${index + 1}${extname(paths[index]) || '.jpg'}`;
-    await copyFile(paths[index], join(dir, name));
-    imageNames.push(name);
-  }
-  return {
-    invocation: buildCliVisionInvocation(provider, model, dir, prompt, { imageNames, effort }),
-    cleanup: () => rm(dir, { recursive: true, force: true }),
+  const cleanup = () => rm(dir, { recursive: true, force: true });
+  const stage = async () => {
+    const { stripImageMetadataOrRefuse } = await import('../lib/image/imageClean.js');
+    const imageNames = [];
+    for (let index = 0; index < paths.length; index += 1) {
+      const bytes = await stripImageMetadataOrRefuse(await readFile(paths[index]));
+      const name = `vision-${index + 1}${detectImageFormat(bytes)?.ext ?? (extname(paths[index]) || '.jpg')}`;
+      await writeFile(join(dir, name), bytes, { mode: 0o600 });
+      imageNames.push(name);
+    }
+    return { invocation: buildCliVisionInvocation(provider, model, dir, prompt, { imageNames, effort }), cleanup };
   };
+  // The caller only gets `cleanup` on success.
+  return stage().catch(async (error) => {
+    await cleanup().catch(() => {});
+    throw error;
+  });
 }

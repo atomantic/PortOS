@@ -15,6 +15,7 @@ import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { decodeImageDataUrl } from './visionCli.js';
 import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
+import { detectImageFormat } from '../lib/mimeTypes.js';
 import { assertSecretEndpoint, evaluateSecretEndpoint, providerAllowsCustomEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 
 const SCREENSHOTS_DIR = PATHS.screenshots;
@@ -36,6 +37,19 @@ function getMimeType(filepath) {
     '.webp': 'image/webp'
   };
   return mimeTypes[ext] || 'image/png';
+}
+
+// Deferred to keep this module's static import closure flat (see callVisionAPI).
+async function stripMetadata(bytes) {
+  const { stripImageMetadataOrRefuse } = await import('../lib/image/imageClean.js');
+  return stripImageMetadataOrRefuse(bytes);
+}
+
+// A caller's data URL, cleaned and labelled by its bytes. Unrecognized bytes are left as sent.
+async function cleanImageDataUrl(dataUrl) {
+  const bytes = await stripMetadata(Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
+  const detected = detectImageFormat(bytes);
+  return detected ? `data:${detected.mime};base64,${bytes.toString('base64')}` : dataUrl;
 }
 
 /**
@@ -62,8 +76,9 @@ async function loadImageAsBase64(imagePath) {
   if (isDegenerateFrame(stats)) {
     throw new ServerError(`image has no content (${stats.reason}) — not sending it to the vision provider`, { status: 400, code: 'DEGENERATE_IMAGE' });
   }
-  const mimeType = getMimeType(fullPath);
-  return `data:${mimeType};base64,${buffer.toString('base64')}`;
+  const clean = await stripMetadata(buffer);
+  const mimeType = detectImageFormat(clean)?.mime ?? getMimeType(fullPath);
+  return `data:${mimeType};base64,${clean.toString('base64')}`;
 }
 
 /**
@@ -294,11 +309,11 @@ function extractReasoning(message) {
 // the hub: `toolFree` strips approval bypasses and opens only the image-read tool (a vendor with
 // no such posture is refused), and the run is recorded. No fallback: the caller named this provider.
 async function describeImageViaHub({ provider, dataUrl, prompt, model }) {
-  const bytes = decodeImageDataUrl(dataUrl);
+  const bytes = await stripMetadata(decodeImageDataUrl(dataUrl));
   const dir = await mkdtemp(join(tmpdir(), 'portos-vision-'));
   try {
-    const imagePath = join(dir, 'vision-input.png');
-    await writeFile(imagePath, bytes);
+    const imagePath = join(dir, `vision-input${detectImageFormat(bytes)?.ext ?? '.png'}`);
+    await writeFile(imagePath, bytes, { mode: 0o600 });
     const { runPromptThroughProvider, assertVisionRunUsedImages } = await import('./promptRunner.js');
     const result = await runPromptThroughProvider({
       provider, model: model || provider.defaultModel || undefined, prompt, screenshots: [imagePath],
@@ -364,7 +379,7 @@ export async function describeImageDataUrlDetailed({ dataUrl, prompt, providerId
     apiKey: provider.apiKey,
     allowCustomEndpoint: providerAllowsCustomEndpoint(provider),
     model: visionModel,
-    imageDataUrl: dataUrl,
+    imageDataUrl: await cleanImageDataUrl(dataUrl),
     prompt: prompt || 'Describe what you see in this image.',
     timeout: provider.timeout || DEFAULT_VISION_TIMEOUT_MS,
     ...(maxTokens != null ? { maxTokens } : {}),

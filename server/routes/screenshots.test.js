@@ -24,6 +24,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import { readFileSync, readdirSync, symlinkSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
+import sharp from 'sharp';
 import { PATHS } from '../lib/fileUtils.js';
 import screenshotRoutes from './screenshots.js';
 
@@ -35,8 +36,8 @@ const buildApp = () => {
   return app;
 };
 
-// Minimal valid PNG: 89 50 4E 47 magic + padding to clear the 12-byte floor.
-const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
+const tinyPng = (background) => sharp({ create: { width: 2, height: 2, channels: 3, background } }).png().toBuffer();
+const pngBase64 = (await tinyPng('#336699')).toString('base64');
 
 describe('screenshots routes (#2518)', () => {
   afterAll(() => rmSync(dirname(PATHS.screenshots), { recursive: true, force: true }));
@@ -54,7 +55,7 @@ describe('screenshots routes (#2518)', () => {
   });
 
   it('stores repeated client filenames as distinct files, keeping both images', async () => {
-    const other = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0e]);
+    const other = await tinyPng('#996633');
     const first = await request(buildApp()).post('/api/screenshots').send({ data: pngBase64, filename: 'dup.png' });
     const second = await request(buildApp()).post('/api/screenshots').send({ data: other.toString('base64'), filename: 'dup.png' });
     expect(first.status).toBe(200);

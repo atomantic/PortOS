@@ -11,7 +11,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
@@ -183,7 +183,10 @@ export async function previewBoardTasteRefine({ board, providerId, itemIds = [],
 async function stageImages(images) {
   const dir = await mkdtemp(join(tmpdir(), 'portos-mood-refine-'));
   try {
-    for (const image of images) await copyFile(image.filePath, join(dir, image.file));
+    const { stripImageMetadataOrRefuse } = await import('../../lib/image/imageClean.js');
+    for (const image of images) {
+      await writeFile(join(dir, image.file), await stripImageMetadataOrRefuse(await readFile(image.filePath)), { mode: 0o600 });
+    }
   } catch (error) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
     throw error;
