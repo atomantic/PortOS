@@ -1,6 +1,6 @@
 // `npm run update`: admit and run the self-update through the maintenance journal.
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve, join, basename, isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -117,7 +117,7 @@ function createLegacyWorkChecker({ admission, cwd, platform, legacySnapshot, leg
     const raw = (await readControl(join(control, 'pid')).catch(() => '')).trim();
     const candidate = Number(raw);
     const pid = raw && Number.isSafeInteger(candidate) && candidate > 0 ? candidate : null;
-    const priorAt = pid ? await fs.promises.stat(join(control, 'pid')).then(stat => stat.mtimeMs, () => null) : null;
+    const priorAt = pid ? await stat(join(control, 'pid')).then(info => info.mtimeMs, () => null) : null;
     // The old control file is history. Only a currently observed updater or
     // update child keeps it blocking; the file is retained without a success claim.
     let groupInspectionUnavailable = false;

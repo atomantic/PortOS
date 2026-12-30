@@ -3,7 +3,7 @@
  * Save the listing alongside the cache so subsequent checks work offline.
  */
 
-import { promises as fs } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { atomicWrite } from '../lib/fileCore.js';
 import {
