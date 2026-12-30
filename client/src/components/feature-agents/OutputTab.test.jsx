@@ -238,3 +238,101 @@ describe('OutputTab live socket output', () => {
     expect(mockSocketOff).toHaveBeenCalledWith('cos:agent:output', registerCall[1]);
   });
 });
+
+describe('OutputTab run transcript', () => {
+  // The component only reads `promise` and `resolve`; each test settles its own request.
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((res) => { resolve = res; });
+    return { promise, resolve };
+  };
+  // Each render or rerender subscribes again, so the newest registration holds the current run.
+  const emitLine = (agentId, line) => {
+    const handler = mockSocketOn.mock.calls.filter(call => call[0] === 'cos:agent:output').at(-1)[1];
+    act(() => { handler({ agentId, line }); });
+  };
+
+  it('clears the previous run transcript when a new run starts, before its snapshot arrives', async () => {
+    getFeatureAgentOutput.mockResolvedValueOnce({ output: 'run-1 transcript', agentId: 'run-1' });
+    const { rerender } = render(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+    await act(async () => {});
+    expect(screen.getByText(/run-1 transcript/)).toBeInTheDocument();
+
+    getFeatureAgentOutput.mockReturnValueOnce(deferred().promise);
+    rerender(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-2' }} />);
+    emitLine('run-2', 'run-2 first line');
+
+    expect(screen.getByText(/run-2 first line/)).toBeInTheDocument();
+    expect(screen.queryByText(/run-1 transcript/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the finished run on screen while its completion snapshot is in flight', async () => {
+    getFeatureAgentOutput.mockResolvedValueOnce({ output: 'initial', agentId: 'run-1' });
+    const { rerender } = render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-1' }} />);
+    await act(async () => {});
+    emitLine('run-1', 'final line');
+
+    const completion = deferred();
+    getFeatureAgentOutput.mockReturnValueOnce(completion.promise);
+    rerender(<OutputTab agent={{ id: 'agent-a', currentAgentId: null }} />);
+    expect(screen.getByText(/final line/)).toBeInTheDocument();
+    expect(screen.getByText(/initial/)).toBeInTheDocument();
+
+    await act(async () => { completion.resolve({ output: 'initial\nfinal line', agentId: 'run-1' }); });
+    expect(screen.getByText(/final line/)).toBeInTheDocument();
+  });
+
+  it('does not let an empty first snapshot wipe live lines that already arrived', async () => {
+    const first = deferred();
+    getFeatureAgentOutput.mockReturnValueOnce(first.promise);
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-1' }} />);
+    emitLine('run-1', 'live 1');
+    emitLine('run-1', 'live 2');
+
+    await act(async () => { first.resolve({ agentId: null, output: '' }); });
+
+    expect(screen.getByText(/live 1/)).toBeInTheDocument();
+    expect(screen.getByText(/live 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/No output yet/)).not.toBeInTheDocument();
+  });
+
+  it('keeps blank live lines so the transcript preserves their height', async () => {
+    getFeatureAgentOutput.mockResolvedValueOnce({ output: 'initial', agentId: 'run-1' });
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-1' }} />);
+    await act(async () => {});
+
+    emitLine('run-1', 'line 1');
+    emitLine('run-1', '');
+    emitLine('run-1', 'line 2');
+
+    expect(screen.getByText(/line 2/).parentElement.textContent).toBe('initial\nline 1\n\nline 2\n');
+  });
+
+  it('appends only the live lines the snapshot does not already contain', async () => {
+    const snapshot = deferred();
+    getFeatureAgentOutput.mockReturnValueOnce(snapshot.promise);
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-1' }} />);
+    // The snapshot is read on the server after 'a' and 'b' were written, but before 'c' was.
+    // The blank live line sits inside the overlap, and the snapshot never carries blank lines.
+    emitLine('run-1', 'a');
+    emitLine('run-1', '');
+    emitLine('run-1', 'b');
+    emitLine('run-1', 'c');
+
+    await act(async () => { snapshot.resolve({ agentId: 'run-1', output: 'x\na\nb' }); });
+
+    expect(screen.getByText('c').parentElement.textContent).toBe('x\na\nb\nc\n');
+  });
+
+  it('does not let a snapshot for another run replace the current run lines', async () => {
+    const snapshot = deferred();
+    getFeatureAgentOutput.mockReturnValueOnce(snapshot.promise);
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-2' }} />);
+    emitLine('run-2', 'run-2 line');
+
+    await act(async () => { snapshot.resolve({ agentId: 'run-1', output: 'run-1 transcript' }); });
+
+    expect(screen.getByText(/run-2 line/)).toBeInTheDocument();
+    expect(screen.queryByText(/run-1 transcript/)).not.toBeInTheDocument();
+  });
+});
