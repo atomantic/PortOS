@@ -2,7 +2,7 @@ import { X } from '../icons';
 import MediaImage from '../MediaImage';
 
 // No iOS image callout or text selection, so a long-press opens the large preview instead.
-export const REFERENCE_CHIP = 'inline-flex min-h-[44px] max-w-full select-none items-center gap-1 rounded border border-port-border bg-port-bg px-2 text-xs hover:bg-port-border/40 disabled:opacity-50 [-webkit-touch-callout:none] pointer-fine:sm:min-h-[32px]';
+const REFERENCE_CHIP = 'inline-flex min-h-[44px] max-w-full select-none items-center gap-1 rounded border border-port-border bg-port-bg px-2 text-xs hover:bg-port-border/40 disabled:opacity-50 [-webkit-touch-callout:none] pointer-fine:sm:min-h-[32px]';
 
 /**
  * One picture a shot sends with its render: its thumbnail, name and why it stays behind, with a button to leave it out.

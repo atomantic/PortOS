@@ -1,8 +1,6 @@
-import { sceneButtonClass as SECONDARY_BUTTON } from '../controlClasses.js';
-import { Activity, Clapperboard, ImageIcon } from '../../icons';
+import { Clapperboard, ImageIcon } from '../../icons';
 import { musicVideoPanelArtReferences } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
 
-const PRIMARY_BUTTON = 'flex items-center gap-1 bg-port-border hover:bg-port-border/70 disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0 whitespace-nowrap';
 /**
  * Whether a shot's card leads with "Clip from storyboard": a footage cutaway
  * fitted from a storyboard panel that has no still yet. That tap renders the
@@ -18,21 +16,13 @@ export const storyboardClipOffered = ({ scene, layer, performance }) => layer ==
  * review before animating it). `refusal` is what holds the clip back (saving,
  * a lane that is off).
  */
-export default function SceneStoryboardClip({ refusal = null, generatingFrame = false, onClip, onStill }) {
-  return (
-    <>
-      <button type="button" onClick={onClip} disabled={!!refusal || generatingFrame} className={PRIMARY_BUTTON}
-        title={refusal || "Render the shot's still from the panel and its references, then animate that still"}>
-        {generatingFrame ? <Activity size={14} className="animate-spin" /> : <Clapperboard size={14} />}
-        {generatingFrame ? 'Rendering still…' : 'Clip from storyboard'}
-      </button>
-      {onStill && (
-        <button type="button" onClick={onStill} disabled={generatingFrame} className={SECONDARY_BUTTON}
-          title="Render only the shot's still, to review it before rendering its clip">
-          <ImageIcon size={14} /> Still only
-        </button>
-      )}
-      {refusal && <span className="w-full text-[11px] text-port-warning" data-testid="storyboard-clip-refusal">{refusal}</span>}
-    </>
-  );
-}
+export const storyboardClipActions = ({ refusal = null, generatingFrame = false, onClip, onStill }) => [
+  {
+    id: 'storyboard-clip', label: generatingFrame ? 'Rendering still…' : 'Clip from storyboard', icon: Clapperboard, busy: generatingFrame, emphasis: 'quiet',
+    disabled: Boolean(refusal) || generatingFrame, title: refusal || "Render the shot's still from the panel and its references, then animate that still", onClick: onClip,
+  },
+  onStill && {
+    id: 'storyboard-still', label: 'Still only', icon: ImageIcon, disabled: generatingFrame,
+    title: "Render only the shot's still, to review it before rendering its clip", onClick: onStill,
+  },
+];

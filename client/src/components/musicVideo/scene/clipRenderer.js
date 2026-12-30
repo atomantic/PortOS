@@ -18,7 +18,6 @@ import { normalizePreMusic } from '../../../../../server/lib/musicVideo/musicVid
 import { sceneActiveEndImageId } from '../../../../../server/lib/musicVideo/musicVideoEndFrame.js';
 import { frameDurationLabel, frameOptionsForModel } from '../../../lib/videoGenParams.js';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
-import { RenderOnSelect, RenderOptionSelect } from '../../media/RenderOnSelect.jsx';
 
 /**
  * Where one shot's clip renders, picked on its card: the project's saved
@@ -160,7 +159,7 @@ const shotSpan = (scene, scenes) => shotRequestSpanSec(scene, scenes);
 const localShotSpan = (scene, scenes) => normalizePreMusic(scene?.preMusic)?.durationSec ?? shotSpan(scene, scenes);
 
 /** The shortest frame count of `model` that covers the shot, else its longest; null for an untimed shot. */
-export function coveringFrames(model, spanSec) {
+function coveringFrames(model, spanSec) {
   if (!(spanSec > 0)) return null;
   const frames = frameOptionsForModel(model);
   return frames.find((count) => (count - 1) / LOCAL_FPS >= spanSec - 1e-6) ?? frames[frames.length - 1];
@@ -237,10 +236,11 @@ export function renderTargetOverrides(value, saved, options = {}, context = {}) 
 
 const formatSec = (sec) => `${Math.round(sec * 10) / 10}s`;
 
-export default function SceneRenderTarget({
-  id, value, onChange, options = {}, onOptionsChange, performance, saved, scene = null, scenes = null, models = [], defaultModel = '', disabled = false, minFrames = null,
+/** A shot's renderer and its own options, as `ShotRenderer` takes them. Only this shot changes. */
+export function useClipRenderer({
+  id, value, onChange, options = {}, onOptionsChange, performance, saved, scene = null, scenes = null, models = [], defaultModel = '', minFrames = null,
 }) {
-  const runwayCatalog = useRunwayCatalog();
+  const { videoModels: runwayModels } = useRunwayCatalog();
   const set = (patch) => {
     const next = { ...options, ...patch };
     onOptionsChange?.(next);
@@ -256,92 +256,61 @@ export default function SceneRenderTarget({
   const selectedFrames = minFrames && localModel && (!savedLengthModel || requestedFrames)
     ? Math.max(minFrames, 1 + 8 * Math.ceil(((requestedFrames || minFrames) - 1) / 8))
     : requestedFrames;
-  const localFrameOptions = localModel ? frameOptionsForModel(localModel, selectedFrames, minFrames) : [];
-  const falModel = value.startsWith('fal:') ? getFalVideoModel(overrides.falModelId) : null;
-  const runwayModel = value.startsWith('runway:') ? getRunwayVideoModel(overrides.runwayModelId) : null;
+  const falModel = value.startsWith('fal:') && !performance ? getFalVideoModel(overrides.falModelId) : null;
+  const runwayModel = value.startsWith('runway:') && !performance ? getRunwayVideoModel(overrides.runwayModelId) : null;
   const coversLabel = (sec) => (spanSec != null ? `${formatSec(sec)} · covers shot` : `${formatSec(sec)} · default`);
   const localCoversLabel = (frames) => {
     const length = frameDurationLabel(frames, LOCAL_FPS);
     if (spanSec == null) return `${length} · default`;
     return `${length} · ${(frames - 1) / LOCAL_FPS >= spanSec - 1e-6 ? 'covers shot' : 'shorter than shot'}`;
   };
-  return (
-    <>
-      <RenderOnSelect id={id} value={value} disabled={disabled}
-        title="Where this shot's clip renders. Only this shot; the project setting stays as it is."
-        unavailable={value.startsWith('runway:') && !runwayCatalog.videoModels.some((m) => `runway:${m.id}` === value)
-          ? <option value={value}>{value} (unavailable)</option> : null}
-        options={renderTargetOptions({ performance, saved, endFrame: Boolean(sceneActiveEndImageId(scene)), scene, runwayModels: runwayCatalog.videoModels })}
-        onChange={(next) => { onChange(next); onOptionsChange?.({}); rememberRenderTarget(next); }} />
-      {value === 'local' && (
-        <>
-          <RenderOptionSelect id={`${id}-model`} label="Model" value={overrides.modelId || ''} disabled={disabled || localChoices.length === 0}
-            onChange={(modelId) => set({ modelId, numFrames: null })}>
-            {localChoices.length === 0 && <option value="">{performance ? 'No lip-sync model installed' : 'No local model installed'}</option>}
-            {sortByLabel(localChoices, (model) => model.name || model.id).map((model) => <option key={model.id} value={model.id}>{model.name || model.id}</option>)}
-          </RenderOptionSelect>
-        </>
-      )}
-      {localModel && !performance && (
-        <RenderOptionSelect id={`${id}-length`} label="Clip length" value={selectedFrames || ''} disabled={disabled}
-          onChange={(frames) => set({ numFrames: Number(frames) || null })}>
-          {savedLengthModel && <option value="">Automatic</option>}
-          {localFrameOptions.map((frames) => (
-            <option key={frames} value={frames}>
-              {frames === coveringFrames(localModel, spanSec) ? localCoversLabel(frames) : frameDurationLabel(frames, LOCAL_FPS)}
-            </option>
-          ))}
-        </RenderOptionSelect>
-      )}
-      {value === 'grok' && (
-        <RenderOptionSelect id={`${id}-length`} label="Clip length" value={overrides.grokDuration || ''} disabled={disabled}
-          onChange={(sec) => set({ grokDuration: Number(sec) || null })}>
-          {overrides.grokDuration == null && <option value="">Default</option>}
-          {GROK_VIDEO_DURATIONS.map((sec) => (
-            <option key={sec} value={sec}>{spanSec != null && sec === grokCoverage(spanSec).requestSec ? coversLabel(sec) : formatSec(sec)}</option>
-          ))}
-        </RenderOptionSelect>
-      )}
-      {falModel && !performance && (
-        <>
-          {falLengths(falModel).length > 0 && (
-            <RenderOptionSelect id={`${id}-length`} label="Clip length" value={options.falDuration || ''} disabled={disabled}
-              onChange={(sec) => set({ falDuration: Number(sec) || null })}>
-              <option value="">{coversLabel(coerceFalVideoSeconds(falModel, spanSec))}</option>
-              {falLengths(falModel).map((sec) => <option key={sec} value={sec}>{formatSec(sec)}</option>)}
-            </RenderOptionSelect>
-          )}
-          {falVideoResolutions(falModel).length > 1 && (
-            <RenderOptionSelect id={`${id}-resolution`} label="Size" value={options.falResolution || ''} disabled={disabled}
-              onChange={(falResolution) => set({ falResolution: falResolution || null })}>
-              <option value="">{`${falModel.resolution.default} · default`}</option>
-              {falVideoResolutions(falModel).filter((res) => res !== falModel.resolution.default).map((res) => (
-                <option key={res} value={res}>{`${res} · ${describeFalVideoRate(falModel.id, res)}`}</option>
-              ))}
-            </RenderOptionSelect>
-          )}
-        </>
-      )}
-      {runwayModel && !performance && (
-        <>
-          {runwayVideoLengths(runwayModel).length > 0 && (
-            <RenderOptionSelect id={`${id}-length`} label="Clip length" value={options.runwayDuration || ''} disabled={disabled}
-              onChange={(sec) => set({ runwayDuration: Number(sec) || null })}>
-              <option value="">{coversLabel(coerceRunwayVideoSeconds(runwayModel, spanSec))}</option>
-              {runwayVideoLengths(runwayModel).map((sec) => <option key={sec} value={sec}>{formatSec(sec)}</option>)}
-            </RenderOptionSelect>
-          )}
-          {runwayVideoResolutions(runwayModel).length > 1 && (
-            <RenderOptionSelect id={`${id}-resolution`} label="Size" value={options.runwayResolution || ''} disabled={disabled}
-              onChange={(runwayResolution) => set({ runwayResolution: runwayResolution || null })}>
-              <option value="">{`${runwayModel.size.default} · default`}</option>
-              {runwayVideoResolutions(runwayModel).filter((res) => res !== runwayModel.size.default).map((res) => (
-                <option key={res} value={res}>{`${res} · ${describeRunwayVideoRate(runwayModel.id, res)}`}</option>
-              ))}
-            </RenderOptionSelect>
-          )}
-        </>
-      )}
-    </>
-  );
+  const lengthSetting = (picked, field, choices) => ({
+    id: `${id}-length`, label: 'Clip length', value: picked || '', options: choices, onChange: (length) => set({ [field]: Number(length) || null }),
+  });
+  // A hosted model's own lengths and sizes, each with the model's default first.
+  const hostedSettings = ({ lengths, coveringSec, sizes, defaultSize, rate, durationField, resolutionField }) => [
+    lengths.length > 0 && lengthSetting(options[durationField], durationField, [
+      { value: '', label: coversLabel(coveringSec) }, ...lengths.map((sec) => ({ value: sec, label: formatSec(sec) })),
+    ]),
+    sizes.length > 1 && {
+      id: `${id}-resolution`, label: 'Size', value: options[resolutionField] || '', onChange: (size) => set({ [resolutionField]: size || null }),
+      options: [{ value: '', label: `${defaultSize} · default` }, ...sizes.filter((size) => size !== defaultSize).map((size) => ({ value: size, label: `${size} · ${rate(size)}` }))],
+    },
+  ];
+  const settings = [
+    value === 'local' && {
+      id: `${id}-model`, label: 'Model', value: overrides.modelId || '', disabled: localChoices.length === 0,
+      onChange: (modelId) => set({ modelId, numFrames: null }),
+      options: localChoices.length === 0 ? [{ value: '', label: performance ? 'No lip-sync model installed' : 'No local model installed' }]
+        : sortByLabel(localChoices, (model) => model.name || model.id).map((model) => ({ value: model.id, label: model.name || model.id })),
+    },
+    localModel && !performance && lengthSetting(selectedFrames, 'numFrames', [
+      ...(savedLengthModel ? [{ value: '', label: 'Automatic' }] : []),
+      ...frameOptionsForModel(localModel, selectedFrames, minFrames).map((frames) => ({
+        value: frames, label: frames === coveringFrames(localModel, spanSec) ? localCoversLabel(frames) : frameDurationLabel(frames, LOCAL_FPS),
+      })),
+    ]),
+    value === 'grok' && lengthSetting(overrides.grokDuration, 'grokDuration', [
+      ...(overrides.grokDuration == null ? [{ value: '', label: 'Default' }] : []),
+      ...GROK_VIDEO_DURATIONS.map((sec) => ({ value: sec, label: spanSec != null && sec === grokCoverage(spanSec).requestSec ? coversLabel(sec) : formatSec(sec) })),
+    ]),
+    ...(falModel ? hostedSettings({
+      lengths: falLengths(falModel), coveringSec: coerceFalVideoSeconds(falModel, spanSec), durationField: 'falDuration',
+      sizes: falVideoResolutions(falModel), defaultSize: falModel.resolution?.default, rate: (size) => describeFalVideoRate(falModel.id, size), resolutionField: 'falResolution',
+    }) : []),
+    ...(runwayModel ? hostedSettings({
+      lengths: runwayVideoLengths(runwayModel), coveringSec: coerceRunwayVideoSeconds(runwayModel, spanSec), durationField: 'runwayDuration',
+      sizes: runwayVideoResolutions(runwayModel), defaultSize: runwayModel.size?.default, rate: (size) => describeRunwayVideoRate(runwayModel.id, size), resolutionField: 'runwayResolution',
+    }) : []),
+  ];
+  const unavailable = value.startsWith('runway:') && !runwayModels.some((model) => `runway:${model.id}` === value);
+  return {
+    id, value, settings,
+    title: "Where this shot's clip renders. Only this shot; the project setting stays as it is.",
+    options: [
+      ...(unavailable ? [{ value, label: `${value} (unavailable)` }] : []),
+      ...renderTargetOptions({ performance, saved, endFrame: Boolean(sceneActiveEndImageId(scene)), scene, runwayModels }),
+    ],
+    onChange: (next) => { onChange(next); onOptionsChange?.({}); rememberRenderTarget(next); },
+  };
 }

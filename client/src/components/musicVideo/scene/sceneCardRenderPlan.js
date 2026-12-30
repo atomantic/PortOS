@@ -7,15 +7,15 @@ import { LTX_REFERENCES_MAX_REFERENCES } from '../../../../../server/lib/musicVi
 import { sceneRenderTierChoices } from '../../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity, musicVideoClipReferenceChoices, musicVideoSceneCastIds } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { LTX_REFERENCES_GENERATION_MODE, isLtx25Model, ltxReferenceSheetPrefix, ltxReferencesUnavailableReason } from '../../../lib/musicVideoLtxReferences.js';
-import { storyboardClipOffered } from './SceneStoryboardClip.jsx';
+import { storyboardClipOffered } from './storyboardClip.js';
 import { falSceneTake, isPerformanceScene, planPerformanceRepair, runwaySceneTake } from '../../../lib/musicVideoShotTiming.js';
 import { getFalVideoModel } from '../../../lib/falVideoModels.js';
 import { getRunwayVideoModel } from '../../../lib/runwayVideoModels.js';
 import { buildSceneClipPreviewBody } from '../../../lib/musicVideoSceneClipRequest.js';
 import { buildSceneTimingPresentation } from '../../../lib/musicVideoSceneTiming.js';
 import { sceneEndFramePlanFor } from './SceneEndFrame.jsx';
-import { renderTargetOverrides } from './SceneRenderTarget.jsx';
-import { shotCardRenderRequest, shotCardRequestProblem } from './SceneRenderInputs.jsx';
+import { renderTargetOverrides } from './clipRenderer.js';
+import { shotCardRenderRequest, shotCardRequestProblem } from './clipRequest.js';
 import { videoGenerationRefusal } from './sceneCardProps.js';
 
 export const FRAME_AS_REFERENCE_BACKENDS = new Set(['higgsfield', 'vivix']);

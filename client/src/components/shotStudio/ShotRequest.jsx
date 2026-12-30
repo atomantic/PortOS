@@ -16,7 +16,7 @@ export default function ShotRequest({ request }) {
   const { prompt = '', preview, text, busy, facts = [], notices, houseRules, referencesIntro, limit, inputs = [], onRetry, testId } = request;
   const over = limit && limit.used > limit.max;
   return (
-    <div className="min-w-0 space-y-1.5 rounded border border-port-border p-2 text-xs" data-testid={testId} aria-busy={Boolean(busy)}>
+    <div className="min-w-0 space-y-1.5 rounded border border-port-border p-2 text-xs" data-testid={testId} aria-busy={Boolean(busy) || undefined}>
       <p aria-live="polite" className="text-port-text-muted">Sent to the model{busy && <span> · {busy}</span>}</p>
       {facts.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-port-text-muted tabular-nums">
@@ -27,7 +27,7 @@ export default function ShotRequest({ request }) {
       {text ? <p className="whitespace-pre-wrap break-words">{text}</p>
         : preview && <ModelInputPreview prompt={prompt} preview={preview} referencesIntro={referencesIntro} houseRules={houseRules} />}
       {preview?.error && onRetry && <ShotActions actions={[{ id: 'retry', label: 'Retry preview', onClick: onRetry }]} />}
-      {limit && !preview?.error && (
+      {limit && (
         <p className={over ? 'text-port-warning' : 'text-port-text-muted'}>
           {formatCount(limit.used)} of {formatCount(limit.max)} characters{over ? ' · shorten the prompt to render' : ''}
         </p>

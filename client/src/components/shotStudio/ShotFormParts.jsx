@@ -71,9 +71,9 @@ export function ShotPrice({ price }) {
   );
 }
 
-/** A frame's picture, opened full size with a tap: `{ label, src, empty?, openLabel, onOpen }`. Without `src` it says `empty`. */
+/** A frame's picture, opened full size with a tap: `{ label, src, thumbnail?, empty?, openLabel, onOpen }`. Without `src` it says `empty`. */
 export function ShotPicture({ picture }) {
-  const { label, src, empty, openLabel, onOpen } = picture;
+  const { label, src, thumbnail = true, empty, openLabel, onOpen } = picture;
   const tag = <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{label}</span>;
   if (!src) {
     return (
@@ -86,7 +86,7 @@ export function ShotPicture({ picture }) {
   return (
     <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel}
       className="relative block w-full min-w-0 overflow-hidden rounded border border-port-border focus:outline-hidden focus:ring-2 focus:ring-port-accent">
-      <MediaImage thumbnail src={src} alt="" className="block aspect-video w-full bg-port-bg object-cover" />
+      <MediaImage thumbnail={thumbnail} src={src} alt="" className="block aspect-video w-full bg-port-bg object-cover" />
       {tag}
     </button>
   );

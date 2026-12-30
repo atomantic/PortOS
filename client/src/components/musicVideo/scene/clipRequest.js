@@ -10,8 +10,6 @@ import { authoredShotPrompt, castLockClause, musicVideoShotModelInput } from '..
 import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { formatCount, formatTimecode } from '../../../lib/formatters.js';
-import SentPromptPanel from '../../media/SentPromptPanel';
-import ModelInputPreview from '../../media/ModelInputPreview';
 
 // The shot's provider+model cap: fal, Runway and Higgsfield publish one; Google and the rest do not.
 function hostedPromptMaxChars(settings, falModel, runwayModel) {
@@ -114,59 +112,41 @@ export function shotCardRenderRequest({
   };
 }
 
-function InputToggle({ id, label, input, onChange }) {
-  const fixed = input.state === 'required' || input.state === 'unavailable';
-  return (
-    <span className={`flex items-center gap-1 ${input.state === 'unavailable' ? 'text-port-text-muted' : ''}`}>
-      <input id={id} type="checkbox" checked={input.state === 'on' || input.state === 'required'} disabled={fixed}
-        onChange={(e) => onChange(e.target.checked)} className="h-4 w-4" />
-      <label htmlFor={id}>{label}</label>
-      {input.note && <span className="text-port-text-muted">· {input.note}</span>}
-    </span>
-  );
-}
-
 const NO_PREVIEW = { preview: null, error: null };
 
 /**
- * The card's "Sent to the model" block: the exact prompt and the inputs going with it. `preview` is the
- * card's useModelInputPreview result for `previewBody`; the card owns it so Render can be blocked on the sent length.
+ * The card's exact prompt and the inputs going with it, as `ShotRequest` takes them. `preview` is the card's
+ * useModelInputPreview result for `previewBody`; the card owns it so Render can be blocked on the sent length.
  */
-export default function SceneRenderInputs({ id, request, onChange, previewBody = null, preview = NO_PREVIEW }) {
+export function clipRequest({ id, request, onChange, previewBody = null, preview = NO_PREVIEW }) {
   const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, castLock, houseRules } = request;
-  // The provider counts what it receives: the server's sent prompt once the preview has it.
-  const sentLength = preview.preview?.sentPrompt?.length ?? prompt.length;
-  const over = maxChars != null && sentLength > maxChars;
-  return (
-    <div className="min-w-0 space-y-1 rounded border border-port-border p-2 text-xs" data-testid="render-inputs" aria-busy={preview.refreshing}>
-      <div className="text-port-text-muted">Sent to the model{preview.refreshing && <span> · Refreshing preview…</span>}</div>
-      {!promptUsed
-        ? <p className="text-port-text-muted">No prompt: this model takes the still and the song only.</p>
-        : prompt
-          ? (
-            // The motion prompt box above already shows the director's words, so only what is added
-            // (and the full prompt on request) shows here; a prompt sent as written shows once.
-            previewBody && !preview.preview?.shotPreviewUnavailable ? <ModelInputPreview prompt={authored} preview={preview} referencesIntro={CLIP_REFERENCES_INTRO} houseRules={{ on: houseRules, onChange: (on) => onChange({ houseRules: on }) }} />
-              : promptAdditions.length > 0 ? <SentPromptPanel prompt={authored} sentPrompt={prompt} additions={promptAdditions} />
-                : <p className="whitespace-pre-wrap break-words">{prompt}</p>
-          )
-          : <p className="text-port-text-muted">No prompt</p>}
-      {/* A refusal names the length the server counted; the card's own count lacks what the server adds. */}
-      {promptUsed && maxChars != null && !preview.error && (
-        <p className={over ? 'text-port-warning' : 'text-port-text-muted'}>
-          {formatCount(sentLength)} of {formatCount(maxChars)} characters{over ? ' · shorten the prompt to render' : ''}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-x-3 gap-y-1">
-        <InputToggle id={`${id}-still`} label="Still" input={{ state: 'required', note: null }} />
-        {endFrame && <InputToggle id={`${id}-end`} label="End frame" input={endFrame} onChange={(on) => onChange({ endFrame: on })} />}
-        <InputToggle id={`${id}-audio`} label="Song audio" input={songAudio} onChange={(on) => onChange({ songAudio: on })} />
-        {wholeLine && <InputToggle id={`${id}-line`} label="Whole sung line" input={wholeLine} onChange={(on) => onChange({ wholeLine: on })} />}
-        {takeNote && <InputToggle id={`${id}-note`} label="Note on the last take" input={takeNote} onChange={(on) => onChange({ takeNote: on })} />}
-        {castLock && <InputToggle id={`${id}-cast`} label="People in frame" input={castLock} onChange={(on) => onChange({ castLock: on })} />}
-      </div>
-    </div>
-  );
+  const input = (key, label, value, field) => value && {
+    id: `${id}-${key}`, label, note: value.note, checked: value.state === 'on' || value.state === 'required',
+    disabled: value.state === 'required' || value.state === 'unavailable', onChange: (on) => onChange({ [field]: on }),
+  };
+  const fromServer = Boolean(previewBody) && !preview.preview?.shotPreviewUnavailable;
+  const sends = promptUsed && Boolean(prompt);
+  return {
+    prompt: authored, testId: 'render-inputs', referencesIntro: CLIP_REFERENCES_INTRO, busy: preview.refreshing ? 'Refreshing preview…' : null,
+    notices: [!sends && { id: 'no-prompt', text: promptUsed ? 'No prompt' : 'No prompt: this model takes the still and the song only.' }],
+    // The clip prompt above already shows the director's words, so only what is added (and the full
+    // prompt on request) shows here; a prompt sent as written shows once.
+    ...(!sends ? {}
+      : fromServer ? { preview, houseRules: { on: houseRules, onChange: (on) => onChange({ houseRules: on }) } }
+        : promptAdditions.length > 0 ? { preview: { preview: { sentPrompt: prompt, promptAdditions }, error: null } }
+          : { text: prompt }),
+    // The provider counts what it receives: the server's sent prompt once the preview has it. A refusal
+    // names the length the server counted; the card's own count lacks what the server adds.
+    limit: promptUsed && maxChars != null && !preview.error ? { used: preview.preview?.sentPrompt?.length ?? prompt.length, max: maxChars } : null,
+    inputs: [
+      input('still', 'Still', { state: 'required' }),
+      input('end', 'End frame', endFrame, 'endFrame'),
+      input('audio', 'Song audio', songAudio, 'songAudio'),
+      input('line', 'Whole sung line', wholeLine, 'wholeLine'),
+      input('note', 'Note on the last take', takeNote, 'takeNote'),
+      input('cast', 'People in frame', castLock, 'castLock'),
+    ].filter(Boolean),
+  };
 }
 
 /** Why the card's Render cannot send this request, or null. */

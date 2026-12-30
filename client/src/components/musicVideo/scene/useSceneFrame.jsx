@@ -1,207 +1,48 @@
 import { useRef, useState } from 'react';
-import MediaImage from '../../MediaImage.jsx';
-import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipBack, SkipForward, Wand2, X } from '../../icons';
+import { Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipBack, SkipForward, Wand2, X } from '../../icons';
 import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
 import { castLookForTake } from '../../../../../server/lib/musicVideo/musicVideoCastLook.js';
-import BlurCommitTextarea from '../../ui/BlurCommitTextarea.jsx';
-import InfoTooltip from '../../ui/InfoTooltip';
-import SceneFramePromptPreview from './SceneFramePromptPreview.jsx';
-import SceneFrameReferenceLimitNotice from './SceneFrameReferenceLimitNotice.jsx';
+import { ShotPicture } from '../../shotStudio/ShotFormParts.jsx';
+import ShotRenderer from '../../shotStudio/ShotRenderer.jsx';
 import SceneFrameRefineForm from './SceneFrameRefineForm.jsx';
-import SceneFrameRenderTarget, { frameRenderTargetOverrides } from './SceneFrameRenderTarget.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
-import { shotImageUrl } from './sceneImageTreatmentUrls.js';
-import { framePrimaryButtonClass as PRIMARY_BUTTON, sceneButtonClass as SECONDARY_BUTTON, selectXsShrinkClass as SELECT } from '../controlClasses.js';
-
-/** One of a shot's two frames: tap it to see it full size. */
-function FrameTile({ label, imageId, src, empty, onOpen, openLabel, thumbnail }) {
-  const tag = <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{label}</span>;
-  if (!imageId) {
-    return (
-      <div className="relative min-w-0 overflow-hidden rounded border border-dashed border-port-border">
-        <span className="flex aspect-video w-full items-center justify-center text-[11px] text-port-text-muted">{empty}</span>
-        {tag}
-      </div>
-    );
-  }
-  return (
-    <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel}
-      className="relative block w-full min-w-0 overflow-hidden rounded border border-port-border focus:outline-hidden focus:ring-2 focus:ring-port-accent">
-      <MediaImage thumbnail={thumbnail} src={src || `/data/images/${encodeURIComponent(imageId)}`} alt="" className="block aspect-video w-full bg-black object-cover" />
-      {tag}
-    </button>
-  );
-}
-
-function SelectedFrameTile({ project, scene, index, start, endFrames, imageId, onOpenPreview }) {
-  const label = start ? (endFrames ? 'Start' : 'Still') : 'End';
-  return (
-    <FrameTile thumbnail label={label} imageId={imageId} src={imageId ? shotImageUrl(project?.id, scene, imageId) : null}
-      empty={start ? 'No still yet' : 'Optional'} onOpen={() => onOpenPreview?.(`image:${imageId}`)}
-      openLabel={`View scene ${index + 1} ${start ? 'reference' : 'end'} frame full size`} />
-  );
-}
+import { frameReferenceLimitNotice } from './frameReferenceLimit.js';
+import { frameRenderer, frameRenderTargetOverrides } from './frameRenderer.js';
+import { originalShotImageUrl, shotImageUrl } from './sceneImageTreatmentUrls.js';
+import { useFrameRequest } from './useFrameRequest.js';
 
 // A shot's frame prompt and its Clip tab's clip prompt are stored apart, so each box names the model it feeds.
 const FRAME_PROMPT_HELP = 'What this frame shows. The image model renders it from this text plus the additions listed under it. What happens in the shot is the clip prompt on the Clip tab.';
 const GENERAL_PROMPT_HELP = 'Anything the shot details don\'t cover. The frame\'s prompt is this text plus each shot detail, listed under it as its own part; what happens in the shot is the clip prompt on the Clip tab.';
-
-function FramePrompt({ id, label, value, help = FRAME_PROMPT_HELP, ...props }) {
-  return (
-    <>
-      <div className="flex items-center gap-1 text-[11px] text-port-text-muted">
-        <label htmlFor={id}>{label}</label>
-        <InfoTooltip label={`About the ${label.toLowerCase()}`} placement="below" align="start" width={280}>{help}</InfoTooltip>
-      </div>
-      <BlurCommitTextarea id={id} value={value} rows={3} {...props}
-        className="block w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm" />
-    </>
-  );
-}
-
 const REFERENCE_LABELS = { '': 'Prompt only', start: 'Start frame', end: 'End frame' };
 // Both render from the current prompt and Casting look; only Re-render replaces the selected frame (takes.js `replaceSelection`).
 const NEW_TAKE_HINT = 'Renders another candidate and adds it to the takes below. The frame in use stays selected until you pick a new take.';
 const RERENDER_HINT = 'Renders this frame again from the current Casting look and swaps it in as the selected frame. The old frame stays in the takes.';
 
-function FrameRenderButton({ start, sourceWindow, needsPrompt, imageId, reference, blocked, generating, onRender }) {
-  const frame = start ? 'frame' : 'end frame';
-  let title = reference ? `Render from the ${REFERENCE_LABELS[reference].toLowerCase()} with this prompt` : 'Render from this prompt';
-  if (imageId) title = NEW_TAKE_HINT;
-  if (needsPrompt) title = 'Describe the end frame first';
-  if (sourceWindow) title = `Plays ${sourceWindow.source?.label || 'the source shot'}'s frame`;
-  return (
-    <button type="button" onClick={onRender} disabled={blocked} className={PRIMARY_BUTTON} title={title}>
-      {generating ? <Activity size={14} className="animate-spin" /> : start ? <ImageIcon size={14} /> : <Wand2 size={14} />}
-      {generating ? 'Generating…' : imageId ? `New ${frame} take` : `Generate ${frame}`}
-    </button>
-  );
+function framePicture({ project, scene, index, start, endFrames, imageId, onOpenPreview }) {
+  return {
+    label: start ? (endFrames ? 'Start' : 'Still') : 'End', src: imageId ? shotImageUrl(project?.id, scene, imageId) : null,
+    empty: start ? 'No still yet' : 'Optional', openLabel: `View scene ${index + 1} ${start ? 'reference' : 'end'} frame full size`,
+    onOpen: () => onOpenPreview?.(`image:${imageId}`),
+  };
 }
 
-function FrameRenderActions({
-  start, endFrames, which, sourceWindow, needsPrompt, imageId, reference, refChoices, setRefs, blocked, generating, render, rerender,
-  olderLook, oneTake, setTakeModel, id, refineImageId, openRefine, refineBlocked, onSwap, takeBusy, lastNote, noteOn, setNoteOn,
-}) {
-  const sharedTake = Boolean(sourceWindow);
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <FrameRenderButton start={start} sourceWindow={sourceWindow} needsPrompt={needsPrompt} imageId={imageId}
-        reference={reference} blocked={blocked} generating={generating} onRender={render} />
-      {!sharedTake && imageId && (
-        <button type="button" className={SECONDARY_BUTTON} disabled={!!generating} aria-expanded={!!oneTake}
-          aria-controls={id(`${which}-take-model`)} aria-label={`Image model for this ${start ? (endFrames ? 'start frame' : 'frame') : 'end frame'} take`}
-          onClick={() => setTakeModel(oneTake ? null : { which, pick: '', options: {} })}>
-          Image model for this take
-        </button>
-      )}
-      {olderLook && (
-        <button type="button" onClick={rerender} disabled={blocked} className={SECONDARY_BUTTON}
-          aria-label={`Re-render ${start ? 'start' : 'end'} frame`}
-          title={RERENDER_HINT}>
-          Re-render
-        </button>
-      )}
-      {imageId && (
-        <InfoTooltip label={olderLook ? 'New take vs Re-render' : 'About new takes'} placement="below" align="start" width={280}>
-          <strong>{start ? 'New frame take' : 'New end frame take'}:</strong> {NEW_TAKE_HINT}
-          {olderLook && <><br /><strong>Re-render:</strong> {RERENDER_HINT}</>}
-        </InfoTooltip>
-      )}
-      {lastNote && (
-        <label htmlFor={id(`${which}-note`)} className="flex items-center gap-1 text-xs text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0"
-          title="The director's note on this slot's last take is sent with the next render">
-          <input id={id(`${which}-note`)} type="checkbox" checked={noteOn} disabled={!!generating} onChange={(e) => setNoteOn(e.target.checked)} />
-          Note on the last take
-        </label>
-      )}
-      {refChoices.length > 1 && (
-        <span className="flex min-w-0 items-center gap-1">
-          <label htmlFor={id(`${which}-from`)} className="text-xs text-port-text-muted">From</label>
-          <select id={id(`${which}-from`)} value={reference} onChange={(e) => setRefs((prev) => ({ ...prev, [which]: e.target.value }))}
-            disabled={!!generating} className={SELECT} title="Use a frame as the image reference for this render">
-            {refChoices.map((key) => <option key={key} value={key}>{REFERENCE_LABELS[key]}</option>)}
-          </select>
-        </span>
-      )}
-      {imageId && (
-        <button type="button" onClick={() => openRefine(which, imageId)} disabled={refineBlocked}
-          aria-expanded={refineImageId === imageId} className={SECONDARY_BUTTON} title="Edit this frame with a short instruction, keeping the rest">
-          <PencilLine size={14} /> Refine
-        </button>
-      )}
-      {onSwap && (
-        <button type="button" onClick={() => onSwap(start ? 'image' : 'endImage')} disabled={takeBusy} className={SECONDARY_BUTTON}
-          aria-label={`Swap ${start ? 'start' : 'end'} frame from unused`}
-          title={`Pick a still made for this video that no shot uses as the ${start ? 'start' : 'end'} frame`}>
-          <Shuffle size={14} /> Swap
-        </button>
-      )}
-    </div>
-  );
-}
-
-function FrameSourceActions({ start, scene, index, id, takes, onEditLocal, onSave }) {
-  const { onImportTake, onContinueFromPrevious, previousHasClip, onEndFromNext, nextHasFrame, keepStillAsEnd, setKeepStillAsEnd, busy: takeBusy } = takes;
-  return (
-    <>
-      {(onImportTake || (start ? onContinueFromPrevious : onEndFromNext || scene.endImageId)) && (
-        <div className="flex flex-wrap gap-2">
-          {onImportTake && (
-            <button type="button" onClick={() => onImportTake(scene, start ? 'image' : 'endImage')} disabled={takeBusy} className={SECONDARY_BUTTON}
-              aria-label={start ? undefined : 'Import end frame take'}
-              title="Add a frame from the gallery or an upload (e.g. made in an external tool) as a take">
-              <ImagePlus size={14} /> Import take
-            </button>
-          )}
-          {start && onContinueFromPrevious && (
-            <button type="button" onClick={() => onContinueFromPrevious(scene, { keepStillAsEnd: keepStillAsEnd && Boolean(scene.referenceImageId) })}
-              disabled={takeBusy || !previousHasClip} className={SECONDARY_BUTTON}
-              title={previousHasClip ? 'Start this shot from the last frame the previous shot shows in the cut' : 'The previous shot needs a clip or still first'}>
-              <SkipForward size={14} /> From previous shot
-            </button>
-          )}
-          {!start && onEndFromNext && (
-            <button type="button" onClick={() => onEndFromNext(scene)} disabled={takeBusy || !nextHasFrame} className={SECONDARY_BUTTON}
-              title={nextHasFrame ? 'End this shot on the first frame the next shot shows in the cut' : 'There is no next shot with a clip or still'}>
-              <SkipBack size={14} /> From next shot
-            </button>
-          )}
-          {!start && scene.endImageId && (
-            <button type="button" onClick={() => { onEditLocal(scene.sceneId, { endImageId: null }); onSave(scene.sceneId, { endImageId: null }); }}
-              className={SECONDARY_BUTTON}
-              aria-label={`Clear scene ${index + 1} end frame`} title="The clip ends where the model takes it; the end frame's takes stay">
-              <X size={14} /> No end frame
-            </button>
-          )}
-        </div>
-      )}
-      {start && onContinueFromPrevious && scene.referenceImageId && (
-        <label htmlFor={id('keep-still-end')} className="flex items-center gap-1 text-[11px] text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0">
-          <input id={id('keep-still-end')} type="checkbox" checked={keepStillAsEnd} onChange={(e) => setKeepStillAsEnd(e.target.checked)} />
-          From previous shot: keep this frame as the end frame
-        </label>
-      )}
-    </>
-  );
-}
-
-function FrameColumnPrompt({ id, start, fromSheet, endFrames, scene, onEditLocal, onSave, onDraftChange }) {
+function useFramePrompt({ id, start, fromSheet, endFrames, scene, onEditLocal, onSave, onDraft }) {
   const field = start ? 'framePrompt' : 'endFramePrompt';
+  const label = start ? (fromSheet ? 'General frame prompt' : endFrames ? 'Start frame prompt' : 'Frame prompt') : 'End frame prompt';
   // Only text typed here is saved: focusing a box and leaving it must not overwrite a newer stored prompt.
   const dirty = useRef(false);
-  const save = (text) => {
-    if (!dirty.current) return;
-    dirty.current = false;
-    Promise.resolve(onSave(scene.sceneId, { [field]: text || null })).then((saved) => { if (saved === false) dirty.current = true; }, () => { dirty.current = true; });
+  return {
+    id, label, value: scene[field] || '', help: { label: `About the ${label.toLowerCase()}`, text: start && fromSheet ? GENERAL_PROMPT_HELP : FRAME_PROMPT_HELP },
+    placeholder: start ? (fromSheet ? 'Anything the shot details don\'t cover' : 'What the frame shows (empty: uses the clip prompt)') : 'Where the shot ends, e.g. her head thrown back, eyes white',
+    onDraft,
+    onCommit: (text) => { dirty.current = true; onEditLocal(scene.sceneId, { [field]: text }); },
+    onSave: (text) => {
+      if (!dirty.current) return;
+      dirty.current = false;
+      Promise.resolve(onSave(scene.sceneId, { [field]: text || null })).then((saved) => { if (saved === false) dirty.current = true; }, () => { dirty.current = true; });
+    },
   };
-  return (
-    <FramePrompt id={id} label={start ? (fromSheet ? 'General frame prompt' : endFrames ? 'Start frame prompt' : 'Frame prompt') : 'End frame prompt'} value={scene[field] || ''}
-      help={start && fromSheet ? GENERAL_PROMPT_HELP : FRAME_PROMPT_HELP}
-      onCommit={(text) => { dirty.current = true; onEditLocal(scene.sceneId, { [field]: text }); }}
-      onDraftChange={onDraftChange} flushOnUnmount onFlush={save}
-      onBlur={(e) => save(e.target.value)}
-      placeholder={start ? (fromSheet ? 'Anything the shot details don\'t cover' : 'What the frame shows (empty: uses the clip prompt)') : 'Where the shot ends, e.g. her head thrown back, eyes white'} />
-  );
 }
 
 function frameOlderLook(project, scene, assetId, kind, castMedia) {
@@ -212,35 +53,84 @@ function frameOlderLook(project, scene, assetId, kind, castMedia) {
   return { olderCharacter, olderLook };
 }
 
-export default function SceneFrameColumn({
+function renderTitle({ sourceWindow, needsPrompt, imageId, reference }) {
+  if (sourceWindow) return `Plays ${sourceWindow.source?.label || 'the source shot'}'s frame`;
+  if (needsPrompt) return 'Describe the end frame first';
+  if (imageId) return NEW_TAKE_HINT;
+  return reference ? `Render from the ${REFERENCE_LABELS[reference].toLowerCase()} with this prompt` : 'Render from this prompt';
+}
+
+/** The ways to fill a frame without rendering it. */
+function frameSources({ start, scene, index, id, takes, onEditLocal, onSave }) {
+  const { onImportTake, onContinueFromPrevious, previousHasClip, onEndFromNext, nextHasFrame, keepStillAsEnd, setKeepStillAsEnd, busy } = takes;
+  return {
+    actions: [
+      onImportTake && {
+        id: 'import', label: 'Import take', icon: ImagePlus, disabled: busy, ariaLabel: start ? undefined : 'Import end frame take',
+        title: 'Add a frame from the gallery or an upload (e.g. made in an external tool) as a take', onClick: () => onImportTake(scene, start ? 'image' : 'endImage'),
+      },
+      start && onContinueFromPrevious && {
+        id: 'previous', label: 'From previous shot', icon: SkipForward, disabled: busy || !previousHasClip,
+        title: previousHasClip ? 'Start this shot from the last frame the previous shot shows in the cut' : 'The previous shot needs a clip or still first',
+        onClick: () => onContinueFromPrevious(scene, { keepStillAsEnd: keepStillAsEnd && Boolean(scene.referenceImageId) }),
+      },
+      !start && onEndFromNext && {
+        id: 'next', label: 'From next shot', icon: SkipBack, disabled: busy || !nextHasFrame, onClick: () => onEndFromNext(scene),
+        title: nextHasFrame ? 'End this shot on the first frame the next shot shows in the cut' : 'There is no next shot with a clip or still',
+      },
+      !start && scene.endImageId && {
+        id: 'clear', label: 'No end frame', icon: X, ariaLabel: `Clear scene ${index + 1} end frame`, title: 'The clip ends where the model takes it; the end frame\'s takes stay',
+        onClick: () => { onEditLocal(scene.sceneId, { endImageId: null }); onSave(scene.sceneId, { endImageId: null }); },
+      },
+    ],
+    toggle: start && onContinueFromPrevious && scene.referenceImageId ? {
+      id: id('keep-still-end'), label: 'From previous shot: keep this frame as the end frame', checked: keepStillAsEnd, onChange: setKeepStillAsEnd,
+    } : null,
+  };
+}
+
+/**
+ * One of a shot's two frames as `ShotFrameForm` takes it: `{ frame, slots }`. The slots are Music Video's own:
+ * the one-take image model, Refine and the frame's takes.
+ */
+export function useSceneFrame({
   project, scene, index, which, endFrames, fromSheet, frames, sourceWindow, id, castMedia, greybox, greyboxBlocked,
   shown, onEditLocal, onSave, onOpenPreview, rendering, generating, onGenerate, refine, takes,
 }) {
   const { refs, setRefs, imageTarget, takeModel, setTakeModel, framesDefaultLabel } = rendering;
   const { refining, openRefine } = refine;
-  const { busy: takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake, onDeleteTake } = takes;
   const start = which === 'start';
+  const kind = start ? 'image' : 'endImage';
+  const noun = start ? 'frame' : 'end frame';
   const imageId = frames[which];
   const reference = frames[refs[which]] ? refs[which] : '';
   const referenceImageId = frames[reference] ?? null;
   const refChoices = ['', ...['start', 'end'].filter((key) => frames[key])];
-  // What is typed in the end prompt before it is committed on blur: null when nothing is pending.
+  // Whether the end prompt says anything while it is typed, before it is committed on blur: null when nothing is pending.
   const [endTyped, setEndTyped] = useState(null);
   const needsPrompt = !start && !(endTyped ?? Boolean(scene.endFramePrompt?.trim()));
+  const prompt = useFramePrompt({
+    id: id(`${which}-prompt`), start, fromSheet, endFrames, scene, onEditLocal, onSave,
+    onDraft: start ? undefined : (text) => setEndTyped(text === null ? null : text.trim() !== ''),
+  });
   const sharedTake = Boolean(sourceWindow);
   const blocked = sharedTake || greyboxBlocked || generating || needsPrompt;
-  const refineBlocked = sharedTake || Boolean(generating) || takeBusy;
+  const refineBlocked = sharedTake || Boolean(generating) || takes.busy;
   const refineImageId = refining?.which === which ? refining.imageId : null;
+  const offersTakeModel = !sharedTake && Boolean(imageId);
   const oneTake = takeModel?.which === which ? takeModel : null;
   const renderTarget = frameRenderTargetOverrides(oneTake?.pick, oneTake?.options) || imageTarget;
-  const kind = start ? 'image' : 'endImage';
   const { olderCharacter, olderLook } = frameOlderLook(project, scene, imageId, kind, castMedia);
   // #24704: a plain re-roll can leave the last take's note out without deleting it.
-  const lastNote = slotTakeNote(scene, start ? 'start' : 'end');
+  const lastNote = slotTakeNote(scene, which);
   const [noteSwitch, setNoteSwitch] = useState(true);
   const noteOn = noteSwitch || !lastNote;
   const [rulesOn, setRulesOn] = useState(true);
   const switches = { ...(noteOn ? {} : { takeNote: false }), ...(rulesOn ? {} : { houseRules: false }) };
+  const request = useFrameRequest({
+    project, scene, slot: which, referenceImageId, takeNote: noteOn, houseRules: { on: rulesOn, onChange: setRulesOn }, enabled: shown, imageTarget: renderTarget,
+  });
+  const inputs = lastNote ? [{ id: id(`${which}-note`), label: 'Note on the last take', checked: noteOn, disabled: Boolean(generating), onChange: setNoteSwitch }] : [];
 
   const render = () => {
     if (blocked) return;
@@ -254,50 +144,88 @@ export default function SceneFrameColumn({
     setRulesOn(true);
   };
 
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <SelectedFrameTile project={project} scene={scene} index={index} start={start} endFrames={endFrames} imageId={imageId} onOpenPreview={onOpenPreview} />
-      <FrameColumnPrompt id={id(`${which}-prompt`)} start={start} fromSheet={fromSheet} endFrames={endFrames}
-        scene={scene} onEditLocal={onEditLocal} onSave={onSave}
-        onDraftChange={start ? undefined : (text) => setEndTyped(text === null ? null : text.trim() !== '')} />
-      {/* What the frame sends: its prompt plus every addition, as chips. */}
-      {project && <SceneFramePromptPreview project={project} scene={scene} castMedia={castMedia} greybox={greybox} slot={which} referenceImageId={referenceImageId} takeNote={noteOn}
-        houseRules={{ on: rulesOn, onChange: setRulesOn }} enabled={shown} imageTarget={renderTarget} />}
-      {project && <SceneFrameReferenceLimitNotice project={project} scene={scene} castMedia={castMedia} greybox={greybox} sourceImageId={referenceImageId} />}
-      <FrameRenderActions start={start} endFrames={endFrames} which={which} sourceWindow={sourceWindow} needsPrompt={needsPrompt}
-        imageId={imageId} reference={reference} refChoices={refChoices} setRefs={setRefs} blocked={blocked} generating={generating} render={render} rerender={rerender}
-        olderLook={olderLook} oneTake={oneTake} setTakeModel={setTakeModel} id={id} refineImageId={refineImageId} openRefine={openRefine}
-        refineBlocked={refineBlocked} onSwap={onSwap} takeBusy={takeBusy} lastNote={lastNote} noteOn={noteOn} setNoteOn={setNoteSwitch} />
-      {oneTake && !sharedTake && imageId && (
-        <div role="group" aria-label="One-take image model" className="min-w-0 space-y-1 rounded border border-port-border p-2" id={id(`${which}-take-model`)}>
-          <SceneFrameRenderTarget id={id(`${which}-take-render`)} value={oneTake.pick} options={oneTake.options} project={project}
-            remember={false} defaultOption={`Current frame setting · ${framesDefaultLabel}`} disabled={!!generating}
-            onChange={(pick) => setTakeModel((current) => ({ ...current, pick }))}
-            onOptionsChange={(options) => setTakeModel((current) => ({ ...current, options }))} />
-          <p className="text-xs text-port-text-muted">Only the next new {start ? 'frame' : 'end frame'} take uses this choice.</p>
-        </div>
-      )}
-      {olderLook && (
-        <p className="text-xs text-port-text-muted">{olderCharacter
+  const frame = {
+    id: which,
+    picture: framePicture({ project, scene, index, start, endFrames, imageId, onOpenPreview }),
+    prompt,
+    request: project ? { ...request, inputs } : inputs.length > 0 ? { inputs } : null,
+    notices: [
+      project && frameReferenceLimitNotice({ project, scene, castMedia, greybox, sourceImageId: referenceImageId }),
+      olderLook && {
+        id: 'older', text: olderCharacter
           ? `${olderCharacter.reasons.join(' · ')}. Re-render to use the current reference, or keep it with Still matches on the take.`
-          : 'Older look: Casting changed since this was rendered. Re-render to use the new look.'}</p>
+          : 'Older look: Casting changed since this was rendered. Re-render to use the new look.',
+      },
+    ],
+    actions: [
+      {
+        id: 'render', label: generating ? 'Generating…' : imageId ? `New ${noun} take` : `Generate ${noun}`, icon: start ? ImageIcon : Wand2, busy: Boolean(generating),
+        emphasis: 'quiet', disabled: Boolean(blocked), title: renderTitle({ sourceWindow, needsPrompt, imageId, reference }), onClick: render,
+      },
+      offersTakeModel && {
+        id: 'take-model', label: 'Image model for this take', disabled: Boolean(generating), expanded: Boolean(oneTake), controls: id(`${which}-take-model`),
+        ariaLabel: `Image model for this ${start ? (endFrames ? 'start frame' : 'frame') : 'end frame'} take`,
+        onClick: () => setTakeModel(oneTake ? null : { which, pick: '', options: {} }),
+      },
+      olderLook && { id: 'rerender', label: 'Re-render', ariaLabel: `Re-render ${which} frame`, title: RERENDER_HINT, disabled: Boolean(blocked), onClick: rerender },
+      imageId && {
+        id: 'refine', label: 'Refine', icon: PencilLine, disabled: refineBlocked, expanded: refineImageId === imageId,
+        title: 'Edit this frame with a short instruction, keeping the rest', onClick: () => openRefine(which, imageId),
+      },
+      takes.onSwap && {
+        id: 'swap', label: 'Swap', icon: Shuffle, disabled: takes.busy, ariaLabel: `Swap ${which} frame from unused`,
+        title: `Pick a still made for this video that no shot uses as the ${which} frame`, onClick: () => takes.onSwap(kind),
+      },
+    ],
+    help: imageId ? {
+      label: olderLook ? 'New take vs Re-render' : 'About new takes',
+      text: (
+        <>
+          <strong>New {noun} take:</strong> {NEW_TAKE_HINT}
+          {olderLook && <><br /><strong>Re-render:</strong> {RERENDER_HINT}</>}
+        </>
+      ),
+    } : null,
+    from: refChoices.length > 1 ? {
+      id: id(`${which}-from`), label: 'From', title: 'Use a frame as the image reference for this render', value: reference, disabled: Boolean(generating),
+      options: refChoices.map((key) => ({ value: key, label: REFERENCE_LABELS[key] })), onChange: (from) => setRefs((prev) => ({ ...prev, [which]: from })),
+    } : null,
+    sources: frameSources({ start, scene, index, id, takes, onEditLocal, onSave }),
+  };
+
+  const edit = (
+    <>
+      {oneTake && offersTakeModel && (
+        <div role="group" aria-label="One-take image model" className="min-w-0 space-y-1 rounded border border-port-border p-2" id={id(`${which}-take-model`)}>
+          <ShotRenderer renderer={frameRenderer({
+            id: id(`${which}-take-render`), value: oneTake.pick, options: oneTake.options, project, remember: false, disabled: Boolean(generating),
+            defaultOption: `Current frame setting · ${framesDefaultLabel}`,
+            onChange: (pick) => setTakeModel((current) => ({ ...current, pick })), onOptionsChange: (options) => setTakeModel((current) => ({ ...current, options })),
+          })} />
+          <p className="text-xs text-port-text-muted">Only the next new {noun} take uses this choice.</p>
+        </div>
       )}
       {refineImageId && (
         <SceneFrameRefineForm project={project} scene={scene} which={which} id={id} shown={shown} castMedia={castMedia} greybox={greybox}
           sourceImageId={refineImageId} imageTarget={imageTarget} refineBlocked={refineBlocked} greyboxBlocked={greyboxBlocked} onGenerate={onGenerate} refine={refine}>
-          {refineImageId !== imageId && <FrameTile label="Refining this take" imageId={refineImageId}
-            onOpen={() => onOpenPreview?.(`image:${refineImageId}`)} openLabel="View refinement source full size" />}
+          {refineImageId !== imageId && <ShotPicture picture={{
+            label: 'Refining this take', src: originalShotImageUrl(refineImageId), thumbnail: false, openLabel: 'View refinement source full size',
+            onOpen: () => onOpenPreview?.(`image:${refineImageId}`),
+          }} />}
         </SceneFrameRefineForm>
       )}
-      <FrameSourceActions start={start} scene={scene} index={index} id={id} takes={takes} onEditLocal={onEditLocal} onSave={onSave} />
-      <SceneTakeStrip project={project} scene={scene} kind={kind} busy={takeBusy} saving={pendingTakes} grid
-        onRefine={(take) => openRefine(which, take.assetId)} refineDisabled={sharedTake || !!generating}
-        onSelect={(take) => onSelectTake?.(scene, take)}
-        onReview={(take, review) => onReviewTake?.(scene, take, review)}
-        onOpenPreview={onOpenPreview} marks={assetMarks} onMark={onMarkTake}
-        onCheck={onCheckTake ? (take) => onCheckTake(scene, take) : null} checking={checkingTakes}
-        onDelete={onDeleteTake ? (take, options) => onDeleteTake(scene, take, options) : null}
-        onMove={onMoveTake ? (take, toSceneId) => onMoveTake(scene, take, toSceneId) : null} />
-    </div>
+    </>
   );
+  const { onSelectTake, onReviewTake, onCheckTake, onDeleteTake, onMoveTake } = takes;
+  const strip = (
+    <SceneTakeStrip project={project} scene={scene} kind={kind} busy={takes.busy} saving={takes.pendingTakes} grid
+      onRefine={(take) => openRefine(which, take.assetId)} refineDisabled={sharedTake || Boolean(generating)}
+      onSelect={(take) => onSelectTake?.(scene, take)}
+      onReview={(take, review) => onReviewTake?.(scene, take, review)}
+      onOpenPreview={onOpenPreview} marks={takes.assetMarks} onMark={takes.onMarkTake}
+      onCheck={onCheckTake ? (take) => onCheckTake(scene, take) : null} checking={takes.checkingTakes}
+      onDelete={onDeleteTake ? (take, options) => onDeleteTake(scene, take, options) : null}
+      onMove={onMoveTake ? (take, toSceneId) => onMoveTake(scene, take, toSceneId) : null} />
+  );
+  return { frame, slots: { edit, takes: strip } };
 }
