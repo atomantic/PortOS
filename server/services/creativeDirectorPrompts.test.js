@@ -430,6 +430,18 @@ describe('visual commission data-only prompts', () => {
         universeName: 'Islands', canon: 'Ships fly.' } };
     const { prompt } = await buildVisualCommissionPlanPrompt(project, { toolName: 'media_enqueueVideoJob', remaining: 1, prior: [] });
     for (const word of ['projectText', 'screenplay', 'openingPrompt', 'Ships fly.', 'Keeper']) expect(prompt).toContain(word);
+    expect(prompt).not.toMatch(/\d+ characters/);
+  });
+
+  it('names the prompt limit of the image models the commission picked', async () => {
+    const zImage = { mode: 'higgsfield', modelId: 'z-image/turbo' };
+    const still = { ...baseProject, renderBackend: { image: zImage }, directive: { goal: 'Go', constraints: { targetAbility: 'image' } } };
+    const { prompt: image } = await buildVisualCommissionPlanPrompt(still, { toolName: 'media_enqueueImageJob', remaining: 1, prior: [] });
+    expect(image).toContain('"promptMaxChars":800');
+    const clip = { ...baseProject, directive: { goal: 'Go', constraints: { targetAbility: 'video' } },
+      commissionProduction: { openingFrame: true, references: zImage, subjects: [] } };
+    const { prompt: video } = await buildVisualCommissionPlanPrompt(clip, { toolName: 'media_enqueueVideoJob', remaining: 1, prior: [] });
+    expect(video).toContain('Its renderer takes at most 800 characters.');
   });
 
   it('includes the locked model constraints and creative brief without HTTP, credentials, or agent instructions', async () => {
