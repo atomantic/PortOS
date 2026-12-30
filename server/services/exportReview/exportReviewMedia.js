@@ -13,6 +13,7 @@ import { stat } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, FFMPEG_FRAME_TIMEOUT_MS, probeVideoAudioPresence, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { parseFreezeIntervals } from '../musicVideo/production/autoReviewJudge.js';
 import { getHistoryItem } from '../videoGen/history.js';
@@ -21,6 +22,7 @@ import { getHistoryItem } from '../videoGen/history.js';
 export const QUIET_PEAK_DB = -50;
 // Measurements per review are bounded; a long film's remaining items stay for the reviewer.
 const MAX_MEASURED_ITEMS = 60;
+const MEASURE_CONCURRENCY = 4;
 export const MAX_MEASURE_SEC = 30;
 
 const revisionCache = new Map();
@@ -132,15 +134,27 @@ async function itemMeasurements(item, { ffmpeg, path, hasAudio }) {
 }
 
 /** Attach automated measurements to a review's items, in place. Bounded; never sets a verdict. */
-export async function measureReviewItems(items, { path, hasAudio, at }) {
+export async function measureReviewItems(items, { path, hasAudio, at, concurrency = MEASURE_CONCURRENCY }) {
   const ffmpeg = await findFfmpeg();
   let measured = 0;
-  for (const item of items) {
+  // Precompute cap eligibility in original item order before running workers concurrently.
+  const plan = items.map((item) => {
     const needsSignal = item.kind === 'cue' || item.kind === 'silence' || item.kind === 'hold';
     // Past the cap an item keeps its edit-map notes and reports its signal as not measured.
     const withinCap = !needsSignal || ++measured <= MAX_MEASURED_ITEMS;
-    const evidence = await itemMeasurements(item, { ffmpeg: withinCap ? ffmpeg : null, path, hasAudio });
-    item.evidence = [...item.evidence.filter((entry) => entry.kind !== 'measurement'), ...evidence.map((entry) => ({ ...entry, at }))];
+    return { item, withinCap };
+  });
+  const measuredEvidence = await mapWithConcurrency(
+    plan,
+    concurrency,
+    ({ item, withinCap }) => itemMeasurements(item, { ffmpeg: withinCap ? ffmpeg : null, path, hasAudio }),
+  );
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    item.evidence = [
+      ...item.evidence.filter((entry) => entry.kind !== 'measurement'),
+      ...measuredEvidence[i].map((entry) => ({ ...entry, at })),
+    ];
   }
   return { ffmpeg: ffmpeg ? 'available' : 'unavailable' };
 }

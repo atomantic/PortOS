@@ -62,8 +62,7 @@ export async function presentReview(review) {
 export async function startExportReview(historyId) {
   const { entry, path } = await resolveExport(historyId);
   if (!path) throw new ServerError('The exported file is missing, so it cannot be played or reviewed. Re-render it, then review the new export.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
-  const mediaRevision = await mediaRevisionOf(path);
-  const { durationSec, hasAudio } = await probeExport(path);
+  const [mediaRevision, { durationSec, hasAudio }] = await Promise.all([mediaRevisionOf(path), probeExport(path)]);
   if (!mediaRevision || !durationSec) throw new ServerError('The exported file cannot be read, so it cannot be played or reviewed.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
   const existing = (await listReviewsForExport(historyId)).find((review) => review.mediaRevision === mediaRevision);
   if (existing) return presentReview(existing);
