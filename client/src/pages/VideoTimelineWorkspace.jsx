@@ -8,6 +8,7 @@ import { pictureCropStyle } from '../lib/videoFrame.js';
 import {
   assetUrl, bedAssetId, clampOverlayPlace, cutClip, fadeMultiplier, findSegmentAt, historySourceDuration, overlayOpacityAt, segmentDuration, segmentStarts, timelineFps,
 } from '../lib/videoTimelineModel';
+import { matchFrame } from '../lib/videoTimelineSource.js';
 import { MAX_SEGMENTS } from '../../../server/lib/video/videoTimelineConstraints.js';
 import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
 import useContainerWidth from '../hooks/useContainerWidth.js';
@@ -68,7 +69,7 @@ const OverlayPicture = memo(function OverlayPicture({ overlay, src, opacity, sel
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, playersRef, reportBedDuration,
   metaFor, imageFor, selection, setSelection, patchLane, removeFromLane, moveSegment, cutSegment,
-  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, renderOnly = [],
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName, renderOnly = [], onMatchFrame,
 }) {
   const { segments, overlays, audio } = lanes;
   const [laneRef, lanesWidth] = useContainerWidth();
@@ -165,6 +166,8 @@ export default function VideoTimelineWorkspace({
     enabled: visible,
     onKeyDown: (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return false;
+      // The source monitor has its own keys while the keyboard is in it.
+      if (event.target.closest?.('[data-source-monitor]')) return false;
       if (event.key === 'Delete' || event.key === 'Backspace') {
         const focusedKey = event.target.closest?.('[data-entry-key]')?.dataset.entryKey;
         // Tab reaches a block without selecting it. The key must not remove another one than the ring shows.
@@ -237,6 +240,18 @@ export default function VideoTimelineWorkspace({
     const splitAt = edit === 'split' ? liveStart + segmentDuration(liveCut.clips[0]) : 0;
     seek(edit === 'start' ? liveStart : Math.max(liveT, splitAt));
     cutSegment(liveSegment._key, liveCut.clips, what);
+  };
+  const openMatchedFrame = () => {
+    const liveT = clamp(playheadRef.current, 0, total);
+    const { index, within } = findSegmentAt(playSegments, liveT);
+    const segment = playSegments[index];
+    const match = matchFrame(segment, within, segment?.type === 'clip' ? metaFor(segment.clipId) : null);
+    if (match.reason) {
+      toast(match.reason);
+      return;
+    }
+    seek(liveT); // Stops playback on this picture.
+    onMatchFrame(match.clip, { atSec: match.sourceSec, matchedSec: liveT });
   };
 
   return (
@@ -357,6 +372,15 @@ export default function VideoTimelineWorkspace({
             {cut.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={openMatchedFrame}
+          disabled={segments.length === 0}
+          title="Opens the take behind this picture in the source monitor, at the same frame"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-2 bg-port-card border border-port-border rounded-md text-port-text whitespace-nowrap hover:border-port-accent disabled:opacity-40"
+        >
+          Match Frame
+        </button>
         <input
           ref={sliderRef}
           type="range"

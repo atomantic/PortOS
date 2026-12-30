@@ -1,7 +1,10 @@
 import { Profiler } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import toast from '../components/ui/Toast';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
+
+vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 const still = { _key: 'still', type: 'still', assetKind: 'images', assetFile: 'opening.png', durationSec: 2 };
 const clip = { _key: 'clip', type: 'clip', clipId: 'clip-1', inSec: 3, outSec: 5, volume: 0.5, fadeInSec: 1 };
@@ -256,6 +259,20 @@ it('does not start a clip whose metadata loads while the playhead is in its held
   fireEvent.loadedMetadata(video);
   expect(video.currentTime).toBe(2);
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
+});
+
+it('opens the take behind the picture on screen at its frame, and says why a still has none', () => {
+  const props = { ...fixture(), onMatchFrame: vi.fn() };
+  render(<VideoTimelineWorkspace {...props} />);
+  const match = screen.getByRole('button', { name: 'Match Frame' });
+  fireEvent.click(match);
+  expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/still picture/));
+  expect(props.onMatchFrame).not.toHaveBeenCalled();
+  // The clip starts at 2 s and plays its source from 3 s.
+  seekTo(3);
+  fireEvent.click(match);
+  expect(props.onMatchFrame).toHaveBeenCalledExactlyOnceWith(meta, { atSec: 4, matchedSec: 3 });
+  expect(props.cutSegment).not.toHaveBeenCalled();
 });
 
 it('cuts the clip in the preview at the picture on screen, and says why a button is off', () => {

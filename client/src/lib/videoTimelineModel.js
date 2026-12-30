@@ -483,9 +483,10 @@ const withoutHold = ({ holdSec, ...segment }) => segment;
  * a clip's source. Returns `{ clips }` in lane order, or `{ reason }` when the edit is not possible.
  *
  * Cuts fall a whole number of the cut's frames into the clip, so the parts of a split render as many
- * frames as the whole did, also at a changed speed.
+ * frames as the whole did, also at a changed speed. `exact` splits at `within` itself, for an edit whose other end
+ * already sets the length.
  */
-export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
+export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps, exact = false }) {
   const still = segment.type === 'still';
   const duration = segmentDuration(segment);
   const played = still ? duration : playedDuration(segment);
@@ -496,7 +497,7 @@ export function cutClip(segment, within, edit, { fps, sourceDur, sourceFps }) {
   if (duration * fps - at < 1 - FRAME_SLACK) return { reason: 'Move the playhead at least one frame before the end of the clip.' };
 
   // The picture on screen is the last one kept by "end" and the first one kept by the others.
-  const cut = (Math.floor(at + FRAME_SLACK) + (edit === 'end' ? 1 : 0)) / fps;
+  const cut = exact ? within : (Math.floor(at + FRAME_SLACK) + (edit === 'end' ? 1 : 0)) / fps;
   const reachesEnd = cut >= played - FRAME_SLACK / fps;
   if (edit === 'end' && reachesEnd && !held) return { reason: 'The clip already ends at this picture.' };
   // A part's trim must hold one source frame (clampTrim's floor): a slowed clip needs more than one cut frame for it.

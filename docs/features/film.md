@@ -254,6 +254,39 @@ device’s share sheet. If the cut or the film has changed, the previous file is
 labeled **Download older MP4**. Update a stale cut and render it again for
 the current film.
 
+### Cut a marked range into the timeline
+
+**Add to timeline** in the Video Timeline library places a whole take. To use
+one moment of it:
+
+1. Choose **Mark a range** on a take. It opens in the source monitor above the
+   library. To start from a picture already in the cut, move the playhead there
+   and choose **Match Frame**: the take behind it opens at the same frame, also
+   for a slowed, reversed or held clip.
+2. Find the moment. Play, step a frame or shuttle, then choose **Mark In** and
+   **Mark Out**, or type both times. The range starts with the frame at In and
+   ends before the frame at Out. Without marks it is the whole take.
+3. Move the playhead in the cut to where the range must start.
+4. Choose **Insert** to add the range and move later picture, or **Overwrite**
+   to replace the picture there and keep the length of the cut. An overwrite
+   must fit in what is left of the cut.
+5. Check the change in length, the sync note and the pictures at each cut, then
+   apply it or cancel. Undo takes the whole edit back in one step.
+
+Overlays and audio tracks keep their time in both edits. After an insert, move
+the ones that belong to later picture yourself. The take brings its own sound
+unless you choose **Picture only**.
+
+| Key | In the source monitor |
+| --- | --- |
+| J, K, L | Rewind, stop, play. Press J or L again to go faster |
+| , and . | Previous and next frame |
+| I, O | Mark In, Mark Out |
+| Space | Play the source while the keyboard is in the monitor, else the cut |
+
+The marks belong to one take, and opening another take clears them. They are not
+saved and never change the take in Media History.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.

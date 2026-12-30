@@ -658,6 +658,12 @@ describe('cutClip', () => {
     expect(segmentDuration(cut(segment, 1.01, 'end')[0]) * 24).toBeCloseTo(25, 6);
   });
 
+  it('splits between two frames of the cut only when asked to, so an overwrite keeps its length', () => {
+    const at = 1.51;
+    expect(segmentDuration(cut(full, at, 'split', { ...source, exact: true })[0])).toBeCloseTo(at, 9);
+    expect(segmentDuration(cut(full, at, 'split')[0])).toBeCloseTo(1.5, 9);
+  });
+
   it('changes Out with "start" and In with "end" on a reversed clip', () => {
     const back = { ...clip(1, 5), reverse: true };
     expect(cut(back, 1, 'start')[0]).toMatchObject({ inSec: 1, outSec: 4 });
