@@ -1,6 +1,6 @@
 /**
- * The picture a slip or roll preview shows at an edge is the one the export plays there: a synthetic clip whose
- * brightness counts its frames goes through `resolveTimeline` and a real ffmpeg render.
+ * The picture a slip or roll preview shows at an edge is the one the export plays there: a synthetic clip that
+ * shows its own frame numbers goes through `resolveTimeline` and a real ffmpeg render.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -33,8 +33,9 @@ describe.skipIf(!ffmpeg)('cut edit edge pictures against the rendered cut', () =
   const videos = join(tempRoot, 'videos');
   beforeAll(() => {
     mkdirSync(videos, { recursive: true });
-    // Frame N has luma 30 + 2N, lossless, so a rendered frame names the source frame it came from.
-    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}:d=4,format=yuv420p,geq=lum='30+2*N':cb=128:cr=128`,
+    // Each 8-pixel column is one bit of the frame number, bright or dark. FFmpeg 8.0.1 darkens a render with colour
+    // tags by about 2 levels, so a number told by brightness alone would read as another frame.
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}:d=4,format=yuv420p,geq=lum='if(mod(floor(N/pow(2,floor(X/8))),2),200,40)':cb=128:cr=128`,
       '-c:v', 'libx264', '-qp', '0', '-y', join(videos, 'ramp.mp4')]);
   });
 
@@ -53,8 +54,9 @@ describe.skipIf(!ffmpeg)('cut edit edge pictures against the rendered cut', () =
     const { args } = buildFfmpegArgs(timeline, out);
     execFileSync(ffmpeg, ['-v', 'error', '-nostdin', ...args.filter((arg) => arg !== '-progress' && arg !== 'pipe:2')], { timeout: 60_000 });
     const raw = execFileSync(ffmpeg, ['-v', 'error', '-i', out, ...decodeSync, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 64 * 1024 * 1024 });
-    // Decoded gray is full range, the encoded luma limited: map it back to the source frame number.
-    const sourceFrameAt = (frame) => Math.round((raw[frame * W * H + (H / 2) * W + W / 2] * (219 / 255) + 16 - 30) / 2);
+    const sourceFrameAt = (frame) => Array.from({ length: W / 8 }, (_, bit) => (
+      raw[frame * W * H + (H / 2) * W + bit * 8 + 4] > 128 ? 2 ** bit : 0
+    )).reduce((sum, value) => sum + value, 0);
 
     let start = 0;
     for (const segment of timeline.segments) {
