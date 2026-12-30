@@ -40,6 +40,14 @@ describe.skipIf(!python)('music engine readiness probes', () => {
     expect(() => probe('musicgen', musicgen)).not.toThrow();
   }, PY_TEST_TIMEOUT_MS);
 
+  it('passes an ACE-Step runtime without the packages its Apple Silicon lock omits', () => {
+    const pipeline = 'from loguru import logger\nimport torchvision.transforms as transforms\nimport librosa\n'
+      + 'from spacy.lang.en import English\nclass ACEStepPipeline: pass\n';
+    expect(() => probe('acestep', {
+      'torch.py': '', 'acestep/__init__.py': '', 'acestep/pipeline_ace_step.py': pipeline,
+    })).not.toThrow();
+  }, PY_TEST_TIMEOUT_MS);
+
   it.each([
     ['musicgen', 'a missing MusicGen class', { ...musicgen, 'musicgen.py': '' }],
     ['musicgen', 'loader names PortOS does not pin', { ...musicgen, 't5.py': 'class T5: pass\n' }],

@@ -219,6 +219,36 @@ export function rawFetch(endpoint, options = {}) {
   );
 }
 
+// Toast and `error.toasted` contract for a failed request, shared by
+// `performRequest` and wrappers that share one silent request between callers
+// (services/apiProviderListCache.js). Callers must have handled caller-initiated
+// aborts and reported database outages already.
+export function presentRequestError(err, { silent = false, hostControlOptional = false } = {}) {
+  // The inline DatabaseStatusBanner owns database outages: no toast.
+  if (isDatabaseUnavailableCode(err.code)) {
+    if (!silent) err.toasted = true;
+    return;
+  }
+  // A host-control refusal surfaces even from a silent caller: the operator
+  // pressed a button that ran nothing. A `hostControlOptional` read was not a
+  // button press and shows the refusal itself.
+  if (err.code === 'HOST_CONTROL_FORBIDDEN') {
+    if (!hostControlOptional) toast.error(err.message);
+    err.toasted = !hostControlOptional;
+    return;
+  }
+  if (silent) return;
+  // The user has seen it, so a caller that ignores the rejection is not a
+  // defect to report (lib/clientErrorReporter.js).
+  err.toasted = true;
+  // Platform unavailability is a warning, not an error
+  if (err.code === 'PLATFORM_UNAVAILABLE') {
+    toast(err.message, { icon: '⚠️' });
+  } else if (err.code !== 'AUTH_REQUIRED') {
+    toast.error(err.message);
+  }
+}
+
 async function performRequest(endpoint, options = {}) {
   // `hostControlOptional` marks a background read whose caller renders its own
   // "needs operator authority" state, so a host-control refusal does not toast.
@@ -247,29 +277,8 @@ async function performRequest(endpoint, options = {}) {
     if (config.signal?.aborted || (err?.name === 'AbortError' && err?.code !== 'REQUEST_TIMEOUT')) throw err;
     // Route database outages into the single inline DatabaseStatusBanner
     // instead of stacking identical error toasts across concurrent widgets.
-    if (isDatabaseUnavailableCode(err.code)) {
-      reportDatabaseUnavailable(err.message);
-      if (!silent) err.toasted = true;
-      throw err;
-    }
-    // A host-control refusal (server: lib/hostControlRoutes.js) surfaces even
-    // from a silent caller: the operator pressed a button that ran nothing,
-    // and only this message says why. A `hostControlOptional` read was not a
-    // button press and shows the refusal itself.
-    if (err.code === 'HOST_CONTROL_FORBIDDEN') {
-      if (!hostControlOptional) toast.error(err.message);
-      err.toasted = !hostControlOptional;
-    } else if (!silent) {
-      // The user has seen it, so a caller that ignores the rejection is not a
-      // defect to report (lib/clientErrorReporter.js).
-      err.toasted = true;
-      // Platform unavailability is a warning, not an error
-      if (err.code === 'PLATFORM_UNAVAILABLE') {
-        toast(err.message, { icon: '⚠️' });
-      } else if (err.code !== 'AUTH_REQUIRED') {
-        toast.error(err.message);
-      }
-    }
+    if (isDatabaseUnavailableCode(err.code)) reportDatabaseUnavailable(err.message);
+    presentRequestError(err, { silent, hostControlOptional });
     throw err;
   }
 

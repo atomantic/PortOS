@@ -649,6 +649,16 @@ router.post('/slotstream/models/remove', asyncHandler(async (req, res) => {
   refreshRuntimeModels(req, 'slotstream')
 }))
 
+// Raw PM2 stderr can carry host paths: it goes to the server log, not the response.
+const pm2SaveError = (err) => {
+  if (err instanceof ServerError) return err
+  if (err?.code === 'PM2_TIMEOUT') return new ServerError(err.message, { status: 504, code: 'PM2_TIMEOUT' })
+  return new ServerError(err?.message || 'pm2 save failed', {
+    status: 502, code: 'PM2_SAVE_FAILED',
+    responseMessage: 'Could not save the PM2 process list. See PortOS server logs for details.',
+  })
+}
+
 // POST /api/local-llm/save-startup — `pm2 save`, so the PM2-managed local
 // runtime servers currently running (llama-server, PortOS itself) are in the
 // dump a boot-time `pm2 resurrect` replays. The privileged half — `pm2
@@ -659,7 +669,7 @@ router.post('/slotstream/models/remove', asyncHandler(async (req, res) => {
 // Slotstream can start on demand; Splash and mkserve start from their controls.
 // The running processes are left alone; only this saved boot list changes.
 router.post('/save-startup', asyncHandler(async (_req, res) => {
-  res.json(await saveProcessList(null, { exclude: onDemandRuntimeAppNames() }))
+  res.json(await saveProcessList(null, { exclude: onDemandRuntimeAppNames() }).catch((err) => { throw pm2SaveError(err) }))
 }))
 
 export default router

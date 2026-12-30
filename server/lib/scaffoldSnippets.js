@@ -46,7 +46,6 @@ export async function readScaffoldVersions() {
     reactPlugin: REACT_PLUGIN_RANGE,
     tailwindcss: caret(client.devDependencies, 'tailwindcss'),
     tailwindcssPostcss: caret(client.devDependencies, '@tailwindcss/postcss'),
-    postcss: caret(client.devDependencies?.postcss ? client.devDependencies : client.overrides, 'postcss'),
     vitest: caret(server.devDependencies, 'vitest'),
     express: EXPRESS_RANGE,
     zod: ZOD_RANGE

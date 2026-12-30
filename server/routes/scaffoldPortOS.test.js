@@ -71,7 +71,6 @@ describe('scaffoldPortOS generated app', () => {
     expect(clientPkg.devDependencies).toEqual({
       '@tailwindcss/postcss': `^${clientManifest.devDependencies['@tailwindcss/postcss']}`,
       '@vitejs/plugin-react': REACT_PLUGIN_RANGE,
-      postcss: `^${clientManifest.devDependencies.postcss ?? clientManifest.overrides.postcss}`,
       tailwindcss: `^${clientManifest.devDependencies.tailwindcss}`,
       vite: `^${clientManifest.devDependencies.vite}`
     });

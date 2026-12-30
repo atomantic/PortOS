@@ -1,8 +1,7 @@
 // Shares provider list reads and invalidates the snapshot after provider changes.
 
-import { request } from './apiCore.js';
+import { presentRequestError, request } from './apiCore.js';
 import socket from './socket.js';
-import toast from '../components/ui/Toast';
 
 let generation = 0;
 let snapshot = null;
@@ -60,8 +59,13 @@ export const getProviders = (options = {}) => {
       read.finally(() => signal.removeEventListener('abort', abort)).catch(() => {});
     }),
   ]) : read;
+  // The shared read is silent, so presentation happens here per caller. The
+  // same error object reaches every caller: `toasted` keeps one toast per error,
+  // and the database outage was already reported inside the shared read.
   return detached.then(data => structuredClone(data), error => {
-    if (!silent && error?.name !== 'AbortError' && error?.code !== 'AUTH_REQUIRED') toast.error(error.message);
+    // Caller-initiated cancellation stays silent, including custom abort reasons.
+    const callerAborted = signal?.aborted || (error?.name === 'AbortError' && error?.code !== 'REQUEST_TIMEOUT');
+    if (!silent && !callerAborted && !error?.toasted) presentRequestError(error);
     throw error;
   });
 };

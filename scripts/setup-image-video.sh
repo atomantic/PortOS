@@ -1408,7 +1408,8 @@ PY
   probe_or_fail \
     "ACE-Step venv built but 'import torch; from acestep.pipeline_ace_step import ACEStepPipeline' failed." \
     "Check that torch + the acestep package installed cleanly in ${ACESTEP_VENV}." \
-    "$ACESTEP_PY" -c "import torch; from acestep.pipeline_ace_step import ACEStepPipeline"
+    env "PORTOS_ML_DIR=${SCRIPT_DIR}/ml" \
+    "$ACESTEP_PY" -c "import sys, os; sys.path.insert(0, os.environ['PORTOS_ML_DIR']); from _acestep_shims import install_acestep_shims; install_acestep_shims(); import torch; from acestep.pipeline_ace_step import ACEStepPipeline"
   echo "✅ ACE-Step venv ready: $ACESTEP_PY"
 fi
 

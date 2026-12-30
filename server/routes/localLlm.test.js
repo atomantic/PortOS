@@ -1659,6 +1659,38 @@ describe('JEV head training cancellation', () => {
   });
 });
 
+describe('JEV head training refusals', () => {
+  const train = () => request(makeApp()).post('/api/local-llm/jev/heads/train').send({});
+
+  it.each([
+    ['jev-head-runtime-unavailable', 503, /must be installed and ready/],
+    ['jev-corpus-no-clauses', 422, /no clauses to train against/],
+    ['jev-corpus-too-small', 422, /too little merged history/],
+    ['jev-corpus-gold-too-small', 422, /held-out check set is too small/],
+    ['jev-corpus-split-overlap', 422, /both the training and the held-out set/],
+    ['jev-head-revision-mismatch', 422, /different .* model revision .* not saved/],
+    ['jev-head-invalid', 422, /failed its structure checks/],
+    ['jev-head-too-large', 422, /larger than PortOS will load/],
+  ])('answers the %s refusal as a %i with an actionable message and its code', async (code, status, message) => {
+    trainScopeAdherenceHead.mockResolvedValueOnce({ ok: false, code });
+    const res = await train();
+    expect(res.status).toBe(status);
+    expect(res.body).toMatchObject({ code, error: expect.stringMatching(message) });
+    expect(res.body.error).not.toMatch(/[/\\]/);
+  });
+
+  it.each([
+    ['jev-corpus-forge-unavailable', /could not be read for its history/],
+    ['jev-head-training-failed', /Training a project head failed/],
+    ['jev-some-future-code', /^Training a project head failed\.$/],
+  ])('keeps %s a 502 fault with a readable message', async (code, message) => {
+    trainScopeAdherenceHead.mockResolvedValueOnce({ ok: false, code });
+    const res = await train();
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ code, error: expect.stringMatching(message) });
+  });
+});
+
 describe('JEV head adoption', () => {
   const decisionId = 'issue-comment-reply';
   const adopt = (decision) => request(makeApp()).post('/api/local-llm/jev/heads/adopt').send({ decisionId: decision });
