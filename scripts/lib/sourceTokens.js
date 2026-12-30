@@ -317,7 +317,8 @@ const ASSET_URL_TOKENS = [
   [6, 'p', '.'], [7, 'id', 'meta'], [8, 'p', '.'], [9, 'id', 'url'], [10, 'p', ')'],
 ];
 
-// Both a local binding and an immediately called createRequire return a loader.
+// Both a local binding and an immediately called createRequire return a loader
+// supporting direct calls and `.resolve(specifier[, options])`.
 function literalRequires(tokens) {
   const names = new Set(['require']);
   const calls = [];
@@ -331,16 +332,37 @@ function literalRequires(tokens) {
       if (tokens[i - 1]?.v === '=' && tokens[i - 2]?.t === 'id') names.add(tokens[i - 2].v);
     }
     if (token.t !== 'p') continue;
-    if (token.v === '(') open.push(i);
-    if (token.v === ')' && factories.has(open.pop())) calls.push(i + 1);
-    if (token.v === '(' && tokens[i - 1]?.t === 'id' && !isMember(tokens, i - 1)) calls.push(i);
+    if (token.v === '(') {
+      open.push(i);
+      if (tokens[i - 1]?.t === 'id' && !isMember(tokens, i - 1)) {
+        calls.push({ open: i, name: tokens[i - 1].v, allowOptions: false });
+      } else if (tokens[i - 1]?.t === 'id' && tokens[i - 1].v === 'resolve'
+        && tokens[i - 2]?.t === 'p' && tokens[i - 2].v === '.'
+        && tokens[i - 3]?.t === 'id' && !isMember(tokens, i - 3)) {
+        calls.push({ open: i, name: tokens[i - 3].v, allowOptions: true });
+      }
+    } else if (token.v === ')' && factories.has(open.pop())) {
+      if (tokens[i + 1]?.t === 'p' && tokens[i + 1].v === '(') {
+        calls.push({ open: i + 1, name: null, allowOptions: false });
+      } else if (tokens[i + 1]?.t === 'p' && tokens[i + 1].v === '.'
+        && tokens[i + 2]?.t === 'id' && tokens[i + 2].v === 'resolve'
+        && tokens[i + 3]?.t === 'p' && tokens[i + 3].v === '(') {
+        calls.push({ open: i + 3, name: null, allowOptions: true });
+      }
+    }
   }
-  return calls.flatMap((i) => {
-    if (tokens[i]?.t !== 'p' || tokens[i].v !== '(' || (tokens[i - 1]?.v !== ')' && !names.has(tokens[i - 1]?.v))) return [];
+  return calls.flatMap(({ open: i, name, allowOptions }) => {
+    if (name !== null && !names.has(name)) return [];
     const literal = literalArgument(tokens[i + 1]);
-    const comma = tokens[i + 2]?.t === 'p' && tokens[i + 2].v === ',';
-    const end = tokens[i + (comma ? 3 : 2)];
-    return literal?.startsWith('.') && end?.t === 'p' && end.v === ')' ? [literal] : [];
+    if (!literal?.startsWith('.')) return [];
+    const next = tokens[i + 2];
+    if (next?.t !== 'p') return [];
+    if (next.v === ')') return [literal];
+    if (next.v === ',') {
+      if (allowOptions) return [literal];
+      return tokens[i + 3]?.t === 'p' && tokens[i + 3].v === ')' ? [literal] : [];
+    }
+    return [];
   });
 }
 

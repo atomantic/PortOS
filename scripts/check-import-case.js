@@ -11,7 +11,8 @@
  *
  * For every changed JavaScript module (or every present one, when no base is
  * known or a case-only rename occurred), each relative specifier — static
- * `import`/`export … from`, a literal dynamic `import('./x')`, and
+ * `import`/`export … from`, a literal dynamic `import('./x')`, CommonJS
+ * `require('./x')`/`createRequire()`/`require.resolve('./x')`, and
  * `new URL('./x', import.meta.url)` — is resolved against the repo's exact
  * file spellings, trying the usual extension and index completions. A
  * specifier that matches a file only case-insensitively is a mismatch; one
@@ -37,8 +38,8 @@ const COMPLETIONS = ['', '.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '/index.j
 
 /** Relative specifiers in a module's executable code. */
 export function relativeSpecifiers(source, options) {
-  const { statics, deferred, assetUrls } = moduleImports(source, { ...options, includeAssetUrls: true });
-  const found = [...statics, ...deferred, ...assetUrls];
+  const { statics, deferred, assetUrls, requires } = moduleImports(source, { ...options, includeAssetUrls: true, includeRequires: true });
+  const found = [...statics, ...deferred, ...assetUrls, ...requires];
   return found.filter((specifier) => specifier.startsWith('./') || specifier.startsWith('../'))
     .map((specifier) => specifier.split(/[?#]/)[0]);
 }

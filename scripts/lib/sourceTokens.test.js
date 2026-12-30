@@ -73,6 +73,32 @@ describe('no-install module import extraction', () => {
       expect(moduleImports(`const ratio = ${value} / import("./real.js") / divisor;`).deferred).toEqual(['./real.js']);
     }
   });
+
+  it('extracts relative require(), createRequire(), and require.resolve() specifiers when includeRequires is enabled', () => {
+    const source = [
+      "const a = require('./direct.js');",
+      'const b = require(`./tpl.js`,);',
+      "const load = createRequire(import.meta.url);",
+      "const c = load('./bound.js');",
+      "const d = load.resolve('./bound-resolve.js');",
+      "const e = load.resolve('./bound-opts.js', { paths: [dir] });",
+      "const f = createRequire(import.meta.url)('./immediate.js');",
+      "const g = createRequire(new URL('../package.json', import.meta.url)).resolve('./immediate-resolve.js', { paths: [dir] });",
+      "const h = require.resolve('./resolved.js');",
+      "const i = require.resolve('./resolved-opts.js', { paths: [dir] });",
+      "require('bare-pkg'); require.resolve('pm2/package.json');",
+      "require(dynamicPath); require('./a' + b); require.resolve('./a' + b, { paths: [dir] });",
+      'require.resolve(`./${name}.js`);',
+      "path.resolve('./not-require.js'); obj.require('./member.js'); obj.require.resolve('./member-resolve.js');",
+      "// require('./comment.js')",
+      'const quoted = "require(\'./string.js\')";',
+    ].join('\n');
+    expect(moduleImports(source, { includeRequires: true }).requires).toEqual([
+      './direct.js', './tpl.js', './bound.js', './bound-resolve.js', './bound-opts.js',
+      './immediate.js', './immediate-resolve.js', './resolved.js', './resolved-opts.js',
+    ]);
+    expect(moduleImports(source).requires).toBeUndefined();
+  });
 });
 
 describe('string tokens', () => {

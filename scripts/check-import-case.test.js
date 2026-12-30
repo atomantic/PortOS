@@ -29,6 +29,30 @@ describe('relativeSpecifiers', () => {
     ].join('\n');
     expect(relativeSpecifiers(source)).toEqual(['./Foo.js', '../lib', './util/Helpers.jsx', './data.json']);
   });
+
+  it('collects CommonJS require(), createRequire(), and require.resolve() relative specifiers', () => {
+    const source = [
+      "const a = require('./Foo.js');",
+      "const load = createRequire(import.meta.url);",
+      "const b = load('../lib');",
+      "const c = load.resolve('./util/Helpers.jsx', { paths: [dir] });",
+      "const d = createRequire(import.meta.url)('./data.json');",
+      "const e = createRequire(import.meta.url).resolve('./Foo.js', { paths: [dir] });",
+      "const f = require.resolve('./data.json');",
+      "require('node:fs');",
+      "require.resolve('pm2/package.json');",
+      "require(dynamicPath);",
+      "require.resolve('./' + name, { paths: [dir] });",
+      "path.resolve('./Foo.js');",
+      "obj.require('./Foo.js');",
+      "obj.require.resolve('./Foo.js');",
+      "// require('./Commented.js')",
+      'const quoted = "require(\'./Quoted.js\')";',
+    ].join('\n');
+    expect(relativeSpecifiers(source)).toEqual([
+      './Foo.js', '../lib', './util/Helpers.jsx', './data.json', './Foo.js', './data.json',
+    ]);
+  });
 });
 
 describe('relativeSpecifiers ignores non-executable text', () => {
@@ -132,6 +156,43 @@ describe('importCaseMismatches', () => {
   it('passes exact spellings and ignores specifiers git does not track at all', () => {
     const source = "import a from './Foo.js';\nimport b from './lib';\nimport c from './util/Helpers';\nimport d from './generated/manifest.js';\nimport e from '../../outside.js';";
     expect(importCaseMismatches('src/entry.js', source, tracked)).toEqual([]);
+  });
+
+  it('flags case-only mismatches in CommonJS require(), createRequire(), and require.resolve()', () => {
+    const source = [
+      "const a = require('./foo.js');",
+      "const load = createRequire(import.meta.url);",
+      "const b = load('./util/helpers');",
+      "const c = load.resolve('./DATA.json', { paths: [dir] });",
+      "const d = createRequire(import.meta.url)('./foo.js');",
+      "const e = createRequire(import.meta.url).resolve('./util/helpers');",
+      "const f = require.resolve('./DATA.json');",
+    ].join('\n');
+    expect(importCaseMismatches('src/entry.cjs', source, tracked)).toEqual([
+      { file: 'src/entry.cjs', specifier: './foo.js', resolved: 'src/foo.js', tracked: 'src/Foo.js' },
+      { file: 'src/entry.cjs', specifier: './util/helpers', resolved: 'src/util/helpers', tracked: 'src/util/Helpers.jsx' },
+      { file: 'src/entry.cjs', specifier: './DATA.json', resolved: 'src/DATA.json', tracked: 'src/data.json' },
+      { file: 'src/entry.cjs', specifier: './foo.js', resolved: 'src/foo.js', tracked: 'src/Foo.js' },
+      { file: 'src/entry.cjs', specifier: './util/helpers', resolved: 'src/util/helpers', tracked: 'src/util/Helpers.jsx' },
+      { file: 'src/entry.cjs', specifier: './DATA.json', resolved: 'src/DATA.json', tracked: 'src/data.json' },
+    ]);
+  });
+
+  it('passes exact CommonJS spellings and ignores untracked targets and non-executable require literals', () => {
+    const source = [
+      "const a = require('./Foo.js');",
+      "const load = createRequire(import.meta.url);",
+      "const b = load('./lib');",
+      "const c = load.resolve('./util/Helpers');",
+      "const d = createRequire(import.meta.url)('./data.json');",
+      "const e = require.resolve('./Foo.js', { paths: [dir] });",
+      "const f = require('./node_modules/pm2');",
+      "// require('./foo.js');",
+      "const text = `require.resolve('./foo.js')`;",
+      "const re = /require\\('.\\/foo.js'\\)/;",
+      "const p = path.resolve('./foo.js');",
+    ].join('\n');
+    expect(importCaseMismatches('src/entry.cjs', source, tracked)).toEqual([]);
   });
 });
 
