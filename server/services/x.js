@@ -5,6 +5,8 @@ import { openXHandoff } from './xBrowser.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { mapPgConstraintErrors } from '../lib/pgConstraintErrors.js';
 import { toPgJson } from '../lib/pgJson.js';
+import { computeAgeGrowth } from '../lib/x/ageGrowth.js';
+import { appendBrowserObservations, readAgeObservations } from './x/ageMetrics.js';
 import { hydrateDraftAttachments, validateDraftAttachments } from './x/draftMedia.js';
 import {
   collectTagSuggestions,
@@ -262,11 +264,14 @@ async function syncAccountUnlocked(accountId) {
   if (!account) return null;
   if (!account.enabled) throw new ServerError('Selected X account is disabled', { status: 409 });
 
-  const [profileResult, latestResult, peopleResult] = await Promise.all([
-    executeXBrowserRead('profile', { username: account.username }),
-    executeXBrowserRead('latest', { username: account.username }),
+  const receive = async (kind) => ({ source: `browser-${kind}`, result: await executeXBrowserRead(kind, { username: account.username }), receivedAt: new Date().toISOString() });
+  const [profileRead, latestRead, peopleResult] = await Promise.all([
+    receive('profile'),
+    receive('latest'),
     executeXBrowserRead('people', { username: account.username }),
   ]);
+  const profileResult = profileRead.result;
+  const latestResult = latestRead.result;
   const profile = profileResult.profile || {};
   const latestPosts = Array.isArray(latestResult.posts) ? latestResult.posts : [];
   const people = peopleResult || {};
@@ -297,6 +302,7 @@ async function syncAccountUnlocked(accountId) {
         col((post) => post.authorHandle || null),
       ]);
     }
+    await appendBrowserObservations(client, accountId, safeUsername(account.username), posts, [profileRead, latestRead]);
     const followers = safeMetric(profile.followers);
     const following = safeMetric(profile.following);
     const postCount = safeMetric(profile.postCount);
@@ -476,6 +482,7 @@ export async function getAccountGrowth(accountId, { nowMs = Date.now() } = {}) {
     followerDelta: computeFollowerDelta(followerSnapshots),
     batchReview: computeBatchReview({ posts: originalPosts, draftsByRemoteId }),
     tagSuggestions: collectTagSuggestions(drafts),
+    ageGrowth: computeAgeGrowth({ observations: await readAgeObservations(accountId, originalPosts, nowMs), posts: originalPosts, nowMs }),
   };
 }
 

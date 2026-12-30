@@ -38,6 +38,26 @@ export const xDdl = [
   )`,
   `ALTER TABLE x_posts ADD COLUMN IF NOT EXISTS author_handle TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_x_posts_account_received ON x_posts (account_id, received_at DESC)`,
+  // Observed metrics are not backfilled from the latest mirror. A post deletion
+  // (including removal of a mistakenly captured foreign post) removes its history.
+  `CREATE TABLE IF NOT EXISTS x_post_observations (
+    id UUID PRIMARY KEY,
+    account_id UUID NOT NULL,
+    remote_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('manual','browser-profile','browser-latest')),
+    published_at TIMESTAMPTZ NOT NULL,
+    observed_at TIMESTAMPTZ NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    impressions INTEGER CHECK (impressions >= 0),
+    replies INTEGER CHECK (replies >= 0),
+    reposts INTEGER CHECK (reposts >= 0),
+    bookmarks INTEGER CHECK (bookmarks >= 0),
+    CHECK (observed_at >= published_at),
+    CHECK (num_nonnulls(impressions,replies,reposts,bookmarks) > 0),
+    FOREIGN KEY (account_id, remote_id) REFERENCES x_posts (account_id, remote_id) ON DELETE CASCADE,
+    UNIQUE (account_id, remote_id, source, observed_at)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_x_post_observations_account_received ON x_post_observations (account_id, observed_at DESC)`,
   `CREATE TABLE IF NOT EXISTS x_drafts (
     id UUID PRIMARY KEY,
     account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
