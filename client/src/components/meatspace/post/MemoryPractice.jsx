@@ -1024,7 +1024,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
       chunkId: null,
       results: practiceResults.map((r, line) => {
         const targetIndex = practiceMode === 'sequence' ? line + 1 : line;
-        const targetElements = normalizeTargetElements(item, lines[targetIndex]?.elements);
+        const targetElements = practiceMode === 'sequence' ? normalizeTargetElements(item, lines[targetIndex]?.elements) : null;
         return {
           chunkId: findChunkForLine(item, targetIndex) ?? undefined,
           correct: r.correct,
