@@ -1,5 +1,6 @@
 /** Serve the browser sidecar status and CDP coordinates on loopback. */
 import { createServer } from 'node:http';
+import { systemErrorCode } from './chromeLaunch.js';
 
 export function createBrowserHealthServer({ checkCdp, getStatus, cdpPort, cdpHost, healthPort }) {
   async function healthBody() {
@@ -50,7 +51,7 @@ export function createBrowserHealthServer({ checkCdp, getStatus, cdpPort, cdpHos
     } catch (err) {
       console.error(`❌ Browser health request failed: ${err.message}`);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'unhealthy', lastError: err.message }));
+      res.end(JSON.stringify({ status: 'unhealthy', lastError: `Browser health request failed (code=${systemErrorCode(err)})` }));
     }
   });
 
