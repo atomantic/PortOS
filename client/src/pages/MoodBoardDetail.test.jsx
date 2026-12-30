@@ -609,23 +609,22 @@ describe('MoodBoardDetail private Pinterest import', () => {
 });
 
 describe('MoodBoardDetail Pinterest sync', () => {
-  it('shows why pins are missing and links to the browser when only the newest ones were readable', async () => {
+  it('shows why pins are missing until a later sync gets them all', async () => {
     const board = {
       id: 'a', name: 'Board A', items: [],
       pinterest: { boardUrl: 'https://www.pinterest.com/example/board/', feedUrl: 'https://www.pinterest.com/example/board.rss' },
     };
-    const notice = 'Only the newest pins were checked. Sign in to Pinterest in the PortOS browser, then try again.';
+    const notice = 'Pinterest stopped answering partway through the board. Sync or import it again to get the rest.';
     mockGetMoodBoard.mockResolvedValueOnce(board);
     mockSyncMoodBoardPinterest
-      .mockResolvedValueOnce({ board, added: 25, found: 25, notice, limited: true })
-      .mockResolvedValueOnce({ board, added: 537, found: 562, notice: null, limited: false });
+      .mockResolvedValueOnce({ board, added: 25, found: 25, notice })
+      .mockResolvedValueOnce({ board, added: 537, found: 562, notice: null });
     renderPage();
     await waitFor(() => expect(boardNameValue()).toBe('Board A'));
     openTool('Import');
 
     fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
     expect(await screen.findByText(notice)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Browser' })).toHaveAttribute('href', '/browser');
 
     fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Added 537 new pins'));

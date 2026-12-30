@@ -23,7 +23,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const [syncing, setSyncing] = useState(false);
   const [importPin, importingPinterest] = useAsyncAction((url) => importMoodBoardPinterest(id, url, { silent: true }));
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
-  // Why the last sync or import left pins out: `{ text, limited }`, or null.
+  // Why the last sync or import left pins out, or null.
   const [notice, setNotice] = useState(null);
 
   // X.com (Twitter) post import — one-shot, no persisted link.
@@ -62,7 +62,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
     setSyncing(false);
     if (!result?.board) return;
     onBoardChange(result.board);
-    setNotice(result.notice ? { text: result.notice, limited: result.limited } : null);
+    setNotice(result.notice || null);
     if (result.added > 0) toast.success(`Added ${formatCount(result.added)} new pin${result.added === 1 ? '' : 's'}`);
     else if (result.notice) toast.warning('No new pins were added');
     else toast.success('Up to date — no new pins');
@@ -76,7 +76,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
     if (!mountedRef.current) return;
     if (!result?.board) return;
     onBoardChange(result.board);
-    setNotice(result.notice ? { text: result.notice, limited: false } : null);
+    setNotice(result.notice || null);
     toast.success(result.added > 0
       ? `Added ${formatCount(result.added)} of ${formatCount(result.found)} Pinterest pin${result.found === 1 ? '' : 's'}`
       : result.found > 0 ? 'No new Pinterest pins were added' : 'The Pinterest board has no pins');
@@ -103,7 +103,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
   const isLinked = !!linkedFeedUrl;
 
   const signInHint = (
-    <>Private boards need Pinterest signed in to the <Link to="/browser" className="text-port-accent hover:underline">PortOS browser</Link>.</>
+    <>It reads Pinterest through the <Link to="/browser" className="text-port-accent hover:underline">PortOS browser</Link>, so sign in there to reach private boards.</>
   );
 
   const renderPinUrlForm = (buttonText) => (
@@ -209,12 +209,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
             </p>
           </div>
         )}
-        {notice && (
-          <p role="status" className="mt-3 text-xs text-port-warning">
-            {notice.text}
-            {notice.limited && <>{' '}<Link to="/browser" className="text-port-accent hover:underline">Open Browser</Link></>}
-          </p>
-        )}
+        {notice && <p role="status" className="mt-3 text-xs text-port-warning">{notice}</p>}
       </div>
 
       {/* X.com (Twitter) post import */}

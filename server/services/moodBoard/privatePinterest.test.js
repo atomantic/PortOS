@@ -76,7 +76,7 @@ function mockPinterest(resources, { signedIn = true, landedUrl } = {}) {
   browser.getHealthStatus.mockResolvedValue({ connected: true });
   browser.navigateToUrlPinned.mockImplementation(async (url, { evaluateExpression }) => ({
     url: landedUrl ?? url,
-    evalResult: structuredClone(await runInNewContext(evaluateExpression, { fetch, URLSearchParams, location: new URL(landedUrl ?? url) })),
+    evalResult: structuredClone(await runInNewContext(evaluateExpression, { fetch, URLSearchParams, setTimeout: (done) => done(), location: new URL(landedUrl ?? url) })),
   }));
   return requests;
 }
@@ -251,6 +251,18 @@ describe('importPrivatePinterestBoard', () => {
     });
     expect(await importPrivatePinterestBoard('mb-example', { url: BOARD_URL }))
       .toMatchObject({ added: 1, found: 2, notice: expect.stringContaining('partway') });
+  });
+
+  it('retries a page that fails once', async () => {
+    let failures = 1;
+    mockPinterest({
+      ...boardOf([], 2),
+      BoardFeed: ({ bookmarks }) => {
+        if (!bookmarks) return { data: [apiPin(firstPin)], bookmark: 'next' };
+        return failures-- > 0 ? { status: 500 } : { data: [apiPin(secondPin)] };
+      },
+    });
+    expect(await importPrivatePinterestBoard('mb-example', { url: BOARD_URL })).toMatchObject({ added: 2, notice: null });
   });
 
   it.each([

@@ -6,9 +6,7 @@
  * and sections included, downloads each NEW pin's image into the local gallery
  * (`data/images/`, so it federates as a normal board-item asset and survives
  * Pinterest link rot), and appends it as an image item — deduping by the pin
- * permalink stored as the item's `source`. When the browser cannot read the
- * board, the sync falls back to the board's public RSS feed, which lists only
- * the newest ~25 pins, and says so in its `notice`.
+ * permalink stored as the item's `source`.
  *
  * Network I/O (board read + image downloads) runs OUTSIDE the board row lock;
  * the resulting items land in locked `appendPinterestItems` writes.
@@ -21,8 +19,8 @@ import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, ensureDir, writeFileGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
-import { normalizePinterestFeedUrl, parsePinterestRss } from '../../lib/pinterestFeed.js';
-import { fetchPublicText, fetchPublicBinary } from '../../lib/safeUrlFetch.js';
+import { normalizePinterestFeedUrl } from '../../lib/pinterestFeed.js';
+import { fetchPublicBinary } from '../../lib/safeUrlFetch.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
@@ -32,12 +30,10 @@ import { fileExternalMedia } from '../externalMediaCollection.js';
 import { readPinterestBoard } from './pinterestPage.js';
 import { resolvePinterestBoardUrl } from './pinterestUrl.js';
 
-const FEED_TIMEOUT_MS = 20000;
 const IMAGE_TIMEOUT_MS = 20000;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 // Pinterest 403s obviously-bot user-agents on its CDN; present a browsery one.
 const PINTEREST_UA = 'Mozilla/5.0 (compatible; PortOS Mood Board/1.0; +https://github.com/atomantic/PortOS)';
-const FEED_HEADERS = { 'User-Agent': PINTEREST_UA, Accept: 'application/rss+xml, application/xml, text/xml' };
 const IMAGE_HEADERS = { 'User-Agent': PINTEREST_UA, Accept: 'image/*' };
 // One origin (i.pinimg.com) serves every pin and 403s bot-ish traffic, so keep
 // the download fan-out small to avoid rate-limiting.
@@ -109,9 +105,8 @@ export async function importPins(board, pins, save) {
 }
 
 /** What kept an import from adding every pin, as one sentence for the user, or null. */
-export function importNotice({ complete, capped, limitedBy }, { failed, full }) {
+export function importNotice({ complete, capped }, { failed, full }) {
   if (full || capped) return `This mood board is full at ${MAX_ITEMS_PER_BOARD.toLocaleString('en-US')} items, so some pins were left out.`;
-  if (limitedBy) return `Only the newest pins were checked. ${limitedBy}.`;
   if (!complete) return 'Pinterest stopped answering partway through the board. Sync or import it again to get the rest.';
   if (failed) return `${failed} pin image${failed === 1 ? '' : 's'} could not be downloaded. Sync or import again to retry.`;
   return null;
@@ -135,93 +130,39 @@ export async function unlinkPinterestBoard(boardId) {
   return board;
 }
 
-// Every pin through the PortOS browser, else the newest ones from the public
-// feed with the reason in `limitedBy`. A board neither can read reports the
-// browser's reason, which is the one the user can act on. A section has no feed
-// of its own, and its board's feed would bring in pins from outside it.
-async function readLinkedBoard({ boardUrl, feedUrl, isSection }) {
-  const read = await readPinterestBoard(boardUrl).catch((error) => {
-    if (error instanceof ServerError) return { error };
-    throw error;
-  });
-  if (!read.error) return read;
-  if (isSection) throw read.error;
-  const xml = await fetchPublicText(feedUrl, { timeoutMs: FEED_TIMEOUT_MS, headers: FEED_HEADERS });
-  // Pinterest can answer a private board's feed URL with an HTML page.
-  if (!xml || !/<rss[\s>]/i.test(xml)) throw read.error;
-  const pins = parsePinterestRss(xml);
-  console.log(`📌 Pinterest sync: read the public feed only (${read.error.code})`);
-  return { pins, pinCount: null, complete: false, limitedBy: read.error.message };
-}
-
 /**
- * Sync the linked Pinterest board: read it, download every NEW pin's image and
- * append them. Returns `{ board, added, found, notice, limited }`: `notice` says
- * why some pins are missing, or is null, and `limited` is true when only the
- * public feed was readable. A second call during a sync joins it. Throws 404 (no
- * board), 400 (not linked), or the browser's error when neither source is readable.
+ * Sync the linked Pinterest board or section: read it, download every NEW pin's
+ * image and append them. Returns `{ board, added, found, notice }`, where `notice`
+ * says why some pins are missing, or is null. A second call during a sync joins
+ * it. Throws 404 (no board), 400 (not linked), or the reason the PortOS browser
+ * could not read the board.
  */
 export async function syncPinterestBoard(boardId) {
   const board = await store.getBoard(boardId);
   if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
-  if (!board.pinterest?.feedUrl) throw new ServerError('This board is not linked to a Pinterest board', { status: 400, code: 'NOT_LINKED' });
-  return syncs.run(`${boardId} ${board.pinterest.boardUrl || board.pinterest.feedUrl}`, () => syncLinkedBoard(boardId, board));
-}
+  const link = board.pinterest;
+  if (!link?.feedUrl) throw new ServerError('This board is not linked to a Pinterest board', { status: 400, code: 'NOT_LINKED' });
+  const { boardUrl } = normalizePinterestFeedUrl(link.boardUrl || link.feedUrl);
 
-async function syncLinkedBoard(boardId, linkedBoard) {
-  let board = linkedBoard;
-  // Self-heal links saved before section detection: a section URL was stored with
-  // a `/user/board/section.rss` feed that Pinterest serves as HTML (0 pins). Re-
-  // normalize the stored link (preferring the displayed boardUrl, which retains
-  // the section path) and persist the corrected board-level feed in place. The
-  // heal is guarded under lock (healPinterestFeed) so it can't resurrect/clobber
-  // a link the user unlinked or repointed concurrently — same re-entrancy guard
-  // the locked append below uses via expectedFeedUrl.
-  const staleFeedUrl = board.pinterest.feedUrl;
-  const { feedUrl: healedFeedUrl, boardUrl: healedBoardUrl, isSection } =
-    normalizePinterestFeedUrl(board.pinterest.boardUrl || staleFeedUrl);
-  if (healedFeedUrl !== staleFeedUrl) {
-    const { board: healed, changed } = await store.healPinterestFeed(boardId, {
-      fromFeedUrl: staleFeedUrl, feedUrl: healedFeedUrl, boardUrl: healedBoardUrl,
+  return syncs.run(`${boardId} ${boardUrl}`, async () => {
+    const read = await readPinterestBoard(boardUrl);
+    const found = read.pinCount ?? read.pins.length;
+    // The append aborts if the user unlinked or repointed the board while downloads
+    // ran. Sections of one board share its feed URL, so it checks both URLs.
+    const expected = {
+      syncedAt: new Date().toISOString(), expectedFeedUrl: link.feedUrl, expectedBoardUrl: link.boardUrl ?? null,
+    };
+    const result = await importPins(board, read.pins, async (items) => {
+      // The append first names the downloaded pins, so it commits under the lease.
+      const saved = await withBackupAssetPublication(() => store.appendPinterestItems(boardId, items, expected));
+      if (!saved.aborted) emitRecordUpdated('moodBoard', boardId);
+      return saved;
     });
-    board = healed;
-    if (changed) {
-      // The heal persisted a feed-URL correction — emit now so federation/UI
-      // pick it up even if the fetch below fails (otherwise peers keep the stale
-      // section feed until a later successful sync).
-      emitRecordUpdated('moodBoard', boardId);
-      console.log(`📌 Pinterest sync: board ${boardId} feed corrected to ${healedFeedUrl} (section URL has no RSS)`);
+    if (result.aborted) {
+      console.log(`📌 Pinterest sync: board ${boardId} aborted — link changed mid-sync`);
+      return { board: result.board, added: result.added, found, notice: null, aborted: true };
     }
-  }
-  // This sync is committed to `healedFeedUrl` (== staleFeedUrl when no heal was
-  // needed). If a concurrent unlink/repoint during the heal left the persisted
-  // board on a different feed, abort rather than sync a feed this run wasn't
-  // started for — same guard the locked append applies via expectedFeedUrl.
-  const feedUrl = healedFeedUrl;
-  if (board.pinterest?.feedUrl !== feedUrl) {
-    console.log(`📌 Pinterest sync: board ${boardId} aborted — link changed mid-sync`);
-    return { board, added: 0, found: 0, notice: null, limited: false, aborted: true };
-  }
-
-  // Sections of one board share its feed, so the feed alone does not identify the link.
-  const expectedBoardUrl = board.pinterest.boardUrl ?? null;
-  const read = await readLinkedBoard({ boardUrl: healedBoardUrl, feedUrl, isSection });
-  const found = read.pinCount ?? read.pins.length;
-  const syncedAt = new Date().toISOString();
-  const result = await importPins(board, read.pins, async (items) => {
-    // The append first names the downloaded pins, so it commits under the lease.
-    // It aborts if the user unlinked or repointed the board while downloads ran.
-    const saved = await withBackupAssetPublication(
-      () => store.appendPinterestItems(boardId, items, { syncedAt, expectedFeedUrl: feedUrl, expectedBoardUrl }),
-    );
-    if (!saved.aborted) emitRecordUpdated('moodBoard', boardId);
-    return saved;
+    console.log(`📌 Pinterest sync: board ${boardId} +${result.added} new (${read.pins.length} pins read)`);
+    return { board: result.board, added: result.added, found, notice: importNotice(read, result) };
   });
-  const outcome = { board: result.board, added: result.added, found, limited: Boolean(read.limitedBy) };
-  if (result.aborted) {
-    console.log(`📌 Pinterest sync: board ${boardId} aborted — link changed mid-sync`);
-    return { ...outcome, notice: null, aborted: true };
-  }
-  console.log(`📌 Pinterest sync: board ${boardId} +${result.added} new (${read.pins.length} pins read)`);
-  return { ...outcome, notice: importNotice(read, result) };
 }

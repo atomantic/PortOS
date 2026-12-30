@@ -131,8 +131,8 @@ export const synthesizeMoodBoardStyle = (id, {
 
 // Pinterest importer: link a board to a Pinterest board URL, unlink, and run a
 // manual "Sync now" that pulls every new pin (download + dedupe) server-side.
-// Sync resolves `{ board, added, found, notice, limited }`: `notice` says why
-// some pins are missing, `limited` that only the newest public pins were readable.
+// Sync resolves `{ board, added, found, notice }`: `notice` says why some pins
+// are missing, or is null.
 export const linkMoodBoardPinterest = (id, url, options) =>
   request(`/mood-boards/${encodeURIComponent(id)}/pinterest`, {
     method: 'PUT',

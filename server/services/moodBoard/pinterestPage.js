@@ -1,8 +1,7 @@
 /**
  * Reads a whole Pinterest board, or one page of Pinterest, through the PortOS browser and its Pinterest sign-in.
  *
- * Pinterest's RSS feed lists only a board's newest ~25 pins and nothing of a private board. The
- * board page itself pages through every pin, sections included, with same-origin JSON reads. Those
+ * A board page pages through every pin, sections included, with same-origin JSON reads. Those
  * reads run inside the page, so they carry the browser's own sign-in: no cookie or credential
  * leaves it. They are Pinterest's undocumented web API, so callers treat a failure as expected.
  */
@@ -95,7 +94,12 @@ async function readBoardInPage({ username, slug, section, sourceUrl, maxPins }) 
   const readBookmarks = new Set();
   let bookmark = null;
   for (;;) {
-    const page = await readPage(bookmark);
+    let page = await readPage(bookmark);
+    if (!Array.isArray(page.data)) {
+      // Pinterest now and then fails one page of a board it lists fully a second later.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      page = await readPage(bookmark);
+    }
     if (!Array.isArray(page.data)) return result(false);
     for (const entry of page.data) {
       // The feed mixes in stories and other modules that are not pins.
