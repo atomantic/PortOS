@@ -843,6 +843,27 @@ describe('app-wide scheduled evaluator', () => {
     expect(click).not.toHaveBeenCalled();
     expect((await store.read()).entries).toEqual([]);
   });
+  it('releases a cancelled manual rank reservation without breaking a live acquisition handoff', async () => {
+    const manualPending = vi.fn(async () => false);
+    const discover = await setupEvaluation(true, { manualPending });
+    // Fully ranked input stages synchronously, preserving the same cache and
+    // manual reservation as a completed background rank collection.
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(false);
+    const other = { repository: 'example/other-repo', repoSlug: 'other-repo' };
+    const otherWorkspace = { workspaceId: 'other-workspace', ...other, label: 'Other app', loops: [] };
+    repo.mockImplementation(async appId => appId === 'other-app' ? other : identity);
+    discover.mockImplementation(async repoIdentity => ({ workspaces: repoIdentity.repository === other.repository ? [otherWorkspace] : [] }));
+    await store.update(state => ({ ...state, evaluationApps: [...state.evaluationApps, { ...state.evaluationApps[0], appId: 'other-app', repository: other.repository,
+      bindings: [{ workspaceId: otherWorkspace.workspaceId, workspaceSlug: 'owner-123', repoSlug: other.repoSlug }] }] }));
+    const endHandoff = service.beginManualRankHandoff(target.appId);
+    expect(await service.prepareEvaluation('other-app', { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-active');
+    expect(manualPending).not.toHaveBeenCalled();
+    endHandoff();
+    expect(await service.prepareEvaluation('other-app', { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-no-active-insights');
+    expect(manualPending).toHaveBeenCalledExactlyOnceWith(target.appId);
+    expect(browser).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+  });
   it('does not enter remote rank collection while another app model owns a prepared input', async () => {
     const modelBusy = vi.fn(async () => true);
     await setupEvaluation(true, { modelBusy });

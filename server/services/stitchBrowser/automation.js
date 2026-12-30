@@ -20,6 +20,8 @@ import { scrubSecretTokens } from '../../lib/secretText.js';
 import { applyVisibleEvaluationRanks } from './evaluationMetadata.js';
 import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
 import { cosEvents } from '../cos/cosEvents.js';
+import { isUserOriginRequest } from '../taskScheduleConstants.js';
+import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
 
 const CHECK_MS = 60_000;
 const BROWSER_VISIT_GAP_MS = 60_000;
@@ -99,13 +101,14 @@ async function resolveRepository(appId) {
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false } = {}) {
+  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true } = {}) {
   let running = null;
   let evaluationActive = null;
   // The scheduler must not await the minute-spaced browser visits. Ready
   // snapshots are one-use, local, bounded and never a grant to start work.
   let rankPreparation = null;
   const readyPreparations = new Map();
+  const manualHandoffs = new Map();
   let switchingNative = null;
   let timer = null;
   let checking = false;
@@ -465,8 +468,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
 
   const preparingEvaluation = () => ({ skip: { reason: 'stitch-evaluation-preparing', recordExecution: false,
     detail: 'Reading visible Stitch recommendation ranks at the configured quiet interval; evaluation will continue when ready.' } });
-  function pruneRankPreparations() {
-    for (const [appId, ready] of readyPreparations) if (now() - ready.at > RANK_PREPARATION_TTL_MS) readyPreparations.delete(appId);
+  function pruneRankPreparations(state) {
+    for (const [appId, ready] of readyPreparations) {
+      const grant = state && evaluationFor(state, appId);
+      if (now() - ready.at > RANK_PREPARATION_TTL_MS || state && (!grant || grant.mode !== 'evaluate' || grant.revision !== ready.grant.revision || grant.ownerInstanceId !== ready.grant.ownerInstanceId || !sameRepo(grant, ready.grant))) readyPreparations.delete(appId);
+    }
     while (readyPreparations.size > MAX_READY_PREPARATIONS) readyPreparations.delete(readyPreparations.keys().next().value);
   }
   async function preparationFailure(grant, error) {
@@ -487,14 +493,28 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const state = await store.read();
     const grant = evaluationFor(state, appId);
     if (!grant || grant.mode !== 'evaluate' || !await feature()) return { skip: { reason: 'stitch-evaluation-not-ready', detail: 'Enable app Agent evaluation and the Stitch feature first.' } };
-    pruneRankPreparations();
+    pruneRankPreparations(state);
     // A model's one-use prepared input is ownership too. Starting a slow
     // rank collection while it judges another app could hold its eventual
     // server-owned delivery. No remote poll is needed for this local gate.
     if (deferRanks && await modelBusy(appId, preflight)) return preflight ? preparingEvaluation() : scheduled ? evaluationDeferred('stitch-evaluation-active') : { skip: { reason: 'stitch-evaluation-active', detail: 'Another Stitch app evaluation is queued or running.' } };
     // Keep another app from taking the browser in the short preclaim→hook
     // handoff of a ready manual request. The reservation expires with evidence.
-    if (deferRanks && [...readyPreparations].some(([id, value]) => id !== appId && value.manualOnly)) return preflight ? preparingEvaluation() : evaluationDeferred('stitch-evaluation-active');
+    if (deferRanks) {
+      for (const [id, value] of readyPreparations) {
+        if (id === appId || !value.manualOnly) continue;
+        // The original request may have been cancelled while rank discovery
+        // was running. Keep the reservation only if it is still durable or a
+        // drain owns its short atomic-acquisition→input-hook handoff.
+        const pending = manualHandoffs.has(id) || await manualPending(id).catch(() => true);
+        if (readyPreparations.get(id) !== value) continue;
+        if (pending || manualHandoffs.has(id)) return preflight ? preparingEvaluation() : evaluationDeferred('stitch-evaluation-active');
+        readyPreparations.delete(id);
+      }
+      // A concurrent drain could have admitted a model while the local queue
+      // was read. Do not begin a new browser collection across that handoff.
+      if (await modelBusy(appId, preflight)) return preflight ? preparingEvaluation() : evaluationDeferred('stitch-evaluation-active');
+    }
     const ready = readyPreparations.get(appId);
     if (ready && ready.grant.revision !== grant.revision) readyPreparations.delete(appId);
     else if (ready) {
@@ -581,6 +601,14 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   }
   // On-demand requests stay in their original durable queue during rank
   // preparation, before claim/consume, so restarts cannot lose the request.
+  function beginManualRankHandoff(appId) {
+    manualHandoffs.set(appId, (manualHandoffs.get(appId) ?? 0) + 1);
+    return () => {
+      const count = manualHandoffs.get(appId) ?? 0;
+      if (count <= 1) manualHandoffs.delete(appId);
+      else manualHandoffs.set(appId, count - 1);
+    };
+  }
   async function preflightEvaluationRequest(appId) {
     const result = await prepareEvaluation(appId, { deferRanks: true, preflight: true });
     return result.skip?.reason === 'stitch-evaluation-preparing';
@@ -965,14 +993,18 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
+  return { status, save, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, beginManualRankHandoff, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
 }
-const automation = createStitchBrowserAutomation({ modelBusy: async (appId, preflight) => (await import('./evaluationTask.js')).hasPreparedStitchEvaluation(preflight ? null : appId) });
+const automation = createStitchBrowserAutomation({
+  modelBusy: async (appId, preflight) => (await import('./evaluationTask.js')).hasPreparedStitchEvaluation(preflight ? null : appId),
+  manualPending: async appId => (await (await import('../taskSchedule.js')).getOnDemandRequests()).some(request => request.appId === appId && request.taskType === STITCH_EVALUATION_TASK_TYPE && isUserOriginRequest(request)),
+});
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
 export const saveStitchEvaluationApp = automation.saveEvaluation;
 export const prepareStitchEvaluation = (appId, options) => automation.prepareEvaluation(appId, { ...options, deferRanks: true });
 export const preflightStitchEvaluationRequest = automation.preflightEvaluationRequest;
+export const beginStitchManualRankHandoff = automation.beginManualRankHandoff;
 export const executeStitchEvaluation = automation.executeEvaluation;
 export const recordStitchEvaluation = automation.recordEvaluation;
 export const validateStitchEvaluationGrant = automation.checkEvaluationGrant;

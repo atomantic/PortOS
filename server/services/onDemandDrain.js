@@ -381,13 +381,15 @@ export async function drainOnDemandRequests(ctx, adapter) {
     // Explicit Stitch requests retain their original durable queue identity
     // while paced read-only browser rank discovery runs outside this drain.
     // Do not acquire, record execution, or create a replacement trigger yet.
+    let endStitchHandoff = () => {};
     if (queuedRequest.taskType === STITCH_EVALUATION_TASK_TYPE && targetApp && isUserOriginRequest(queuedRequest)) {
-      const { preflightStitchEvaluationRequest } = await import('./stitchBrowser/automation.js');
+      const { preflightStitchEvaluationRequest, beginStitchManualRankHandoff } = await import('./stitchBrowser/automation.js');
       if (await preflightStitchEvaluationRequest(targetApp.id)) {
         await openCard(queuedRequest, apps);
         await reportPreflightStep(queuedCardId, 'prepare', { detail: 'Waiting for verified Stitch recommendation evidence or the current app evaluation to finish. This request stays queued.' });
         continue;
       }
+      endStitchHandoff = beginStitchManualRankHandoff(targetApp.id);
     }
 
     // Only the atomic removal winner owns preparation and the card's outcome.
@@ -414,6 +416,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
       throw error;
     } finally {
       activity.endPreflight();
+      endStitchHandoff();
       if (claim) await settleClaim(claim, activity, preparationFailed);
     }
   }

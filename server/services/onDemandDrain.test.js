@@ -51,7 +51,7 @@ vi.mock('./onDemandHandoff.js', () => ({
   settleOnDemandRequest: mocks.settleOnDemandRequest,
 }));
 
-vi.mock('./stitchBrowser/automation.js', () => ({ preflightStitchEvaluationRequest: mocks.preflightStitchEvaluationRequest }));
+vi.mock('./stitchBrowser/automation.js', () => ({ preflightStitchEvaluationRequest: mocks.preflightStitchEvaluationRequest, beginStitchManualRankHandoff: () => () => {} }));
 vi.mock('./stitchBrowser/evaluationTask.js', () => ({ abandonStitchEvaluation: mocks.abandonStitchEvaluation }));
 vi.mock('./apps.js', () => ({ getActiveApps: (...a) => mocks.getActiveApps(...a) }));
 vi.mock('./cos/cosState.js', () => ({
