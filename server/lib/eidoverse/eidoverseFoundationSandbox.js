@@ -70,7 +70,7 @@ const accept = (contribution) => ({ contribution, refusal: null });
  * something. Every sample is JSON-portable, so the harness's built-in
  * serializability check is a real check and not a formality.
  */
-export const EIDOVERSE_DECLARED_FIELD_TYPES = Object.freeze({
+const EIDOVERSE_DECLARED_FIELD_TYPES = Object.freeze({
   boolean: { sample: () => false, advance: (_prev, tick) => tick % 2 === 0, valid: (value) => typeof value === 'boolean' },
   id: { sample: () => 'declared-0', advance: (_prev, tick) => `declared-${tick}`, valid: (value) => typeof value === 'string' && value.length > 0 },
   integer: { sample: () => 0, advance: (prev) => prev + 1, valid: (value) => Number.isInteger(value) },

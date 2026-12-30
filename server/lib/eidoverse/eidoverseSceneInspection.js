@@ -29,7 +29,7 @@ export const eidoverseInspectSceneOutputSchema = z.object({
   }).strict()).max(12),
 }).strict();
 
-export const EIDOVERSE_SCENE_RESULT_MAX_CHARS = 3000;
+const EIDOVERSE_SCENE_RESULT_MAX_CHARS = 3000;
 const MAX_SCENE_ENTITIES = 2000;
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);

@@ -225,7 +225,7 @@ export function createEidoverseHost({
 let eidoverseHost = null;
 
 /** True once the on-demand host bridge has been started for this process. */
-export function isEidoverseHostActive() {
+function isEidoverseHostActive() {
   return Boolean(eidoverseHost?.status()?.running);
 }
 
