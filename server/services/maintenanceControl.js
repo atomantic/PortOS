@@ -102,6 +102,8 @@ async function emitChanges() {
 }
 
 export function bindMaintenanceIo(io) {
+  // Throws in a test aimed at real data, before the timer that would arm the watcher later.
+  assertNotRealDataWrite(maintenance.directory, 'maintenance notifications');
   boundIo = io;
   if (!diskTimer) {
     // Free space can change without a journal write, including while intake is paused.
@@ -109,8 +111,9 @@ export function bindMaintenanceIo(io) {
     diskTimer.unref?.();
   }
   if (watcher) return;
-  lastReadiness = readinessProjection();
-  lastStatusKey = statusKey(getMaintenanceStatus());
+  const status = getMaintenanceStatus();
+  lastReadiness = readinessProjection(status);
+  lastStatusKey = statusKey(status);
   tryArmWatcher();
 }
 
@@ -124,7 +127,6 @@ function reportOutage(message) {
 // after a loss. Never throws; a failed attach is retried on the next tick.
 function tryArmWatcher() {
   try {
-    assertNotRealDataWrite(maintenance.directory, 'maintenance notifications');
     mkdirSync(maintenance.directory, { recursive: true, mode: 0o700 });
     // Cross-process runner settlements also invalidate the UI. Payload contains
     // no operation capability or private resource identity; GET remains auth gated.
