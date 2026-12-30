@@ -84,3 +84,18 @@ it('cancels a scheduled reminder and surfaces cancel errors in the alert', async
   expect(screen.queryByRole('button', { name: 'Cancel reminder' })).toBeNull();
   expect(screen.getByText('Set posting reminder')).toBeInTheDocument();
 });
+
+it('reconciles with a concurrent peer reschedule after cancelling', async () => {
+  const originalDue = new Date(2099, 5, 15, 14, 30).toISOString();
+  const peerDue = new Date(2099, 6, 20, 16, 0).toISOString();
+  getPostReminders
+    .mockResolvedValueOnce({ actions: [{ id: 't1', dueAt: originalDue }] })
+    .mockResolvedValueOnce({ actions: [{ id: 't2', dueAt: peerDue }] });
+  render(<PostReminder project={PROJECT} entry={ENTRY} />);
+  await screen.findByText(/^Reminder · /);
+  fireEvent.click(screen.getByText(/^Reminder · /));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel reminder' }));
+  await waitFor(() => expect(getPostReminders).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole('button', { name: 'Reschedule reminder' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Cancel reminder' })).toBeInTheDocument();
+});

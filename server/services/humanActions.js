@@ -50,24 +50,26 @@ export function cancelHumanActionPlan(planKey) {
   return enqueuePlanWrite(planKey, () => cancelPlan(planKey));
 }
 
+function isOpenPlanThread(thread, tag) {
+  return isHumanActionThread(thread) && thread.tags.includes(tag) && !isTerminalThreadStatus(thread.status);
+}
+
 async function archiveOpenPlanThreads(planKey) {
   const tag = humanActionPlanTag(planKey);
   const existing = await brainStorage.getThreadListRows();
-  const open = existing.filter((thread) => isHumanActionThread(thread)
-    && thread.tags.includes(tag)
-    && !isTerminalThreadStatus(thread.status));
+  const open = existing.filter((thread) => isOpenPlanThread(thread, tag));
   // Archive rather than delete: a replaced or cancelled step stays in History,
   // so nothing the person was looking at vanishes without a trace.
   const closedAt = new Date().toISOString();
   let archived = 0;
   for (const thread of open) {
     let didArchive = false;
-    await brainStorage.updateWith('threads', thread.id, (fresh) => {
-      if (isTerminalThreadStatus(fresh.status)) return null;
+    const updated = await brainStorage.updateWith('threads', thread.id, (fresh) => {
+      if (!isOpenPlanThread(fresh, tag)) return null;
       didArchive = true;
       return { status: 'archived', closedAt };
     });
-    if (didArchive) archived += 1;
+    if (didArchive && updated) archived += 1;
   }
   return archived;
 }

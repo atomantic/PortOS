@@ -17,12 +17,17 @@ vi.mock('../services/brain/brainStorage.js', () => ({
     return record;
   }),
   updateWith: vi.fn(async (_type, id, fn) => {
-    const updates = await fn({ ...store.get(id) });
-    if (updates) store.set(id, { ...store.get(id), ...updates });
-    return store.get(id);
+    const existing = store.get(id);
+    if (!existing) return null;
+    const updates = await fn({ ...existing });
+    if (!updates) return null;
+    const next = { ...existing, ...updates };
+    store.set(id, next);
+    return next;
   }),
 }));
 
+import * as brainStorage from '../services/brain/brainStorage.js';
 import humanActionRoutes from './humanActions.js';
 
 const app = express();
@@ -122,5 +127,30 @@ describe('/api/human-actions', () => {
     expect(cancelled.body.cancelled).toBe(1);
     const list = await request(app).get('/api/human-actions?planKey=promo-example');
     expect(list.body.actions).toEqual([]);
+  });
+
+  it('does not archive or count threads retagged to an ordinary or different-plan thread between list and lock', async () => {
+    await request(app).post('/api/human-actions/plans').send(planBody([
+      step('Still matching', '2026-10-07T18:00:00Z'),
+      step('Retagged ordinary', '2026-10-07T19:00:00Z'),
+      step('Retagged other plan', '2026-10-07T20:00:00Z'),
+    ]));
+
+    brainStorage.getThreadListRows.mockImplementationOnce(async () => {
+      await tick();
+      const snapshot = [...store.values()].map((row) => ({ ...row, tags: [...row.tags] }));
+      // Simulate Brain PUT /threads/:id or peer sync retagging between list and lock.
+      store.set('t2', { ...store.get('t2'), tags: ['notes'] });
+      store.set('t3', { ...store.get('t3'), tags: ['human-action', 'plan:other-plan'] });
+      return snapshot;
+    });
+
+    const cancelled = await request(app).delete('/api/human-actions/plans/promo-example');
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body).toEqual({ planKey: 'promo-example', cancelled: 1 });
+    expect(store.get('t1').status).toBe('archived');
+    expect(store.get('t1').closedAt).toBeTruthy();
+    expect(store.get('t2')).toMatchObject({ status: 'open', tags: ['notes'] });
+    expect(store.get('t3')).toMatchObject({ status: 'open', tags: ['human-action', 'plan:other-plan'] });
   });
 });

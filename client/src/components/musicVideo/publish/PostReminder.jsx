@@ -54,7 +54,8 @@ export default function PostReminder({ project, entry }) {
     setMessage('');
     try {
       await cancelPostReminder(planKey);
-      updateData({ actions: [] });
+      updateData({ actions: [] }, { reconcilePending: true });
+      await refetch();
     } catch {
       setMessage('Could not cancel the reminder. Try again.');
     } finally {
