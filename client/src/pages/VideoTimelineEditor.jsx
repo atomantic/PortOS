@@ -11,6 +11,7 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
+import useSourceMonitor from '../components/media/useSourceMonitor.js';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
 import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
@@ -41,7 +42,7 @@ function TimelineProjectEditor({ projectId }) {
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
     setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane: removeEntry, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
-    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
+    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save, sourceEdit,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
@@ -68,6 +69,11 @@ function TimelineProjectEditor({ projectId }) {
     const library = document.getElementById('timeline-library');
     if (library.getBoundingClientRect().top > library.parentElement.getBoundingClientRect().top) library.scrollIntoView({ block: 'nearest' });
   };
+  const sourceMonitor = useSourceMonitor();
+  const matchFrameInSource = (clip, options) => {
+    flushSync(() => setShowLibrary(true));
+    sourceMonitor.openSource(clip, options);
+  };
   const inspectorRef = useRef(null);
   // The pressed button goes away with the entry, or with its fields in the inspector. The keyboard stays at the lanes.
   const removeFromLane = useCallback((lane, key) => {
@@ -81,7 +87,7 @@ function TimelineProjectEditor({ projectId }) {
   // subscribing the whole editor to the preview's animation-frame state.
   const playheadRef = useRef(0);
   // Lets the cut and the library stop each other.
-  const playersRef = useRef({ stopCut: null, stopLibrary: null });
+  const playersRef = useRef({ stopCut: null, stopLibrary: null, stopSource: null });
   // Real lengths the browser measured for the beds' audio files, keyed by asset
   // identity (`music/<file>`). The preview resolves each placement against its
   // file's length exactly as the export's probe does; an asset with no entry
@@ -379,6 +385,7 @@ function TimelineProjectEditor({ projectId }) {
             bedName={bedName}
             imageFor={imageFor}
             renderOnly={ready ? renderOnlyEffects(segments, project.finishing) : undefined}
+            onMatchFrame={matchFrameInSource}
           />
 
           {ready && (
@@ -403,7 +410,13 @@ function TimelineProjectEditor({ projectId }) {
           {/* The library follows the settings when stacked and moves into
               the left rail once all three columns fit. */}
           {ready && showLibrary && (
-            <VideoTimelineLibrary library={library} playheadRef={playheadRef} playersRef={playersRef} total={total} />
+            <VideoTimelineLibrary
+              library={library}
+              playheadRef={playheadRef}
+              playersRef={playersRef}
+              total={total}
+              monitor={{ ...sourceMonitor, sourceEdit, metaFor, onLoadSaved: loadSavedVersion }}
+            />
           )}
         </div>
       </div>

@@ -1633,6 +1633,82 @@ describe('library and cut playback (#26655)', () => {
   });
 });
 
+describe('source monitor (#27854)', () => {
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+  const monitor = () => screen.queryByRole('region', { name: 'Source monitor' });
+  const saved = () => api.updateTimelineProject.mock.lastCall[1].segments.map(({ clipId, inSec, outSec }) => [clipId, inSec, outSec]);
+  const TAKE = '33333333-3333-4333-8333-333333333333';
+
+  beforeEach(() => {
+    api.updateTimelineProject.mockClear();
+    api.history = [
+      { id: CLIP_A, prompt: 'A dramatic sunrise', filename: 'a.mp4', fps: 24, numFrames: 240 },
+      { id: TAKE, prompt: 'A ferry leaves', filename: 'ferry.mp4', fps: 24, numFrames: 288 },
+    ];
+    api.project = project({ segments: [{ ...clipSegment, outSec: 10 }], overlays: [overlayEntry], audio: { clipVolume: 1, tracks: [bedEntry] } });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('cuts 2 s to 5 s of a library take into the clip at the playhead, as one undoable edit', async () => {
+    await renderEditor();
+    fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '4' } });
+    press(/^Mark a range of A ferry leaves/);
+    for (const [name, sec] of [['Source In (s)', '2'], ['Source Out (s)', '5']]) {
+      const field = screen.getByRole('spinbutton', { name });
+      fireEvent.change(field, { target: { value: sec } });
+      fireEvent.blur(field);
+    }
+    press('Insert…');
+    press('Cancel');
+    expect(api.updateTimelineProject).not.toHaveBeenCalled();
+    press('Insert…');
+    press('Insert picture');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+    expect(saved()).toEqual([[CLIP_A, 0, 4], [TAKE, 2, 5], [CLIP_A, 4, 10]]);
+    expect(screen.getByText('Inserted 3.00s at 0:04.00. Undo takes it back.')).toBeInTheDocument();
+    // The new clip is selected and the preview stands at its first picture.
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('4');
+    press('Undo insert of A ferry leaves');
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2));
+    expect(saved()).toEqual([[CLIP_A, 0, 10]]);
+  });
+
+  it('opens the take of the picture on screen with Match Frame, also with the library hidden', async () => {
+    await renderEditor();
+    press('Hide library');
+    fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '3' } });
+    press('Match Frame');
+    expect(monitor()).toHaveTextContent('Source: A dramatic sunrise');
+    expect(screen.getByLabelText('Source picture of A dramatic sunrise').currentTime).toBeCloseTo(3 + 0.5 / 24, 9);
+    expect(screen.getByRole('button', { name: 'Hide library' })).toBeInTheDocument();
+    press('Close the source monitor');
+    expect(monitor()).toBeNull();
+  });
+
+  it('plays only one of the source and the cut, and keeps Space and Delete from the cut inside the monitor', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    await renderEditor();
+    press(/^Mark a range of A ferry leaves/);
+    press('Play');
+    press('Play source');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause source' })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: ' ', code: 'Space' });
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Play source' })).toBeInTheDocument();
+    press(/^Play A ferry leaves/);
+    press('Play source');
+    expect(screen.queryByLabelText('A ferry leaves', { selector: 'video' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Source position' }), { key: 'Delete' });
+    expect(screen.getByRole('button', { name: /^A dramatic sunrise/ })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(screen.queryByRole('button', { name: /^A dramatic sunrise/ })).toBeNull();
+  });
+});
+
 it('says that the clip records did not load, and Retry reads them without dropping an edit', async () => {
   api.project = project({ segments: [clipSegment, stillSegment] });
   api.getVideoHistoryByIds.mockRejectedValueOnce(new Error('offline'));

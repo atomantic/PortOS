@@ -250,7 +250,7 @@ export const FloatingLane = memo(function FloatingLane({
 const ADD_CLIP_HINT = 'Adds after the selected clip, or at the end';
 
 // Library tile — a clip from history: its picture, or the clip itself while it plays, and "Add to timeline".
-export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, onPlayError, onAdd }) {
+export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, onPlayError, onAdd, onOpenSource }) {
   const dur = historySourceDuration(clip);
   const label = clip.prompt || clip.title || '';
   const made = formatDateTime(clip.createdAt);
@@ -316,6 +316,17 @@ export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, 
         >
           <Plus className="w-3 h-3" /> Add to timeline
         </button>
+        {src && onOpenSource && (
+          <button
+            type="button"
+            onClick={() => onOpenSource(clip)}
+            title="Opens the take in the source monitor, to mark the part you need"
+            aria-label={`Mark a range of ${label || 'clip'}, ${made}`}
+            className="port-studio-btn w-full px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
+          >
+            Mark a range
+          </button>
+        )}
       </div>
     </div>
   );
