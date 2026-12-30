@@ -13,6 +13,7 @@ import { stat } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, FFMPEG_FRAME_TIMEOUT_MS, probeVideoAudioPresence, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 import { parseFreezeIntervals } from '../musicVideo/production/autoReviewJudge.js';
 import { getHistoryItem } from '../videoGen/history.js';
@@ -21,8 +22,11 @@ import { getHistoryItem } from '../videoGen/history.js';
 export const QUIET_PEAK_DB = -50;
 // Measurements per review are bounded; a long film's remaining items stay for the reviewer.
 const MAX_MEASURED_ITEMS = 60;
+const MEASURE_CONCURRENCY = 4;
 export const MAX_MEASURE_SEC = 30;
 
+// Shared across all concurrent reviews so overlapping requests cannot multiply FFmpeg subprocesses on the host.
+const measurementGate = createConcurrencyGate(MEASURE_CONCURRENCY);
 const revisionCache = new Map();
 
 /** SHA-256 of the file's bytes, memoized per path, size and mtime. */
@@ -131,16 +135,62 @@ async function itemMeasurements(item, { ffmpeg, path, hasAudio }) {
   return evidence;
 }
 
-/** Attach automated measurements to a review's items, in place. Bounded; never sets a verdict. */
-export async function measureReviewItems(items, { path, hasAudio, at }) {
+function needsSignalSubprocess(item, { withinCap, ffmpeg, hasAudio }) {
+  if (!withinCap || !ffmpeg || !item.mapping?.ranges?.[0]) return false;
+  if (item.kind === 'hold') return true;
+  return (item.kind === 'cue' || item.kind === 'silence') && hasAudio === true;
+}
+
+/** Attach automated measurements to a review's items, in place. Bounded across the host; never sets a verdict. */
+export async function measureReviewItems(items, { path, hasAudio, at, concurrency = MEASURE_CONCURRENCY }) {
   const ffmpeg = await findFfmpeg();
   let measured = 0;
-  for (const item of items) {
+  // Precompute cap eligibility in original item order before running workers concurrently.
+  const plan = items.map((item) => {
     const needsSignal = item.kind === 'cue' || item.kind === 'silence' || item.kind === 'hold';
     // Past the cap an item keeps its edit-map notes and reports its signal as not measured.
     const withinCap = !needsSignal || ++measured <= MAX_MEASURED_ITEMS;
-    const evidence = await itemMeasurements(item, { ffmpeg: withinCap ? ffmpeg : null, path, hasAudio });
-    item.evidence = [...item.evidence.filter((entry) => entry.kind !== 'measurement'), ...evidence.map((entry) => ({ ...entry, at }))];
+    return { item, withinCap };
+  });
+
+  const requestedConcurrency = Number(concurrency);
+  const perCallLimit = Number.isFinite(requestedConcurrency)
+    ? Math.max(1, Math.floor(requestedConcurrency))
+    : 1;
+  const workerCount = Math.min(plan.length, perCallLimit, MEASURE_CONCURRENCY);
+  const measuredEvidence = new Array(plan.length);
+  let cursor = 0;
+  let failed = false;
+
+  const runItem = ({ item, withinCap }) => {
+    const args = { ffmpeg: withinCap ? ffmpeg : null, path, hasAudio };
+    if (!needsSignalSubprocess(item, { withinCap, ffmpeg, hasAudio })) {
+      return itemMeasurements(item, args);
+    }
+    return measurementGate.run(() => {
+      if (failed) return null;
+      return itemMeasurements(item, args);
+    });
+  };
+
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (!failed && cursor < plan.length) {
+      const i = cursor++;
+      try {
+        measuredEvidence[i] = await runItem(plan[i]);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  }));
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    item.evidence = [
+      ...item.evidence.filter((entry) => entry.kind !== 'measurement'),
+      ...measuredEvidence[i].map((entry) => ({ ...entry, at })),
+    ];
   }
   return { ffmpeg: ffmpeg ? 'available' : 'unavailable' };
 }
