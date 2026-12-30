@@ -151,6 +151,61 @@ describe('LoomHostedSessionModal', () => {
     );
   });
 
+  it('keeps Start Hosted Session disabled while preflight is in flight', async () => {
+    const pending = Promise.withResolvers();
+    fetchMock.mockReset().mockReturnValueOnce(pending.promise);
+    render(modal());
+
+    expect(screen.getByText('Checking system and HTTPS readiness…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeDisabled();
+
+    await act(async () => pending.resolve(response(preflight)));
+    expect(screen.getByText('Ready for Hosted Play')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
+  });
+
+  it('renders an inline error banner with retry on preflight failure and recovers on retry', async () => {
+    const retryPending = Promise.withResolvers();
+    fetchMock.mockReset()
+      .mockResolvedValueOnce(refusal)
+      .mockReturnValueOnce(retryPending.promise);
+    render(modal());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Service unavailable');
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preflight' }));
+    expect(screen.getByText('Checking system and HTTPS readiness…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeDisabled();
+
+    await act(async () => retryPending.resolve(response(preflight)));
+    expect(screen.getByText('Ready for Hosted Play')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
+  });
+
+  it('clears stale preflight data and ignores superseded responses when switching episodes', async () => {
+    const stale = Promise.withResolvers();
+    const fresh = Promise.withResolvers();
+    fetchMock.mockReset()
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+
+    const { rerender } = render(modal({ episode: { id: 'ep-1' } }));
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeDisabled();
+
+    rerender(modal({ episode: { id: 'ep-2' } }));
+    await act(async () => fresh.resolve(response(preflight)));
+    expect(screen.getByText('Ready for Hosted Play')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
+
+    await act(async () => stale.resolve(refusal));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Start Hosted Session' })).toBeEnabled();
+  });
+
   it('reports a successful audio update for a reopened session with a nested create response', async () => {
     const onAudioTargetChange = vi.fn();
     fetchMock.mockResolvedValueOnce(response({}));

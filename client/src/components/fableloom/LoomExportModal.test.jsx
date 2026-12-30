@@ -201,6 +201,50 @@ describe('story export interaction', () => {
     expect(screen.queryByText('Cancel export')).toBeNull();
   });
 
+  it('shows inline recovery UI and unavailable gates on preflight failure and recovers on retry', async () => {
+    const retryPending = Promise.withResolvers();
+    api.preflightLoomExport
+      .mockRejectedValueOnce(new Error('Preflight service offline'))
+      .mockReturnValueOnce(retryPending.promise);
+
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Preflight service offline');
+    expect(screen.queryByText('Checking server gates…')).toBeNull();
+    for (const gate of ['graph', 'outline', 'production', 'media', 'approval', 'cast']) {
+      expect(screen.getByText(`${gate}: unavailable`)).toBeInTheDocument();
+    }
+    expect(screen.getByText('Build ZIP')).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preflight' }));
+    expect(api.preflightLoomExport).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Checking server gates…')).toBeInTheDocument();
+    expect(screen.getByText('Build ZIP')).toBeDisabled();
+
+    await act(async () => retryPending.resolve({ canBuild: true, findings: [] }));
+    expect(screen.getByText('Build ZIP')).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    for (const gate of ['graph', 'outline', 'production', 'media', 'approval', 'cast']) {
+      expect(screen.getByText(`${gate}: passed`)).toBeInTheDocument();
+    }
+  });
+
+  it('ignores late rejections from superseded preflight requests', async () => {
+    const stale = Promise.withResolvers();
+    api.preflightLoomExport
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ canBuild: true, findings: [] });
+
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText('Allow draft assets (not production approval)'));
+    await waitFor(() => expect(screen.getByText('Build ZIP')).toBeEnabled());
+
+    await act(async () => stale.reject(new Error('Stale preflight timeout')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Build ZIP')).toBeEnabled();
+  });
+
   it('cancels a running job once and applies the settled snapshot', async () => {
     let resolveCancel;
     api.cancelLoomExport.mockReturnValueOnce(new Promise(resolve => { resolveCancel = resolve; }));

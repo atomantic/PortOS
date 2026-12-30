@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle } from '../icons';
+import Banner from '../ui/Banner';
 import Modal from '../ui/Modal';
 import * as api from '../../services/apiFableLoom.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
@@ -6,6 +8,7 @@ import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import useMounted from '../../hooks/useMounted.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatBytes, formatCount } from '../../lib/formatters.js';
+import useLoomPreflight from './useLoomPreflight.js';
 
 const gates = ['graph', 'outline', 'production', 'media', 'approval', 'cast'];
 const terminal = job => ['completed', 'failed', 'cancelled'].includes(job?.status);
@@ -16,7 +19,6 @@ const isMissingOrExpiredExportError = err =>
 export default function LoomExportModal({ loom, open = true, onClose }) {
   const [options, setOptions] = useState({ episodeIds: loom.episodes.map(e => e.id), includePlayer: true,
     includeCharacters: false, includeVoice: false, allowDraft: false, mediaProfile: 'source' });
-  const [preflight, setPreflight] = useState(null);
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
   const [error, setError] = useState('');
@@ -47,17 +49,16 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
     if (selectionNeedsPruning) setOptions(previous => ({ ...previous, episodeIds }));
   }, [episodeIds, selectionNeedsPruning]);
 
-  useEffect(() => {
-    let active = true;
-    setPreflight(null);
-    setError('');
-    if (canPreflight) {
-      api.preflightLoomExport(loom.id, options, { silent: true }).then(result => {
-        if (active) setPreflight({ identity, ...result });
-      }).catch(err => { if (active) setError(err.message); });
-    }
-    return () => { active = false; };
-  }, [loom.id, identity, options, canPreflight]);
+  const {
+    status: preflightStatus,
+    preflight,
+    error: preflightError,
+    retry: retryPreflight,
+  } = useLoomPreflight({
+    enabled: canPreflight,
+    identity,
+    run: () => api.preflightLoomExport(loom.id, options, { silent: true }),
+  });
 
   useEffect(() => {
     let active = true;
@@ -108,7 +109,8 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
   }, [open, jobId, loom.id]);
 
   const change = patch => setOptions(previous => ({ ...previous, ...patch }));
-  const checked = !selectionNeedsPruning && preflight?.identity === identity ? preflight : null;
+  const checked = !selectionNeedsPruning && preflightStatus === 'ready' ? preflight : null;
+  const preflightFailed = !selectionNeedsPruning && preflightStatus === 'failed';
   const start = async () => {
     if (busy || !checked?.canBuild) return;
     setBusy(true);
@@ -165,8 +167,18 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
       </select>
     </fieldset>
     <div className="space-y-2 text-sm">
-      <p role="status">{!episodeIds.length ? 'Select at least one episode.' : !checked ? 'Checking server gates…' : checked.canBuild ? 'Preflight passed. Build rechecks source files and gates.' : 'Resolve the findings before building.'}</p>
-      <div className="flex flex-wrap gap-2">{gates.map(gate => <span key={gate} className="border border-port-border rounded px-2 py-1">{gate}: {!checked ? 'checking' : findings.some(f => f.gate === gate && f.severity === 'error') ? 'blocked' : findings.some(f => f.gate === gate) ? 'warning' : 'passed'}</span>)}</div>
+      <p role="status">{!episodeIds.length ? 'Select at least one episode.' : preflightFailed ? 'Preflight check failed. Retry to verify server gates.' : !checked ? 'Checking server gates…' : checked.canBuild ? 'Preflight passed. Build rechecks source files and gates.' : 'Resolve the findings before building.'}</p>
+      <div className="flex flex-wrap gap-2">{gates.map(gate => <span key={gate} className="border border-port-border rounded px-2 py-1">{gate}: {preflightFailed ? 'unavailable' : !checked ? 'checking' : findings.some(f => f.gate === gate && f.severity === 'error') ? 'blocked' : findings.some(f => f.gate === gate) ? 'warning' : 'passed'}</span>)}</div>
+      {preflightFailed && (
+        <Banner
+          tone="error"
+          icon={AlertCircle}
+          title="Preflight check failed"
+          actions={<button type="button" onClick={retryPreflight} className="port-btn port-btn-secondary text-xs">Retry preflight</button>}
+        >
+          {preflightError}
+        </Banner>
+      )}
       {findings.map((finding, index) => <p key={index} className="break-words">{finding.severity}: {finding.message}</p>)}
       {job && <p><span role="status">Job {job.jobId}: {job.status}</span> · {formatCount(job.progress.completed)} / {formatCount(job.progress.total)} assets{job.sizeReport ? ` · ZIP ${formatBytes(job.sizeReport.archiveBytes)}` : ''}</p>}
       {!!job?.findings?.length && <div><p>Selected job findings</p>{job.findings.map((finding, index) => <p key={index}>{finding.severity}: {finding.message}</p>)}</div>}
