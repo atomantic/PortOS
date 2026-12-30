@@ -13,7 +13,7 @@
  */
 
 import { isGatewayBackedProvider } from './providerGateways.js';
-import { isAntigravityProvider, isClaudeCommandProvider, isCodexSubscriptionProvider, isOllamaBackedProvider, hasLocalRuntimeMarker } from './providerTypes.js';
+import { isAntigravityProvider, isApiProvider, isClaudeCommandProvider, isCodexSubscriptionProvider, isOllamaBackedProvider, isOpencodeLocalProvider, hasLocalRuntimeMarker } from './providerTypes.js';
 import {
   antigravityBaseModels,
   bareLocalModelId,
@@ -380,26 +380,31 @@ export const mergeProviderUpdate = (target, payload) => {
 };
 
 /**
- * Which default generation controls the provider editor should offer, or null: only local OpenAI-compatible backends (Ollama, llama.cpp, MTPLX,
- * vLLM, direct or via OpenCode) and hosted gateways (OrcaRouter, OpenRouter) qualify. Controls are reported separately because forwarding is uneven
- * (gateways have no thinking toggle; the Claude harness on Ollama takes ONLY a thinking signal). MIRROR of `THINKING_STYLE` / `buildAgentGeneration`
- * in server/lib/opencodeConfig.js and `apiGenerationOptions` in server/lib/aiToolkit/internal/generationOptions.js; keep in lockstep.
+ * Which default generation controls the provider editor should offer, or null. Dispatches on the three surfaces that
+ * forward sampling: direct API runs from a local backend, OpenCode wrappers (local, hosted gateway or custom OpenAI-compatible),
+ * and the Claude harness on Ollama (thinking only). Every other harness forwards nothing. MIRROR of `apiGenerationOptions`
+ * and `buildAgentGeneration` / `THINKING_STYLE` in server/lib/aiToolkit/internal/generationOptions.js and server/lib/opencodeConfig.js,
+ * and the `ollamaBacked` gate in server/lib/cliChildEnv.js; keep in lockstep.
  * @param {object|null|undefined} provider
  * @returns {{temperature:boolean, topP:boolean, thinking:boolean}|null}
  */
 export const generationControlsFor = (provider) => {
-  const gateway = isGatewayBackedProvider(provider);
-  // LM Studio forwards temperature/top_p, but reasoning belongs to the LOADED model instance (THINKING_STYLE.lmstudio on the server: no toggle).
+  // LM Studio and the Inkling runtimes forward sampling, but reasoning is not a per-request field there.
   const lmstudio = provider?.lmstudioBacked === true;
   const inkling = provider?.splashBacked === true || provider?.mkserveBacked === true;
-  const local = isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider);
-  if (!local && !gateway) return null;
-  if (isClaudeCommandProvider(provider)) {
-    // A Claude harness owns its sampling; only a thinking signal is forwardable, and only on Ollama (`MAX_THINKING_TOKENS=0` in server/lib/cliChildEnv.js).
-    return isOllamaBackedProvider(provider)
-      ? { temperature: false, topP: false, thinking: true }
-      : null;
+  if (isApiProvider(provider)) {
+    const local = isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider);
+    return local ? { temperature: true, topP: true, thinking: !lmstudio && !inkling } : null;
   }
-  // LM Studio joins the gateways in having no forwardable thinking signal.
-  return { temperature: true, topP: true, thinking: !gateway && !lmstudio && !inkling };
+  if (isOpencodeLocalProvider(provider)) {
+    // Gateways and custom OpenAI-compatible services front cloud models that own their reasoning switch.
+    const gateway = isGatewayBackedProvider(provider);
+    const customOpenai = provider?.customOpenaiBacked === true;
+    return { temperature: true, topP: true, thinking: !gateway && !customOpenai && !lmstudio && !inkling };
+  }
+  // A Claude harness owns its sampling; only a thinking signal is forwardable, and only on Ollama (`MAX_THINKING_TOKENS=0` in server/lib/cliChildEnv.js).
+  if (isClaudeCommandProvider(provider) && provider.ollamaBacked === true) {
+    return { temperature: false, topP: false, thinking: true };
+  }
+  return null;
 };
