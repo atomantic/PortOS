@@ -411,6 +411,110 @@ describe('undo of timeline edits (#26090)', () => {
   });
 });
 
+describe('redo of timeline edits (#27857)', () => {
+  const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
+  const redoButton = () => screen.getByRole('button', { name: /^Redo/ });
+  const disabled = (button) => button.getAttribute('aria-disabled') === 'true';
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+  const setField = (name, value) => {
+    const field = screen.getByRole('spinbutton', { name });
+    fireEvent.change(field, { target: { value: String(value) } });
+    fireEvent.blur(field);
+  };
+  const seekTo = (seconds) => fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: String(seconds) } });
+  const lanesOf = ({ segments, overlays, audio }) => ({ segments, overlays, audio });
+  const savedNow = async () => {
+    press('Save now');
+    await act(async () => {});
+    return lanesOf(api.updateTimelineProject.mock.lastCall[1]);
+  };
+  // What the inspector says about the selection, and which lane block is selected.
+  const selectionShown = () => [
+    screen.queryByText(/^Clip \d of \d$/)?.textContent,
+    screen.queryByRole('spinbutton', { name: 'Out (s)' })?.value,
+  ];
+  const CLIP = /^A dramatic sunrise/;
+
+  it('makes add, split, reorder and trim again in order, with the saved lanes and selection of each step', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment] });
+    await renderEditor();
+    expect(disabled(redoButton())).toBe(true);
+    press(CLIP);
+    const steps = [];
+    for (const edit of [
+      () => press('Add to timeline'),
+      () => { seekTo(5); press('Split'); },
+      () => press('Move later'),
+      () => setField('Out (s)', 3),
+    ]) {
+      edit();
+      steps.push({ saved: await savedNow(), selection: selectionShown() });
+    }
+
+    for (let i = 0; i < steps.length; i += 1) fireEvent.click(undoButton());
+    expect(disabled(undoButton())).toBe(true);
+    expect(await savedNow()).toEqual(lanesOf(api.project));
+
+    for (const [index, step] of steps.entries()) {
+      // The shortcut and the button take the same step.
+      if (index % 2) fireEvent.click(redoButton());
+      else fireEvent.keyDown(document.body, { key: 'Z', metaKey: true, shiftKey: true });
+      expect(selectionShown()).toEqual(step.selection);
+      expect(await savedNow()).toEqual(step.saved);
+    }
+    expect(disabled(redoButton())).toBe(true);
+    expect(screen.getByRole('status', { name: 'Timeline undo status' })).toHaveTextContent('Redid trim of A dramatic sunrise');
+  });
+
+  it('keeps Redo after an edit that changes nothing and drops it on a new edit', async () => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+    press(CLIP);
+    setField('Out (s)', 3);
+    fireEvent.click(undoButton());
+    setField('Out (s)', 99); // the clip is 4 s long
+    expect(redoButton()).toHaveAccessibleName('Redo trim of A dramatic sunrise');
+    setField('Volume (×)', 2);
+    expect(disabled(redoButton())).toBe(true);
+  });
+
+  it('drops Redo when a held key moves a clip without a new step', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment, { ...stillSegment, assetFile: 'logo.png' }] });
+    await renderEditor();
+    press(CLIP);
+    const later = screen.getByRole('button', { name: 'Move later' });
+    fireEvent.keyDown(later, { key: 'Enter' });
+    fireEvent.click(later);
+    setField('Clip audio (×)', 0.5);
+    fireEvent.click(undoButton());
+    expect(disabled(redoButton())).toBe(false);
+    fireEvent.keyDown(later, { key: 'Enter', repeat: true });
+    fireEvent.click(later);
+    expect(disabled(redoButton())).toBe(true);
+    fireEvent.click(undoButton());
+    expect(screen.getByText('Clip 1 of 3')).toBeInTheDocument();
+  });
+
+  it.each(['a save from elsewhere', 'a refused save'])('clears Redo after %s', async (how) => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+    press(CLIP);
+    setField('Out (s)', 3);
+    await savedNow();
+    if (how === 'a refused save') api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'CONFLICT' }));
+    fireEvent.click(undoButton());
+    if (how === 'a refused save') await savedNow();
+    else {
+      expect(disabled(redoButton())).toBe(false);
+      await act(async () => {
+        for (const handler of socket.listeners('video-timeline:changed')) handler({ id: 'p1', updatedAt: 'u9' });
+      });
+    }
+    expect(disabled(redoButton())).toBe(true);
+    expect(disabled(undoButton())).toBe(true);
+  });
+});
+
 describe('where an added clip goes (#26296)', () => {
   const position = () => screen.getByText(/^Clip \d of \d$/).textContent;
   const press = (name) => fireEvent.click(screen.getByRole('button', { name }));

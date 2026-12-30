@@ -90,24 +90,23 @@ export function useTimelineProjectData(projectId) {
   // collapsing the inspector to its empty hint. Read from a ref so refresh
   // needn't depend on lanes/selection (which would re-trigger the load-on-mount loop).
   const selectionRef = useRef({ lane: null, index: -1 });
-  // Polite live-region announcement for undo actions; the incrementing id lets
-  // consecutive identical labels re-announce reliably across screen readers.
-  const [undoAnnouncement, setUndoAnnouncement] = useState({ id: 0, message: '' });
-  // The lanes before each edit. An undo is one more edit of the lanes, so it saves like one.
-  const { count: undoCount, label: undoLabel, record: recordUndo, undo, clear: clearUndo } = useUndoStack({
-    restore: ({ lanes: before, select }, label) => {
-      showLanes(before);
-      queueSave(before);
+  const selectionNowRef = useRef(null);
+  selectionNowRef.current = selection;
+  // The lanes before each edit. An undo or redo is one more edit of the lanes, so it saves like one.
+  const { record: recordUndo, clear: clearUndo, forgetRedo, ...history } = useUndoStack({
+    capture: () => ({ lanes: lanesRef.current, select: selectionNowRef.current }),
+    restore: ({ lanes: restored, select }, _label, redone) => {
+      showLanes(restored);
+      queueSave(restored);
       setSelection((sel) => {
-        if (hasEntry(before, sel) && sel.key !== select?.key) return sel;
-        return select ? { ...select } : null; // a new object, so the preview follows a moved clip back
+        // A redo puts back the selection the undo captured; an undo keeps a clip the user has picked since the edit.
+        if (!redone && hasEntry(restored, sel) && sel.key !== select?.key) return sel;
+        // A new object, so the preview follows a moved clip. A redo is pressed away from the lanes, so the page stays put.
+        return select ? { ...select, ...(redone && { inPlace: true }) } : null;
       });
-      setUndoAnnouncement((prev) => ({
-        id: prev.id + 1,
-        message: label ? `Undid ${label}` : 'Undid last change',
-      }));
     },
   });
+  const { undo } = history;
   const [libraryTab, setLibraryTab] = useState('clips');
   const [searchParams, updateParams] = useUrlParams();
   const { collections, collectionId } = useMediaCollectionList(searchParams.get('collection') || '');
@@ -439,8 +438,10 @@ export function useTimelineProjectData(projectId) {
     if (JSON.stringify(next) === JSON.stringify(before)) return null;
     showLanes(next);
     queueSave(next);
-    return held ? null : recordUndo(label, { lanes: before, select });
-  }, [showLanes, queueSave, recordUndo]);
+    if (!held) return recordUndo(label, { lanes: before, select });
+    forgetRedo();
+    return null;
+  }, [showLanes, queueSave, recordUndo, forgetRedo]);
 
   // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
   const entryName = useCallback((lane, entry, record) => {
@@ -664,7 +665,7 @@ export function useTimelineProjectData(projectId) {
     cutSegment,
     removeFromLane,
     sourceEdit,
-    undoList: { count: undoCount, label: undoLabel, undo, announcement: undoAnnouncement },
+    undoList: history,
     nameDraft,
     setNameDraft,
     renameProject,
