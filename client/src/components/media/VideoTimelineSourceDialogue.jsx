@@ -1,5 +1,5 @@
 // Dialogue search of the take in the source monitor: finds a spoken phrase in its captions, seeks to it and marks it.
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import FilePickerButton from '../ui/FilePickerButton';
 import { formatTimecode, plural } from '../../lib/formatters';
 import { CAPTION_FILE_MAX_BYTES, parseCaptionFile, usableCaptionCues } from '../../lib/captionCues.js';
@@ -27,7 +27,7 @@ function useCaptionUrl(url, wanted) {
   return loaded?.url === url ? loaded : null;
 }
 
-function Match({ result, source, onSeek, onMark, onNotice, unknownLengthId }) {
+const Match = memo(function Match({ result, source, onSeek, onMark, onNotice, unknownLengthId }) {
   const range = captionMarkRange(result, source);
   const known = source.durationSec > 0;
   const span = `${formatTimecode(result.startSec)} to ${formatTimecode(result.endSec)}`;
@@ -74,7 +74,7 @@ function Match({ result, source, onSeek, onMark, onNotice, unknownLengthId }) {
       </div>
     </li>
   );
-}
+});
 
 function DialogueSearch({ source, onSeek, onMark }) {
   const id = useId();
@@ -194,6 +194,8 @@ function DialogueSearch({ source, onSeek, onMark }) {
  * `onSeek(sec)` moves the source picture and `onMark({ inSec, outSec })` sets its marks; neither edits the cut.
  * Another `id` starts over: the query, the matches, an attached file and a read still under way all belong to one source.
  */
-export default function VideoTimelineSourceDialogue(props) {
+const VideoTimelineSourceDialogue = memo(function VideoTimelineSourceDialogue(props) {
   return <DialogueSearch key={props.source.id} {...props} />;
-}
+});
+
+export default VideoTimelineSourceDialogue;

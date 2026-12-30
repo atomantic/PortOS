@@ -1,5 +1,5 @@
 // The source monitor: plays one take of the library, marks In and Out on it, and cuts that range into the timeline at the playhead.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, FastForward, Pause, Play, Rewind, X } from '../icons';
 import { NumberField } from './VideoTimelineInspector';
 import VideoTimelineSourceDialogue from './VideoTimelineSourceDialogue';
@@ -8,11 +8,46 @@ import useSourceTransport from './useSourceTransport';
 import useKeyCapture from '../../hooks/useKeyCapture';
 import useMounted from '../../hooks/useMounted';
 import useSwapFocus from '../../hooks/useSwapFocus';
+import useVideoFrame from '../../hooks/useVideoFrame.js';
 import { formatTimecode } from '../../lib/formatters';
 import { segmentLabel } from '../../lib/videoTimelineModel';
 import { resolveSourceRange, sourceFps, sourceLengthSec } from '../../lib/videoTimelineSource.js';
 
 const ICON_BUTTON = 'inline-flex min-h-9 min-w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center rounded border border-port-border bg-port-card text-port-text hover:border-port-accent disabled:opacity-40';
+
+/** Owns the per-frame timecode and scrubber so playback frames do not re-render the monitor root or dialogue list. */
+function VideoTimelineSourceReadout({ videoRef, fps, grid, lengthSec, sourceKey, matchedSec, onSeek, registerMarkFrame, children }) {
+  const { frame, markFrame } = useVideoFrame(videoRef, grid, sourceKey);
+  useEffect(() => registerMarkFrame(markFrame), [registerMarkFrame, markFrame]);
+  const positionSec = frame / grid;
+
+  return (
+    <>
+      <p className="tabular-nums">
+        Source time <span className="font-mono text-port-text">{formatTimecode(positionSec)}</span> / {lengthSec == null ? 'unknown' : formatTimecode(lengthSec)}
+        {fps && ` · frame ${frame}`}
+      </p>
+      {matchedSec != null && (
+        <p>Opened from {formatTimecode(matchedSec)} in the cut. The time above is the take’s own, for reading only: moving here does not change the cut.</p>
+      )}
+      <div>
+        <input
+          type="range"
+          aria-label="Source position"
+          aria-valuetext={formatTimecode(positionSec)}
+          min={0}
+          max={lengthSec ?? 0}
+          step={fps ? 1 / fps : 0.01}
+          value={positionSec}
+          disabled={lengthSec == null}
+          onChange={(event) => onSeek(Number(event.target.value))}
+          className="w-full pointer-coarse:min-h-11"
+        />
+        {children}
+      </div>
+    </>
+  );
+}
 
 /**
  * `source` comes from `useSourceMonitor`. Give it a `key` of the take's id: the length read from the file, a failed
@@ -36,9 +71,16 @@ export default function VideoTimelineSource({ source, onMark, onClose, onStart, 
 
   const fps = sourceFps(clip);
   const lengthSec = sourceLengthSec(clip, measuredSec);
-  const { rate, frame, positionSec, position, seek, step, shuttle, toggle, stop } = useSourceTransport({
+  const { rate, grid, position, seek, step, shuttle, toggle, stop, registerMarkFrame } = useSourceTransport({
     videoRef, fps, lengthSec, sourceKey: clip.id, onStart,
   });
+  const dialogueSource = useMemo(() => ({
+    id: clip.id,
+    durationSec: failed ? null : lengthSec,
+    fps,
+    cues: clip.captionCues,
+    captionSrc: clip.captionSrc,
+  }), [clip.id, failed, lengthSec, fps, clip.captionCues, clip.captionSrc]);
   const name = segmentLabel({ type: 'clip' }, clip);
   const request = { clip, measuredSec, inSec: source.inSec, outSec: source.outSec, pictureOnly };
   const range = failed
@@ -137,32 +179,22 @@ export default function VideoTimelineSource({ source, onMark, onClose, onStart, 
         onError={() => { stop(); setFailed(true); }}
         className="aspect-video max-h-[40dvh] w-full rounded bg-black object-contain"
       />
-      <p className="tabular-nums">
-        Source time <span className="font-mono text-port-text">{formatTimecode(positionSec)}</span> / {lengthSec == null ? 'unknown' : formatTimecode(lengthSec)}
-        {fps && ` · frame ${frame}`}
-      </p>
-      {source.matchedSec != null && (
-        <p>Opened from {formatTimecode(source.matchedSec)} in the cut. The time above is the take’s own, for reading only: moving here does not change the cut.</p>
-      )}
-      <div>
-        <input
-          type="range"
-          aria-label="Source position"
-          aria-valuetext={formatTimecode(positionSec)}
-          min={0}
-          max={lengthSec ?? 0}
-          step={fps ? 1 / fps : 0.01}
-          value={positionSec}
-          disabled={lengthSec == null}
-          onChange={(event) => seek(Number(event.target.value))}
-          className="w-full pointer-coarse:min-h-11"
-        />
+      <VideoTimelineSourceReadout
+        videoRef={videoRef}
+        fps={fps}
+        grid={grid}
+        lengthSec={lengthSec}
+        sourceKey={clip.id}
+        matchedSec={source.matchedSec}
+        onSeek={seek}
+        registerMarkFrame={registerMarkFrame}
+      >
         {lengthSec != null && !range.reason && (
           <div aria-hidden="true" className="relative mx-2 h-1 rounded bg-port-border">
             <div className="absolute inset-y-0 rounded bg-port-accent" style={{ left: percent(range.inSec), width: percent(range.durationSec) }} />
           </div>
         )}
-      </div>
+      </VideoTimelineSourceReadout>
       <div role="group" aria-label="Source playback" className="flex flex-wrap items-center gap-1">
         <button type="button" onClick={() => shuttle(-1)} title="Rewind (J). Press again to go faster." aria-label="Rewind" aria-keyshortcuts="j" className={ICON_BUTTON}>
           <Rewind className="size-4" aria-hidden="true" />
@@ -204,7 +236,7 @@ export default function VideoTimelineSource({ source, onMark, onClose, onStart, 
         <button type="button" onClick={() => { setFailed(false); videoRef.current.load(); }} className="port-studio-btn pointer-coarse:min-h-11">Retry</button>
       )}
       <VideoTimelineSourceDialogue
-        source={{ id: clip.id, durationSec: failed ? null : lengthSec, fps, cues: clip.captionCues, captionSrc: clip.captionSrc }}
+        source={dialogueSource}
         onSeek={seek}
         onMark={onMark}
       />
