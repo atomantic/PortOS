@@ -1,5 +1,6 @@
 // Compact docked Shot Inspector for Music Video's EditorStage: visual take bin, live offset scrubber, timing controls, and jump to full Shot Studio drawer.
 
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
 import { useState } from 'react';
 import { Maximize2 } from '../../icons';
 import { formatDurationSec } from '../../../lib/formatters.js';
@@ -69,8 +70,9 @@ export default function EditorShotInspectorPanel({
     previewing: auditionItem ? item.key === auditionItem.key : item.active,
   }));
 
-  const hasSpan = typeof scene.startSec === 'number' && typeof scene.endSec === 'number';
-  const shotSec = hasSpan ? Math.max(0, scene.endSec - scene.startSec) : 0;
+  const span = filmTimeline(project).shots.find((entry) => entry.sceneId === scene.sceneId) ?? scene;
+  const hasSpan = Number.isFinite(span.startSec) && Number.isFinite(span.endSec);
+  const shotSec = hasSpan ? Math.max(0, span.endSec - span.startSec) : 0;
   const offsetFrames = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
   const ratio = aspectRatio(musicVideoAspect(project));
   const auditioningAlternate = Boolean(auditionItem && !auditionItem.active);
@@ -88,7 +90,7 @@ export default function EditorShotInspectorPanel({
           <h3 className="truncate text-xs font-semibold text-port-text">{shotName ? shotName(scene) : scene.sceneId}</h3>
           {hasSpan && (
             <p className="font-mono text-[11px] tabular-nums text-port-text-muted">
-              {formatDurationSec(scene.startSec)}–{formatDurationSec(scene.endSec)} ({formatDurationSec(shotSec)})
+              {formatDurationSec(span.startSec)}–{formatDurationSec(span.endSec)} ({formatDurationSec(shotSec)})
             </p>
           )}
         </div>

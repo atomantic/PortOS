@@ -2,7 +2,7 @@ import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useContainerWidth from '../../../hooks/useContainerWidth.js';
-import useFilmPlayheadFrame, { usePlayheadScene } from '../../../hooks/useFilmPlayheadFrame.js';
+import useFilmPlayheadFrame, { useFilmClock, usePlayheadScene } from '../../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, Film, MonitorPlay, Sparkles, Zap } from '../../icons';
 import Drawer from '../../Drawer';
 import useDockLayout from '../../../hooks/useDockLayout.js';
@@ -17,7 +17,9 @@ import EditorFilmLookPanel from './EditorFilmLookPanel.jsx';
 import EditorShotInspectorPanel from './EditorShotInspectorPanel.jsx';
 import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { blenderShotPosters, shotNamer, useLinkedStoryboard } from '../shot/shotCardHelpers.js';
-import { reorderedSceneIds, timelineShots } from '../../../lib/musicVideoTimeline.js';
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
+import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
+import { reorderedSceneIds } from '../../../lib/musicVideoTimeline.js';
 import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { plannedTransitions } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { hasMusicVideoFilmLook } from '../../../../../server/lib/musicVideo/musicVideoFilmLook.js';
@@ -116,7 +118,12 @@ export default function EditorStage({ board }) {
   const posters = useMemo(() => blenderShotPosters(project, board.blender), [project, board.blender]);
   const lookOpen = findPaneForPanel(dock.layout, 'look')?.activeTab === 'look';
   const shotOpen = findPaneForPanel(dock.layout, 'shot')?.activeTab === 'shot';
-  const playheadHit = usePlayheadScene(scenes, board.songClock, activeSceneId, wideStage || lookOpen || shotOpen);
+  const { shots, songStartSec, durationSec } = useMemo(() => filmTimeline(project), [project]);
+  const filmClock = useFilmClock(board.songClock, songStartSec);
+  const songTime = (t) => songStartSec ? round3(t - songStartSec) : t;
+  // Opening edit endpoints accept film time, while song edits keep their native song time.
+  const editTime = (id, t) => shots.find((shot) => shot.sceneId === id)?.scene.preMusic ? t : songTime(t);
+  const playheadHit = usePlayheadScene(scenes, filmClock, activeSceneId, wideStage || lookOpen || shotOpen);
   const playheadScene = playheadHit?.scene || null;
   const playheadFallbackSrc = useMemo(() => {
     if (playheadScene) {
@@ -132,7 +139,7 @@ export default function EditorStage({ board }) {
   const playheadFrameSrc = useFilmPlayheadFrame({
     container: previewCell,
     fallbackSrc: playheadFallbackSrc,
-    songClock: board.songClock,
+    songClock: filmClock,
     active: wideStage || lookOpen,
     captureWhilePlaying: lookOpen,
     revision: playheadScene?.sceneId || '',
@@ -154,7 +161,7 @@ export default function EditorStage({ board }) {
     return uploadMusicVideoAudioLayer(project.id, file, { startSec, silent: true })
       .then(({ project: updated, layer }) => {
         board.replaceProject(updated);
-        toast.success(`Added ${layer.label} at ${startSec.toFixed(2)}s — drag it along its row to move it`);
+        toast.success(`Added ${layer.label} at ${(startSec + songStartSec).toFixed(2)}s — drag it along its row to move it`);
         return layer;
       })
       .catch((err) => { toast.error(err?.message || 'Failed to add the audio layer'); throw err; })
@@ -205,7 +212,6 @@ export default function EditorStage({ board }) {
   // A Blender film's or a composition document's shots take their order from that source, not the board.
   const orderOwned = mode === 'blender' || (mode === 'document' && project.productionReview?.draft?.storyboardSource === 'document');
   const reorder = (fromIndex, toIndex) => {
-    const { shots } = timelineShots(project);
     const ids = reorderedSceneIds(scenes, shots, fromIndex, toIndex);
     if (ids) board.reorderShots(ids, shots[fromIndex].scene);
   };
@@ -215,15 +221,15 @@ export default function EditorStage({ board }) {
     toast.success(`Removed ${removedSec.toFixed(1)} s.${cut ? ` The previous edit is saved as the cut “${cut.label}”.` : ''}`);
   };
   const timeline = (
-    <ShotTimeline project={project} activeSceneId={activeSceneId} songClock={board.songClock} shotName={shotName}
+    <ShotTimeline project={project} activeSceneId={activeSceneId} songClock={filmClock} shotName={shotName}
       posters={posters} playheadPicture={playheadFrameSrc}
-      onSeek={board.seekInSong} onOpenShot={openShot} onNavigateShot={navigateShot}
-      onMoveCut={board.locked ? null : (sceneId, edge, t) => (edge === 'end' ? board.onMoveSceneEnd(sceneId, t) : board.onMoveSceneStart(sceneId, t))}
+      onSeek={board.seekInSong && ((t) => board.seekInSong(songTime(t)))} onOpenShot={openShot} onNavigateShot={navigateShot}
+      onMoveCut={board.locked ? null : (sceneId, edge, t) => (edge === 'end' ? board.onMoveSceneEnd(sceneId, editTime(sceneId, t)) : board.onMoveSceneStart(sceneId, editTime(sceneId, t)))}
       onReorder={board.locked || orderOwned ? null : reorder}
       effectOptions={effectOptions} onEditShot={board.locked ? null : editShot}
       onOpenEffects={wideStage ? openEffectsTab : null}
-      onSplitShot={board.locked || orderOwned || !board.onSplitScene ? null : (sceneId, atSec) => board.onSplitScene(sceneId, null, atSec)}
-      onPreview={(t, play, songOnly) => board.seekInSong?.(t, { play, pause: !play, songOnly })}
+      onSplitShot={board.locked || orderOwned || !board.onSplitScene ? null : (sceneId, atSec) => board.onSplitScene(sceneId, null, editTime(sceneId, atSec))}
+      onPreview={(t, play, songOnly) => board.seekInSong?.(songTime(t), { play, pause: !play, songOnly: t >= songStartSec && songOnly })}
       range={board.editorRange} onRangeChange={board.setEditorRange}
       rangeRemoval={board.replaceProject && projectHasAudio(project) ? { disabled: board.locked || uploading, onRemoved: rangeRemoved } : null}
       excerpts={excerpts} draftUnavailable={draftUnavailable}
@@ -280,9 +286,9 @@ export default function EditorStage({ board }) {
         className="flex h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] min-w-0 flex-col gap-1">
         {board.editorMenuEl ? createPortal(layoutMenu, board.editorMenuEl) : <div className="flex justify-end">{layoutMenu}</div>}
         <VideoEditorWorkspace key={project.id} monitor={monitor} recording={{
-          blocked, read: board.songClock, duration: project.audioAnalysis?.durationSec,
-          add: addAudioLayer, prepare: () => dock.focusPanel('stage'),
-          seek: (t, play) => board.seekInSong(t, { play, pause: !play, songOnly: true }),
+          blocked, read: filmClock, duration: durationSec, minStartSec: songStartSec,
+          add: (file, t) => addAudioLayer(file, songTime(t)), prepare: () => dock.focusPanel('stage'),
+          seek: (t, play) => board.seekInSong(songTime(t), { play, pause: !play, songOnly: true }),
         }} layout={dock.layout} onLayoutChange={dock.setLayout} panelRequest={dock.panelRequest} panels={panels}
           ariaLabel="Music video editor workspace" className="min-h-0 flex-1" mobileBreakpoint={0} flush />
       </div>

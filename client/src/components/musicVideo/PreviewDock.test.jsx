@@ -81,6 +81,33 @@ describe('PreviewDock final render song clock', () => {
     expect(screen.getByRole('spinbutton', { name: 'Frame' })).toHaveValue(121);
   });
 
+  it('steps through the entire opening and back when the final file matches the board', () => {
+    const scenes = [
+      { sceneId: 'a', preMusic: { durationSec: 2 } }, { sceneId: 'b', preMusic: { durationSec: 3 } },
+      { sceneId: 'music', startSec: 0, endSec: 8 },
+    ];
+    const cut = { ...project, scenes };
+    const onEditShot = vi.fn();
+    const clockRef = { current: null };
+    const props = { project: cut, onEditShot, clockRef, sources: listPreviewSources(cut, { finalVideo: { ...finalVideo, songStartSec: 5 } }) };
+    const { rerender } = render(<MemoryRouter><PreviewDock {...props} /></MemoryRouter>);
+    const video = screen.getByLabelText('Final render preview');
+    Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+    video.pause = vi.fn();
+    expect(screen.getByText('Shot 1 / 3')).toBeVisible();
+    expect(clockRef.current()).toMatchObject({ start: -5, t: -5, end: 8 });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit shot' }));
+    expect(onEditShot).toHaveBeenCalledWith('a');
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    expect(video.currentTime).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    expect(video.currentTime).toBe(5);
+    expect(screen.getByText('Shot 3 / 3')).toBeVisible();
+    rerender(<MemoryRouter><PreviewDock {...props} seekRequest={{ n: 1, t: -4 }} /></MemoryRouter>);
+    expect(video.currentTime).toBe(1);
+    expect(screen.getByText('Shot 1 / 3')).toBeVisible();
+  });
+
   it('retains native playback for a legacy file with no song clock', () => {
     const { video, clockRef } = mount(undefined);
     expect(video.controls).toBe(true);

@@ -2,7 +2,8 @@ import { useEditorAudio } from '../../hooks/useEditorMonitor.js';
 import { hasTemplateBeatReaction } from '../../../../server/lib/musicVideo/musicVideoTemplateEffects.js';
 import useAudioLayerPlayback from './useAudioLayerPlayback.js';
 import usePreviewSounds from './usePreviewSounds.js';
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { filmScenes, filmTimeline } from '../../../../server/lib/musicVideo/filmTimeline.js';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import { useSearchParams } from '../../lib/router/index.js';
 import { ChevronDown, ChevronUp, Maximize2, Minimize2, MonitorPlay } from '../icons';
@@ -31,6 +32,16 @@ function VideoPreview({ source, scenes, projectName, seekRequest, collapsed, onE
   const applied = useRef(null);
   const { startSec, endSec, fps } = source;
   const clockOffset = source.id === 'final' ? source.clockOffsetSec : startSec;
+  // Only expose opening shots for a file that actually contains this opening.
+  // Older renders can have a different song placement, and drafts cover song time only.
+  const projected = useMemo(() => {
+    if (source.id !== 'final' || !(clockOffset < 0)) return null;
+    const { songStartSec } = filmTimeline({ scenes });
+    if (!songStartSec || Math.abs(songStartSec + clockOffset) > 1 / (fps || 24)) return null;
+    return filmScenes({ scenes });
+  }, [scenes, clockOffset, source.id, fps]);
+  const from = projected ? clockOffset : startSec;
+  const lead = projected ? -clockOffset : 0;
   const songEnd = Math.min(endSec ?? Infinity, Number.isFinite(duration) ? clockOffset + duration : Infinity);
   const seekTo = (fileTime, play = false, pause = false) => {
     const video = videoRef.current;
@@ -45,14 +56,14 @@ function VideoPreview({ source, scenes, projectName, seekRequest, collapsed, onE
   useEffect(() => {
     if (!seekRequest || applied.current === seekRequest.n) return;
     applied.current = seekRequest.n;
-    if (clockOffset != null && seekRequest.t >= startSec && seekRequest.t <= songEnd) {
+    if (clockOffset != null && seekRequest.t >= from && seekRequest.t <= songEnd) {
       seekTo(seekRequest.t - clockOffset, !!seekRequest.play, !!seekRequest.pause);
     } else if (seekRequest.pause) videoRef.current?.pause();
-  }, [seekRequest, clockOffset, startSec, songEnd]);
-  const range = { startSec, endSec: Number.isFinite(songEnd) ? songEnd : null };
-  const songTime = time + clockOffset;
-  const { scene: activeShot, index: shot } = shotSteps(scenes, songTime, range);
-  const seekSong = (t, pause = false) => seekTo(Math.min(Math.max(t, startSec), songEnd) - clockOffset, false, pause);
+  }, [seekRequest, clockOffset, from, songEnd]);
+  const range = { startSec: from + lead, endSec: Number.isFinite(songEnd) ? songEnd + lead : null };
+  const position = time + (clockOffset + lead);
+  const { scene: activeShot, index: shot } = shotSteps(projected || scenes, position, range, !!projected);
+  const seek = (t, pause = false) => seekTo(Math.min(Math.max(t - lead, from), songEnd) - clockOffset, false, pause);
   return (
     <div className={`space-y-2 ${collapsed ? 'max-xl:hidden' : ''}`}>
       {/* The height limit caps the width, not the height alone: a capped height
@@ -65,7 +76,7 @@ function VideoPreview({ source, scenes, projectName, seekRequest, collapsed, onE
         playsInline
         preload="metadata"
         data-song-clock={clockOffset ?? ''}
-        data-song-start={startSec}
+        data-song-start={from}
         data-song-end={endSec ?? undefined}
         onLoadedMetadata={(e) => {
           setDuration(e.currentTarget.duration);
@@ -81,16 +92,17 @@ function VideoPreview({ source, scenes, projectName, seekRequest, collapsed, onE
       ) : (
         <div data-preview-controls className="space-y-2">
           <ShotStepper
-            scenes={scenes}
-            time={songTime}
-            onSeek={seekSong}
+            scenes={projected || scenes}
+            precise={!!projected}
+            time={position}
+            onSeek={seek}
             onEditShot={onEditShot ? (sceneId) => { videoRef.current?.pause?.(); onEditShot(sceneId); } : null}
             range={range}
             keys
           />
           <FrameStepper
-            time={songTime}
-            onSeek={(t) => seekSong(t, true)}
+            time={position}
+            onSeek={(t) => seek(t, true)}
             fps={fps ?? undefined}
             maxSec={range.endSec}
             capture={() => captureMediaFrame(videoRef.current)}
@@ -224,7 +236,10 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
       const unknownSongOffset = media.dataset.songClock === '';
       const offset = Number(media.dataset.songClock);
       const start = media.dataset.songStart == null ? offset : Number(media.dataset.songStart);
-      const mediaEnd = Number.isFinite(media.duration) ? offset + media.duration : Infinity;
+      // The opening mix hands off to a second media element. Its file ending
+      // at song zero is not the end of the player's seekable range.
+      const openingMix = media.tagName === 'AUDIO' && offset < 0;
+      const mediaEnd = !openingMix && Number.isFinite(media.duration) ? offset + media.duration : Infinity;
       const end = Math.min(mediaEnd, media.dataset.songEnd == null ? Infinity : Number(media.dataset.songEnd));
       return { t: unknownSongOffset ? null : media.currentTime + offset, playing: !media.paused && !media.ended, ready: media.readyState >= 2 && !media.seeking, ended: media.ended, start, end, unknownSongOffset };
     };

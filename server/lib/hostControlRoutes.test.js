@@ -2,6 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { hostControlGetRouteFor, isHostControlRoute, READ_ACCESS_BY_MOUNT, readAccessMountFor } from './hostControlRoutes.js';
 
 describe('isHostControlRoute (#16018)', () => {
+  it('requires operator access to preview or publish a Music Video Film copy', () => {
+    const path = '/api/music-video/example/film-copy';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/music-video/:id/film-copy');
+    expect(isHostControlRoute('HEAD', path)).toBe(true);
+    expect(isHostControlRoute('POST', path)).toBe(true);
+  });
+
   it.each([
     '/api/daw/sessions/example/bundle', '/api/daw/sessions/example/bundle-stream',
     '/api/writers-room/works/example/film-bundle', '/api/writers-room/works/example/film-bundle-stream',

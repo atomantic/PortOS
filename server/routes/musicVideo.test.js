@@ -155,6 +155,8 @@ import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
 
 vi.mock('../services/musicVideo/referenceBreakdown.js', () => ({ inspectMusicVideoReference: vi.fn() }));
 import { inspectMusicVideoReference } from '../services/musicVideo/referenceBreakdown.js';
+vi.mock('../services/musicVideo/filmCopy.js', () => ({ previewFilmCopy: vi.fn(), createFilmCopy: vi.fn() }));
+import { previewFilmCopy, createFilmCopy } from '../services/musicVideo/filmCopy.js';
 
 describe('musicVideo routes', () => {
   let app;
@@ -176,6 +178,24 @@ describe('musicVideo routes', () => {
       if (compare) projects.sort(compare);
       return { items: projects.slice(offset, offset + limit), total: projects.length, limit, offset };
     });
+  });
+
+  it('keeps Film preview read-only and requires an explicit, validated revision to create a copy', async () => {
+    const endpoint = '/api/music-video/mv-1/film-copy';
+    const revision = 'b'.repeat(64);
+    previewFilmCopy.mockResolvedValue({ revision, blockers: [] });
+    expect((await request(app).get(endpoint)).body.revision).toBe(revision);
+    expect(previewFilmCopy).toHaveBeenCalledWith('mv-1');
+    expect((await request(app).get(endpoint + '?apply=1')).status).toBe(400);
+    expect((await request(app).post(endpoint + '?apply=1').send({ revision })).status).toBe(400);
+    for (const input of [{}, { revision: 'old' }, { revision, title: 'changed' }]) {
+      expect((await request(app).post(endpoint).send(input)).status).toBe(400);
+    }
+    expect(createFilmCopy).not.toHaveBeenCalled();
+    createFilmCopy.mockResolvedValueOnce({ created: true }).mockResolvedValueOnce({ created: false });
+    expect((await request(app).post(endpoint).send({ revision })).status).toBe(201);
+    expect(createFilmCopy).toHaveBeenCalledWith('mv-1', revision, { signal: expect.any(AbortSignal) });
+    expect((await request(app).post(endpoint).send({ revision })).status).toBe(200);
   });
 
   it('analyzes a gallery filename for an existing project and rejects other source types', async () => {

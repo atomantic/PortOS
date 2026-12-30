@@ -1,10 +1,8 @@
 /** Shot-card helpers shared by the Shots and Editor stages, kept apart from ShotCardHost so the stages do not pull its card subtree. */
 import { useEffect, useState } from 'react';
-import { shotNumbers } from './ShotStepper.jsx';
+export { filmShotNames as shotNamer } from '../../../lib/musicVideoChecklists.js';
 import { blenderShotThumbPath } from '../../../lib/musicVideoBlender.js';
 import { musicVideoBlenderMediaUrl } from '../../../services/apiMusicVideo.js';
-import { coldOpenScenes } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { sceneShotName } from '../../../lib/musicVideoStages.js';
 import { getStoryboard } from '../../../services/apiStoryboards.js';
 
 /** The video's linked storyboard, read when its shots open (null when none is linked or it is gone). */
@@ -31,15 +29,4 @@ export function blenderShotPosters(project, blender) {
     if (sceneId && path) posters.set(sceneId, musicVideoBlenderMediaUrl(project.id, path));
   }
   return posters;
-}
-
-/** Each shot's name as the board and the player count it: its number in song order, or its place in the cold open. */
-export function shotNamer(project) {
-  const numbers = shotNumbers(project.scenes || []);
-  const coldNumbers = new Map(coldOpenScenes(project).map((scene, i) => [scene.sceneId, i + 1]));
-  const shotName = (scene) => sceneShotName(scene, { number: numbers.get(scene.sceneId), coldOpen: coldNumbers.get(scene.sceneId) });
-  // Play order: the cold open first, then the song.
-  const playOrder = (scene) => (coldNumbers.has(scene.sceneId) ? coldNumbers.get(scene.sceneId) - coldNumbers.size
-    : numbers.get(scene.sceneId) ?? Infinity);
-  return { numbers, shotName, playOrder };
 }

@@ -95,7 +95,7 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
     if (Number.isFinite(nextCue)) {
       cueTimer.current = setTimeout(() => syncRef.current(DRIFT_TOLERANCE_SEC), Math.max(8, nextCue * 1000));
     }
-    if (clock) dipSong(clock, duck, songVolume);
+    dipSong(clock, duck, songVolume);
     cancelAnimationFrame(frame.current);
     frame.current = playing && moving ? requestAnimationFrame(() => syncRef.current(DRIFT_TOLERANCE_SEC)) : 0;
   };
@@ -129,7 +129,10 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
     const root = rootRef.current;
     if (!root) return undefined;
     const onEvent = (event) => {
-      if (!event.target?.hasAttribute?.('data-song-clock')) return;
+      // React may have handed the clock to the other audio element before
+      // the old one's queued pause arrives. Stop its layers on that event too.
+      if (!event.target?.hasAttribute?.('data-song-clock')
+        && !(event.type === 'pause' && event.target?.hasAttribute?.('data-song-start'))) return;
       syncRef.current(event.type === 'timeupdate' ? DRIFT_TOLERANCE_SEC : CUE_TOLERANCE_SEC);
     };
     for (const type of SONG_EVENTS) root.addEventListener(type, onEvent, true);
@@ -141,8 +144,7 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
     cancelAnimationFrame(frame.current);
     for (const player of players.current.values()) disposePlayer(player);
     players.current.clear();
-    const clock = rootRef.current?.querySelector('[data-song-clock]');
-    if (clock) dipSong(clock, 1, songVolume);
+    dipSong(null, 1, songVolume);
     audioContext.current?.close?.().catch(() => {});
     audioContext.current = null;
   }, [rootRef]);
@@ -150,12 +152,13 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
 
 // The song dipped to `duck` of its own volume, or back to it at 1.
 function dipSong(clock, duck, saved) {
-  if (duck < 1) {
-    if (saved.current == null) saved.current = clock.volume;
-    clock.volume = clamp01(saved.current * duck);
-  } else if (saved.current != null) {
-    clock.volume = saved.current;
+  if (saved.current && (saved.current.clock !== clock || duck >= 1)) {
+    saved.current.clock.volume = saved.current.volume;
     saved.current = null;
+  }
+  if (clock && duck < 1) {
+    saved.current ??= { clock, volume: clock.volume };
+    clock.volume = clamp01(saved.current.volume * duck);
   }
 }
 

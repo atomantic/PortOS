@@ -1,3 +1,4 @@
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
 import { useState } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Undo2, X } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
@@ -24,7 +25,8 @@ export default function SceneHeaderControls({
 }) {
   const { clipId, clipSec } = clipPlayback;
   const boardUndo = project?.boardUndo || null;
-  const hasSpan = typeof scene.startSec === 'number' && typeof scene.endSec === 'number';
+  const span = filmTimeline(project).shots.find((entry) => entry.sceneId === scene.sceneId) ?? scene;
+  const hasSpan = Number.isFinite(span.startSec) && Number.isFinite(span.endSec);
   const videoReady = clipId && project?.assetMarks?.[`video:${clipId}`] !== 'bad';
   // jobIds whose cancel is on its way; the lane drops the job when the queue reports it canceled.
   const [canceling, setCanceling] = useState(() => new Set());
@@ -47,7 +49,7 @@ export default function SceneHeaderControls({
         </h2>
         <div className="truncate text-[11px] text-port-text-muted">
           {hasSpan
-            ? `${(scene.endSec - scene.startSec).toFixed(2)}s · ${formatTimecode(scene.startSec)}–${formatTimecode(scene.endSec)} · ${frameSpan(scene)}`
+            ? `${(span.endSec - span.startSec).toFixed(2)}s · ${formatTimecode(span.startSec)}–${formatTimecode(span.endSec)} · ${frameSpan(span)}`
             : `#${scene.order + 1}`}
           {frameReadiness.text ? ` · ${frameReadiness.text}` : ''}
           {videoReady ? ' · video ready' : ''}

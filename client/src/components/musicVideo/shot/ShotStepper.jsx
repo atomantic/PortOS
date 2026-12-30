@@ -36,8 +36,8 @@ const shotsIn = (scenes, range) => (scenes || [])
     && (!range || (scene.startSec >= range.startSec - ON_START_SEC && (range.endSec == null || scene.startSec < range.endSec))))
   .sort((a, b) => a.startSec - b.startSec);
 
-function findShotIndex(shots, t) {
-  const cutoff = t + ON_START_SEC;
+function findShotIndex(shots, t, precise = false) {
+  const cutoff = t + (precise ? 0 : ON_START_SEC);
   let lo = 0;
   let hi = shots.length - 1;
   let current = -1;
@@ -53,8 +53,8 @@ function findShotIndex(shots, t) {
   return current;
 }
 
-function shotStepsFromSorted(shots, t) {
-  const current = findShotIndex(shots, t);
+function shotStepsFromSorted(shots, t, precise = false) {
+  const current = findShotIndex(shots, t, precise);
   const back = current < 0
     ? null
     : shotStartFrameSec(t - shots[current].startSec > RESTART_SEC || current === 0 ? shots[current].startSec : shots[current - 1].startSec);
@@ -68,8 +68,8 @@ function shotStepsFromSorted(shots, t) {
  * shot's start. `range` (`{ startSec, endSec }`) keeps both inside a rendered
  * excerpt. `index`/`count` name the shot on screen (1-based; 0 before the first).
  */
-export function shotSteps(scenes, t, range = null) {
-  return shotStepsFromSorted(shotsIn(scenes, range), t);
+export function shotSteps(scenes, t, range = null, precise = false) {
+  return shotStepsFromSorted(shotsIn(scenes, range), t, precise);
 }
 
 /**
@@ -89,8 +89,9 @@ const buttonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-
  * them. `onSeek(songSec)` moves the player and leaves it playing
  * or paused as it was. `keys` also binds the left and right arrows on the page.
  * With `onEditShot(sceneId)`, an Edit shot button opens the shot on screen.
+ * `precise` keeps the last frame before a cut on its own shot, without seek tolerance.
  */
-export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, range = null, disabled = false, keys = false, className = '' }) {
+export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, range = null, disabled = false, keys = false, precise = false, className = '' }) {
   const allShots = useMemo(() => shotsIn(scenes, null), [scenes]);
   const hasRange = range != null;
   const rangeStart = range?.startSec;
@@ -101,8 +102,8 @@ export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, r
       : allShots),
     [allShots, hasRange, rangeStart, rangeEnd],
   );
-  const { back, next, index, count, scene: stepScene } = shotStepsFromSorted(shots, time);
-  const onScreen = hasRange ? (allShots[findShotIndex(allShots, time)] ?? null) : stepScene;
+  const { back, next, index, count, scene: stepScene } = shotStepsFromSorted(shots, time, precise);
+  const onScreen = hasRange ? (allShots[findShotIndex(allShots, time, precise)] ?? null) : stepScene;
   const start = range?.startSec ?? 0;
   const dialogRef = useContext(FocusTrapParent);
   const latest = useRef({ back, next, onSeek, disabled });
@@ -130,7 +131,7 @@ export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, r
   if (!count) return null;
   return (
     <div className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-port-text-muted ${className}`}>
-      <button type="button" onClick={() => onSeek(start)} disabled={disabled || time <= start + ON_START_SEC} aria-label="Jump to start" title="Jump to start" className={buttonCls}>
+      <button type="button" onClick={() => onSeek(start)} disabled={disabled || time <= start + (precise ? 0 : ON_START_SEC)} aria-label="Jump to start" title="Jump to start" className={buttonCls}>
         <ChevronFirst size={14} aria-hidden="true" />
       </button>
       <button type="button" onClick={() => onSeek(back)} disabled={disabled || back == null} aria-label="Previous shot" title="Previous shot" className={buttonCls}>

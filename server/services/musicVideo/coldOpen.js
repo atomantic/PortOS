@@ -29,10 +29,10 @@ const FORMAT = `aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stere
  * `outputPath`. `shots[i]` is `{ durationSec, clip?, layers }`: `clip`
  * `{ path, sourceInSec, rate, leadSec, loop, reverse, volume }` is the take's
  * own audio, `layers[j]` is `{ source }` (a lavfi graph) or `{ path }` with
- * `{ atSec, durationSec, volume }`. Every shot is exactly its length, so the
+ * `{ atSec, sourceInSec?, durationSec, volume }`. Every shot is exactly its length, so the
  * mix lines up with the cut frame for frame.
  */
-function buildColdOpenAudioArgs(shots, outputPath) {
+export function buildColdOpenAudioArgs(shots, outputPath) {
   if (!Array.isArray(shots) || !shots.length) throw new Error('buildColdOpenAudioArgs: no shots');
   const inputs = [];
   const filters = [];
@@ -61,7 +61,8 @@ function buildColdOpenAudioArgs(shots, outputPath) {
       if (!(len > 0)) return;
       const head = layer.source ? `${layer.source},` : `[${addInput(layer.path)}:a]`;
       const delay = at > 0 ? `,adelay=${Math.round(at * 1000)}:all=1` : '';
-      filters.push(`${head}atrim=0:${len},asetpts=PTS-STARTPTS,${FORMAT},volume=${layer.volume}${delay}[layer${i}_${j}]`);
+      const start = layer.sourceInSec || 0;
+      filters.push(`${head}atrim=${start}:${round3(start + len)},asetpts=PTS-STARTPTS,${FORMAT},volume=${layer.volume}${delay}[layer${i}_${j}]`);
       legs.push(`[layer${i}_${j}]`);
     });
     // duration=first: the silent base sets the shot's length; normalize=0 keeps every level as set.
@@ -79,13 +80,13 @@ async function layerSources(project, preMusic) {
   for (const layer of preMusic.layers) {
     if (layer.effect) {
       const effect = preMusicEffect(layer.effect);
-      layers.push({ source: effect.source, atSec: layer.atSec, durationSec: layer.durationSec ?? effect.oneShotSec ?? null, volume: layer.volume });
+      layers.push({ source: effect.source, sourceInSec: layer.sourceInSec, atSec: layer.atSec, durationSec: layer.durationSec ?? effect.oneShotSec ?? null, volume: layer.volume });
       continue;
     }
     const track = await getTrack(layer.trackId);
     const path = track?.audioFilename ? safeUnder(PATHS.music, track.audioFilename) : null;
     if (!path || !await access(path).then(() => true, () => false)) return { missing: true };
-    layers.push({ path, atSec: layer.atSec, durationSec: layer.durationSec, volume: layer.volume });
+    layers.push({ path, sourceInSec: layer.sourceInSec, atSec: layer.atSec, durationSec: layer.durationSec, volume: layer.volume });
   }
   return { layers };
 }

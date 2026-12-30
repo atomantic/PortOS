@@ -379,6 +379,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
   'GET /api/music-video/:id/bundle-check',
+  'GET /api/music-video/:id/film-copy',
   'GET /api/music-video/:id/bundle-stream',
   // Stages scene .glb models into a temp directory and streams a ZIP archive.
   'GET /api/world-builder/projects/:id/scene/asset-pack',

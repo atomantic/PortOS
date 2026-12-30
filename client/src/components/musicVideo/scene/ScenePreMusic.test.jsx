@@ -35,4 +35,22 @@ describe('ScenePreMusic', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Before the song' }));
     expect(onChange).toHaveBeenLastCalledWith({ preMusic: null });
   });
+
+  it('keeps split sound in-points until a source is replaced, then starts just that sound from the beginning', async () => {
+    const onChange = vi.fn();
+    const track = { trackId: 'tape', atSec: 0.25, sourceInSec: 3, durationSec: 1, volume: 0.5 };
+    const effect = { effect: 'room-tone', atSec: 0, sourceInSec: 2, durationSec: 2, volume: 1 };
+    const scene = { sceneId: 's', preMusic: { durationSec: 2, layers: [track, effect] } };
+    render(<ScenePreMusic fieldId={fieldId} scene={scene} onChange={onChange} />);
+    await screen.findAllByRole('option', { name: /^Tape room/ });
+    const lastLayers = () => onChange.mock.lastCall[0].preMusic.layers;
+    const volume = screen.getByRole('slider', { name: 'level 50%' });
+    fireEvent.change(volume, { target: { value: '0.7' } });
+    fireEvent.pointerUp(volume);
+    expect(lastLayers()).toStrictEqual([{ ...track, volume: 0.7 }, effect]);
+    fireEvent.change(screen.getByLabelText('Sound 1'), { target: { value: 'effect:play-button' } });
+    expect(lastLayers()).toStrictEqual([{ effect: 'play-button', atSec: 0.25, durationSec: 1, volume: 0.5 }, effect]);
+    fireEvent.change(screen.getByLabelText('Sound 2'), { target: { value: 'track:tape' } });
+    expect(lastLayers()).toStrictEqual([track, { trackId: 'tape', atSec: 0, durationSec: 2, volume: 1 }]);
+  });
 });

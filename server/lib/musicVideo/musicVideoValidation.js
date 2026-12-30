@@ -33,6 +33,7 @@ import { knownFilmStyleIdSchema } from '../film/filmStyleGrammars.js';
 import { NARRATIVE_EVENT_KINDS } from './musicVideoNarrativeEvents.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, MUSIC_VIDEO_STILL_MOVES, MUSIC_VIDEO_TEXT_ZONES, MUSIC_VIDEO_VISUAL_LAYERS } from './musicVideoLayers.js';
 import { IMAGE_EFFECT_SEC_RANGE, MUSIC_VIDEO_IMAGE_EFFECTS, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, PHOTO_SEQUENCE_RATES } from './musicVideoImageEffects.js';
+import { SOURCE_TAKE_MAX_OFFSET_SEC } from './musicVideoSourceTake.js';
 import { PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECT_IDS, PRE_MUSIC_LAYER_LIMIT, PRE_MUSIC_VOLUME_RANGE } from './musicVideoColdOpen.js';
 import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX, MUSIC_VIDEO_MAX_SUBJECTS, MUSIC_VIDEO_MAX_VISUAL_REFERENCES } from './musicVideoLimits.js';
 import { CAMERA_FRAMINGS, CAMERA_MOVEMENT_VALUES, CAMERA_SPEEDS } from '../cameraMovements.js';
@@ -558,6 +559,7 @@ const musicVideoPreMusicLayerSchema = z.object({
   effect: z.enum(PRE_MUSIC_EFFECT_IDS).optional(),
   trackId: z.string().trim().min(1).max(128).optional(),
   atSec: z.number().min(0).max(PRE_MUSIC_DURATION_RANGE.max).optional(),
+  sourceInSec: z.number().min(0).max(PRE_MUSIC_DURATION_RANGE.max).optional(),
   durationSec: z.number().positive().max(PRE_MUSIC_DURATION_RANGE.max).nullable().optional(),
   volume: z.number().min(PRE_MUSIC_VOLUME_RANGE.min).max(PRE_MUSIC_VOLUME_RANGE.max).optional(),
 }).strict().refine((layer) => !!layer.effect !== !!layer.trackId, 'a sound layer is one effect or one library track');
@@ -864,7 +866,7 @@ const scenePanelFields = {
 
 const musicVideoSourceTakeSchema = z.object({
   sceneId: z.string().min(1).max(80),
-  offsetSec: z.number().min(0).max(36000).optional(),
+  offsetSec: z.number().min(0).max(SOURCE_TAKE_MAX_OFFSET_SEC).optional(),
 }).strict();
 
 // The fields a director authors on a shot: accepted on create and on every update.

@@ -373,6 +373,8 @@ export {
   setMusicVideoCharacterStyleReference,
   createMusicVideoProject,
   cloneMusicVideoProject,
+  previewMusicVideoFilmCopy,
+  createMusicVideoFilmCopy,
   updateMusicVideoProject,
   measureMusicVideoColorMatch,
   setMusicVideoColorMatchReference,

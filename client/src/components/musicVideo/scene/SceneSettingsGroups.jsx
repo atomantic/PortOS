@@ -4,7 +4,9 @@ import TabPills from '../../ui/TabPills.jsx';
 import { normalizeShotSheet, shotSheetPromptLines } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { clipSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
-import { isPreMusicShot, modeRefusesColdOpen, normalizePreMusic, preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
+import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
+import { PRE_MUSIC_DURATION_RANGE, isPreMusicShot, modeRefusesColdOpen, normalizePreMusic, preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { MUSIC_VIDEO_VISUAL_LAYERS, clipReversed, composedDrawsLyrics, sceneHasAuthoredSpan } from '../../../lib/musicVideoLayers.js';
 import { plannedTransitions } from '../../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { shotEffectLabel, shotEffects } from '../../../lib/musicVideoShotEffects.js';
@@ -33,14 +35,14 @@ import { LAYER_LABELS, SCENE_TIME_FIELDS, SECONDARY_BUTTON, SHOT_MODE_LABELS, ST
 
 // Where the shot sits in the cut: move it a slot earlier or later (the song timing and
 // lyric stay with the slot), or delete it after a confirm.
-function SceneOrderActions({ index, isLast, manifestOwnsShots, shotOrderOwner, onMove, onDelete }) {
+function SceneOrderActions({ index, isFirst, isLast, manifestOwnsShots, shotOrderOwner, onMove, onDelete }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         {onMove && (
           <>
-            <button type="button" className={SECONDARY_BUTTON} onClick={() => onMove(index, -1)} disabled={index === 0 || manifestOwnsShots}>
+            <button type="button" className={SECONDARY_BUTTON} onClick={() => onMove(index, -1)} disabled={isFirst || manifestOwnsShots}>
               <ArrowUp size={12} aria-hidden="true" /> Move earlier
             </button>
             <button type="button" className={SECONDARY_BUTTON} onClick={() => onMove(index, 1)} disabled={isLast || manifestOwnsShots}>
@@ -76,14 +78,33 @@ function SceneTimelineActions({
   const { index, isLast, nextEndSec } = position;
   const { songDurationSec, manifestOwnsShots, shotOrderOwner } = composition;
   const { onEditLocal, onSave, onSplit, onMergeNext, onMergePrevious, onMove, onDelete } = actions;
-  const hasSpan = sceneHasAuthoredSpan(scene);
+  // The edit controls show the same position as the ruler. The API keeps
+  // song cuts relative to the cue, while opening cuts already use film time.
+  const { shots, songStartSec } = filmTimeline(project);
+  const slot = shots.find((s) => s.sceneId === scene.sceneId);
+  const hasSpan = preMusic ? !!slot : sceneHasAuthoredSpan(scene);
+  const span = slot ?? scene;
+  const offset = preMusic ? 0 : songStartSec;
+  const toEdit = (t) => offset ? round3(t - offset) : t;
+  const atFilmTime = (change) => change && ((id, t) => change(id, toEdit(t)));
+  const peers = (project?.scenes ?? []).filter((s) => isPreMusicShot(s) === preMusic);
+  const place = peers.findIndex((s) => s.sceneId === scene.sceneId);
+  const first = place < 0 ? index === 0 : place === 0;
+  const last = place < 0 ? isLast : place === peers.length - 1;
+  const cuts = preMusic ? {
+    canMerge: !!onMergeNext && !last && !manifestOwnsShots,
+    canMergePrevious: !!onMergePrevious && !first && !manifestOwnsShots,
+  } : {
+    ...timing,
+    ...(songStartSec && first ? { canMergePrevious: false, mergePreviousBlocked: null } : {}),
+  };
   const renderMode = project?.composition?.mode;
   const coldOpenReason = modeRefusesColdOpen(renderMode)
     ? `A ${renderMode} render style has no footage to cut a cold open into. Switch the render style to composed or footage to play a shot before the song.` : '';
-  const cutMoves = hasSpan ? { startSec: moveStart, endSec: moveEnd } : {};
+  const cutMoves = hasSpan ? { startSec: atFilmTime(moveStart), endSec: atFilmTime(moveEnd) } : {};
   const timingSummary = [
     preMusic ? `before the song · ${normalizePreMusic(scene.preMusic).durationSec.toFixed(2)}s` : null,
-    !preMusic && typeof scene.startSec === 'number' && typeof scene.endSec === 'number' ? `${scene.startSec.toFixed(2)}–${scene.endSec.toFixed(2)}s (${frameSpan(scene)})` : null,
+    !preMusic && typeof scene.startSec === 'number' && typeof scene.endSec === 'number' ? `${span.startSec.toFixed(2)}–${span.endSec.toFixed(2)}s (${frameSpan(span)})` : null,
     scene.beatAligned ? 'beat-aligned' : null,
     scene.pacingCut ? 'set length' : null,
     layer === 'footage' && loops && !performance ? 'loops' : null,
@@ -94,17 +115,19 @@ function SceneTimelineActions({
       {/* Whether the shot plays before the song (the cold open), with its own length. */}
       <PreMusicTiming fieldId={fieldId} scene={scene} onChange={applyPatch} disabledReason={coldOpenReason} />
       {/* Move the cut before this shot a frame at a time; the shot before ends where this one starts. */}
-      {!preMusic && moveStart && hasSpan && (
-        <SceneStartFrame id={fieldId('start-frame')} scene={scene} joinsPrevious={(scene.order ?? index) > 0} onMove={moveStart} />
+      {cutMoves.startSec && !(preMusic && first) && (
+        <SceneStartFrame id={fieldId('start-frame')} scene={span} joinsPrevious={!first} onMove={cutMoves.startSec} />
       )}
       {/* How long the shot runs; the next shot grows or shrinks to meet the new end. */}
-      {!preMusic && moveEnd && hasSpan && (
-        <SceneDuration id={fieldId('duration')} scene={scene} nextEndSec={isLast ? null : nextEndSec} songDurationSec={songDurationSec} onMoveEnd={moveEnd} />
+      {!preMusic && cutMoves.endSec && (
+        <SceneDuration id={fieldId('duration')} scene={span} nextEndSec={last || nextEndSec == null ? null : nextEndSec + offset}
+          songDurationSec={songDurationSec == null ? null : songDurationSec + offset} onMoveEnd={cutMoves.endSec} />
       )}
       <div className="flex flex-wrap gap-2 items-center text-xs">
-        {!preMusic && SCENE_TIME_FIELDS.map(([labelText, key]) => {
+        {SCENE_TIME_FIELDS.map(([labelText, key]) => {
+          if (preMusic && (!cutMoves[key] || (key === 'startSec' && first))) return null;
           const toValue = (v) => (v === '' ? null : Number(v));
-          if (cutMoves[key]) return <SceneCutField key={key} label={labelText} value={scene[key]} onCommit={(sec) => cutMoves[key](scene.sceneId, sec)} />;
+          if (cutMoves[key]) return <SceneCutField key={key} label={labelText} value={span[key]} onCommit={(sec) => cutMoves[key](scene.sceneId, sec)} />;
           return (
             <label key={key} className="flex items-center gap-1">{labelText}
               <input type="number" min="0" step="0.1" value={scene[key] ?? ''} className="w-20 bg-port-bg border border-port-border rounded px-1 py-1 min-h-[44px] pointer-fine:sm:min-h-0"
@@ -125,11 +148,11 @@ function SceneTimelineActions({
         </label>
       </div>
       {/* Split and merge belong to the shot, not its render, so a photo or a shot with no clip has them too. */}
-      {!preMusic && (
-        <SceneShotCuts timing={timing} sceneId={scene.sceneId} lipSyncBackend={renderLane} onSplit={onSplit} onMergeNext={onMergeNext} onMergePrevious={onMergePrevious}
-          span={hasSpan ? { startSec: scene.startSec, endSec: scene.endSec } : null} />
-      )}
-      <SceneOrderActions index={index} isLast={isLast} manifestOwnsShots={manifestOwnsShots} shotOrderOwner={shotOrderOwner}
+      <SceneShotCuts timing={cuts} sceneId={scene.sceneId} lipSyncBackend={renderLane}
+        onSplit={onSplit && !manifestOwnsShots ? (id, backend, t) => t == null ? onSplit(id, backend) : onSplit(id, backend, toEdit(t)) : null}
+        onMergeNext={onMergeNext} onMergePrevious={onMergePrevious}
+        minPieceSec={preMusic ? PRE_MUSIC_DURATION_RANGE.min : undefined} span={hasSpan ? span : null} />
+      <SceneOrderActions index={index} isFirst={first} isLast={last} manifestOwnsShots={manifestOwnsShots} shotOrderOwner={shotOrderOwner}
         onMove={onMove} onDelete={onDelete ? () => onDelete(scene.sceneId) : null} />
     </ShotEditorGroup>
   );

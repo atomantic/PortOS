@@ -1,3 +1,5 @@
+import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
 import { useRef, useState } from 'react';
 import toast from '../../ui/Toast';
 import { showBoardUndoToast } from '../../ui/BoardUndoToast.jsx';
@@ -260,15 +262,19 @@ export default function useProduceStageWiring({
       .then((reply) => {
         // Reordering keeps each slot's timing: the moved shot's new time is in the reply.
         const now = reply?.edit?.scenes?.find((s) => s.sceneId === moved.sceneId);
-        if (now) seekToScene(now);
-        const at = typeof now?.startSec === 'number' ? ` to ${formatTimecode(now.startSec)}` : '';
+        if (now?.preMusic) seekToScene(now, undefined, reply.edit);
+        else if (now) seekToScene(now);
+        const start = now && filmTimeline(reply.edit).shots.find((shot) => shot.sceneId === now.sceneId)?.startSec;
+        const at = Number.isFinite(start) ? ` to ${formatTimecode(start)}` : '';
         showBoardUndoToast(`Moved ${moved.label || 'shot'}${at}${wasApproved ? '; re-approve the storyboard' : ''}`, handleUndoBoardEdit, canUndoReply(reply));
       })
       .catch((err) => toast.error(err?.message || 'Failed to reorder'));
   };
   const moveScene = (idx, dir) => {
     const scenes = selected.scenes || [];
-    const target = idx + dir;
+    let target = idx + dir;
+    // Older boards can interleave the two groups in storage.
+    while (scenes[target] && isPreMusicShot(scenes[target]) !== isPreMusicShot(scenes[idx])) target += dir;
     if (target < 0 || target >= scenes.length) return;
     const ids = scenes.map((s) => s.sceneId);
     [ids[idx], ids[target]] = [ids[target], ids[idx]];

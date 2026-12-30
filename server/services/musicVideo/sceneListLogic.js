@@ -19,7 +19,8 @@ import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVi
 import { anchorShotsToSungLyrics, carryShotLocks, carryStoryboardApproval, dropStaleStoryboardRows, shotLocks } from './productionReview.js';
 import { cuesSungWithin, lyricAnchorOnset, lyricWordCuts, sungLyricTextWithin } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { normalizeShotSheet } from '../../lib/musicVideo/musicVideoShotSheet.js';
-import { coldOpenScenes, isPreMusicShot, normalizePreMusic, songScenes, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { joinedOpening, openingPiece } from '../../lib/musicVideo/openingShotEdits.js';
+import { coldOpenPlan, coldOpenScenes, isPreMusicShot, normalizePreMusic, PRE_MUSIC_DURATION_RANGE, songScenes, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { fillSceneFromCameo, findMusicVideoCameo, cameoStillFor } from '../../lib/musicVideo/musicVideoCameos.js';
 import { SCENE_SHOT_EDIT_FIELDS, replanCarry, splitSeedInput, splitSeedPatch } from '../../lib/musicVideo/sceneFieldRules.js';
 import { resolveSourceTake } from '../../lib/musicVideo/musicVideoSourceTake.js';
@@ -127,10 +128,12 @@ function buildScene(input, { order }) {
  */
 export function sceneListInTimeOrder(scenes) {
   const list = Array.isArray(scenes) ? scenes : [];
-  const timed = list.filter((s) => Number.isFinite(s?.startSec));
+  // A shot moved into the opening may retain its old song times. They are dormant there.
+  const hasSongStart = scene => !isPreMusicShot(scene) && Number.isFinite(scene?.startSec);
+  const timed = list.filter(hasSongStart);
   const sortedTimed = timed.map((scene, i) => ({ scene, i })).sort((a, b) => a.scene.startSec - b.scene.startSec || a.i - b.i);
   let next = 0;
-  const placed = list.map((scene) => (Number.isFinite(scene?.startSec) ? sortedTimed[next++].scene : scene));
+  const placed = list.map((scene) => (hasSongStart(scene) ? sortedTimed[next++].scene : scene));
   const inOrder = placed.every((scene, at) => scene === list[at] && scene.order === at);
   return inOrder ? list : placed.map((scene, at) => (scene.order === at ? scene : { ...scene, order: at }));
 }
@@ -521,13 +524,13 @@ export function reorderScenes(project, orderedIds) {
   // The scene whose slot each moved scene now fills.
   const slotOwner = new Map(orderedIds.map((id, i) => [id, scenes[i]]));
   const nextScenes = orderedIds.map((id, i) => ({
-    ...withoutSlot(byId.get(id), SCENE_SLOT_FIELDS), ...pickSlot(scenes[i], SCENE_SLOT_FIELDS), order: i,
+    ...(isPreMusicShot(scenes[i]) ? byId.get(id) : { ...withoutSlot(byId.get(id), SCENE_SLOT_FIELDS), ...pickSlot(scenes[i], SCENE_SLOT_FIELDS) }), order: i,
   }));
   const extra = { scenes: sceneListInTimeOrder(nextScenes) };
   // A revised song's verdicts are about the lyric in a slot, so they stay with it.
   const sceneReview = project.songRevision?.sceneReview;
   if (sceneReview && typeof sceneReview === 'object') {
-    const holder = new Map(scenes.map((s, i) => [s.sceneId, orderedIds[i]]));
+    const holder = new Map(scenes.map((s, i) => [s.sceneId, isPreMusicShot(s) ? s.sceneId : orderedIds[i]]));
     extra.songRevision = { ...project.songRevision,
       sceneReview: Object.fromEntries(Object.entries(sceneReview).map(([id, verdict]) => [holder.get(id) ?? id, verdict])) };
   }
@@ -536,7 +539,7 @@ export function reorderScenes(project, orderedIds) {
   const draftShots = new Map(draft.storyboard.filter((shot) => shot?.sceneId).map((shot) => [shot.sceneId, shot]));
   const storyboard = draft.storyboard.map((shot) => {
     const owner = shot?.sceneId && slotOwner.get(shot.sceneId);
-    if (!owner || owner.sceneId === shot.sceneId) return shot;
+    if (!owner || isPreMusicShot(owner) || owner.sceneId === shot.sceneId) return shot;
     // The owner's own draft shot carries that slot's lyric anchors; without one,
     // take the slot's timing and let the storyboard check ask for anchors.
     const slot = draftShots.get(owner.sceneId);
@@ -562,28 +565,29 @@ const SCENE_LABEL_MAX = 120;
  * and the selected reference frame (as a take, so the frame is ready to
  * animate) but no clip — the old clip was generated for the whole span. Each
  * piece's `lyricText` is the timed lines sung inside it. `atSec` instead cuts
- * the shot in two at that song time, whatever the backend. Returns `{ project, scenes }` (all pieces, in
- * order); throws 400 when the shot is untimed, already fits one take, or `atSec` falls outside it.
+ * the shot in two at song time. Opening shots use film time, retain the
+ * selected clip with a new in-point, and divide the shot's own sound.
+ * Returns `{ project, scenes }` (all pieces in order).
  */
 export function splitScene(project, sceneId, { backend = null, atSec = null } = {}) {
   const scenes = project.scenes || [];
   const idx = scenes.findIndex((s) => s.sceneId === sceneId);
   if (idx < 0) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
   const scene = scenes[idx];
-  if (isPreMusicShot(scene)) {
-    throw new ServerError('A shot before the song has no song time to split at. Set its length instead.', { status: 400, code: 'MUSIC_VIDEO_SPLIT_PRE_MUSIC' });
-  }
-  const plan = atSec != null ? splitAtTime(scene, atSec) : planShotSplit({
-    startSec: scene.startSec,
-    endSec: scene.endSec,
+  const opening = isPreMusicShot(scene) ? coldOpenPlan(project).find(row => row.scene === scene) : null;
+  const span = opening || scene;
+  const minPieceSec = opening ? PRE_MUSIC_DURATION_RANGE.min : undefined;
+  const plan = atSec != null ? splitAtTime(span, atSec, minPieceSec) : planShotSplit({
+    startSec: span.startSec, endSec: span.endSec, minPieceSec,
     maxSec: splitLimitOrThrow(project, scene, backend),
-    lyricCues: project.lyricCues,
-    phrases: project.phrases,
-    beats: project.audioAnalysis?.beats,
+    ...(!opening ? { lyricCues: project.lyricCues, phrases: project.phrases, beats: project.audioAnalysis?.beats } : {}),
   });
   if (!plan.ok) throw new ServerError(plan.message, { status: 400, code: plan.code });
 
-  return applySceneSplit(project, sceneId, plan.pieces);
+  // Round the shared boundary once. Rounding each new length separately can drift the music cue.
+  const time = project.storyboardSync && project.storyboardId ? t => Math.round(t * 100) / 100 : round3;
+  const pieces = opening ? plan.pieces.map(piece => ({ startSec: time(piece.startSec), endSec: time(piece.endSec) })) : plan.pieces;
+  return applySceneSplit(project, sceneId, pieces);
 }
 
 // The cut effect each shot's storyboard row plans, by scene id. A shot that never set its own plays it.
@@ -625,6 +629,8 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
   const scene = scenes[idx];
   const now = new Date().toISOString();
   const count = plannedPieces.length;
+  const opening = isPreMusicShot(scene);
+  const from = plannedPieces[0].startSec;
   // Re-splitting a piece numbers it afresh rather than stacking suffixes.
   const baseLabel = (scene.label || scene.sectionLabel || `Scene ${idx + 1}`).replace(/ · \d+\/\d+$/, '');
   const pieceLabel = (i) => {
@@ -638,6 +644,18 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
   const onGrid = (t) => t === 0 || t === project.audioAnalysis?.durationSec
     || grid.some((beat) => Math.abs(beat - t) <= 0.005);
   const buildPiece = (piece, i) => {
+    if (opening) {
+      // An opening split is a cut through a playing take. Neither piece acquires song timing or lyrics.
+      const view = openingPiece(scene, round3(piece.startSec - from), round3(piece.endSec - from));
+      const seed = i === 0 ? scene : {
+        ...withoutSlot(scene, ['finalApproval', 'transitionIn', 'wipeIn', 'panelId', 'panelRev', 'panelArt', 'lyricAnchor', 'lastFailure']),
+        sceneId: `mvs-${randomUUID()}`, startSec: null, endSec: null, lyricText: null,
+        // Keep the selected media's provenance and tier without counting another paid generation.
+        takes: (scene.takes || []).filter(take => take.assetId === scene[TAKE_SLOT[take.kind]])
+          .map(take => ({ ...withoutSlot(take, ['costUsd', 'spendKind', 'costModelId', 'jobId', 'sequence', 'extend']), takeId: `mvt-${randomUUID()}`, source: 'reused' })),
+      };
+      return { ...seed, ...view, label: pieceLabel(i), takes: ensureSceneTakes(seed, now, i ? 'manual' : 'legacy') };
+    }
     const timing = { label: pieceLabel(i), startSec: piece.startSec, endSec: piece.endSec, lyricText: pieceLyrics(piece),
       ...(needsBeat ? { pacingCut: true, beatAligned: onGrid(piece.startSec) && onGrid(piece.endSec) } : {}) };
     if (i === 0) {
@@ -661,10 +679,12 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
   };
   // The cut effect stays on the last piece and timed glitches stay at their moments in the song.
   const planned = plannedCutEffects(project)(scene);
-  const pieces = plannedPieces.map((piece, i) => withOwnSpan(withGlitches(
-    withCutOut(buildPiece(piece, i), i === count - 1 ? cutOutOf(scene, planned) : {}, planned),
-    glitchesWithin(scene, piece.startSec, piece.endSec),
-  )));
+  const source = opening ? { ...scene, startSec: from } : scene;
+  const pieces = plannedPieces.map((piece, i) => {
+    const cut = withCutOut(buildPiece(piece, i), i === count - 1 ? cutOutOf(scene, planned) : {}, planned);
+    const shot = withGlitches(cut, glitchesWithin(source, piece.startSec, piece.endSec));
+    return opening ? shot : withOwnSpan(shot);
+  });
 
   const nextScenes = [...scenes.slice(0, idx), ...pieces, ...scenes.slice(idx + 1)]
     .map((s, i) => ({ ...s, order: i }));
@@ -678,7 +698,7 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
     const anchored = (piece) => cuesSungWithin(project.lyricCues, piece.startSec, piece.endSec).map((cue) => cue.id);
     const span = (piece) => ('startSec' in row || 'endSec' in row ? { startSec: piece.startSec, endSec: piece.endSec } : {});
     const rows = pieces.map((piece, i) => ({ ...row, ...(i ? { id: `shot-${piece.sceneId}`, sceneId: piece.sceneId } : {}),
-      ...span(piece), lyricCueIds: anchored(piece) }));
+      ...(opening ? { lyricCueIds: [] } : { ...span(piece), lyricCueIds: anchored(piece) }) }));
     const storyboard = draft.storyboard.flatMap((shot) => (shot === row ? rows : [shot]));
     extra.productionReview = { ...project.productionReview, draft: { ...draft, storyboard } };
   }
@@ -700,13 +720,13 @@ function splitLimitOrThrow(project, scene, backend) {
 const MIN_SPLIT_PIECE_SEC = 0.1;
 
 /** Two pieces cut at `atSec`, which must fall inside the timed shot. */
-function splitAtTime(scene, atSec) {
+function splitAtTime(scene, atSec, minimum = MIN_SPLIT_PIECE_SEC) {
   const { startSec, endSec } = scene;
   if (!timedSec(startSec) || !timedSec(endSec)) {
     return { ok: false, code: 'MUSIC_VIDEO_SPLIT_UNTIMED', message: 'Give this shot a start and end time before splitting it.' };
   }
-  if (atSec < startSec + MIN_SPLIT_PIECE_SEC || atSec > endSec - MIN_SPLIT_PIECE_SEC) {
-    return { ok: false, code: 'MUSIC_VIDEO_SPLIT_OUT_OF_RANGE', message: `Split inside the shot, between ${startSec + MIN_SPLIT_PIECE_SEC}s and ${endSec - MIN_SPLIT_PIECE_SEC}s.` };
+  if (!timedSec(atSec) || atSec < startSec + minimum - 1e-9 || atSec > endSec - minimum + 1e-9) {
+    return { ok: false, code: 'MUSIC_VIDEO_SPLIT_OUT_OF_RANGE', message: `Split inside the shot, between ${round3(startSec + minimum)}s and ${round3(endSec - minimum)}s.` };
   }
   return { ok: true, pieces: [{ startSec, endSec: atSec }, { startSec: atSec, endSec }] };
 }
@@ -904,11 +924,11 @@ export function syncWordAnchoredScenes(before, project) {
  * Returns `{ project, scene }`.
  */
 export function mergeNextScene(project, sceneId, { backend = null } = {}) {
-  const scenes = project.scenes || [];
+  const scenes = mergeOrder(project);
   const idx = scenes.findIndex((s) => s.sceneId === sceneId);
   if (idx < 0) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
   if (!scenes[idx + 1]) throw new ServerError('This is the last scene — there is no next scene to merge.', { status: 400, code: 'MUSIC_VIDEO_MERGE_NO_NEXT' });
-  return joinScenes(project, idx, { keep: 'first', backend });
+  return joinScenes(project, scenes[idx], scenes[idx + 1], { keep: 'first', backend });
 }
 
 /**
@@ -918,32 +938,36 @@ export function mergeNextScene(project, sceneId, { backend = null } = {}) {
  * Returns `{ project, scene }`.
  */
 export function mergePreviousScene(project, sceneId, { backend = null } = {}) {
-  const scenes = project.scenes || [];
+  const scenes = mergeOrder(project);
   const idx = scenes.findIndex((s) => s.sceneId === sceneId);
   if (idx < 0) throw new ServerError('Scene not found', { status: 404, code: 'NOT_FOUND' });
   if (idx === 0) throw new ServerError('This is the first scene — there is no previous scene to merge over.', { status: 400, code: 'MUSIC_VIDEO_MERGE_NO_PREVIOUS' });
-  return joinScenes(project, idx - 1, { keep: 'second', backend });
+  return joinScenes(project, scenes[idx - 1], scenes[idx], { keep: 'second', backend });
 }
 
-/** Join scenes `idx` and `idx + 1` into one spanning both, keeping the `first` or `second` scene's id and media. */
-function joinScenes(project, idx, { keep, backend }) {
-  const scenes = project.scenes || [];
-  const [first, second] = [scenes[idx], scenes[idx + 1]];
+// An older project can store openings between song shots. Merge neighbours in playback order
+// without moving any other shot out of its board slot.
+const mergeOrder = project => [...coldOpenScenes(project), ...songScenes(project)];
+
+/** Join adjacent scenes into one spanning both, keeping the `first` or `second` scene's id and media. */
+function joinScenes(project, first, second, { keep, backend }) {
+  const scenes = project.scenes;
   const [kept, removed] = keep === 'first' ? [first, second] : [second, first];
-  if (isPreMusicShot(first) || isPreMusicShot(second)) {
-    throw new ServerError('Set the cold-open shot length directly. Shots before the song cannot be merged on song time.', { status: 400, code: 'MUSIC_VIDEO_MERGE_PRE_MUSIC' });
+  const opening = isPreMusicShot(first);
+  if (opening !== isPreMusicShot(second)) {
+    throw new ServerError('Merge shots on the same side of the music start.', { status: 400, code: 'MUSIC_VIDEO_MERGE_PRE_MUSIC' });
   }
   // Only a manifest-sourced storyboard owns the shot order; a Board-sourced document project merges here.
   if (project.composition?.mode === 'document' && project.productionReview?.draft?.storyboardSource === 'document') {
     throw new ServerError("This video's shot order comes from its composition document — merge the shots in the shot manifest instead.", { status: 400, code: 'MUSIC_VIDEO_MERGE_DOCUMENT' });
   }
   const lane = backend || project.videoSettings?.backend || null;
-  const startSec = first.startSec;
-  const endSec = timedSec(second.endSec) ? second.endSec : first.endSec;
-  if (timedSec(startSec) && timedSec(endSec) && (endSec <= startSec || (timedSec(first.endSec) && endSec < first.endSec))) {
+  const startSec = opening ? kept.startSec : first.startSec;
+  const endSec = opening ? kept.endSec : timedSec(second.endSec) ? second.endSec : first.endSec;
+  if (!opening && timedSec(startSec) && timedSec(endSec) && (endSec <= startSec || (timedSec(first.endSec) && endSec < first.endSec))) {
     throw new ServerError('The next scene ends before this one does — put the scenes in song order before merging them.', { status: 400, code: 'MUSIC_VIDEO_MERGE_OUT_OF_ORDER' });
   }
-  const maxSec = shotSplitLimit(kept, lane, project.videoSettings);
+  const maxSec = opening ? null : shotSplitLimit(kept, lane, project.videoSettings);
   if (maxSec != null) {
     if (!timedSec(startSec) || !timedSec(endSec)) {
       throw new ServerError('Both scenes need a start and end time before they can be merged on this backend.', { status: 400, code: 'MUSIC_VIDEO_MERGE_UNTIMED' });
@@ -959,15 +983,21 @@ function joinScenes(project, idx, { keep, backend }) {
   const planned = plannedCutEffects(project);
   // The joined shot is cut in as the first was and out as the second was; the cut between them is gone.
   const cut = { ...withoutSlot(withCutOut(kept, cutOutOf(second, planned(second)), planned(kept)), ['transitionIn', 'wipeIn']), ...pickSlot(first, ['transitionIn', 'wipeIn']) };
+  const playback = opening ? joinedOpening(first, second, kept) : isPerformanceScene(kept) ? { videoHistoryId: null } : {};
+  const timed = opening ? [{ ...first, startSec: 0 }, { ...second, startSec: normalizePreMusic(first.preMusic).durationSec }] : [first, second];
+  const glitchStart = opening ? 0 : startSec;
+  const glitchEnd = opening ? playback.preMusic.durationSec : endSec;
+  const keptShot = timed[keep === 'first' ? 0 : 1];
+  const glitches = timed.flatMap(scene => glitchesWithin(scene, glitchStart, glitchEnd, keptShot));
   const merged = withoutSlot({
-    ...(timedSec(startSec) && timedSec(endSec) ? withGlitches(cut, [first, second].flatMap((scene) => glitchesWithin(scene, startSec, endSec, kept))) : cut), startSec, endSec, lyricText, takes,
-    ...(isPerformanceScene(kept) ? { videoHistoryId: null } : {}),
+    ...(timedSec(glitchStart) && timedSec(glitchEnd) ? withGlitches(cut, glitches) : cut), startSec, endSec, lyricText, takes, ...playback,
     ...(removed.code ? { code: joinShotCode(first.code, second.code) } : {}),
   }, ['lyricAnchor']);
   // The joined shot starts where the first did, so it is cut on the first one's word, if any.
   if (first.lyricAnchor) merged.lyricAnchor = first.lyricAnchor;
 
-  const nextScenes = keepReturnedClips(scenes, [...scenes.slice(0, idx), merged, ...scenes.slice(idx + 2)]).map((s, i) => ({ ...s, order: i }));
+  const joined = scenes.filter(scene => scene !== removed).map(scene => scene === kept ? merged : scene);
+  const nextScenes = keepReturnedClips(scenes, joined).map((s, i) => ({ ...s, order: i }));
   const extra = { scenes: nextScenes };
   const sceneReview = project.songRevision?.sceneReview;
   if (sceneReview && typeof sceneReview === 'object' && removed.sceneId in sceneReview) {
@@ -982,7 +1012,7 @@ function joinScenes(project, idx, { keep, backend }) {
     const storyboard = draft.storyboard
       .filter((shot) => shot?.sceneId !== removed.sceneId)
       .map((shot) => {
-        if (shot?.sceneId !== kept.sceneId) return shot;
+        if (shot?.sceneId !== kept.sceneId || opening) return shot;
         const cueIds = [...new Set([...(firstRow?.lyricCueIds || []), ...(secondRow?.lyricCueIds || [])])];
         return { ...shot,
           ...(keep === 'second' ? { startSec: timedSec(gone?.startSec) ? gone.startSec : startSec ?? shot.startSec } : {}),
@@ -991,5 +1021,5 @@ function joinScenes(project, idx, { keep, backend }) {
     extra.productionReview = { ...project.productionReview, draft: { ...draft, storyboard } };
   }
   // Joining two shots keeps their prompts and lyrics, so a current storyboard approval stays.
-  return { project: carryStoryboardApproval(project, touchProjectRecord(project, extra), 'Merged two shots'), scene: nextScenes[idx] };
+  return { project: carryStoryboardApproval(project, touchProjectRecord(project, extra), 'Merged two shots'), scene: nextScenes.find(scene => scene.sceneId === kept.sceneId) };
 }

@@ -1,18 +1,19 @@
 import { Clapperboard, Copy, Trash2 } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import OverflowMenu from '../ui/OverflowMenu';
+import FilmCopyAction from './FilmCopyAction.jsx';
 import ProjectCuts from './ProjectCuts.jsx';
 
 const buttonCls = 'port-btn port-btn-secondary min-h-[44px] gap-1 pointer-fine:sm:min-h-0';
 
 /**
- * The project's cuts, fork and delete controls, in Project settings › Project
+ * The project's cuts, copies and delete controls, in Project settings › Project
  * so the page header carries only the title, the next step and the settings
  * gear. `onRestored(project)` puts a restored cut on the page; `onFork(options)`
  * forks the open project (`{ variant: 'video-generation' }` for the footage
  * fork); delete asks for an inline confirm first.
  */
-export default function ProjectManageActions({ project, onRestored, cloning, onFork, confirmingDelete, onDeleteRequest, onDeleteConfirm, onDeleteCancel }) {
+export default function ProjectManageActions({ project, onRestored, cloning, saving, onFork, confirmingDelete, onDeleteRequest, onDeleteConfirm, onDeleteCancel }) {
   return (
     <div className="min-w-0 space-y-3">
       <ProjectCuts key={project.id} project={project} onRestored={onRestored} />
@@ -34,6 +35,8 @@ export default function ProjectManageActions({ project, onRestored, cloning, onF
             onSelect: () => onFork({ variant: 'video-generation' }),
           }]}
         />
+        {['concat', 'composed'].includes(project.composition?.mode ?? 'concat') &&
+          <FilmCopyAction key={project.id} project={project} disabled={saving || cloning} />}
         {project.libraryArchived === true && <div className="ml-auto">
           {confirmingDelete ? (
             <ConfirmButtonPair

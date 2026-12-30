@@ -11,13 +11,13 @@ import {
   musicVideoCompletionSchema,
   musicVideoFromTrackSchema,
   musicVideoLibraryArchiveSchema,
-  musicVideoPacingRecutSchema,
   musicVideoProjectCloneSchema,
   musicVideoProjectCreateRequestSchema,
   musicVideoProjectListQuerySchema,
   musicVideoProjectPatchQuerySchema,
   musicVideoProjectPickerQuerySchema,
   musicVideoProjectReadQuerySchema,
+  musicVideoProjectRevisionSchema,
   musicVideoProjectUpdateRequestSchema,
 } from '../../lib/musicVideo/routeValidation/project.js';
 import { activeDcp } from '../../services/musicVideo/dcp.js';
@@ -203,6 +203,24 @@ router.post('/:id/clone', asyncHandler(async (req, res) => {
   res.status(201).json(await cloneProject(req.params.id, options));
 }));
 
+router.get('/:id/film-copy', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { previewFilmCopy } = await import('../../services/musicVideo/filmCopy.js');
+  res.json(await previewFilmCopy(req.params.id));
+}));
+
+router.post('/:id/film-copy', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { revision } = validateRequest(musicVideoProjectRevisionSchema, req.body ?? {});
+  const { createFilmCopy } = await import('../../services/musicVideo/filmCopy.js');
+  const abort = new AbortController(), onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try {
+    const copy = await createFilmCopy(req.params.id, revision, { signal: abort.signal });
+    res.status(copy.created ? 201 : 200).json(copy);
+  } finally { res.off('close', onClose); }
+}));
+
 router.patch('/:id', asyncHandler(async (req, res) => {
   const data = validateRequest(musicVideoProjectUpdateRequestSchema, req.body);
   if (data.renderHistoryId !== undefined && data.renderHistoryId !== null) {
@@ -267,7 +285,7 @@ router.get('/:id/pacing-recut', asyncHandler(async (req, res) => {
 }));
 
 router.post('/:id/pacing-recut', asyncHandler(async (req, res) => {
-  const { revision } = validateRequest(musicVideoPacingRecutSchema, req.body ?? {});
+  const { revision } = validateRequest(musicVideoProjectRevisionSchema, req.body ?? {});
   res.json(await recutProjectToPacing(req.params.id, revision));
 }));
 

@@ -70,8 +70,8 @@ it('separates cold opens and untimed shots from the song clock without loading a
   const loose = { sceneId: 'loose', label: 'Pickup' };
   render(<ContactSheetDrawer {...props} project={{ ...project, scenes: [loose, first, intro] }} />);
   const panel = compare();
-  expect(panel.getByLabelText('Reference shot')).toHaveDisplayValue('Cold open 1');
-  expect(panel.getByLabelText('Compare with')).toHaveDisplayValue('Shot 1 · 0:00.00');
+  expect(panel.getByLabelText('Reference shot')).toHaveDisplayValue('Cold open 1 · 0:00.00');
+  expect(panel.getByLabelText('Compare with')).toHaveDisplayValue('Shot 2 · 0:02.00');
   fireEvent.change(panel.getByLabelText('Compare with'), { target: { value: 'loose' } });
   fireEvent.click(panel.getByText('Play cached shots'));
   expect(panel.getAllByText(/needs a timed shot/)).toHaveLength(2);

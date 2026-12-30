@@ -151,6 +151,15 @@ export async function getStoredProjectRecord(id, options = {}) {
   return (await selectBackend()).getProject(id, options);
 }
 
+/** Read a stable source while publishing another record, with no Music Video save, cleanup or sync event. */
+export async function withStoredProjectReadLock(id, read) {
+  const backend = await selectBackend();
+  const { result } = await backend.mutateProjectRecord(id, async (project, { client } = {}) => ({
+    project, skipPersist: true, result: await read(project, client),
+  }));
+  return result;
+}
+
 /** The stored snapshots, used when offering a legacy difference for review. */
 export async function getStoredProject(id, options = {}) {
   return presentMusicVideoDependencies(await (await selectBackend()).getProject(id, options));

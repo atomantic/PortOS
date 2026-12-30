@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { request } from './apiCore.js';
-import { buildMusicVideoPublishKit, markMusicVideoPoolAssets, selectMusicVideoSceneTake } from './apiMusicVideo.js';
+import { buildMusicVideoPublishKit, createMusicVideoFilmCopy, markMusicVideoPoolAssets, previewMusicVideoFilmCopy, selectMusicVideoSceneTake } from './apiMusicVideo.js';
 
 vi.mock('./apiCore.js', () => ({ request: vi.fn() }));
 
@@ -24,4 +24,15 @@ it('serializes vertical frame options in buildMusicVideoPublishKit body', async 
   expect(request).toHaveBeenCalledWith('/music-video/mv-1/publish-kit/build', expect.objectContaining({ method: 'POST', silent: true }));
   expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ loudnessPreset: 'as-mixed', vertical });
   expect(request.mock.calls[0][1]).not.toHaveProperty('vertical');
+});
+
+it('previews a Film copy without writing and sends only the reviewed revision to create it', async () => {
+  request.mockClear();
+  const signal = new AbortController().signal;
+  await previewMusicVideoFilmCopy('mv/1', { silent: true, signal });
+  await createMusicVideoFilmCopy('mv/1', 'revision-a', { silent: true });
+  expect(request.mock.calls).toEqual([
+    ['/music-video/mv%2F1/film-copy', { silent: true, signal }],
+    ['/music-video/mv%2F1/film-copy', { method: 'POST', body: JSON.stringify({ revision: 'revision-a' }), silent: true }],
+  ]);
 });

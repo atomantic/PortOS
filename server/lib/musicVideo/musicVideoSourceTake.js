@@ -21,7 +21,9 @@
  */
 
 import { round3 } from '../primitives/roundNumber.js';
+import { normalizePreMusic } from './musicVideoColdOpen.js';
 
+export const SOURCE_TAKE_MAX_OFFSET_SEC = 36000;
 const EPS = 1e-6;
 // Same bounds as CLIP_LENGTH_SEC_RANGE. Duplicated so this module stays free of shot timing.
 const CLIP_LENGTH_MIN = 1;
@@ -62,14 +64,18 @@ const indexScenes = (scenes) => {
  * The clip a continuing scene plays, or null when the link is missing or
  * cycles. An explicit offset is into the named scene's clip; a named scene
  * that is itself a return adds that hop's resolved start. An omitted offset
- * is song time since the clip owner started.
+ * is song time since the clip owner started. An opening return without an
+ * offset starts at the beginning of the source clip.
  *
  * `{ source, offsetSec, inSec, outSec, videoHistoryId, referenceImageId }`.
  */
 export function resolveSourceTake(scene, scenes) {
   const take = sourceTakeOf(scene);
-  const span = spanOf(scene);
-  if (!take || span == null) return null;
+  if (!take) return null;
+  // The opening renderer uses shot-local windows, even for a shot that still has dormant song times.
+  const opening = normalizePreMusic(scene.preMusic);
+  const span = opening?.durationSec ?? spanOf(scene);
+  if (span == null) return null;
   const byId = indexScenes(scenes);
   const named = byId.get(take.sceneId);
   if (!named) return null;
@@ -91,7 +97,8 @@ export function resolveSourceTake(scene, scenes) {
       if (!hop) return null;
       offsetSec = hop.inSec + take.offsetSec;
     }
-  } else {
+  } else if (opening) offsetSec = 0;
+  else {
     const start = finite(scene.startSec);
     const ownerStart = finite(owner.startSec);
     offsetSec = start != null && ownerStart != null ? Math.max(0, start - ownerStart) : 0;

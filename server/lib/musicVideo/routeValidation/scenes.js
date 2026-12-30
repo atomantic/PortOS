@@ -101,7 +101,7 @@ export const musicVideoSceneReorderSchema = z.object({
 // the lane the director will render with; omitted/null = the project's pin.
 export const musicVideoSceneSplitSchema = z.object({
   backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google', 'vivix']).nullable().optional(),
-  // Split the shot in two at this song time instead of by the backend's longest take.
+  // Split, start and end use film seconds for opening shots and song seconds for song shots.
   atSec: z.number().finite().nonnegative().optional(),
 }).strict();
 
@@ -116,7 +116,7 @@ export const musicVideoSceneStartSchema = z.object({
   startSec: z.number().finite().nonnegative(),
 }).strict();
 
-// Move where a shot ends; the next shot starts there too, so it grows or shrinks to meet it.
+// The following shot meets this edge. The last opening edge moves the entire music cue.
 export const musicVideoSceneEndSchema = z.object({
   endSec: z.number().finite().positive(),
 }).strict();

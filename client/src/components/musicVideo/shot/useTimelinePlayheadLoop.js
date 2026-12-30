@@ -57,6 +57,7 @@ export default function useTimelinePlayheadLoop({
   const rulerRef = useRef(null);
   const [onScreenId, setOnScreenId] = useState(null);
   const [playing, setPlaying] = useState(false);
+  const [beforeSong, setBeforeSong] = useState(live.current.songStartSec > 0);
   const [canSplit, setCanSplit] = useState(false);
   // The open preview's coverage; undefined until the first frame has read the player.
   const [preview, setPreview] = useState(undefined);
@@ -73,11 +74,12 @@ export default function useTimelinePlayheadLoop({
     let lastClockUnavailable;
     const updateRange = rangePlayback(setPointMessage, setPreview);
     const tick = () => {
-      const { pxPerSec: px, originPx: origin = 0, shots: list, songClock: clock, durationSec: total, range: selected, onPreview: previewSong } = live.current;
+      const { pxPerSec: px, songStartSec, shots: list, songClock: clock, durationSec: total, range: selected, onPreview: previewSong } = live.current;
       const reading = clock?.() || null;
       const t = Math.min(Math.max(0, reading?.t ?? timeRef.current), total);
       const isPlaying = !!reading?.playing;
       setPlaying(isPlaying);
+      setBeforeSong(t < songStartSec);
       const rangeLoop = updateRange(selected, reading, previewSong, t, isPlaying);
       const moved = t !== drawn.t;
       if (moved || px !== drawn.px) {
@@ -91,8 +93,8 @@ export default function useTimelinePlayheadLoop({
         const scroller = scrollerRef.current;
         // The view follows the playhead as it plays, and jumps to it when a seek lands out of view.
         if (moved && scroller && drawn.t != null) {
-          const x = t * px + origin - scroller.scrollLeft;
-          if (x < 0 || x > scroller.clientWidth - FOLLOW_MARGIN_PX) scroller.scrollLeft = Math.max(0, t * px + origin - scroller.clientWidth * 0.1);
+          const x = t * px - scroller.scrollLeft;
+          if (x < 0 || x > scroller.clientWidth - FOLLOW_MARGIN_PX) scroller.scrollLeft = Math.max(0, t * px - scroller.clientWidth * 0.1);
         }
         drawn = { t, px };
         const loop = rangeLoop || live.current.recording ? null : loopRef.current;
@@ -123,6 +125,6 @@ export default function useTimelinePlayheadLoop({
   }, []);
   // Derived during render, so a range that just became valid keeps its status row without waiting a frame.
   const previewMessage = preview === undefined || pointMessage ? null : loopBlocker(live.current.range, preview);
-  return { playheadRef, readoutRef, rulerRef, onScreenId, playing, canSplit, previewMessage, pointMessage,
+  return { playheadRef, readoutRef, rulerRef, onScreenId, playing, beforeSong, canSplit, previewMessage, pointMessage,
     loopRef, timeRef };
 }

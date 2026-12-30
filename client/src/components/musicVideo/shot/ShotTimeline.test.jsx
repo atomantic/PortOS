@@ -3,6 +3,7 @@ import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testi
 import userEvent from '@testing-library/user-event';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import * as musicVideoApi from '../../../services/apiMusicVideo.js';
 import ShotTimeline from './ShotTimeline.jsx';
 import { ArrowLeftToLine, Trash2 } from '../../icons';
 
@@ -576,30 +577,157 @@ describe('ShotTimeline', () => {
   });
 });
 
-describe('ShotTimeline cold open and ending bands (#24987)', () => {
+describe('ShotTimeline opening shots and ending', () => {
   const withBands = {
     ...project,
     creditsOutro: { enabled: true, durationSec: 15, title: 'Example Song' },
-    scenes: [{ sceneId: 'c1', order: 3, preMusic: { durationSec: 6 } }, ...project.scenes],
+    scenes: [{ sceneId: 'c1', order: 3, referenceImageId: 'opening.png', preMusic: { durationSec: 6 } }, ...project.scenes],
   };
   const group = () => screen.getByRole('group', { name: 'Shots' });
 
-  it('draws the cold open left of 0:00 and the ending after the song, to scale, with the full length at the end', () => {
+  it('starts the filmstrip at the first opening picture and keeps credits after the last song frame', () => {
     const onOpenShot = vi.fn();
     render(<ShotTimeline project={withBands} shotName={shotName} onOpenShot={onOpenShot} onSeek={() => {}} />);
     // 6 + 20 + 15 s fit the 400 px view: 400 / 41 px a second.
     const px = 400 / 41;
-    const lead = group().querySelector('[data-band="cold-open"]');
+    const [lead, song] = clips();
+    expect(lead).toHaveAccessibleName('Open Shot c1, 0:00.00 to 0:06.00');
+    expect(lead.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/opening.webp');
+    expect(within(screen.getByRole('group', { name: 'Shots off the timeline' })).getAllByRole('button')).toHaveLength(1);
     const ending = group().querySelector('[data-band="ending"]');
     expect(widthOf(lead)).toBeCloseTo(6 * px, 1);
-    expect(parseFloat(lead.style.left)).toBeCloseTo(-6 * px, 1);
+    expect(lead.style.left).toBe('0px');
     expect(widthOf(ending)).toBeCloseTo(15 * px, 1);
-    expect(parseFloat(ending.style.left)).toBeCloseTo(20 * px, 1);
+    expect(parseFloat(ending.style.left)).toBeCloseTo(26 * px, 1);
     expect(screen.getByTestId('shot-timeline-total').textContent).toBe('Total 0:41');
-    // The song's own clips keep their song-clock places.
-    expect(parseFloat(screen.getByRole('button', { name: /^Open Shot s1/ }).style.left)).toBe(0);
+    expect(parseFloat(song.style.left)).toBeCloseTo(6 * px, 1);
+    expect(parseFloat(screen.getByText('Verse').parentElement.style.left)).toBeCloseTo(6 * px, 1);
+    expect(parseFloat(screen.getByTitle('An example line').style.left)).toBeCloseTo(7 * px, 1);
     fireEvent.click(lead);
     expect(onOpenShot).toHaveBeenCalledWith(expect.objectContaining({ sceneId: 'c1' }));
+  });
+
+  const opening = {
+    ...project,
+    audioAnalysis: { ...project.audioAnalysis, beats: [5], features: { envelopes: { fps: 1, rms: [1, 0, 1] } } },
+    scenes: [
+      { sceneId: 'c1', order: 0, preMusic: { durationSec: 4 } },
+      { sceneId: 'c2', order: 1, preMusic: { durationSec: 4 } },
+      ...project.scenes,
+    ],
+  };
+
+  it('seeks, steps, splits and adds effects on the same film clock from frame zero through the song cue', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const frame = () => act(() => vi.advanceTimersToNextFrame());
+    clientWidth.mockReturnValue(560);
+    let t = 0;
+    const onSeek = vi.fn((sec) => { t = sec; });
+    const onSplitShot = vi.fn();
+    const onEditShot = vi.fn();
+    render(<ShotTimeline project={opening} onSeek={onSeek} onSplitShot={onSplitShot} onEditShot={onEditShot}
+      effectOptions={{}} songClock={() => ({ t, playing: false })} />);
+    frame();
+    const split = screen.getByRole('button', { name: 'Split the shot at the playhead' });
+    const ruler = screen.getByRole('slider', { name: 'Seek' });
+    expect(screen.getByTitle('Shot at the playhead')).toHaveTextContent('Shot 1');
+    expect(clips()[0]).toHaveAttribute('aria-current', 'true');
+    expect(split).toBeDisabled();
+    expect(ruler).toHaveAttribute('aria-valuemax', '28');
+    fireEvent.pointerDown(ruler, { pointerId: 1, clientX: 100, button: 0 });
+    fireEvent.pointerUp(ruler, { pointerId: 1 });
+    frame();
+    expect(onSeek).toHaveBeenLastCalledWith(5);
+    expect(screen.getByTestId('shot-timeline-playhead').style.transform).toBe('translateX(100px)');
+    fireEvent.click(split);
+    expect(onSplitShot).toHaveBeenCalledWith('c2', 5);
+    fireEvent.click(screen.getByRole('button', { name: 'Add an effect at the playhead' }));
+    expect(onEditShot).toHaveBeenCalledWith('c2', { glitches: [expect.objectContaining({ atSec: 1 })] });
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot on timeline' }));
+    expect(onSeek).toHaveBeenLastCalledWith(8);
+    frame();
+    expect(screen.getByTitle('Shot at the playhead')).toHaveTextContent('Shot 3');
+    expect(clips()[2]).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous shot on timeline' }));
+    expect(onSeek).toHaveBeenLastCalledWith(4);
+  });
+
+  it('selects the displayed opening shot after a fractional seek round trip through the media clock', () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    const onRangeChange = vi.fn();
+    render(<MemoryRouter><ShotTimeline project={opening} onRangeChange={onRangeChange}
+      songClock={() => ({ t: 3.9999999999999996, playing: false })} /></MemoryRouter>);
+    act(() => vi.advanceTimersToNextFrame());
+    expect(screen.getByTitle('Shot at the playhead')).toHaveTextContent('Shot 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Select Shot' }));
+    expect(onRangeChange).toHaveBeenCalledWith({ start: 4, end: 8 });
+  });
+
+  it('moves all song rows together at the cue, snaps song cuts and disallows cross-cue reorders', async () => {
+    clientWidth.mockReturnValue(560);
+    const onMoveCut = vi.fn();
+    const onReorder = vi.fn();
+    const onSeek = vi.fn();
+    render(<ShotTimeline project={opening} activeSceneId="c2" onMoveCut={onMoveCut} onReorder={onReorder} onSeek={onSeek} />);
+    expect(screen.getByRole('button', { name: 'Move later' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move earlier' }));
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(1, 0);
+    const last = clips()[1];
+    fireEvent.pointerDown(last, { clientX: 120, pointerId: 1, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerMove(last, { clientX: 200, pointerId: 1, pointerType: 'mouse' });
+    fireEvent.pointerUp(last, { clientX: 200, pointerId: 1, pointerType: 'mouse' });
+    expect(onReorder).toHaveBeenCalledTimes(1);
+    const wave = screen.getByTestId('shot-timeline-waveform');
+    expect(wave.style.marginLeft).toBe('160px');
+    expect(wave).toHaveAttribute('width', '400');
+    const cue = screen.getByRole('slider', { name: 'Cut after shot 2' });
+    fireEvent.pointerDown(cue, { clientX: 160, pointerId: 2, button: 0 });
+    fireEvent.pointerMove(cue, { clientX: 180, pointerId: 2 });
+    expect(clips().map((clip) => clip.style.left)).toEqual(['0px', '80px', '180px', '260px']);
+    expect(widthOf(clips()[2])).toBe(80);
+    expect(wave.style.marginLeft).toBe('180px');
+    expect(screen.getByTitle('An example line').style.left).toBe('200px');
+    fireEvent.pointerUp(cue, { pointerId: 2 });
+    await act(async () => {});
+    expect(onMoveCut).toHaveBeenCalledWith('c2', 'end', 9);
+    expect(onSeek).toHaveBeenLastCalledWith(8); // The player's song zero until the new cue is saved.
+    const songCut = screen.getByRole('slider', { name: 'Cut after shot 3' });
+    fireEvent.pointerDown(songCut, { clientX: 240, pointerId: 3, button: 0 });
+    fireEvent.pointerMove(songCut, { clientX: 257, pointerId: 3 });
+    fireEvent.pointerUp(songCut, { pointerId: 3 });
+    await act(async () => {});
+    expect(onMoveCut).toHaveBeenLastCalledWith('s1', 'end', 13);
+  });
+
+  it('loops across the music cue but only submits song-relative ranges to drafts and removal', async () => {
+    const onPreview = vi.fn();
+    const onRangeChange = vi.fn();
+    const startExcerpt = vi.fn();
+    const props = { project: opening, onPreview, onRangeChange, excerpts: { startExcerpt }, rangeRemoval: {},
+      songClock: () => ({ t: 5, start: 0, end: 28, playing: false }) };
+    const view = (range) => <MemoryRouter><ShotTimeline {...props} range={range} /></MemoryRouter>;
+    const { rerender } = render(view({ start: 4, end: 10, loop: true }));
+    await waitFor(() => expect(clips()[1]).toHaveAttribute('aria-current', 'true'));
+    const draft = screen.getByRole('button', { name: 'Render Draft' });
+    const remove = () => screen.getByRole('button', { name: 'Remove and close the gap' });
+    expect(draft).toBeDisabled();
+    expect(remove()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(onPreview).toHaveBeenCalledWith(5, true, true);
+    rerender(view(null));
+    fireEvent.click(screen.getByRole('button', { name: 'Select Shot' }));
+    expect(onRangeChange).toHaveBeenCalledWith({ start: 4, end: 8 });
+    rerender(view({ start: 8, end: 24.125 }));
+    fireEvent.click(draft);
+    expect(startExcerpt).toHaveBeenCalledExactlyOnceWith(0, 16.125);
+    const check = vi.spyOn(musicVideoApi, 'removeMusicVideoSongRange').mockResolvedValue({ canApply: false, blockers: ['Test preview'] });
+    try {
+      fireEvent.click(remove());
+      await screen.findByRole('alert');
+      expect(check).toHaveBeenCalledExactlyOnceWith(opening.id, { startSec: 0, endSec: 16.125, preview: true }, { silent: true });
+    } finally {
+      check.mockRestore();
+    }
   });
 
   it('looks as it did for a project with neither', () => {

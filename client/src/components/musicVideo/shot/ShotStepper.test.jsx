@@ -44,6 +44,18 @@ describe('shotSteps', () => {
 });
 
 describe('ShotStepper', () => {
+  it('keeps an exact frame step on the outgoing shot for the label and the edit action', () => {
+    const shots = [{ sceneId: 'first', startSec: 0 }, { sceneId: 'next', startSec: 4 }];
+    const range = { startSec: 0, endSec: 8 };
+    const finalFrame = 95.5 / 24;
+    const onEditShot = vi.fn();
+    expect(shotSteps(shots, finalFrame, range, true)).toMatchObject({ index: 1, next: 4 });
+    render(<ShotStepper scenes={shots} time={finalFrame} onSeek={vi.fn()} onEditShot={onEditShot} range={range} precise />);
+    expect(screen.getByText('Shot 1 / 2')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit shot' }));
+    expect(onEditShot).toHaveBeenCalledWith('first');
+  });
+
   it('jumps with the buttons and the arrow keys, leaving a focused slider its own arrows', () => {
     const onSeek = vi.fn();
     render(<><ShotStepper scenes={scenes} time={6} onSeek={onSeek} keys /><input type="range" aria-label="Scrub" /></>);

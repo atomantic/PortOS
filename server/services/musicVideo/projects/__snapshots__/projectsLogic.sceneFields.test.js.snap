@@ -633,18 +633,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
       "intervalFrames": 6,
       "rate": "frames",
     },
-    "preMusic": {
-      "clipVolume": 0.8,
-      "durationSec": 3.5,
-      "layers": [
-        {
-          "atSec": 3,
-          "durationSec": null,
-          "effect": "play-button",
-          "volume": 1,
-        },
-      ],
-    },
     "prompt": "a wide shot",
     "referenceImageId": "ref-img.png",
     "researchReferences": [
@@ -1056,18 +1044,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
       ],
       "intervalFrames": 6,
       "rate": "frames",
-    },
-    "preMusic": {
-      "clipVolume": 0.8,
-      "durationSec": 3.5,
-      "layers": [
-        {
-          "atSec": 3,
-          "durationSec": null,
-          "effect": "play-button",
-          "volume": 1,
-        },
-      ],
     },
     "prompt": "a wide shot",
     "referenceImageId": "ref-img.png",

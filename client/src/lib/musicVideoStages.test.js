@@ -758,7 +758,7 @@ describe('stageChecklist', () => {
     ]);
   });
 
-  it('names each checklist shot button as its card is, with cold-open shots numbered apart', () => {
+  it('names each checklist shot button as its card is, in continuous film order', () => {
     const cold = scene({ sceneId: 'c1', preMusic: { durationSec: 3 } });
     const first = scene({ sceneId: 's1', startSec: 0, endSec: 2, label: 'Shot 1' });
     const chorus = scene({ sceneId: 's2', startSec: 2, endSec: 4, label: 'Chorus' });
@@ -767,7 +767,7 @@ describe('stageChecklist', () => {
       { sceneId: 's2', sung: ['la'], anchored: ['y'] },
     ] } };
     const item = stageChecklist('board', castProject({ scenes: [cold, first, chorus] }), readiness).find((i) => i.id === 'board-anchors');
-    expect(item.shots.map((shot) => [shot.sceneId, shot.label])).toEqual([['c1', 'Cold open 1'], ['s2', 'Shot 2 · Chorus']]);
+    expect(item.shots.map((shot) => [shot.sceneId, shot.label])).toEqual([['c1', 'Cold open 1'], ['s2', 'Shot 3 · Chorus']]);
   });
 
   it('names each cold-open shot a render style cannot play, on its own checklist row (#24987)', () => {

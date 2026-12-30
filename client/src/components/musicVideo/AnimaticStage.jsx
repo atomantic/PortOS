@@ -285,7 +285,7 @@ function AnimaticPictures({ project, playback }) {
     audioRef, time, layered, touched, stepped, rewindTimes,
   } = playback;
   const preloadFor = (offset) => clipPreload(offset, touched);
-  const cardInFrame = !lyricLayer.overlay;
+  const cardInFrame = cold.active || !lyricLayer.overlay;
 
   return (
     <>
@@ -299,7 +299,7 @@ function AnimaticPictures({ project, playback }) {
         <ShotClip key={`${scene.sceneId}:${clip.file}:${clip.version}`} scene={scene} src={musicVideoBlenderMediaUrl(project.id, clip.file)}
           audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId && !filmGap} preload={preloadFor(offset)} />
       ) : (
-        <ShotColorMatchFrame key={`${cold.active ? 'cold:' : ''}${scene.sceneId}:${scene.videoHistoryId}`} project={project} scene={scene} className="pointer-events-none absolute inset-0 h-full w-full">
+        <ShotColorMatchFrame key={`${scene.sceneId}:${scene.videoHistoryId}`} project={project} scene={scene} className="pointer-events-none absolute inset-0 h-full w-full">
           {documentCamera ? (
             <DocumentFootageMove scene={scene} camera={documentCamera} audioRef={clock.ref} time={clock.time}>
               <ShotClip scene={scene} audioRef={clock.ref} time={clock.time} current={scene.sceneId === shot?.sceneId}
@@ -384,7 +384,7 @@ export default function AnimaticStage({ project, playback, nativeData, blender, 
     : null;
   const exactActive = documentVariant && touched && !playing && !cold.active && !outro.active;
   const lookFrame = Math.round((outro.active ? songEndSec + outro.t : cold.active ? cold.time - cold.seconds : time) * fps);
-  const lookPlaying = playing || cold.active || (outro.active && !outro.paused && outro.t < outro.seconds);
+  const lookPlaying = playing || (outro.active && !outro.paused && outro.t < outro.seconds);
   const glitchEndSec = cold.active ? cold.seconds : film ? filmEndSec : Number(project.audioAnalysis?.durationSec) || null;
   const figureStyle = nativeDrawing ? { aspectRatio: `${nativeData.render.width} / ${nativeData.render.height}` } : filmFrame || undefined;
 
@@ -393,7 +393,7 @@ export default function AnimaticStage({ project, playback, nativeData, blender, 
       className={`relative aspect-video w-full overflow-hidden rounded border border-port-border bg-black ${filmFrame ? 'mx-auto' : ''}`}
       style={figureStyle}>
       {/* The shot's resolved film look over the whole picture, lyrics included. */}
-      <FilmLookFrame look={resolvedLook} frame={lookFrame} frameAt={outro.active || cold.active ? null : songFrameAt} playing={lookPlaying} className="h-full w-full">
+      <FilmLookFrame look={resolvedLook} frame={lookFrame} frameAt={outro.active ? null : songFrameAt} playing={lookPlaying} className="h-full w-full">
         <AnimaticCameraWindow windowState={windowState}>
           <AnimaticPictures project={project} playback={playback} />
         </AnimaticCameraWindow>

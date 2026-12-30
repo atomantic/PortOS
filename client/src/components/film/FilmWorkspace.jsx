@@ -1,5 +1,6 @@
 // Dockable Film Editor workspace composing Stage, Ingredients, Timeline, Shots, Shot Inspector, Script, Cast, Soundtrack, Guide, and Development panes.
 
+import { filmShotLabel } from './filmShotLabel.js';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { formatDurationSec, } from '../../lib/formatters.js';
@@ -65,7 +66,7 @@ const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const FilmIngredientsPanel = lazyWithReload(() => import('./ingredients/FilmIngredientsPanel.jsx'));
 const FilmSceneStudy = lazyWithReload(() => import('./study/FilmSceneStudy.jsx'));
 const FilmClipRefinement = lazyWithReload(() => import('./refine/FilmClipRefinement.jsx'));
-const shotName = (shot) => `shot ${shot.sceneId}`;
+const shotName = (shot) => `shot ${filmShotLabel(shot)}`;
 const time = formatDurationSec;
 const _FILM_FPS = 24;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });

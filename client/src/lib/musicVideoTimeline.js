@@ -1,11 +1,5 @@
-/**
- * Pure layout for the Music Video editor timeline: shots on the song's clock, ruler ticks, lyric spans and zoom bounds.
- *
- * Everything here is a function of the project record and a zoom level (pixels per second), so the
- * timeline component only draws and handles pointers. Shots before the song (the cold open) and shots
- * with no time keep no place on the song's clock; `timelineShots` returns them apart, in board order.
- */
-import { coldOpenPlan, isPreMusicShot } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
+/** Layout and editing of a Film or Music Video on the picture clock, with song-relative lyric and waveform helpers. */
+import { PRE_MUSIC_DURATION_RANGE, isPreMusicShot } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { ENDING_PART_LABELS, endingParts } from '../../../server/lib/musicVideo/musicVideoEnding.js';
 import { round3 } from '../../../server/lib/primitives/roundNumber.js';
 
@@ -14,45 +8,18 @@ export const TIMELINE_MAX_PX_PER_SEC = 240;
 /** One zoom step (a button press). */
 export const TIMELINE_ZOOM_STEP = 1.5;
 
-const onClock = (scene) => !isPreMusicShot(scene) && Number.isFinite(scene?.startSec) && Number.isFinite(scene?.endSec) && scene.endSec > scene.startSec;
-
-/**
- * `{ shots, off }`: the shots on the song's clock in song order, each
- * `{ scene, sceneId, startSec, endSec, number }` (`number` as the player counts
- * it), and the shots with no place on it.
- */
-export function timelineShots(project) {
-  const scenes = Array.isArray(project?.scenes) ? project.scenes : [];
-  const shots = scenes.filter(onClock).sort((a, b) => a.startSec - b.startSec)
-    .map((scene, i) => ({ scene, sceneId: scene.sceneId, startSec: scene.startSec, endSec: scene.endSec, number: i + 1 }));
-  return { shots, off: scenes.filter((scene) => !onClock(scene)) };
-}
-
-/**
- * The video around the song, read-only: `lead` is one block per cold-open shot
- * (`{ scene, sceneId, startSec, endSec }` on the cold open's own clock, 0..`leadSec`)
- * and `tail` one per ending part (`{ kind, label, startSec, endSec }` on the ending's
- * clock, 0..`endingSec`). Song time stays the timeline's zero, so lyric and cut math
- * never see either; `totalSec` is the whole video's length.
- */
-export function timelineBands(project, songSec = timelineDurationSec(project)) {
-  const lead = coldOpenPlan(project).map(({ scene, startSec, endSec }) => ({ scene, sceneId: scene.sceneId, startSec, endSec }));
-  const tail = endingParts(project).map((part) => ({ kind: part.kind, label: ENDING_PART_LABELS[part.kind], startSec: part.startSec, endSec: round3(part.startSec + part.durationSec) }));
-  const leadSec = lead.at(-1)?.endSec ?? 0;
-  const endingSec = tail.at(-1)?.endSec ?? 0;
-  return { lead, tail, leadSec, endingSec, totalSec: round3(leadSec + songSec + endingSec) };
-}
-
-/** How long the timeline runs: the analyzed song, or the last shot's end when that is later (or the song is not analyzed). */
-export function timelineDurationSec(project, shots = timelineShots(project).shots) {
-  const song = Number(project?.audioAnalysis?.durationSec);
-  return Math.max(Number.isFinite(song) ? song : 0, ...shots.map((shot) => shot.endSec), 1);
+/** The generated ending follows the editable cut. Its blocks are relative to the end of the picture. */
+export function timelineEnding(project) {
+  const tail = endingParts(project).map((part) => ({
+    kind: part.kind, label: ENDING_PART_LABELS[part.kind], startSec: part.startSec, endSec: round3(part.startSec + part.durationSec),
+  }));
+  return { tail, endingSec: tail.at(-1)?.endSec ?? 0 };
 }
 
 /** The zoom at which the whole timeline fits `widthPx`; never closer than the closest zoom. */
 export const fitPxPerSec = (widthPx, durationSec) => Math.min(TIMELINE_MAX_PX_PER_SEC, Math.max(0.5, widthPx / Math.max(durationSec, 1)));
 
-/** `pxPerSec` kept between the fit zoom (the whole song in view) and the closest zoom. */
+/** `pxPerSec` kept between the fit zoom (the whole cut in view) and the closest zoom. */
 export const clampPxPerSec = (pxPerSec, fit) => Math.min(TIMELINE_MAX_PX_PER_SEC, Math.max(fit, pxPerSec));
 
 const RULER_STEPS_SEC = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
@@ -81,7 +48,7 @@ export function lyricSpans(cues) {
   });
 }
 
-/** The shot on screen at song time `t` (the last one that has started), or null before the first. */
+/** The shot on screen at film time `t` (the last one that has started), or null before the first. */
 export function timelineShotAt(shots, t) {
   let current = null;
   for (const shot of shots) {
@@ -96,21 +63,31 @@ const CUT_FPS = 24;
 const JOINED_SEC = 1e-3;
 
 /**
- * The cuts a director can drag, in song order. Every shot has its out-point
+ * The cuts a director can drag, in film order. Every shot has its out-point
  * (`edge: 'end'`): moving it also moves the next shot's start, so the two stay
  * joined. A shot with nothing joined before it (the first, or one after a gap)
  * also has its in-point (`edge: 'start'`), which moves the previous shot's end
  * the same way. Each cut carries the range it may move in (`minSec`..`maxSec`),
- * leaving both shots at least `TIMELINE_MIN_SHOT_SEC`.
+ * leaving both shots at least `TIMELINE_MIN_SHOT_SEC`. Opening shots obey their
+ * own duration bounds and their last out-point moves the whole song.
  */
 export function timelineCuts(shots, durationSec) {
   const cuts = [];
   shots.forEach((shot, i) => {
     const prev = shots[i - 1];
     const next = shots[i + 1];
+    if (isPreMusicShot(shot.scene)) {
+      const { min, max } = PRE_MUSIC_DURATION_RANGE;
+      const movesSong = !isPreMusicShot(next?.scene);
+      cuts.push({ id: `${shot.sceneId}:end`, sceneId: shot.sceneId, index: i, edge: 'end', t: shot.endSec, movesSong,
+        minSec: round3(Math.max(shot.startSec + min, movesSong ? 0 : next.endSec - max)),
+        maxSec: round3(Math.min(shot.startSec + max, movesSong ? Infinity : next.endSec - min)) });
+      return;
+    }
     if (!prev || Math.abs(prev.endSec - shot.startSec) > JOINED_SEC) {
       cuts.push({ id: `${shot.sceneId}:start`, sceneId: shot.sceneId, index: i, edge: 'start', t: shot.startSec,
-        minSec: prev ? prev.startSec + TIMELINE_MIN_SHOT_SEC : 0, maxSec: shot.endSec - TIMELINE_MIN_SHOT_SEC });
+        minSec: isPreMusicShot(prev?.scene) ? prev.endSec : prev ? prev.startSec + TIMELINE_MIN_SHOT_SEC : 0,
+        maxSec: shot.endSec - TIMELINE_MIN_SHOT_SEC });
     }
     cuts.push({ id: `${shot.sceneId}:end`, sceneId: shot.sceneId, index: i, edge: 'end', t: shot.endSec,
       minSec: shot.startSec + TIMELINE_MIN_SHOT_SEC, maxSec: next ? next.endSec - TIMELINE_MIN_SHOT_SEC : Math.max(durationSec, shot.endSec) });
@@ -126,7 +103,8 @@ export function timelineCuts(shots, durationSec) {
 export function snapCutTime(t, cut, points = [], toleranceSec = 0) {
   const clamp = (value) => Math.min(Math.max(value, cut.minSec), cut.maxSec);
   let nearest = null;
-  for (const point of points) {
+  // The moving song carries its own snap points, so snapping the cue to them would trap it.
+  for (const point of cut.movesSong ? [] : points) {
     const distance = Math.abs(point - t);
     if (distance <= toleranceSec && point >= cut.minSec && point <= cut.maxSec && (nearest == null || distance < Math.abs(nearest - t))) nearest = point;
   }
@@ -140,42 +118,49 @@ export function shotsWithCutAt(shots, cut, t) {
   return shots.map((shot, i) => {
     if (cut.edge === 'end') {
       if (i === cut.index) return { ...shot, endSec: t };
+      if (cut.movesSong && i > cut.index) {
+        const delta = t - cut.t;
+        return { ...shot, startSec: round3(shot.startSec + delta), endSec: round3(shot.endSec + delta) };
+      }
       if (i === cut.index + 1) return { ...shot, startSec: t };
     } else {
       if (i === cut.index) return { ...shot, startSec: t };
-      if (i === cut.index - 1) return { ...shot, endSec: t };
+      if (i === cut.index - 1 && !isPreMusicShot(shot.scene)) return { ...shot, endSec: t };
     }
     return shot;
   });
 }
 
-/**
- * The board's scene ids with the timeline shot at `fromIndex` moved to
- * `toIndex` (both in song order). Only the timeline's shots trade places; a
- * shot off the song's clock keeps its place on the board. Null when nothing moves.
- */
+/** Moving a shot across the music cue would change its timing and audio settings. */
+export function canReorderShot(shots, fromIndex, toIndex) {
+  return fromIndex !== toIndex && !!shots[fromIndex] && !!shots[toIndex]
+    && isPreMusicShot(shots[fromIndex].scene) === isPreMusicShot(shots[toIndex].scene);
+}
+
+/** Board ids after a move in film order, leaving untimed shots in place. Null when nothing moves. */
 export function reorderedSceneIds(scenes, shots, fromIndex, toIndex) {
-  if (fromIndex === toIndex || !shots[fromIndex] || !shots[toIndex]) return null;
+  if (!canReorderShot(shots, fromIndex, toIndex)) return null;
   const order = shots.map((shot) => shot.sceneId);
   const [moved] = order.splice(fromIndex, 1);
   order.splice(toIndex, 0, moved);
   const ids = (scenes || []).map((scene) => scene.sceneId);
-  // Each timeline shot's place on the board, in song order: the moved shots fill the same places.
+  // Each timeline shot's place on the board, in film order: the moved shots fill the same places.
   const places = shots.map((shot) => ids.indexOf(shot.sceneId));
   places.forEach((place, k) => { ids[place] = order[k]; });
   return ids;
 }
 
 /**
- * Where a split at song time `t` cuts: `{ sceneId, atSec }` with `atSec` on a
+ * Where a split at film time `t` cuts: `{ sceneId, atSec }` with `atSec` on a
  * 24 fps frame, or null when no shot runs there or either piece would be
- * shorter than `TIMELINE_MIN_SHOT_SEC`.
+ * shorter than its allowed duration.
  */
 export function timelineSplitAt(shots, t) {
   const shot = timelineShotAt(shots, t);
   if (!shot || !Number.isFinite(t)) return null;
   const atSec = Math.round(Math.round(t * 24) / 24 * 1000) / 1000;
-  if (atSec - shot.startSec < TIMELINE_MIN_SHOT_SEC || shot.endSec - atSec < TIMELINE_MIN_SHOT_SEC) return null;
+  const minSec = isPreMusicShot(shot.scene) ? PRE_MUSIC_DURATION_RANGE.min : TIMELINE_MIN_SHOT_SEC;
+  if (round3(atSec - shot.startSec) < minSec || round3(shot.endSec - atSec) < minSec) return null;
   return { sceneId: shot.sceneId, atSec };
 }
 

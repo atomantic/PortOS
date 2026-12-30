@@ -67,13 +67,13 @@ export default function PlanShotList({ project, readiness, onOpenShot }) {
         </div>
       )}
       <ol className="min-w-0 space-y-1.5">
-        {listed.map(({ scene, name, number, coldOpen, durationSec, lyric, action, camera, flags }) => (
+        {listed.map(({ scene, name, number, coldOpen, durationSec, filmStartSec, lyric, action, camera, flags }) => (
           <li key={scene.sceneId}>
             <button type="button" onClick={() => onOpenShot(scene.sceneId)} aria-label={`Edit ${number || coldOpen ? name : `untimed shot ${name}`}`}
               aria-describedby={`${idPrefix}-${scene.sceneId}-time ${idPrefix}-${scene.sceneId}-summary`}
               className={`grid w-full min-w-0 grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_1rem] items-center gap-2 rounded border p-1.5 text-left ${flags.length ? 'border-port-warning bg-port-warning/5' : 'border-port-border bg-port-card'}`}>
               <span id={`${idPrefix}-${scene.sceneId}-time`} className="text-xs tabular-nums text-port-text-muted">
-                <span className="block font-medium text-port-text">{coldOpen ? 'Before song' : number ? formatTimecode(scene.startSec) : 'Untimed'}</span>
+                <span className="block font-medium text-port-text">{coldOpen ? 'Before song' : number ? formatTimecode(filmStartSec) : 'Untimed'}</span>
                 {coldOpen ? <span className="block">{durationSec.toFixed(2)}s</span>
                   : number && Number.isFinite(scene.endSec) && <span className="block">{(scene.endSec - scene.startSec).toFixed(2)}s</span>}
               </span>

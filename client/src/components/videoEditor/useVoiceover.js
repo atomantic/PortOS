@@ -27,7 +27,7 @@ function closeInput(session) {
 // bytes, even if a permission prompt outlives the opening draft.
 // A recording started for a `target` (a cue the host names) starts at that cue instead of the
 // playhead and is handed back with it. `targetBlocked` gates it when it adds no new track.
-export default function useVoiceover({ read, seek, duration, add, blocked: newTrackBlocked, targetBlocked = newTrackBlocked, prepare, setSilent }) {
+export default function useVoiceover({ read, seek, duration, minStartSec = 0, add, blocked: newTrackBlocked, targetBlocked = newTrackBlocked, prepare, setSilent }) {
   const [phase, setPhase] = useState('idle');
   const [take, setTake] = useState(null);
   const [savedLayerId, setSavedLayerId] = useState(null);
@@ -82,6 +82,10 @@ export default function useVoiceover({ read, seek, duration, add, blocked: newTr
     const clock = target ? { t: target.startSec } : read?.();
     if (!Number.isFinite(clock?.t) || clock.t < 0 || clock.unknownSongOffset || clock.t >= duration - 0.05) {
       setError('Open the picture preview and place the playhead inside the timeline.');
+      return;
+    }
+    if (clock.t < minStartSec) {
+      setError('Place the playhead on the song to record a voiceover. Edit opening sound on the shot.');
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder || !globalThis.OfflineAudioContext) {

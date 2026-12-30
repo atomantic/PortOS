@@ -8,8 +8,9 @@ import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
 import { sceneMirrorStyle } from '../scene/SceneFrameFit.jsx';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { buildBeatGridPoints } from '../../../lib/beatGrid.js';
-import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerStepSec, rulerTicks, shotsWithCutAt, timelineCuts, timelineBands, timelineDurationSec, timelineShots, waveformPath } from '../../../lib/musicVideoTimeline.js';
-import { AUDIO_LAYER_ROW_H, TimelineAudioLayerPanel, TimelineAudioLayerRow, TimelineClipSoundRow, clipSoundShots } from './ShotTimelineAudioLayers.jsx';
+import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerStepSec, rulerTicks, shotsWithCutAt, timelineCuts, timelineEnding, timelineShotAt, waveformPath } from '../../../lib/musicVideoTimeline.js';
+import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
+import { AUDIO_LAYER_ROW_H, TimelineAudioLayerPanel, TimelineAudioLayerRow, TimelineClipSoundRow, timelineClipSoundShots } from './ShotTimelineAudioLayers.jsx';
 import { TimelineEffectLibrary, TimelineEffectSpans, TimelineEffectsPanel, TimelineInShotEffects } from './ShotTimelineEffects.jsx';
 import { TimelineRangeControls, TimelineRangeMarks } from './ShotTimelineRange.jsx';
 import useTimelinePlayheadLoop from './useTimelinePlayheadLoop.js';
@@ -48,13 +49,13 @@ const RULER_ROW_H = 'h-7 pointer-coarse:h-12';
 // When range handles are present, two 24px vertical lanes keep In and Out independently hittable even when coincident.
 const RULER_RANGE_ROW_H = 'h-12';
 
-function layoutCueRow(row, pxPerSec, widthPx) {
+function layoutCueRow(row, pxPerSec, widthPx, songStartSec) {
   if (!selectableRow(row)) {
     return {
       laneCount: 1,
       items: row.cues.map((cue) => ({
         cue,
-        left: cue.startSec * pxPerSec,
+        left: (songStartSec + cue.startSec) * pxPerSec,
         width: Math.max(2, (cue.endSec - cue.startSec) * pxPerSec),
         lane: 0,
       })),
@@ -63,7 +64,7 @@ function layoutCueRow(row, pxPerSec, widthPx) {
   const items = row.cues.map((cue, order) => {
     const width = Math.max(2, (cue.endSec - cue.startSec) * pxPerSec);
     const hitWidth = cue.onSelect ? Math.max(CUE_MIN_TARGET_PX, width) : width;
-    const rawLeft = cue.startSec * pxPerSec;
+    const rawLeft = (songStartSec + cue.startSec) * pxPerSec;
     const left = cue.onSelect && widthPx > 0 ? Math.max(0, Math.min(rawLeft, widthPx - hitWidth)) : rawLeft;
     return { cue, order, left, width, hitWidth, lane: 0 };
   });
@@ -102,14 +103,20 @@ function ShotTileImage({ src, style }) {
   );
 }
 
-function timelineRange(project, savedShots, range) {
+// Selection and looping use film time. Only an entirely song-backed range may reach the song edit APIs.
+function timelineRange(project, timeline, range) {
+  const { songStartSec, songDurationSec, durationSec } = timeline;
   const songDuration = project.audioAnalysis?.durationSec;
-  const rangeLimit = Math.min(MAX_EXCERPT_SEC, Number.isFinite(songDuration) && songDuration > 0 ? songDuration : savedShots.reduce((end, shot) => Math.max(end, shot.endSec), 0));
-  const validRange = range?.start != null && range?.end != null && range.end > range.start && range.end <= rangeLimit;
-  const rangeMessage = !rangeLimit ? 'Time shots on the song to select a range.'
+  const songLimit = Math.min(MAX_EXCERPT_SEC, Number.isFinite(songDuration) && songDuration > 0 ? songDuration : songDurationSec);
+  const rangeLimit = roundMs(durationSec);
+  const validRange = range?.start != null && range.start >= 0 && range.end > range.start && range.end <= rangeLimit;
+  const songRange = validRange && range.start >= songStartSec && range.end <= roundMs(songStartSec + songLimit)
+    ? { start: roundMs(range.start - songStartSec), end: roundMs(range.end - songStartSec) } : null;
+  const rangeMessage = !rangeLimit ? 'Time shots to select a range.'
     : range?.start == null || range?.end == null ? 'Set both range points at the playhead.'
-      : !validRange ? 'Set In before Out and keep both points within the song.' : null;
-  return { validRange, rangeLimit, rangeMessage };
+      : !validRange ? 'Set In before Out and keep both points on the timeline.'
+        : !songRange ? 'Only ranges within the song can be rendered as drafts or removed.' : null;
+  return { validRange, rangeLimit, rangeMessage, songRange };
 }
 
 function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, selectedFx, selectEffects, selectEffect, onEditShot, snapPoints }) {
@@ -140,13 +147,13 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * `onSelect` is a button named by its `label` (its short `text` shows when it
  * fits), so a narrow timeline still names it; `tone` is 'cut' or 'warning'.
  *
- * `songClock()` answers `{ t, playing } | null`, the player's time on the song;
+ * `songClock()` answers `{ t, playing } | null`, the player's time on the film;
  * it is read every frame and the playhead is moved without a render, so
  * playback costs this component nothing. `onSeek(t)` moves the player (tap or
  * drag the ruler); `onOpenShot(scene)` opens a clip. `shotName(scene)` names a
  * shot; `posters` (a Map by scene id) overrides a shot's picture.
  *
- * Zoom runs from the whole song in view to a frame per 10 px: the buttons, or
+ * Zoom runs from the whole film in view to a frame per 10 px: the buttons, or
  * a pinch on a trackpad (Ctrl/⌘ + wheel), zoom around the playhead when it is
  * in view, else around the pointer or the middle.
  *
@@ -155,7 +162,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * nearby beat, section edge or lyric line, and the shot across it grows or
  * shrinks to meet it; arrow keys nudge a focused cut a frame. It answers a
  * promise, and the dragged position holds until it settles. With
- * `onReorder(fromIndex, toIndex)` (song order) the open shot can be moved
+ * `onReorder(fromIndex, toIndex)` (film order) the open shot can be moved
  * earlier or later with the toolbar buttons, or any clip dragged onto another
  * with a mouse; a touch drag pans the view instead.
  *
@@ -179,7 +186,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  *
  * Each audio layer (`project.audioLayers`: a file placed over the song, mixed
  * into the preview and the render) has a row under the song's waveform. With
- * `onAddAudioLayer(file, startSec)` the toolbar adds one at the playhead; with
+ * `onAddAudioLayer(file, startSec)` the toolbar adds one in song seconds; with
  * `onEditAudioLayers(layers)` (the whole list, in order) a layer is dragged
  * along its row to move it, and tapping it opens its level, mute and remove
  * controls under the timeline. `audioLayerTools` (`{ onSplit, onDuplicate, onIsolate, onUseOriginal, isolation }`,
@@ -194,20 +201,18 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  */
 export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, shotActions = null, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, rangeRemoval = null, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
   // Stepping prev/next on the timeline moves the playhead instead of auto-opening a shot editor drawer.
-  const navigateShot = onNavigateShot ?? (onSeek ? (scene) => onSeek(scene.startSec) : onOpenShot);
+  const navigateShot = onNavigateShot ? (shot) => onNavigateShot(shot.scene)
+    : onSeek ? (shot) => onSeek(shot.startSec) : onOpenShot && ((shot) => onOpenShot(shot.scene));
   const editor = useEditorAudio();
   const recording = editor?.voice.capturing;
-  const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
-  const durationSec = timelineDurationSec(project, savedShots);
-  // The cold open before the song and the ending after it: read-only bands around the song's clock, which stays the ruler's zero.
-  const bands = useMemo(() => timelineBands(project, durationSec), [project, durationSec]);
-  const { leadSec, endingSec, totalSec } = bands;
-  const hasBands = leadSec > 0 || endingSec > 0;
-  const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
+  const timeline = useMemo(() => filmTimeline(project), [project]);
+  const { shots: savedShots, off, songDurationSec } = timeline;
+  const { tail, endingSec } = useMemo(() => timelineEnding(project), [project]);
+  const { validRange, rangeLimit, rangeMessage, songRange } = timelineRange(project, timeline, range);
   // The shot at the playhead becomes the range, or joins it where the two touch, so a run of shots can be selected.
   const selectShotRange = () => {
-    const shot = savedShots.find(({ startSec, endSec }) => startSec <= timeRef.current && timeRef.current < endSec);
-    if (!shot) return;
+    const shot = timelineShotAt(savedShots, timeRef.current);
+    if (!shot || timeRef.current >= shot.endSec) return;
     const [start, end] = [roundMs(shot.startSec), Math.min(rangeLimit, roundMs(shot.endSec))];
     const joins = validRange && start <= range.end + 0.01 && end >= range.start - 0.01;
     onRangeChange({ ...range, start: joins ? Math.min(range.start, start) : start, end: joins ? Math.max(range.end, end) : end });
@@ -215,18 +220,26 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const setRangePoint = (edge, t) => onRangeChange({ ...range, [edge]: Math.min(rangeLimit, Math.max(0, roundMs(t))) });
   // A cut being dragged, or one let go and still saving, shows where it will land.
   const [cutDrag, setCutDrag] = useState(null);
-  const cuts = useMemo(() => (onMoveCut ? timelineCuts(savedShots, durationSec) : []), [onMoveCut, savedShots, durationSec]);
+  const cuts = useMemo(() => (onMoveCut ? timelineCuts(savedShots, timeline.durationSec) : []), [onMoveCut, savedShots, timeline.durationSec]);
   const draggedCut = cutDrag ? cuts.find((cut) => cut.id === cutDrag.id) || null : null;
   const shots = useMemo(() => shotsWithCutAt(savedShots, draggedCut, cutDrag?.t), [savedShots, draggedCut, cutDrag?.t]);
-  const snapPoints = useMemo(() => [
+  // The last opening cut moves the entire song, including its overlays. Keep the zoom fixed while dragging.
+  const songStartSec = draggedCut?.movesSong ? cutDrag.t : timeline.songStartSec;
+  const durationSec = draggedCut?.movesSong ? roundMs(songStartSec + songDurationSec) : timeline.durationSec || 1;
+  const totalSec = roundMs(durationSec + endingSec);
+  const songPoints = useMemo(() => [
     ...buildBeatGridPoints(project.audioAnalysis).map((point) => point.t),
     ...(project.lyricCues || []).map((cue) => cue?.startSec).filter((t) => typeof t === 'number'),
   ], [project.audioAnalysis, project.lyricCues]);
+  const snapPoints = useMemo(() => songPoints.map((t) => songStartSec + t), [songPoints, songStartSec]);
   const cues = useMemo(() => lyricSpans(project.lyricCues), [project.lyricCues]);
   const wave = useMemo(() => waveformPath(project.audioAnalysis?.features?.envelopes), [project.audioAnalysis]);
   const textRows = cues.length ? [{ label: 'Lyrics', cues }, ...cueTracks] : cueTracks;
   const hasSong = !!wave || (editor && !soundtrack);
   const audioLayers = useMemo(() => (Array.isArray(project.audioLayers) ? project.audioLayers : []), [project.audioLayers]);
+  // Film supplies resolved score positions, including any shot anchor. Its layers are already in film seconds.
+  const musicCues = soundtrack ? audioLayers.filter((layer) => layer.role === 'score' && layer.startSec < durationSec)
+    : songStartSec > 0 ? [{ id: 'song', startSec: songStartSec }] : [];
   const [audioLayerId, setAudioLayerId] = useState(null);
   const recordedId = editor?.voice.savedLayerId;
   useEffect(() => { if (recordedId) setAudioLayerId(recordedId); }, [recordedId]);
@@ -234,7 +247,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const [addingLayer, setAddingLayer] = useState(false);
 
   const scrollerRef = useRef(null);
-  // The scroller's width decides the fit zoom; `zoom` null means "fit", so a resize keeps the whole song in view.
+  // A null zoom tracks the available width as the dock changes size.
   const [viewWidth, setViewWidth] = useState(0);
   const [zoom, setZoom] = useState(null);
   useLayoutEffect(() => {
@@ -246,51 +259,50 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     observer.observe(scroller);
     return () => observer.disconnect();
   }, []);
-  const fit = fitPxPerSec(viewWidth || 320, leadSec + durationSec + endingSec);
+  const fit = fitPxPerSec(viewWidth || 320, timeline.durationSec + endingSec);
   const pxPerSec = zoom == null ? fit : clampPxPerSec(zoom, fit);
-  // The song's own width, with the lead band to its left and the tail band to its right filling the rest.
-  const leadPx = leadSec * pxPerSec;
+  const songStartPx = songStartSec * pxPerSec;
   const tailPx = endingSec * pxPerSec;
-  const widthPx = Math.max(viewWidth - leadPx - tailPx, Math.ceil(durationSec * pxPerSec));
+  const widthPx = Math.max(viewWidth - tailPx, Math.ceil(durationSec * pxPerSec));
 
   // What the frame loop reads: kept in a ref so the loop is started once.
   const live = useRef({});
-  live.current = { pxPerSec, originPx: leadPx, shots, splitShots: savedShots, songClock, durationSec, recording, range: validRange && !recording ? range : null, onPreview };
+  live.current = { pxPerSec, songStartSec, shots, splitShots: savedShots, songClock, durationSec, recording, range: validRange && !recording ? range : null, onPreview };
   const playhead = useTimelinePlayheadLoop({ live, scrollerRef });
   const { playheadRef, rulerRef, onScreenId, playing, previewMessage, pointMessage, loopRef, timeRef } = playhead;
-  const clipSoundRow = useMemo(() => clipSoundShots(project.scenes), [project.scenes]);
+  const clipSoundRow = useMemo(() => timelineClipSoundShots(shots), [shots]);
   const editLayer = (id, patch) => onEditAudioLayers(audioLayers.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)));
   const removeLayer = (id) => {
     setAudioLayerId(null);
     return onEditAudioLayers(audioLayers.filter((layer) => layer.id !== id));
   };
   const addLayer = (file) => {
-    if (!file || !onAddAudioLayer) return undefined;
+    if (!file || !onAddAudioLayer || timeRef.current < songStartSec) return undefined;
     setAddingLayer(true);
-    return Promise.resolve(onAddAudioLayer(file, Math.round(timeRef.current * 1000) / 1000))
+    return Promise.resolve(onAddAudioLayer(file, roundMs(timeRef.current - songStartSec)))
       .then((layer) => { if (layer?.id) setAudioLayerId(layer.id); })
       .catch(() => {})
       .finally(() => setAddingLayer(false));
   };
 
-  // A zoom keeps one moment of the song under the same point of the view.
+  // Zoom around a fixed moment in the picture.
   const zoomAnchor = useRef(null);
   const zoomTo = useCallback((next, anchorClientX = null) => {
     const scroller = scrollerRef.current;
     const { pxPerSec: px } = live.current;
     if (scroller) {
-      const playheadX = timeRef.current * px + live.current.originPx - scroller.scrollLeft;
+      const playheadX = timeRef.current * px - scroller.scrollLeft;
       const playheadInView = playheadX >= 0 && playheadX <= scroller.clientWidth;
       const offset = anchorClientX != null ? anchorClientX - scroller.getBoundingClientRect().left
         : playheadInView ? playheadX : scroller.clientWidth / 2;
-      zoomAnchor.current = { t: (scroller.scrollLeft + offset - live.current.originPx) / px, offset };
+      zoomAnchor.current = { t: (scroller.scrollLeft + offset) / px, offset };
     }
     setZoom(next);
   }, []);
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
     zoomAnchor.current = null;
-    if (anchor && scrollerRef.current) scrollerRef.current.scrollLeft = Math.max(0, anchor.t * pxPerSec + live.current.originPx - anchor.offset);
+    if (anchor && scrollerRef.current) scrollerRef.current.scrollLeft = Math.max(0, anchor.t * pxPerSec - anchor.offset);
   }, [pxPerSec]);
   const zoomBy = (factor, anchorClientX) => {
     const next = clampPxPerSec(live.current.pxPerSec * factor, fit);
@@ -361,12 +373,16 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   // playhead, ruler and horizontal positions are independent of stack order.
   const cueNameCounts = new Map();
   const defaultRows = [
-    ...(sections.length ? [{
+    ...(sections.length || songStartSec > 0 ? [{
       id: 'sections', label: sectionLabel, height: 'h-4', content: (
         <div className={`${ROW_CLS} h-4`} aria-hidden="true">
+          {songStartSec > 0 && (
+            <span className="absolute inset-y-0 left-0 truncate px-1 text-[10px] leading-4 text-port-text-muted"
+              style={{ width: songStartPx }}>Pre-music</span>
+          )}
           {sections.map((section, i) => (
             <span key={`${section.startSec}-${i}`} className="absolute inset-y-0 border-l border-port-border/70 text-[10px] leading-4 text-port-text-muted"
-              style={{ left: section.startSec * pxPerSec, width: Math.max(2, (section.endSec - section.startSec) * pxPerSec) }}>
+              style={{ left: (songStartSec + section.startSec) * pxPerSec, width: Math.max(2, (section.endSec - section.startSec) * pxPerSec) }}>
               {/* The name stays in view while any of its section is. */}
               <span className="sticky left-0 inline-block max-w-full truncate px-1 align-top">{section.label}</span>
             </span>
@@ -376,16 +392,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     }] : []),
     { id: 'shots', label: 'Shots', height: 'h-14', content: (
       <div role="group" aria-label="Shots" className={`${ROW_CLS} h-14`}>
-        {bands.lead.map((block, i) => (
-          <button key={block.sceneId} type="button" data-band="cold-open" onClick={() => onOpenShot?.(block.scene)}
-            aria-label={`Open ${shotName ? shotName(block.scene) : `cold open shot ${i + 1}`}, cold open ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)}`}
-            title={`${shotName ? shotName(block.scene) : `Cold open ${i + 1}`} · before the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
-            className={`absolute inset-y-1 overflow-hidden rounded-sm border border-dashed bg-port-card/60 px-1 pointer-coarse:min-h-11 text-left text-[10px] leading-4 text-port-text-muted ${block.sceneId === activeSceneId ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'}`}
-            style={{ left: (block.startSec - leadSec) * pxPerSec, width: Math.max(2, (block.endSec - block.startSec) * pxPerSec) }}>
-            {(block.endSec - block.startSec) * pxPerSec >= NUMBER_MIN_PX ? `Cold open ${i + 1}` : null}
-          </button>
-        ))}
-        {bands.tail.map((block) => (
+        {tail.map((block) => (
           <span key={block.kind} data-band="ending" role="img" aria-label={`${block.label}, ${formatTimecode(block.startSec)} to ${formatTimecode(block.endSec)} after the song`}
             title={`${block.label} · after the song · ${(block.endSec - block.startSec).toFixed(2)}s`}
             className="absolute inset-y-1 overflow-hidden rounded-sm border border-dashed border-port-border bg-port-card/60 px-1 text-[10px] leading-4 text-port-text-muted"
@@ -422,7 +429,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           const shot = shots[cut.index];
           const across = shots[cut.index + (cut.edge === 'end' ? 1 : -1)];
           // Too tight to grab without covering the clips beside it: zoom in to move this cut.
-          if ([shot, across].some((side) => side && (side.endSec - side.startSec) * pxPerSec < CUT_MIN_CLIP_PX)) return null;
+          if (cutDrag?.id !== cut.id && [shot, across].some((side) => side && (side.endSec - side.startSec) * pxPerSec < CUT_MIN_CLIP_PX)) return null;
           const t = cut.edge === 'end' ? shot.endSec : shot.startSec;
           const dragging = cutDrag?.id === cut.id;
           const name = shotName ? shotName(shot.scene) : `shot ${shot.number}`;
@@ -430,7 +437,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
             <div key={cut.id} role="slider" tabIndex={0} aria-orientation="horizontal"
               aria-label={cut.edge === 'end' ? `Cut after ${name}` : `Start of ${name}`}
               aria-valuemin={round2(cut.minSec)} aria-valuemax={round2(cut.maxSec)} aria-valuenow={round2(t)} aria-valuetext={formatTimecode(t)}
-              title="Drag to move this cut"
+              title={cut.movesSong ? 'Drag to move the song start and all shots on the song' : 'Drag to move this cut'}
               onPointerDown={(event) => onCutDown(event, cut)} onPointerMove={onCutMove}
               onPointerUp={onCutUp} onPointerCancel={(event) => onCutUp(event, true)}
               onKeyDown={(event) => nudgeCut(event, cut)}
@@ -451,7 +458,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       const occurrence = cueNameCounts.get(name) || 0;
       cueNameCounts.set(name, occurrence + 1);
       const isSelectable = selectableRow(row);
-      const { laneCount, items } = layoutCueRow(row, pxPerSec, widthPx);
+      const { laneCount, items } = layoutCueRow(row, pxPerSec, widthPx, songStartSec);
       const rowHeight = isSelectable ? selectableRowHeight(laneCount) : { className: 'h-5', style: undefined };
       const laneItemCls = laneCount > 1
         ? 'top-[calc(var(--cue-lane)*1.75rem+0.125rem)] h-6 pointer-coarse:top-[calc(var(--cue-lane)*3rem+0.125rem)] pointer-coarse:h-11'
@@ -484,8 +491,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     ...(hasSong ? [{
       id: 'song', label: 'Song', height: AUDIO_LAYER_ROW_H, monitorKey: 'song',
       content: wave ? (
-        <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block ${AUDIO_LAYER_ROW_H} text-port-accent/60`} width={durationSec * pxPerSec}
-          viewBox={`0 0 ${durationSec} 1`} preserveAspectRatio="none">
+        <svg aria-hidden="true" data-testid="shot-timeline-waveform" className={`${ROW_CLS} block ${AUDIO_LAYER_ROW_H} text-port-accent/60`} style={{ marginLeft: songStartPx }} width={songDurationSec * pxPerSec}
+          viewBox={`0 0 ${songDurationSec} 1`} preserveAspectRatio="none">
           <path d={wave} fill="currentColor" />
         </svg>
       ) : <div className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`} />,
@@ -494,7 +501,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       id: 'layer:' + layer.id, label: layer.label || 'Audio', height: AUDIO_LAYER_ROW_H, monitorKey: 'layer:' + layer.id, layer,
       content: (
         <div key={layer.id} role="group" aria-label={`Audio layer: ${layer.label || 'Audio'}`} className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`}>
-          <TimelineAudioLayerRow layer={layer} pxPerSec={pxPerSec} durationSec={durationSec} snapPoints={snapPoints}
+          <TimelineAudioLayerRow layer={layer} pxPerSec={pxPerSec} durationSec={songDurationSec} songStartSec={songStartSec} snapPoints={songPoints}
             selected={layer.id === audioLayerId} onSelect={(id, toggle = true) => setAudioLayerId((current) => (toggle && current === id ? null : id))}
             onMove={onEditAudioLayers ? (id, startSec) => editLayer(id, { startSec }) : null}
             onTrim={onEditAudioLayers && !soundtrack ? (id, patch) => editLayer(id, patch) : null} />
@@ -534,8 +541,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       </div>
       <div ref={scrollerRef} data-testid="shot-timeline-scroller" className="relative min-w-0 flex-1 overflow-x-auto overscroll-x-contain">
         {/* Clipped across: a label or handle hanging past the song's end would otherwise scroll a fitted timeline. */}
-        <div className="relative overflow-x-clip" style={{ width: `${leadPx + widthPx + tailPx}px` }}>
-         <div className="relative" style={{ marginLeft: `${leadPx}px`, width: `${widthPx}px` }}>
+        <div className="relative overflow-x-clip" style={{ width: `${widthPx + tailPx}px` }}>
+         <div className="relative" style={{ width: `${widthPx}px` }}>
           {/* The ruler scrubs (touch-none); the tracks under it pan the view. */}
           <div className="relative">
             <div ref={rulerRef} role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(durationSec)} aria-valuenow={0}
@@ -555,7 +562,11 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
                   {tickLabel(t, stepSec)}
                 </span>
               ))}
-              {hasBands && (
+              {musicCues.map(({ id, startSec }) => startSec > 0 && startSec < durationSec && (
+                <span key={id} data-music-cue={id} aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l-2 border-port-accent"
+                  style={{ left: startSec * pxPerSec }} />
+              ))}
+              {endingSec > 0 && (
                 <span data-testid="shot-timeline-total" className="pointer-events-none absolute inset-y-0 z-10 flex items-center whitespace-nowrap bg-port-card/80 px-1 text-[10px] font-medium tabular-nums text-port-text"
                   style={{ left: (durationSec + endingSec) * pxPerSec, transform: 'translateX(-100%)' }}>
                   Total {tickLabel(totalSec, 1)}
@@ -571,7 +582,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       </div>
       </div>
       {selectedLayer && onEditAudioLayers && (
-        <TimelineAudioLayerPanel showVoiceEnhance={!soundtrack} maxVolume={soundtrack ? 1 : undefined} key={selectedLayer.id} layer={selectedLayer} playheadSec={() => timeRef.current}
+        <TimelineAudioLayerPanel showVoiceEnhance={!soundtrack} maxVolume={soundtrack ? 1 : undefined} key={selectedLayer.id} layer={selectedLayer}
+          songStartSec={songStartSec} beforeSong={playhead.beforeSong} playheadSec={() => timeRef.current - songStartSec}
           onChange={(patch) => editLayer(selectedLayer.id, patch)}
           tools={audioLayerTools} onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />
       )}
@@ -605,7 +617,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       })()}
       {off.length > 0 && (
         <div role="group" aria-label="Shots off the timeline" className="flex min-w-0 flex-wrap items-center gap-1 border-t border-port-border px-2 py-1 text-xs">
-          <span className="text-port-text-muted">Off the song's clock</span>
+          <span className="text-port-text-muted">Untimed shots</span>
           {off.map((scene, i) => (
             <button key={scene.sceneId} type="button" onClick={() => onOpenShot?.(scene)} aria-pressed={scene.sceneId === activeSceneId}
               className={`min-h-[44px] rounded border px-2 pointer-fine:sm:min-h-[28px] ${scene.sceneId === activeSceneId ? 'border-port-accent text-port-accent' : 'border-port-border text-port-text'}`}>
@@ -621,14 +633,15 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     <section aria-label="Timeline" className={`absolute inset-0 flex min-w-0 flex-col ${flush ? 'bg-transparent' : 'rounded-lg border border-port-border bg-port-card'}`}>
       {/* Keep room for tracks even when the controls wrap in a short dock. */}
       <div className="min-h-0 overflow-y-auto">
-        <ShotTimelineToolbar recording={recording} fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
+        <ShotTimelineToolbar recording={recording} fitLabel={fitLabel ?? (songStartSec > 0 ? 'Fit the whole video' : undefined)} playhead={playhead}
+          musicStartSec={musicCues.length === 1 ? musicCues[0].startSec : null} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
           onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
-          onNavigateShot={navigateShot} previousShot={previousShot?.scene} nextShot={nextShot?.scene}
+          onNavigateShot={navigateShot} previousShot={previousShot} nextShot={nextShot}
           currentShotNumber={savedShots[viewedIndex]?.number} onArrangeTracks={stack.rows.length > 1 ? stack.open : null}
           onSplitShot={onSplitShot} shotActions={shotActions} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
           boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
           addingLayer={addingLayer || !!editor?.voice.take} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
-        {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
+        {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} songRange={songRange} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
           previewMessage={previewMessage} pointMessage={pointMessage}
           onSetPoint={(edge) => { if (!songClock?.()?.unknownSongOffset) setRangePoint(edge, timeRef.current); }}
           onSelectShot={() => { if (!songClock?.()?.unknownSongOffset) selectShotRange(); }} removal={rangeRemoval}

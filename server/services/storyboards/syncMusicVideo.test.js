@@ -47,6 +47,35 @@ async function linkedProject(scenes = []) {
 const spans = (scenes) => scenes.map((s) => [s.startSec, s.endSec, s.visualIntent]);
 
 describe('sync a music video\'s shots to its storyboard', () => {
+  it('keeps opening times, order and distinct split panels after another storyboard write', async () => {
+    const { project, board } = await linkedProject();
+    const url = `/api/storyboards/${board.id}`;
+    const opening = await request(app).post(`${url}/beats`).send({ title: 'Arrival', beforeSong: true, index: 0 });
+    const beatId = opening.body.beatId;
+    await request(app).post(`${url}/beats/${beatId}/panels`).send({ action: 'Bustling street', seconds: 8 });
+    await request(app).post(`${url}/beats/${beatId}/panels`).send({ action: 'On the bus', seconds: 3 });
+    const get = async () => (await request(app).get(url)).body;
+    const synced = await request(app).post(`/api/storyboards/sync-music-video/${project.id}`).send({ boardUpdatedAt: (await get()).updatedAt });
+    const [first, last, ...song] = synced.body.project.scenes;
+    const lengths = async () => (await get()).beats[0].panels.map(panel => [panel.action, panel.seconds]);
+    await boardEdits.moveProjectSceneEnd(project.id, first.sceneId, { endSec: 7 });
+    expect(await lengths()).toEqual([['Bustling street', 7], ['On the bus', 4]]);
+    await boardEdits.moveProjectSceneEnd(project.id, last.sceneId, { endSec: 12 });
+    const split = await boardEdits.splitProjectScene(project.id, last.sceneId, { atSec: 10 });
+    expect(split.scenes[0].panelId).not.toBe(split.scenes[1].panelId);
+    expect(await lengths()).toEqual([['Bustling street', 7], ['On the bus', 3], ['On the bus', 2]]);
+    await boardEdits.mergeProjectNextScene(project.id, last.sceneId);
+    await boardEdits.reorderProjectScenes(project.id, [last, first, ...song].map(scene => scene.sceneId));
+    expect(await lengths()).toEqual([['On the bus', 5], ['Bustling street', 7]]);
+    await boardEdits.updateScene(project.id, first.sceneId, { preMusic: { durationSec: 8.5, layers: [{ effect: 'room-tone' }] } });
+    expect(await lengths()).toEqual([['On the bus', 5], ['Bustling street', 8.5]]);
+    await request(app).patch(`${url}/panels/${song[0].panelId}`).send({ action: 'A passing train' });
+    const stored = await projects.getProject(project.id);
+    expect(stored.scenes.map(scene => scene.sceneId)).toEqual([last, first, ...song].map(scene => scene.sceneId));
+    expect(stored.scenes[1].preMusic).toMatchObject({ durationSec: 8.5, layers: [{ effect: 'room-tone' }] });
+    expect(stored.scenes[2]).toMatchObject({ startSec: 0, endSec: 5, visualIntent: 'A passing train' });
+  });
+
   // Uniquely catches a successful shot merge being shortened by the panel store's duration cap.
   it('refuses a merged shot the storyboard cannot hold before changing either record', async () => {
     const created = await request(app).post('/api/storyboards').send({ name: 'Long example board' });

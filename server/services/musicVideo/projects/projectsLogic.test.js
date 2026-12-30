@@ -1375,15 +1375,39 @@ it('round-trips lyric overlay visibility without choosing a renderer or changing
 });
 
 describe('shots before the song', () => {
-  // Uniquely catches AI Plan "Replace" wiping a cold open it never plans, or a split cutting one on song time.
-  it('keeps the cold open in front through a re-plan, and will not split it on song time', () => {
+  it('merges playback neighbours on legacy boards with opening shots stored between song shots', () => {
+    const original = { ...baseProject(), scenes: [
+      { sceneId: 'song-a', startSec: 0, endSec: 4, order: 0 },
+      { sceneId: 'a', startSec: 15, endSec: 17, order: 1, videoHistoryId: 'clip-a', preMusic: { durationSec: 2, layers: [{ effect: 'room-tone' }] } },
+      { sceneId: 'song-b', startSec: 4, endSec: 8, order: 2 },
+      { sceneId: 'b', startSec: null, endSec: null, order: 3, videoHistoryId: 'clip-b', preMusic: { durationSec: 3, layers: [{ trackId: 'track', atSec: 1 }] } },
+    ] };
+    const snapshot = structuredClone(original);
+    const merged = mergeNextScene(original, 'a');
+    expect(merged.project.scenes.map(scene => scene.sceneId)).toEqual(['song-a', 'a', 'song-b']);
+    expect(merged.scene).toMatchObject({ sceneId: 'a', startSec: 15, endSec: 17, videoHistoryId: 'clip-a',
+      preMusic: { durationSec: 5, layers: [{ effect: 'room-tone', durationSec: 2 }, { trackId: 'track', atSec: 3 }] } });
+    expect(merged.scene.takes.map(take => take.assetId)).toEqual(['clip-a', 'clip-b']);
+    expect(mergePreviousScene(original, 'song-b').scene).toMatchObject({ sceneId: 'song-b', startSec: 0, endSec: 8 });
+    expect(() => mergePreviousScene(original, 'song-a')).toThrow(expect.objectContaining({ code: 'MUSIC_VIDEO_MERGE_PRE_MUSIC' }));
+    const reordered = reorderScenes(original, ['song-a', 'b', 'song-b', 'a']);
+    expect(reordered.scenes[3]).toMatchObject({ sceneId: 'a', preMusic: { durationSec: 2 }, startSec: 15, endSec: 17 });
+    expect(original).toEqual(snapshot);
+  });
+
+  // Uniquely catches AI Plan "Replace" wiping a cold open it never plans, or a split introducing song timing.
+  it('keeps the opening in front through a re-plan and splits it without moving song timing', () => {
     const { project: added, scene } = addScene(baseProject(), { startSec: 0, endSec: 4, prompt: 'Booth operator presses play' });
     const { project: marked, updated } = applySceneUpdate(added, scene.sceneId, { preMusic: { durationSec: 3, layers: [{ effect: 'play-button', atSec: 2.6 }] } });
     expect(updated.preMusic).toEqual({ durationSec: 3, clipVolume: null, layers: [{ effect: 'play-button', atSec: 2.6, durationSec: null, volume: 1 }] });
     const { project: replanned, scenes } = replaceScenes(marked, [{ startSec: 0, endSec: 6, prompt: 'Rink lights' }]);
     expect(replanned.scenes.map((s) => [s.sceneId === scene.sceneId, s.order, !!s.preMusic])).toEqual([[true, 0, true], [false, 1, false]]);
     expect(scenes.map((s) => s.prompt)).toEqual(['Rink lights']);
-    expect(() => splitScene(replanned, scene.sceneId, { atSec: 1 })).toThrow(/no song time to split/);
+    const split = splitScene(replanned, scene.sceneId, { atSec: 1 });
+    expect(split.scenes.map(piece => piece.preMusic.durationSec)).toEqual([1, 2]);
+    expect(split.scenes[0]).toMatchObject({ sceneId: scene.sceneId, preMusic: { layers: [] } });
+    expect(split.scenes[1]).toMatchObject({ startSec: null, endSec: null, preMusic: { layers: [{ effect: 'play-button', atSec: 1.6 }] } });
+    expect(split.project.scenes[2]).toMatchObject({ sceneId: scenes[0].sceneId, startSec: 0, endSec: 6 });
     expect(() => reorderScenes(replanned, [scenes[0].sceneId, scene.sceneId]))
       .toThrow(expect.objectContaining({ code: 'MUSIC_VIDEO_REORDER_PRE_MUSIC' }));
     expect(() => mergeNextScene(replanned, scene.sceneId))
@@ -1596,6 +1620,17 @@ describe('a shot that returns to another shot\'s clip', () => {
     expect(next).toMatchObject({ videoHistoryId: 'long-clip', referenceImageId: 'long-still.png', offsetFrames: 8 * 24 });
     expect(next).not.toHaveProperty('sourceTake');
     expect(next.takes.map((take) => take.assetId).sort()).toEqual(['long-clip', 'long-still.png']);
+  });
+
+  it('splits an opening return at its own in-point and keeps both windows when the source is removed', () => {
+    const source = shot('src', null, null, { preMusic: { durationSec: 3 }, videoHistoryId: 'source-clip' });
+    const later = shot('return', null, null, { order: 1, preMusic: { durationSec: 5 }, sourceTake: { sceneId: 'src', offsetSec: 1.25 } });
+    const split = splitScene({ scenes: [source, later] }, 'return', { atSec: 5 });
+    expect(split.scenes.map(scene => scene.sourceTake.offsetSec)).toEqual([1.25, 3.25]);
+    const rejoined = mergePreviousScene(split.project, split.scenes[1].sceneId);
+    expect(rejoined.scene).toMatchObject({ sourceTake: later.sourceTake, preMusic: { durationSec: 5 } });
+    const removed = removeScene(split.project, 'src');
+    expect(removed.scenes.map(scene => [scene.videoHistoryId, scene.offsetFrames])).toEqual([['source-clip', 30], ['source-clip', 78]]);
   });
 
   it('keeps its link when the clip\'s shot stays', () => {

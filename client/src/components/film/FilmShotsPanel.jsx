@@ -1,3 +1,4 @@
+import { filmShotLabel } from './filmShotLabel.js';
 import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 // Shots rail panel, split out of FilmWorkspace.jsx.
 
@@ -194,7 +195,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
                 <span className="col-span-2 col-start-2 row-start-2 min-w-0 truncate @[26rem]:col-span-1 @[26rem]:col-start-3 @[26rem]:row-start-1" title={`${item.sceneId} · ${item.direction || item.heading}`}>
-                  <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
+                  <strong className="font-semibold">{filmShotLabel(item)}</strong> · {item.direction || item.heading}
                 </span>
                 <span className="col-start-3 row-start-1 flex min-w-0 flex-wrap items-center justify-end gap-1 @[26rem]:col-start-4 @[26rem]:shrink-0 @[26rem]:flex-nowrap">
                   {rendering.has(item.sceneId) && (

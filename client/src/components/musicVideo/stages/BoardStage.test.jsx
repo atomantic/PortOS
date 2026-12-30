@@ -63,6 +63,19 @@ it('fixes a shot reference from the board and refreshes the check-in', async () 
 describe('BoardStage scene filter', () => {
   const scenes = [scene(1), scene(2, { videoHistoryId: null }), scene(3)];
 
+  it('lists opening spans in play order and continues numbering into the song without changing stored labels', () => {
+    const first = scene(1, { label: 'Shot 1' });
+    const cold = scene(2, { preMusic: { durationSec: 8 }, startSec: null, endSec: null });
+    renderBoard(board([first, cold]));
+    const grid = screen.getByLabelText('Storyboard thumbnails');
+    const [a, b] = within(grid).getAllByRole('button');
+    expect(a).toHaveAccessibleName('Open Cold open 1 · Part 2');
+    expect(a).toHaveTextContent('8.00s · 0:00.00–0:08.00');
+    expect(b).toHaveAccessibleName('Open Shot 2');
+    expect(b).toHaveTextContent('3.00s · 0:08.00–0:11.00');
+    expect(first.label).toBe('Shot 1');
+  });
+
   it('filters the board to frames that are out of date', () => {
     const stale = scene(1, { takes: [{ kind: 'image', assetId: 'f.png', dependencyState: { status: 'stale', reasons: ['Location changed'] } }] });
     renderBoard(board([stale, scene(2), scene(3)]), '/?scenes=stale-frame');

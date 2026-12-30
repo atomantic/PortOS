@@ -1,5 +1,6 @@
 // Stage preview and Guide panels, split out of FilmWorkspace.jsx.
 
+import { filmShotLabel } from './filmShotLabel.js';
 import { useCallback, useMemo, useRef } from 'react';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { Box, ChevronLeft, ChevronRight, Orbit, Pause, Play } from '../icons';
@@ -81,8 +82,8 @@ export function FilmStagePanel({
     <div className="flex h-full min-h-0 flex-col bg-port-bg/30">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 font-mono font-semibold text-port-accent">
-            S{shot.section} · {shot.sceneId}
+          <span className="shrink-0 font-mono font-semibold text-port-accent" title={shot.sceneId}>
+            S{shot.section} · {filmShotLabel(shot)}
           </span>
           <h3 className="min-w-0 truncate text-xs font-semibold text-port-text" title={shot.heading}>
             {shot.heading}
