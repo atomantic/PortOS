@@ -8,7 +8,7 @@ vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: async () => {
   return { cos: { tasks: world.tasks }, user: { tasks: [] } };
 } }));
 const { updateSchedule, loadSchedule } = await import('./taskScheduleStore.js');
-const { claimOnDemandRequest, settleOnDemandRequest, getOnDemandHandoffs } = await import('./onDemandHandoff.js');
+const { claimOnDemandRequest, settleOnDemandRequest, getOnDemandHandoffs, requeueStitchOnDemandRequest } = await import('./onDemandHandoff.js');
 const request = { id: 'demand-one', taskType: 'security', burn: { maintenanceRunId: 'maint-one', stepId: 'step-one' } };
 beforeEach(async () => {
   world.tasks = []; world.fail = false;
@@ -118,4 +118,49 @@ it.each([
   vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
   expect((await getOnDemandHandoffs())[refill.id]).toBeUndefined();
   expect((await loadSchedule()).onDemandRequests).toEqual([refill]);
+});
+
+it('requeues only an explicit Stitch claim with a verified dead owner and no accepted model task, preserving every request field', async () => {
+  const stitch = { id: 'demand-stitch', appId: 'portos', taskType: 'stitch-evaluation', origin: 'user',
+    providerOverride: { provider: 'splash', model: 'inkling2-mini' }, requestedAt: '2026-10-10T10:10:10Z' };
+  const accepted = { ...stitch, id: 'demand-accepted' };
+  const finished = { ...stitch, id: 'demand-finished' };
+  await updateSchedule(async schedule => {
+    schedule.onDemandRequests = [stitch, accepted, finished];
+    return { changed: true };
+  });
+  for (const request of [stitch, accepted, finished]) await claimOnDemandRequest(request.id);
+  await updateSchedule(async schedule => {
+    for (const claim of Object.values(schedule.onDemandHandoffs)) {
+      claim.owner = 'previous-process'; claim.ownerPid = 2147483647;
+    }
+    return { changed: true };
+  });
+  world.tasks = [
+    { id: 'wrong-app', metadata: { stitchOnDemandRequestId: stitch.id, app: 'another', analysisType: 'stitch-evaluation', stitchEvaluationId: 'wrong' } },
+    { id: 'accepted-model', metadata: { stitchOnDemandRequestId: accepted.id, app: accepted.appId, analysisType: 'stitch-evaluation', stitchEvaluationId: 'owned' } },
+    { id: `preflight-${finished.id}`, status: 'completed', metadata: { preflight: { requestId: finished.id, appId: finished.appId, taskType: finished.taskType, phase: 'done' } } },
+  ];
+  vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
+  world.fail = true;
+  await expect(getOnDemandHandoffs()).rejects.toThrow('unreadable tasks');
+  expect((await loadSchedule()).onDemandRequests).toEqual([]);
+  world.fail = false;
+  const results = await getOnDemandHandoffs();
+  expect(results[stitch.id]).toBeUndefined();
+  expect(results[accepted.id]).toMatchObject({ status: 'accepted', taskId: 'accepted-model' });
+  expect(results[finished.id]).toMatchObject({ status: 'refused' });
+  expect((await loadSchedule()).onDemandRequests).toEqual([stitch]);
+  await getOnDemandHandoffs();
+  expect((await loadSchedule()).onDemandRequests).toEqual([stitch]);
+});
+
+it('requeues a temporary held live Stitch claim only by exact owner and token', async () => {
+  const stitch = { id: 'demand-stitch', appId: 'portos', taskType: 'stitch-evaluation', origin: 'user' };
+  await updateSchedule(async schedule => { schedule.onDemandRequests = [stitch]; return { changed: true }; });
+  const claim = await claimOnDemandRequest(stitch.id);
+  expect(await requeueStitchOnDemandRequest({ ...claim, token: 'wrong' })).toBe(false);
+  expect(await requeueStitchOnDemandRequest(claim)).toBe(true);
+  expect(await requeueStitchOnDemandRequest(claim)).toBe(false);
+  expect((await loadSchedule()).onDemandRequests).toEqual([stitch]);
 });

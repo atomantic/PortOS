@@ -16,6 +16,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => ({
   getActiveApps: vi.fn(),
   preflightStitchEvaluationRequest: vi.fn(async () => false),
+  reserveStitchActivity: vi.fn(),
+  releaseStitchActivity: vi.fn(async () => {}),
+  requeueStitchOnDemandRequest: vi.fn(async () => true),
   abandonStitchEvaluation: vi.fn(async () => true),
   isImprovementEnabled: vi.fn(() => true),
   loadState: vi.fn(async () => ({ stats: {} })),
@@ -45,13 +48,15 @@ const mocks = vi.hoisted(() => ({
   settleOnDemandRequest: vi.fn(async () => true),
 }));
 
-vi.mock('./onDemandHandoff.js', () => ({
+vi.mock('./onDemandHandoff.js', async importOriginal => ({
+  ...(await importOriginal()),
   reconcileOnDemandHandoffs: vi.fn(async () => {}),
   claimOnDemandRequest: vi.fn(async (id) => { const request = await mocks.clearOnDemandRequest(id); return request ? { request, token: id } : null; }),
   settleOnDemandRequest: mocks.settleOnDemandRequest,
+  requeueStitchOnDemandRequest: mocks.requeueStitchOnDemandRequest,
 }));
 
-vi.mock('./stitchBrowser/automation.js', () => ({ preflightStitchEvaluationRequest: mocks.preflightStitchEvaluationRequest, beginStitchManualRankHandoff: () => () => {} }));
+vi.mock('./stitchBrowser/automation.js', () => ({ preflightStitchEvaluationRequest: mocks.preflightStitchEvaluationRequest, beginStitchManualRankHandoff: () => () => {}, reserveStitchActivity: mocks.reserveStitchActivity }));
 vi.mock('./stitchBrowser/evaluationTask.js', () => ({ abandonStitchEvaluation: mocks.abandonStitchEvaluation }));
 vi.mock('./apps.js', () => ({ getActiveApps: (...a) => mocks.getActiveApps(...a) }));
 vi.mock('./cos/cosState.js', () => ({
@@ -134,6 +139,8 @@ const appRequest = (overrides = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.preflightStitchEvaluationRequest.mockResolvedValue(false);
+  mocks.reserveStitchActivity.mockImplementation(() => Object.assign(mocks.releaseStitchActivity, { run: fn => fn() }));
   mocks.isImprovementEnabled.mockReturnValue(true);
   mocks.loadState.mockResolvedValue({ stats: {} });
   mocks.withStateLock.mockImplementation(async (fn) => fn());
@@ -933,7 +940,7 @@ it('persists the exact one-use manual Stitch task when capacity changes after pr
   const { spawned, adapter } = dequeueAdapter();
   await drainOnDemandRequests({ state: STATE }, { ...adapter, canSpawn: () => false });
   expect(mocks.clearOnDemandRequest).toHaveBeenCalledExactlyOnceWith(request.id);
-  expect(mocks.addTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: task.id, status: 'pending', metadata: expect.objectContaining({ stitchEvaluationId: 'exact-prepared-input', onDemand: true }) }), 'internal', expect.objectContaining({ suppressDequeue: true }));
+  expect(mocks.addTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: task.id, status: 'pending', metadata: expect.objectContaining({ stitchEvaluationId: 'exact-prepared-input', onDemand: true, stitchOnDemandRequestId: request.id }) }), 'internal', expect.objectContaining({ suppressDequeue: true }));
   expect(spawned).toEqual([]);
   expect(mocks.abandonStitchEvaluation).not.toHaveBeenCalled();
   expect(mocks.finishPreflightDispatch).toHaveBeenCalledWith(expect.any(String), 'persisted-1');
@@ -973,4 +980,32 @@ describe.each(ENGINES)('%s — explicit Stitch evaluation feedback', (_name, mak
     expect(mocks.addTask).not.toHaveBeenCalled();
     expect(spawned).toEqual([]);
   });
+});
+
+it('does not claim a ready explicit Stitch request when maintenance wins the handoff', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation' });
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  mocks.reserveStitchActivity.mockImplementationOnce(() => { throw Object.assign(new Error('Maintenance'), { code: 'MAINTENANCE_HELD' }); });
+  const { adapter } = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, adapter);
+  expect(mocks.clearOnDemandRequest).not.toHaveBeenCalled();
+  expect(mocks.prepareManagedAppImprovementTask).not.toHaveBeenCalled();
+  expect(mocks.recordExecution).not.toHaveBeenCalled();
+  expect(mocks.finishPreflightCard).not.toHaveBeenCalled();
+  expect(mocks.reportPreflightStep).toHaveBeenCalledWith('preflight-req-1', 'prepare', expect.objectContaining({ detail: expect.stringContaining('stays queued') }));
+});
+
+it('requeues a claimed explicit Stitch request on a temporary deferral without counting execution', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation' });
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task: null, skip: { gate: 'stitch-evaluation-deferred', reason: 'stitch-evaluation-maintenance' } });
+  const { adapter } = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, adapter);
+  expect(mocks.requeueStitchOnDemandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request }));
+  expect(mocks.settleOnDemandRequest).not.toHaveBeenCalled();
+  expect(mocks.recordExecution).not.toHaveBeenCalled();
+  expect(mocks.finishPreflightCard).not.toHaveBeenCalled();
+  expect(mocks.releaseStitchActivity).toHaveBeenCalledOnce();
 });

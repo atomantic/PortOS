@@ -613,6 +613,29 @@ describe('cosTaskStore.addTask', () => {
     expect(isScheduledClaimTask(reloaded)).toBe(true);
   });
 
+  it('preserves explicit Stitch request provenance in the stored model task', async () => {
+    const task = await addTask({ id: 'sys-stitch-manual', description: 'Evaluate Stitch cohort', status: 'pending',
+      priority: 'HIGH', taskType: 'internal', metadata: { app: 'portos', analysisType: 'stitch-evaluation',
+        stitchEvaluationId: 'prepared-id', stitchOnDemandRequestId: 'demand-original' } }, 'internal', { raw: true });
+    expect((await getTaskById(task.id)).metadata).toMatchObject({
+      app: 'portos', analysisType: 'stitch-evaluation', stitchEvaluationId: 'prepared-id', stitchOnDemandRequestId: 'demand-original',
+    });
+  });
+
+  it('keeps one immutable progress card per request even when its headline changes or the card is already closed', async () => {
+    const card = requestId => ({ id: `preflight-${requestId}`, description: 'Preparing Stitch evaluation: Waiting for a free task slot',
+      status: 'in_progress', priority: 'HIGH', taskType: 'internal',
+      metadata: { app: 'portos', analysisType: 'stitch-evaluation', preflight: { requestId } } });
+    const first = await addTask(card('demand-card-one'), 'internal', { raw: true });
+    await updateTask(first.id, { description: 'Preparing Stitch evaluation: Building the task and its prompt' }, 'internal');
+    expect(await addTask(card('demand-card-one'), 'internal', { raw: true })).toMatchObject({ id: first.id, duplicate: true });
+    const second = await addTask(card('demand-card-two'), 'internal', { raw: true });
+    expect(second.id).toBe('preflight-demand-card-two');
+    await updateTask(first.id, { status: 'completed' }, 'internal');
+    expect(await addTask(card('demand-card-one'), 'internal', { raw: true })).toMatchObject({ id: first.id, duplicate: true, status: 'completed' });
+    expect(await getTaskById(`${first.id}-dup2`)).toBeNull();
+  });
+
   it.each([false, true])('does not replay a completed scheduled swarm slot, including older stored history (outside working set=%s)', async oldHistory => {
     const tick = '2026-06-01T07:00:00.000Z';
     const id = `sys-claim-batch-portos-${Date.parse(tick).toString(36)}`;

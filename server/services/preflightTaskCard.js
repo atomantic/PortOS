@@ -31,6 +31,7 @@ import { addTask, getTaskById, updateTask } from './cos/cosTaskStore.js';
 import { isUserOriginRequest } from './taskScheduleConstants.js';
 import { isPreflightActive } from './preflightActivity.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
+import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
 
 /**
  * How long a card may sit `in_progress` before the orphan sweep calls it
@@ -264,7 +265,7 @@ export function isStalePreflightCard(task, now = Date.now()) {
  * The schedule queue prevents a queued receipt being claimed during the check.
  * Historical cards without local ownership evidence are retained on every peer.
  */
-export async function closeStalePreflightCard(task, now = Date.now()) {
+export async function closeStalePreflightCard(task, now = Date.now(), { bootRecovery = false } = {}) {
   if (!task?.id || isPreflightActive(task.id)) return false;
   const { updateSchedule } = await import('./taskScheduleStore.js');
   return updateSchedule(async schedule => {
@@ -273,14 +274,19 @@ export async function closeStalePreflightCard(task, now = Date.now()) {
     const local = isTruthyMeta(current?.metadata?.machineLocal);
     const requests = schedule.onDemandRequests;
     const handoffs = schedule.onDemandHandoffs;
-    if (!local || current.status !== 'in_progress' || !preflight?.requestId || !isStalePreflightCard(current, now)
+    if (!local || current.status !== 'in_progress' || !preflight?.requestId || (!bootRecovery && !isStalePreflightCard(current, now))
       || (requests != null && !Array.isArray(requests))
       || (handoffs != null && (typeof handoffs !== 'object' || Array.isArray(handoffs)))
       || requests?.some(request => request.id === preflight.requestId)
       || handoffs?.[preflight.requestId]?.status === 'preparing' || isPreflightActive(task.id)) {
       return { result: false, changed: false };
     }
-    const result = await closeReadPreflight(task.id, preflight, { outcome: 'interrupted', expectedTask: {
+    const handoff = handoffs?.[preflight.requestId];
+    const acceptedTaskId = preflight.taskType === STITCH_EVALUATION_TASK_TYPE && handoff?.status === 'accepted'
+      && handoff.request?.id === preflight.requestId && handoff.request?.appId === preflight.appId
+      && handoff.request?.taskType === preflight.taskType ? handoff.taskId : null;
+    const result = await closeReadPreflight(task.id, acceptedTaskId ? applyPreflightStep(preflight, 'dispatch') : preflight, {
+      outcome: acceptedTaskId ? 'handed-off' : 'interrupted', resultTaskId: acceptedTaskId, expectedTask: {
       description: current.description, priority: current.priority, metadata: current.metadata,
     } });
     return { result: !!result && !result.error && !result.statusChanged, changed: false };

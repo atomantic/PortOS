@@ -1,4 +1,4 @@
-/** Durable handoff for asynchronous quota and maintenance requests. A nonce fences
+/** Durable handoff for asynchronous quota, maintenance and explicit Stitch requests. A nonce fences
  * settlement, while only a proven missing owner PID permits crash reconciliation.
  * Live or ambiguous owners never expire. All transitions share the schedule queue.
  *
@@ -9,11 +9,17 @@ import { isPidConfirmedDead } from '../lib/processLiveness.js';
 import { randomUUID } from 'node:crypto';
 import { loadSchedule, updateSchedule } from './taskScheduleStore.js';
 import { stepProvenance } from '../lib/scheduledStepOrigin.js';
-import { isRefillRequest } from './taskScheduleConstants.js';
+import { isRefillRequest, isUserOriginRequest } from './taskScheduleConstants.js';
+import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
 
 const owner = randomUUID();
 const ownerPid = process.pid;
 const SETTLED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const isDurableStitchRequest = request => request?.taskType === STITCH_EVALUATION_TASK_TYPE && isUserOriginRequest(request);
+export const matchesOnDemandHandoffTask = (task, request) => isDurableStitchRequest(request)
+  ? task?.metadata?.stitchOnDemandRequestId === request.id && task.metadata?.app === request.appId
+    && task.metadata?.analysisType === STITCH_EVALUATION_TASK_TYPE && Boolean(task.metadata?.stitchEvaluationId)
+  : stepProvenance(task?.metadata).requestId === request.id;
 
 // ESRCH is proof of absence, unlike a different nonce or elapsed time. A reused
 // PID conservatively remains held; permission/probe errors are not proof of death.
@@ -50,6 +56,19 @@ export async function settleOnDemandRequest(claim, { taskId = null, reason = nul
   });
 }
 
+/** Return a temporarily held explicit Stitch request to the original queue.
+ * Never mint a new id, and never requeue an accepted or foreign claim. */
+export async function requeueStitchOnDemandRequest(claim) {
+  return updateSchedule(async schedule => {
+    const current = schedule.onDemandHandoffs?.[claim.request.id];
+    if (current?.token !== claim.token || current.owner !== owner || current.ownerPid !== ownerPid
+      || current.status !== 'preparing' || !isDurableStitchRequest(current.request)) return { result: false, changed: false };
+    delete schedule.onDemandHandoffs[claim.request.id];
+    if (!(schedule.onDemandRequests ??= []).some(request => request.id === claim.request.id)) schedule.onDemandRequests.unshift(current.request);
+    return { result: true, changed: true };
+  });
+}
+
 /** Reconcile only proven dead owners. Reads of task storage must succeed, then
  * liveness is rechecked under the schedule queue before changing the claim. */
 export async function reconcileOnDemandHandoffs() {
@@ -70,7 +89,27 @@ export async function reconcileOnDemandHandoffs() {
         changed = true;
         continue;
       }
-      const task = tasks.find(entry => stepProvenance(entry.metadata).requestId === claim.request.id);
+      const task = tasks.find(entry => matchesOnDemandHandoffTask(entry, claim.request));
+      // A Stitch preflight reads and screens recommendations, but dispatches no
+      // Starts. If it died before accepting a model task, replay the original
+      // owner request using fresh evidence, never the process-local snapshot.
+      const terminalCard = isDurableStitchRequest(claim.request) && tasks.find(entry => entry.id === `preflight-${claim.request.id}`
+        && entry.status === 'completed' && entry.metadata?.preflight?.requestId === claim.request.id
+        && entry.metadata.preflight.appId === claim.request.appId && entry.metadata.preflight.taskType === claim.request.taskType
+        && ['done', 'failed'].includes(entry.metadata.preflight.phase));
+      if (terminalCard && !task) {
+        const resultTaskId = terminalCard.metadata.preflight.resultTaskId ?? null;
+        Object.assign(claim, { status: resultTaskId ? 'accepted' : 'refused', taskId: resultTaskId,
+          reason: resultTaskId ? null : 'Request already finished before the server restarted.', settledAt: new Date().toISOString() });
+        changed = true;
+        continue;
+      }
+      if (isDurableStitchRequest(claim.request) && !task) {
+        delete schedule.onDemandHandoffs[claim.request.id];
+        if (!(schedule.onDemandRequests ??= []).some(request => request.id === claim.request.id)) schedule.onDemandRequests.unshift(claim.request);
+        changed = true;
+        continue;
+      }
       Object.assign(claim, { status: task ? 'accepted' : 'interrupted', taskId: task?.id ?? null,
         reason: task ? null : 'Server restarted during request preparation; start the check again.', settledAt: new Date().toISOString() });
       changed = true;
