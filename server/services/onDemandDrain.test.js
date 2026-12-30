@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getActiveApps: vi.fn(),
+  preflightStitchEvaluationRequest: vi.fn(async () => false),
+  abandonStitchEvaluation: vi.fn(async () => true),
   isImprovementEnabled: vi.fn(() => true),
   loadState: vi.fn(async () => ({ stats: {} })),
   saveState: vi.fn(async () => {}),
@@ -49,6 +51,8 @@ vi.mock('./onDemandHandoff.js', () => ({
   settleOnDemandRequest: mocks.settleOnDemandRequest,
 }));
 
+vi.mock('./stitchBrowser/automation.js', () => ({ preflightStitchEvaluationRequest: mocks.preflightStitchEvaluationRequest, beginStitchManualRankHandoff: () => () => {} }));
+vi.mock('./stitchBrowser/evaluationTask.js', () => ({ abandonStitchEvaluation: mocks.abandonStitchEvaluation }));
 vi.mock('./apps.js', () => ({ getActiveApps: (...a) => mocks.getActiveApps(...a) }));
 vi.mock('./cos/cosState.js', () => ({
   isImprovementEnabled: (...a) => mocks.isImprovementEnabled(...a),
@@ -893,6 +897,62 @@ it('settles an automated Stitch maintenance request as held with no fake executi
   expect(mocks.recordExecution).not.toHaveBeenCalled();
   expect(mocks.addTask).not.toHaveBeenCalled();
   expect(mocks.settleOnDemandRequest).toHaveBeenCalledWith(expect.objectContaining({ request }), { taskId: null, reason: 'Stitch evaluation is held by the app cooldown or an active batch. No evaluation was dispatched.' });
+});
+
+
+it('retains the original manual Stitch request while ranks prepare and drains it once when ready', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation' });
+  const other = appRequest({ id: 'another-request', taskType: 'code-quality' });
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true }, 'code-quality': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request, other]);
+  mocks.preflightStitchEvaluationRequest.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  mocks.clearOnDemandRequest.mockImplementation(async id => id === request.id ? request : other);
+  const first = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, first.adapter);
+  expect(mocks.clearOnDemandRequest).not.toHaveBeenCalledWith(request.id);
+  expect(mocks.clearOnDemandRequest).toHaveBeenCalledWith(other.id);
+  expect(mocks.prepareManagedAppImprovementTask).not.toHaveBeenCalledWith('stitch-evaluation', expect.anything(), expect.anything(), expect.anything());
+  expect(first.spawned).toHaveLength(1);
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  const second = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, second.adapter);
+  expect(mocks.clearOnDemandRequest).toHaveBeenCalledWith(request.id);
+  expect(second.spawned).toHaveLength(1);
+  expect(mocks.recordExecution.mock.calls.filter(([type]) => type === 'task:stitch-evaluation')).toEqual([['task:stitch-evaluation', APP.id]]);
+});
+
+
+it('persists the exact one-use manual Stitch task when capacity changes after preparation, without emitting a spawn', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation' });
+  const task = { id: 'one-use-stitch', status: 'pending', priority: 'HIGH', metadata: { app: APP.id, analysisType: 'stitch-evaluation', stitchEvaluationId: 'exact-prepared-input' } };
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  mocks.clearOnDemandRequest.mockResolvedValue(request);
+  mocks.preflightStitchEvaluationRequest.mockResolvedValue(false);
+  mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task, pendingPerpetualDispatch: null });
+  const { spawned, adapter } = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, { ...adapter, canSpawn: () => false });
+  expect(mocks.clearOnDemandRequest).toHaveBeenCalledExactlyOnceWith(request.id);
+  expect(mocks.addTask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: task.id, status: 'pending', metadata: expect.objectContaining({ stitchEvaluationId: 'exact-prepared-input', onDemand: true }) }), 'internal', expect.objectContaining({ suppressDequeue: true }));
+  expect(spawned).toEqual([]);
+  expect(mocks.abandonStitchEvaluation).not.toHaveBeenCalled();
+  expect(mocks.finishPreflightDispatch).toHaveBeenCalledWith(expect.any(String), 'persisted-1');
+});
+
+it('retires only the unused prepared Stitch input if normal pending persistence rejects it as a duplicate', async () => {
+  const request = appRequest({ taskType: 'stitch-evaluation' });
+  const task = { id: 'unused-stitch', status: 'pending', priority: 'HIGH', metadata: { app: APP.id, analysisType: 'stitch-evaluation', stitchEvaluationId: 'unused-prepared-input' } };
+  mocks.loadSchedule.mockResolvedValue({ tasks: { 'stitch-evaluation': { enabled: true } } });
+  mocks.getOnDemandRequests.mockResolvedValue([request]);
+  mocks.clearOnDemandRequest.mockResolvedValue(request);
+  mocks.preflightStitchEvaluationRequest.mockResolvedValue(false);
+  mocks.prepareManagedAppImprovementTask.mockResolvedValue({ task, pendingPerpetualDispatch: null });
+  mocks.addTask.mockResolvedValue({ id: 'another-existing-task', duplicate: true, status: 'pending', metadata: { stitchEvaluationId: 'another-prepared-input' } });
+  const { spawned, adapter } = dequeueAdapter();
+  await drainOnDemandRequests({ state: STATE }, { ...adapter, canSpawn: () => false });
+  expect(spawned).toEqual([]);
+  expect(mocks.abandonStitchEvaluation).toHaveBeenCalledExactlyOnceWith(task);
+  expect(mocks.finishPreflightCard).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ reason: 'existing-task' }));
 });
 
 describe.each(ENGINES)('%s — explicit Stitch evaluation feedback', (_name, makeAdapter) => {

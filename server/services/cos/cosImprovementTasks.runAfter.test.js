@@ -914,6 +914,38 @@ describe('Stitch completion-relative cron hold', () => {
     expect(preparations).toBe(3);
   });
 
+  it('holds a rank-preparing clock occurrence without blocking another due improvement and queues it after readiness', async () => {
+    const type = 'stitch-evaluation';
+    install({ [type]: daily(10), 'feature-ideas': { ...daily(10), runAfter: [] } });
+    let preparing = true;
+    const generate = f.prepare;
+    f.prepare = async (...args) => args[0] === type && preparing
+      ? { task: null, skip: { gate: 'stitch-evaluation-deferred', reason: 'stitch-evaluation-preparing' } }
+      : generate(...args);
+    await tick('01T10:00');
+    expect(active()).toEqual(['feature-ideas']);
+    expect(record(type)).toMatchObject({ heldSlotAt: '2026-06-01T10:00:00.000Z' });
+    expect(record(type).lastSkipAt).toBeUndefined();
+    preparing = false;
+    await tick('01T10:09');
+    expect(active()).toContain(type);
+    expect(record(type)).toMatchObject({ count: 1, lastRun: '2026-06-01T10:09:00.000Z' });
+  });
+
+  it('leaves a manual Stitch request to its durable Priority 0 preflight instead of stealing it in idle review', async () => {
+    const type = 'stitch-evaluation';
+    install({ [type]: { type: 'on-demand', enabled: true } });
+    const request = { id: 'manual-stitch-ranks', taskType: type, appId: APP, origin: 'user', requestedAt: '2026-06-30T10:00:00.000Z' };
+    const schedule = JSON.parse(readFileSync(schedulePath(), 'utf8'));
+    writeFileSync(schedulePath(), JSON.stringify({ ...schedule, onDemandRequests: [request] }));
+    at('30T10:00');
+    expect((await taskSchedule.getOnDemandRequests()).map(row => row.id)).toContain(request.id);
+    await (await import('../appActivity.js')).updateAppActivity(APP, { activeAgentId: null, lastReviewedAt: null });
+    expect((await generateIdleReviewTask(f.state, { isAppEligible: app => app.id === APP })).task).toBeNull();
+    expect((await taskSchedule.getOnDemandRequests()).map(row => row.id)).toContain(request.id);
+    expect(record(type)).toBeUndefined();
+  });
+
   it('preserves a due occurrence first encountered by idle review', async () => {
     const type = 'stitch-evaluation';
     install({ [type]: { type: 'cron', cronExpression: '0 */2 * * *', enabled: true } });

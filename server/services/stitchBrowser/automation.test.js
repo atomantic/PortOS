@@ -634,13 +634,13 @@ describe('app-wide scheduled evaluator', () => {
     { workspaceId: binding.workspaceId, insightId: 'insight-1', assessmentId: 'item-2', rationale: 'Smaller aligned scope' },
     { workspaceId: binding.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Already delivered' },
   ] };
-  const setupEvaluation = async (dryRun = true, { policy = 'balanced', risk = 'LOW', screen = vi.fn(async () => ({ ok: true, safe: true })), maxChars = 100_000, planFor = plan } = {}) => {
+  const setupEvaluation = async (dryRun = true, { policy = 'balanced', risk = 'LOW', screen = vi.fn(async () => ({ ok: true, safe: true })), maxChars = 100_000, planFor = plan, ...overrides } = {}) => {
     candidates[1].insightId = 'insight-1';
     const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo',
       loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
     const discover = vi.fn(async () => ({ workspaces: [workspace] }));
     readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, 'CREATE_SUGGESTIONS', risk, planFor));
-    service = setup({ discover, screenSelectedPlans: (selected, specs) => screenSelectedStitchPlans(selected, specs, { screen, getLimit: async () => maxChars }), resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }) });
+    service = setup({ discover, screenSelectedPlans: (selected, specs) => screenSelectedStitchPlans(selected, specs, { screen, getLimit: async () => maxChars }), resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }), ...overrides });
     await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
     await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, policy, bindings: [binding] });
     return discover;
@@ -762,6 +762,228 @@ describe('app-wide scheduled evaluator', () => {
     expect(app.lastDecisions[0]).toMatchObject({ chosenRisk: 'HIGH', recommendedRisk: 'LOW', outcome: 'started' });
     expect(screen).toHaveBeenCalledTimes(1);
   });
+  const unrankedMetadata = async (entry, options, selectedLoop = null) => {
+    const metadata = metadataFor(entry, options);
+    if (!selectedLoop || entry.loopId === selectedLoop) metadata.cohort = metadata.cohort.map(item => ({
+      ...item, rankStatus: 'unranked', unavailableReason: 'Stitch did not supply explicit recommendation ranks',
+      assessments: item.assessments.map(option => ({ ...option, generation: 'generation-1', rank: null, selectable: false })),
+    }));
+    return metadata;
+  };
+  const observedRanks = [{ title: 'Default', rank: 2 }, { title: 'Alternative', rank: 1 }];
+  it('passes real preparation no-cohort, failure and manual cooldown reasons through the evaluator task-input hook', async () => {
+    const { buildTaskInput } = await import('./evaluationTask.js');
+    await setupEvaluation();
+    const screening = vi.fn();
+    const collect = vi.fn();
+    const input = scheduled => buildTaskInput({ app: { id: target.appId }, scheduled }, {
+      prepare: service.prepareEvaluation, collect, screen: screening,
+    });
+    const metadata = readMetadata.getMockImplementation();
+    readMetadata.mockImplementation(async (entry, options) => ({ ...await metadata(entry, options), cohort: [] }));
+    expect(await input(false)).toEqual({ skip: { reason: 'stitch-evaluation-no-active-insights', detail: 'No active insights to evaluate in 2 loops.' } });
+    expect((await store.read()).evaluationApps[0].lastResult.message).toBe('No active insights to evaluate in 2 loops.');
+    expect(await input(true)).toHaveProperty('skip.recordExecution', false);
+    readMetadata.mockRejectedValueOnce(Object.assign(new Error('SECRET raw CLI value'), { stitchReason: 'cli-rate-limited' }));
+    expect(await input(false)).toMatchObject({ skip: { reason: 'stitch-evaluation-held', detail: expect.stringMatching(/rate.limit/i) } });
+    expect(await input(false)).toMatchObject({ skip: { reason: 'stitch-evaluation-rate-limit', detail: expect.stringMatching(/paused/) } });
+    expect(await input(true)).toMatchObject({ skip: { reason: 'stitch-evaluation-rate-limit', recordExecution: false } });
+    expect(screening).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    expect(JSON.stringify(await store.read())).not.toContain('SECRET');
+  });
+  it('reads the explicit missing ranks in paced read-only visits, then verifies the exact selected raw generation and browser proof', async () => {
+    await setupEvaluation();
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => args[1].rankDiscoveryTitles ? observedRanks : actualBrowser(...args));
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(snapshot.cohort).toHaveLength(2);
+    expect(snapshot.rankProofs).toHaveLength(2);
+    expect(snapshot.cohort[0]).toMatchObject({ rankSource: 'browser', assessments: [
+      expect.objectContaining({ itemId: 'item-2', rank: 1, selectable: true }),
+      expect.objectContaining({ itemId: 'item-1', rank: 2, selectable: true }),
+    ] });
+    expect(browser.mock.calls.map(call => call[1].rankDiscoveryTitles)).toEqual([['Default', 'Alternative'], ['Default', 'Alternative']]);
+    expect(sleep).toHaveBeenCalledWith(60_000, expect.anything());
+    expect((await store.read()).entries).toEqual([]);
+    expect(click).not.toHaveBeenCalled();
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    expect(browser).toHaveBeenCalledTimes(3); // no second rank discovery
+    expect(browser.mock.calls[2][1]).toMatchObject({ visibleRankProof: observedRanks, candidate: { rank: 1, itemId: 'item-2' } });
+    expect((await store.read()).evaluationApps[0].lastDecisions[0]).toMatchObject({ selection: 'default', chosenRank: 1, outcome: 'dry-run' });
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('detaches paced rank preparation, wakes once, and consumes exact evidence without another browser visit', async () => {
+    let wake;
+    const finished = new Promise(resolve => { wake = vi.fn(resolve); });
+    await setupEvaluation(true, { wakeEvaluation: wake });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    let release;
+    const gap = new Promise(resolve => { release = resolve; });
+    sleep.mockImplementation(async ms => { await gap; now += ms; });
+    const waiting = await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true });
+    expect(waiting).toMatchObject({ skip: { reason: 'stitch-evaluation-preparing', recordExecution: false } });
+    await vi.waitFor(() => expect(sleep).toHaveBeenCalledTimes(1));
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toMatchObject(waiting);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(true);
+    release();
+    await finished;
+    expect(wake).toHaveBeenCalledTimes(1);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-active');
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(false);
+    const snapshot = await service.prepareEvaluation(target.appId, { deferRanks: true });
+    expect(snapshot.rankProofs).toHaveLength(2);
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(readMetadata).toHaveBeenCalledTimes(reads + 2);
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).entries).toEqual([]);
+  });
+  it('releases a cancelled manual rank reservation without breaking a live acquisition handoff', async () => {
+    const manualPending = vi.fn(async () => false);
+    const discover = await setupEvaluation(true, { manualPending });
+    // Fully ranked input stages synchronously, preserving the same cache and
+    // manual reservation as a completed background rank collection.
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(false);
+    const other = { repository: 'example/other-repo', repoSlug: 'other-repo' };
+    const otherWorkspace = { workspaceId: 'other-workspace', ...other, label: 'Other app', loops: [] };
+    repo.mockImplementation(async appId => appId === 'other-app' ? other : identity);
+    discover.mockImplementation(async repoIdentity => ({ workspaces: repoIdentity.repository === other.repository ? [otherWorkspace] : [] }));
+    await store.update(state => ({ ...state, evaluationApps: [...state.evaluationApps, { ...state.evaluationApps[0], appId: 'other-app', repository: other.repository,
+      bindings: [{ workspaceId: otherWorkspace.workspaceId, workspaceSlug: 'owner-123', repoSlug: other.repoSlug }] }] }));
+    const endHandoff = service.beginManualRankHandoff(target.appId);
+    expect(await service.prepareEvaluation('other-app', { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-active');
+    expect(manualPending).not.toHaveBeenCalled();
+    endHandoff();
+    expect(await service.prepareEvaluation('other-app', { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-no-active-insights');
+    expect(manualPending).toHaveBeenCalledExactlyOnceWith(target.appId);
+    expect(browser).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('does not enter remote rank collection while another app model owns a prepared input', async () => {
+    const modelBusy = vi.fn(async () => true);
+    await setupEvaluation(true, { modelBusy });
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-active');
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(true);
+    expect(readMetadata).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+  });
+  it('holds a detached rank proof if CLI generation changed before its model is prepared', async () => {
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+    await setupEvaluation(true, { wakeEvaluation: done });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-preparing');
+    await finished;
+    readMetadata.mockImplementation(async (entry, options) => {
+      const metadata = await unrankedMetadata(entry, options);
+      metadata.cohort[0].insightTitle = 'Changed after rank collection';
+      return metadata;
+    });
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('records a detached 429 before releasing the scheduler and never retries within the cooldown', async () => {
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+    await setupEvaluation(true, { wakeEvaluation: done });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockRejectedValueOnce(Object.assign(new Error('429'), { stitchReason: 'browser-rate-limited' }));
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-preparing');
+    await finished;
+    const reads = readMetadata.mock.calls.length;
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-rate-limit');
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not deliver a cached rank proof after the app grant is revoked', async () => {
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+    await setupEvaluation(true, { wakeEvaluation: done });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-preparing');
+    await finished;
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'direct', dryRun: true, bindings: [binding] });
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-not-ready');
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('refuses any changed raw generation rather than reusing a prior visible rank proof', async () => {
+    await setupEvaluation(false);
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    readMetadata.mockImplementation(async (entry, options) => {
+      const metadata = await unrankedMetadata(entry, options);
+      metadata.cohort[0].assessments[0].generation = 'new-generation';
+      return metadata;
+    });
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).entries).toEqual([]);
+  });
+  it('a browser rank-discovery rate limit holds the whole cohort and persists the global cooldown', async () => {
+    await setupEvaluation();
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValueOnce(observedRanks).mockRejectedValueOnce(Object.assign(new Error('429'), { stitchReason: 'browser-rate-limited' }));
+    expect(await service.prepareEvaluation(target.appId)).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect((await store.read()).entries).toEqual([]);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('observes delayed 429 from the prior tab during a cross-loop quiet gap', async () => {
+    await setupEvaluation();
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    let limited = false;
+    session.checkNavigation = vi.fn(() => {
+      if (limited) throw Object.assign(new Error('429'), { stitchReason: 'browser-rate-limited' });
+    });
+    sleep.mockImplementation(async ms => { now += ms; limited = true; });
+    expect(await service.prepareEvaluation(target.appId)).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(session.close).toHaveBeenCalledTimes(1);
+    expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
+    expect((await store.read()).entries).toEqual([]);
+  });
+  it('revokes rank discovery while waiting without another visit, or a Start receipt', async () => {
+    await setupEvaluation(false);
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    sleep.mockImplementation(async (_ms, signal) => {
+      expect((await service.status()).running).toEqual([{ appId: target.appId, loopId: 'evaluation' }]);
+      const { buildTaskInput } = await import('./evaluationTask.js');
+      expect(await buildTaskInput({ app: { id: target.appId } }, { prepare: service.prepareEvaluation })).toMatchObject({
+        skip: { reason: 'stitch-evaluation-active', detail: expect.stringMatching(/running/) },
+      });
+      expect(await service.prepareEvaluation(target.appId, { scheduled: true })).toMatchObject({ skip: { reason: 'stitch-evaluation-active', recordExecution: false } });
+      await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, bindings: [binding] });
+      expect(signal.aborted).toBe(true);
+      throw new Error('aborted');
+    });
+    expect(await service.prepareEvaluation(target.appId)).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(session.close).toHaveBeenCalledTimes(1);
+    expect((await store.read()).entries).toEqual([]);
+    expect((await service.status()).running).toEqual([]);
+  });
+
   it('starts only ranked peers and reports an unranked insight held without inventing a rank A', async () => {
     await setupEvaluation();
     const old = readMetadata.getMockImplementation();
@@ -772,12 +994,14 @@ describe('app-wide scheduled evaluator', () => {
         assessments: item.assessments.map(assessment => ({ ...assessment, rank: null, selectable: false })) }));
       return metadata;
     });
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementation(async (...args) => args[1].rankDiscoveryTitles ? [{ title: 'Default', rank: 1 }] : actualBrowser(...args));
     const snapshot = await service.prepareEvaluation(target.appId);
     expect(snapshot.cohort).toHaveLength(2);
     expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
-    expect(browser).toHaveBeenCalledTimes(1);
+    expect(browser).toHaveBeenCalledTimes(2);
     const held = (await store.read()).evaluationApps[0].lastDecisions[1];
-    expect(held).toMatchObject({ selection: 'held', outcome: 'held', rationale: expect.stringContaining('explicit recommendation ranks') });
+    expect(held).toMatchObject({ selection: 'held', outcome: 'held', rationale: expect.stringContaining('complete visible title/rank set') });
     expect(held).not.toHaveProperty('recommendedAssessmentId');
     expect(held).not.toHaveProperty('recommendedTitle');
   });
@@ -834,7 +1058,7 @@ describe('app-wide scheduled evaluator', () => {
     expect(state.entries.find(entry => entry.loopId === 'loop-2').lastStart).toBeNull();
     expect(state.evaluationApps[0].lastDecisions.map(decision => decision.outcome)).toEqual(['started', 'held']);
     expect((await service.status()).automaticRateLimitUntil).not.toBeNull();
-    expect(await service.prepareEvaluation(target.appId)).toBeNull();
+    expect(await service.prepareEvaluation(target.appId)).toHaveProperty('skip.reason', 'stitch-evaluation-rate-limit');
   });
   it('rejects direct enable and native mutation while app mode is evaluate; confirms exact B once', async () => {
     await setupEvaluation(false);

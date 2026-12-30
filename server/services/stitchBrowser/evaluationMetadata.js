@@ -104,3 +104,21 @@ export function parseEvaluationAssessments(entry, insights, assessments, policy 
   if (Buffer.byteLength(JSON.stringify(cohort)) > STITCH_EVALUATION_MAX_COHORT_BYTES) fail();
   return cohort;
 }
+
+/** Unranked CLI metadata can receive explicit UI ranks, never order-derived
+ * ranks. The proof applies to this exact one-generation item only. */
+export function applyVisibleEvaluationRanks(item, ranks, policy) {
+  if (item.rankStatus !== 'unranked' || !Array.isArray(ranks) || !item.assessments.length
+    || ranks.length !== item.assessments.length || new Set(ranks.map(value => value?.title)).size !== ranks.length
+    || new Set(ranks.map(value => value?.rank)).size !== ranks.length
+    || ranks.some(value => !Number.isInteger(value?.rank) || value.rank < 1 || value.rank > ranks.length || value.rank > 26)
+    || item.assessments.some(option => option.rank !== null || option.rankMalformed || option.taskCreated)) return null;
+  const byTitle = new Map(ranks.map(value => [value.title, value.rank]));
+  if (item.assessments.some(option => !byTitle.has(option.solutionTitle))
+    || new Set(item.assessments.map(option => option.solutionTitle)).size !== ranks.length
+    || new Set(item.assessments.map(option => option.generation)).size !== 1) return null;
+  const { rankStatus: _rankStatus, unavailableReason: _unavailableReason, ...rest } = item;
+  return { ...rest, rankSource: 'browser', assessments: item.assessments.map(option => ({
+    ...option, rank: byTitle.get(option.solutionTitle), selectable: stitchRiskAllowed(policy, option.axes?.risk?.level),
+  })).sort((a, b) => a.rank - b.rank) };
+}
