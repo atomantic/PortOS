@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 import { collectBoardStyleContext } from '../../lib/moodBoardStyleContext.js';
 import { isAuthoringOneShotProvider, toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
 import { isMoaProvider, isProcessProvider, isTuiProvider } from '../../lib/provider/providerTypes.js';
@@ -119,7 +120,7 @@ async function run(job, hasHostControl) {
   const board = await getBoard(job.boardId);
   if (!board) throw new ServerError('Mood board not found', { status: 404, code: 'NOT_FOUND' });
   if (!job.slots.length) {
-    if ((board.items?.length || 0) + input.count > 500) throw new Error('This board has no room for the requested images (500 item limit)');
+    if ((board.items?.length || 0) + input.count > MAX_ITEMS_PER_BOARD) throw new Error(`This board has no room for the requested images (${MAX_ITEMS_PER_BOARD} item limit)`);
     const { prompts, sentInput } = await writePrompts(board, input, hasHostControl);
     job.slots = prompts.map((prompt) => ({ prompt, itemId: null, jobId: null }));
     job.sentInput = sentInput;

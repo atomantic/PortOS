@@ -608,6 +608,30 @@ describe('MoodBoardDetail private Pinterest import', () => {
   });
 });
 
+describe('MoodBoardDetail Pinterest sync', () => {
+  it('shows why pins are missing until a later sync gets them all', async () => {
+    const board = {
+      id: 'a', name: 'Board A', items: [],
+      pinterest: { boardUrl: 'https://www.pinterest.com/example/board/', feedUrl: 'https://www.pinterest.com/example/board.rss' },
+    };
+    const notice = 'Pinterest stopped answering partway through the board. Sync or import it again to get the rest.';
+    mockGetMoodBoard.mockResolvedValueOnce(board);
+    mockSyncMoodBoardPinterest
+      .mockResolvedValueOnce({ board, added: 25, found: 25, notice })
+      .mockResolvedValueOnce({ board, added: 537, found: 562, notice: null });
+    renderPage();
+    await waitFor(() => expect(boardNameValue()).toBe('Board A'));
+    openTool('Import');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith('Added 537 new pins'));
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+});
+
 describe('MoodBoardDetail external media re-hosting', () => {
   it('imports external pins into the gallery on load and swaps in the localized board', async () => {
     mockGetMoodBoard.mockResolvedValueOnce({

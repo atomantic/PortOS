@@ -1,10 +1,7 @@
-/**
- * Pure tests for the Pinterest board RSS helpers — URL normalization rules and
- * per-pin extraction (image slot probing + size upgrade). No network.
- */
+/** Pure tests for the Pinterest board URL normalization rules. No network. */
 
 import { describe, it, expect } from 'vitest';
-import { normalizePinterestFeedUrl, parsePinterestRss } from './pinterestFeed.js';
+import { normalizePinterestFeedUrl } from './pinterestFeed.js';
 
 describe('normalizePinterestFeedUrl', () => {
   it('appends .rss to a board URL and keeps the human board URL', () => {
@@ -71,76 +68,5 @@ describe('normalizePinterestFeedUrl', () => {
     ['API shortener instead of board', 'https://api.pinterest.com/url_shortener/code/redirect/'],
   ])('rejects %s with a 400', (_label, input) => {
     expect(() => normalizePinterestFeedUrl(input)).toThrow(expect.objectContaining({ status: 400, code: 'INVALID_PINTEREST_URL' }));
-  });
-});
-
-describe('parsePinterestRss', () => {
-  const item = (inner) => `<item>${inner}</item>`;
-  const wrap = (items) => `<rss><channel><title>Board</title>${items.join('')}</channel></rss>`;
-
-  it('extracts the img from the description HTML and upgrades 236x → 736x', () => {
-    const xml = wrap([item(`
-      <title>Neon alley</title>
-      <link>https://www.pinterest.com/pin/111/</link>
-      <description><![CDATA[<a href="/pin/111/"><img src="https://i.pinimg.com/236x/aa/bb/cc.jpg"></a> a moody alley]]></description>
-      <pubDate>Mon, 01 Jan 2026 00:00:00 GMT</pubDate>
-    `)]);
-    const pins = parsePinterestRss(xml);
-    expect(pins).toHaveLength(1);
-    expect(pins[0]).toMatchObject({
-      pinUrl: 'https://www.pinterest.com/pin/111/',
-      imageUrl: 'https://i.pinimg.com/736x/aa/bb/cc.jpg',
-      imageUrlOriginal: 'https://i.pinimg.com/236x/aa/bb/cc.jpg',
-      title: 'Neon alley',
-      description: 'a moody alley',
-    });
-  });
-
-  it('extracts the img from an entity-escaped description (live feed shape, no CDATA)', () => {
-    // Pinterest escapes the description HTML with entities instead of CDATA.
-    const xml = wrap([item(`
-      <title>点击查看大图</title>
-      <link>https://www.pinterest.com/pin/201465783329049465/</link>
-      <description>&lt;a href=&quot;https://www.pinterest.com/pin/201465783329049465/&quot;&gt;&lt;img src=&quot;https://i.pinimg.com/236x/a2/6a/00/a26a00dc0156784e3ab7188b95301bcd.jpg&quot;&gt;&lt;/a&gt;</description>
-    `)]);
-    const pins = parsePinterestRss(xml);
-    expect(pins).toHaveLength(1);
-    expect(pins[0]).toMatchObject({
-      pinUrl: 'https://www.pinterest.com/pin/201465783329049465/',
-      imageUrl: 'https://i.pinimg.com/736x/a2/6a/00/a26a00dc0156784e3ab7188b95301bcd.jpg',
-      imageUrlOriginal: 'https://i.pinimg.com/236x/a2/6a/00/a26a00dc0156784e3ab7188b95301bcd.jpg',
-    });
-  });
-
-  it('prefers <media:content> over an <img>, and decodes &amp; in URLs', () => {
-    const xml = wrap([item(`
-      <link>https://www.pinterest.com/pin/222/</link>
-      <media:content url="https://i.pinimg.com/736x/x.jpg?a=1&amp;b=2" />
-      <description><![CDATA[<img src="https://i.pinimg.com/236x/ignored.jpg">]]></description>
-    `)]);
-    const pins = parsePinterestRss(xml);
-    expect(pins[0].imageUrl).toBe('https://i.pinimg.com/736x/x.jpg?a=1&b=2');
-  });
-
-  it('falls back to <enclosure> when there is no media:content or img', () => {
-    const xml = wrap([item(`
-      <link>https://www.pinterest.com/pin/333/</link>
-      <enclosure url="https://i.pinimg.com/474x/e.jpg" type="image/jpeg" length="1" />
-      <description><![CDATA[no img here]]></description>
-    `)]);
-    expect(parsePinterestRss(xml)[0].imageUrl).toBe('https://i.pinimg.com/736x/e.jpg');
-  });
-
-  it('skips items with no image or no permalink', () => {
-    const xml = wrap([
-      item(`<link>https://www.pinterest.com/pin/444/</link><description>no image</description>`),
-      item(`<description><![CDATA[<img src="https://i.pinimg.com/236x/z.jpg">]]></description>`),
-    ]);
-    expect(parsePinterestRss(xml)).toEqual([]);
-  });
-
-  it('returns [] for non-string / empty input', () => {
-    expect(parsePinterestRss('')).toEqual([]);
-    expect(parsePinterestRss(null)).toEqual([]);
   });
 });

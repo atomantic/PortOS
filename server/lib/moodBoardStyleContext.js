@@ -13,7 +13,7 @@
 
 import { trimTo } from './textUtils.js';
 
-// Context bounds: a board caps at 500 items, but the synthesis context must
+// Context bounds: a board can hold thousands of items, but the synthesis context must
 // stay well inside a chat-completion window. Items are taken in board order
 // (the user's curation order); fragments beyond either cap are dropped and
 // the count is reported in the result so the UI can say so. The aggregate

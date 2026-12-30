@@ -1,23 +1,26 @@
 /**
- * Pinterest importer orchestration tests. The network (safeUrlFetch), the board
- * store (db.js), disk (fs/promises + fileUtils), and the federation emit are
- * mocked; the real pure parser (pinterestFeed) runs so the feed→pin→item
- * pipeline is exercised end to end without a DB or network.
+ * Pinterest importer orchestration tests. The browser board read, the network
+ * (safeUrlFetch), the board store (db.js), disk (fs/promises + fileUtils), and
+ * the federation emit are mocked, so no DB, browser or network is needed.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MAX_ITEMS_PER_BOARD } from '../../lib/moodBoardValidation.js';
 
 const store = {
   getBoard: vi.fn(),
   setPinterestLink: vi.fn(),
-  healPinterestFeed: vi.fn(),
   clearPinterestLink: vi.fn(),
   appendPinterestItems: vi.fn(),
 };
 vi.mock('./db.js', () => store);
 
-const net = { fetchPublicText: vi.fn(), fetchPublicBinary: vi.fn(), resolvePublicUrl: vi.fn() };
+const net = { fetchPublicBinary: vi.fn(), resolvePublicUrl: vi.fn() };
 vi.mock('../../lib/safeUrlFetch.js', () => net);
+
+// The browser board read has its own tests (privatePinterest.test.js).
+const readPinterestBoard = vi.fn();
+vi.mock('./pinterestPage.js', () => ({ readPinterestBoard }));
 
 const emitRecordUpdated = vi.fn();
 vi.mock('../externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn() }));
@@ -32,29 +35,33 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ensureDir: vi.fn(),
 }));
 
+const { ServerError } = await import('../../lib/errorHandler.js');
 const { linkPinterestBoard, unlinkPinterestBoard, syncPinterestBoard } = await import('./pinterest.js');
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'log').mockImplementation(() => {});
+  net.fetchPublicBinary.mockResolvedValue({ buffer: JPEG_BYTES, contentType: 'image/jpeg' });
+  store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
 });
 
-const feedXml = (...pins) => `<rss><channel>${pins.map((p) => `
-  <item>
-    <title>${p.title}</title>
-    <link>${p.link}</link>
-    <description><![CDATA[<img src="${p.img}">]]></description>
-  </item>`).join('')}</channel></rss>`;
-
-const PIN1 = { title: 'one', link: 'https://www.pinterest.com/pin/1/', img: 'https://i.pinimg.com/236x/a.jpg' };
-const PIN2 = { title: 'two', link: 'https://www.pinterest.com/pin/2/', img: 'https://i.pinimg.com/236x/b.jpg' };
+const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+const pin = (n) => ({
+  pinUrl: `https://www.pinterest.com/pin/${n}/`, imageUrl: `https://i.pinimg.com/736x/${n}.jpg`, imageUrlOriginal: '',
+});
+const pins = (count, from = 1) => Array.from({ length: count }, (_, i) => pin(from + i));
+const LINK = { feedUrl: 'https://www.pinterest.com/j/b.rss', boardUrl: 'https://www.pinterest.com/j/b/' };
+const linked = (items = [], pinterest = LINK) => ({ id: 'mb-1', items, pinterest });
+const mockListed = (listed, fields) => readPinterestBoard.mockResolvedValue({
+  pins: listed, pinCount: listed.length, complete: true, capped: false, ...fields,
+});
 
 describe('linkPinterestBoard', () => {
-  it('resolves a share link, stores the canonical feed and syncs its pins', async () => {
+  it('resolves a share link, stores the canonical link and syncs its pins', async () => {
     net.resolvePublicUrl.mockResolvedValue('https://www.pinterest.com/example/board/?invite_code=example');
     store.setPinterestLink.mockImplementation(async (id, pinterest) => ({ id, items: [], pinterest }));
-    const linked = await linkPinterestBoard('mb-1', { url: 'https://pin.it/example' });
-    expect(linked.pinterest).toEqual({
+    const board = await linkPinterestBoard('mb-1', { url: 'https://pin.it/example' });
+    expect(board.pinterest).toEqual({
       feedUrl: 'https://www.pinterest.com/example/board.rss',
       boardUrl: 'https://www.pinterest.com/example/board/',
     });
@@ -62,13 +69,11 @@ describe('linkPinterestBoard', () => {
     expect(policy).toMatchObject({ blockPrivate: true, timeoutMs: 8000, maxRedirects: 3 });
     expect(policy.allowUrl(new URL('https://api.pinterest.com/url_shortener/example/redirect/'))).toBe(true);
     expect(policy.allowUrl(new URL('https://pinterest.com.evil.com/example/board/'))).toBe(false);
-    store.getBoard.mockResolvedValue(linked);
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
-    net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]) });
-    store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: linked, added: imported.length }));
-    expect(await syncPinterestBoard('mb-1')).toMatchObject({ added: 1, feedCount: 1 });
-    expect(net.fetchPublicText).toHaveBeenCalledWith(linked.pinterest.feedUrl, expect.anything());
-    expect(store.appendPinterestItems.mock.calls[0][1][0]).toMatchObject({ source: PIN1.link });
+    store.getBoard.mockResolvedValue(board);
+    mockListed(pins(1));
+    expect(await syncPinterestBoard('mb-1')).toMatchObject({ added: 1, found: 1 });
+    expect(readPinterestBoard).toHaveBeenCalledWith(board.pinterest.boardUrl);
+    expect(store.appendPinterestItems.mock.calls[0][1][0]).toMatchObject({ source: pin(1).pinUrl });
   });
 
   it.each([
@@ -118,135 +123,110 @@ describe('syncPinterestBoard', () => {
     await expect(syncPinterestBoard('mb-1')).rejects.toMatchObject({ status: 400, code: 'NOT_LINKED' });
   });
 
-  it('502s when the feed cannot be fetched', async () => {
-    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss' } });
-    net.fetchPublicText.mockResolvedValue(null);
-    await expect(syncPinterestBoard('mb-1')).rejects.toMatchObject({ status: 502 });
+  it('reports why the browser could not read the board, and saves nothing', async () => {
+    store.getBoard.mockResolvedValue(linked());
+    readPinterestBoard.mockRejectedValue(new ServerError('Sign in to Pinterest', { status: 401, code: 'PINTEREST_LOGIN_REQUIRED' }));
+    await expect(syncPinterestBoard('mb-1')).rejects.toMatchObject({ status: 401, code: 'PINTEREST_LOGIN_REQUIRED' });
+    expect(store.appendPinterestItems).not.toHaveBeenCalled();
   });
 
   it('downloads only NEW pins, persists images, and appends them', async () => {
-    store.getBoard.mockResolvedValue({
-      id: 'mb-1',
-      // pin 1 already on the board → should be deduped out
-      items: [{ id: 'mbi-old', type: 'image', source: 'https://www.pinterest.com/pin/1/' }],
-      pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss' },
-    });
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1, PIN2));
-    // Valid JPEG magic bytes — downloadPinImage sniffs the format from the bytes.
-    net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]), contentType: 'image/jpeg' });
-    store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
+    // pin 1 already on the board → should be deduped out
+    store.getBoard.mockResolvedValue(linked([{ id: 'mbi-old', type: 'image', source: pin(1).pinUrl }]));
+    mockListed([{ ...pin(1), title: 'one' }, { ...pin(2), title: 'two' }]);
 
     const result = await syncPinterestBoard('mb-1');
 
     // only pin 2 was downloaded (pin 1 deduped before fetching)
     expect(net.fetchPublicBinary).toHaveBeenCalledTimes(1);
-    expect(net.fetchPublicBinary.mock.calls[0][0]).toBe('https://i.pinimg.com/736x/b.jpg');
+    expect(net.fetchPublicBinary.mock.calls[0][0]).toBe(pin(2).imageUrl);
     expect(writeFile).toHaveBeenCalledTimes(1);
 
     const [, imported] = store.appendPinterestItems.mock.calls[0];
-    expect(imported).toHaveLength(1);
-    expect(imported[0]).toMatchObject({ source: 'https://www.pinterest.com/pin/2/' });
-    // The pin's title is someone else's text, so the import keeps none.
-    expect(imported[0]).not.toHaveProperty('caption');
-    expect(imported[0].imageUrl).toMatch(/^\/data\/images\/pinterest-[0-9a-f]{16}\.jpg$/);
-    expect(result).toMatchObject({ added: 1, feedCount: 2 });
+    // A pin's title is someone else's text, so the import keeps none.
+    expect(imported).toEqual([{ source: pin(2).pinUrl, imageUrl: expect.stringMatching(/^\/data\/images\/pinterest-[0-9a-f]{16}\.jpg$/) }]);
+    expect(result).toMatchObject({ added: 1, found: 2, notice: null });
     expect(emitRecordUpdated).toHaveBeenCalledWith('moodBoard', 'mb-1');
   });
 
-  it('reports aborted (and does not emit) when the link changed mid-sync', async () => {
-    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss' } });
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
-    net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]), contentType: 'image/jpeg' });
-    // store reports the locked append aborted (board was unlinked/repointed)
-    store.appendPinterestItems.mockResolvedValue({ board: { id: 'mb-1' }, added: 0, aborted: true });
-
-    const result = await syncPinterestBoard('mb-1');
-    expect(result).toMatchObject({ added: 0, aborted: true });
-    expect(emitRecordUpdated).not.toHaveBeenCalled();
-  });
-
-  it('forwards the fetched feed as expectedFeedUrl to the locked append', async () => {
-    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss' } });
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
-    net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]), contentType: 'image/jpeg' });
-    store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
-
-    await syncPinterestBoard('mb-1');
-    expect(store.appendPinterestItems.mock.calls[0][2]).toMatchObject({ expectedFeedUrl: 'https://www.pinterest.com/j/b.rss' });
-  });
-
-  it('self-heals a stored section feed to the parent board feed, then syncs against it', async () => {
-    // A section link saved before section detection: feed points at the section
-    // .rss (HTML, 0 pins); boardUrl retains the section path.
-    store.getBoard.mockResolvedValue({
-      id: 'mb-1',
-      items: [],
-      pinterest: { feedUrl: 'https://www.pinterest.com/j/b/sec.rss', boardUrl: 'https://www.pinterest.com/j/b/sec/' },
-    });
-    // The guarded heal returns the corrected, board-level feed.
-    store.healPinterestFeed.mockResolvedValue({
-      board: { id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss', boardUrl: 'https://www.pinterest.com/j/b/sec/' } },
-      changed: true,
-    });
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
-    net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00]), contentType: 'image/jpeg' });
-    store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
-
-    await syncPinterestBoard('mb-1');
-    expect(store.healPinterestFeed).toHaveBeenCalledWith('mb-1', {
-      fromFeedUrl: 'https://www.pinterest.com/j/b/sec.rss',
-      feedUrl: 'https://www.pinterest.com/j/b.rss',
-      boardUrl: 'https://www.pinterest.com/j/b/sec/',
-    });
-    // Fetch + the append guard both use the healed (board-level) feed.
-    expect(net.fetchPublicText).toHaveBeenCalledWith('https://www.pinterest.com/j/b.rss', expect.anything());
-    expect(store.appendPinterestItems.mock.calls[0][2]).toMatchObject({ expectedFeedUrl: 'https://www.pinterest.com/j/b.rss' });
-  });
-
-  it('aborts (no fetch) when a concurrent unlink wins the heal race', async () => {
-    store.getBoard.mockResolvedValue({
-      id: 'mb-1',
-      items: [],
-      pinterest: { feedUrl: 'https://www.pinterest.com/j/b/sec.rss', boardUrl: 'https://www.pinterest.com/j/b/sec/' },
-    });
-    // User unlinked concurrently: the guarded heal didn't write and the board is now unlinked.
-    store.healPinterestFeed.mockResolvedValue({ board: { id: 'mb-1', items: [] }, changed: false });
-
-    const result = await syncPinterestBoard('mb-1');
-    expect(result).toMatchObject({ aborted: true, added: 0 });
-    expect(net.fetchPublicText).not.toHaveBeenCalled();
-    expect(store.appendPinterestItems).not.toHaveBeenCalled();
-  });
-
-  it('aborts (no fetch) when a concurrent repoint wins the heal race', async () => {
-    store.getBoard.mockResolvedValue({
-      id: 'mb-1',
-      items: [],
-      pinterest: { feedUrl: 'https://www.pinterest.com/j/b/sec.rss', boardUrl: 'https://www.pinterest.com/j/b/sec/' },
-    });
-    // User repointed to a DIFFERENT board mid-heal: guard didn't write; the
-    // persisted feed is neither the section nor the healed board feed.
-    store.healPinterestFeed.mockResolvedValue({
-      board: { id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/other/board.rss', boardUrl: 'https://www.pinterest.com/other/board/' } },
-      changed: false,
+  it('adds every pin of a large board in order, saving as it goes', async () => {
+    store.getBoard.mockResolvedValue(linked());
+    mockListed(pins(130), { pinCount: 131 });
+    const saved = [];
+    store.appendPinterestItems.mockImplementation(async (_id, imported) => {
+      saved.push(...imported);
+      return { board: linked([...saved]), added: imported.length };
     });
 
     const result = await syncPinterestBoard('mb-1');
-    expect(result).toMatchObject({ aborted: true, added: 0 });
-    // Must NOT silently sync the user's newly-repointed feed.
-    expect(net.fetchPublicText).not.toHaveBeenCalled();
-    expect(store.appendPinterestItems).not.toHaveBeenCalled();
+
+    expect(result).toMatchObject({ added: 130, found: 131, notice: null });
+    expect(result.board.items.map((item) => item.source)).toEqual(pins(130).map((p) => p.pinUrl));
+    expect(store.appendPinterestItems.mock.calls.length).toBeGreaterThan(1);
   });
 
-  it('skips a pin whose download returns a non-image body', async () => {
-    store.getBoard.mockResolvedValue({ id: 'mb-1', items: [], pinterest: { feedUrl: 'https://www.pinterest.com/j/b.rss' } });
-    net.fetchPublicText.mockResolvedValue(feedXml(PIN1));
+  it('records the check when nothing is new', async () => {
+    store.getBoard.mockResolvedValue(linked([{ source: pin(1).pinUrl }]));
+    mockListed(pins(1));
+    expect(await syncPinterestBoard('mb-1')).toMatchObject({ added: 0, notice: null });
+    expect(store.appendPinterestItems).toHaveBeenCalledExactlyOnceWith('mb-1', [], expect.objectContaining({ syncedAt: expect.any(String) }));
+  });
+
+  it.each([
+    ['Pinterest stops partway', { complete: false }, 'partway'],
+    ['the board lists more than a mood board holds', { capped: true }, 'full'],
+  ])('keeps the pins it read, and says so, when %s', async (_label, fields, notice) => {
+    store.getBoard.mockResolvedValue(linked());
+    mockListed(pins(2), fields);
+    expect(await syncPinterestBoard('mb-1')).toMatchObject({ added: 2, notice: expect.stringContaining(notice) });
+  });
+
+  it('fills a nearly full board and reports the pins left out', async () => {
+    store.getBoard.mockResolvedValue(linked(Array.from({ length: MAX_ITEMS_PER_BOARD - 1 }, (_, i) => ({ id: `n${i}` }))));
+    mockListed(pins(3));
+    expect(await syncPinterestBoard('mb-1')).toMatchObject({ added: 1, notice: expect.stringContaining('full') });
+    expect(net.fetchPublicBinary).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a pin whose download returns a non-image body and reports it', async () => {
+    store.getBoard.mockResolvedValue(linked());
+    mockListed(pins(1));
     net.fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from('<html>'), contentType: 'text/html' });
-    store.appendPinterestItems.mockImplementation(async (_id, imported) => ({ board: { id: 'mb-1' }, added: imported.length }));
 
     const result = await syncPinterestBoard('mb-1');
     expect(writeFile).not.toHaveBeenCalled();
     expect(store.appendPinterestItems.mock.calls[0][1]).toEqual([]); // nothing imported
-    expect(result.added).toBe(0);
+    expect(result).toMatchObject({ added: 0, notice: expect.stringContaining('1 pin image') });
+  });
+
+  it('stops, and does not emit, when the link changed mid-sync', async () => {
+    store.getBoard.mockResolvedValue(linked());
+    mockListed(pins(130));
+    // store reports the locked append aborted (board was unlinked/repointed)
+    store.appendPinterestItems.mockResolvedValue({ board: { id: 'mb-1' }, added: 0, aborted: true });
+    expect(await syncPinterestBoard('mb-1')).toMatchObject({ added: 0, aborted: true });
+    expect(store.appendPinterestItems).toHaveBeenCalledTimes(1);
+    expect(emitRecordUpdated).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a board', LINK, LINK.boardUrl],
+    ['a section, which shares its board feed', { ...LINK, boardUrl: `${LINK.boardUrl}sec/` }, `${LINK.boardUrl}sec/`],
+    ['a link that holds only a feed URL', { feedUrl: LINK.feedUrl }, LINK.boardUrl],
+  ])('reads %s and guards the append with its stored link', async (_label, link, readUrl) => {
+    store.getBoard.mockResolvedValue(linked([], link));
+    mockListed(pins(1));
+    await syncPinterestBoard('mb-1');
+    expect(readPinterestBoard).toHaveBeenCalledWith(readUrl);
+    expect(store.appendPinterestItems.mock.calls[0][2]).toMatchObject({
+      expectedFeedUrl: link.feedUrl, expectedBoardUrl: link.boardUrl ?? null,
+    });
+  });
+
+  it('joins a sync that is already running', async () => {
+    store.getBoard.mockResolvedValue(linked());
+    mockListed(pins(1));
+    await Promise.all([syncPinterestBoard('mb-1'), syncPinterestBoard('mb-1')]);
+    expect(readPinterestBoard).toHaveBeenCalledTimes(1);
   });
 });

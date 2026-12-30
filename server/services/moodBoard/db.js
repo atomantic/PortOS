@@ -37,7 +37,6 @@ import {
   projectQueuedNoteRenders,
   mergeBoardRecord,
   applyPinterestLink,
-  healPinterestFeedRecord,
   clearPinterestLinkRecord,
   appendPinterestPins,
   appendImportedItems as appendImportedItemsRecord,
@@ -187,7 +186,7 @@ export async function withBoardMediaReferences(work) {
 
 /**
  * Live boards as `{ id, name }`, newest first — for pickers that need only the
- * label, without reading and shipping every board's items (up to 500 each).
+ * label, without reading and shipping every board's items.
  */
 export async function listBoardNames() {
   const result = await query(`SELECT id, name FROM mood_boards WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC`);
@@ -451,23 +450,10 @@ export async function applyBoardItemRender(id, itemId, rendered) {
 
 // ─── Pinterest board link (mood-board importer) ──────────────────────────────
 
-// Link (or re-link) the board to a Pinterest RSS feed.
+// Link (or re-link) the board to a Pinterest board.
 export async function setPinterestLink(id, link) {
   const { board } = await withLockedBoard(id, (b) => ({ board: applyPinterestLink(b, link) }));
   return board;
-}
-
-// Self-heal a stale feed URL under lock, skipping the write (and peer push) when
-// the user unlinked/repointed concurrently or it's already corrected (see
-// healPinterestFeedRecord). Returns { board, changed }.
-export async function healPinterestFeed(id, link) {
-  let changed = false;
-  const { board } = await withLockedBoard(id, (b) => {
-    const { board: next, changed: didChange } = healPinterestFeedRecord(b, link);
-    changed = didChange;
-    return { board: next, skipPersist: !didChange };
-  });
-  return { board, changed };
 }
 
 // Unlink. Skips the write (and peer push) when the board wasn't linked.

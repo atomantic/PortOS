@@ -216,7 +216,7 @@ router.post('/:id/refine-taste', asyncHandler(async (req, res) => {
   res.json(await updateBoard(req.params.id, { taste }));
 }));
 
-// Link the board to a public Pinterest board's RSS feed.
+// Link the board to a Pinterest board.
 router.put('/:id/pinterest', asyncHandler(async (req, res) => {
   const data = validateRequest(moodBoardPinterestLinkSchema, req.body);
   const board = await linkPinterestBoard(req.params.id, data);
