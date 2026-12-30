@@ -155,8 +155,9 @@ export function createRunnerService(config = {}) {
     getRunPrompt: store.getRunPrompt,
     listRuns: store.listRuns,
     deleteFailedRuns: store.deleteFailedRuns,
-    async deleteRunsBySource(sourceMatcher) {
+    async deleteRunsBySource(sourceMatcher, filter) {
       return store.deleteRunsBySource(sourceMatcher, {
+        ...filter,
         onBeforeRemove: async (runId) => {
           if (externalRuns.has(runId) || activeRuns.has(runId)) {
             await service.stopRun(runId);

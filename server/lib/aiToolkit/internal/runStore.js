@@ -18,12 +18,19 @@ function matchesRunSource(source, matcher) {
   return source === matcher;
 }
 
+// A `subjectRef` key narrows a purge to the runs made about that one record. A key
+// with no usable value matches nothing, so it can never widen to the whole source.
+function matchesSubjectRef(metadata, filter) {
+  return !('subjectRef' in filter) || (Boolean(filter.subjectRef) && metadata.subjectRef === filter.subjectRef);
+}
+
 /**
  * Remove persisted run directories under `runsPath` whose `metadata.json`
- * `source` matches `sourceMatcher` (string, RegExp, or predicate). Used both
+ * `source` matches `sourceMatcher` (string, RegExp, or predicate), narrowed to
+ * one `subjectRef` when that key is passed. Used both
  * directly when the toolkit is not initialized and through `createRunStore`.
  */
-export async function purgeRunsDirectoryBySource(runsPath, sourceMatcher, { withAssetPublication = work => work() } = {}) {
+export async function purgeRunsDirectoryBySource(runsPath, sourceMatcher, { withAssetPublication = work => work(), ...filter } = {}) {
   if (typeof runsPath !== 'string' || !runsPath) return 0;
   const entries = await readdir(runsPath, { withFileTypes: true }).catch(err => {
     if (err.code === 'ENOENT') return [];
@@ -34,7 +41,7 @@ export async function purgeRunsDirectoryBySource(runsPath, sourceMatcher, { with
     if (!entry.isDirectory() || !SAFE_RUN_ID.test(entry.name)) continue;
     const runDir = join(runsPath, entry.name);
     const metadata = safeJsonParse(await readFile(join(runDir, 'metadata.json'), 'utf-8').catch(() => '{}'));
-    if (!matchesRunSource(metadata.source, sourceMatcher)) continue;
+    if (!matchesRunSource(metadata.source, sourceMatcher) || !matchesSubjectRef(metadata, filter)) continue;
     await withAssetPublication(() => rm(runDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
     deletedCount++;
   }
@@ -330,10 +337,10 @@ export function createRunStore({ runsPath, withAssetPublication }) {
       return deletedCount;
     },
 
-    async deleteRunsBySource(sourceMatcher, { onBeforeRemove } = {}) {
+    async deleteRunsBySource(sourceMatcher, { onBeforeRemove, ...filter } = {}) {
       let deletedCount = 0;
       for (const { runId, metadata } of await scanRunRecords()) {
-        if (!matchesRunSource(metadata.source, sourceMatcher)) continue;
+        if (!matchesRunSource(metadata.source, sourceMatcher) || !matchesSubjectRef(metadata, filter)) continue;
         await onBeforeRemove?.(runId);
         await withAssetPublication(() => rm(join(runsPath, runId), { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
         runRecordCache.delete(runId);

@@ -20,6 +20,7 @@ import { ServerError } from '../lib/errorHandler.js';
 const REPORTS_DIR = join(PATHS.data, 'jira-reports');
 const isEnabledApiProvider = (p) => p?.type === 'api' && p.enabled !== false;
 const summaryModel = (p) => p.lightModel || p.defaultModel;
+const reportSubjectRef = (instanceId) => `jira-instance:${instanceId}`;
 const instanceGone = (instanceId) => new ServerError(`JIRA instance ${instanceId} not found. Choose another instance in this app's JIRA settings.`, { status: 404, code: 'JIRA_INSTANCE_NOT_FOUND' });
 
 function mapIssue(issue, baseUrl, storyPointsField) {
@@ -93,7 +94,7 @@ function ticketSummary(ticket, extraFields = []) {
  * with ticket keys inline so the UI can link them.
  * Falls back to a plain bullet list if AI is unavailable.
  */
-async function generateNarrativeSummary(appName, completed, inProgress, blocked, todo, appId) {
+async function generateNarrativeSummary(appName, completed, inProgress, blocked, todo, appId, instanceId) {
   const sections = [];
   if (completed.length > 0) {
     sections.push(`COMPLETED (last 7 days):\n${completed.map(t => `- ${t.key}: ${t.summary}`).join('\n')}`);
@@ -152,6 +153,7 @@ ${ticketData}`;
   for (const provider of candidates) {
     const aiResult = await callProviderAISimple(provider, summaryModel(provider), prompt, {
       source: 'jira-status-report',
+      subjectRef: reportSubjectRef(instanceId),
       // Model recovery may pick any installed model, including an Ollama cloud one.
       allowModelRecovery: !privateActive,
       temperature: 0.3,
@@ -233,7 +235,7 @@ export async function generateReport(appId, app) {
   );
   // Deleted while JIRA answered: send nothing, so no run is saved after the erasure.
   if (!await runWhileInstanceExists(jiraConfig.instanceId, () => true)) throw instanceGone(jiraConfig.instanceId);
-  const statusSummary = await generateNarrativeSummary(app.name, recentlyCompleted, inProgress, blocked, todo, appId);
+  const statusSummary = await generateNarrativeSummary(app.name, recentlyCompleted, inProgress, blocked, todo, appId, jiraConfig.instanceId);
 
   const report = {
     appId,
@@ -270,7 +272,11 @@ export async function generateReport(appId, app) {
     await atomicWrite(join(REPORTS_DIR, `${appId}-${report.date}.json`), report);
     return true;
   });
-  if (!saved) throw instanceGone(jiraConfig.instanceId);
+  if (!saved) {
+    // Deleted during the model call: a run it made may have landed after the delete's purge.
+    await purgeStoredRunsBySource('jira-status-report', { subjectRef: reportSubjectRef(jiraConfig.instanceId) });
+    throw instanceGone(jiraConfig.instanceId);
+  }
   console.log(`📊 JIRA status report generated for ${app.name} (${jiraConfig.projectKey})`);
 
   return report;
@@ -334,8 +340,8 @@ async function reportFiles(appId) {
 
 /**
  * Erase the reports stored for one JIRA instance, judged by each report's own `instanceId`. A file that cannot
- * be attributed is kept and counted. A saved AI run records neither app nor instance, so runs are purged only
- * once no instance remains.
+ * be attributed is kept and counted. The instance's report runs carry its `subjectRef`; older runs carry none,
+ * so every report run is purged once no instance remains.
  */
 export async function deleteReportsForInstance(instanceId, { noInstancesRemain = false } = {}) {
   const names = await readdir(REPORTS_DIR).catch(err => {
@@ -356,7 +362,8 @@ export async function deleteReportsForInstance(instanceId, { noInstancesRemain =
     removed++;
   }
   if (unattributed > 0) console.warn(`⚠️ Kept ${unattributed} unreadable JIRA report file(s) during instance deletion`);
-  const runs = noInstancesRemain ? await purgeStoredRunsBySource('jira-status-report') : 0;
+  const runs = await purgeStoredRunsBySource('jira-status-report',
+    noInstancesRemain ? {} : { subjectRef: reportSubjectRef(instanceId) });
   console.log(`🧹 Removed ${removed} JIRA status report(s) and ${runs} report run(s)`);
   return { removed, unattributed, runs };
 }

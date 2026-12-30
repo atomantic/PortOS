@@ -32,6 +32,9 @@ export function createRunFactory({
       workspaceName = 'default',
       timeout,
       source = 'devtools',
+      // Install-local id of the record this run was made about, so deleting that
+      // record can purge its runs. Not the owning process (`runOwnership.js`).
+      subjectRef,
       fallbackProviderId = null,
       effort = null,
       executionOptions,
@@ -168,6 +171,7 @@ export function createRunFactory({
       workspacePath,
       workspaceName,
       source,
+      ...(subjectRef ? { subjectRef } : {}),
       prompt: storedPrompt.substring(0, 500),
       // Full prompt size (chars) — `prompt` above is truncated for display.
       // Hosts use this to estimate input-token usage on completion.

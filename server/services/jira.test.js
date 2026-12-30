@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { jiraTicketCreateSchema, jiraTicketUpdateSchema } from '../lib/jiraValidation.js';
 
@@ -37,6 +37,8 @@ const {
   updateTicket,
   upsertInstance
 } = await import('./jira.js');
+const { setAIToolkitInstance } = await import('../lib/aiToolkitState.js');
+const { createRunnerService } = await import('../lib/aiToolkit/runner.js');
 
 describe('upsertInstance token preservation', () => {
   it('preserves the token and token age when editing metadata without a new token', async () => {
@@ -103,28 +105,43 @@ describe('upsertInstance token preservation', () => {
   });
 });
 
-describe('deleteInstance erasure', () => {
+// The purge has two paths: the toolkit's run service, and a directory scan when no toolkit is loaded.
+describe.each(['directory scan', 'toolkit runner'])('deleteInstance erasure (%s)', (path) => {
   const reportsDir = join(tempRoot, 'jira-reports');
   const runsDir = join(tempRoot, 'runs');
   const instance = { baseUrl: 'https://example.atlassian.net' };
-  afterEach(() => Promise.all([reportsDir, runsDir].map(dir => fs.rm(dir, { recursive: true, force: true }))));
+  const report = 'jira-status-report';
+  const runs = {
+    'run-one': { source: report, subjectRef: 'jira-instance:one' },
+    'run-two': { source: report, subjectRef: 'jira-instance:two' },
+    'run-onex': { source: report, subjectRef: 'jira-instance:onex' },
+    'run-old': { source: report },
+    'other-run': { source: 'devtools', subjectRef: 'jira-instance:one' },
+  };
+  beforeEach(() => {
+    if (path === 'toolkit runner') setAIToolkitInstance({ services: { runner: createRunnerService({ dataDir: tempRoot }) } });
+  });
+  afterEach(async () => {
+    setAIToolkitInstance(null);
+    await Promise.all([reportsDir, runsDir].map(dir => fs.rm(dir, { recursive: true, force: true })));
+  });
 
   async function seed() {
     await saveInstances({ instances: { one: instance, two: instance } });
     await fs.mkdir(reportsDir, { recursive: true });
     await fs.writeFile(join(reportsDir, 'app-2026-03-01.json'), JSON.stringify({ instanceId: 'one' }));
     await fs.writeFile(join(reportsDir, 'app-2026-03-08.json'), JSON.stringify({ instanceId: 'two' }));
-    for (const [id, source] of [['report-run', 'jira-status-report'], ['other-run', 'devtools']]) {
+    for (const [id, metadata] of Object.entries(runs)) {
       await fs.mkdir(join(runsDir, id), { recursive: true });
-      await fs.writeFile(join(runsDir, id, 'metadata.json'), JSON.stringify({ source }));
+      await fs.writeFile(join(runsDir, id, 'metadata.json'), JSON.stringify({ id, ...metadata }));
     }
   }
 
-  it('removes only that instance\'s reports, and report runs once no instance remains', async () => {
+  it('removes only that instance\'s reports and runs, and every report run once no instance remains', async () => {
     await seed();
     await deleteInstance('one');
     expect(await fs.readdir(reportsDir)).toEqual(['app-2026-03-08.json']);
-    expect((await fs.readdir(runsDir)).sort()).toEqual(['other-run', 'report-run']);
+    expect((await fs.readdir(runsDir)).sort()).toEqual(['other-run', 'run-old', 'run-onex', 'run-two']);
 
     await deleteInstance('two');
     expect(await fs.readdir(reportsDir)).toEqual([]);
@@ -136,7 +153,7 @@ describe('deleteInstance erasure', () => {
     await saveInstances({ instances: {} });
     await deleteInstance('unknown');
     expect(await fs.readdir(reportsDir)).toHaveLength(2);
-    expect(await fs.readdir(runsDir)).toHaveLength(2);
+    expect(await fs.readdir(runsDir)).toHaveLength(Object.keys(runs).length);
   });
 });
 

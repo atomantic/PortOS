@@ -124,7 +124,7 @@ export function assertVisionRunUsedImages(result, requestedProvider) {
 // Every other argument is refused there, so an option added to the streamed
 // path later cannot silently do nothing on a completion.
 const COMPLETION_ARGS = new Set([
-  'provider', 'prompt', 'source', 'model', 'timeout', 'signal', 'cwd', 'completion', 'onRunCreated', 'onRunSettled', 'reportFailure', 'persistContent',
+  'provider', 'prompt', 'source', 'model', 'timeout', 'signal', 'cwd', 'completion', 'onRunCreated', 'onRunSettled', 'reportFailure', 'persistContent', 'subjectRef',
 ]);
 
 /**
@@ -225,7 +225,8 @@ const COMPLETION_ARGS = new Set([
  *   (`services/apiCompletionRun.js` lists what it leaves out and why): the provider is executed as
  *   passed, nothing falls back, and `model` goes on the wire verbatim. `recover` may repair a failed
  *   first attempt and name a model for one retry inside the same run. It takes `provider`, `prompt`,
- *   `source`, `model`, `timeout`, `signal`, `cwd`, `onRunCreated`, `onRunSettled` and `reportFailure`; any other
+ *   `source`, `model`, `timeout`, `signal`, `cwd`, `onRunCreated`, `onRunSettled`, `reportFailure` and
+ *   `subjectRef` (stored on the run record so deleting that record can purge it); any other
  *   argument is refused, never silently ignored. A prompt that provably exceeds the provider's known
  *   context window is refused before dispatch, as on the streamed path. Resolves with `usage`,
  *   `tokens` and `retried` beside the usual fields; rejects with the reply's own error text and
