@@ -13,7 +13,7 @@ import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
 import useProviderModels from '../../../hooks/useProviderModels.js';
 import { todayKeyInTimezone } from '../../../lib/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';
-import { COGNITIVE_LADDER_TYPES, countDueCards } from './constants';
+import { COGNITIVE_LADDER_TYPES, countDueCards, countNewCards } from './constants';
 
 export default function usePostLauncherData(config, timezone) {
   const [quickDurationMin, setQuickDurationMin] = useState(() => normalizeQuickDurationMinutes(config?.quickDurationMin));
@@ -68,7 +68,7 @@ export default function usePostLauncherData(config, timezone) {
   // Keep loading/error distinct from a confirmed zero-deck list so a failed
   // read never shows the cold-start setup prompt (and still leaves Learn out
   // of composed sessions; the Learn page reports the failure itself).
-  const [learnDecksState, setLearnDecksState] = useState({ status: 'loading', deckCount: null, dueCount: 0 });
+  const [learnDecksState, setLearnDecksState] = useState({ status: 'loading', deckCount: null, dueCount: 0, newCount: 0, newAvailableToday: 0 });
 
   const mountedRef = useMounted();
   const recommendationsRequestRef = useRef(0);
@@ -114,14 +114,20 @@ export default function usePostLauncherData(config, timezone) {
       .then(decks => {
         if (!active) return;
         if (!Array.isArray(decks)) {
-          setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
+          setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0, newCount: 0, newAvailableToday: 0 });
           return;
         }
-        setLearnDecksState({ status: 'ready', deckCount: decks.length, dueCount: countDueCards(decks) });
+        const dueCount = countDueCards(decks);
+        const newCount = countNewCards(decks);
+        const newRemainingToday = decks.length > 0 && typeof decks[0]?.newRemainingToday === 'number'
+          ? decks[0].newRemainingToday
+          : newCount;
+        const newAvailableToday = Math.min(newCount, Math.max(0, newRemainingToday));
+        setLearnDecksState({ status: 'ready', deckCount: decks.length, dueCount, newCount, newAvailableToday });
       })
       .catch(err => {
         console.warn('⚠️ Failed to load Learn cards: ' + err.message);
-        if (active) setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
+        if (active) setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0, newCount: 0, newAvailableToday: 0 });
       });
     return () => { active = false; };
   }, [loadReviewReps, loadRecommendations]);
@@ -186,7 +192,7 @@ export default function usePostLauncherData(config, timezone) {
   return {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
     recommendations, recommendationsLoaded, loadRecommendations, benchmarkStatus, recentPractice, morseWpm, todayMinutesTotal,
-    memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, cognitiveProgress,
+    memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, learnNewAvailableToday: learnDecksState.newAvailableToday, cognitiveProgress,
     // Everything a one-tap start chooses from has answered, even if with an error.
     drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnDecksState.status !== 'loading' && memoryItemsState.status !== 'loading',
   };

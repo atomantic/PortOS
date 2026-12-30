@@ -556,6 +556,26 @@ describe('postQuickSession', () => {
       expect(withDue.selected[0].type).toBe("multiplication");
       expect(withDue.selected[1].type).toBe("learn-cards");
     });
+
+    it("sorts due spaced-repetition domains ahead of new-only learn while admitting new-only learn within budget", () => {
+      const domainEntries = [
+        { domain: "math", drills: [{ type: "multiplication", source: "math", cfg: { count: 5, steps: 2 } }] },
+        { domain: "learn", due: false, dueCount: 0, drills: [{ type: "learn-cards", source: "learn", cfg: { count: 5 } }] },
+        { domain: "memory", due: true, drills: [{ type: "memory-sequence", source: "memory", cfg: { count: 3 }, memoryItemId: "elements-song" }] },
+        { domain: "cognitive", drills: [{ type: "n-back", source: "cognitive", cfg: { length: 20 } }] },
+      ];
+      const plan = composeQuickSession({
+        durationMinutes: 5,
+        domainEntries,
+        recommendation: { kind: "weak-skill", drillType: "multiplication" },
+      });
+      expect(plan.withinBudget).toBe(true);
+      expect(plan.selected[0].type).toBe("multiplication");
+      // Due memory sorts ahead of non-due new-only learn.
+      expect(plan.selected[1].type).toBe("memory-sequence");
+      // New-only learn still joins within the 5-minute budget + tolerance.
+      expect(plan.selected.map(c => c.type)).toContain("learn-cards");
+    });
   });
 });
 // @vitest-environment node
