@@ -200,8 +200,10 @@ const summarizeSnapshot = (s) => ({
 
 export async function listSnapshots(workId) {
   const dir = snapshotsDir(workId);
-  await ensureDir(dir);
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir(dir, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
   const ids = entries
     .filter((e) => e.isFile() && e.name.endsWith('.json'))
     .map((e) => e.name.replace(/\.json$/, ''))
