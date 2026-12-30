@@ -95,6 +95,18 @@ Music Video's **Publish** step uses the same manager and keeps the project's
 existing kit. Tools that need the original shot sequence, including editable
 cut export and festival variant editing, stay in the source project.
 
+In **What gets posted**, open **Editorial preflight (optional)** to review the
+actual draft, its opening visual, specificity, evidence, audience and usefulness.
+The source notes and recorded making-of notes are references for your judgment,
+not verified claims. The checklist is local, never required, and does not call
+an AI provider, change copy, or publish anything.
+
+Under draft excerpts, **Suggest hooks** annotates musical cut candidates with
+an unambiguous planned opening shot and its offset, when the project has that
+timing. This is storyboard evidence, not analysis of rendered pixels. Compare
+the candidates and render the chosen window to inspect the actual opening
+at its release aspect ratio. Musical ranking and cut boundaries are unchanged.
+
 ## Order of work
 
 The project's steps are listed in this order. Each one says when it is done.

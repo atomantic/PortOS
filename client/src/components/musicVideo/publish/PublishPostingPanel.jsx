@@ -18,7 +18,7 @@ import JobProgress from '../../ui/JobProgress.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
-import { formatDateTime, localDateKey, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
+import { formatCount, formatDateTime, localDateKey, formatDurationSec as fmtSec } from '../../../lib/formatters.js';
 
 // Where the release goes, in posting order: the full video first so every
 // other post can link to it.
@@ -569,7 +569,7 @@ function usePostPreview({ open, target, options, project, publishing, defaultSon
 }
 
 /** "What gets posted": every word and file Fill draft will put in the post, or what is still missing. */
-function PostPreview({ label, preview }) {
+function PostPreview({ label, preview, target, project }) {
   if (!preview) return null;
   if (!preview.ready) {
     return <p role="status" className="text-[11px] text-port-warning">Not ready to fill: {preview.problem}</p>;
@@ -585,6 +585,40 @@ function PostPreview({ label, preview }) {
           </div>
         ))}
       </dl>
+      {target !== 'distrokid' && <EditorialPreflight key={JSON.stringify([preview.parts, project?.renderHistoryId, project?.publishKit?.notes])} project={project} />}
+    </details>
+  );
+}
+
+// A local editorial aid, not another approval. No completion state is sent to the server.
+function EditorialPreflight({ project }) {
+  const notes = project?.publishKit?.notes;
+  const items = project?.makingOfStory?.items || [];
+  const sourceNotes = items.filter(item => typeof item?.note === 'string' && item.note.trim()).slice(0, 5);
+  return (
+    <details className="mt-2 border-t border-port-border pt-2 space-y-1.5">
+      <summary className="cursor-pointer font-medium min-h-[44px] pointer-fine:sm:min-h-0 flex items-center">Editorial preflight (optional)</summary>
+      <p className="text-port-text-muted">Review the exact draft above and its selected media. These checks are for your judgment; they never block filling a draft.</p>
+      <fieldset className="space-y-1">
+        <legend className="sr-only">Editorial checks</legend>
+        {[
+          'Opening visual: if there is media, inspect the actual first frame and first moments at the posting aspect ratio. Is the subject clear even without sound?',
+          'Specificity: does the opening line say something concrete and true about this work, rather than relying on a generic hook or an exaggerated claim?',
+          'Evidence: verify numbers, techniques, tools and claims against the project records or first-hand knowledge. Remove unsupported assertions.',
+          'Audience: is there a reason for someone beyond the AI community to care, without losing the intended audience or artistic voice?',
+          'Usefulness: does the post offer something worth watching, learning, discussing or sharing? Does the media deliver on what the text promises?',
+        ].map((check) => <label key={check} className="flex items-start gap-2 min-h-[44px] pointer-fine:sm:min-h-0"><input type="checkbox" className="mt-0.5 shrink-0" /> <span>{check}</span></label>)}
+      </fieldset>
+      <p className="text-port-text-muted">Source material to consult: {items.length ? `${formatCount(items.length)} making-of item${items.length === 1 ? '' : 's'} in this project` : 'no making-of items recorded here'}. These are references, not proof of any claim.</p>
+      {typeof notes === 'string' && notes.trim() && <details><summary className="cursor-pointer min-h-[44px] pointer-fine:sm:min-h-0">Your release-copy source notes</summary><p className="whitespace-pre-wrap break-words">{notes}</p></details>}
+      {sourceNotes.length > 0 && <details>
+        <summary className="cursor-pointer min-h-[44px] pointer-fine:sm:min-h-0">Recorded making-of notes (up to five)</summary>
+        <dl className="space-y-1">{sourceNotes.map(item => <div key={item.id}>
+          <dt className="font-medium">{item.label || 'Making-of item'}</dt>
+          <dd className="whitespace-pre-wrap break-words">{item.note}</dd>
+        </div>)}</dl>
+      </details>}
+      <p className="text-port-text-muted">Edit release copy or choose another cut if needed. Nothing is automatically rewritten or posted.</p>
     </details>
   );
 }
@@ -800,7 +834,7 @@ function TargetRow({ verticalRows, project, kit, entry, publishing, excerpts, so
           <p className="text-[11px] text-port-text-muted">Saved for future drafts. Covers YouTube Music when selected, promotion services, recording rights, artist names and the Distribution Agreement. Review these before uploading.</p>
         </div>
       )}
-      <PostPreview label={label} preview={preview} />
+      <PostPreview label={label} preview={preview} target={target} project={project} />
       {!posted && <ManualLink target={target} idFor={idFor} label={label} placeholder={linkPlaceholder} onSave={(body) => publishing.recordPost(target, body)} />}
       {busy === 'prepare' && (
         <p role="status" className="text-[11px] text-port-text-muted">{publishing.progress?.[target] || 'Filling in the PortOS Browser…'}</p>

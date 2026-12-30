@@ -48,10 +48,15 @@ describe('ExcerptPanel social cuts (#9280)', () => {
   });
 
   it('renders a suggested hook as a vertical faded cut', async () => {
-    getMusicVideoSocialCuts.mockResolvedValue({ suggestions: [{ startSec: 43.5, endSec: 62.4, score: 0.8, label: 'the chorus line', reasons: ['chorus', 'sings the title'] }] });
+    getMusicVideoSocialCuts.mockResolvedValue({ suggestions: [{ startSec: 43.5, endSec: 62.4, score: 0.8, label: 'the chorus line', reasons: ['chorus', 'sings the title'], openingShot: { label: 'Lead at window', offsetSec: 0.25 } }] });
     const start = renderPanel(documentProject);
     fireEvent.click(screen.getByRole('button', { name: /Suggest hooks/ }));
     await waitFor(() => expect(screen.getByText(/the chorus line/)).toBeTruthy());
+    expect(screen.getByText('Planned opening: Lead at window (0.250s into shot)')).toBeVisible();
+    expect(screen.getByText(/not a visual score/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use range' }));
+    expect(screen.getByLabelText('Start (sec)')).toHaveValue(43.5);
+    expect(start).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Render 9:16' }));
     expect(start).toHaveBeenCalledWith(43.5, 62.4, { aspect: '9:16', fade: true });
   });

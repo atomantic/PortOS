@@ -355,11 +355,19 @@ export default function ExcerptPanel({ project, rendering, occupied = rendering,
           )}
           {!suggestionError && suggestions && suggestions.length === 0 && <p className="text-xs text-port-text-muted">No hook windows found. Time the lyrics first.</p>}
           {suggestions && suggestions.length > 0 && (
+            <p className="text-xs text-port-text-muted">Musical hook suggestions, not a visual score. Compare the planned opening shots, then render a candidate and inspect its first frame and first moments at the posting aspect ratio.</p>
+          )}
+          {suggestions && suggestions.length > 0 && (
             <ul className="space-y-1">
               {suggestions.map((s) => (
                 <li key={`${s.startSec}-${s.endSec}`} className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-mono shrink-0">{fmt(s.startSec)} – {fmt(s.endSec)}</span>
-                  <span className="min-w-0 flex-1 break-words">{s.label ? `“${s.label}”` : ''} <span className="text-port-text-muted">{s.reasons.join(' · ')}</span></span>
+                  <div className="min-w-0 flex-1 break-words">
+                    <span>{s.label ? `“${s.label}”` : ''} <span className="text-port-text-muted">{s.reasons.join(' · ')}</span></span>
+                    <p className="text-port-text-muted">{s.openingShot
+                      ? <>Planned opening: {s.openingShot.label} ({s.openingShot.offsetSec.toFixed(3)}s into shot)</>
+                      : 'No unambiguous planned opening shot. Inspect the rendered cut.'}</p>
+                  </div>
                   <button type="button" onClick={() => { setStartSec(s.startSec); setEndSec(s.endSec); }}
                     className="text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0 px-1">Use range</button>
                   <button type="button" disabled={occupied}

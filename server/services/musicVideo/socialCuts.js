@@ -1,15 +1,15 @@
 /**
  * Music Video — hook windows for vertical social cuts (#9280).
  *
- * A Short / TikTok / Reel lives or dies in its first seconds, so a cut should
- * open on a sung line, hold a face that is singing it, sit in the song's
- * loudest stretch, and ideally say the title. This scores every lyric-line
- * aligned window of `minSec`–`maxSec` on those signals and returns the best
- * non-overlapping few. Pure: project in, suggestions out.
+ * Musical hook candidates for Shorts, TikTok and Reels are based on lyric
+ * timing, performance shots, energy, song structure and title phrases. This
+ * ranks lyric-line aligned windows of `minSec`–`maxSec` on those signals and
+ * returns the best non-overlapping few. These are editing aids, not audience
+ * forecasts or visual analysis. Pure: project in, suggestions out.
  */
 
 import { round3 } from '../../lib/primitives/roundNumber.js';
-import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { shotNumbers, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
 // Use the same VBV cap for fitted and natively rendered social exports.
 export const SOCIAL_VIDEO_ARGS = Object.freeze([
@@ -90,15 +90,28 @@ export const latestSunoHookStartSec = (durationSec) => Math.max(0, durationSec -
  * windows, best first. Windows open just before a sung line and close just after
  * one; a song without lyric timing falls back to evenly spaced windows.
  * `latestStartSec` keeps only windows that open by that song time.
+ * `includeOpeningEvidence` describes the planned shot at each reported start,
+ * without changing the musical ranking or asserting the actual rendered pixels.
  */
-export function suggestSocialCuts(project, { count = 3, minSec = 15, maxSec = 30, latestStartSec = null } = {}) {
+export function suggestSocialCuts(project, { count = 3, minSec = 15, maxSec = 30, latestStartSec = null, includeOpeningEvidence = false } = {}) {
   const duration = songLength(project);
   if (!(duration > 0)) return [];
   const lo = Math.min(minSec, maxSec);
   const hi = Math.max(minSec, maxSec);
-  if (duration <= lo) return [{ startSec: 0, endSec: round3(duration), score: 1, label: null, reasons: ['whole song'] }];
   // Song shots only: a shot moved before the song keeps a stale span that must not shape hook scoring.
   const scenes = timedSongScenes(project).filter((s) => s.endSec > s.startSec);
+  const numbers = includeOpeningEvidence ? shotNumbers(project) : null;
+  const withOpeningEvidence = (cut) => {
+    if (!includeOpeningEvidence) return cut;
+    const matches = scenes.filter((scene) => scene.startSec <= cut.startSec && cut.startSec < scene.endSec);
+    const shot = matches.length === 1 ? matches[0] : null;
+    const number = shot?.sceneId ? numbers.get(shot.sceneId) : null;
+    return { ...cut, openingShot: shot ? {
+      label: typeof shot.label === 'string' && shot.label.trim() ? shot.label.trim() : (number ? `Shot ${number}` : 'Unnamed shot'),
+      offsetSec: round3(cut.startSec - shot.startSec),
+    } : null };
+  };
+  if (duration <= lo) return [withOpeningEvidence({ startSec: 0, endSec: round3(duration), score: 1, label: null, reasons: ['whole song'] })];
   const ctx = {
     lines: lyricLines(project),
     performance: scenes.filter((s) => s.shotMode === 'performance'),
@@ -137,7 +150,7 @@ export function suggestSocialCuts(project, { count = 3, minSec = 15, maxSec = 30
     if (picked.some((p) => overlap(p.startSec, p.endSec, c.startSec, c.endSec) > 0)) continue;
     picked.push(c);
   }
-  return picked.map((c) => ({ startSec: round3(c.startSec), endSec: round3(c.endSec), score: round3(c.score), label: c.label, reasons: c.reasons }));
+  return picked.map((c) => withOpeningEvidence({ startSec: round3(c.startSec), endSec: round3(c.endSec), score: round3(c.score), label: c.label, reasons: c.reasons }));
 }
 
 const KIT_CUT_BOUNDS = Object.freeze({ minSec: 25, maxSec: 45 });
