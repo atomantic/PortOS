@@ -46,6 +46,30 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - Cuts made: `GET /api/writers-room/works/:id/film-cuts` (`listFilmCuts` in `filmChapterCut.js`) lists the Video Timeline projects whose `source.kind` is `film` for this work, newest first. Each row has `projectId`, `name`, `chapterId`, `draftId`, `contentHash`, the soundtrack and finishing revisions it was cut from when recorded, timestamps, and `lastRender` (`historyId`, `at`) from the newest Media History entry for that project.
 - Editable export: `POST /api/writers-room/works/:id/film-otio-export` (same body as the cut) is handled by `streamFilmOtioExport` in `server/services/writersRoom/filmOtioExport.js`. It shares `resolveFilmCut` with the cut, builds the timeline with `buildOtioTimeline` (`server/lib/video/otioExport.js`, also used by the Music Video export), and streams a ZIP64 of `timeline.otio` and `media/`. A retimed, reversed or mirrored shot is first baked to its own file with the cut's graph (`buildFfmpegArgs`, one segment) and Music Video's OTIO `encode`. There is no job: baking and refusals happen before the first byte.
 
+## Suggested edits in the Video Timeline
+
+A proposal is data for one exact cut. `server/lib/video/timelineProposalValidation.js`
+is its contract: a reason and up to 40 `move`, `trim`, `split`, `volume` and
+`fades` operations, every object strict. An operation names a clip by its place
+in the cut the request was made from and by that clip's fingerprint. The place
+never shifts with earlier operations, and after a split the operation must also
+name the `first` or `second` part. A new operation kind needs the schema, a rule
+in `timelineProposal.js`, a line in the prompt and one in `timelineProposalDiff.js`.
+Replacing a take is left out on purpose: a lane stores only a clip id, so the
+server cannot tell which other clips are takes of the same shot.
+
+The candidate comes from the editor's own rules in `videoTimelineEdits.js`, which
+the client model re-exports. Where the editor pulls a value into range, a proposal
+is refused. The candidate is not stored, only its hash: each read builds it again
+and compares the project's `updatedAt`, the hash of all lanes and the candidate
+hash. A difference makes the proposal stale, and nothing rebases it.
+
+`proposalStore.js` keeps the drafts in `data/video-timeline-proposals/`, apart
+from `video-projects.json`, so peers and older builds see no new field. Accepting
+goes through `updateProject` with the proposal's own revision. The page does it
+inside its write queue (`applySuggestedEdits` in `useTimelineProjectData.js`),
+refuses while an edit is unsaved and records one undo entry.
+
 ## Client entry points
 
 - `client/src/pages/Film.jsx` is the route. It hosts the library and the editor.

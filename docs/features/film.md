@@ -261,6 +261,27 @@ machines too.
 Preparing or rendering a cut uploads nothing. Publish the film yourself, then add
 the release link to the project.
 
+### Suggested timeline edits
+
+In Video Timeline, **Suggest edits** asks a model for changes to the cut. Write
+what should change and press **Suggest edits**. That press makes one request to
+the model named beside **Runs on**. **Show the exact prompt** shows the text
+first and sends nothing. The model gets the names, times, trims, fades and
+volumes in the timeline. It gets no picture and no sound.
+
+The answer waits for your review and the timeline stays as it is. The panel
+lists every edit and what else it reaches: overlays, audio tracks and scene looks
+that now play over another picture or past the end, and cut effects that join
+another clip. **Original** and **Proposed** switch the preview between the two
+cuts at the same time. The same two buttons beside an edit play each cut from a
+second before the edit to a second after it.
+
+**Apply edits** makes all of them one edit of the timeline, and one Undo takes
+them back. **Dismiss** removes the suggestion. If the cut changes first, also by
+a rename or in another tab, the suggestion can no longer be applied and **Ask
+again** makes a new request. Finished renders, Film versions and media files stay
+as they are.
+
 ## Review and generate
 
 A take is one still or clip filed under a shot. The first take that you have not
@@ -349,6 +370,15 @@ still or take. It only reads and calls no model.
 - Undo goes back 30 script edits. There is no redo, and saving clears the list.
 - In the Video Timeline, Undo goes back 30 edits of the cut, saved ones too.
   **Update cut** in Film, or a save from another tab, clears the list.
+- **Suggest edits** can move, trim and split clips, and change their volume and
+  fades. It cannot add, replace or remove a clip, or change overlays, audio
+  tracks, looks and effects. One edit that breaks a rule, such as a trim past the
+  end of its source, rejects the whole answer.
+- Suggested edits need an API provider, or a command-line provider that can run
+  without tools. PortOS sends no second request when an answer cannot be used.
+- The newest five suggestions of a timeline are kept, only on this machine.
+- The preview of suggested edits is approximate, like the timeline's own. It
+  names the effects that only the render shows.
 - After **Update cut**, the last MP4 still shows the cut before the update. Film
   marks it **Open older render** and offers **Render** until the new cut is
   rendered.

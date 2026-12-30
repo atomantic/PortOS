@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
-import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
+import { ArrowLeft, Clapperboard, Loader2, Save, Settings as SettingsIcon, Sparkles, Undo2 } from '../components/icons';
 import RenderDownloads from '../components/media/RenderDownloads.jsx';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -16,6 +16,7 @@ import { modKey } from '../lib/platform';
 import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, renderOnlyEffects, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
+import TimelineProposalDrawer from './TimelineProposalDrawer';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { useTimelineProjectData } from './useTimelineProjectData';
@@ -37,6 +38,8 @@ function TimelineProjectEditor({ projectId }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
   const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
+  const suggestOpen = searchParams.get('suggest') === '1';
+  const showSuggest = (open) => setSearchParams(prev => { const next = new URLSearchParams(prev); if (open) next.set('suggest', '1'); else next.delete('suggest'); return next; }, open ? { preserveScroll: true } : { replace: true, stepBack: true });
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; }, { replace: true, stepBack: true });
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
@@ -93,10 +96,11 @@ function TimelineProjectEditor({ projectId }) {
   // same rules `resolveTimeline` applies server-side. Playback, block lengths,
   // fades and overlay timing all read THESE; the inspector and the save path
   // keep reading the authored `lanes`, so nothing probe-derived is persisted.
-  const playback = useMemo(() => resolvePlaybackLanes(lanes, {
+  const resolveLanes = useCallback((authored) => resolvePlaybackLanes(authored, {
     sourceDurationFor: (clipId) => historySourceDuration(metaFor(clipId)),
     bedDurationFor: (track) => bedDurations[bedAssetId(track)] ?? null,
-  }), [lanes, metaFor, bedDurations]);
+  }), [metaFor, bedDurations]);
+  const playback = useMemo(() => resolveLanes(lanes), [lanes, resolveLanes]);
   const playSegments = playback.segments;
   const playTracks = playback.audio.tracks;
 
@@ -135,7 +139,7 @@ function TimelineProjectEditor({ projectId }) {
   };
 
   const ready = !loading && !error && !!project;
-  useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo });
+  useBoardUndoShortcut({ locked: !ready || settingsOpen || suggestOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo });
   useEffect(() => {
     const inspector = inspectorRef.current;
     // Only a tap on a clip in the lanes (no `inPlace`) brings the inspector into view.
@@ -267,6 +271,13 @@ function TimelineProjectEditor({ projectId }) {
                   title="Media settings"
                 >
                   <SettingsIcon className="w-3.5 h-3.5" aria-hidden="true" /> Settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { playersRef.current.stopCut?.(); playersRef.current.stopLibrary?.(); showSuggest(true); }}
+                  className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-port-text-muted hover:text-port-text border border-port-border rounded-md hover:bg-port-border/50 pointer-coarse:min-h-11"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Suggest edits
                 </button>
                 <button
                   type="button"
@@ -408,6 +419,16 @@ function TimelineProjectEditor({ projectId }) {
         </div>
       </div>
       <MediaSettingsDrawer open={settingsOpen} onClose={closeSettings} />
+      {project && (
+        <TimelineProposalDrawer
+          open={suggestOpen}
+          onClose={() => showSuggest(false)}
+          project={project}
+          save={save}
+          selectedIndex={clipIndex}
+          preview={{ lanes, resolveLanes, canvas: project.canvas, finishing: project.finishing, metaFor, imageFor, isSegmentMissing, reportBedDuration }}
+        />
+      )}
     </>
   );
 }

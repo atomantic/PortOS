@@ -70,3 +70,6 @@ export const MAX_VOLUME = 4;
 
 // Longest freeze of a clip's last frame appended to its trim (a segment's `holdSec`).
 export const MAX_HOLD_SEC = 30;
+
+// Longest direction the user may write for an AI edit proposal; the form counts against the same number the route refuses.
+export const TIMELINE_PROPOSAL_DIRECTION_MAX = 4000;
