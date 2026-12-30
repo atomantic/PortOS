@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 
 const buildQueue = vi.fn();
 const resolveQueueItem = vi.fn();
@@ -9,6 +9,10 @@ const triageQueueItem = vi.fn();
 const promoteAskQueueItem = vi.fn();
 const ciProof = vi.fn();
 const ciApply = vi.fn();
+const ciPreview = vi.fn();
+const claimQueueDelivery = vi.fn();
+const createItem = vi.fn();
+const updateItem = vi.fn();
 const checkPassword = vi.fn();
 const recordLoginFailure = vi.fn();
 const clearLoginFailures = vi.fn();
@@ -16,13 +20,15 @@ const isLoginRateLimited = vi.fn();
 vi.mock('../services/requiredCiMigrationReview.js', () => ({
   proposeRequiredCiMigration: ciProof,
   approveRequiredCiMigration: ciApply,
+  getRequiredCiMigrationPreview: ciPreview,
 }));
+vi.mock('../services/reviewQueueDelivery.js', () => ({ claimQueueDelivery }));
 vi.mock('../services/auth.js', () => ({
   isLoginRateLimited, verifyPassword: checkPassword, recordLoginFailure, clearLoginFailures,
 }));
 const MAX_REVIEW_QUEUE_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 
-vi.mock('../services/review.js', () => ({ reviewEvents: { emit: vi.fn() } }));
+vi.mock('../services/review.js', () => ({ createItem, updateItem, reviewEvents: { emit: vi.fn() } }));
 vi.mock('../services/reviewQueue.js', () => ({
   buildQueue,
   MAX_REVIEW_QUEUE_SNOOZE_MS,
@@ -164,6 +170,85 @@ describe('POST /api/review/queue/promote-ask', () => {
     expect(response.status).toBe(400);
     expect(promoteAskQueueItem).not.toHaveBeenCalled();
     expect(reviewEvents.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/review/required-ci-migrations/:id', () => {
+  const get = () => request(makeApp()).get('/api/review/required-ci-migrations/example-id');
+
+  it('returns the preview for the requested proposal', async () => {
+    ciPreview.mockResolvedValueOnce({ revision: 'example-revision' });
+
+    const response = await get();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ revision: 'example-revision' });
+    expect(ciPreview).toHaveBeenCalledExactlyOnceWith('example-id');
+  });
+
+  it('passes a stale proposal through with its status and code', async () => {
+    ciPreview.mockRejectedValueOnce(new ServerError('Stale', { status: 409, code: 'CI_CHECK_MIGRATION_STALE' }));
+
+    const response = await get();
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('CI_CHECK_MIGRATION_STALE');
+  });
+});
+
+describe('POST /api/review/queue/delivery', () => {
+  const deliver = (body) => request(makeApp()).post('/api/review/queue/delivery').send(body);
+
+  it('claims a toast delivery and returns the verdict', async () => {
+    claimQueueDelivery.mockResolvedValueOnce({ claimed: true });
+
+    const response = await deliver({ id: 'product:daily-post', channel: 'push' });
+
+    expect(response.body).toEqual({ claimed: true });
+    expect(claimQueueDelivery).toHaveBeenCalledExactlyOnceWith('product:daily-post', 'toast');
+  });
+
+  it.each([{}, { id: '' }, { id: 'x'.repeat(501) }])('refuses an invalid body without claiming', async (body) => {
+    expect((await deliver(body)).status).toBe(400);
+    expect(claimQueueDelivery).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/review/todo', () => {
+  const create = (body) => request(makeApp()).post('/api/review/todo').send(body);
+
+  it('creates a todo from the title and description only', async () => {
+    createItem.mockResolvedValueOnce({ id: 'example-item' });
+
+    const response = await create({ title: 'Example', type: 'alert', metadata: { referenceId: 'x' } });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({ id: 'example-item' });
+    expect(createItem).toHaveBeenCalledExactlyOnceWith({ type: 'todo', title: 'Example', description: '' });
+  });
+
+  it.each([{}, { title: '' }, { title: 'Example', description: 5 }])('refuses %j', async (body) => {
+    expect((await create(body)).status).toBe(400);
+    expect(createItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('PATCH /api/review/items/:id', () => {
+  const update = (body) => request(makeApp()).patch('/api/review/items/example-item').send(body);
+
+  it('forwards only the editable fields and returns the item', async () => {
+    updateItem.mockResolvedValueOnce({ id: 'example-item', title: 'Renamed' });
+
+    const response = await update({ title: 'Renamed', description: '', status: 'completed', type: 'alert' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ id: 'example-item', title: 'Renamed' });
+    expect(updateItem).toHaveBeenCalledExactlyOnceWith('example-item', { title: 'Renamed', description: '' });
+  });
+
+  it.each([{ title: '' }, { title: null }, { description: 'x'.repeat(5001) }])('refuses an invalid edit', async (body) => {
+    expect((await update(body)).status).toBe(400);
+    expect(updateItem).not.toHaveBeenCalled();
   });
 });
 
