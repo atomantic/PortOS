@@ -68,8 +68,8 @@ function BootstrapForm({ formRef, draft, editing, harnesses, busy, onChange, onS
   return (
     <form
       ref={formRef}
-      // A held Enter that opened the form must not save it.
-      onKeyDown={preventAccidentalEnter}
+      // A held Enter that opened the form must not save it. In the textarea it adds lines.
+      onKeyDown={(e) => { if (e.target.tagName !== 'TEXTAREA') preventAccidentalEnter(e); }}
       onSubmit={(e) => { e.preventDefault(); onSubmit(); }}
       className="bg-port-bg/60 border border-port-border rounded-lg p-3 space-y-3"
       aria-label={editing ? `Edit bootstrap ${draft.slug}` : 'Add bootstrap'}
