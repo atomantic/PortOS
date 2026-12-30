@@ -30,27 +30,24 @@ export async function findRecentRunsUsingMemory(memoryId, { scanLimit = DEFAULT_
   }));
   const newest = dirs.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, scanLimit);
 
+  const records = await mapWithConcurrency(newest, FS_CONCURRENCY, d =>
+    readJSONFile(join(PATHS.runs, d.name, 'metadata.json'), null),
+  );
   const matches = [];
-  for (let i = 0; i < newest.length && matches.length < limit; i += FS_CONCURRENCY) {
-    const chunk = newest.slice(i, i + FS_CONCURRENCY);
-    const records = await mapWithConcurrency(chunk, FS_CONCURRENCY, d =>
-      readJSONFile(join(PATHS.runs, d.name, 'metadata.json'), null),
-    );
-    for (const meta of records) {
-      const hit = Array.isArray(meta?.injectedMemories)
-        ? meta.injectedMemories.find(m => m?.id === memoryId)
-        : null;
-      if (!hit) continue;
-      matches.push({
-        runId: meta.id,
-        agentId: meta.agentId ?? null,
-        taskId: meta.taskId ?? null,
-        startTime: meta.startTime ?? null,
-        success: meta.success ?? null,
-        version: hit.version ?? null,
-        relevance: hit.relevance ?? null,
-      });
-    }
+  for (const meta of records) {
+    const hit = Array.isArray(meta?.injectedMemories)
+      ? meta.injectedMemories.find(m => m?.id === memoryId)
+      : null;
+    if (!hit) continue;
+    matches.push({
+      runId: meta.id,
+      agentId: meta.agentId ?? null,
+      taskId: meta.taskId ?? null,
+      startTime: meta.startTime ?? null,
+      success: meta.success ?? null,
+      version: hit.version ?? null,
+      relevance: hit.relevance ?? null,
+    });
   }
   return matches
     .sort((a, b) => String(b.startTime).localeCompare(String(a.startTime)))

@@ -122,7 +122,7 @@ describe('memory lineage: retrieval -> run record (#10495)', () => {
   });
 });
 
-describe('findRecentRunsUsingMemory concurrency and early exit', () => {
+describe('findRecentRunsUsingMemory concurrency and ordering', () => {
   it('bounds concurrent stat and readJSONFile calls to at most 16 and preserves sorted shape', async () => {
     const baseSec = 1_700_000_000;
     const totalRuns = 40;
@@ -174,38 +174,69 @@ describe('findRecentRunsUsingMemory concurrency and early exit', () => {
     }
   });
 
-  it('exits metadata chunk scanning early once limit matches are collected', async () => {
+  it('scans the full scanLimit when directory mtime and metadata.startTime diverge', async () => {
     const baseSec = 1_700_000_000;
-    const totalRuns = 48;
-    for (let i = 0; i < totalRuns; i++) {
-      const id = `run-early-${String(i).padStart(2, '0')}`;
+    // 16 older-started matching runs whose directories were touched more recently (newest mtimes)
+    for (let i = 0; i < 16; i++) {
+      const id = `run-older-started-${String(i).padStart(2, '0')}`;
       await writeSyntheticRun(id, {
-        mtimeSec: baseSec + i * 10,
+        mtimeSec: baseSec + 10_000 + i * 10,
         metadata: {
           id,
-          agentId: `agent-${i}`,
-          taskId: `task-${i}`,
+          agentId: `agent-old-${i}`,
+          taskId: `task-old-${i}`,
           startTime: new Date((baseSec + i * 10) * 1000).toISOString(),
           success: true,
-          injectedMemories: [{ id: 'mem-early', version: 2, relevance: 0.9 }],
+          injectedMemories: [{ id: 'mem-divergent', version: 1, relevance: 0.8 }],
         },
       });
     }
+    // 8 newer-started matching runs with older directory mtimes (indices 16..23 in mtime order)
+    for (let i = 0; i < 8; i++) {
+      const id = `run-newer-started-${String(i).padStart(2, '0')}`;
+      await writeSyntheticRun(id, {
+        mtimeSec: baseSec + 1_000 + i * 10,
+        metadata: {
+          id,
+          agentId: `agent-new-${i}`,
+          taskId: `task-new-${i}`,
+          startTime: new Date((baseSec + 20_000 + i * 10) * 1000).toISOString(),
+          success: true,
+          injectedMemories: [{ id: 'mem-divergent', version: 2, relevance: 0.9 }],
+        },
+      });
+    }
+    // 1 directory outside scanLimit (oldest mtime) should not be read
+    await writeSyntheticRun('run-outside-scan-limit', {
+      mtimeSec: baseSec,
+      metadata: {
+        id: 'run-outside-scan-limit',
+        agentId: 'agent-outside',
+        taskId: 'task-outside',
+        startTime: new Date((baseSec + 99_999) * 1000).toISOString(),
+        success: true,
+        injectedMemories: [{ id: 'mem-divergent', version: 3, relevance: 1.0 }],
+      },
+    });
 
+    const statTracker = trackConcurrency();
     const readTracker = trackConcurrency();
+    fsHooks.onStat = statTracker.wrap;
     fsHooks.onReadJSONFile = readTracker.wrap;
 
-    const runs = await findRecentRunsUsingMemory('mem-early', { scanLimit: 48, limit: 5 });
+    const runs = await findRecentRunsUsingMemory('mem-divergent', { scanLimit: 24, limit: 5 });
 
-    expect(runs).toHaveLength(5);
-    expect(readTracker.calls).toBe(16);
+    expect(statTracker.calls).toBe(25);
+    expect(statTracker.maxInFlight).toBeLessThanOrEqual(16);
+    expect(readTracker.calls).toBe(24);
+    expect(readTracker.maxInFlight).toBeGreaterThan(1);
     expect(readTracker.maxInFlight).toBeLessThanOrEqual(16);
     expect(runs.map(r => r.runId)).toEqual([
-      'run-early-47',
-      'run-early-46',
-      'run-early-45',
-      'run-early-44',
-      'run-early-43',
+      'run-newer-started-07',
+      'run-newer-started-06',
+      'run-newer-started-05',
+      'run-newer-started-04',
+      'run-newer-started-03',
     ]);
   });
 
