@@ -14,7 +14,8 @@ const state = vi.hoisted(() => ({ proc: null, kills: [], published: false }));
 
 vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  spawn: vi.fn(() => {
+  spawn: vi.fn((_bin, args) => {
+    state.args = args;
     const proc = new EventEmitter();
     proc.exitCode = null;
     proc.signalCode = null;
@@ -73,6 +74,7 @@ describe('stitchVideos unpublished outputs', () => {
     const run = stitchVideos(['a', 'b'], { id: 'job-y' });
     await vi.waitFor(() => expect(state.proc).not.toBeNull());
     await writeFile(out, 'partial mp4');
+    expect(state.args.join(' ')).toContain('-c copy -map_metadata -1 -map_metadata:s -1 -map_chapters -1 -y');
     state.proc.emit('close', 1);
     await expect(run).rejects.toMatchObject({ code: 'FFMPEG_FAILED' });
     expect(state.published).toBe(false);

@@ -14,7 +14,7 @@
 
 import {
   findFfmpeg, runFfmpegProcess, bt709TagFilter,
-  H264_ENCODE_ARGS, BT709_CONTAINER_ARGS,
+  H264_ENCODE_ARGS, BT709_CONTAINER_ARGS, STRIP_METADATA_ARGS,
 } from '../../lib/ffmpeg.js';
 import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
@@ -86,8 +86,7 @@ export const extractSegmentVideo = async (sourcePath, outPath, {
       '-vf', await withColorTag([`trim=start_frame=${start}:end_frame=${end}`, 'setpts=PTS-STARTPTS']),
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
-      '-map_metadata', '-1',
-      '-map_metadata:s', '-1',
+      ...STRIP_METADATA_ARGS,
       '-an',
       '-y', outPath,
     ],
@@ -200,6 +199,7 @@ export const finalizeEraseOutput = async ({
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
       '-c:a', 'copy',
+      ...STRIP_METADATA_ARGS,
       '-movflags', '+faststart',
       '-y', outPath,
     ],
