@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getApps } from '../../services/apiApps.js';
 import { getSettings } from '../../services/apiSystem.js';
 import {
@@ -10,6 +10,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 import GuardDisclosure from './GuardDisclosure.jsx';
 import { KeyRound } from '../icons';
 import { formatCount, formatDateNumeric } from '../../lib/formatters';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import { UNTRUSTED_CONTENT_SOURCES, UNTRUSTED_CONTENT_SOURCE_LABELS } from '../../lib/untrustedContentSources';
 
@@ -17,6 +18,26 @@ const INPUT_CLASS = 'w-full min-w-0 px-3 py-2 bg-port-bg border border-port-bord
 const BUTTON_CLASS = 'port-btn port-btn-secondary text-xs whitespace-normal';
 const DEFAULT_SOURCES = ['social-message', 'social-reply'];
 const toggle = (list, value) => (list.includes(value) ? list.filter(item => item !== value) : [...list, value]);
+
+function describeScopeChanges(existing, next) {
+  const existingSources = Array.isArray(existing.sources) ? existing.sources : [];
+  const existingPresets = Array.isArray(existing.actorPresets) ? existing.actorPresets : [];
+  const added = [
+    ...next.sources.filter(source => !existingSources.includes(source)).map(source => UNTRUSTED_CONTENT_SOURCE_LABELS[source] || source),
+    ...next.actorPresets.filter(preset => !existingPresets.includes(preset)).map(preset => `preset ${preset}`),
+    ...(next.repoScan && !existing.repoScan ? ['repository scans'] : []),
+  ];
+  const removed = [
+    ...existingSources.filter(source => !next.sources.includes(source)).map(source => UNTRUSTED_CONTENT_SOURCE_LABELS[source] || source),
+    ...existingPresets.filter(preset => !next.actorPresets.includes(preset)).map(preset => `preset ${preset}`),
+    ...(!next.repoScan && existing.repoScan ? ['repository scans'] : []),
+  ];
+  if (added.length === 0 && removed.length === 0) return 'Scopes unchanged.';
+  return [
+    added.length > 0 ? `Added: ${added.join(', ')}.` : '',
+    removed.length > 0 ? `Removed: ${removed.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+}
 
 /**
  * Issue and revoke the scoped `mu1_` credentials managed apps use for the
@@ -40,6 +61,8 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState(null);
   const [confirmRevoke, setConfirmRevoke] = useState(null);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const issueButtonRef = useRef(null);
 
   const load = () => Promise.all([
     getManagedUntrustedCredentials({ silent: true }),
@@ -60,12 +83,28 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
   }, [savedPresetIds]);
 
   const appName = id => apps.find(app => app.id === id)?.name || id;
+  const existingCredential = credentials?.find(entry => entry.appId === appId) || null;
+  const selectApp = nextAppId => {
+    const existing = credentials?.find(entry => entry.appId === nextAppId);
+    setConfirmRotate(false);
+    if (existing) {
+      setSources(Array.isArray(existing.sources) ? [...existing.sources] : DEFAULT_SOURCES);
+      setActorPresets(Array.isArray(existing.actorPresets) ? existing.actorPresets.filter(id => presetIds.includes(id)) : []);
+      setRepoScan(Boolean(existing.repoScan));
+    } else if (appId) {
+      setSources(DEFAULT_SOURCES);
+      setActorPresets([]);
+      setRepoScan(false);
+    }
+    setAppId(nextAppId);
+  };
   const issue = () => {
     setBusy(true);
     issueManagedUntrustedCredential(appId, { sources, actorPresets, repoScan, ttlDays: Number(ttlDays) })
       .then(({ credential, ...record }) => {
         setIssued({ appId: record.appId, credential });
         setCredentials(current => [...(current || []).filter(entry => entry.appId !== record.appId), record]);
+        setConfirmRotate(false);
       })
       .catch(() => {})
       .finally(() => setBusy(false));
@@ -76,6 +115,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
       .then(() => {
         setCredentials(current => (current || []).filter(entry => entry.appId !== id));
         if (issued?.appId === id) setIssued(null);
+        if (appId === id) setConfirmRotate(false);
         toast.success('Credential revoked');
       })
       .catch(() => {})
@@ -112,10 +152,18 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
                 {' · expires '}{formatDateNumeric(entry.expiresAt)}
               </div>
               {confirmRevoke === entry.appId ? (
-                <span className="flex flex-wrap gap-2">
-                  <button type="button" className={BUTTON_CLASS} disabled={busy} data-testid={`managed-untrusted-revoke-confirm-${entry.appId}`} onClick={() => revoke(entry.appId)}>Confirm revoke</button>
-                  <button type="button" className={BUTTON_CLASS} disabled={busy} onClick={() => setConfirmRevoke(null)}>Cancel</button>
-                </span>
+                <InlineConfirmRow
+                  tone="error"
+                  dismissOnEscape
+                  question={`Revoke credential for ${appName(entry.appId)}?`}
+                  confirmText="Confirm revoke"
+                  confirmDisabled={busy}
+                  cancelDisabled={busy}
+                  onConfirm={() => revoke(entry.appId)}
+                  onCancel={() => setConfirmRevoke(null)}
+                  className="w-full"
+                  data-testid={`managed-untrusted-revoke-confirm-${entry.appId}`}
+                />
               ) : (
                 <button type="button" className={BUTTON_CLASS} disabled={busy} data-testid={`managed-untrusted-revoke-${entry.appId}`} onClick={() => setConfirmRevoke(entry.appId)}>Revoke</button>
               )}
@@ -123,12 +171,17 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
           ))}
         </ul>
       )}
-      <form className="space-y-3 max-w-3xl" onSubmit={event => { event.preventDefault(); if (canIssue) issue(); }}>
+      <form className="space-y-3 max-w-3xl" onSubmit={event => {
+        event.preventDefault();
+        if (!canIssue) return;
+        if (existingCredential) setConfirmRotate(true);
+        else issue();
+      }}>
         <fieldset disabled={busy || !credentials} className="space-y-3 min-w-0">
           <div className="grid grid-cols-1 @xl/guard:grid-cols-2 gap-3">
             <div>
               <label htmlFor="managed-untrusted-app" className="block text-xs text-port-text-muted mb-1">Managed app</label>
-              <select id="managed-untrusted-app" data-testid="managed-untrusted-app" className={INPUT_CLASS} value={appId} onChange={event => setAppId(event.target.value)}>
+              <select id="managed-untrusted-app" data-testid="managed-untrusted-app" className={INPUT_CLASS} value={appId} onChange={event => selectApp(event.target.value)}>
                 <option value="">Choose an app</option>
                 {apps.map(app => <option key={app.id} value={app.id}>{app.name || app.id}</option>)}
               </select>
@@ -168,9 +221,25 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
             Allow repository malware scans (each scan queues a Chief of Staff agent)
           </label>
         </fieldset>
-        <button type="submit" data-testid="managed-untrusted-issue" disabled={busy || !canIssue} className="port-btn port-btn-tint whitespace-normal">
-          {credentials?.some(entry => entry.appId === appId) ? 'Rotate credential' : 'Issue credential'}
-        </button>
+        {confirmRotate && existingCredential ? (
+          <InlineConfirmRow
+            tone="warning"
+            dismissOnEscape
+            returnFocusRef={issueButtonRef}
+            question={`Rotate credential for ${appName(appId)}? The current token stops working immediately (HTTP 401).`}
+            description={describeScopeChanges(existingCredential, { sources, actorPresets, repoScan })}
+            confirmText={busy ? 'Rotating…' : 'Rotate credential'}
+            confirmDisabled={busy || !canIssue}
+            cancelDisabled={busy}
+            onConfirm={issue}
+            onCancel={() => setConfirmRotate(false)}
+            data-testid="managed-untrusted-rotate-confirm"
+          />
+        ) : (
+          <button ref={issueButtonRef} type="submit" data-testid="managed-untrusted-issue" disabled={busy || !canIssue} className="port-btn port-btn-tint whitespace-normal">
+            {existingCredential ? 'Rotate credential' : 'Issue credential'}
+          </button>
+        )}
       </form>
     </GuardDisclosure>
   );

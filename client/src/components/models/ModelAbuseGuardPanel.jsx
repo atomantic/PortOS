@@ -55,15 +55,22 @@ function AssessmentBlocker({ assessment }) {
   const blocked = ['github-pr', 'github-issue'].filter(source => assessment.sources?.[source]?.ready === false);
   const needsModel = assessment.code === 'untrusted-content-model-required';
   return (
-    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-port-warning">
-      <span>Automatic merges paused. {needsModel ? 'Pick a provider and model.' : 'Check GitHub assessment settings.'}</span>
-      {blocked.map(source => (
-        <Link key={source} to={`?source=${source}#abuse-policy-source`} className="text-port-accent underline pointer-coarse:py-3">
-          Edit {UNTRUSTED_CONTENT_SOURCE_LABELS[source]}
-        </Link>
-      ))}
-      {needsModel && !blocked.length && <Link to="?source=defaults#abuse-policy-source" className="text-port-accent underline">Edit shared defaults</Link>}
-      {assessment.code && <span className="text-xs text-port-text-muted">{assessment.code}</span>}
+    <div role="status" className="space-y-1 text-sm text-port-warning">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>Automatic merges paused. {needsModel ? 'Pick a provider and model.' : 'Check GitHub assessment settings.'}</span>
+        {blocked.map(source => (
+          <Link key={source} to={`?source=${source}#abuse-policy-source`} className="text-port-accent underline pointer-coarse:py-3">
+            Edit {UNTRUSTED_CONTENT_SOURCE_LABELS[source]}
+          </Link>
+        ))}
+        {needsModel && !blocked.length && <Link to="?source=defaults#abuse-policy-source" className="text-port-accent underline">Edit shared defaults</Link>}
+      </div>
+      {assessment.code && (
+        <details className="text-xs text-port-text-muted">
+          <summary className="cursor-pointer pointer-coarse:py-2">Technical details</summary>
+          <p className="mt-1 font-mono">{assessment.code}</p>
+        </details>
+      )}
     </div>
   );
 }
@@ -135,7 +142,7 @@ function GuardStatus({ guardStatus, statusError, loadGuardStatus, scanField }) {
           {guardStatus && (
             <button type="button" className="port-btn port-btn-secondary whitespace-normal min-h-11 text-xs px-2 @xl/guard:px-3" aria-controls="guard-setup" aria-expanded={setupOpen}
               onClick={() => setSetupOpen(open => !open)}>
-              Setup {formatCount(stages.filter(stage => stage.ready).length)}/{formatCount(stages.length)}<span className="hidden @xl/guard:inline">checks</span>
+              Setup {formatCount(stages.filter(stage => stage.ready).length)}/{formatCount(stages.length)}<span className="hidden @xl/guard:inline"> checks</span>
               <ChevronDown size={14} aria-hidden="true" className={setupOpen ? 'rotate-180' : ''} />
             </button>
           )}
@@ -179,7 +186,20 @@ function GuardStatus({ guardStatus, statusError, loadGuardStatus, scanField }) {
       {(installError || failure) && (
         <div role="alert" className="text-sm text-port-warning space-y-1">
           {installError && <p>{installError}</p>}
-          {failure && <p>{failure.stage}: {failure.code}{Number.isInteger(failure.exitCode) ? ` (exit ${failure.exitCode})` : ''}. {failure.message} {failure.action}</p>}
+          {failure && (
+            <div className="space-y-1">
+              <p>{[failure.message, failure.action].filter(Boolean).join(' ') || 'Installation failed.'}</p>
+              {(failure.stage || failure.code || Number.isInteger(failure.exitCode)) && (
+                <details className="text-xs text-port-text-muted">
+                  <summary className="cursor-pointer pointer-coarse:py-2">Technical details</summary>
+                  <p className="mt-1 font-mono">
+                    {[failure.stage, failure.code].filter(Boolean).join(': ')}
+                    {Number.isInteger(failure.exitCode) ? ` (exit ${failure.exitCode})` : ''}
+                  </p>
+                </details>
+              )}
+            </div>
+          )}
         </div>
       )}
       {guardStatus?.runtimeIssue && <p className="text-sm text-port-warning">{guardStatus.runtimeIssue.message} {guardStatus.runtimeIssue.action}</p>}

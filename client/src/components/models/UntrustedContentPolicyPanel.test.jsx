@@ -217,7 +217,9 @@ describe('content safety policy configuration', () => {
     } });
     render(<UntrustedContentPolicyPanel />);
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'signal' } });
-    expect(screen.getByLabelText('Analysis API provider')).toHaveValue('local-api');
+    const provider = screen.getByLabelText('Analysis API provider');
+    expect(provider).toHaveValue('');
+    expect(within(provider).getByRole('option', { name: 'Inherited · message defaults — Local example' })).toBeInTheDocument();
     await openDisclosure('Advanced screening limits');
     expect(screen.getByLabelText('Minimum benign score')).toHaveValue(0.98);
     fireEvent.click(screen.getByRole('button', { name: 'Use message defaults for this source' }));
@@ -227,6 +229,43 @@ describe('content safety policy configuration', () => {
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { providerId: 'cloud-api', model: 'cloud-model', minBenignScore: 0.9 },
       sources: { messages: { providerId: 'local-api', classifierMode: 'required', minBenignScore: 0.98 } },
+    }));
+  });
+
+  it('resets provider and model overrides individually and keeps explicit Automatic selectable over a pinned default', async () => {
+    getSettings.mockResolvedValueOnce({ untrustedContent: {
+      defaults: { providerId: 'cloud-api', model: 'example-model' },
+      sources: {
+        'github-pr': { providerId: 'local-api', model: 'example-model', classifierMode: 'optional' },
+      },
+    } });
+    render(<UntrustedContentPolicyPanel />);
+    fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'github-pr' } });
+    expect(screen.getByLabelText('Analysis API provider')).toHaveValue('local-api');
+    expect(screen.getByLabelText('Model')).toHaveValue('example-model');
+
+    // Resetting only model drops the model key while preserving providerId and classifierMode.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset model' }));
+    expect(screen.getByLabelText('Model')).toHaveValue('');
+    expect(screen.getByLabelText('Analysis API provider')).toHaveValue('local-api');
+
+    // Resetting provider drops providerId and restores inheritance from shared defaults.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset provider' }));
+    const provider = screen.getByLabelText('Analysis API provider');
+    expect(provider).toHaveValue('');
+    expect(within(provider).getByRole('option', { name: 'Inherited · shared defaults — Cloud example' })).toBeInTheDocument();
+
+    // Choosing explicit Automatic overrides the pinned default with providerId: null.
+    fireEvent.click(screen.getByRole('button', { name: 'Override with Automatic' }));
+    expect(within(provider).getByRole('option', { name: 'Automatic' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset provider' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
+      defaults: { providerId: 'cloud-api', model: 'example-model' },
+      sources: {
+        'github-pr': { providerId: null, model: null, classifierMode: 'optional' },
+      },
     }));
   });
 

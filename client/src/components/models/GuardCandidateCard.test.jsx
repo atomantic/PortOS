@@ -108,7 +108,10 @@ describe('GuardCandidateCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install shadow candidate' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The candidate model download failed. Check internet access and free disk space, then retry.');
-    await waitFor(() => expect(alert).toHaveTextContent('model: model-download-failed. The model files could not be downloaded. Retry the install.'));
+    await waitFor(() => expect(alert).toHaveTextContent('The model files could not be downloaded. Retry the install.'));
+    const details = within(alert).getByText('Technical details').closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(details).toHaveTextContent('model: model-download-failed');
     expect(screen.getByText('Setup incomplete')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Repair shadow candidate' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Remove shadow candidate' })).toBeEnabled();

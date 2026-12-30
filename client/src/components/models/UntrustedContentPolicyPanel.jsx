@@ -84,6 +84,10 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
   const defaults = mergeLayers(inheritedLayers);
   const effective = mergeLayers([...inheritedLayers, policy]);
   const inheritanceName = isPrivate && source !== 'messages' ? 'message defaults' : 'shared defaults';
+  const isNonDefault = source !== 'defaults';
+  const hasProviderOverride = isNonDefault && Object.hasOwn(policy, 'providerId');
+  const hasModelOverride = isNonDefault && Object.hasOwn(policy, 'model');
+  const inheritedModel = isNonDefault && (!hasProviderOverride || policy.providerId === defaults.providerId) ? defaults.model : null;
   const selectedProvider = providers.find(provider => provider.id === effective.providerId);
   const eligibleProvider = provider => isUntrustedContentProvider(provider, source);
   const resolution = selectUntrustedContentProvider({ providers, policy: effective, source, windowOf });
@@ -163,8 +167,9 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
               <div className="[&>div]:grid-cols-1 @min-[23rem]/policy:[&>div]:grid-cols-2">
                 <ProviderModelSelector
                   providers={providers}
-                  selectedProviderId={effective.providerId || ''}
-                  selectedModel={effective.model || ''}
+                  selectedProviderId={isNonDefault && !hasProviderOverride ? '' : (policy.providerId || '')}
+                  effectiveProviderId={isNonDefault && !hasProviderOverride ? (defaults.providerId || '') : undefined}
+                  selectedModel={isNonDefault && !hasModelOverride ? '' : (policy.model || '')}
                   availableModels={selectedProvider?.models?.length ? selectedProvider.models : selectedProvider?.defaultModel ? [selectedProvider.defaultModel] : []}
                   onProviderChange={providerId => patch({ providerId: providerId || null, model: null })}
                   onModelChange={model => patch({ model: model || null })}
@@ -172,11 +177,33 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved, onSav
                   loading={providerState === 'loading'}
                   disabled={providerState !== 'ready'}
                   selectionPolicy={{ provider: eligibleProvider }}
-                  emptyProviderOption="Automatic"
-                  emptyModelOption="Provider default"
+                  emptyProviderOption={isNonDefault && !hasProviderOverride
+                    ? (defaults.providerId ? `Inherited · ${inheritanceName}` : `Automatic · ${inheritanceName}`)
+                    : 'Automatic'}
+                  emptyModelOption={isNonDefault && !hasModelOverride
+                    ? (inheritedModel ? `Inherited (${inheritedModel}) · ${inheritanceName}` : `Provider default · ${inheritanceName}`)
+                    : 'Provider default'}
                   alwaysShowModel
                 />
               </div>
+              {isNonDefault && (hasProviderOverride || hasModelOverride || Boolean(defaults.providerId)) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasProviderOverride ? (
+                    <button type="button" onClick={() => clearField('providerId')} className="port-btn port-btn-secondary text-xs whitespace-normal">
+                      Reset provider
+                    </button>
+                  ) : defaults.providerId ? (
+                    <button type="button" onClick={() => patch({ providerId: null, model: null })} className="port-btn port-btn-secondary text-xs whitespace-normal">
+                      Override with Automatic
+                    </button>
+                  ) : null}
+                  {hasModelOverride && (
+                    <button type="button" onClick={() => clearField('model')} className="port-btn port-btn-secondary text-xs whitespace-normal">
+                      Reset model
+                    </button>
+                  )}
+                </div>
+              )}
               {providerState === 'error' && <ListLoadError what="analysis providers" onRetry={retryProviders} />}
               <div className="space-y-1 text-xs text-port-text-muted">
                 {providerState === 'ready' && (resolution.code
