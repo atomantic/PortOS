@@ -93,7 +93,7 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
 const beatsShown = (looks) => [...new Set(looks.flatMap(({ beat }) => (beat ? [beat] : [])))];
 
 /** The reviewer prompt for the `sheets` of `looks` at the saved beats. */
-export function buildBeatReviewPrompt(context, beats, looks, sheets) {
+function buildBeatReviewPrompt(context, beats, looks, sheets) {
   const shown = beatsShown(looks);
   return [
     'You are reviewing the action of a 3D scene built in Blender.',

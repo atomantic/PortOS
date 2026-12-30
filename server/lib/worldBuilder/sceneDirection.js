@@ -21,8 +21,8 @@ export const LIGHTING_PRESETS = Object.freeze(['daylight', 'warm_desk_lamp', 'du
 export const SHOT_FRAMINGS = Object.freeze(['establishing', 'wide', 'plan', 'hero', 'full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
 export const SUBJECT_FRAMINGS = Object.freeze(['full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
 export const CAMERA_MOVES = Object.freeze(['static', 'push_in', 'pull_out']);
-export const MAX_DIRECTED_SHOTS = 40;
-export const MAX_PRACTICALS = 16;
+const MAX_DIRECTED_SHOTS = 40;
+const MAX_PRACTICALS = 16;
 // The shortest directed shot, so every shot keeps at least a few frames.
 export const MIN_SHOT_SECONDS = 0.25;
 
@@ -43,7 +43,7 @@ export const lightingSchema = z.object({
     .max(MAX_PRACTICALS).optional(),
 }).strict();
 
-export const directedShotSchema = z.object({
+const directedShotSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/),
   label: z.string().trim().min(1).max(60),
   start: z.number().finite().min(0).max(3600),

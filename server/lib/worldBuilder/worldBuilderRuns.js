@@ -21,9 +21,9 @@ export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place'
 export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'prepare', 'build', 'rig', 'assemble', 'animate', 'direct', 'film', 'review', 'improve']);
 
 // Runs kept on a project, newest last. A queued or running one is never dropped: its record is how it starts, stops and reports.
-export const MAX_WORLD_RUNS = 40;
+const MAX_WORLD_RUNS = 40;
 // Design runs kept on top of those while one of their proposals is not saved to the catalog, newest first.
-export const MAX_UNSAVED_DESIGN_RUNS = 20;
+const MAX_UNSAVED_DESIGN_RUNS = 20;
 const hasUnsavedProposal = (run) => run.kind === 'concept' && (run.proposals || []).some((proposal) => !proposal.catalogId);
 export function trimWorldRuns(runs) {
   const held = new Set(runs.filter(hasUnsavedProposal).slice(-MAX_UNSAVED_DESIGN_RUNS));
@@ -79,7 +79,7 @@ export function findingsBrief(findings) {
 const meters = z.number().finite().positive().max(DIMENSION_MAX_M);
 export const sizeEstimateSchema = z.object({ heightM: meters, widthM: meters, depthM: meters });
 export const MAX_CONCEPT_PROPOSALS = 4;
-export const conceptProposalSchema = z.object({
+const conceptProposalSchema = z.object({
   type: z.enum(WORLD_CONCEPT_TYPES),
   name: z.string().trim().min(1).max(120),
   // How it looks, written so an image model can draw it.
@@ -94,9 +94,9 @@ export const isConceptResponse = (value) => conceptResponseSchema.safeParse(valu
 export const MAX_BUILD_ATTEMPTS = 3;
 // Rebuilds after the reviewer finds blocker or major problems in a clean build's renders.
 export const MAX_REVIEW_ROUNDS = 2;
-export const MAX_MODEL_SOURCE_BYTES = 200_000;
+const MAX_MODEL_SOURCE_BYTES = 200_000;
 const mapKey = z.string().trim().min(1).max(512).nullable().optional();
-export const modelerChoicesSchema = z.object({
+const modelerChoicesSchema = z.object({
   mapsUsed: z.partialRecord(z.enum(REFERENCE_SLOTS), z.object({ depth: mapKey, normals: mapKey, mask: mapKey })).optional(),
   notes: z.string().trim().max(2000).optional(),
   // The rigger's word on whether a cast member has hands.
@@ -161,7 +161,7 @@ export const isDirectorResponse = (value) => directorResponseSchema.safeParse(va
 // The rigger's rig (#25622): the built model's model.py again, with controls on its moving
 // parts and named actions posing them. A cast member with hands needs the actions scene beats are
 // made of and a part per hand to hold things with; one without only gets about; an object declares what moves on it.
-export const CAST_ACTIONS = Object.freeze(['walk', 'sit', 'reach', 'carry']);
+const CAST_ACTIONS = Object.freeze(['walk', 'sit', 'reach', 'carry']);
 export const HAND_PARTS = Object.freeze(['hand_left', 'hand_right']);
 // How far a rig may change the declared size of the model it rigs.
 const RIG_SIZE_TOLERANCE = 0.02;
