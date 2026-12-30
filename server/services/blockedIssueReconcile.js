@@ -31,6 +31,7 @@ import { withGlabJson } from '../lib/glabArgs.js';
 import { resolveAppForgeTarget, resolveRepoForgeTarget } from '../lib/workTracker.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { normalizeIssueState } from '../lib/forgeIssueState.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 
 export const BLOCKED_LABEL = 'blocked';
 
@@ -43,6 +44,9 @@ const LOOKUP_BATCH = 8;
 // glab's practical max page. The blocked-issue walk continues until a short
 // page and refuses a still-full page once GH_LIST_LIMIT rows are in hand.
 const GL_PER_PAGE = 100;
+// Cap concurrent forge CLI lookups and mutations to avoid secondary rate limits and subprocess spikes.
+const FORGE_LOOKUP_CONCURRENCY = 5;
+const FORGE_MUTATION_CONCURRENCY = 5;
 
 /**
  * Parse the issue numbers named by a `Blocked by #N[, #M, ...]` line (an
@@ -124,10 +128,12 @@ async function getGithubBlockedState(repoPath, { repoSpec, apiHost, fullName }, 
   const trust = await createGithubActorTrust({
     runGh: (args) => execGh(args, undefined, execOpts), host: apiHost, repoFullName: fullName,
   });
-  const trustedBlocked = [];
-  for (const issue of blocked) {
-    if (await trust.isTrusted(issue.author?.login)) trustedBlocked.push(issue);
-  }
+  const trustFlags = await mapWithConcurrency(
+    blocked,
+    FORGE_LOOKUP_CONCURRENCY,
+    (issue) => trust.isTrusted(issue.author?.login),
+  );
+  const trustedBlocked = blocked.filter((_, index) => trustFlags[index]);
   const blockerNumbers = new Set(trustedBlocked.flatMap((i) => parseBlockingIssueNumbers(i.body)));
   const stateByNumber = new Map();
   const numbers = [...blockerNumbers];
@@ -276,8 +282,7 @@ export async function unblockIssues(ready, { forge, repoSpec, fullName, repoPath
   const execOpts = forge === 'github' ? await forgeExecOptionsOrSkip('blocked-issue-reconcile', repoPath, forgeAccount) : null;
   if (forge === 'github' && !execOpts) return 0;
 
-  let unblocked = 0;
-  for (const issue of ready) {
+  const outcomes = await mapWithConcurrency(ready, FORGE_MUTATION_CONCURRENCY, async (issue) => {
     const number = String(issue.number);
     const blockersList = issue.closedBlockers.map((n) => `#${n}`).join(', ');
     const commentBody = `Unblocking: every issue named in \`Blocked by\` (${blockersList}) is now closed. Removing the \`${BLOCKED_LABEL}\` label so this rejoins the claim queue.`;
@@ -294,16 +299,15 @@ export async function unblockIssues(ready, { forge, repoSpec, fullName, repoPath
           return false;
         });
     } else {
-      const noted = await execGlab(['issue', 'note', number, '--message', commentBody], repoPath);
+      const noted = await execGlab(['issue', 'note', number, '--message', commentBody], repoPath).catch(() => null);
       if (noted === null) console.error(`❌ blocked-issue-reconcile: could not comment on #${number} in ${fullName}`);
-      const result = await execGlab(['issue', 'update', number, '--unlabel', BLOCKED_LABEL], repoPath);
+      const result = await execGlab(['issue', 'update', number, '--unlabel', BLOCKED_LABEL], repoPath).catch(() => null);
       ok = result !== null;
       if (!ok) console.error(`❌ blocked-issue-reconcile: could not unblock #${number} in ${fullName}`);
     }
-    if (ok) {
-      unblocked += 1;
-      console.log(`🔓 blocked-issue-reconcile unblocked #${number} in ${fullName}: ${blockersList} closed`);
-    }
-  }
-  return unblocked;
+    if (!ok) return false;
+    console.log(`🔓 blocked-issue-reconcile unblocked #${number} in ${fullName}: ${blockersList} closed`);
+    return true;
+  });
+  return outcomes.filter(Boolean).length;
 }

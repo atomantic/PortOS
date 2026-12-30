@@ -397,3 +397,162 @@ describe('pinned forge account', () => {
     resolveForgeForRepoMock.mockResolvedValue({ env: process.env });
   });
 });
+
+describe('bounded concurrency, per-issue ordering, and error isolation', () => {
+  function createDeferredGate() {
+    let inFlight = 0;
+    let peak = 0;
+    const pending = [];
+    const track = (value, { reject = false, onEnd } = {}) => {
+      inFlight += 1;
+      if (inFlight > peak) peak = inFlight;
+      return new Promise((res, rej) => {
+        pending.push(() => {
+          inFlight -= 1;
+          onEnd?.();
+          if (reject) rej(value);
+          else res(value);
+        });
+      });
+    };
+    const drain = async () => {
+      for (let guard = 0; guard < 100; guard += 1) {
+        await new Promise((r) => setImmediate(r));
+        if (!pending.length) break;
+        const batch = pending.splice(0).reverse();
+        for (const settle of batch) settle();
+      }
+    };
+    return { track, drain, get peak() { return peak; } };
+  }
+
+  it('bounds concurrent trust.isTrusted lookups in getGithubBlockedState, coalesces duplicates, and preserves order', async () => {
+    const gate = createDeferredGate();
+    const authors = ['dev1', 'dev2', 'dev3', 'dev4', 'dev5', 'dev6', 'dev7', 'dev8', 'dev2', 'dev5'];
+    const list = authors.map((login, i) => ({
+      number: 50 + i,
+      title: `Blocked ${50 + i}`,
+      body: 'Blocked by #10',
+      url: `https://github.com/atomantic/PortOS/issues/${50 + i}`,
+      author: { login },
+    }));
+    const collabCalls = [];
+    execGhMock.mockImplementation((args) => {
+      if (args[0] === 'issue') return Promise.resolve(JSON.stringify(list));
+      if (args.at(-1) === 'user') return Promise.resolve(JSON.stringify({ login: 'maintainer' }));
+      if (args.at(-1)?.includes('/collaborators/')) {
+        const login = args.at(-1).split('/collaborators/')[1].split('/')[0];
+        collabCalls.push(login);
+        const permission = login === 'dev3' ? 'read' : 'write';
+        return gate.track(JSON.stringify({ user: { login }, permission }));
+      }
+      if (args[0] === 'api' && args[1].startsWith('repos/')) {
+        return Promise.resolve(JSON.stringify({ state: 'closed' }));
+      }
+      return Promise.resolve('[]');
+    });
+
+    const promise = gatherBlockedIssueState('/repo');
+    await gate.drain();
+    const state = await promise;
+
+    expect(gate.peak).toBeGreaterThan(1);
+    expect(gate.peak).toBeLessThanOrEqual(5);
+    expect(collabCalls).toHaveLength(8);
+    // Preserves input order and omits untrusted dev3 (#52).
+    expect(state.ready.map((i) => i.number)).toEqual([50, 51, 53, 54, 55, 56, 57, 58, 59]);
+  });
+
+  it('bounds concurrency, enforces comment-before-edit, and isolates failures in unblockIssues (GitHub)', async () => {
+    const gate = createDeferredGate();
+    const eventsByIssue = new Map();
+    const record = (num, ev) => {
+      if (!eventsByIssue.has(num)) eventsByIssue.set(num, []);
+      eventsByIssue.get(num).push(ev);
+    };
+    const ready = Array.from({ length: 8 }, (_, i) => ({
+      number: 70 + i,
+      title: `Issue ${70 + i}`,
+      url: 'u',
+      blockingNumbers: [10],
+      closedBlockers: [10],
+      openBlockers: [],
+    }));
+    const ctx = { forge: 'github', repoSpec: 'github.com/o/r', fullName: 'o/r', repoPath: '/repo' };
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      execGhMock.mockImplementation((args) => {
+        const op = args[1]; // 'comment' | 'edit'
+        const num = Number(args[2]);
+        record(num, `${op}:start`);
+        // Fail comment on #71 (still removes label and counts); fail edit on #74 (does not count).
+        const shouldReject = (op === 'comment' && num === 71) || (op === 'edit' && num === 74);
+        return gate.track(shouldReject ? new Error(`fail ${op} #${num}`) : '', {
+          reject: shouldReject,
+          onEnd: () => record(num, `${op}:end`),
+        });
+      });
+
+      const promise = unblockIssues(ready, ctx);
+      await gate.drain();
+      const count = await promise;
+
+      expect(gate.peak).toBeGreaterThan(1);
+      expect(gate.peak).toBeLessThanOrEqual(5);
+      expect(count).toBe(7);
+      for (const issue of ready) {
+        expect(eventsByIssue.get(issue.number)).toEqual(['comment:start', 'comment:end', 'edit:start', 'edit:end']);
+      }
+    } finally {
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
+
+  it('bounds concurrency, enforces note-before-unlabel, and isolates failures in unblockIssues (GitLab)', async () => {
+    const gate = createDeferredGate();
+    const eventsByIssue = new Map();
+    const record = (num, ev) => {
+      if (!eventsByIssue.has(num)) eventsByIssue.set(num, []);
+      eventsByIssue.get(num).push(ev);
+    };
+    const ready = Array.from({ length: 8 }, (_, i) => ({
+      number: 90 + i,
+      title: `Issue ${90 + i}`,
+      url: 'u',
+      blockingNumbers: [10],
+      closedBlockers: [10],
+      openBlockers: [],
+    }));
+    const ctx = { forge: 'gitlab', repoSpec: null, fullName: 'group/proj', repoPath: '/repo' };
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      execGlabMock.mockImplementation((args) => {
+        const op = args[1]; // 'note' | 'update'
+        const num = Number(args[2]);
+        record(num, `${op}:start`);
+        // Fail note on #92 (still unlabels and counts); fail update on #95 (does not count).
+        const result = (op === 'note' && num === 92) || (op === 'update' && num === 95) ? null : 'ok';
+        return gate.track(result, { onEnd: () => record(num, `${op}:end`) });
+      });
+
+      const promise = unblockIssues(ready, ctx);
+      await gate.drain();
+      const count = await promise;
+
+      expect(gate.peak).toBeGreaterThan(1);
+      expect(gate.peak).toBeLessThanOrEqual(5);
+      expect(count).toBe(7);
+      for (const issue of ready) {
+        expect(eventsByIssue.get(issue.number)).toEqual(['note:start', 'note:end', 'update:start', 'update:end']);
+      }
+    } finally {
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
+});
