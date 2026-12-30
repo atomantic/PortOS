@@ -19,7 +19,7 @@ import { eidoverseHostId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 import { eidoverseWorldEvents } from './eidoverseWorldEvents.js';
 import { DEFAULT_EIDOVERSE_PROJECTION_RECIPE, EIDOVERSE_PROJECTION_KINDS } from './eidoverseWorldProjection.js';
 import { ensureSelf, getInstanceId } from '../instanceIdentity.js';
-import { getCurrentVersion } from '../updateChecker.js';
+import { getRunningVersion } from '../../lib/runningVersion.js';
 
 const DATA_DIR = dataPath('eidoverse');
 const STATE_FILE = join(DATA_DIR, 'portos-world.json');
@@ -431,16 +431,15 @@ export async function ensureEidoverseWorldConfig(getPresence) {
  * Config reads only: the bridge must not have to open a world connection.
  */
 export async function readEidoverseHostDescriptor() {
-  const [state, instanceId, version] = await Promise.all([
+  const [state, instanceId] = await Promise.all([
     loadState(),
     getInstanceId(),
-    getCurrentVersion(),
   ]);
   return {
     id: eidoverseHostId(instanceId),
     kind: 'portos',
     label: safeText(state.recipe?.name, DEFAULT_EIDOVERSE_PROJECTION_RECIPE.name, 120),
-    version,
+    version: getRunningVersion(),
     // The `eido:` resolver/export path is unimplemented upstream, so a visiting
     // client must not assume this host can serve one.
     caps: { eido: false },

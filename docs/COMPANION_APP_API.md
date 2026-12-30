@@ -10,6 +10,8 @@ The mirror on 5553 is loopback-only. See [port assignments](PORTS.md).
 the stable installation key (it can be null before setup), and
 `name` or `hostname` as the display label. `scheme`, `version` and
 `authRequired` describe the instance's API transport and auth status.
+`version` is the release the running process started with. It changes after
+a restart, not when an update changes the files on disk.
 Store a separate connection and credential for each instance.
 
 ## Operator sessions vs. HTTP Basic

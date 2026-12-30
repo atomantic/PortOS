@@ -93,7 +93,9 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
   const captureBaseline = useCallback(async (currentVersion = null) => {
     disconnectAttemptRef.current += 1;
     const preHealth = await checkHealth({ silent: true }).catch(() => null);
-    preUpdateVersionRef.current = currentVersion || preHealth?.version || null;
+    // Health names the RUNNING version; a caller's `currentVersion` can come from
+    // disk, which already names the incoming release once the pull is done.
+    preUpdateVersionRef.current = preHealth?.version || currentVersion || null;
     maxUptimeRef.current = typeof preHealth?.uptime === 'number' ? preHealth.uptime : 0;
   }, []);
 
