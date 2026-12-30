@@ -22,6 +22,7 @@ import { computeOverallStatus, readPm2HomeMaps, deriveProcessStatuses } from './
 import { hasDeployScript } from './appDeployer.js';
 import { checkScripts } from './xcodeScripts.js';
 import { pathExists } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { attributeProcessPorts, deriveUiPort } from '../lib/ecosystemProcessPorts.js';
 
 // The served-by-API derivation itself lives in the pure lib leaf beside the
@@ -53,31 +54,47 @@ export function deriveAppPorts(app, processes) {
 // Interactive list endpoints bound PM2 status reads so a hung daemon degrades
 // to `unknown` within seconds instead of stalling the page for 15s.
 export const INTERACTIVE_PM2_READ_TIMEOUT_MS = 3_500;
+const APP_ENRICHMENT_CONCURRENCY = 16;
+
+async function readAppScripts(app, includeScripts) {
+  if (!includeScripts) return {};
+  const [deployScript, xcodeScripts] = await Promise.all([
+    hasDeployScript(app),
+    checkScripts(app),
+  ]);
+  return { hasDeployScript: deployScript, xcodeScripts };
+}
+
+async function resolveAppProcesses(app) {
+  if (app.processes && app.processes.length > 0) return app.processes;
+  if (!(await pathExists(app.repoPath))) return app.processes;
+  const parsed = await parseEcosystemFromPath(app.repoPath).catch(() => ({ processes: [] }));
+  return parsed.processes;
+}
 
 async function enrichAppStaticMetadata(app) {
   if (usesAppLifecycle(app)) {
+    const scriptFields = await readAppScripts(app, true);
     return {
       ...app,
       ...deriveAppPorts(app, []),
-      hasDeployScript: hasDeployScript(app),
-      xcodeScripts: checkScripts(app),
+      ...scriptFields,
     };
   }
   if (!usesAppPm2(app)) {
+    const scriptFields = await readAppScripts(app, true);
     return {
       ...app,
       pm2Status: {},
       overallStatus: 'n/a',
-      hasDeployScript: hasDeployScript(app),
-      xcodeScripts: checkScripts(app),
+      ...scriptFields,
     };
   }
 
-  let processes = app.processes;
-  if ((!processes || processes.length === 0) && await pathExists(app.repoPath)) {
-    const parsed = await parseEcosystemFromPath(app.repoPath).catch(() => ({ processes: [] }));
-    processes = parsed.processes;
-  }
+  const [processes, scriptFields] = await Promise.all([
+    resolveAppProcesses(app),
+    readAppScripts(app, true),
+  ]);
   const { uiPort, apiPort, devUiPort } = deriveAppPorts(app, processes);
 
   return {
@@ -86,8 +103,7 @@ async function enrichAppStaticMetadata(app) {
     uiPort,
     devUiPort,
     apiPort,
-    hasDeployScript: hasDeployScript(app),
-    xcodeScripts: checkScripts(app),
+    ...scriptFields,
   };
 }
 
@@ -99,7 +115,7 @@ async function enrichAppStaticMetadata(app) {
  * immediately and hydrate live status via `GET /api/apps/status`.
  */
 export async function enrichAppsMetadata(apps) {
-  return Promise.all(apps.map(enrichAppStaticMetadata));
+  return mapWithConcurrency(apps, APP_ENRICHMENT_CONCURRENCY, enrichAppStaticMetadata);
 }
 
 /**
@@ -113,23 +129,27 @@ export async function enrichAppsMetadata(apps) {
  * `appProcessStatus.js` for the same absent-vs-empty distinction.
  *
  * @param {Array<object>} apps - raw app records (e.g. from `getAllApps()`)
- * @param {{ timeoutMs?: number }} [options] - optional PM2 read timeout budget (defaults to `JLIST_TIMEOUT_MS` in `pm2.js`)
+ * @param {{ timeoutMs?: number, includeScripts?: boolean }} [options] - optional PM2 read timeout budget and script-probe toggle
  * @returns {Promise<Array<object>>} PM2-status-enriched app records
  */
-export async function enrichAppsWithPm2Status(apps, { timeoutMs } = {}) {
+export async function enrichAppsWithPm2Status(apps, { timeoutMs, includeScripts = true } = {}) {
   const { procMaps: pm2Maps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2), { timeoutMs });
 
-  return Promise.all(apps.map(async (app) => {
+  return mapWithConcurrency(apps, APP_ENRICHMENT_CONCURRENCY, async (app) => {
     if (usesAppLifecycle(app)) {
-      const overallStatus = await readAppLifecycleStatus(app);
+      const [overallStatus, scriptFields] = await Promise.all([
+        readAppLifecycleStatus(app),
+        readAppScripts(app, includeScripts),
+      ]);
       return {
         ...app, ...deriveAppPorts(app, []), pm2Status: {}, overallStatus,
-        degraded: overallStatus === 'unknown', hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app),
+        degraded: overallStatus === 'unknown', ...scriptFields,
       };
     }
     // Non-PM2 apps skip PM2 enrichment entirely.
     if (!usesAppPm2(app)) {
-      return { ...app, pm2Status: {}, overallStatus: 'n/a', hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app) };
+      const scriptFields = await readAppScripts(app, includeScripts);
+      return { ...app, pm2Status: {}, overallStatus: 'n/a', ...scriptFields };
     }
 
     const pm2Home = app.pm2Home || null;
@@ -142,11 +162,10 @@ export async function enrichAppsWithPm2Status(apps, { timeoutMs } = {}) {
     const overallStatus = computeOverallStatus(Object.values(statuses), homeFailed);
 
     // Auto-populate processes from ecosystem config if not already set.
-    let processes = app.processes;
-    if ((!processes || processes.length === 0) && await pathExists(app.repoPath)) {
-      const parsed = await parseEcosystemFromPath(app.repoPath).catch(() => ({ processes: [] }));
-      processes = parsed.processes;
-    }
+    const [processes, scriptFields] = await Promise.all([
+      resolveAppProcesses(app),
+      readAppScripts(app, includeScripts),
+    ]);
 
     // Auto-derive uiPort/apiPort/devUiPort from processes when not explicitly set.
     const { uiPort, apiPort, devUiPort } = deriveAppPorts(app, processes);
@@ -160,8 +179,7 @@ export async function enrichAppsWithPm2Status(apps, { timeoutMs } = {}) {
       pm2Status: statuses,
       overallStatus,
       degraded: homeFailed,
-      hasDeployScript: hasDeployScript(app),
-      xcodeScripts: checkScripts(app)
+      ...scriptFields,
     };
-  }));
+  });
 }

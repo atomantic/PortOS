@@ -4,11 +4,13 @@ const mocks = vi.hoisted(() => ({ apps: [], processes: [] }));
 
 vi.mock('../apps.js', () => ({ getAllApps: vi.fn(async () => mocks.apps) }));
 vi.mock('../pm2.js', () => ({ listProcessesStrict: vi.fn(async () => mocks.processes) }));
-vi.mock('../appDeployer.js', () => ({ hasDeployScript: vi.fn(() => false) }));
-vi.mock('../xcodeScripts.js', () => ({ checkScripts: vi.fn(() => ({ missing: [], present: [] })) }));
+vi.mock('../appDeployer.js', () => ({ hasDeployScript: vi.fn(async () => false) }));
+vi.mock('../xcodeScripts.js', () => ({ checkScripts: vi.fn(async () => ({ missing: [], present: [] })) }));
 vi.mock('../streamingDetect.js', () => ({ parseEcosystemFromPath: vi.fn(async () => ({ processes: [] })) }));
 
-import { enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../appListEnrichment.js';
+import { enrichAppsMetadata, enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../appListEnrichment.js';
+import { hasDeployScript } from '../appDeployer.js';
+import { checkScripts } from '../xcodeScripts.js';
 import { getAppStatuses, getAppStatusSummary } from '../appProcessStatus.js';
 import { listProcessesStrict } from '../pm2.js';
 import { deriveOverallStatus, readPm2HomeMaps } from './appPm2Status.js';
@@ -123,5 +125,57 @@ describe('overall app status derivation', () => {
     expect(failedHomes.has('/tmp/pm2-b')).toBe(false);
     expect(procMaps.get('/tmp/pm2-b').size).toBe(0);
     listProcessesStrict.mockImplementation(async () => mocks.processes);
+  });
+
+  it('skips hasDeployScript and checkScripts when includeScripts is false', async () => {
+    hasDeployScript.mockClear();
+    checkScripts.mockClear();
+    mocks.processes = [{ name: 'api', status: 'online' }];
+    const native = { id: 'native', name: 'Native', type: 'xcode', repoPath: '/tmp/native' };
+
+    const enriched = await enrichAppsWithPm2Status([app, native], { includeScripts: false });
+
+    expect(hasDeployScript).not.toHaveBeenCalled();
+    expect(checkScripts).not.toHaveBeenCalled();
+    expect(enriched[0].overallStatus).toBe('online');
+    expect(enriched[1].overallStatus).toBe('n/a');
+    expect(enriched[0]).not.toHaveProperty('hasDeployScript');
+    expect(enriched[0]).not.toHaveProperty('xcodeScripts');
+  });
+
+  it('bounds concurrent app enrichment to 16 in-flight apps in enrichAppsMetadata and enrichAppsWithPm2Status', async () => {
+    const batch = Array.from({ length: 40 }, (_, i) => ({
+      id: `native-${i}`,
+      name: `Native ${i}`,
+      type: 'xcode',
+      repoPath: `/tmp/native-${i}`,
+    }));
+
+    const measureMaxInFlight = async (runner) => {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      checkScripts.mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return { missing: [], present: [] };
+      });
+      const result = await runner();
+      expect(result.map(item => item.id)).toEqual(batch.map(item => item.id));
+      return maxInFlight;
+    };
+
+    try {
+      const metadataPeak = await measureMaxInFlight(() => enrichAppsMetadata(batch));
+      expect(metadataPeak).toBeGreaterThan(1);
+      expect(metadataPeak).toBeLessThanOrEqual(16);
+
+      const statusPeak = await measureMaxInFlight(() => enrichAppsWithPm2Status(batch));
+      expect(statusPeak).toBeGreaterThan(1);
+      expect(statusPeak).toBeLessThanOrEqual(16);
+    } finally {
+      checkScripts.mockImplementation(async () => ({ missing: [], present: [] }));
+    }
   });
 });

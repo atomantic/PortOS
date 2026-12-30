@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec, execFile } from '../lib/childProcess.js';
+import { pathExists } from '../lib/fileCore.js';
 import { XCODE_SCRIPT_NAME } from '../lib/xcodeScriptNames.js';
 import { promisify } from 'node:util';
 import { activateAppLine, osascriptSystemEvents } from './xcodeScriptBuilders.js';
@@ -1008,8 +1009,25 @@ function scriptsForAppType(appType) {
 
 // The managed app may have replaced a scaffold script with a project-specific
 // helper. Use the same discovery for display and install; never run it here.
-function presentScriptPath(repoPath, script) {
-  return [script.name, ...(script.alternatives || [])].find(name => existsSync(join(repoPath, name)));
+async function presentScriptPath(repoPath, script, dirEntries = null) {
+  const candidates = [script.name, ...(script.alternatives || [])];
+  if (dirEntries) {
+    for (const name of candidates) {
+      if (!name.includes('/')) {
+        if (dirEntries.rootEntries.has(name)) return name;
+      } else if (name.startsWith('scripts/') && !name.slice('scripts/'.length).includes('/')) {
+        if (dirEntries.scriptsEntries.has(name.slice('scripts/'.length))) return name;
+      } else if (await pathExists(join(repoPath, name))) {
+        return name;
+      }
+    }
+    return undefined;
+  }
+
+  for (const name of candidates) {
+    if (await pathExists(join(repoPath, name))) return name;
+  }
+  return undefined;
 }
 
 /**
@@ -1017,16 +1035,31 @@ function presentScriptPath(repoPath, script) {
  * Only scripts that apply to the app's type are considered.
  * Returns { missing: [{name, description}], present: [{name, description}] }
  */
-export function checkScripts(app) {
-  if (!app?.repoPath || !XCODE_TYPES.has(app.type) || !existsSync(app.repoPath)) {
+export async function checkScripts(app) {
+  if (!app?.repoPath || !XCODE_TYPES.has(app.type)) {
     return { missing: [], present: [] };
   }
+
+  const rootNames = await readdir(app.repoPath).catch(() => null);
+  if (!rootNames) {
+    return { missing: [], present: [] };
+  }
+
+  const rootEntries = new Set(rootNames);
+  const scripts = scriptsForAppType(app.type);
+  const needsScriptsDir = rootEntries.has('scripts') && scripts.some(
+    s => (s.alternatives || []).some(alt => alt.startsWith('scripts/'))
+  );
+  const scriptsEntries = needsScriptsDir
+    ? new Set(await readdir(join(app.repoPath, 'scripts')).catch(() => []))
+    : new Set();
+  const dirEntries = { rootEntries, scriptsEntries };
 
   const missing = [];
   const present = [];
 
-  for (const script of scriptsForAppType(app.type)) {
-    const path = presentScriptPath(app.repoPath, script);
+  for (const script of scripts) {
+    const path = await presentScriptPath(app.repoPath, script, dirEntries);
     if (path) {
       present.push({ name: script.name, description: script.description, path });
     } else {
@@ -1113,7 +1146,7 @@ export async function installScripts(app, scriptNames) {
     }
 
     const destPath = join(app.repoPath, scriptName);
-    if (presentScriptPath(app.repoPath, scriptDef)) {
+    if (await presentScriptPath(app.repoPath, scriptDef)) {
       skipped.push(scriptName);
       continue;
     }
@@ -1135,7 +1168,7 @@ export async function installScripts(app, scriptNames) {
   }
 
   // Create .env.example if deploy.sh was installed and none exists
-  if (installed.includes('deploy.sh') && !existsSync(join(app.repoPath, '.env.example'))) {
+  if (installed.includes('deploy.sh') && !(await pathExists(join(app.repoPath, '.env.example')))) {
     await writeFile(join(app.repoPath, '.env.example'), XCODE_ENV_EXAMPLE);
   }
 

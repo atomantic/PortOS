@@ -1,6 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { DEPLOY_FLAGS as sharedDeployFlags } from '../lib/appDeployFlags.js';
+import { pinPlatform } from '../lib/testHelper.js';
 
 const mockSpawn = vi.hoisted(() => vi.fn());
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({
@@ -8,7 +12,7 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => ({
   spawn: mockSpawn,
 }));
 
-import { DEPLOY_FLAGS, cancelDeploy, deployApp, isDeploying, runDeployFlow } from './appDeployer.js';
+import { DEPLOY_FLAGS, cancelDeploy, deployApp, hasDeployScript, isDeploying, runDeployFlow } from './appDeployer.js';
 import { IS_WIN32, MAX_OUTPUT_BYTES } from '../lib/bufferedSpawn.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 
@@ -174,12 +178,43 @@ describe('runDeployFlow', () => {
     const runDeploy = vi.fn().mockResolvedValue({ success: true, code: 0 });
     await runDeployFlow('app-1', [], {
       resolveApp: vi.fn().mockResolvedValue(app),
-      checkScript: vi.fn().mockReturnValue(true),
+      checkScript: vi.fn().mockResolvedValue(true),
       runDeploy
     });
     const passedSink = runDeploy.mock.calls[0][2];
     expect(typeof passedSink).toBe('function');
     // The sink must be safely callable (the real deployApp invokes it).
     expect(() => passedSink('status', { message: 'x' })).not.toThrow();
+  });
+
+  it('awaits async checkScript returning false before starting deploy', async () => {
+    const runDeploy = vi.fn();
+    const outcome = await runDeployFlow('app-1', [], {
+      resolveApp: vi.fn().mockResolvedValue(app),
+      checkScript: vi.fn().mockResolvedValue(false),
+      runDeploy,
+    });
+    expect(outcome).toEqual({ ok: false, error: 'No deploy.sh found for this app' });
+    expect(runDeploy).not.toHaveBeenCalled();
+  });
+});
+
+describe('hasDeployScript', () => {
+  it('detects deploy.sh asynchronously for non-PM2 apps and short-circuits on win32 or PM2 apps', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'portos-deploy-script-'));
+    const restorePlatform = pinPlatform('darwin');
+    onTestFinished(() => {
+      restorePlatform();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    expect(await hasDeployScript({ type: 'xcode', repoPath: dir })).toBe(false);
+    writeFileSync(join(dir, 'deploy.sh'), '#!/bin/bash\n');
+    expect(await hasDeployScript({ type: 'xcode', repoPath: dir })).toBe(true);
+    expect(await hasDeployScript({ type: 'express', repoPath: dir })).toBe(false);
+    expect(await hasDeployScript({ type: 'xcode' })).toBe(false);
+
+    pinPlatform('win32');
+    expect(await hasDeployScript({ type: 'xcode', repoPath: dir })).toBe(false);
   });
 });

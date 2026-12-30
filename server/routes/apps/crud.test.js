@@ -78,13 +78,19 @@ vi.mock('../../services/appIconDetect.js', () => ({
 }));
 
 vi.mock('../../services/xcodeScripts.js', () => ({
-  checkScripts: vi.fn().mockReturnValue({ missing: [], present: [] })
+  checkScripts: vi.fn().mockResolvedValue({ missing: [], present: [] })
+}));
+
+vi.mock('../../services/appDeployer.js', () => ({
+  hasDeployScript: vi.fn().mockResolvedValue(false)
 }));
 
 vi.mock('../../services/appRemovalPreview.js', () => ({ getAppRemovalPreview: vi.fn() }));
 vi.mock('../../services/branchReconcileOutcome.js', () => ({ removeAppBranchReconcileTracking: vi.fn(async () => true) }));
 import { getAppRemovalPreview } from '../../services/appRemovalPreview.js';
 import { removeAppBranchReconcileTracking } from '../../services/branchReconcileOutcome.js';
+import { checkScripts } from '../../services/xcodeScripts.js';
+import { hasDeployScript } from '../../services/appDeployer.js';
 import * as appsService from '../../services/apps.js';
 import * as pm2Service from '../../services/pm2.js';
 import * as streamingDetect from '../../services/streamingDetect.js';
@@ -438,6 +444,49 @@ describe('Apps CRUD Routes', () => {
       }]);
       expect(pm2Service.listProcessesStrict).toHaveBeenCalledTimes(1);
       expect(response.body[0].pm2Status).toBeUndefined();
+    });
+
+    it('skips hasDeployScript and checkScripts on GET /api/apps/status and GET /api/apps?view=probe while preserving them on list, metadata, and detail routes', async () => {
+      const xcodeApp = { id: 'app-xcode', name: 'Xcode App', type: 'xcode', repoPath: '/tmp/xcode-app', pm2ProcessNames: [] };
+      const webApp = { id: 'app-web', name: 'Web App', type: 'express', repoPath: '/tmp/web-app', pm2ProcessNames: ['web'], processes: [{ name: 'web', ports: { ui: 5173 } }] };
+      appsService.getAllApps.mockResolvedValue([xcodeApp, webApp]);
+      appsService.getAppById.mockResolvedValue(xcodeApp);
+      pm2Service.listProcessesStrict.mockResolvedValue([{ name: 'web', status: 'online' }]);
+      hasDeployScript.mockResolvedValue(true);
+      checkScripts.mockResolvedValue({
+        missing: [{ name: 'take_screenshots_macos.sh', description: 'macOS screenshot automation' }],
+        present: [{ name: 'deploy.sh', description: 'TestFlight deployment', path: 'deploy.sh' }],
+      });
+      try {
+        const statusRes = await request(app).get('/api/apps/status');
+        expect(statusRes.status).toBe(200);
+        expect(hasDeployScript).not.toHaveBeenCalled();
+        expect(checkScripts).not.toHaveBeenCalled();
+
+        const probeRes = await request(app).get('/api/apps?view=probe');
+        expect(probeRes.status).toBe(200);
+        expect(hasDeployScript).not.toHaveBeenCalled();
+        expect(checkScripts).not.toHaveBeenCalled();
+
+        const metadataRes = await request(app).get('/api/apps?view=metadata');
+        expect(metadataRes.status).toBe(200);
+        expect(metadataRes.body[0].hasDeployScript).toBe(true);
+        expect(metadataRes.body[0].xcodeScripts.present).toHaveLength(1);
+        expect(hasDeployScript).toHaveBeenCalledTimes(2);
+        expect(checkScripts).toHaveBeenCalledTimes(2);
+
+        hasDeployScript.mockClear();
+        checkScripts.mockClear();
+        const detailRes = await request(app).get('/api/apps/app-xcode');
+        expect(detailRes.status).toBe(200);
+        expect(detailRes.body.hasDeployScript).toBe(true);
+        expect(detailRes.body.xcodeScripts.present).toHaveLength(1);
+        expect(hasDeployScript).toHaveBeenCalledTimes(1);
+        expect(checkScripts).toHaveBeenCalledTimes(1);
+      } finally {
+        hasDeployScript.mockResolvedValue(false);
+        checkScripts.mockResolvedValue({ missing: [], present: [] });
+      }
     });
 
     it('makes zero Git calls for a peer probe even with configured checkouts', async () => {

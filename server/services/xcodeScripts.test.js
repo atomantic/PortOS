@@ -12,8 +12,12 @@ vi.mock('node:fs', () => ({
   existsSync: vi.fn()
 }));
 vi.mock('node:fs/promises', () => ({
+  readdir: vi.fn(),
   readFile: vi.fn(),
   writeFile: vi.fn()
+}));
+vi.mock('../lib/fileCore.js', () => ({
+  pathExists: vi.fn()
 }));
 vi.mock('../lib/childProcess.js', () => ({
   exec: hoisted.execMock,
@@ -30,7 +34,8 @@ import {
   generateDeployScript, generateScreenshotScript, generateMacScreenshotScript
 } from './xcodeScripts.js';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { pathExists } from '../lib/fileCore.js';
 
 describe('xcodeScripts', () => {
   beforeEach(() => {
@@ -104,90 +109,117 @@ describe('xcodeScripts', () => {
   });
 
   describe('checkScripts', () => {
-    it('should return empty arrays for non-Xcode app types', () => {
-      const result = checkScripts({ type: 'node', repoPath: '/tmp/test' });
+    it('should return empty arrays for non-Xcode app types', async () => {
+      const result = await checkScripts({ type: 'node', repoPath: '/tmp/test' });
       expect(result.missing).toHaveLength(0);
       expect(result.present).toHaveLength(0);
+      expect(readdir).not.toHaveBeenCalled();
     });
 
-    it('should return empty arrays for swift (SPM) app type', () => {
-      const result = checkScripts({ type: 'swift', repoPath: '/tmp/test' });
+    it('should return empty arrays for swift (SPM) app type', async () => {
+      const result = await checkScripts({ type: 'swift', repoPath: '/tmp/test' });
       expect(result.missing).toHaveLength(0);
       expect(result.present).toHaveLength(0);
+      expect(readdir).not.toHaveBeenCalled();
     });
 
-    it('should return empty arrays when app has no repoPath', () => {
-      const result = checkScripts({ type: 'xcode' });
+    it('should return empty arrays when app has no repoPath', async () => {
+      const result = await checkScripts({ type: 'xcode' });
       expect(result.missing).toHaveLength(0);
+      expect(readdir).not.toHaveBeenCalled();
     });
 
-    it('should detect missing scripts for xcode apps', () => {
-      // First call checks repoPath exists (true), rest check script files (false)
-      existsSync.mockImplementation((path) => path === '/tmp/test');
-      const result = checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
+    it('should detect missing scripts for xcode apps', async () => {
+      readdir.mockResolvedValueOnce([]);
+      const result = await checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
       expect(result.missing.length).toBeGreaterThan(0);
       expect(result.present).toHaveLength(0);
+      expect(readdir).toHaveBeenCalledTimes(1);
     });
 
-    it('should detect present scripts for xcode apps', () => {
-      existsSync.mockReturnValue(true);
-      const result = checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
+    it('should detect present scripts for xcode apps', async () => {
+      readdir.mockResolvedValueOnce(['deploy.sh', 'take_screenshots.sh', 'take_screenshots_macos.sh']);
+      const result = await checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
       expect(result.present.length).toBeGreaterThan(0);
       expect(result.missing).toHaveLength(0);
+      expect(readdir).toHaveBeenCalledTimes(1);
     });
 
-    it('recognizes a repo-specific iOS screenshot helper without claiming macOS support', () => {
-      const files = new Set(['/tmp/test', '/tmp/test/deploy.sh', '/tmp/test/scripts/screenshots.sh']);
-      existsSync.mockImplementation(path => files.has(posixPath(path)));
-      const result = checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
+    it('recognizes a repo-specific iOS screenshot helper without claiming macOS support', async () => {
+      readdir.mockImplementation(async (dir) => {
+        const normalized = posixPath(dir);
+        if (normalized === '/tmp/test') return ['deploy.sh', 'scripts'];
+        if (normalized === '/tmp/test/scripts') return ['screenshots.sh'];
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      const result = await checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
       expect(result.present).toContainEqual({
         name: 'take_screenshots.sh',
         description: 'iOS/iPad screenshot automation',
         path: 'scripts/screenshots.sh',
       });
       expect(result.missing.map(script => script.name)).toEqual(['take_screenshots_macos.sh']);
+      expect(readdir).toHaveBeenCalledTimes(2);
     });
 
-    it('should return empty arrays when repoPath does not exist', () => {
-      existsSync.mockReturnValue(false);
-      const result = checkScripts({ type: 'xcode', repoPath: '/nonexistent' });
+    it('preserves alternative-path priority while reading repo root and scripts dir at most once', async () => {
+      readdir.mockImplementation(async (dir) => {
+        const normalized = posixPath(dir);
+        if (normalized === '/tmp/test') return ['deploy.sh', 'scripts'];
+        if (normalized === '/tmp/test/scripts') return ['screenshots.sh', 'take_screenshots.sh', 'screenshots-macos.sh', 'screenshots_macos.sh'];
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      const result = await checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
+      expect(result.present).toEqual([
+        { name: 'deploy.sh', description: 'TestFlight deployment', path: 'deploy.sh' },
+        { name: 'take_screenshots.sh', description: 'iOS/iPad screenshot automation', path: 'scripts/take_screenshots.sh' },
+        { name: 'take_screenshots_macos.sh', description: 'macOS screenshot automation', path: 'scripts/screenshots_macos.sh' },
+      ]);
+      expect(result.missing).toHaveLength(0);
+      expect(readdir).toHaveBeenCalledTimes(2);
+      expect(existsSync).not.toHaveBeenCalled();
+    });
+
+    it('should return empty arrays when repoPath does not exist', async () => {
+      readdir.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+      const result = await checkScripts({ type: 'xcode', repoPath: '/nonexistent' });
       expect(result.missing).toHaveLength(0);
       expect(result.present).toHaveLength(0);
     });
 
-    it('should work for ios-native type', () => {
-      existsSync.mockImplementation((path) => path === '/tmp/test');
-      const result = checkScripts({ type: 'ios-native', repoPath: '/tmp/test' });
+    it('should work for ios-native type', async () => {
+      readdir.mockResolvedValueOnce([]);
+      const result = await checkScripts({ type: 'ios-native', repoPath: '/tmp/test' });
       expect(result.missing.length).toBeGreaterThan(0);
     });
 
-    it('should work for macos-native type', () => {
-      existsSync.mockImplementation((path) => path === '/tmp/test');
-      const result = checkScripts({ type: 'macos-native', repoPath: '/tmp/test' });
+    it('should work for macos-native type', async () => {
+      readdir.mockResolvedValueOnce([]);
+      const result = await checkScripts({ type: 'macos-native', repoPath: '/tmp/test' });
       expect(result.missing.length).toBeGreaterThan(0);
     });
 
-    it('should not require macOS screenshot script for ios-native apps', () => {
-      existsSync.mockImplementation((path) => path === '/tmp/test');
-      const result = checkScripts({ type: 'ios-native', repoPath: '/tmp/test' });
+    it('should not require macOS screenshot script for ios-native apps', async () => {
+      readdir.mockResolvedValueOnce([]);
+      const result = await checkScripts({ type: 'ios-native', repoPath: '/tmp/test' });
       const names = result.missing.map(m => m.name);
       expect(names).toContain('deploy.sh');
       expect(names).toContain('take_screenshots.sh');
       expect(names).not.toContain('take_screenshots_macos.sh');
     });
 
-    it('should not require iOS screenshot script for macos-native apps', () => {
-      existsSync.mockImplementation((path) => path === '/tmp/test');
-      const result = checkScripts({ type: 'macos-native', repoPath: '/tmp/test' });
+    it('should not require iOS screenshot script for macos-native apps', async () => {
+      readdir.mockResolvedValueOnce([]);
+      const result = await checkScripts({ type: 'macos-native', repoPath: '/tmp/test' });
       const names = result.missing.map(m => m.name);
       expect(names).toContain('deploy.sh');
       expect(names).toContain('take_screenshots_macos.sh');
       expect(names).not.toContain('take_screenshots.sh');
     });
 
-    it('should require all three scripts for multi-platform xcode apps', () => {
-      existsSync.mockImplementation((path) => path === '/tmp/test');
-      const result = checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
+    it('should require all three scripts for multi-platform xcode apps', async () => {
+      readdir.mockResolvedValueOnce([]);
+      const result = await checkScripts({ type: 'xcode', repoPath: '/tmp/test' });
       const names = result.missing.map(m => m.name);
       expect(names).toEqual(
         expect.arrayContaining(['deploy.sh', 'take_screenshots.sh', 'take_screenshots_macos.sh'])
@@ -321,6 +353,8 @@ describe('xcodeScripts', () => {
       hoisted.execFileMock.mockReset();
       readFile.mockReset();
       writeFile.mockReset();
+      pathExists.mockReset();
+      pathExists.mockResolvedValue(false);
       // Default: chmod succeeds, ls returns nothing
       hoisted.execFileMock.mockResolvedValue({ stdout: '', stderr: '' });
       hoisted.execMock.mockResolvedValue({ stdout: '', stderr: '' });
@@ -371,7 +405,8 @@ describe('xcodeScripts', () => {
 
     it('skips scripts that already exist (never overwrites)', async () => {
       // project.yml does not exist; deploy.sh DOES exist
-      existsSync.mockImplementation((p) => String(p).endsWith('deploy.sh'));
+      existsSync.mockImplementation(() => false);
+      pathExists.mockImplementation(async (p) => String(p).endsWith('deploy.sh'));
       const result = await installScripts(
         { type: 'xcode', repoPath: '/tmp/x', name: 'MyApp' },
         ['deploy.sh']
@@ -382,7 +417,8 @@ describe('xcodeScripts', () => {
     });
 
     it('skips installing a starter when the project already has a conventional replacement', async () => {
-      existsSync.mockImplementation(path => posixPath(path) === '/tmp/x/scripts/screenshots.sh');
+      existsSync.mockImplementation(() => false);
+      pathExists.mockImplementation(async path => posixPath(path) === '/tmp/x/scripts/screenshots.sh');
       const result = await installScripts(
         { type: 'xcode', repoPath: '/tmp/x', name: 'MyApp' },
         ['take_screenshots.sh']
@@ -416,7 +452,8 @@ describe('xcodeScripts', () => {
     });
 
     it('does not create .env.example when one already exists', async () => {
-      existsSync.mockImplementation((p) => String(p).endsWith('.env.example'));
+      existsSync.mockImplementation(() => false);
+      pathExists.mockImplementation(async (p) => String(p).endsWith('.env.example'));
       await installScripts(
         { type: 'xcode', repoPath: '/tmp/x', name: 'MyApp' },
         ['deploy.sh']
