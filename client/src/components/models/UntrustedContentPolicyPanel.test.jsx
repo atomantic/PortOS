@@ -23,7 +23,8 @@ import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import UntrustedContentPolicyPanel from './UntrustedContentPolicyPanel';
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Not clearAllMocks: it keeps an unused `...Once` value, which then fails the next test too.
+  vi.resetAllMocks();
   getProviders.mockResolvedValue({ providers: [
     { id: 'local-api', name: 'Local example', type: 'api', endpoint: 'http://127.0.0.1:11434/v1', models: ['example-model'] },
     { id: 'cloud-api', name: 'Cloud example', type: 'api', endpoint: 'https://example.com/v1', models: ['example-model'], defaultModel: 'example-model' },
@@ -45,7 +46,8 @@ describe('content safety policy configuration', () => {
       </MemoryRouter>,
     );
     const source = await screen.findByLabelText('Source');
-    expect(source).toHaveFocus();
+    // The effect that moves focus runs after the commit that `findBy` sees.
+    await waitFor(() => expect(source).toHaveFocus());
     expect(source).toHaveValue('github-pr');
     const score = screen.getByText('Score ≥ 0.95');
     expect(score.closest('details')).not.toHaveAttribute('open');
@@ -107,7 +109,7 @@ describe('content safety policy configuration', () => {
       actorPresets: [{ id: 'reply-draft', providerId: 'local-api', model: 'example-model', effort: 'high' }],
     })));
     await waitFor(() => expect(onActorPresetsSaved).toHaveBeenCalledWith(['reply-draft']));
-    expect(screen.queryByTestId('actor-presets-unsaved')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('actor-presets-unsaved')).not.toBeInTheDocument());
   });
 
   it('blocks saving duplicate or invalid preset ids', async () => {
