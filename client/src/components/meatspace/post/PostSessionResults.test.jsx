@@ -1,13 +1,15 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import PostSessionResults from './PostSessionResults';
 import PostSessionSummary from './PostSessionSummary';
 import { usePostSession } from './usePostSession';
-import { generatePostDrill, submitPostSession } from '../../../services/apiMeatspace.js';
+import { generatePostDrill, getPostRecommendations, submitPostSession } from '../../../services/apiMeatspace.js';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   generatePostDrill: vi.fn(),
+  getPostRecommendations: vi.fn(),
   submitPostSession: vi.fn(),
   scorePostLlmDrill: vi.fn(),
   submitTrainingRun: vi.fn(),
@@ -16,6 +18,7 @@ vi.mock('../../ui/Toast');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: false } });
 });
 
 // Issue #2093 — the drill-breakdown expansion previously only ever showed
@@ -524,5 +527,180 @@ describe('PostSessionResults untimed weak-drill practice', () => {
       />
     );
     expect(screen.queryByRole('button', { name: 'Practice untimed' })).toBeNull();
+  });
+});
+
+describe('PostSessionResults Foundation Benchmark CTA', () => {
+  it('shows the optional Foundation Benchmark card when finished, non-benchmark, non-training, and benchmark.due is true, preserving returnPath', async () => {
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      benchmark: { due: true },
+    });
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'saved' })}
+          conditions={{}}
+          returnPath="/review?view=today"
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = await screen.findByRole('link', { name: 'Start Foundation Benchmark' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=benchmark&returnTo=%2Freview%3Fview%3Dtoday');
+    expect(getPostRecommendations).toHaveBeenCalledWith(1, { silent: true });
+
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'saved' })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Start Foundation Benchmark' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+  });
+
+  it('hides the Foundation Benchmark card when benchmark.due is false, fetch fails, or the run is benchmark, training, or unfinished', async () => {
+    getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: false } });
+    const { rerender } = render(
+      <MemoryRouter>
+        <PostSessionResults session={makeSession({ state: 'saved' })} conditions={{}} onSaved={() => {}} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Rejecting recommendations fails closed.
+    getPostRecommendations.mockRejectedValueOnce(new Error('network error'));
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'saved', runGeneration: 2 })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden for benchmark runs without refetching.
+    getPostRecommendations.mockResolvedValue({ recommendations: [], benchmark: { due: true } });
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({
+            state: 'saved',
+            runGeneration: 3,
+            benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, formId: 'a' },
+          })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden for training runs without refetching.
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'saved', runGeneration: 4, isTraining: true })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when run is not in a finished state.
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'drilling', runGeneration: 5 })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+  });
+
+  it('hides the Foundation Benchmark card while saving, when manual save is needed, or on save error, and shows it after save succeeds', async () => {
+    getPostRecommendations.mockResolvedValue({
+      recommendations: [],
+      benchmark: { due: true },
+    });
+
+    // Hidden while save is in flight.
+    const { rerender } = render(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({ state: 'saving', runGeneration: 1 })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when lapsed with no recorded answers (requires manual opt-in save).
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          session={makeSession({
+            state: 'complete',
+            lapsed: true,
+            drillResults: [{ type: 'multiplication', score: 0, questions: [] }],
+            runGeneration: 2,
+          })}
+          conditions={{}}
+          onSaved={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(getPostRecommendations).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Hidden when auto-save fails with an error; appears once a retry saves the run.
+    const saveSession = vi.fn()
+      .mockRejectedValueOnce(new Error('disk full'))
+      .mockResolvedValueOnce({ id: 'sess-retry' });
+    const onSaved = vi.fn();
+    rerender(
+      <MemoryRouter>
+        <PostSessionResults
+          key="retry-run"
+          session={makeSession({
+            state: 'complete',
+            runGeneration: 3,
+            saveSession,
+          })}
+          conditions={{}}
+          returnPath="/review"
+          onSaved={onSaved}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('disk full');
+    expect(getPostRecommendations).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Start Foundation Benchmark' })).toBeNull();
+
+    // Retrying via Save Session clears the error, persists the run, and unlocks the benchmark card.
+    fireEvent.click(screen.getByRole('button', { name: 'Save Session' }));
+    const link = await screen.findByRole('link', { name: 'Start Foundation Benchmark' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=benchmark&returnTo=%2Freview');
+    expect(getPostRecommendations).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith({ id: 'sess-retry' }, { continueDaily: false });
   });
 });

@@ -1,10 +1,11 @@
 // Shows daily POST activity and configuration on the dashboard.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from '../../../lib/router/index.js';
+import { Link, useLocation } from '../../../lib/router/index.js';
 import { Brain, ArrowRight, Compass, Target } from '../../icons';
 import { WORKSPACES } from '../../../../../server/lib/ui/copyGlossary.js';
 import { getPostStats, getPostConfig, getPostRecommendations } from '../../../services/apiMeatspace.js';
+import { buildPostLauncherLink } from '../../../lib/returnPath.js';
 import { streakGlyph } from '../../../lib/streakGlyph.js';
 import { computeGoalProgress } from '../../meatspace/post/constants';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
@@ -22,6 +23,8 @@ const CARD_LINK = 'rounded after:absolute after:inset-0 after:rounded-xl focus-v
 // on the card starts one drill. Self-fetches (the dashboardState payload doesn't carry POST data),
 // mirroring DeathClockWidget.
 export default function DailyPostWidget() {
+  const { pathname, search, hash } = useLocation();
+  const returnTo = `${pathname}${search}${hash}`;
   const [attempt, setAttempt] = useState(0);
   const [stats, setStats] = useState(null);
   const [statsWeek, setStatsWeek] = useState(null);
@@ -156,7 +159,7 @@ export default function DailyPostWidget() {
           </span>
         ) : (
           // Above the stretched link, and tall without making the header row taller.
-          <span className="relative z-10 -my-3 -mr-2 ml-auto"><PostMoreOptionsLink from="dashboard" returnTo="/" /></span>
+          <span className="relative z-10 -my-3 -mr-2 ml-auto"><PostMoreOptionsLink from="dashboard" returnTo={returnTo} /></span>
         )}
       </div>
 
@@ -165,7 +168,7 @@ export default function DailyPostWidget() {
       ) : (
         <div className="mb-2">
           {!refreshing && !stale && <PostPromptShown surface="dashboard" />}
-          <Link to="/post/launcher?start=one&from=dashboard&returnTo=%2F" className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
+          <Link to={buildPostLauncherLink({ start: 'one', from: 'dashboard', returnTo })} className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
             One drill, about a minute <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
@@ -223,7 +226,7 @@ export default function DailyPostWidget() {
       {benchmarkDue && !refreshing && !stale && (
         <div className="relative z-10 mt-2 flex items-center">
           <Link
-            to="/post/launcher?start=benchmark"
+            to={buildPostLauncherLink({ start: 'benchmark', from: 'dashboard', returnTo })}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded text-xs font-medium text-port-text-muted hover:text-port-text hover:underline"
           >
             <Target size={13} aria-hidden="true" />

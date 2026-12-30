@@ -71,7 +71,7 @@ describe('PostMoreOptionsLink', () => {
 
     expect(screen.getByRole('button', { name: 'One drill, about a minute' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Benchmark due' }))
-      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+      .toHaveAttribute('href', '/post/launcher?start=benchmark&from=review&returnTo=%2Freview%3Fview%3Dtoday');
     expect(screen.getByRole('link', { name: 'More options' }))
       .toHaveAttribute('href', '/post/launcher?from=review&returnTo=%2Freview%3Fview%3Dtoday');
   });

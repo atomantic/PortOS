@@ -144,7 +144,29 @@ describe('DailyPostWidget', () => {
     expect(await screen.findByRole('link', { name: 'One drill, about a minute' }))
       .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F');
     expect(screen.getByRole('link', { name: 'Benchmark due' }))
-      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+      .toHaveAttribute('href', '/post/launcher?start=benchmark&from=dashboard&returnTo=%2F');
+  });
+
+  it('threads the current location path into More options, one-drill, and Benchmark due links', async () => {
+    mock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mock.getPostStats.mockResolvedValue({ completedToday: false, currentStreak: 2 });
+    mock.getPostConfig.mockResolvedValue({});
+    mock.getPostRecommendations.mockResolvedValue({
+      recommendations: [{ title: 'Mental Math: Multiplication' }],
+      benchmark: { due: true },
+    });
+    render(
+      <MemoryRouter initialEntries={['/?layout=daily-focus']}>
+        <DailyPostWidget />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('link', { name: 'One drill, about a minute' }))
+      .toHaveAttribute('href', '/post/launcher?start=one&from=dashboard&returnTo=%2F%3Flayout%3Ddaily-focus');
+    expect(screen.getByRole('link', { name: 'More options' }))
+      .toHaveAttribute('href', '/post/launcher?from=dashboard&returnTo=%2F%3Flayout%3Ddaily-focus');
+    expect(screen.getByRole('link', { name: 'Benchmark due' }))
+      .toHaveAttribute('href', '/post/launcher?start=benchmark&from=dashboard&returnTo=%2F%3Flayout%3Ddaily-focus');
   });
 
   it.each([false, 'true', 1, null, undefined])('hides Benchmark due link when recs.benchmark.due is not strictly true (%s)', async (dueValue) => {
@@ -456,7 +478,7 @@ describe('DailyPostWidget', () => {
 
     render(<MemoryRouter><DailyPostWidget /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Benchmark due' }))
-      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+      .toHaveAttribute('href', '/post/launcher?start=benchmark&from=dashboard&returnTo=%2F');
 
     // Start a background refresh that stays pending, then fails offline.
     const pendingRefreshStats = new Promise((_, reject) => { rejectRefreshStats = reject; });
@@ -486,7 +508,7 @@ describe('DailyPostWidget', () => {
 
     await act(async () => { mock.socket.receive('connect'); });
     expect(await screen.findByRole('link', { name: 'Benchmark due' }))
-      .toHaveAttribute('href', '/post/launcher?start=benchmark');
+      .toHaveAttribute('href', '/post/launcher?start=benchmark&from=dashboard&returnTo=%2F');
 
     // Another offline refresh fails (hides stale CTA), then reconnect resolves with benchmark no longer due -> stays hidden.
     mock.getPostStats.mockRejectedValue(new Error('Offline blip'));

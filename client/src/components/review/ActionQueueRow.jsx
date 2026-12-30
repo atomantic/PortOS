@@ -29,6 +29,7 @@ import QuestionActions from '../brain/QuestionActions';
 import XDraftAttachments from '../x/XDraftAttachments';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
+import { buildPostLauncherLink } from '../../lib/returnPath.js';
 import PostMoreOptionsLink from '../meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from '../meatspace/post/PostPromptShown.jsx';
 
@@ -490,7 +491,7 @@ export default function ActionQueueRow({
         )}
         {item.id === 'product:daily-post' && item.benchmarkDue === true && (
           <Link
-            to="/post/launcher?start=benchmark"
+            to={buildPostLauncherLink({ start: 'benchmark', from: 'review', returnTo })}
             className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded px-2 text-xs font-medium text-port-text-muted hover:text-port-text hover:underline"
           >
             <Target size={13} aria-hidden="true" />
