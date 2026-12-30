@@ -1,8 +1,8 @@
 /**
  * The two ways a claim batch starts at all: its schedule, and Run now. Real
  * `cos.js` listeners, schedule evaluator and store, improvement queue, on-demand
- * drain and dequeue on a scratch data root. Only the clock, the prompt
- * preparation and the agent spawn are doubled.
+ * drain and dequeue on a scratch data root, with tracked background work and
+ * doubles for the clock, prompt preparation and agent spawn.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,14 +10,22 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
-const f = vi.hoisted(() => {
-  const state = { running: 0 };
-  state.tracked = fn => (...args) => {
-    state.running += 1;
-    return fn(...args).finally(() => { state.running -= 1; });
-  };
-  return state;
-});
+const backgroundWork = vi.hoisted(() => []);
+
+function track(work) {
+  backgroundWork.push(work);
+  // Event listeners do not await their work. Surface failures when the test drains it.
+  work.catch(() => {});
+}
+
+async function settleBackgroundWork() {
+  while (backgroundWork.length > 0) {
+    const results = await Promise.allSettled(backgroundWork.splice(0));
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+    }
+  }
+}
 
 vi.mock('../../lib/fileUtils.js', async original =>
   makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('claim-batch-start-') }));
@@ -25,14 +33,15 @@ vi.mock('../../lib/maintenanceAdmission.js', async original => {
   const actual = await original();
   return { ...actual, maintenance: { ...actual.maintenance, held: () => false, agentDiskPressure: () => null, continueSettlement: work => work() } };
 });
-// Every continuation is a refill, then a dequeue; `quiesce` waits for both.
-vi.mock('./cosPerpetualRefill.js', async original => {
-  const actual = await original();
-  return { ...actual, refillPerpetualForCompletedAgent: f.tracked(actual.refillPerpetualForCompletedAgent) };
-});
 vi.mock('./cosDequeue.js', async original => {
   const actual = await original();
-  return { ...actual, dequeueNextTask: f.tracked(actual.dequeueNextTask) };
+  return {
+    ...actual,
+    // The event listener schedules the real dequeue for the next turn.
+    // Register it immediately so the test can await it even before it enters dequeue.
+    scheduleDequeue: options => track(new Promise(resolve => setImmediate(resolve))
+      .then(() => actual.dequeueNextTask(options))),
+  };
 });
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 vi.mock('../instanceIdentity.js', async original => ({
@@ -64,21 +73,12 @@ const APP = 'example-app';
 const START = '2026-06-01T07:00:00.000Z';
 const dataPath = (...parts) => join(lazyTempDataRoot('claim-batch-start-'), ...parts);
 const at = time => vi.setSystemTime(new Date(time));
-// Only `Date` is faked.
-const quiesce = async () => {
-  for (let idle = 0; idle < 5;) {
-    await new Promise(resolve => setTimeout(resolve, 10));
-    idle = f.running > 0 ? 0 : idle + 1;
-  }
-};
-
 const spawned = [];
-// The spawn lifecycle admits a task once and marks it running. `quiesce` waits for that write too.
-const markRunning = f.tracked(id => updateTask(id, { status: 'in_progress' }, 'internal'));
+// The spawn lifecycle admits a task once and marks it running.
 const onReady = task => {
   if (spawned.includes(task.id)) return;
   spawned.push(task.id);
-  markRunning(task.id).catch(() => {});
+  track(updateTask(task.id, { status: 'in_progress' }, 'internal'));
 };
 
 const batches = async () => (await getCosTasks()).tasks;
@@ -106,7 +106,7 @@ async function hourlyCheck(time) {
   const state = await loadState();
   if (canQueueImprovementTasks(state)) await queueEligibleImprovementTasks(state, await getCosTasks());
   await dequeueNextTask();
-  await quiesce();
+  await settleBackgroundWork();
 }
 
 beforeAll(async () => {
@@ -122,15 +122,27 @@ beforeEach(() => {
   __resetTaskCache();
   setDaemonRunning(true);
 });
-afterEach(() => { setDaemonRunning(false); vi.useRealTimers(); });
+afterEach(async () => {
+  setDaemonRunning(false);
+  try {
+    await settleBackgroundWork();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 afterAll(cleanupTempDataRoots);
 
 const manual = { type: 'on-demand', autoStart: false };
 
 describe('a schedule that still stores the retired development watchdog', () => {
   it.each([
-    ['the claim schedule', { type: 'cron', cronExpression: '0 9 * * *' }, async () => {}],
-    ['Run now', manual, () => triggerOnDemandTask('claim-issue', APP)],
+    ['the claim schedule', { type: 'cron', cronExpression: '0 9 * * *' },
+      () => hourlyCheck('2026-06-01T09:00:00.000Z')],
+    ['Run now', manual, async () => {
+      at('2026-06-01T09:00:00.000Z');
+      expect(await triggerOnDemandTask('claim-issue', APP)).toMatchObject({ taskType: 'claim-issue', appId: APP });
+      await settleBackgroundWork();
+    }],
   ])('loads, and a claim batch starts from %s', async (_starter, claimIssue, start) => {
     at(START);
     install({ 'development-watchdog': { type: 'on-demand', enabled: true, taskMetadata: null }, ...claims(claimIssue) });
@@ -141,7 +153,6 @@ describe('a schedule that still stores the retired development watchdog', () => 
     expect(await batches()).toEqual([]);
 
     await start();
-    await hourlyCheck('2026-06-01T09:00:00.000Z');
     // Run now also leaves its finished progress card.
     const started = (await batches()).filter(task => task.status === 'in_progress');
     expect(started).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ app: APP, analysisType: 'claim-issue' }) })]);
