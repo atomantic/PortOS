@@ -7,6 +7,7 @@ import { isUtf8 } from 'node:buffer';
 import { basename, extname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmCreditsImages, filmScript } from '../../lib/film/filmScript.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
@@ -22,11 +23,27 @@ import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImport
 import { filmPortability } from '../../lib/projectBundles/portability.js';
 import { assertBundleMedia, restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 
+const DEFAULT_CONCURRENCY = 8;
 const MAX_MEDIA_BYTES = FILM_BUNDLE_MAX_BYTES - 4 * 1024 * 1024;
+const STREAM_MAX_MEDIA_BYTES = 100 * 1024 ** 3;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_BUNDLE_EXPORT' });
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
-async function readFileSnapshot(path, limit, { optional = false } = {}) {
+function createByteBudget(limit) {
+  let reserved = 0;
+  return {
+    reserve(bytes) {
+      if (!Number.isSafeInteger(bytes) || bytes < 0 || reserved + bytes > limit) throw fail('Film bundle exceeds its current size limit', 413);
+      reserved += bytes;
+    },
+    release(bytes) {
+      reserved -= bytes;
+    },
+  };
+}
+
+async function readFileSnapshot(path, limit, { optional = false, signal, budget } = {}) {
+  signal?.throwIfAborted();
   const before = await lstat(path).catch(error => {
     if (error.code === 'ENOENT' && optional) return null;
     if (error.code === 'ENOENT') throw fail(`A referenced Film file is missing: ${basename(path)}`);
@@ -34,22 +51,38 @@ async function readFileSnapshot(path, limit, { optional = false } = {}) {
   });
   if (!before) return null;
   if (!before.isFile()) throw fail('A referenced Film file is not a regular file');
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  budget?.reserve(before.size);
   try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev) throw fail('A referenced Film file changed');
-    if (stat.size > limit) throw fail('Film bundle exceeds its current size limit', 413);
-    const buffer = Buffer.alloc(stat.size + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
-      if (!bytesRead) break;
-      offset += bytesRead;
+    signal?.throwIfAborted();
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(error => {
+      if (error.code === 'ENOENT' && optional) return null;
+      if (error.code === 'ENOENT') throw fail(`A referenced Film file is missing: ${basename(path)}`);
+      throw error;
+    });
+    if (!handle) {
+      budget?.release(before.size);
+      return null;
     }
-    const after = await handle.stat();
-    if (offset !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw fail('A referenced Film file changed during export');
-    return buffer.subarray(0, offset);
-  } finally { await handle.close(); }
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || (budget && stat.size !== before.size)) throw fail('A referenced Film file changed');
+      if (!budget && stat.size > limit) throw fail('Film bundle exceeds its current size limit', 413);
+      const buffer = Buffer.alloc(stat.size + 1);
+      let offset = 0;
+      while (offset < buffer.length) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+        if (!bytesRead) break;
+        offset += bytesRead;
+      }
+      const after = await handle.stat();
+      if (offset !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw fail('A referenced Film file changed during export');
+      return buffer.subarray(0, offset);
+    } finally { await handle.close(); }
+  } catch (error) {
+    budget?.release(before.size);
+    throw error;
+  }
 }
 
 async function pictureArea(filename) {
@@ -59,34 +92,75 @@ async function pictureArea(filename) {
   return null;
 }
 
-/** Snapshot work state and obtain each media file from the selected staging strategy. */
-async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus) {
+/** Phase 1: snapshot work metadata, drafts, and deduplicated media references under `queueWorkWrite`. */
+async function snapshotFilmWork(workId, { signal, concurrency }) {
   return queueWorkWrite(workId, async () => {
+    signal?.throwIfAborted();
     const work = stripLocalFilmAudioCandidates(await getWork(workId));
     if (!Array.isArray(work.drafts) || !work.drafts.length || work.drafts.length > 200) throw fail('Film needs between 1 and 200 draft versions');
-    const collections = work.mediaCollectionId ? await import('../mediaCollections.js') : null;
-    const collection = collections ? await collections.getCollection(work.mediaCollectionId).catch(error => {
-      if (error.code === collections.ERR_NOT_FOUND) throw fail('The Film work collection is missing');
-      throw error;
-    }) : null;
-    const videoHistory = [], deletedVideos = [];
-    if (collection?.items.some(item => item.kind === 'video')) {
-      const { getHistoryItem } = await import('../videoGen/history.js');
-      for (const item of collection.items.filter(item => item.kind === 'video')) {
-        const row = await getHistoryItem(item.ref);
-        if (!row) { deletedVideos.push({ filename: `deleted video ${item.ref}`, use: 'media collection of the film' }); continue; }
-        if (!isFilmBundleAssetName('videos', row.filename)
-          || (row.thumbnail != null && row.thumbnail !== '' && !isFilmBundleAssetName('videoThumbnails', row.thumbnail))) throw fail('A Film collection video history record is unsafe', 422);
-        videoHistory.push(row);
+    const { posterFile, filmIngredientRatings, ...workDetails } = work;
+
+    const loadCollectionAndVideos = async () => {
+      const collections = work.mediaCollectionId ? await import('../mediaCollections.js') : null;
+      const collection = collections ? await collections.getCollection(work.mediaCollectionId).catch(error => {
+        if (error.code === collections.ERR_NOT_FOUND) throw fail('The Film work collection is missing');
+        throw error;
+      }) : null;
+      const videoHistory = [], deletedVideos = [];
+      if (collection?.items.some(item => item.kind === 'video')) {
+        const { readHistorySnapshot } = await import('../videoGen/history.js');
+        const historyById = new Map();
+        for (const row of await readHistorySnapshot()) {
+          if (row?.id !== undefined && !historyById.has(row.id)) historyById.set(row.id, row);
+        }
+        for (const item of collection.items.filter(item => item.kind === 'video')) {
+          const row = historyById.get(item.ref) ?? null;
+          if (!row) { deletedVideos.push({ filename: `deleted video ${item.ref}`, use: 'media collection of the film' }); continue; }
+          if (!isFilmBundleAssetName('videos', row.filename)
+            || (row.thumbnail != null && row.thumbnail !== '' && !isFilmBundleAssetName('videoThumbnails', row.thumbnail))) throw fail('A Film collection video history record is unsafe', 422);
+          videoHistory.push(row);
+        }
       }
-    }
-    const catalog = await exportSliceForRef('work', workId);
-    const bibles = { characters: await listCharacters(workId), places: await listPlaces(workId), objects: await listObjects(workId) };
+      return { collection, videoHistory, deletedVideos };
+    };
+
+    const [{ collection, videoHistory, deletedVideos }, catalog, characters, places, objects, poster] = await Promise.all([
+      loadCollectionAndVideos(),
+      exportSliceForRef('work', workId),
+      listCharacters(workId),
+      listPlaces(workId),
+      listObjects(workId),
+      // A poster whose file is gone is left out of the bundle rather than failing the export.
+      isFilmPosterFile(posterFile) ? lstat(join(PATHS.images, posterFile)).then(info => info.isFile(), () => false) : false,
+    ]);
+    const bibles = { characters, places, objects };
+
+    const draftSnapshots = await mapWithConcurrency(work.drafts, concurrency, async draft => {
+      signal?.throwIfAborted();
+      const bytes = await readFileSnapshot(wrDraftPath(workId, draft.id), 5_000_000, { signal });
+      if (!isUtf8(bytes) || (draft.contentHash && sha(bytes) !== draft.contentHash)) throw fail('A Film draft is invalid or changed during export');
+      const body = bytes.toString('utf8');
+      const version = draft.label || draft.id, { scenes } = filmScript(body);
+      const takes = filmTakeReferences(body).map(take => {
+        const shot = scenes.find(scene => scene.takes.some(item => item.filename === take.filename));
+        return { ...take, use: `take${shot ? ` of shot ${shot.sceneId}` : ''} in ${version}` };
+      });
+      const creditsImages = filmCreditsImages(body);
+      const soundtrack = (draft.soundtrack?.tracks ?? []).flatMap(track =>
+        trackFilenames(track).map(filename => ({ use: `soundtrack of ${version}`, area: 'music', filename })),
+      );
+      return { id: draft.id, body, version, takes, creditsImages, soundtrack };
+    });
+
+    // Like the poster, a picture already gone is left out: the rendered card still plays.
+    const uniqueCreditFiles = [...new Set(draftSnapshots.flatMap(draft => draft.creditsImages.map(({ file }) => file)))];
+    const presentCreditFiles = new Map(await mapWithConcurrency(uniqueCreditFiles, concurrency, async file => {
+      signal?.throwIfAborted();
+      return [file, await lstat(join(PATHS.images, file)).then(info => info.isFile(), () => false)];
+    }));
+
     const drafts = [];
     const references = [];
-    // A poster whose file is gone is left out of the bundle rather than failing the export.
-    const { posterFile, filmIngredientRatings, ...workDetails } = work;
-    const poster = isFilmPosterFile(posterFile) && await lstat(join(PATHS.images, posterFile)).then(info => info.isFile(), () => false);
     if (poster) references.push({ area: 'images', filename: posterFile });
     for (const item of collection?.items ?? []) if (item.kind === 'image') references.push({ use: 'media collection of the film', area: 'images', filename: item.ref });
     for (const row of videoHistory) {
@@ -96,25 +170,13 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
     for (const entry of Object.values(bibles).flat()) {
       filmBibleMedia(entry, filename => { references.push({ use: `picture of ${entry.name}`, area: 'imageRefs', filename }); return filename; });
     }
-    for (const draft of work.drafts) {
-      const bytes = await readFileSnapshot(wrDraftPath(workId, draft.id), 5_000_000);
-      if (!isUtf8(bytes) || (draft.contentHash && sha(bytes) !== draft.contentHash)) throw fail('A Film draft is invalid or changed during export');
-      const body = bytes.toString('utf8');
-      drafts.push({ id: draft.id, body });
-      const version = draft.label || draft.id, { scenes } = filmScript(body);
-      for (const take of filmTakeReferences(body)) {
-        const shot = scenes.find(scene => scene.takes.some(item => item.filename === take.filename));
-        references.push({ ...take, use: `take${shot ? ` of shot ${shot.sceneId}` : ''} in ${version}` });
+    for (const draft of draftSnapshots) {
+      drafts.push({ id: draft.id, body: draft.body });
+      for (const take of draft.takes) references.push(take);
+      for (const { shotId, file, use } of draft.creditsImages) {
+        if (presentCreditFiles.get(file)) references.push({ use: `credits ${use} of shot ${shotId} in ${draft.version}`, area: 'images', filename: file });
       }
-      // Like the poster, a picture already gone is left out: the rendered card still plays.
-      for (const { shotId, file, use } of filmCreditsImages(body)) {
-        if (await lstat(join(PATHS.images, file)).then(info => info.isFile(), () => false)) {
-          references.push({ use: `credits ${use} of shot ${shotId} in ${version}`, area: 'images', filename: file });
-        }
-      }
-      for (const track of draft.soundtrack?.tracks ?? []) for (const filename of trackFilenames(track)) {
-        references.push({ use: `soundtrack of ${version}`, area: 'music', filename });
-      }
+      for (const trackRef of draft.soundtrack) references.push(trackRef);
     }
     for (const ingredient of catalog.ingredients) for (const media of ingredient.media ?? []) {
       const area = filmBundleMediaAreas[media.kind];
@@ -132,10 +194,15 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
     }
     // Like the poster, a picked picture already gone is left out: renders skip it and name it.
     const listed = new Set(references.map(({ area, filename }) => `${area}\u0000${filename}`));
-    const unlisted = new Set(), areas = new Map();
-    for (const draft of work.drafts) for (const { shotId, filename } of filmFinishingPictures(draft.finishing)) {
-      // Versions repeat the same picks, so each name is looked up once.
-      if (!areas.has(filename)) areas.set(filename, await pictureArea(filename));
+    const unlisted = new Set();
+    const finishingPicks = work.drafts.flatMap(draft => filmFinishingPictures(draft.finishing).map(pick => ({ draft, ...pick })));
+    // Versions repeat the same picks, so each name is looked up once.
+    const uniqueFinishingFiles = [...new Set(finishingPicks.map(({ filename }) => filename))];
+    const areas = new Map(await mapWithConcurrency(uniqueFinishingFiles, concurrency, async filename => {
+      signal?.throwIfAborted();
+      return [filename, await pictureArea(filename)];
+    }));
+    for (const { draft, shotId, filename } of finishingPicks) {
       const area = areas.get(filename);
       if (!area) continue;
       const key = `${area}\u0000${filename}`;
@@ -143,8 +210,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
       references.push({ use: `reference of shot ${shotId} in ${draft.label || draft.id}`, area, filename });
     }
     if (references.some(({ area, filename }) => !isFilmBundleAssetName(area, filename))) throw fail('A Film media reference has an unsafe filename', 422);
-    await assertBundleMedia([...deletedVideos, ...references.map(({ area, filename, use }) => ({ path: join(PATHS[area], filename), filename, use }))], { status: missingStatus });
-    const assets = [], contents = new Map(), byName = new Map();
+    const byName = new Map();
     for (const reference of references) {
       const key = `${reference.area}\u0000${reference.filename}`;
       const prior = byName.get(key);
@@ -152,44 +218,80 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
       byName.set(key, { ...prior, ...reference, ...(prior?.expectedSha && !reference.expectedSha ? { expectedSha: prior.expectedSha, expectedSize: prior.expectedSize } : {}),
         ...(prior?.provenance && !reference.provenance ? { provenance: prior.provenance } : {}) });
     }
-    let total = 0;
-    for (const { area, filename, expectedSha, expectedSize, provenance } of byName.values()) {
-      const staged = await readMedia(join(PATHS[area], filename), maxMediaBytes - total);
-      total += staged.size;
-      const { sha256, source } = staged;
-      if (expectedSha && (source.sha256 !== expectedSha || source.size !== expectedSize)) throw fail('Retained Film media changed');
-      const asset = { area, filename, sha256, size: staged.size };
-      if (area === 'images') {
-        const stem = filename.slice(0, -extname(filename).length);
-        const sidecar = await readFileSnapshot(join(PATHS.images, `${stem}.metadata.json`), 1024 * 1024, { optional: true })
-          ?? await readFileSnapshot(join(PATHS.images, `${filename}.metadata.json`), 1024 * 1024, { optional: true });
-        if (sidecar) {
-          try { asset.provenance = JSON.parse(sidecar.toString('utf8')); } catch { throw fail('A Film image provenance sidecar is invalid'); }
-        }
-      }
-      if (provenance !== undefined) asset.provenance = provenance;
-      assets.push(asset);
-      contents.set(sha256, staged.value);
-    }
-    const ratings = filmBundleRatings(filmIngredientRatings, assets);
-    // Older importers refuse media that nothing they read names. They do read the retained list, so pictures only
-    // shot settings name are listed there too.
-    const retained = [...restampRetainedMedia(work.filmBundle?.media ?? [], assets),
-      ...assets.filter(asset => unlisted.has(`${asset.area}\u0000${asset.filename}`))
-        .map(({ area, filename, sha256, size }) => ({ area, filename, localFilename: filename, sha256, size }))];
-    const packedWork = { ...workDetails, ...(poster ? { posterFile } : {}), ...(ratings ? { filmIngredientRatings: ratings } : {}),
-      ...(work.filmBundle || retained.length ? { filmBundle: { ...work.filmBundle, media: retained } } : {}) };
-    return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: packedWork, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
+    return {
+      work, workDetails, posterFile, poster, filmIngredientRatings, collection, videoHistory, deletedVideos,
+      catalog, bibles, drafts, references, unlisted, uniqueReferences: [...byName.values()],
+    };
   });
 }
 
+/** Snapshot work state and obtain each media file from the selected staging strategy. */
+async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus, { signal, concurrency = DEFAULT_CONCURRENCY, onStageError } = {}) {
+  const snapshot = await snapshotFilmWork(workId, { signal, concurrency });
+  const {
+    work, workDetails, posterFile, poster, filmIngredientRatings, collection, videoHistory, deletedVideos,
+    catalog, bibles, drafts, references, unlisted, uniqueReferences,
+  } = snapshot;
+
+  await assertBundleMedia(
+    [...deletedVideos, ...references.map(({ area, filename, use }) => ({ path: join(PATHS[area], filename), filename, use }))],
+    { status: missingStatus, concurrency, signal },
+  );
+
+  const budget = createByteBudget(maxMediaBytes);
+  const stagedItems = await mapWithConcurrency(uniqueReferences, concurrency, async ({ area, filename, expectedSha, expectedSize, provenance }) => {
+    try {
+      signal?.throwIfAborted();
+      const sidecarsPromise = area === 'images'
+        ? Promise.all([
+            readFileSnapshot(join(PATHS.images, `${filename.slice(0, -extname(filename).length)}.metadata.json`), 1024 * 1024, { optional: true, signal }),
+            readFileSnapshot(join(PATHS.images, `${filename}.metadata.json`), 1024 * 1024, { optional: true, signal }),
+          ])
+        : Promise.resolve([null, null]);
+      const [staged, [stemSidecar, fullSidecar]] = await Promise.all([
+        readMedia(join(PATHS[area], filename), { budget, signal }),
+        sidecarsPromise,
+      ]);
+      const { sha256, source } = staged;
+      if (expectedSha && (source.sha256 !== expectedSha || source.size !== expectedSize)) throw fail('Retained Film media changed');
+      const asset = { area, filename, sha256, size: staged.size };
+      const sidecar = stemSidecar ?? fullSidecar;
+      if (sidecar) {
+        try { asset.provenance = JSON.parse(sidecar.toString('utf8')); } catch { throw fail('A Film image provenance sidecar is invalid'); }
+      }
+      if (provenance !== undefined) asset.provenance = provenance;
+      return { asset, value: staged.value };
+    } catch (error) {
+      onStageError?.();
+      throw error;
+    }
+  });
+
+  const assets = [], contents = new Map();
+  for (const { asset, value } of stagedItems) {
+    assets.push(asset);
+    contents.set(asset.sha256, value);
+  }
+  const ratings = filmBundleRatings(filmIngredientRatings, assets);
+  // Older importers refuse media that nothing they read names. They do read the retained list, so pictures only
+  // shot settings name are listed there too.
+  const retained = [...restampRetainedMedia(work.filmBundle?.media ?? [], assets),
+    ...assets.filter(asset => unlisted.has(`${asset.area}\u0000${asset.filename}`))
+      .map(({ area, filename, sha256, size }) => ({ area, filename, localFilename: filename, sha256, size }))];
+  const packedWork = { ...workDetails, ...(poster ? { posterFile } : {}), ...(ratings ? { filmIngredientRatings: ratings } : {}),
+    ...(work.filmBundle || retained.length ? { filmBundle: { ...work.filmBundle, media: retained } } : {}) };
+  return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: packedWork, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
+}
+
 /** Legacy bounded ZIP for existing API callers. */
-export async function exportFilmBundle(workId) {
-  const { manifest, contents } = await collectFilmBundle(workId, async (path, limit) => {
-    const value = await readFileSnapshot(path, limit);
+export async function exportFilmBundle(workId, { maxMediaBytes = MAX_MEDIA_BYTES, concurrency = DEFAULT_CONCURRENCY, signal } = {}) {
+  const stageAbort = new AbortController();
+  const stageSignal = signal ? AbortSignal.any([signal, stageAbort.signal]) : stageAbort.signal;
+  const { manifest, contents } = await collectFilmBundle(workId, async (path, { budget, signal: itemSignal }) => {
+    const value = await readFileSnapshot(path, maxMediaBytes, { budget, signal: itemSignal });
     const source = { size: value.length, sha256: sha(value) };
     return { value, ...source, source };
-  }, MAX_MEDIA_BYTES, 409);
+  }, maxMediaBytes, 409, { signal: stageSignal, concurrency, onStageError: () => stageAbort.abort() });
   const zip = writeFilmBundleArchive(manifest, contents);
   const plan = planFilmBundleImport(zip);
   const { validateFilmBundleForRestore } = await import('./filmBundleImport.js');
@@ -198,16 +300,18 @@ export async function exportFilmBundle(workId) {
 }
 
 /** Stage an immutable snapshot, validate it, then stream its ZIP64 bytes. */
-export async function streamFilmBundle(workId, res, { signal, omitLocations } = {}) {
+export async function streamFilmBundle(workId, res, { signal, omitLocations, maxMediaBytes = STREAM_MAX_MEDIA_BYTES, concurrency = DEFAULT_CONCURRENCY } = {}) {
+  const stageAbort = new AbortController();
+  const stageSignal = signal ? AbortSignal.any([signal, stageAbort.signal]) : stageAbort.signal;
   return withStagedBundleExport(async ({ snapshot }) => {
     const { manifest: raw, contents } = await collectFilmBundle(workId, async path => {
       const staged = await snapshot(path);
       return { value: staged.path, size: staged.size, sha256: staged.sha256, source: staged.source };
-    }, 100 * 1024 ** 3);
+    }, maxMediaBytes, undefined, { signal: stageSignal, concurrency, onStageError: () => stageAbort.abort() });
     const manifest = validateFilmBundleEnvelope(raw, { staged: true });
     const plan = planFilmBundleManifest(manifest, contents);
     const { validateFilmBundleForRestore } = await import('./filmBundleImport.js');
     validateFilmBundleForRestore(plan);
     await sendStagedBundle(res, { manifest, contents, filename: 'portos-film.zip', signal });
-  }, { signal, omitLocations });
+  }, { signal: stageSignal, omitLocations, totalLimit: maxMediaBytes });
 }

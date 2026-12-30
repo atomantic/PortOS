@@ -72,4 +72,25 @@ describe('mapWithConcurrency', () => {
       return item;
     })).rejects.toThrow('boom');
   });
+
+  it('stops dispatching new items after the first rejection and settles in-flight workers', async () => {
+    const started = [];
+    let inFlightFinished = false;
+    await expect(mapWithConcurrency([0, 1, 2, 3, 4], 2, async (item) => {
+      started.push(item);
+      if (item === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        inFlightFinished = true;
+        return item;
+      }
+      if (item === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw new Error('stop');
+      }
+      return item;
+    })).rejects.toThrow('stop');
+
+    expect(started).toEqual([0, 1]);
+    expect(inFlightFinished).toBe(true);
+  });
 });
