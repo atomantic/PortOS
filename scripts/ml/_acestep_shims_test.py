@@ -2,7 +2,7 @@
 
 Run by _acestep_shims.test.js. The omitted packages are hidden from the import
 system, so a developer venv that has them behaves like the Apple Silicon lock.
-The numeric Normalize test needs torch and skips without it.
+The Normalize and audio transform tests need torch and skip without it.
 """
 
 import builtins
@@ -23,22 +23,27 @@ sys.path.insert(0, HERE)
 import _acestep_shims  # noqa: E402
 import generate_acestep  # noqa: E402
 
-OMITTED = ("spacy", "librosa", "torchvision", "loguru")
+OMITTED = ("spacy", "librosa", "torchaudio", "torchvision", "loguru")
 
 # The upstream import statements at ACESTEP_PIN, in modules of a fake `acestep`.
 FAKE_ACESTEP = {
     "__init__.py": "",
     "pipeline_ace_step.py": (
         "from loguru import logger\n"
+        "import torchaudio\n"
         "import torchvision.transforms as transforms\n"
+        "from .music_log_mel import MelScale\n"
         "import librosa\n"
         "from spacy.lang.ar import Arabic\n"
         "from spacy.lang.en import English\n"
         "from spacy.lang.es import Spanish\n"
         "from spacy.lang.ja import Japanese\n"
         "from spacy.lang.zh import Chinese\n"
+        "resample = torchaudio.transforms.Resample\n"
+        "load_audio = torchaudio.load\n"
         "class ACEStepPipeline: pass\n"
     ),
+    "music_log_mel.py": "from torchaudio.transforms import MelScale\n",
 }
 
 
@@ -82,6 +87,8 @@ class ShimTest(unittest.TestCase):
         upstream = sys.modules["acestep.pipeline_ace_step"]
         with self.assertRaisesRegex(RuntimeError, "spacy is not installed"):
             upstream.English()
+        with self.assertRaisesRegex(RuntimeError, "torchaudio is not installed"):
+            upstream.load_audio("input.wav")
         # Nothing reaches sys.modules, so availability probes still say absent.
         for name in OMITTED:
             self.assertNotIn(name, sys.modules)
@@ -147,6 +154,17 @@ class ShimTest(unittest.TestCase):
             "INFO     | acestep - literal {braces} {0}",
             "WARNING  | acestep - {'a': 1}",
         ])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "torch is not installed")
+    def test_acestep_modules_receive_the_owned_audio_transforms(self):
+        import _acestep_audio
+
+        self.hide(*OMITTED)
+        generate_acestep._import_pipeline("")
+        upstream = sys.modules["acestep.pipeline_ace_step"]
+        self.assertIsInstance(upstream.resample(44100, 48000), _acestep_audio.Resample)
+        mel = upstream.MelScale(128, 44100, 0.0, 22050, 1025, "slaney", "slaney")
+        self.assertIsInstance(mel, _acestep_audio.MelScale)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "torch is not installed")
     def test_normalize_matches_torchvision_arithmetic(self):

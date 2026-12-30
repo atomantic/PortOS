@@ -275,11 +275,12 @@ ${section}`;
     expect(lock).not.toMatch(/^peft==/m);
   });
 
-  // scripts/ml/_acestep_shims.py stands in for spacy, librosa, torchvision and
-  // loguru; everything else here was pulled only by those four.
-  it('omits the packages ACE-Step inference never needs and their exclusive dependencies', () => {
+  // scripts/ml/_acestep_shims.py stands in for spacy, librosa, torchvision,
+  // loguru and torchaudio, and generate_acestep.py writes the WAV that soundfile
+  // did; everything else here was pulled only by those six.
+  it('omits the packages PortOS stands in for and their exclusive dependencies', () => {
     const omitted = [
-      'spacy', 'librosa', 'torchvision', 'loguru',
+      'spacy', 'librosa', 'torchvision', 'loguru', 'torchaudio', 'soundfile', 'cffi', 'pycparser',
       'annotated-types', 'audioop-lts', 'audioread', 'blis', 'catalogue', 'cloudpathlib', 'cloudpickle',
       'confection', 'cymem', 'decorator', 'httpcore', 'httpx', 'joblib', 'lazy-loader', 'llvmlite', 'msgpack',
       'murmurhash', 'narwhals', 'numba', 'platformdirs', 'pooch', 'preshed', 'pydantic', 'pydantic-core',
