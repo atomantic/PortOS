@@ -1,8 +1,7 @@
 import { currentPlateEvidence, renderQualityAcknowledged } from '../../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
 import { Loader2 } from '../../icons';
+import { takeVerdict, TakeVerdictBadge, TakeVerdictIssues } from '../../shotStudio/TakeVerdict.jsx';
 import { takeControl, takeProvenance } from '../../../lib/musicVideoTakes.js';
-
-const VERDICT_TONE = { pass: 'bg-port-success/20 text-port-success', fail: 'bg-port-error/20 text-port-error', unverified: 'bg-port-warning/20 text-port-warning' };
 
 /**
  * Short verdict of a frame take's current plate check, or null when no check has
@@ -15,33 +14,15 @@ export function plateVerdict(scene, take, project = null) {
   if (!evidence) return null;
   // A failed render-quality check has its own line and acknowledgement on the take card.
   const issues = evidence.checks.filter((check) => check.status !== 'pass' && !(check.id === 'render-quality' && check.status === 'fail'));
-  if (evidence.verdict === 'pass') return { label: 'Checked', tone: 'pass', issues };
-  if (evidence.verdict === 'fail') return { label: 'Issues', tone: 'fail', issues };
-  return { label: 'Unclear', tone: 'unverified', issues };
+  return takeVerdict(evidence.verdict, issues);
 }
 
 export function SceneTakeVerdict({ take, name, verdict, verdictOpen, onToggle }) {
   if (!verdict) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-1 text-[10px] text-port-text-muted" title={take.originalName || takeProvenance(take)}>
-      {verdict.issues.length ? (
-        <button type="button" onClick={onToggle} aria-expanded={verdictOpen}
-          aria-label={`${verdict.label} (${verdict.issues.length}) for ${name.toLowerCase()}`}
-          className={`rounded px-1 pointer-coarse:min-h-11 ${VERDICT_TONE[verdict.tone]}`} title="Show what the check found">
-          {verdict.label} ({verdict.issues.length})
-        </button>
-      ) : <span className={`rounded px-1 ${VERDICT_TONE[verdict.tone]}`} title="A vision check found it matches the shot">{verdict.label}</span>}
-    </div>
-  );
+  return <TakeVerdictBadge name={name} title={take.originalName || takeProvenance(take)} verdict={verdict} open={verdictOpen} onToggle={onToggle} />;
 }
 
-export function SceneTakeVerdictIssues({ verdict }) {
-  return (
-    <ul className="space-y-0.5 text-[10px] text-port-warning">
-      {verdict.issues.map((check) => <li key={check.id} className="break-words">{check.note}</li>)}
-    </ul>
-  );
-}
+export { TakeVerdictIssues as SceneTakeVerdictIssues };
 
 export default function SceneTakeWarnings({ scene, take, name, project, frameTake, isSelected, onReview, busy, saving }) {
   const savingAcknowledge = Boolean(take.takeId && saving?.has(takeControl.acknowledge(scene, take)));

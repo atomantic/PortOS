@@ -15,7 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
-const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [], media: {} }));
+const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [], media: {}, review: vi.fn() }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
@@ -33,6 +33,12 @@ vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
   },
 }));
 vi.mock('../../services/catalog/catalogCanonProjection.js', () => ({ projectToCanon: vi.fn(async () => ({ written: 0 })) }));
+vi.mock('../../services/promptRunner.js', async (original) => ({
+  ...(await original()),
+  runPromptThroughProvider: state.review,
+  assertVisionRunUsedImages: () => {},
+  resolveProviderAndModel: async ({ providerId, model }) => ({ provider: { id: providerId, type: 'api', enabled: true, imageReview: true }, selectedModel: model }),
+}));
 vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
 // Character sheets are rendered into the store by the sheet pipeline; the test names them directly.
 vi.mock('../../services/writersRoom/characters.js', async (original) => {
@@ -760,5 +766,40 @@ describe('Refining a Film still', () => {
     const body = (await request(app).get(base)).body.activeDraftBody;
     await request(app).put(`${base}/draft`).send({ body: body.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png | Original | rejected]]') });
     expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 0, changed: ['A1'] });
+  });
+});
+
+describe('Checking a Film still against its references', () => {
+  const setup = async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    await Promise.all(['mara-sheet.png', 'lamp.png'].map((file) => writeFile(join(PATHS.images, file), 'png')));
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+    const script = SCRIPT.replace('The lamp turns.', 'Mara watches the lamp turn.');
+    const film = await screenplay({ script });
+    const check = (input) => request(app).post(`/api/writers-room/works/${film.workId}/film/stills/check`)
+      .send({ ...film.snapshot, shotId: 'A1', source: 'lamp.png', ...input });
+    return { ...film, check };
+  };
+
+  it('sends the still then the shot references to the chosen reviewer and names what it said and who said it', async () => {
+    const { check } = await setup();
+    state.review.mockResolvedValue({ runId: 'run-1', provider: { id: 'example-vision' }, model: 'vision-a', text: '{"checks":[{"id":"plate-prompt","status":"fail","note":"No keeper."}]}' });
+    const res = await check({ reviewer: { providerId: 'example-vision', model: 'vision-a' } });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const sent = state.review.mock.calls[0][0];
+    expect(sent.screenshots).toEqual([join(PATHS.images, 'lamp.png'), join(PATHS.images, 'mara-sheet.png')]);
+    expect(sent.prompt).toContain('Mara watches the lamp turn.');
+    expect(sent).toMatchObject({ toolFree: true, allowFallback: false, model: 'vision-a' });
+    expect(res.body).toMatchObject({ providerId: 'example-vision', model: 'vision-a', verdict: 'unverified', prompt: sent.prompt });
+    // A requirement the reviewer did not answer is never reported as passed.
+    expect(res.body.checks.map(({ status }) => status)).toEqual(['fail', 'unverified', 'unverified']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('asks no model about a picture that is not a still of the shot', async () => {
+    const { check } = await setup();
+    const res = await check({ source: 'mara-sheet.png' });
+    expect([res.status, res.body.code]).toEqual([422, 'FILM_STILL_CHECK']);
+    expect(state.review).not.toHaveBeenCalled();
   });
 });

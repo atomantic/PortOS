@@ -157,9 +157,11 @@ export function renderQualityAcknowledged(scene, take, project = null) {
   return !!defect && ack?.basis === evidence.basis && ack?.note === defect.note && !!ack?.reviewer;
 }
 
-/** Invalid, absent or incomplete responses fail closed with concrete unverified checks. */
-export function plateReviewEvidence(scene, assetId, runId, text, used = {}, subjects = [], frameRole = 'start', project = null) {
-  const requirements = plateRequirements(scene, subjects, frameRole, project);
+/**
+ * One check per requirement from a reviewer's reply, and the verdict they add up to. Invalid, absent or
+ * incomplete responses fail closed with concrete unverified checks.
+ */
+export function reviewChecks(requirements, text) {
   const { value } = extractJson(String(text || ''), { shapePredicate: (candidate) => candidate && Array.isArray(candidate.checks) });
   const checks = requirements.map(({ id, requirement }) => {
     const matches = Array.isArray(value?.checks) ? value.checks.filter((check) => check?.id === id) : [];
@@ -167,7 +169,10 @@ export function plateReviewEvidence(scene, assetId, runId, text, used = {}, subj
     const usable = ['pass', 'fail', 'unverified'].includes(result?.status) && typeof result.note === 'string' && result.note.trim();
     return { id, requirement, status: usable ? result.status : 'unverified', note: usable ? result.note.trim().slice(0, 1000) : 'The reviewer supplied no usable evidence for this requirement' };
   });
-  return { assetId, runId, basis: plateRequirementBasis(scene, frameRole, project), checks,
-    verdict: checks.some((check) => check.status === 'unverified') ? 'unverified' : checks.some((check) => check.status === 'fail') ? 'fail' : 'pass',
+  return { checks, verdict: checks.some((check) => check.status === 'unverified') ? 'unverified' : checks.some((check) => check.status === 'fail') ? 'fail' : 'pass' };
+}
+
+export function plateReviewEvidence(scene, assetId, runId, text, used = {}, subjects = [], frameRole = 'start', project = null) {
+  return { assetId, runId, basis: plateRequirementBasis(scene, frameRole, project), ...reviewChecks(plateRequirements(scene, subjects, frameRole, project), text),
     ...used, reviewedAt: new Date().toISOString() };
 }
