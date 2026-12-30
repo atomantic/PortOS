@@ -131,7 +131,7 @@ export default function NotificationDropdown({
     minWidth: 260,
     position,
     constrainHeight: true,
-    contentDeps: [showAll, unread.length, actionQueue.data]
+    contentDeps: [showAll, unread.length, actionQueue.data, actionQueue.error]
   });
 
   // When lazy-mounted already open from NotificationBell, place focus on the
@@ -251,7 +251,7 @@ export default function NotificationDropdown({
           </div>
 
           {/* Notification list */}
-          <div className="min-h-0 max-h-[60dvh] overflow-y-auto sm:max-h-96">
+          <div className="min-h-0 overflow-y-auto">
             <ActionQueuePreview compact queue={actionQueue} surface="review" onSelect={() => setIsOpen(false)} />
             {visible.length > 0 && (
               <>
