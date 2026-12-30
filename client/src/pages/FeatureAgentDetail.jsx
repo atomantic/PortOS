@@ -21,6 +21,7 @@ import GitTab from '../components/feature-agents/GitTab';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const AGENT_EVENTS = ['cos:feature-agent:status', 'cos:feature-agent:run-complete'];
 
@@ -113,6 +114,7 @@ export default function FeatureAgentDetail() {
         icon={Wand2}
         title={isCreate ? 'Create Feature Agent' : agent.name}
         subtitle={!isCreate ? `${agent.id} · ${agent.appId}` : undefined}
+        actions={!isCreate && agent?.currentAgentId ? <RenderPracticeOffer /> : null}
       />
       {!isCreate && (
         <TabPills tabs={TABS} activeTab={activeTab} onChange={(tab) => navigate(`/feature-agents/${id}/${tab}`)}

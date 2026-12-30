@@ -13,6 +13,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { PROCESS_COPY, WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 
 const AGENT_EVENTS = [];
@@ -236,7 +237,8 @@ export function AgentsPage() {
 
   return (
     <div className="space-y-4 lg:space-y-6">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {agents.length > 0 && <RenderPracticeOffer />}
         <button
           type="button"
           onClick={refetch}

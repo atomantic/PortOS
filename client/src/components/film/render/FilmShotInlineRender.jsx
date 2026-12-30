@@ -8,6 +8,7 @@ import FilmClipForm from './FilmClipForm.jsx';
 import FilmClipRenderer, { useFilmClipRenderer } from './FilmClipRenderer.jsx';
 import FilmFrameLoop from './FilmFrameLoop.jsx';
 import FilmStillForm from './FilmStillForm.jsx';
+import RenderPracticeOffer from '../../meatspace/post/RenderPracticeOffer.jsx';
 
 /**
  * `entry` is the shot's saved finishing and `onPatch(patch)` saves into it; without `onPatch` the shot's own references
@@ -63,6 +64,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
             {take.video ? 'Edit this clip' : 'Edit this still'}
           </button>
         )}
+        {(stillRendering || clipRendering) && <RenderPracticeOffer />}
       </div>
       {reason && !panel && <p className="text-[11px] text-port-text-muted">{reason}</p>}
       {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}

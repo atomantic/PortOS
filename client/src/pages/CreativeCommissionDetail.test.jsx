@@ -723,4 +723,47 @@ describe('CreativeCommissionDetail — RenderPracticeOffer', () => {
     });
     expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
+
+  it.each(['planning', 'rendering', 'stitching'])(
+    'keeps RenderPracticeOffer visible after runCommissionNow resolves while a linked project is %s and hides once complete',
+    async (activeStatus) => {
+      const startedRun = {
+        id: 'run-live',
+        projectId: 'cd-live',
+        status: 'started',
+        trigger: 'manual',
+        ranAt: '2026-05-05T10:00:00.000Z',
+      };
+      getCommission.mockResolvedValue({ ...COMMISSION, runs: [] });
+      runCommissionNow.mockResolvedValueOnce({
+        status: 'started',
+        commission: { ...COMMISSION, runs: [startedRun] },
+      });
+      getCreativeDirectorProjectsByIds
+        .mockResolvedValueOnce([{ id: 'cd-live', status: activeStatus }])
+        .mockResolvedValueOnce([{ id: 'cd-live', status: 'complete', finalVideoId: 'vid-1' }]);
+
+      await renderPage();
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: `Run commission ${COMMISSION.name} now` }));
+      });
+
+      expect(await screen.findByRole('link', { name: 'One-minute drill' })).toBeInTheDocument();
+
+      await fireSocket('creative-director:project:changed', { id: 'cd-live' });
+      await waitFor(() => expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull());
+    },
+  );
+
+  it('does not show RenderPracticeOffer when all linked projects are in terminal or idle states', async () => {
+    getCreativeDirectorProjectsByIds.mockResolvedValue([
+      { id: 'cd-1', status: 'complete' },
+      { id: 'cd-2', status: 'paused' },
+    ]);
+    await renderPage();
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  });
 });
