@@ -9,7 +9,20 @@ import { entryKey } from '../../lib/entryKey';
 
 const MAX_LIVE_LINES = 500;
 const NO_LINES = [];
-const toLines = output => (output ? output.replace(/\n$/, '').split('\n').map(text => ({ text })) : NO_LINES);
+
+// The snapshot is the transcript tail the server reads from output.txt, which
+// drops blank lines; live lines keep them. Find the longest suffix of the
+// snapshot that equals a prefix of the live lines (comparing non-blank lines
+// only) and append the live lines after that overlap.
+function mergeSnapshotWithLive(snapshot, live) {
+  const liveNonBlank = [];
+  live.forEach((text, index) => { if (text.trim()) liveNonBlank.push(index); });
+  for (let k = Math.min(snapshot.length, liveNonBlank.length); k > 0; k -= 1) {
+    const overlaps = liveNonBlank.slice(0, k).every((liveIndex, j) => live[liveIndex] === snapshot[snapshot.length - k + j]);
+    if (overlaps) return [...snapshot, ...live.slice(liveNonBlank[k - 1] + 1)];
+  }
+  return [...snapshot, ...live];
+}
 
 export default function OutputTab({ agent }) {
   const [lines, setLines] = useState(NO_LINES);
@@ -22,30 +35,53 @@ export default function OutputTab({ agent }) {
   // or a second refresh click) can still resolve out of order and repaint an
   // older run's output.
   const requestSeqRef = useRef(0);
+  // Live lines received since the newest request started, or null when none
+  // is in flight. A snapshot can already contain some of them, so the response
+  // merges the two rather than replacing the lines.
+  const liveSinceRequestRef = useRef(null);
 
-  const loadOutput = useCallback((id) => {
+  // `runId` is the live run being shown (null when idle). A snapshot for any
+  // other run is dropped, so it cannot replace the current run's lines.
+  const loadOutput = useCallback((id, runId) => {
     const seq = ++requestSeqRef.current;
+    liveSinceRequestRef.current = [];
     getFeatureAgentOutput(id, { silent: true }).then(data => {
-      if (seq !== requestSeqRef.current || !data) return;
-      setLines(toLines(data.output));
+      if (seq !== requestSeqRef.current) return;
+      const live = liveSinceRequestRef.current ?? NO_LINES;
+      liveSinceRequestRef.current = null;
+      if (!data?.agentId || (runId && data.agentId !== runId)) return;
       setAgentId(data.agentId);
-    }).catch(() => {});
+      // An empty snapshot means the transcript isn't flushed yet. Live lines already on screen stay.
+      if (!data.output) return;
+      const snapshot = data.output.replace(/\n$/, '').split('\n');
+      setLines(mergeSnapshotWithLive(snapshot, live).slice(-MAX_LIVE_LINES).map(text => ({ text })));
+    }).catch(() => {
+      if (seq === requestSeqRef.current) liveSinceRequestRef.current = null;
+    });
   }, []);
 
   // Drop the previous agent's output the moment the selection changes —
   // otherwise it lingers until the new fetch lands and reads as though the
-  // newly selected agent had already produced it. Keyed on `agent.id` alone so
-  // a run starting (`currentAgentId` change) doesn't wipe streamed output.
+  // newly selected agent had already produced it.
   useEffect(() => {
     setLines(NO_LINES);
     setAgentId(null);
   }, [agent.id]);
 
+  // A new run starts with an empty transcript. A queued task id can be
+  // replaced by the live agent id, so this clears on each new truthy id. The
+  // handler only accepts lines for the current id, so no line of the running
+  // one is lost. Completion (`currentAgentId` -> null) keeps the finished run visible.
   useEffect(() => {
-    loadOutput(agent.id);
+    if (agent.currentAgentId) setLines(NO_LINES);
+  }, [agent.currentAgentId]);
+
+  useEffect(() => {
+    loadOutput(agent.id, agent.currentAgentId);
 
     const handler = (data) => {
-      if (data.agentId === agent.currentAgentId && data.line) {
+      if (data.agentId === agent.currentAgentId && typeof data.line === 'string') {
+        liveSinceRequestRef.current?.push(data.line);
         setLines(prev => [...prev, { text: data.line }].slice(-MAX_LIVE_LINES));
       }
     };
@@ -80,7 +116,7 @@ export default function OutputTab({ agent }) {
           )}
         </div>
         <button
-          onClick={() => loadOutput(agent.id)}
+          onClick={() => loadOutput(agent.id, agent.currentAgentId)}
           aria-label="Refresh output"
           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text hover:bg-port-border/50 rounded transition-colors"
         >
