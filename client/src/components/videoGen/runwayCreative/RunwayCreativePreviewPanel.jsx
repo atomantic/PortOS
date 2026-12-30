@@ -1,7 +1,12 @@
-export default function RunwayCreativePreviewPanel({ preview, disabled, onPreview }) {
+import { Loader2 } from '../../icons';
+
+export default function RunwayCreativePreviewPanel({ preview, disabled, busy = false, onPreview }) {
   return (
     <div className="space-y-2">
-      <button type="button" className="port-btn port-btn-secondary" disabled={disabled} onClick={onPreview}>Preview exact request</button>
+      <button type="button" className="port-btn port-btn-secondary gap-1.5" disabled={disabled || busy} aria-busy={busy} onClick={onPreview}>
+        {busy && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+        {busy ? 'Previewing…' : 'Preview exact request'}
+      </button>
       {preview && (
         <div className="space-y-1 text-sm" aria-live="polite">
           <p className="text-port-text-muted">Sent to {preview.model} exactly as written:</p>

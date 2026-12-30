@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { runwayCreativePreview } from '../../../services/apiRunwayCreative.js';
 import { RUNWAY_CREATIVE_OPTIONS as OPTIONS } from './runwayCreativeConstants.js';
@@ -7,6 +7,7 @@ const PROMPT_LIMIT = 1000;
 // Mirrors the server's gallery-filename and 16 MiB checks; the server re-reads each file's bytes.
 const REFERENCE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:png|jpe?g|webp)$/i;
 const REFERENCE_MAX_BYTES = 16 * 1024 * 1024;
+const REFERENCE_TASK_ID = /^[A-Za-z0-9_-]{8,120}$/;
 
 function imageSettings(kind, choice, ratio, stills) {
   // Derived from the current model so a stale choice is never submitted after switching models.
@@ -46,8 +47,9 @@ function audioSettings(choice, referenceFile, referenceTaskId) {
   const videoFile = reference?.localUpload ? referenceFile : null;
   const referenceId = reference && !reference.taskUnavailable && !videoFile ? referenceTaskId.trim() : '';
   const soundtrack = !!(referenceId || videoFile);
-  const invalidFile = videoFile && (!/\.mp4$/i.test(videoFile.name) || videoFile.size === 0 || videoFile.size > maxVideoBytes);
-  return { reference, videoFile, maxVideoBytes, referenceId, soundtrack, invalidFile };
+  const invalidFile = Boolean(videoFile && (!/\.mp4$/i.test(videoFile.name) || videoFile.size === 0 || videoFile.size > maxVideoBytes));
+  const invalidReferenceId = Boolean(referenceId && !REFERENCE_TASK_ID.test(referenceId));
+  return { reference, videoFile, maxVideoBytes, referenceId, soundtrack, invalidFile, invalidReferenceId };
 }
 
 function requestInput({ kind, selected, prompt, referenceId, image, video }) {
@@ -81,6 +83,12 @@ export default function useRunwayCreativeForm({ connected, models, act }) {
   const [endFrame, setEndFrame] = useState(null);
   const [preview, setPreview] = useState(null);
   const [stillError, setStillError] = useState(null);
+  const videoInputRef = useRef(null);
+
+  const clearReferenceFile = useCallback(() => {
+    setReferenceFile(null);
+    if (videoInputRef.current) videoInputRef.current.value = '';
+  }, []);
 
   const choices = kind === 'audio'
     ? (models?.audio ?? []).filter(item => !item.source)
@@ -91,7 +99,7 @@ export default function useRunwayCreativeForm({ connected, models, act }) {
   const image = imageSettings(kind, choice, ratio, stills);
   const video = videoSettings(kind, choice, { startFrame, endFrame, videoRatio, resolution, duration, audio });
   const referenceSettings = audioSettings(choice, referenceFile, referenceTaskId);
-  const { reference, videoFile, invalidFile, referenceId, soundtrack } = referenceSettings;
+  const { reference, videoFile, invalidFile, invalidReferenceId, referenceId, soundtrack } = referenceSettings;
   const { sentStills, tooFewStills } = image;
   const { sentStart } = video;
   const input = requestInput({ kind, selected, prompt, referenceId, image, video });
@@ -124,7 +132,7 @@ export default function useRunwayCreativeForm({ connected, models, act }) {
     setStills(next);
   };
   const canGenerate = !!connected && !!selected && !!prompt.trim() && !tooFewStills
-    && !invalidFile && !isTextOverLimit(prompt, promptLimit) && (!referenceId || /^[A-Za-z0-9_-]{8,120}$/.test(referenceId));
+    && !invalidFile && !invalidReferenceId && !isTextOverLimit(prompt, promptLimit);
 
   const hydrateForm = useCallback((form) => {
     setKind(form.kind);
@@ -140,16 +148,17 @@ export default function useRunwayCreativeForm({ connected, models, act }) {
     setStills(form.stills);
     setReferenceTaskId('');
     setReferenceFile(null);
+    if (videoInputRef.current) videoInputRef.current.value = '';
     setStillError(null);
   }, []);
-  const showPreview = () => act(async () => {
+  const showPreview = () => act('preview', async () => {
     setPreview({ key: requestKey, ...await runwayCreativePreview(previewInput, OPTIONS) });
   });
 
   return {
     kind, setKind, selected, setModel, choices, choice, prompt, setPrompt, promptLimit,
     soundtrack, canGenerate, input, videoFile,
-    hydrateForm, showPreview, preview: preview?.key === requestKey ? preview : null,
+    hydrateForm, showPreview, preview: connected && preview?.key === requestKey ? preview : null,
     picker: { open: pickerTarget !== null, onClose: () => setPickerTarget(null), onSelect: addStill },
     imageFields: {
       ...image, choice, setRatio, stillError, moveStill, chooseStill: () => setPickerTarget('still'),
@@ -159,6 +168,8 @@ export default function useRunwayCreativeForm({ connected, models, act }) {
       ...video, choice, stillError, openPicker: setPickerTarget, clearStartFrame, setEndFrame,
       setVideoRatio, setResolution, setDuration, setAudio,
     },
-    audioFields: reference ? { ...referenceSettings, referenceTaskId, setReferenceTaskId, setReferenceFile } : null,
+    audioFields: reference
+      ? { ...referenceSettings, referenceTaskId, setReferenceTaskId, setReferenceFile, clearReferenceFile, videoInputRef }
+      : null,
   };
 }

@@ -70,7 +70,7 @@ export default function useRunwayCreativeRemix({
   }, [routerRemixParam, routerHasOAuth, setRouterSearchParams, mountedRef, setError]);
 
   // Remix from one of this page's saved results: the same lookup the URL hand-off uses.
-  const remixResult = (item) => act(async () => {
+  const remixResult = (item) => act(`task-remix:${item.id}`, async () => {
     const requestId = ++remixRequestIdRef.current;
     const target = parseRunwayCreativeRemix(item.key);
     const record = target && await fetchMediaRecord(target.kind, target.ref);
