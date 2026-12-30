@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ vi.mock('../lib/paths.js', async (importActual) => makePathsProxy(await importAc
 vi.mock('./cos/cosTaskStore.js', () => ({
   addTask: vi.fn(),
   getTaskById: vi.fn(),
+  reviveBlockedTask: vi.fn(),
   deleteTask: vi.fn(async () => ({ success: true }))
 }));
 vi.mock('./cos/cos.js', () => ({
@@ -32,10 +33,10 @@ vi.mock('./apps.js', () => ({
   getAppById: vi.fn()
 }));
 
-import { addTask, getTaskById } from './cos/cosTaskStore.js';
+import { addTask, getTaskById, reviveBlockedTask } from './cos/cosTaskStore.js';
 import { forceSpawnTask } from './cos/cos.js';
 import { getAppById } from './apps.js';
-const { buildFeatureAgentPrompt, getFeatureAgentOutput, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, queueFeatureAgentTask, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent } = await import('./featureAgents.js');
+const { buildFeatureAgentPrompt, getFeatureAgentOutput, generateTaskFromFeatureAgent, getDueFeatureAgents, getFeatureAgentRuns, queueFeatureAgentTask, startFeatureAgentSchedule, stopFeatureAgentSchedule, triggerFeatureAgent, stopFeatureAgent, updateFeatureAgent, withFeatureAgentDispatch, queueFeatureAgentReplacement, _getFeatureAgentLockCountForTests } = await import('./featureAgents.js');
 import { cosEvents } from './cos/cosEvents.js';
 
 const agent = {
@@ -623,5 +624,117 @@ describe('pending task pointer when dispatch never spawns', () => {
     cosEvents.emit('tasks:changed', { type: 'internal', action: 'deleted', taskId: first.taskId });
     await updateFeatureAgent(agent.id, { description: agent.description });
     expect(await pointer()).toBeNull();
+  });
+});
+
+describe('queued task that settles without being deleted', () => {
+  const saved = async () => JSON.parse(await readFile(dataPath(), 'utf8')).agents[0];
+  const settled = () => vi.waitFor(() => expect(_getFeatureAgentLockCountForTests()).toBe(0));
+  const change = (task, status, action = 'updated') => cosEvents.emit('tasks:changed', {
+    type: 'internal', action, task: { id: task, status, metadata: runMetadata }
+  });
+  let statuses;
+  const onStatus = (event) => statuses.push(event);
+  beforeEach(() => { statuses = []; cosEvents.on('feature-agent:status', onStatus); });
+  afterEach(() => cosEvents.off('feature-agent:status', onStatus));
+
+  it.each(['blocked', 'completed'])('releases a %s task, announces it, and admits the next run', async (status) => {
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    expect(statuses).toEqual([{ id: agent.id, status: 'active', name: agent.name }]);
+    getTaskById.mockResolvedValue({ id: taskId, status });
+
+    change(taskId, status);
+    await vi.waitFor(async () => expect((await saved()).currentAgentId).toBeNull());
+    await settled();
+
+    expect(statuses).toHaveLength(2);
+    expect((await triggerFeatureAgent(agent.id)).triggered).toBe(true);
+  });
+
+  it.each(['pending', 'in_progress'])('keeps a task that is %s again by the time the event is handled', async (status) => {
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    getTaskById.mockResolvedValue({ id: taskId, status });
+
+    change(taskId, 'blocked');
+    await settled();
+
+    expect((await saved()).currentAgentId).toBe(taskId);
+    expect(statuses).toHaveLength(1);
+  });
+
+  it('leaves a pointer already bound to the live run or moved to a continuation', async () => {
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    getTaskById.mockResolvedValue({ id: taskId, status: 'completed' });
+    cosEvents.emit('agent:spawned', { taskId, id: 'agent-real', metadata: runMetadata });
+    change(taskId, 'completed');
+    await settled();
+    expect((await saved()).currentAgentId).toBe('agent-real');
+
+    cosEvents.emit('agent:completed', {
+      id: 'agent-real', taskId, metadata: runMetadata,
+      result: { success: false, resumed: true, resumedTaskId: 'task-replacement' }
+    });
+    change(taskId, 'completed');
+    await settled();
+    expect((await saved()).currentAgentId).toBe('task-replacement');
+    expect(statuses.length).toBe(3);
+  });
+
+  it('records a run that dispatch registered and retired after blocking its task', async () => {
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    getTaskById.mockResolvedValue({ id: taskId, status: 'blocked' });
+
+    await withFeatureAgentDispatch({ id: taskId, metadata: runMetadata }, async () => {
+      change(taskId, 'blocked');
+      await new Promise(resolve => setImmediate(resolve));
+      cosEvents.emit('agent:completed', {
+        id: 'agent-setup', taskId, metadata: runMetadata, result: { success: false, error: 'Setup failed' }
+      });
+    });
+    await settled();
+
+    expect(await getFeatureAgentRuns(agent.id)).toMatchObject([{ status: 'error', summary: 'Setup failed' }]);
+    expect((await saved()).currentAgentId).toBeNull();
+  });
+
+  it('releases a task a peer merge settled, but not a live run', async () => {
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    getTaskById.mockImplementation(async (id) => (id === taskId ? { id, status: 'completed' } : null));
+    cosEvents.emit('tasks:changed', { type: 'internal', action: 'peer-merged' });
+    await vi.waitFor(async () => expect((await saved()).currentAgentId).toBeNull());
+
+    writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, currentAgentId: 'agent-live' }] }));
+    cosEvents.emit('tasks:changed', { type: 'internal', action: 'peer-merged' });
+    await vi.waitFor(() => expect(getTaskById).toHaveBeenCalledWith('agent-live'));
+    await settled();
+    expect((await saved()).currentAgentId).toBe('agent-live');
+  });
+
+  it('retries its own blocked run on Run now, but not on the schedule', async () => {
+    const blocked = { ...generateTaskFromFeatureAgent(agent), id: 'fa-run-blocked', status: 'blocked', duplicate: true };
+    addTask.mockResolvedValue(blocked);
+    reviveBlockedTask.mockResolvedValue({ ...blocked, status: 'pending', duplicate: undefined });
+    writeFileSync(dataPath(), JSON.stringify({ agents: [{ ...agent, lastRunAt: null }] }));
+
+    expect(await queueFeatureAgentTask(generateTaskFromFeatureAgent(agent))).toMatchObject({ reason: 'Feature agent run is already blocked' });
+    expect(reviveBlockedTask).not.toHaveBeenCalled();
+
+    expect(await triggerFeatureAgent(agent.id)).toMatchObject({ triggered: true, taskId: blocked.id });
+    expect(forceSpawnTask).toHaveBeenCalledWith(blocked.id);
+  });
+
+  it('announces the rollback and the replacement pointer', async () => {
+    forceSpawnTask.mockResolvedValue({ error: 'CoS daemon is stopped' });
+    await triggerFeatureAgent(agent.id);
+    expect(statuses).toHaveLength(2);
+
+    forceSpawnTask.mockResolvedValue({ success: true });
+    const { taskId } = await triggerFeatureAgent(agent.id);
+    statuses = [];
+    addTask.mockResolvedValue({ id: 'task-resumed', status: 'pending' });
+    await queueFeatureAgentReplacement({ description: 'Resume' }, { id: 'agent-paused', taskId, metadata: runMetadata });
+
+    expect((await saved()).currentAgentId).toBe('task-resumed');
+    expect(statuses).toEqual([{ id: agent.id, status: 'active', name: agent.name }]);
   });
 });

@@ -78,6 +78,9 @@ export function _getFeatureAgentLockCountForTests() {
 // Event name prefix
 const EVT = 'feature-agent';
 
+// Clients match on `id` and refetch, so every `currentAgentId` write announces itself.
+const emitStatus = ({ id, status, name }) => cosEvents.emit(`${EVT}:status`, { id, status, name });
+
 /**
  * Read the feature agents data file
  */
@@ -464,10 +467,20 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
     }
 
     const queued = await withBackupAssetPublication(async () => {
-      const persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
+      let persisted = await addTask(queuedTask, 'internal', { raw: true, suppressDequeue: true });
       if (!persisted?.id) return { reason: 'Feature agent run was not queued', agent };
       if (persisted.duplicate && persisted.metadata?.featureAgentId !== agent.id) {
         return { reason: 'An equivalent task already belongs to another workflow', agent };
+      }
+      // A blocked run keeps its dedup slot. Run now retries it; the schedule does
+      // not, so a failing run cannot spend again without a person asking.
+      if (force && persisted.duplicate && persisted.status === 'blocked') {
+        const { reviveBlockedTask } = await import('./cos/cosTaskStore.js');
+        const revived = await reviveBlockedTask(persisted.id, { metadata: queuedTask.metadata }, 'internal', { suppressDequeue: true, expectedStatus: 'blocked' });
+        if (revived?.error || revived?.statusChanged) {
+          return { reason: revived.error || 'Feature agent run changed while it was being retried', agent, taskId: persisted.id };
+        }
+        persisted = revived;
       }
       if (persisted.duplicate && persisted.status !== 'pending') {
         return { reason: `Feature agent run is already ${persisted.status}`, agent, taskId: persisted.id };
@@ -482,6 +495,7 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
         target.updatedAt = new Date().toISOString();
         await writeData(data);
         pendingTaskToAgentId.set(persisted.id, featureAgentId);
+        emitStatus(target);
         return target;
       });
       if (!updatedAgent) return null;
@@ -504,6 +518,7 @@ export async function queueFeatureAgentTask(task, { force = false } = {}) {
             target.updatedAt = new Date().toISOString();
             await writeData(data);
             clearPendingTaskIndexForAgent(featureAgentId, persisted.id);
+            emitStatus(target);
             return target;
           });
         });
@@ -575,6 +590,7 @@ export async function queueFeatureAgentReplacement(task, pausedRun) {
         target.updatedAt = new Date().toISOString();
         await writeData(data);
         pendingTaskToAgentId.set(replacement.id, featureAgentId);
+        emitStatus(target);
       });
       return replacement;
     });
@@ -748,6 +764,7 @@ async function recordRunCompletion(id, runData, { id: agentId, taskId, metadata 
 
       data.agents[idx] = agent;
       await writeData(data);
+      emitStatus(agent);
 
       // Save run history
       const runDir = join(FA_DIR, id, 'runs');
@@ -951,6 +968,7 @@ async function handOffCurrentAgent(id, retiredAgentId, continuationTaskId) {
     data.agents[idx].updatedAt = new Date().toISOString();
     await writeData(data);
     pendingTaskToAgentId.set(continuationTaskId, id);
+    emitStatus(data.agents[idx]);
   }));
 }
 
@@ -967,7 +985,7 @@ cosEvents.on('agent:spawned', async (agentData) => {
     fa.updatedAt = new Date().toISOString();
     await writeData(data);
     clearPendingTaskIndexForAgent(featureAgentId, agentData.taskId);
-    cosEvents.emit(`${EVT}:status`, { id: fa.id, status: fa.status, name: fa.name });
+    emitStatus(fa);
   })).catch(err => {
     console.log(`⚠️ Failed to update feature agent currentAgentId: ${err.message}`);
   });
@@ -1027,7 +1045,10 @@ cosEvents.on('agent:completed', async (agentData) => {
   });
 });
 
-async function releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued = true } = {}) {
+// A task in one of these statuses will not spawn as it stands.
+const SETTLED_TASK_STATUSES = ['blocked', 'completed'];
+
+async function releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued = true, settledOnly = false } = {}) {
   return withAgentLock(featureAgentId, async () => {
     const owned = await withStoreLock(async () => {
       const data = await readData();
@@ -1040,7 +1061,7 @@ async function releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued
     if (retainQueued) {
       const { getTaskById } = await import('./cos/cosTaskStore.js');
       const task = await getTaskById(taskId);
-      if (task?.status === 'pending') return;
+      if (settledOnly ? !SETTLED_TASK_STATUSES.includes(task?.status) : task?.status === 'pending') return;
     }
     await withStoreMutation(async () => {
       const data = await readData();
@@ -1050,9 +1071,14 @@ async function releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued
       agent.updatedAt = new Date().toISOString();
       await writeData(data);
       clearPendingTaskIndexForAgent(featureAgentId, taskId);
+      emitStatus(agent);
     });
   });
 }
+
+const warnReleaseFailure = (err) => {
+  console.log(`⚠️ Failed to clear feature agent pending task: ${err.message}`);
+};
 
 async function releasePendingTask(taskId, { retainQueued = true } = {}) {
   if (!taskId) return;
@@ -1063,9 +1089,23 @@ async function releasePendingTask(taskId, { retainQueued = true } = {}) {
       const data = await readData();
       return data.agents.find(candidate => candidate.currentAgentId === taskId)?.id || null;
     }).then(featureAgentId => (featureAgentId ? releasePendingTaskForAgent(featureAgentId, taskId, { retainQueued }) : undefined));
-  return work.catch(err => {
-    console.log(`⚠️ Failed to clear feature agent pending task: ${err.message}`);
-  });
+  return work.catch(warnReleaseFailure);
+}
+
+async function releaseSettledTask(featureAgentId, taskId) {
+  // Dispatch blocks a task before it retires the run it registered, all under this
+  // lock. Queue a second time, behind that run's `agent:completed`, so the run is
+  // recorded before the pointer it owns can be released.
+  await withAgentLock(featureAgentId, async () => {});
+  await releasePendingTaskForAgent(featureAgentId, taskId, { settledOnly: true });
+}
+
+// A peer merge names no task, so check every pointer. A live run's `agent-*`
+// pointer matches no task and is kept.
+async function releaseSettledPointers() {
+  const agents = await getAllFeatureAgents();
+  await Promise.all(agents.filter(agent => agent.currentAgentId)
+    .map(agent => releaseSettledTask(agent.id, agent.currentAgentId)));
 }
 
 // A held or failed dispatch may be retried while its task is still pending.
@@ -1074,7 +1114,11 @@ async function releasePendingTask(taskId, { retainQueued = true } = {}) {
 cosEvents.on('agent:error', (agentData) => releasePendingTask(agentData?.taskId));
 cosEvents.on('task:held', (held) => releasePendingTask(held?.taskId));
 cosEvents.on('tasks:changed', (change) => {
-  if (change?.action === 'deleted' && change.type === 'internal') {
-    return releasePendingTask(change.taskId, { retainQueued: false });
+  if (change?.type !== 'internal') return;
+  if (change.action === 'deleted') return releasePendingTask(change.taskId, { retainQueued: false });
+  if (change.action === 'peer-merged') return releaseSettledPointers().catch(warnReleaseFailure);
+  const featureAgentId = change.task?.metadata?.featureAgentId;
+  if (featureAgentId && SETTLED_TASK_STATUSES.includes(change.task.status)) {
+    return releaseSettledTask(featureAgentId, change.task.id).catch(warnReleaseFailure);
   }
 });
