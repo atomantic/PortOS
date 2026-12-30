@@ -28,6 +28,7 @@ export default function SchulteTableRunner({ drill, drillIndex, drillCount, onCo
     hasCompletedDrills,
     benchmark,
     hasProgress: found > 0,
+    hasEarlyEvidence: () => targetRef.current > 1,
     getQuestions: () => questionsRef.current,
   });
 

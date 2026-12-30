@@ -306,6 +306,62 @@ describe('cognitive drill scorers (recompute the answer key, never trust client)
     expect(score).toBe(50);
   });
 
+  it('n-back: partial early-save scores reached trials and computes real completion against planned decisions', () => {
+    // 22 letters with n=2 -> 20 planned decisions (indices 2..21).
+    const sequence = [
+      'A', 'B', 'A', 'C', 'A', 'D', 'E', 'F', 'G', 'H', 'I',
+      'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T',
+    ];
+    const drillData = { type: 'n-back', config: { n: 2, stimulusMs: 2500 }, sequence };
+    const result = scoreCognitiveDrill('n-back', drillData, [
+      { index: 2, answered: 'match', responseMs: 400 },
+      { index: 3, answered: null, responseMs: 0 },
+      { index: 4, answered: 'match', responseMs: 500 },
+    ]);
+    expect(result.answeredCount).toBe(3);
+    expect(result.totalCount).toBe(20);
+    expect(result.completion).toBeCloseTo(0.15, 6);
+    expect(result.accuracy).toBe(1);
+    expect(result.score).toBe(100);
+    expect(result.questions).toHaveLength(3);
+  });
+
+  it('n-back: validates submitted indices within [n, sequence.length - 1], deduplicates, and handles totalCount 0', () => {
+    const drillData = { type: 'n-back', config: { n: 2 }, sequence: ['A', 'B', 'A', 'C', 'A'] };
+    const result = scoreCognitiveDrill('n-back', drillData, [
+      { index: 0, answered: 'match', responseMs: 200 }, // lead-in (< n): ignored
+      { index: 1, answered: 'match', responseMs: 200 }, // lead-in (< n): ignored
+      { index: 2, answered: 'match', responseMs: 300 }, // valid target
+      { index: 2, answered: null, responseMs: 0 }, // duplicate: ignored
+      { index: 5, answered: 'match', responseMs: 200 }, // out of bounds: ignored
+      { index: '3', answered: null, responseMs: 0 }, // non-integer: ignored
+    ]);
+    expect(result.answeredCount).toBe(1);
+    expect(result.totalCount).toBe(3);
+    expect(result.completion).toBeCloseTo(1 / 3, 6);
+    expect(result.questions.map(q => q.index)).toEqual([2]);
+
+    // Sequence too short for any decisions -> totalCount: 0, completion: null.
+    const emptyDrill = { type: 'n-back', config: { n: 2 }, sequence: ['A', 'B'] };
+    const emptyResult = scoreCognitiveDrill('n-back', emptyDrill, []);
+    expect(emptyResult.totalCount).toBe(0);
+    expect(emptyResult.answeredCount).toBe(0);
+    expect(emptyResult.completion).toBeNull();
+  });
+
+  it('n-back: full run returns completion 1 with totalCount equal to planned decisions', () => {
+    const drillData = { type: 'n-back', config: { n: 2 }, sequence: ['A', 'B', 'A', 'C', 'A'] };
+    const result = scoreCognitiveDrill('n-back', drillData, [
+      { index: 2, answered: 'match', responseMs: 350 },
+      { index: 3, answered: null, responseMs: 0 },
+      { index: 4, answered: 'match', responseMs: 450 },
+    ]);
+    expect(result.answeredCount).toBe(3);
+    expect(result.totalCount).toBe(3);
+    expect(result.completion).toBe(1);
+    expect(result.score).toBe(100);
+  });
+
   it('digit-span expects the reversed sequence for the backward variant', () => {
     const drillData = {
       type: 'digit-span',
