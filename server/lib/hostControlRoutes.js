@@ -376,6 +376,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Native Film bundles include private scripts, Catalog metadata and media.
   'GET /api/writers-room/works/:id/film-bundle',
   'GET /api/writers-room/works/:id/film-bundle-stream',
+  // Spawns uncached ffprobe and ffmpeg processes per clip shot on every request.
+  'GET /api/writers-room/works/:id/film/start-check',
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
   'GET /api/music-video/:id/bundle-check',
