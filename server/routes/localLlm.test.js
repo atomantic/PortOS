@@ -1668,8 +1668,9 @@ describe('JEV head training refusals', () => {
     ['jev-corpus-too-small', 422, /too little merged history/],
     ['jev-corpus-gold-too-small', 422, /held-out check set is too small/],
     ['jev-corpus-split-overlap', 422, /both the training and the held-out set/],
-    ['jev-head-revision-mismatch', 422, /different .* model revision/],
-    ['jev-head-invalid', 422, /rejected this head configuration/],
+    ['jev-head-revision-mismatch', 422, /different .* model revision .* not saved/],
+    ['jev-head-invalid', 422, /failed its structure checks/],
+    ['jev-head-too-large', 422, /larger than PortOS will load/],
   ])('answers the %s refusal as a %i with an actionable message and its code', async (code, status, message) => {
     trainScopeAdherenceHead.mockResolvedValueOnce({ ok: false, code });
     const res = await train();
