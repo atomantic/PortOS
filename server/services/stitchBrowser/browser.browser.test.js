@@ -16,14 +16,17 @@ const insight2 = `${loop}/insights/insight-2`;
 const entry = { workspaceSlug: 'example-123', repoSlug: 'example-repo', loopId: 'loop-1', loopName: 'Improve quality' };
 const metadata = { workspaceLabel: 'Example repo', candidate: { insightId: 'insight-1', itemId: 'item-1', insightTitle: 'Reduce duplicate code', solutionTitle: 'Extract shared helper' } };
 const metadata2 = { ...metadata, candidate: { insightId: 'insight-2', itemId: 'item-2', insightTitle: 'Improve checks', solutionTitle: 'Verify invariants' } };
-const card = (rank, title, id) => `<div data-slot="clickable-card"><img alt="${rank}" src="data:image/svg+xml,%3Csvg/%3E"><button aria-label="View solution: ${title}">${title}</button><div data-slot="solution-row-actions"><button onclick="document.body.dataset.started='${id}'">Start</button></div></div>`;
+const imageMarker = rank => `<img alt="${rank}" src="data:image/svg+xml,%3Csvg/%3E">`;
+const statusCircleMarker = (rank, { label = rank, glyph = rank, attributes = '' } = {}) =>
+  `<span role="img" aria-label="${label}" data-testid="status-circle-letter" ${attributes}><span aria-hidden="true" data-testid="status-icon-letter">${glyph}</span></span>`;
+const card = (rank, title, id, renderMarker = imageMarker) => `<div data-slot="clickable-card">${renderMarker(rank)}<button aria-label="View solution: ${title}">${title}</button><div data-slot="solution-row-actions"><button onclick="document.body.dataset.started='${id}'">Start</button></div></div>`;
 
 describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   let fixture, context;
   beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
   afterAll(() => fixture?.close());
   afterEach(async () => { await context?.close(); context = null; });
-  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false, rankCards = null } = {}) {
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false, rankCards = null, rankMarker = imageMarker } = {}) {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
     const contextPath = overview.replace(/\/loops$/, '/context');
@@ -32,7 +35,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
       [contextPath]: () => `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${(typeof aliasRepo === 'function' ? aliasRepo() : aliasRepo) ?? 'example/example-repo'}">Repository</a></div>`,
       [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
       [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${site}${insight2}">${metadata2.candidate.insightTitle}</a></section>`,
-      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${rankCards ? `<h2>Alternate approaches</h2>${rankCards.map(([letter, title], i) => card(letter, title, `visible-${i}`)).join('')}` : `${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}<p>Alternate approach</p>${card('C', metadata.candidate.solutionTitle, 'C')}`}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
+      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${rankCards ? `<h2>Alternate approaches</h2>${rankCards.map(([letter, title], i) => card(letter, title, `visible-${i}`, rankMarker)).join('')}` : `${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}<p>Alternate approach</p>${card('C', metadata.candidate.solutionTitle, 'C')}`}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
       [insight2]: `<h1>${metadata2.candidate.insightTitle}</h1><div role="tabpanel" aria-label="Solutions"><p>Recommended solution</p>${card('A', metadata2.candidate.solutionTitle, 'A2')}<p>Alternate approach</p>${card('B', metadata2.candidate.solutionTitle, 'B2')}</div><script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
 
     };
@@ -128,6 +131,26 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     expect(start).not.toHaveBeenCalled();
     expect(context.pages()).toHaveLength(1);
   });
+  it('reads the live-shaped Stitch status circle with explicit aria-label and no alt without Start', async () => {
+    const connect = await connectFor({ rankCards, rankMarker: statusCircleMarker });
+    const start = vi.fn();
+    expect(await withStitchBrowser(connectedEntry, rankDiscovery, start, { connect, timeout: 1500 })).toEqual(visibleProof);
+    expect(start).not.toHaveBeenCalled();
+    expect(context.pages()).toHaveLength(1);
+  });
+  it.each([
+    ['native image with contradictory aria-label', rank => `<img alt="${rank}" aria-label="D" src="data:image/svg+xml,%3Csvg/%3E">`],
+    ['status circle with conflicting alt', rank => statusCircleMarker(rank, { attributes: 'alt="D"' })],
+    ['status circle with conflicting visible glyph', rank => statusCircleMarker(rank, { glyph: 'D' })],
+    ['status circle with indirect label', rank => statusCircleMarker(rank, { attributes: 'aria-labelledby="unknown-label"' })],
+    ['unverified role=img span', rank => `<span role="img" aria-label="${rank}">${rank}</span>`],
+  ])('refuses %s during discovery without invoking Start', async (_name, rankMarker) => {
+    const connect = await connectFor({ rankCards, rankMarker });
+    const start = vi.fn();
+    await expect(withStitchBrowser(connectedEntry, rankDiscovery, start, { connect, timeout: 1000 })).rejects.toThrow('browser-recommended-unverified');
+    expect(start).not.toHaveBeenCalled();
+    expect(context.pages()).toHaveLength(1);
+  });
   it.each([
     [['A', 'Extract shared helper'], ['A', 'Second option'], ['C', 'Third option']],
     [['A', 'Extract shared helper'], ['B', 'Second option'], ['C', 'Wrong title']],
@@ -141,14 +164,22 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     await expect(withStitchBrowser(connectedEntry, rankDiscovery, start, { connect, timeout: 1000 })).rejects.toThrow('browser-recommended-unverified');
     expect(start).not.toHaveBeenCalled();
   });
-  it('revalidates the full explicit rank proof for an A card without Recommended label before dispatch', async () => {
-    const connect = await connectFor({ rankCards });
+  it.each([['native img', imageMarker], ['Stitch status circle', statusCircleMarker]])('revalidates the full explicit rank proof for an A %s without Recommended label before dispatch', async (_kind, rankMarker) => {
+    const connect = await connectFor({ rankCards, rankMarker });
     const selected = { ...metadata, evaluation: true, visibleRankProof: visibleProof, candidate: { ...metadata.candidate, rank: 1 } };
     await withStitchBrowser(connectedEntry, selected, async control => {
       await control.start(async ({ verify, click }) => { await verify(); await click(() => {}); });
       const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
       expect(await frame.locator('body').getAttribute('data-started')).toBe('visible-1');
     }, { connect, timeout: 1500 });
+  });
+  it('refuses delivery when an alternative status-circle label conflicts with its glyph', async () => {
+    const connect = await connectFor({ rankCards, rankMarker: rank => statusCircleMarker(rank, { glyph: rank === 'B' ? 'C' : rank }) });
+    const selected = { ...metadata, evaluation: true, visibleRankProof: visibleProof, candidate: { ...metadata.candidate, rank: 1 } };
+    const start = vi.fn();
+    await expect(withStitchBrowser(connectedEntry, selected, start, { connect, timeout: 1000 })).rejects.toThrow('browser-recommended-unverified');
+    expect(start).not.toHaveBeenCalled();
+    expect(context.pages()).toHaveLength(1);
   });
   it('refuses a changed alternative rank mapping even while the selected A remains visible', async () => {
     const connect = await connectFor({ rankCards: [['B', 'Third option'], ['A', 'Extract shared helper'], ['C', 'Second option']] });

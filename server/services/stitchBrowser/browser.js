@@ -113,9 +113,22 @@ async function readVisibleRanks(frame, panel, expectedTitles, timeout) {
     const card = await soleVisible(all.filter({ has: frame.getByRole('button', { name: `View solution: ${title}`, exact: true }) }), 'browser-recommended-unverified', timeout);
     await soleVisible(card.getByRole('button', { name: /^View solution: / }), 'browser-recommended-unverified', timeout);
     const marker = await soleVisible(card.getByRole('img', { name: /^[A-Z]$/ }), 'browser-recommended-unverified', timeout);
-    const alt = await marker.getAttribute('alt');
-    if (!/^[A-Z]$/.test(alt || '')) throw problem('browser-recommended-unverified');
-    ranks.push({ title, rank: alt.charCodeAt(0) - 64 });
+    // Stitch also renders its letter status circles as an explicitly named
+    // role=img span, not an HTML img. The accessible name matches both forms,
+    // but only native images have alt. Reject conflicting or indirect labels
+    // rather than inferring rank from card order or unrelated text.
+    const letter = await marker.evaluate(node => {
+      const alt = node.getAttribute('alt');
+      const label = node.getAttribute('aria-label');
+      if (node.hasAttribute('aria-labelledby')) return null;
+      if (node.tagName === 'IMG') return label === null || label === alt ? alt : null;
+      if (node.tagName !== 'SPAN' || node.getAttribute('role') !== 'img'
+        || node.getAttribute('data-testid') !== 'status-circle-letter' || alt !== null) return null;
+      const glyph = node.querySelectorAll('[data-testid="status-icon-letter"][aria-hidden="true"]');
+      return glyph.length === 1 && glyph[0].textContent?.trim() === label ? label : null;
+    });
+    if (!/^[A-Z]$/.test(letter || '')) throw problem('browser-recommended-unverified');
+    ranks.push({ title, rank: letter.charCodeAt(0) - 64 });
   }
   if (new Set(ranks.map(value => value.rank)).size !== ranks.length || ranks.some(value => value.rank > ranks.length)) throw problem('browser-recommended-unverified');
   return ranks;
