@@ -77,7 +77,7 @@ export function createAgentSpawnContext(task) {
   // A record left `running` with no process keeps owning its claim branch until
   // the orphan sweep, so another run on the same issue is refused (#25331).
   // Same order as the sweep: close the run, then retire the agent.
-  const retireRegisteredRun = async (reason) => {
+  context.retireRegisteredRun = async (reason) => {
     const runId = context.registeredRunId;
     if (!runId) return;
     context.registeredRunId = null;
@@ -96,7 +96,7 @@ export function createAgentSpawnContext(task) {
     });
   };
 
-  context.blockAndBail = async ({ reason, category, infrastructureCode, emit = 'agent:error', emitPayload = {}, persist = true }) => {
+  context.blockAndBail = async ({ reason, category, infrastructureCode, emit = 'agent:error', emitPayload = {}, persist = true, expectedDispatch = null }) => {
     // An unpersisted hold leaves the task pending for the next dequeue, so this
     // line is its only record; without it the lane cycles silently (#16177).
     if (!persist) emitLog('info', `⏸️ Task ${context.task.id} stays pending: ${reason}`, { taskId: context.task.id });
@@ -109,15 +109,18 @@ export function createAgentSpawnContext(task) {
           blockedCategory: category,
           blockedAt: new Date().toISOString(),
         },
-      }, context.task.taskType || 'user').catch((err) => {
+      }, context.task.taskType || 'user', ...(expectedDispatch ? [{ expectedStatus: expectedDispatch.status, expectedTask: { metadata: expectedDispatch.metadata } }] : [])).catch((err) => {
         emitLog('warn', `Failed to persist blocked state for task ${context.task.id}: ${err.message}`, { taskId: context.task.id });
         return { error: err.message || 'blocked write failed' };
       });
       // Only for a blocked task: a pending one would be redispatched at once by
       // `agent:completed`, so there the sweep's delay stays as the backoff. An
       // unpersisted scheduled job has no queued task to redispatch.
-      if (!blocked?.error || isExpectedUnpersistedMiss(context.task, blocked.error)) {
-        await retireRegisteredRun(reason);
+      if (expectedDispatch && (!blocked || blocked.error || blocked.statusChanged)) {
+        // A concurrent task edit/claim owns the row now; do not release it.
+        context.claimAcquired = false;
+      } else if (!blocked?.error || isExpectedUnpersistedMiss(context.task, blocked.error)) {
+        await context.retireRegisteredRun(reason);
       }
     }
     await context.cleanupOnError(reason);

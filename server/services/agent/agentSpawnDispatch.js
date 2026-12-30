@@ -78,6 +78,10 @@ export async function dispatchAgentRun(context, opts) {
 
 async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   const { task, agentId, instanceId } = context;
+  // A legacy Stitch task may have been stored before its immutable posture
+  // was stamped. Provider resolution enforces it in memory, but the CAS must
+  // compare the exact pre-normalization persisted metadata, never the patch.
+  const stitchExpectedMetadata = isStitchEvaluationTask(task) ? structuredClone(task.metadata || {}) : null;
   const config = await getConfig();
   const resolution = await resolveAgentProviderAndModel(task);
   if (!resolution.ok) {
@@ -152,7 +156,7 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
   const dispatchUseRunner = (publicReview || hasCredentialBootstrap(provider)) ? false : useRunner;
   // Workspace preparation may consume a reviewed-head pin in memory. The CAS
   // must compare the original persisted snapshot, not that intended patch.
-  const expectedDispatchMetadata = structuredClone(task.metadata || {});
+  const expectedDispatchMetadata = stitchExpectedMetadata ?? structuredClone(task.metadata || {});
   const expectedDispatchStatus = task.status || null;
 
   const dispatch = {
@@ -228,9 +232,19 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     : null;
   const promptTrace = {};
   const promptTask = notificationBrief?.promptTask || task;
-  const stitchPrompt = stitchEvaluation
-    ? await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task))
-    : null;
+  let stitchPrompt = null;
+  if (stitchEvaluation) {
+    try {
+      stitchPrompt = await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task));
+    } catch {
+      // An expired/abandoned input cannot be re-used by a pending-task retry.
+      return { exit: { value: await context.blockAndBail({
+        reason: 'Prepared Stitch evaluation is unavailable or no longer current. Run a fresh app evaluation.',
+        category: 'stitch-evaluation-preparation-unavailable',
+        expectedDispatch: { status: d.expectedDispatchStatus, metadata: d.expectedDispatchMetadata },
+      }) } };
+    }
+  }
   const promptResult = privateSecurity ? privatePrompt : stitchEvaluation ? stitchPrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
     promptTrace,
     claimDependencies: claimCheckout?.dependencies,
@@ -456,6 +470,9 @@ async function persistInProgressDispatch(d, prep) {
     status: 'in_progress',
     metadata: {
       ...task.metadata,
+      // A metadata patch merges into the stored row. Explicitly clear a
+      // legacy pipeline instead of allowing it to reappear after normalization.
+      ...(isStitchEvaluationTask(task) && Object.hasOwn(expectedDispatchMetadata, 'pipeline') ? { pipeline: undefined } : {}),
       totalSpawnCount: newSpawnCount,
       lastSpawnedAt: new Date().toISOString(),
       ...buildClaim(instanceId),
@@ -475,6 +492,10 @@ async function persistInProgressDispatch(d, prep) {
     context.spawnWorktree = null;
     context.spawnClaimCheckout = null;
     await context.cleanupOnError(reason);
+    // Unlike a coding claim, this evaluator has only a disposable scratch
+    // directory and no child process or checkout to preserve. Close its own
+    // registered run on a CAS miss without modifying the changed task row.
+    if (isStitchEvaluationTask(task)) await context.retireRegisteredRun(reason);
     return { exit: { value: null } };
   };
   if (updateResult?.statusChanged || (updateResult?.error

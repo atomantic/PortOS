@@ -4,6 +4,7 @@ import { matchesGithubActionsIssueLogin } from '../../lib/cos/githubActionsIssue
 import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { auditQualityInstructions } from '../../lib/auditQuality.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
+import { STITCH_EVALUATION_TASK_TYPE, applyStitchEvaluationDelivery } from '../../lib/stitchEvaluationTypes.js';
 import { sanitizeTaskMetadata, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.js';
 import { applyProviderModelPin, applyRequestProviderPin } from '../../lib/pipeline/pipelineStageExecution.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -91,6 +92,7 @@ function buildImprovementTaskMetadata(taskType, app, interval, taskSchedule, app
   // Do this after schedule and app overrides so the claim contract cannot be
   // disabled by stale or malformed metadata.
   if (CLAIM_FLOW_TASK_TYPES.has(taskType)) metadata.claimFlow = true;
+  if (taskType === STITCH_EVALUATION_TASK_TYPE) applyStitchEvaluationDelivery(metadata);
 
   return metadata;
 }
@@ -345,6 +347,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // pass, so an invocation can carry nothing a stored override could not.
   const sanitizedRunMeta = sanitizeTaskMetadata(runOverrides);
   if (sanitizedRunMeta) Object.assign(metadata, sanitizedRunMeta);
+  if (taskType === STITCH_EVALUATION_TASK_TYPE) applyStitchEvaluationDelivery(metadata);
   Object.assign(metadata, newAuditMetadata(metadata));
 
   // Audit applicability bail-out — before preflights or a spawn slot. On the
@@ -748,6 +751,9 @@ async function finalizePreparedImprovementTask({
     metadata[key] = value;
   }
   if (isPrivateSecurityTask({ metadata })) Object.assign(metadata, PRIVATE_SECURITY_DELIVERY);
+  // The scheduler's editable metadata sanitizer can omit profile fields. The
+  // actual queued task, not only its spawn-time copy, must own this posture.
+  if (taskType === STITCH_EVALUATION_TASK_TYPE) applyStitchEvaluationDelivery(metadata);
   await updateAppActivity(app.id, { lastImprovementType: taskType });
   emitLog('info', `Generating improvement task for ${app.name}: ${taskType}`, { appId: app.id, analysisType: taskType });
 
