@@ -284,7 +284,7 @@ function FullPanel({ cos, riggedAvatars, onToggleDesktop, desktopToggleRef, mobi
             hasCanvasAvatar
               ? 'absolute inset-y-0 left-0 w-[46%] p-2 sm:p-3'
               : 'relative flex-1 w-full p-2'
-          } min-w-0 cos-wide:relative cos-wide:inset-auto cos-wide:w-full cos-wide:max-w-full cos-wide:flex-none cos-wide:min-h-full cos-wide:px-4 cos-wide:py-6 flex flex-col items-center z-10`}
+          } min-w-0 cos-wide:relative cos-wide:inset-auto cos-wide:w-full cos-wide:max-w-full cos-wide:flex-none cos-wide:min-h-full cos-wide:px-4 cos-wide:pt-10 cos-wide:pb-6 flex flex-col items-center z-10`}
         >
           <div className="hidden cos-wide:block text-sm font-semibold tracking-widest uppercase text-port-text-muted mb-1 font-mono">
             Digital Assistant
