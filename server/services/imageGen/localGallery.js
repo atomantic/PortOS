@@ -121,6 +121,21 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
   }
 }
 
+const parseSortableTimestamp = (value) => {
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
+  }
+  return Number.NEGATIVE_INFINITY;
+};
+
 export async function listGallery() {
   if (!existsSync(PATHS.images)) return [];
   // requireRegularFile:false preserves the original gallery behavior — it
@@ -141,7 +156,10 @@ export async function listGallery() {
       };
     },
   });
-  return items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return items
+    .map((item) => ({ item, ts: parseSortableTimestamp(item.createdAt) }))
+    .sort((a, b) => (b.ts === a.ts ? 0 : b.ts > a.ts ? 1 : -1))
+    .map((entry) => entry.item);
 }
 
 // A gallery original's thumbnail and cover are `<stem>.webp` whatever the original's extension.
