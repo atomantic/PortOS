@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import {
   audioChooser, findVoices, keepAlternativeButton, openSoundtrack, openSources, savedWork, soundtrackAudio, speakButton,
-  takeUseButton,
+  takeUseButton, timeline,
 } from '../test/filmPageMocks.jsx';
 import { formatDateTime } from '../lib/formatters.js';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
@@ -44,6 +44,69 @@ beforeEach(() => {
 });
 
 describe('Film audio sources (#25167)', () => {
+  it('boosts a voiceover from its timeline row, compares edits before saving and keeps the original on the cue', async () => {
+    await load([score, { ...scratch, gain: 1 }]);
+    fireEvent.click(timeline().getByRole('button', { name: 'Adjust level for Scratch' }));
+    const gain = timeline().getByLabelText('Gain (0 dB)');
+    expect(gain.max).toBe('12');
+    fireEvent.change(gain, { target: { value: '6' } });
+    fireEvent.pointerUp(gain);
+    await waitFor(() => expect(stored.tracks[1].gain).toBe(1.995));
+    expect(screen.getByLabelText('Voiceover cue Scratch level').max).toBe('4');
+    expect(screen.getByLabelText('Score level').max).toBe('1');
+    const read = vi.fn(async () => new Response(new Blob(['audio'])));
+    const workers = [];
+    vi.stubGlobal('fetch', read);
+    vi.stubGlobal('OfflineAudioContext', function Decoder() {
+      this.decodeAudioData = async () => ({ numberOfChannels: 1, sampleRate: 48000, length: 2, duration: 3, getChannelData: () => [0, 0.01] });
+    });
+    vi.stubGlobal('Worker', function Worker() {
+      this.terminate = vi.fn();
+      this.postMessage = vi.fn();
+      workers.push(this);
+    });
+    try {
+      fireEvent.click(timeline().getByRole('button', { name: 'Touch up' }));
+      const normalize = await screen.findByLabelText('Normalize');
+      expect(read).toHaveBeenCalledWith('/data/music/scratch.wav', expect.objectContaining({ mode: 'same-origin' }));
+      const player = screen.getByLabelText('Review recording');
+      const raw = player.src;
+      fireEvent.click(normalize);
+      fireEvent.click(screen.getByLabelText('Clean up'));
+      expect(workers[0].terminate).toHaveBeenCalled();
+      expect(workers[1].postMessage).toHaveBeenCalledWith(expect.objectContaining({ normalize: true, clean: true }));
+      expect(takeUseButton(screen)).toBeDisabled();
+      act(() => workers[1].onerror());
+      expect(workers[1].terminate).toHaveBeenCalled();
+      expect(takeUseButton(screen)).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      act(() => workers[2].onmessage({ data: { wav: new Uint8Array([1, 2, 3]).buffer, lufs: -16, peak: -5 } }));
+      act(() => workers[0].onmessage({ data: { error: 'Outdated result' } }));
+      expect(screen.getByText(/-16.0 LUFS/)).toBeVisible();
+      expect(screen.getByText(/could clip/)).toBeVisible();
+      const edited = player.src;
+      expect(edited).not.toBe(raw);
+      fireEvent.click(screen.getByRole('button', { name: 'Hear in film' }));
+      expect(soundtrackAudio('line-1').src).toBe(edited);
+      expect(soundtrackAudio('score').volume).toBe(score.gain);
+      expect(stored.tracks[1].filename).toBe('scratch.wav');
+      fireEvent.click(screen.getByRole('button', { name: 'Hear original' }));
+      expect(soundtrackAudio('line-1').src).toMatch(/scratch\.wav$/);
+      expect(player.src).toBe(raw);
+      expect(takeUseButton(screen)).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Hear edit' }));
+      expect(player.src).toBe(edited);
+      expect(uploadMusicLibraryFile).not.toHaveBeenCalled();
+      uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'adjusted.wav' });
+      fireEvent.click(takeUseButton(screen));
+      await waitFor(() => expect(stored.tracks[1].filename).toBe('adjusted.wav'));
+      expect(uploadMusicLibraryFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ size: 3 }), { silent: true });
+      expect(stored.tracks[1]).toMatchObject({ id: 'line-1', gain: 1.995, offsetSec: 0.5, anchorShotId: 'pier', endSec: 2.5,
+        takes: [{ filename: scratch.filename, label: scratch.label, origin: 'microphone' }] });
+      expect(stored.tracks[0]).toEqual(score);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('compares a scratch read with a generated one and restores the scratch after reload', async () => {
     await load([score, scratch]);
     const view = openScratch();

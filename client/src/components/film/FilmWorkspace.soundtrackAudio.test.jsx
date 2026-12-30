@@ -38,6 +38,30 @@ function mount(tracks) {
 }
 
 describe('Film soundtrack <audio> lifecycle (#24896)', () => {
+  it('raises only the voiceover through Web Audio, then releases the node when its cue leaves', () => {
+    const gain = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+    const createSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+    vi.stubGlobal('AudioContext', function Context() {
+      this.createGain = () => gain;
+      this.createMediaElementSource = createSource;
+    });
+    try {
+      const voice = { ...track, id: 'line', role: 'voiceover', filename: 'mic.wav', gain: 3.981 };
+      const { setTracks } = mount([track, voice]);
+      const audio = playback.current.trackMedia.current.get('line');
+      expect(audio.volume).toBe(1);
+      fireEvent.play(audio);
+      expect(createSource).toHaveBeenCalledExactlyOnceWith(audio);
+      expect(gain.gain.value).toBe(3.981);
+      setTracks([track, { ...voice, gain: 0.5, muted: true }]);
+      expect(audio.muted).toBe(true);
+      expect(gain.gain.value).toBe(0.5);
+      expect(gain.disconnect).not.toHaveBeenCalled();
+      setTracks([track]);
+      expect(gain.disconnect).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('clears a track\'s missing-audio error once its metadata loads', () => {
     const { container } = mount([track]);
     const audio = container.querySelector('audio[data-soundtrack="score"]');

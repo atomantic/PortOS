@@ -86,6 +86,39 @@ describe('useFilmSoundtrack conflicts and library epoch', () => {
 });
 
 describe('Film timeline recordings', () => {
+  it('saves an adjusted recording and the raw microphone take together at the playhead without duplicating the raw upload on retry', async () => {
+    const work = workFor('a');
+    const { result } = renderHook(() => useFilmSoundtrack({ work, onChange: vi.fn() }));
+    uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'source.wav' })
+      .mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ filename: 'edited.wav' });
+    saveWritersRoomSoundtrack.mockResolvedValueOnce({ revision: 2 });
+    const original = new File(['raw'], 'Voiceover.wav');
+    const add = () => result.current.addLayer(new File(['edit'], 'Line.wav'), 2.25, { original, durationSec: 3 });
+    await act(async () => { await expect(add()).rejects.toThrow('unchanged'); });
+    expect(saveWritersRoomSoundtrack).not.toHaveBeenCalled();
+    await act(async () => { await add(); });
+    expect(uploadMusicLibraryFile.mock.calls.map(([file]) => file.name)).toEqual(['Line (original).wav', 'Line.wav', 'Line.wav']);
+    expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1);
+    expect(saveWritersRoomSoundtrack.mock.calls[0][2].tracks).toEqual([{
+      id: expect.any(String), role: 'voiceover', filename: 'edited.wav', origin: 'microphone', label: 'Line',
+      offsetSec: 2.25, durationSec: 3, gain: 1, muted: false,
+      takes: [{ filename: 'source.wav', label: 'Line (original)', durationSec: 3, origin: 'microphone' }],
+    }]);
+  });
+
+  it('does not overwrite a different take chosen while a touch-up was open', async () => {
+    const work = workFor('a');
+    work.drafts[0].soundtrack.tracks = [{ id: 'line', role: 'voiceover', filename: 'new.wav' }];
+    const { result } = renderHook(() => useFilmSoundtrack({ work, onChange: vi.fn() }));
+    uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'edited.wav' });
+    await act(async () => {
+      await expect(result.current.addLayer(new File(['edit'], 'Line.wav'), 1, {
+        target: { key: 'line', sourceFilename: 'old.wav' }, durationSec: 2,
+      })).rejects.toThrow('unchanged');
+    });
+    expect(saveWritersRoomSoundtrack).not.toHaveBeenCalled();
+  });
+
   it('adds a cue at the playhead alongside a master, keeping its pending save on failure and retrying without another upload', async () => {
     const work = workFor('a');
     const master = { role: 'master', filename: 'mix.wav', offsetSec: 0, gain: 1 };

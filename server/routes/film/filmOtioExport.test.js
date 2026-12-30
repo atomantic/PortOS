@@ -129,6 +129,40 @@ it('exports a three-shot film as a zip of timeline.otio and media, with soundtra
   });
 });
 
+it.skipIf(!ffmpeg)('bakes a voiceover boost into the editable export while keeping the source untouched', async () => {
+  const { base, revision } = await setup('Spoken', [['images', 'a.png'], ['music', 'mic.wav']]);
+  const source = join(ROOT(), 'music', 'mic.wav');
+  const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', source] });
+  expect(made.ok).toBe(true);
+  const saved = await request(app).put(`${base}/versions/${revision.id}/soundtrack`).send({
+    baseRevision: null, tracks: [{ id: 'line', role: 'voiceover', filename: 'mic.wav', gain: 3 }],
+  });
+  const result = await download(base, { target: 'chapter', chapterId: 'one', draftId: revision.id,
+    contentHash: revision.contentHash, soundtrackRevision: saved.body.revision });
+  expect(result.status).toBe(200);
+  const zip = join(scratch, 'spoken.zip');
+  await writeFile(zip, result.body);
+  const copy = join(scratch, 'copy.wav');
+  await withSeekableStoredZip64(zip, async reader => {
+    const otio = JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString());
+    const cue = otio.tracks.children[1].children[0];
+    expect(cue.metadata.portos.bakedGain).toBe(3);
+    await writeFile(copy, await reader.readSmall(cue.media_reference.target_url, 1024 * 1024));
+  });
+  const peak = async path => {
+    const chunks = [];
+    const read = await runFfmpegProcess({ bin: ffmpeg, args: ['-v', 'error', '-i', path, '-t', '0.1', '-f', 'f32le', 'pipe:1'], onStdout: chunk => chunks.push(chunk) });
+    expect(read.ok).toBe(true);
+    const pcm = Buffer.concat(chunks);
+    let value = 0;
+    for (let at = 0; at < pcm.length; at += 4) value = Math.max(value, Math.abs(pcm.readFloatLE(at)));
+    return value;
+  };
+  const original = await peak(source);
+  expect(original).toBeGreaterThan(0);
+  expect(await peak(copy)).toBeCloseTo(3 * original, 4);
+});
+
 it('exports one chapter and refuses a shot with no usable take with the Prepare cut message', async () => {
   const { base, revision } = await setup('Chapter Film', [['images', 'a.png'], ['videos', 'one.mp4']], body.replace('[[TAKE two.mp4]]', '[[TAKE gone.mp4]]'));
   const input = { draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null };

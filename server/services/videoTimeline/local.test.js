@@ -332,6 +332,15 @@ describe('buildFfmpegArgs — audio bed', () => {
     expect(filter).toContain('[ca][bed0]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[outa]');
   });
 
+  it('boosts only the chosen bed and limits the sum without delaying it', () => {
+    const filter = filterOf(buildFfmpegArgs({
+      segments: [baseClip()], audioTracks: [bed(), bed({ volume: 3.981 })],
+    }, '/out.mp4').args);
+    expect(filter).toContain('asetpts=PTS-STARTPTS[bed0]');
+    expect(filter).toContain('volume=3.981[bed1]');
+    expect(filter).toContain('normalize=0[bedmix];[bedmix]alimiter=limit=0.8414:level=disabled:latency=1');
+  });
+
   it('trims from the source offset, shapes, then delays to the project start', () => {
     const filter = filterOf(buildFfmpegArgs({
       segments: [baseClip({ duration: 10, outSec: 10 })],

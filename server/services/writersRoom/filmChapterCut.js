@@ -159,7 +159,7 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     // The shot id behind each segment (refusals name shots, never segment indexes) and the segments that hold their last frame.
     shotIds: shots.map(shot => shot.sceneId), held,
     // One name per soundtrack track that made the cut, in lane order.
-    generatedAudio: placed.map(({ track }) => !!track.runwayCue),
+    bakeAudioGain: placed.map(({ track }) => !!track.runwayCue || track.role === 'voiceover' || track.role === 'dialogue'),
     audioNames,
     name: filmCutName(work.title, active.label, chapter?.title),
     // The name a cut got before it named its version.
@@ -185,7 +185,7 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
     const { playedSoundtrack } = await import('./film/followShotsBuild.js');
     planned = filmChapterCutPlan(manifest, body, input, history, await playedSoundtrack(active, body));
   }
-  const { markers, audioNames, generatedAudio, shotIds, held, unversionedName, ...lanes } = planned;
+  const { markers, audioNames, bakeAudioGain, shotIds, held, unversionedName, ...lanes } = planned;
   const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
     if (error.code !== 'MISSING_CLIPS') throw error;
     const missing = lanes.segments.flatMap((segment, index) => (
@@ -220,7 +220,7 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
   const render = projectId ? latestTimelineRenders(history).get(projectId) : undefined;
   // Older callers may omit the revision. Record the actual crop so a later change to Fit is visible.
   const finishingRevision = hasFilmCrop(active.finishing) ? active.finishing.revision : input.finishingRevision;
-  return { lanes, resolved, durations, markers, audioNames, generatedAudio, shotIds, history, unversionedName, render, finishingRevision };
+  return { lanes, resolved, durations, markers, audioNames, bakeAudioGain, shotIds, history, unversionedName, render, finishingRevision };
 }
 
 // `filmTracks` are the tracks Film places, with their placement ids.

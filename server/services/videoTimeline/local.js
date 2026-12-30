@@ -701,7 +701,8 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null, p
   // Audio bed — the mix chain lives in audioBedMix.js, shared with the Music
   // Video render's optional sound-design bed (#8988).
   if (audioTracks.length > 0) {
-    const bed = buildAudioBedMix({ beds: audioTracks, firstInputIdx: inputIdx, mainLabel: '[ca]', outLabel: '[outa]' });
+    const bed = buildAudioBedMix({ beds: audioTracks, firstInputIdx: inputIdx, mainLabel: '[ca]', outLabel: '[outa]',
+      limitPeak: audioTracks.some(track => track.volume > 1) });
     inputs.push(...bed.inputs);
     filters.push(...bed.filters);
   }

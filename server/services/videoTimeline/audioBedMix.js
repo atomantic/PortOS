@@ -68,7 +68,8 @@ export function buildAudioBedMix({ beds, firstInputIdx, mainLabel, outLabel, lim
   if (bedLabels.length > 0) {
     const mixed = limitPeak ? '[bedmix]' : outLabel;
     filters.push(`${mainLabel}${bedLabels.join('')}amix=inputs=${bedLabels.length + 1}:duration=first:dropout_transition=0:normalize=0${mixed}`);
-    if (limitPeak) filters.push(`${mixed}alimiter=limit=${PEAK_CEILING_LINEAR}:level=disabled,${AUDIO_NORM}${outLabel}`);
+    // Compensate lookahead so a boosted mix stays on the picture clock, including its last samples.
+    if (limitPeak) filters.push(`${mixed}alimiter=limit=${PEAK_CEILING_LINEAR}:level=disabled:latency=1,${AUDIO_NORM}${outLabel}`);
   }
   return { inputs, filters };
 }

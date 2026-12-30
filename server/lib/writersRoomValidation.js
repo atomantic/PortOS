@@ -30,6 +30,7 @@ import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmCueSourceSchema, filmTakeGenerationSchema } from './film/soundtrack/cueGenerationValidation.js';
 import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots.js';
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
+import { soundtrackGainLimit } from './film/soundtrack/cues.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { FILM_START_SIGNATURE_MAX, shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { filmCamerasSchema } from './film/camera/filmCameraValidation.js';
@@ -257,7 +258,7 @@ const soundtrackTrack = z.object({
   ...soundtrackAudio,
   role: z.enum(['master', 'score', 'effects', 'dialogue', 'voiceover']),
   offsetSec: z.number().min(0).max(36_000).default(0),
-  gain: z.number().min(0).max(1).default(1),
+  gain: z.number().min(0).default(1),
   muted: z.boolean().default(false),
   // Score, effects and voiceover cues. `id` names a cue among repeated roles. `anchorShotId` makes `offsetSec` count from that
   // shot's start; `anchorAtSec` is the shot's last known film second, kept so a cue whose shot left the script stays put.
@@ -269,7 +270,9 @@ const soundtrackTrack = z.object({
   // The length the user set, kept while a shorter take holds `endSec` below it.
   fullEndSec: z.number().gt(0).max(36_000).optional(),
   takes: z.array(z.object(soundtrackAudio).strict()).max(FILM_TAKES_MAX).optional(),
-}).strict();
+}).strict().refine(track => track.gain <= soundtrackGainLimit(track.role), {
+  path: ['gain'], message: 'Level exceeds the maximum for this soundtrack role',
+});
 
 // Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
 const filmSoundtrackVoicesSchema = z.record(z.string().min(1).max(80), voiceOverLineSchema.shape.voice)

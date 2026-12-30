@@ -6,7 +6,7 @@ import { soundtrackTrackKey } from '../../../lib/filmScript.js';
 export default function useFilmTimelineAudio(soundtrack, placed, audioUrl, recording, scenes) {
   const [lengths, setLengths] = useState({});
   const layers = useMemo(() => placed.map(track => ({
-    id: soundtrackTrackKey(track), role: track.role, label: track.label || track.filename,
+    id: soundtrackTrackKey(track), role: track.role, filename: track.filename, origin: track.origin, label: track.label || track.filename,
     volume: track.gain, muted: track.muted, startSec: track.startSec,
     durationSec: lengths[track.filename] ? Math.min(lengths[track.filename], track.endSec ?? Infinity) : track.endSec,
   })), [placed, lengths]);

@@ -10,6 +10,7 @@ import { formatTimecode } from '../../../lib/formatters.js';
 import { buildBeatGridPoints } from '../../../lib/beatGrid.js';
 import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerStepSec, rulerTicks, shotsWithCutAt, timelineCuts, timelineEnding, timelineShotAt, waveformPath } from '../../../lib/musicVideoTimeline.js';
 import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.js';
+import { soundtrackGainLimit } from '../../../../../server/lib/film/soundtrack/cues.js';
 import { AUDIO_LAYER_ROW_H, TimelineAudioLayerPanel, TimelineAudioLayerRow, TimelineClipSoundRow, timelineClipSoundShots } from './ShotTimelineAudioLayers.jsx';
 import { TimelineEffectLibrary, TimelineEffectSpans, TimelineEffectsPanel, TimelineInShotEffects } from './ShotTimelineEffects.jsx';
 import { TimelineRangeControls, TimelineRangeMarks } from './ShotTimelineRange.jsx';
@@ -582,7 +583,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       </div>
       </div>
       {selectedLayer && onEditAudioLayers && (
-        <TimelineAudioLayerPanel showVoiceEnhance={!soundtrack} maxVolume={soundtrack ? 1 : undefined} key={selectedLayer.id} layer={selectedLayer}
+        <TimelineAudioLayerPanel showVoiceEnhance={!soundtrack} maxVolume={soundtrack ? soundtrackGainLimit(selectedLayer.role) : undefined} key={selectedLayer.id} layer={selectedLayer}
+          voice={soundtrack && selectedLayer.role === 'voiceover' ? editor?.voice : null}
           songStartSec={songStartSec} beforeSong={playhead.beforeSong} playheadSec={() => timeRef.current - songStartSec}
           onChange={(patch) => editLayer(selectedLayer.id, patch)}
           tools={audioLayerTools} onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />

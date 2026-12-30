@@ -101,6 +101,17 @@ describe('Film soundtrack bindings', () => {
     expect((await stored()).tracks[0].filename).toBe(scratch);
   });
 
+  it('saves boosts up to the timeline limit for speech only', async () => {
+    const { filename } = (await upload('quiet.wav')).body;
+    const work = (await request(app).post('/api/writers-room/works').send({ title: 'Spoken', kind: 'screenplay' })).body;
+    const save = (role, gain) => request(app).put(`/api/writers-room/works/${work.id}/versions/${work.activeDraftVersionId}/soundtrack`)
+      .send({ tracks: [{ role, filename, gain, ...(role === 'voiceover' ? { id: 'line' } : {}) }], baseRevision: null });
+    for (const role of ['master', 'score', 'effects']) expect((await save(role, 1.1)).status).toBe(400);
+    expect((await save('voiceover', 4.01)).status).toBe(400);
+    expect((await save('voiceover', -1)).status).toBe(400);
+    expect((await save('dialogue', 4)).body.tracks[0].gain).toBe(4);
+  });
+
   it('refuses a master alongside stems and a path-like filename', async () => {
     const send = (tracks) => request(app)
       .put('/api/writers-room/works/wr-work-x/versions/wr-draft-x/soundtrack')

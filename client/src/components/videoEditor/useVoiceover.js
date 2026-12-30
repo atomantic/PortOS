@@ -1,16 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import useAudioSessionClaim from '../../hooks/useAudioSessionClaim.js';
 import { openAnalysisMic } from '../../lib/audioRecorder.js';
+import { trackAudioUrl } from '../../services/apiTracks.js';
 import { audioBufferToWav } from '../music/daw/dawWav.js';
+import { SAMPLE_RATE } from '../../../../server/lib/voice/sampleControls.js';
 
 // Safari and Chromium choose different capture codecs. Both editors store PCM at
 // production sample rate, independent of the browser's MediaRecorder container.
-async function decodeTake(chunks, type) {
-  const blob = new Blob(chunks, { type });
+async function decodeTake(blob) {
   if (!blob.size) throw new Error('The microphone returned no sound. Try another take.');
-  const decoder = new OfflineAudioContext(1, 1, 48000);
+  const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const buffer = await decoder.decodeAudioData(await blob.arrayBuffer());
-  return { file: new File([audioBufferToWav(buffer)], 'Voiceover.wav', { type: 'audio/wav' }), durationSec: Math.round(buffer.duration * 1000) / 1000 };
+  const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, i) => buffer.getChannelData(i));
+  let peak = 0;
+  for (const samples of channels) {
+    for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  const file = new File([audioBufferToWav(buffer)], 'Voiceover.wav', { type: 'audio/wav' });
+  return { file, channels, peak, durationSec: Math.round(buffer.duration * 1000) / 1000 };
 }
 
 function closeInput(session) {
@@ -27,7 +34,7 @@ function closeInput(session) {
 // bytes, even if a permission prompt outlives the opening draft.
 // A recording started for a `target` (a cue the host names) starts at that cue instead of the
 // playhead and is handed back with it. `targetBlocked` gates it when it adds no new track.
-export default function useVoiceover({ read, seek, duration, minStartSec = 0, add, blocked: newTrackBlocked, targetBlocked = newTrackBlocked, prepare, setSilent }) {
+export default function useVoiceover({ read, seek, duration, minStartSec = 0, add, blocked: newTrackBlocked, targetBlocked = newTrackBlocked, prepare, setSilent, keepOriginal = false }) {
   const [phase, setPhase] = useState('idle');
   const [take, setTake] = useState(null);
   const [savedLayerId, setSavedLayerId] = useState(null);
@@ -35,6 +42,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
   const blockedFor = target => (target?.key ? targetBlocked : newTrackBlocked);
   const blocked = blockedFor(take?.target);
   const current = useRef(null);
+  const loading = useRef(null);
   const elapsed = useRef(null);
   const latest = useRef(null);
   latest.current = { read, seek };
@@ -44,6 +52,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     const session = current.current;
     current.current = null;
     if (session) closeInput(session);
+    loading.current?.abort();
     setSilent(false);
   }, [setSilent]);
 
@@ -117,7 +126,7 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
         if (current.current !== session) return;
         closeInput(session);
         try {
-          const decoded = await decodeTake(chunks, recorder.mimeType);
+          const decoded = await decodeTake(new Blob(chunks, { type: recorder.mimeType }));
           if (current.current !== session) return;
           setTake({ ...decoded, startSec, target });
           finish(session);
@@ -153,14 +162,34 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
       finish(session, err?.name === 'NotAllowedError' ? 'Allow microphone access in your browser, then try again.' : err.message || 'Could not open microphone.');
     }
   };
-  const save = async (name, keep = false) => {
+  const touchUp = async ({ id, role, filename, origin, label, startSec }) => {
+    if (phase !== 'idle' || take || targetBlocked || loading.current) return;
+    const controller = new AbortController();
+    loading.current = controller;
+    setError('');
+    setPhase('encoding');
+    seek(startSec, false);
+    try {
+      const response = await fetch(trackAudioUrl(filename), { mode: 'same-origin', signal: controller.signal });
+      if (!response.ok) throw new Error('Recording unavailable. Check the soundtrack file and try again.');
+      const decoded = await decodeTake(await response.blob());
+      if (!controller.signal.aborted) setTake({ ...decoded, startSec, target: { key: id, role, label, sourceFilename: filename, origin } });
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err.message || 'Could not read this recording. Try a WAV file.');
+    } finally {
+      loading.current = null;
+      if (!controller.signal.aborted) setPhase('idle');
+    }
+  };
+  const save = async (name, keep = false, adjusted = null) => {
     if (!take || phase !== 'idle' || blocked || current.current) return;
     setPhase('saving');
     setError('');
     const title = name.trim() || 'Voiceover';
     try {
-      const file = new File([take.file], title + '.wav', { type: 'audio/wav' });
-      const layer = await (take.target ? add(file, take.startSec, { target: take.target, keep, durationSec: take.durationSec }) : add(file, take.startSec));
+      const file = new File([adjusted ?? take.file], title + '.wav', { type: 'audio/wav' });
+      const original = adjusted && keepOriginal && !take.target?.sourceFilename ? take.file : null;
+      const layer = await add(file, take.startSec, { target: take.target, keep, durationSec: take.durationSec, original });
       setSavedLayerId(layer?.id);
       setTake(null);
     } catch (err) {
@@ -176,5 +205,6 @@ export default function useVoiceover({ read, seek, duration, minStartSec = 0, ad
     void begin(target);
   };
   return { phase, take, savedLayerId, error, elapsed, capturing, start: () => begin(), startFor: begin, retry, stop, save, blocked, newTrackBlocked, targetBlocked,
+    touchUp, keepOriginal,
     dismiss: () => setError(''), discard: () => { setTake(null); setError(''); } };
 }

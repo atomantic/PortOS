@@ -18,16 +18,18 @@ function route(media, state) {
       state.unavailable = true;
     }
   }
-  if (state.gain) {
+  if (state.gain && !state.connected) {
     state.source.connect(state.gain);
     state.gain.connect(getAudioContext().destination);
-    resumeAudioContext(getAudioContext()).catch(() => {});
+    state.connected = true;
   }
+  if (state.gain) resumeAudioContext(getAudioContext()).catch(() => {});
 }
 
 function apply(media, state) {
-  if (state.gain) state.gain.gain.value = state.level;
-  media.volume = state.gain ? 1 : Math.min(1, state.level);
+  if (state.gain && state.gain.gain.value !== state.level) state.gain.gain.value = state.level;
+  const volume = state.gain ? 1 : Math.min(1, state.level);
+  if (media.volume !== volume) media.volume = volume;
 }
 
 /** Set how loud `media` plays: 1 is its recorded level, and more is louder. The gain node is made only once it plays above 1. */
@@ -41,8 +43,9 @@ export function setMediaLevel(media, level) {
       apply(media, state);
     });
   }
+  if (state.level === level && state.connected) return;
   state.level = Math.max(0, level);
-  if (!media.paused) route(media, state);
+  if (!media.paused && !state.connected) route(media, state);
   apply(media, state);
 }
 
@@ -51,4 +54,5 @@ export function releaseMediaLevel(media) {
   const state = levels.get(media);
   state?.source?.disconnect();
   state?.gain?.disconnect();
+  if (state) state.connected = false;
 }
