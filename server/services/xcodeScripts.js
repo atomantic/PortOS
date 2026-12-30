@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec, execFile } from '../lib/childProcess.js';
 import { pathExists } from '../lib/fileCore.js';
@@ -1009,22 +1009,8 @@ function scriptsForAppType(appType) {
 
 // The managed app may have replaced a scaffold script with a project-specific
 // helper. Use the same discovery for display and install; never run it here.
-async function presentScriptPath(repoPath, script, dirEntries = null) {
-  const candidates = [script.name, ...(script.alternatives || [])];
-  if (dirEntries) {
-    for (const name of candidates) {
-      if (!name.includes('/')) {
-        if (dirEntries.rootEntries.has(name)) return name;
-      } else if (name.startsWith('scripts/') && !name.slice('scripts/'.length).includes('/')) {
-        if (dirEntries.scriptsEntries.has(name.slice('scripts/'.length))) return name;
-      } else if (await pathExists(join(repoPath, name))) {
-        return name;
-      }
-    }
-    return undefined;
-  }
-
-  for (const name of candidates) {
+async function presentScriptPath(repoPath, script) {
+  for (const name of [script.name, ...(script.alternatives || [])]) {
     if (await pathExists(join(repoPath, name))) return name;
   }
   return undefined;
@@ -1036,30 +1022,22 @@ async function presentScriptPath(repoPath, script, dirEntries = null) {
  * Returns { missing: [{name, description}], present: [{name, description}] }
  */
 export async function checkScripts(app) {
-  if (!app?.repoPath || !XCODE_TYPES.has(app.type)) {
+  if (!app?.repoPath || !XCODE_TYPES.has(app.type) || !(await pathExists(app.repoPath))) {
     return { missing: [], present: [] };
   }
 
-  const rootNames = await readdir(app.repoPath).catch(() => null);
-  if (!rootNames) {
-    return { missing: [], present: [] };
-  }
-
-  const rootEntries = new Set(rootNames);
   const scripts = scriptsForAppType(app.type);
-  const needsScriptsDir = rootEntries.has('scripts') && scripts.some(
-    s => (s.alternatives || []).some(alt => alt.startsWith('scripts/'))
+  const resolved = await Promise.all(
+    scripts.map(async (script) => ({
+      script,
+      path: await presentScriptPath(app.repoPath, script),
+    }))
   );
-  const scriptsEntries = needsScriptsDir
-    ? new Set(await readdir(join(app.repoPath, 'scripts')).catch(() => []))
-    : new Set();
-  const dirEntries = { rootEntries, scriptsEntries };
 
   const missing = [];
   const present = [];
 
-  for (const script of scripts) {
-    const path = await presentScriptPath(app.repoPath, script, dirEntries);
+  for (const { script, path } of resolved) {
     if (path) {
       present.push({ name: script.name, description: script.description, path });
     } else {

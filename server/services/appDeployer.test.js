@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
@@ -216,5 +216,21 @@ describe('hasDeployScript', () => {
 
     pinPlatform('win32');
     expect(await hasDeployScript({ type: 'xcode', repoPath: dir })).toBe(false);
+  });
+
+  it('returns false for a dangling deploy.sh symlink and true once its target exists', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'portos-deploy-symlink-'));
+    const restorePlatform = pinPlatform('darwin');
+    onTestFinished(() => {
+      restorePlatform();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const target = join(dir, 'actual-deploy.sh');
+    symlinkSync(target, join(dir, 'deploy.sh'));
+    expect(await hasDeployScript({ type: 'xcode', repoPath: dir })).toBe(false);
+
+    writeFileSync(target, '#!/bin/bash\n');
+    expect(await hasDeployScript({ type: 'xcode', repoPath: dir })).toBe(true);
   });
 });
