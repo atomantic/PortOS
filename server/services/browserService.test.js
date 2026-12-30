@@ -723,14 +723,18 @@ describe('ssrfPinRefusalReason (SSRF pin gate)', () => {
 // Chrome; it asserts the close request is issued, not that Chrome honored it.
 // ---------------------------------------------------------------------------
 describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
+  const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
   let fake;
   let tempRoot;
 
   // Minimal CDP: PUT /json/new hands out a blank tab, /json/close/<id> is
   // recorded, and the socket answers Page.navigate with a frameId + a pinned
   // main-frame Document response, then Runtime.evaluate with `evalValue`.
-  async function startFakeCdp({ evalValue = null, remoteIPAddress = '93.184.216.34', navigateError = null, status = 200, createTargetError = false } = {}) {
+  async function startFakeCdp({ evalValue = null, remoteIPAddress = '93.184.216.34', navigateError = null, status = 200, createTargetError = false, children = [], sharedWorkers = [], rejectAutoAttach = null, dropBrowserSession = false } = {}) {
     const contextCommands = [];
+    const childCommands = {};
+    const pageCommands = [];
+    const browserSockets = [];
     const opened = [];
     const closed = [];
     const navigations = [];
@@ -762,10 +766,31 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
     });
     const wss = new WebSocketServer({ server });
     wss.on('connection', (ws, req) => {
+      const isBrowser = req.url.startsWith('/devtools/browser/');
+      if (isBrowser) browserSockets.push(ws);
       ws.on('message', (raw) => {
         const msg = JSON.parse(raw.toString());
-        if (req.url.startsWith('/devtools/browser/')) {
+        const attach = ({ sessionId, type, url }) => ws.send(JSON.stringify({
+          method: 'Target.attachedToTarget',
+          params: { sessionId, targetInfo: { targetId: `${sessionId}-target`, type, url }, waitingForDebugger: true },
+        }));
+        // A child runs, and so makes its requests, only once it is resumed. Its
+        // earlier commands are rejected to prove that a rejection never strands it.
+        if (msg.sessionId) {
+          (childCommands[msg.sessionId] ??= []).push(msg.method);
+          const child = [...children, ...sharedWorkers].find(({ sessionId }) => sessionId === msg.sessionId);
+          const resumed = msg.method === 'Runtime.runIfWaitingForDebugger';
+          ws.send(JSON.stringify({ id: msg.id, sessionId: msg.sessionId, ...(resumed ? { result: {} } : { error: { message: 'unsupported' } }) }));
+          if (resumed) for (const event of child.events) ws.send(JSON.stringify({ sessionId: msg.sessionId, ...event }));
+          return;
+        }
+        if (msg.method === 'Target.setAutoAttach' && rejectAutoAttach === (isBrowser ? 'browser' : 'page')) {
+          ws.send(JSON.stringify({ id: msg.id, error: { message: 'unavailable' } }));
+          return;
+        }
+        if (isBrowser) {
           contextCommands.push([msg.method, msg.params]);
+          if (msg.method === 'Target.setAutoAttach') sharedWorkers.forEach(attach);
           if (msg.method === 'Target.createTarget' && createTargetError) {
             ws.send(JSON.stringify({ id: msg.id, error: { message: 'target unavailable' } }));
             return;
@@ -778,8 +803,10 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
           ws.send(JSON.stringify({ id: msg.id, result }));
           return;
         }
+        pageCommands.push([msg.method, msg.params]);
         if (msg.method === 'Page.navigate') {
           navigations.push(msg.params.url);
+          if (dropBrowserSession) browserSockets.forEach((socket) => socket.close());
           if (navigateError) {
             ws.send(JSON.stringify({ id: msg.id, error: { message: navigateError } }));
             return;
@@ -794,6 +821,7 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
             method: 'Network.responseReceived',
             params: { requestId: 'R1', loaderId: 'R1', frameId: 'F1', type: 'Document', response: { url, remoteIPAddress, status } },
           }));
+          children.forEach(attach);
           return;
         }
         if (msg.method === 'Runtime.evaluate') {
@@ -811,6 +839,8 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
       closed,
       navigations,
       contextCommands,
+      childCommands,
+      pageCommands,
       stop: () => new Promise((resolve) => { wss.close(() => server.close(resolve)); }),
     };
   }
@@ -869,6 +899,7 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
     expect(fake.closed).toEqual([]);
     expect(fake.navigations).toEqual(outcome === 'target setup failure' ? [] : [url]);
     expect(fake.contextCommands).toEqual([
+      ['Target.setAutoAttach', { ...AUTO_ATTACH, filter: [{ type: 'shared_worker' }] }],
       ['Target.createBrowserContext', { disposeOnDetach: true }],
       ['Target.createTarget', { url: 'about:blank', browserContextId: 'private-context', hidden: true, background: true }],
       ['Target.disposeBrowserContext', { browserContextId: 'private-context' }],
@@ -941,11 +972,78 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
     expect(fake.closed).toEqual(fake.opened);
   });
 
+  describe('child targets (#27761)', () => {
+    const PAGE_URL = 'https://example.com/article';
+    const responded = (url, remoteIPAddress, type = 'Fetch') => ({
+      method: 'Network.responseReceived', params: { requestId: 'C1', type, response: { url, remoteIPAddress, status: 200 } },
+    });
+    const documentRequested = (url) => ({
+      method: 'Network.requestWillBeSent', params: { requestId: 'D1', loaderId: 'D1', frameId: 'child', type: 'Document', request: { url } },
+    });
+    const iframe = (...events) => ({ sessionId: 'frame-session', type: 'iframe', url: 'https://frame.example/', events });
+    const sharedWorker = (origin, ...events) => ({ sessionId: 'shared-session', type: 'shared_worker', url: `${origin}/w.js`, events });
+    const read = async (options) => {
+      fake = await startFakeCdp({ evalValue: 'read-body', ...options });
+      const service = await importServicePointedAtFake();
+      return service.navigateToUrlPinned(PAGE_URL, {
+        verifyRemoteIp: (host) => !['127.0.0.1', '169.254.169.254'].includes(host),
+        settleMs: 100,
+        evaluateExpression: 'document.body.innerText',
+      });
+    };
+
+    it('observes and resumes children before they run, and accepts public ones', async () => {
+      const page = await read({
+        children: [iframe(responded('https://frame.example/api', '93.184.216.35'), documentRequested('https://nested.example/slow'))],
+        sharedWorkers: [sharedWorker('https://example.com', responded('https://example.com/api', '93.184.216.34'))],
+      });
+      expect(page).toMatchObject({ evalResult: 'read-body', url: PAGE_URL });
+
+      const methods = fake.pageCommands.map(([method]) => method);
+      expect(fake.pageCommands).toContainEqual(['Target.setAutoAttach', AUTO_ATTACH]);
+      expect(methods.indexOf('Target.setAutoAttach')).toBeLessThan(methods.indexOf('Page.navigate'));
+      const setup = ['Network.enable', 'Network.setBypassServiceWorker', 'Network.setCacheDisabled'];
+      expect(fake.childCommands).toEqual({
+        'frame-session': [...setup, 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger'],
+        'shared-session': [...setup, 'Runtime.runIfWaitingForDebugger'],
+      });
+    });
+
+    it.each([
+      ['an iframe connection', { children: [iframe(responded('https://frame.example/probe', '169.254.169.254'))] }],
+      ['an iframe WebSocket', { children: [iframe({ method: 'Network.webSocketCreated', params: { url: 'ws://127.0.0.1/x' } })] }],
+      ['a shared worker connection', { sharedWorkers: [sharedWorker('https://example.com', responded('https://example.com/probe', '169.254.169.254'))] }],
+    ])('refuses and tears down the tab after %s to a disallowed host', async (_label, options) => {
+      await expect(read(options)).rejects.toThrow(/refusing to ingest/);
+      expect(fake.closed).toEqual(['tab-1']);
+    });
+
+    it("ignores another tab's shared worker", async () => {
+      const other = sharedWorker('https://other-tab.example', responded('https://other-tab.example/lan', '127.0.0.1'));
+      await expect(read({ sharedWorkers: [other] })).resolves.toMatchObject({ evalResult: 'read-body' });
+    });
+
+    it('refuses once shared workers can no longer be observed', async () => {
+      await expect(read({ dropBrowserSession: true })).rejects.toThrow(/browser session closed/);
+      expect(fake.closed).toEqual(['tab-1']);
+    });
+
+    it.each(['page', 'browser'])('refuses when Chrome rejects auto-attach on the %s session', async (rejectAutoAttach) => {
+      await expect(read({ rejectAutoAttach })).rejects.toThrow(/auto-attach|Target\.setAutoAttach/);
+      expect(fake.closed).toEqual(fake.opened);
+    });
+  });
+
   it('fails closed promptly when the CDP websocket closes mid-navigation or evaluation', async () => {
     let port = 0;
     const closedTabs = [];
     const server = createServer((req, res) => {
       const path = req.url || '';
+      if (path === '/json/version') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/example` }));
+        return;
+      }
       if (req.method === 'PUT' && path.startsWith('/json/new')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ id: 'tab-close', webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/tab-close` }));
@@ -961,8 +1059,11 @@ describe('navigateToUrlPinned tab ownership (closeAfterRead)', () => {
       res.end('');
     });
     const wss = new WebSocketServer({ server });
-    wss.on('connection', (ws) => {
-      ws.on('message', () => ws.close());
+    wss.on('connection', (ws, req) => {
+      ws.on('message', (raw) => {
+        if (req.url.startsWith('/devtools/browser/')) ws.send(JSON.stringify({ id: JSON.parse(raw.toString()).id, result: {} }));
+        else ws.close();
+      });
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     port = server.address().port;
