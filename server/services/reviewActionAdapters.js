@@ -175,6 +175,10 @@ const SYSTEM_JOB_INCIDENT_POLICY = Object.freeze({
   operations: [],
 });
 
+// Sources minted by adapters outside NOTIFICATION_ACTION_POLICY: stored review items (memory) and
+// system-job incidents. Triage resolves their rows through the review and notifications producers.
+export const ADAPTER_OWNED_ACTION_SOURCES = Object.freeze(['memory', SYSTEM_JOB_INCIDENT_POLICY.actionSource]);
+
 export function adaptNotification(notification) {
   // Read and clear apply to event history, never to the source obligation.
   if (!notification || notification.actionCompleted === true) return null;

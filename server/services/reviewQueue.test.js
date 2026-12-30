@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
+import { NOTIFICATION_ACTION_POLICY } from '../lib/notificationTypes.js';
 import { request } from '../lib/testHelper.js';
 
 // Mock every producer service the aggregator pulls from, so the test exercises
@@ -1616,6 +1617,69 @@ describe('reviewQueue triage', () => {
     }));
     expect(brainStorage.getInboxLog).not.toHaveBeenCalled();
     expect(identity.getGoals).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['media', 'mind_render_proposal', { proposalId: 'mp-1' }, 'media.render-proposal', 'mp-1'],
+    ['cos-job', 'agent_warning', { kind: 'autonomous-job-incident', incidentId: 'inc-1', jobId: 'job-1' }, 'cos.job-incident', 'inc-1'],
+    ['ci-rules', 'required_ci_migration', { revision: 'rev-1' }, 'github.required-ci-migration', 'rev-1'],
+  ])('snoozes and unsnoozes %s rows without a 404', async (source, type, metadata, actionKind, rawId) => {
+    notifications.getNotifications.mockResolvedValue([{ id: 'record', type, metadata, link: '/example', title: 'Needs you' }]);
+    const now = new Date('2026-09-20T10:00:00.000Z');
+
+    await expect(triageQueueItem(`${source}:${rawId}`, 'snooze', {
+      snoozedUntil: '2026-09-20T11:00:00.000Z',
+    }, { now })).resolves.toMatchObject({ triaged: true, triage: { snoozedUntil: '2026-09-20T11:00:00.000Z' } });
+    expect(reviewQueueTriageStore.upsertReviewQueueTriage).toHaveBeenLastCalledWith(expect.objectContaining({
+      actionKey: `${actionKind}:${rawId}`,
+      snoozedUntil: '2026-09-20T11:00:00.000Z',
+    }));
+
+    await expect(triageQueueItem(`${source}:${rawId}`, 'unsnooze')).resolves.toMatchObject({ triaged: true });
+    expect(reviewQueueTriageStore.removeReviewQueueTriage).toHaveBeenLastCalledWith(expect.objectContaining({
+      actionKey: `${actionKind}:${rawId}`,
+    }));
+  });
+
+  it.each([
+    ['cos-job', 'agent_warning', { kind: 'autonomous-job-incident', incidentId: 'inc-1', jobId: 'job-1' }, 'cos.job-incident', 'inc-1'],
+    ['ci-rules', 'required_ci_migration', { revision: 'rev-1' }, 'github.required-ci-migration', 'rev-1'],
+  ])('marks a %s row done through triage with the observed revision', async (source, type, metadata, actionKind, rawId) => {
+    notifications.getNotifications.mockResolvedValue([{ id: 'record', type, metadata, link: '/example', title: 'Needs you' }]);
+    const [item] = (await readQueueResponse()).items;
+    expect(item.id).toBe(`${source}:${rawId}`);
+    expect(item.triageOperations).toContainEqual({ id: 'mark-done', label: 'Mark done', available: true });
+
+    await expect(triageQueueItem(item.id, 'mark-done', {
+      observed: { occurrence: item.occurrence, revision: item.revision },
+    })).resolves.toMatchObject({ triaged: true, triage: { dismissed: true } });
+    expect(reviewQueueTriageStore.upsertReviewQueueTriage).toHaveBeenLastCalledWith(expect.objectContaining({
+      actionKey: `${actionKind}:${rawId}`,
+      dismissed: true,
+    }));
+  });
+
+  it('resolves a triage target for every notification action source and cos-job', async () => {
+    const cases = [
+      ...Object.entries(NOTIFICATION_ACTION_POLICY).map(([type, policy]) => ({
+        source: policy.actionSource,
+        rawId: policy.compoundReference ? 'ref:ref' : 'ref',
+        notification: {
+          type,
+          metadata: Object.fromEntries(policy.referenceFields.map((field) => [field, 'ref'])),
+        },
+      })),
+      {
+        source: 'cos-job',
+        rawId: 'ref',
+        notification: { type: 'agent_warning', metadata: { kind: 'autonomous-job-incident', incidentId: 'ref', jobId: 'job' } },
+      },
+    ];
+
+    for (const { source, rawId, notification } of cases) {
+      notifications.getNotifications.mockResolvedValue([{ id: 'record', title: 'Needs you', link: '/example', ...notification }]);
+      await expect(triageQueueItem(`${source}:${rawId}`, 'unsnooze'), source).resolves.toMatchObject({ triaged: true });
+    }
   });
 
   it('rejects a triage mutation when the owning source read is unavailable', async () => {
