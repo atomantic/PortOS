@@ -4,6 +4,7 @@ import { writeFile, rm, mkdir, readdir } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { waitForChild, COMMAND_TIMEOUT_MS } from './childProcess.js';
+import { withoutServerSecretsEnv } from '../server/lib/serverSecretEnv.js';
 
 /**
  * Run git and settle (never reject) with { code, stdout, stderr }. Outside the
@@ -19,7 +20,7 @@ export async function execGit(gitArgs, cwd, { timeoutMs = COMMAND_TIMEOUT_MS } =
   try {
     child = spawn('git', gitArgs, {
       cwd, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: { ...withoutServerSecretsEnv(), GIT_TERMINAL_PROMPT: '0' },
     });
   } catch (error) {
     return { code: -1, stdout: '', stderr: error.message };
