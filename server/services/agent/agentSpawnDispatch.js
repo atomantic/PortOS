@@ -370,6 +370,10 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
   // shutdown marker never saw: the next boot would charge it as a genuine
   // orphan (#14170). The task stays pending; cleanup releases claim and tree.
   if (isHostShuttingDown()) {
+    if (isStitchEvaluationTask(task)) return { exit: { value: await context.blockAndBail({
+      reason: 'PortOS shut down before the Stitch evaluator launched.', category: 'stitch-evaluation-interrupted',
+      expectedDispatch: { status: d.expectedDispatchStatus, metadata: d.expectedDispatchMetadata },
+    }) } };
     await context.cleanupOnError('PortOS is shutting down');
     return { exit: { value: null } };
   }

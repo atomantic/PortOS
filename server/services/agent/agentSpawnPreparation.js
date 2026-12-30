@@ -39,8 +39,10 @@ export function createAgentSpawnContext(task) {
   };
 
   context.cleanupOnError = async (error) => {
-    if (isStitchEvaluationTask(context.task) && !context.stitchOwnershipLost) await import('../stitchBrowser/evaluationTask.js')
-      .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.task))
+    // A transient/pre-claim hold does not own the persisted snapshot. Only a
+    // successful terminal CAS or a verified ephemeral job may abandon it.
+    if (context.stitchAbandonTask && !context.stitchOwnershipLost) await import('../stitchBrowser/evaluationTask.js')
+      .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.stitchAbandonTask))
       .catch(err => emitLog('warn', `Failed to retire Stitch evaluation preparation: ${err.message}`, { taskId: context.task.id }));
 
     if (context.claimAcquired) {
@@ -106,7 +108,7 @@ export function createAgentSpawnContext(task) {
         expectedDispatch = context.stitchExpectedDispatch ?? { status: context.task.status || 'pending', metadata: context.task.metadata };
       }
       const taskUpdate = isStitchEvaluationTask(context.task)
-        ? retireStitchEvaluationTask(context.task, reason, category) : {
+        ? retireStitchEvaluationTask({ ...context.task, metadata: expectedDispatch.metadata }, reason, category) : {
         status: 'blocked',
         metadata: {
           ...context.task.metadata,
@@ -122,13 +124,17 @@ export function createAgentSpawnContext(task) {
       // Only for a blocked task: a pending one would be redispatched at once by
       // `agent:completed`, so there the sweep's delay stays as the backoff. An
       // unpersisted scheduled job has no queued task to redispatch.
-      if (expectedDispatch && (!blocked || blocked.error || blocked.statusChanged)) {
+      const ownedEphemeralMiss = context.stitchAbandonTask && isExpectedUnpersistedMiss(context.task, blocked?.error);
+      if (expectedDispatch && (!blocked || blocked.error || blocked.statusChanged) && !ownedEphemeralMiss) {
         // A concurrent task edit/claim owns the row now; do not release it.
         context.claimAcquired = false;
         context.stitchOwnershipLost = true;
       } else if (!blocked?.error || isExpectedUnpersistedMiss(context.task, blocked.error)) {
+        if (taskUpdate.status === 'completed') {
+          context.stitchAbandonTask = { ...context.task, metadata: expectedDispatch.metadata };
+          setImmediate(() => cosEvents.emit('cos:dequeue-requested'));
+        }
         await context.retireRegisteredRun(reason);
-        if (taskUpdate.status === 'completed') setImmediate(() => cosEvents.emit('cos:dequeue-requested'));
       }
     }
     await context.cleanupOnError(reason);
@@ -187,6 +193,12 @@ export async function prepareAgentSpawn(task, context = createAgentSpawnContext(
   if (checked.failed || (!checkedTask && !isExpectedUnpersistedMiss(task, 'Task not found'))) {
     emitLog('warn', `Holding task ${task.id}: task state is unavailable`, { taskId: task.id });
     await context.cleanupOnError('task state unavailable');
+    return null;
+  }
+  if (isStitchEvaluationTask(task) && checkedTask
+    && (!isStitchEvaluationTask(checkedTask) || checkedTask.metadata?.stitchEvaluationId !== task.metadata?.stitchEvaluationId)) {
+    emitLog('info', `Holding task ${task.id}: Stitch preparation changed before claim`, { taskId: task.id });
+    await context.cleanupOnError('Stitch preparation changed before claim');
     return null;
   }
   if (isCleanupOnlyRecovery(task) && await settleCleanupBeforeSpawn(task)) {
@@ -254,6 +266,10 @@ export async function prepareAgentSpawn(task, context = createAgentSpawnContext(
     }
     context.claimAcquired = true;
     task.metadata = claimUpdate.metadata;
+  } else if (isStitchEvaluationTask(task) && isExpectedUnpersistedMiss(task, 'Task not found')) {
+    // Both reads proved the generated job is intentionally unpersisted, and
+    // the task's unique job-run id exclusively identifies this snapshot.
+    context.stitchAbandonTask = { ...task, metadata: structuredClone(task.metadata) };
   }
 
   context.setupCatchArmed = true;

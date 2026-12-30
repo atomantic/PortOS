@@ -15,6 +15,7 @@ import { isProgrammaticIoTaskType, resolveTaskHookType, declaresNoCommitCriterio
 import { dispatchRecoveredTaskOutputHook, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
 import { reconcileForgeReportedOutcome } from './agentForgeSettlement.js';
 import { resolveDeliveryRecoveryUpdate, runtimeRecoveryFence } from './agentDeliveryRecovery.js';
+import { matchesLatestTaskDispatch } from './agentCompletionTaskHandoff.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
 /**
@@ -154,8 +155,10 @@ async function settleRetiredDelivery(state) {
     success: effectiveSuccess, validationPassed, noCommitDeclared: declaresNoCommitCriterion(task),
   }) : null;
   if (['blocked', 'incomplete'].includes(taskOutcome?.status)) effectiveSuccess = false;
-  let recoveryUpdate = stitchEvaluation && task?.id && task.status !== 'completed'
-    ? retireStitchEvaluationTask(task, 'Stitch evaluator was interrupted.', 'stitch-evaluation-interrupted')
+  let recoveryUpdate = stitchEvaluation
+    ? (isStitchEvaluationTask(task) && task.status !== 'completed' && agent.startedAt
+      && matchesLatestTaskDispatch(agent, task)
+      ? retireStitchEvaluationTask(task, 'Stitch evaluator was interrupted.', 'stitch-evaluation-interrupted') : null)
     : deliveryHeld && !refused && !isPrivateSecurity && task?.id && task.status !== 'completed'
     ? await resolveDeliveryRecoveryUpdate(task, taskOutcome, agent.id) : null;
   await stampBlockedClaimIssue(task, recoveryUpdate, agent);

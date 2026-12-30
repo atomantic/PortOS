@@ -138,7 +138,12 @@ describe('recovery output-hook dispatch (#3182)', () => {
   it('does not dispatch recovered Stitch output or retry a dead evaluation', async () => {
     const task = { ...TASK, status: 'in_progress', metadata: {
       ...TASK.metadata, analysisType: 'stitch-evaluation', stitchEvaluationId: 'lost-input',
+      lastSpawnedAt: '2026-09-10T00:00:00Z', totalSpawnCount: '1',
     } };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.completionTaskDispatch = { taskId: task.id, taskType: task.taskType,
+      expected: [['claimedBy', 'local'], ['claimedAt', task.metadata.lastSpawnedAt],
+        ['lastSpawnedAt', task.metadata.lastSpawnedAt], ['totalSpawnCount', 1]] };
     expect(await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 }))
       .toMatchObject({ success: false, taskOutcome: { status: 'incomplete' } });
     expect(hook).not.toHaveBeenCalled();
@@ -147,6 +152,22 @@ describe('recovery output-hook dispatch (#3182)', () => {
         taskOutcome: expect.objectContaining({ status: 'incomplete' }),
       }),
     }), 'internal', expect.objectContaining({ recoveryOwner: { id: persistedAgent.id, startedAt: persistedAgent.startedAt } }));
+  });
+
+  it.each([false, true])('does not change a newer task when dead Stitch receipt is missing/stale (stale=%s)', async stale => {
+    const task = { ...TASK, status: 'pending', metadata: {
+      ...TASK.metadata, analysisType: 'stitch-evaluation', stitchEvaluationId: 'new-input',
+      lastSpawnedAt: '2026-09-10T01:00:00Z', totalSpawnCount: '2',
+    } };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.taskAnalysisType = 'stitch-evaluation';
+    if (stale) persistedAgent.metadata.completionTaskDispatch = { taskId: task.id, taskType: task.taskType,
+      expected: [['claimedBy', 'local'], ['claimedAt', persistedAgent.startedAt],
+        ['lastSpawnedAt', persistedAgent.startedAt], ['totalSpawnCount', 1]] };
+    expect(await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 }))
+      .toMatchObject({ success: false });
+    expect(hook).not.toHaveBeenCalled();
+    expect(updateTask).not.toHaveBeenCalled();
   });
 
   it('persists a withheld PR decision without queuing another agent', async () => {
