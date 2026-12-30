@@ -32,9 +32,16 @@ export function loadTasks() {
 
 export const saveTasks = (tasks) => safeWriteJsonStorage(TASKS_KEY, tasks);
 
-// Returns the list with room for one more task, or null when all MAX_TASKS entries are unsaved.
-export function makeRoom(tasks) {
-  if (tasks.length < MAX_TASKS) return tasks;
-  const index = tasks.findLastIndex(task => !isUnsaved(task));
-  return index === -1 ? null : tasks.filter((_, i) => i !== index);
+// Returns the list with room for (1 + reserved) more tasks, or null when not enough evictable slots exist.
+export function makeRoom(tasks, reserved = 0) {
+  const targetLength = MAX_TASKS - reserved;
+  if (targetLength <= 0) return null;
+  if (tasks.length < targetLength) return tasks;
+  const next = [...tasks];
+  while (next.length >= targetLength) {
+    const index = next.findLastIndex(task => !isUnsaved(task));
+    if (index === -1) return null;
+    next.splice(index, 1);
+  }
+  return next;
 }

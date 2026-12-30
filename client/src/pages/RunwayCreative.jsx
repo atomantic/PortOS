@@ -22,10 +22,10 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
   const routing = { routerSearchParams, setRouterSearchParams, routerHasOAuth: hasRunwayOAuthParams(routerSearchParams) };
   const session = useRunwayCreativeSession(routing);
   const {
-    connected, models, catalogStatus, usage, isBusy, error, setError, act,
+    connected, models, catalogStatus, usage, busy, isBusy, isPending, error, setError, act,
     connect, disconnect, loadModels, refreshModels, refreshUsage,
   } = session;
-  const { tasks, changeTask, retrieve, generate } = useRunwayCreativeTasks({ act, refreshUsage });
+  const { tasks, changeTask, retrieve, generate } = useRunwayCreativeTasks({ act, isPending, refreshUsage });
   const form = useRunwayCreativeForm({ connected, models, act });
   const { kind, selected, choices, choice, prompt, promptLimit, soundtrack, canGenerate } = form;
   const { remixPending, remixNote, clearRemixNote, remixResult } = useRunwayCreativeRemix({
@@ -34,6 +34,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
   const connecting = isBusy('connect');
   const refreshingModels = isBusy('refreshModels');
   const disconnecting = isBusy('disconnect');
+  const hasPendingWork = busy && !disconnecting;
   const previewing = isBusy('preview');
   const generating = isBusy('generate');
   const previewDisabled = previewing || disconnecting || !canGenerate;
@@ -43,6 +44,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
     if (!generateDisabled) void generate(form.input, form.videoFile);
   };
   const confirmDisconnect = async () => {
+    if (hasPendingWork) return;
     try { await disconnect(); }
     finally { setConfirmingDisconnect(false); }
   };
@@ -81,12 +83,13 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
                 confirmText="Yes, disconnect"
                 busy={disconnecting}
                 busyText="Disconnecting…"
+                confirmDisabled={hasPendingWork}
                 ariaLabel="Confirm disconnect Runway Creative"
                 onConfirm={confirmDisconnect}
                 onCancel={() => setConfirmingDisconnect(false)}
               />
             ) : (
-              <button type="button" disabled={disconnecting} className="port-btn port-btn-secondary" onClick={() => setConfirmingDisconnect(true)}>Disconnect</button>
+              <button type="button" disabled={busy} className="port-btn port-btn-secondary" onClick={() => setConfirmingDisconnect(true)}>Disconnect</button>
             )}
           </div>
           {catalogStatus === 'stale' && <p role="status">Runway returned an out-of-date model catalog. Refresh models to check current access.</p>}

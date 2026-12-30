@@ -986,7 +986,7 @@ describe('Runway Creative scoped controls, task dismissal, and audio validation'
     expect(checkingButton).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('button', { name: 'Check status' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Check connection and load models' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
 
     // Concurrently trigger Save to Media History on card C while card A is still checking.
     fireEvent.click(screen.getByRole('button', { name: 'Save to Media History' }));
@@ -1135,5 +1135,228 @@ describe('Runway Creative scoped controls, task dismissal, and audio validation'
     fireEvent.change(screen.getByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
     expect(screen.queryByRole('button', { name: 'Clear file' })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Runway video task ID/)).toBeEnabled();
+  });
+
+  it('preserves both imported audio tracks when concurrent same-task imports complete in reverse order', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{
+      id: 'audio-race',
+      kind: 'audio',
+      status: 'ready',
+      prompt: 'Rainy street jazz',
+      model: 'seed-audio-1.5',
+      outputs: [
+        { index: 0, label: 'Audio 1' },
+        { index: 1, label: 'Audio 2' },
+      ],
+    }]));
+    const resolvers = {};
+    api.mockImplementation((path, options) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/import')) {
+        const body = JSON.parse(options.body);
+        return new Promise((resolve) => { resolvers[body.outputIndex] = resolve; });
+      }
+      return Promise.resolve({});
+    });
+    page();
+
+    // Start both audio imports concurrently; each row keeps its own spinner and Clear result is blocked.
+    fireEvent.click(await screen.findByRole('button', { name: 'Save Audio 1 to Music Tracks' }));
+    const savingFirst = await screen.findByRole('button', { name: 'Saving Audio 1…' });
+    expect(savingFirst).toBeDisabled();
+    expect(savingFirst).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Clear result' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Audio 2 to Music Tracks' }));
+    const savingSecond = await screen.findByRole('button', { name: 'Saving Audio 2…' });
+    expect(savingSecond).toBeDisabled();
+    expect(savingSecond).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Clear result' })).toBeDisabled();
+
+    // Resolve the second import first, then the first import (reversed completion order).
+    await act(async () => {
+      resolvers[1]({ filename: 'audio-two.mp3' });
+    });
+    expect(await screen.findByLabelText('Audio 2')).toHaveAttribute('src', '/data/music/audio-two.mp3');
+    // Output 0 is still saving, so Clear result remains blocked.
+    expect(screen.getByRole('button', { name: 'Saving Audio 1…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear result' })).toBeDisabled();
+
+    await act(async () => {
+      resolvers[0]({ filename: 'audio-one.mp3' });
+    });
+    expect(await screen.findByLabelText('Audio 1')).toHaveAttribute('src', '/data/music/audio-one.mp3');
+    expect(screen.getByLabelText('Audio 2')).toHaveAttribute('src', '/data/music/audio-two.mp3');
+    expect(screen.getByRole('button', { name: 'Clear result' })).toBeEnabled();
+
+    const stored = JSON.parse(localStorage.getItem('portos-runway-creative-tasks'));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].savedAudio).toEqual({
+      0: { filename: 'audio-one.mp3' },
+      1: { filename: 'audio-two.mp3' },
+    });
+  });
+
+  it('blocks dismiss and clear while status check or import is pending, and keeps dismiss local-only', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
+      { id: 'run-pending', kind: 'video', status: 'running' },
+      { id: 'ready-pending', kind: 'video', status: 'ready', prompt: 'Ready clip', model: 'gen-4.5' },
+    ]));
+    let resolveStatus;
+    let resolveImport;
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/task')) return new Promise((resolve) => { resolveStatus = resolve; });
+      if (path.endsWith('/import')) return new Promise((resolve) => { resolveImport = resolve; });
+      return Promise.resolve({});
+    });
+    page();
+
+    // Open Dismiss confirm first, then start Check status — confirm closes and Dismiss is disabled until status settles.
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    expect(screen.getByRole('button', { name: 'Yes, dismiss' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    expect(await screen.findByRole('button', { name: 'Checking status…' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Yes, dismiss' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
+
+    // Open Discard confirm on ready card, then start Save to Media History — Clear result is disabled until import settles.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear result' }));
+    expect(screen.getByRole('button', { name: 'Yes, discard' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Media History' }));
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Yes, discard' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear result' })).toBeDisabled();
+
+    // Complete both pending actions; both late results land and controls re-enable.
+    await act(async () => {
+      resolveStatus({ status: 'running' });
+      resolveImport({ key: 'video:imported-clip' });
+    });
+    expect(await screen.findByRole('link', { name: 'Open result' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Clear result' })).toBeEnabled();
+
+    // Confirming Dismiss removes only locally with no provider cancel API call.
+    const callsBeforeDismiss = api.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, dismiss' }));
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks')).map(item => item.id)).toEqual(['ready-pending']);
+    expect(api.mock.calls).toHaveLength(callsBeforeDismiss);
+  });
+
+  it('fences disconnect against pending provider calls and drops late model loads after session reconnect errors', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
+      { id: 'running-1', kind: 'video', status: 'running' },
+    ]));
+    let resolveModels;
+    let resolvePreview;
+    let resolveGenerate;
+    let rejectTask;
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/models')) return new Promise((resolve) => { resolveModels = resolve; });
+      if (path.endsWith('/preview')) return new Promise((resolve) => { resolvePreview = resolve; });
+      if (path.endsWith('/generate')) return new Promise((resolve) => { resolveGenerate = resolve; });
+      if (path.endsWith('/task')) return new Promise((_, reject) => { rejectTask = reject; });
+      return Promise.resolve({});
+    });
+    page();
+
+    // Open Disconnect confirm before starting Refresh models; Yes, disconnect becomes disabled while Refresh is pending.
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(screen.getByRole('button', { name: 'Yes, disconnect' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check connection and load models' }));
+    expect(await screen.findByRole('button', { name: 'Loading models…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Yes, disconnect' })).toBeDisabled();
+    expect(api.mock.calls.some(([path]) => path.endsWith('/disconnect'))).toBe(false);
+
+    await act(async () => resolveModels({ catalog: { status: 'ready' }, models: { video: [videoModel] } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Disconnect is disabled while Preview and Generate are pending.
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'Harbor fog' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    expect(await screen.findByRole('button', { name: 'Previewing…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+    await act(async () => resolvePreview({ kind: 'video', model: 'gen-4.5', prompt: 'Harbor fog', settings: { duration: 5, ratio: '16:9' } }));
+    expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('button', { name: 'Generating…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+    await act(async () => resolveGenerate({ id: 'gen-fenced', kind: 'video' }));
+    expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeEnabled();
+
+    // Start Refresh models and Check status concurrently; Check status triggers RUNWAY_CREATIVE_RECONNECT.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Check status' })[0]);
+    const reconnectErr = new Error('Runway session expired. Connect again.');
+    reconnectErr.code = 'RUNWAY_CREATIVE_RECONNECT';
+    await act(async () => { rejectTask(reconnectErr); });
+    expect(await screen.findByRole('button', { name: 'Connect Runway Creative' })).toBeEnabled();
+
+    // Late model catalog response from the earlier session epoch must not repopulate models post-disconnect.
+    await act(async () => {
+      resolveModels({ catalog: { status: 'ready' }, models: { video: [videoModel] } });
+    });
+    expect(screen.getByRole('button', { name: 'Connect Runway Creative' })).toBeEnabled();
+    expect(screen.queryByRole('textbox', { name: 'Prompt' })).not.toBeInTheDocument();
+  });
+
+  it('reserves the final task slot across concurrent generate and retrieve so storage never exceeds 20', async () => {
+    const nineteenUnsaved = Array.from({ length: 19 }, (_, i) => ({
+      id: `unsaved-${i}`, kind: 'video', status: 'running',
+    }));
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(nineteenUnsaved));
+    let resolveGenerate;
+    let rejectGenerate;
+    const statusWithRecent = {
+      connected: true,
+      credits: {
+        used: 40, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0,
+        recent: [{ id: 'runway-creative:orphan-20', taskId: 'orphan-20', kind: 'video', model: 'gen-4.5', status: 'submitted', credits: 40, at: '2026-12-01T00:00:00.000Z' }],
+      },
+    };
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve(statusWithRecent);
+      if (path.endsWith('/models')) return Promise.resolve({ catalog: { status: 'ready' }, models: { video: [videoModel] } });
+      if (path.endsWith('/generate')) {
+        return new Promise((resolve, reject) => {
+          resolveGenerate = resolve;
+          rejectGenerate = reject;
+        });
+      }
+      return Promise.resolve({});
+    });
+    page();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'Final slot clip' } });
+
+    // Start Generate to reserve the 20th slot; Retrieve while Generate is in flight must be refused.
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('button', { name: 'Generating…' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Retrieve gen-4\.5 video/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks'))).toHaveLength(19);
+
+    // If Generate fails, the reserved slot is released and a subsequent Generate + Retrieve behaves cleanly.
+    await act(async () => { rejectGenerate(new Error('Runway busy')); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Runway busy');
+
+    // Start Generate again and let it succeed; total stays capped at exactly 20.
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('button', { name: 'Generating…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Retrieve gen-4\.5 video/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+
+    await act(async () => { resolveGenerate({ id: 'gen-slot-20', kind: 'video' }); });
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('portos-runway-creative-tasks'));
+      expect(stored).toHaveLength(20);
+      expect(stored[0].id).toBe('gen-slot-20');
+    });
   });
 });

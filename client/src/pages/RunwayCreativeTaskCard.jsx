@@ -18,8 +18,25 @@ export default function RunwayCreativeTaskCard({ task, busy, isBusy, act, onChan
   const checkingStatus = actionBusy(`task-status:${task.id}`);
   const importingMedia = actionBusy(`task-import:${task.id}`);
   const remixing = actionBusy(`task-remix:${task.id}`);
+  const taskBusy = isBusy
+    ? isBusy((key) => (
+        key === `task-status:${task.id}`
+        || key === `task-import:${task.id}`
+        || key.startsWith(`task-import:${task.id}:`)
+        || key === `task-remix:${task.id}`
+      ))
+    : !!busy;
   const staleRunning = isStaleRunningTask(task);
-  const clear = () => (task.status === 'ready' && isUnsaved(task) ? setConfirmingAction('discard') : onChange(null));
+  const clearDisabled = taskBusy || disconnecting;
+  const clear = () => {
+    if (clearDisabled) return;
+    if (task.status === 'ready' && isUnsaved(task)) setConfirmingAction('discard');
+    else onChange(null);
+  };
+  const confirmRemove = () => {
+    if (clearDisabled) return;
+    onChange(null);
+  };
   return (
     <div className="flex flex-wrap items-center gap-2" aria-live="polite">
       {task.status === 'failed'
@@ -32,10 +49,17 @@ export default function RunwayCreativeTaskCard({ task, busy, isBusy, act, onChan
           className="port-btn port-btn-secondary gap-1.5"
           disabled={checkingStatus || disconnecting}
           aria-busy={checkingStatus}
-          onClick={() => act(`task-status:${task.id}`, async () => {
-            const { status, outputs, failure } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
-            onChange(status === 'failed' ? { id: task.id, kind: task.kind, status, ...(failure ? { failure } : {}) } : { ...task, status, ...(outputs ? { outputs } : {}) });
-          })}
+          onClick={() => {
+            setConfirmingAction(null);
+            void act(`task-status:${task.id}`, async () => {
+              const { status, outputs, failure } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
+              onChange((current) => (
+                status === 'failed'
+                  ? { id: current.id, kind: current.kind, status, ...(failure ? { failure } : {}) }
+                  : { ...current, status, ...(outputs ? { outputs } : {}) }
+              ));
+            });
+          }}
         >
           {checkingStatus && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
           {checkingStatus ? 'Checking status…' : 'Check status'}
@@ -53,13 +77,16 @@ export default function RunwayCreativeTaskCard({ task, busy, isBusy, act, onChan
             className="port-btn port-btn-secondary gap-1.5"
             disabled={importingOutput || disconnecting}
             aria-busy={importingOutput}
-            onClick={() => act(`task-import:${task.id}:${index}`, async () => {
-              const { id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference } = task;
-              const savedTrack = await runwayCreativeImport({
-                id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference, outputIndex: index,
-              }, OPTIONS);
-              onChange({ ...task, savedAudio: { ...task.savedAudio, [index]: savedTrack } });
-            })}
+            onClick={() => {
+              setConfirmingAction(null);
+              void act(`task-import:${task.id}:${index}`, async () => {
+                const { id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference } = task;
+                const savedTrack = await runwayCreativeImport({
+                  id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference, outputIndex: index,
+                }, OPTIONS);
+                onChange((current) => ({ ...current, savedAudio: { ...current.savedAudio, [index]: savedTrack } }));
+              });
+            }}
           >
             {importingOutput && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
             {importingOutput ? `Saving ${label}…` : `Save ${label} to Music Tracks`}
@@ -74,17 +101,20 @@ export default function RunwayCreativeTaskCard({ task, busy, isBusy, act, onChan
           className="port-btn port-btn-secondary gap-1.5"
           disabled={importingMedia || disconnecting}
           aria-busy={importingMedia}
-          onClick={() => act(`task-import:${task.id}`, async () => {
-            const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
-            // A video take keeps the settings and frame filenames it was generated with, and the stills stay in the gallery.
-            const clip = Object.fromEntries(CLIP_FIELDS.filter(name => task[name] !== undefined).map(name => [name, task[name]]));
-            const { key, width, height } = await runwayCreativeImport({
-              id, kind: taskKind, prompt: sentPrompt,
-              ...(taskKind === 'image' ? { model: sentModel, ...(sentTaskRatio ? { ratio: sentTaskRatio } : {}), ...(referenceImages ? { referenceImages } : {}) } : {}),
-              ...(taskKind === 'video' ? { model: sentModel, ...clip } : {}),
-            }, OPTIONS);
-            onChange({ id, kind: taskKind, key, status: 'imported', ...(width && height ? { width, height } : {}) });
-          })}
+          onClick={() => {
+            setConfirmingAction(null);
+            void act(`task-import:${task.id}`, async () => {
+              const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
+              // A video take keeps the settings and frame filenames it was generated with, and the stills stay in the gallery.
+              const clip = Object.fromEntries(CLIP_FIELDS.filter(name => task[name] !== undefined).map(name => [name, task[name]]));
+              const { key, width, height } = await runwayCreativeImport({
+                id, kind: taskKind, prompt: sentPrompt,
+                ...(taskKind === 'image' ? { model: sentModel, ...(sentTaskRatio ? { ratio: sentTaskRatio } : {}), ...(referenceImages ? { referenceImages } : {}) } : {}),
+                ...(taskKind === 'video' ? { model: sentModel, ...clip } : {}),
+              }, OPTIONS);
+              onChange({ id, kind: taskKind, key, status: 'imported', ...(width && height ? { width, height } : {}) });
+            });
+          }}
         >
           {importingMedia && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
           {importingMedia ? 'Saving…' : 'Save to Media History'}
@@ -98,7 +128,10 @@ export default function RunwayCreativeTaskCard({ task, busy, isBusy, act, onChan
           className="port-btn port-btn-secondary gap-1.5"
           disabled={remixing || disconnecting}
           aria-busy={remixing}
-          onClick={onRemix}
+          onClick={() => {
+            setConfirmingAction(null);
+            onRemix();
+          }}
         >
           {remixing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
           {remixing ? 'Loading…' : 'Remix'}
@@ -110,14 +143,22 @@ export default function RunwayCreativeTaskCard({ task, busy, isBusy, act, onChan
         ? <ConfirmButtonPair
             prompt="Dismiss this running task? Runway may still complete it."
             confirmText="Yes, dismiss"
+            confirmDisabled={clearDisabled}
             ariaLabel="Confirm dismiss running task"
-            onConfirm={() => onChange(null)}
+            onConfirm={confirmRemove}
             onCancel={() => setConfirmingAction(null)}
           />
-        : <button type="button" className="port-btn port-btn-secondary" disabled={disconnecting} onClick={() => setConfirmingAction('dismiss')}>Dismiss</button>)}
+        : <button type="button" className="port-btn port-btn-secondary" disabled={clearDisabled} onClick={() => setConfirmingAction('dismiss')}>Dismiss</button>)}
       {task.status !== 'running' && (confirmingAction === 'discard'
-        ? <ConfirmButtonPair prompt="Discard this unsaved result?" confirmText="Yes, discard" ariaLabel="Confirm discard unsaved result" onConfirm={() => onChange(null)} onCancel={() => setConfirmingAction(null)} />
-        : <button type="button" className="port-btn port-btn-secondary" disabled={disconnecting} onClick={clear}>Clear result</button>)}
+        ? <ConfirmButtonPair
+            prompt="Discard this unsaved result?"
+            confirmText="Yes, discard"
+            confirmDisabled={clearDisabled}
+            ariaLabel="Confirm discard unsaved result"
+            onConfirm={confirmRemove}
+            onCancel={() => setConfirmingAction(null)}
+          />
+        : <button type="button" className="port-btn port-btn-secondary" disabled={clearDisabled} onClick={clear}>Clear result</button>)}
     </div>
   );
 }

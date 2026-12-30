@@ -158,7 +158,7 @@ export default function useRunwayCreativeForm({ connected, models, act }) {
   return {
     kind, setKind, selected, setModel, choices, choice, prompt, setPrompt, promptLimit,
     soundtrack, canGenerate, input, videoFile,
-    hydrateForm, showPreview, preview: preview?.key === requestKey ? preview : null,
+    hydrateForm, showPreview, preview: connected && preview?.key === requestKey ? preview : null,
     picker: { open: pickerTarget !== null, onClose: () => setPickerTarget(null), onSelect: addStill },
     imageFields: {
       ...image, choice, setRatio, stillError, moveStill, chooseStill: () => setPickerTarget('still'),
