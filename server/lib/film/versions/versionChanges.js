@@ -10,7 +10,7 @@ import { round3 } from '../../primitives/roundNumber.js';
 
 // Finishing fields that only steer a later render; they change nothing the film plays.
 const DIRECTION_FIELDS = ['clipStartSec', 'prompt', 'motionMode', 'motionPrompt', 'screenTravel', 'camera', 'keptStart',
-  'frameReferences', 'clipReferences', 'endFrame', 'endFramePrompt'];
+  'frameReferences', 'clipReferences', 'endFrame', 'endFramePrompt', 'startFrameLayout'];
 
 const playedFinishing = (entry) => {
   const cleaned = cleanShotFinishing(entry) ?? {};

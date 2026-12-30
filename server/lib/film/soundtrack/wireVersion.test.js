@@ -23,6 +23,7 @@ const FINISHING_FIELD_VERSIONS = [
   ['clipReferences', 16],
   ['endFrame', 16],
   ['endFramePrompt', 16],
+  ['startFrameLayout', 17],
   ['clipVolume', 8],
   ['clipStartSec', 1],
   ['speedFps', 1],

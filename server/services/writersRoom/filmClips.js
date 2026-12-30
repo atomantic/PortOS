@@ -98,6 +98,13 @@ function clipSize({ width, height }) {
 // A clip starts from the still, so the cast's automatic sheets (a still's inputs) are not carried: only references picked for the clip are.
 const clipReferencesOnly = ({ referenceFiles, references, picked, ...shot }) => ({ ...shot, references: picked ? references : [] });
 
+// The clip as composed, plus the saved choice that changes its request: a failed clip queued without it is not retried.
+function composeFilmClip(work, active, shot, cast) {
+  const composed = composeFilmShot(work, active, shot, { ...cast, clip: true });
+  const startFrameLayout = active.finishing?.shots?.[shot.sceneId]?.startFrameLayout === true;
+  return startFrameLayout ? { ...composed, startFrameLayout, inputs: [...composed.inputs, 'layout'] } : composed;
+}
+
 // Resolve against the saved shot for both preview and submit. A missing selection must never silently use another take.
 function startFrame(shot, filename) {
   return filename
@@ -167,7 +174,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     pinnedStill: Boolean(input.startStill),
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
-      ...clipReferencesOnly(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+      ...clipReferencesOnly(composeFilmClip(work, active, shot, { characters, places })),
       hasClip: hasUsableFilmClip(shot),
       ...clipNeed(shot, active.finishing),
       still: startFrame(shot, input.startStill).filename,
@@ -288,6 +295,13 @@ function laneModel({ lane, modelId, localModel }) {
   }
 }
 
+// Why a saved "layout only" choice does not reach this clip, or null when it was not chosen or is sent.
+function layoutSkippedReason(asked, lane, references) {
+  if (!asked) return null;
+  if (lane !== VIDEO_GEN_MODE.GROK) return 'Only Grok can use the start frame for layout only';
+  return references ? null : 'Grok needs a clip reference to use the start frame for layout only';
+}
+
 /**
  * The end frame and picked references this model takes beside the start frame, as request fields and labelled chips,
  * with what stays behind and why. A shot renders without them rather than being refused. The end frame goes first where
@@ -304,8 +318,10 @@ function clipPictures(shot, target) {
   const endPlan = sceneEndFramePlan(scene, options);
   const endMissing = endPlan.used && !resolveGalleryImage(shot.endFrame);
   const endUsed = endPlan.used && !endMissing;
+  const layoutAsked = shot.startFrameLayout === true;
   // A local first-and-last-frame render takes no other pictures.
-  const capacity = endUsed && lane === VIDEO_GEN_MODE.LOCAL ? 0 : musicVideoClipReferenceCapacity(lane, model, { endFrame: endUsed });
+  const capacity = endUsed && lane === VIDEO_GEN_MODE.LOCAL ? 0
+    : musicVideoClipReferenceCapacity(lane, model, { endFrame: endUsed, startFrameLayout: layoutAsked });
   const sent = [];
   const skippedReferences = [];
   for (const reference of shot.references) {
@@ -315,9 +331,15 @@ function clipPictures(shot, target) {
     else if (sent.length >= capacity) skippedReferences.push({ ...reference, reason: 'unsupported' });
     else sent.push(reference);
   }
+  const layoutSkipped = layoutSkippedReason(layoutAsked, lane, sent.length);
+  const layout = layoutAsked && !layoutSkipped;
   return {
-    fields: { ...(endUsed ? sceneEndFrameRequestFields(scene, options) : {}), ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}) },
+    fields: {
+      ...(endUsed ? sceneEndFrameRequestFields(scene, options) : {}), ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
+      ...(layout ? { grokOpening: 'layout' } : {}),
+    },
     chips: [
+      ...(layout ? [{ ...promptAddition('start-frame-layout', 'Start frame for layout only', `Sent as the first reference, for place and blocking only: ${shot.still}`), referenceImages: [shot.still] }] : []),
       ...(endUsed ? [{ ...promptAddition('end-frame', 'End frame', `Sent as the last picture of this clip: ${shot.endFrame}`), referenceImages: [shot.endFrame] }] : []),
       ...sent.map(({ name, filename }, index) => ({
         ...promptAddition(`reference-sheet-${index + 1}`, `Reference: ${name}`, `Sent as a reference image with this clip: ${filename}`), referenceImages: [filename],
@@ -325,7 +347,8 @@ function clipPictures(shot, target) {
     ],
     skippedReferences,
     endFrameSkipped: endMissing ? 'The end frame is not in the gallery' : endPlan.reason,
-    startFrameGuides: clipStartFrameIsGuide({ backend: lane, model, references: sent.length }),
+    layoutSkipped,
+    startFrameGuides: clipStartFrameIsGuide({ backend: lane, model, references: sent.length, startFrameLayout: layout }),
   };
 }
 
@@ -448,7 +471,7 @@ export async function queueFilmClips(workId, input) {
 const clipExpectation = (shot, { work, active, characters, places, filmShot }) => ({
   seconds: clipNeed(shot, active.finishing).seconds,
   still: startFrame(shot, filmShot.pinnedStill ? filmShot.expected?.still : undefined)?.filename,
-  promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
+  promptHash: shotPromptHash(composeFilmClip(work, active, shot, { characters, places })),
 });
 
 /** This work's clips: see `listFilmShotJobs`. */
