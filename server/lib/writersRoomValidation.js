@@ -1,5 +1,6 @@
 // Validates Writers Room works, drafts, exercises and story-bible records.
 
+import { filmStillRefineSchema } from './film/filmShotTagValidation.js';
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
@@ -344,11 +345,16 @@ export const writersRoomFilmStillsSchema = z.object({
   model: z.string().trim().min(1).max(128).nullable().optional(),
   // One shot's end frame, rendered from its own prompt with its start frame as the first reference; absent renders the shot's still.
   frame: z.enum(['end']).optional(),
+  // Edit one of the shot's stills into a new take.
+  refine: filmStillRefineSchema.optional(),
   // The shot settings the preview was made from: they hold the prompts and references.
   expectedFinishingRevision: z.string().max(128).nullable().optional(),
   // false leaves the owner's house rules out of these stills (#25770).
   houseRules: z.boolean().optional(),
-}).strict().refine(input => !input.frame || input.shotIds?.length === 1, { message: 'Choose exactly one shot for an end frame.', path: ['frame'] });
+}).strict()
+  .refine(input => !input.frame || input.shotIds?.length === 1, { message: 'Choose exactly one shot for an end frame.', path: ['frame'] })
+  .refine(input => !input.refine || input.shotIds?.length === 1, { message: 'Choose exactly one shot to refine a still.', path: ['refine'] })
+  .refine(input => !input.refine || !input.frame, { message: 'Refine a still or render an end frame, not both.', path: ['refine'] });
 
 // Save a clip head as a shot's start still (#27727): the saved draft and the comparison the start check returned.
 export const writersRoomFilmStartFrameSchema = z.object({

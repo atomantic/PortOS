@@ -28,7 +28,8 @@ import { shotEndFrame } from '../../lib/film/shotFrames.js';
 // A refinement (#25120) names its edit, so the alternate reads apart from the take it was made from.
 function takeLabel(job, shot) {
   const intent = job.params?.refinement ? (job.params.refinement.intent === 'lighting' ? 'Lighting edit' : 'Refined')
-    : job.params?.filmShot?.frame === 'end' ? 'End frame' : '';
+    : job.params?.filmShot?.refine ? 'Refined'
+      : job.params?.filmShot?.frame === 'end' ? 'End frame' : '';
   return filmTakeLabel(shot, { kind: job.kind, modelId: job.params?.modelId, detail: intent });
 }
 

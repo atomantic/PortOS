@@ -72,6 +72,8 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
       const job = collectable.get(shotId) ?? newest;
       return {
         jobId: job.id, shotId, draftId: job.params.filmShot.draftId, status: job.status,
+        // An end frame or an edit of a still is offered for retry although the shot already has a picture.
+        ...(job.params.filmShot.frame === 'end' || job.params.filmShot.refine ? { addsTake: true } : {}),
         error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_JOB_ERROR_CHARS) : null,
         ...(collectable.has(shotId) ? { collectable: true } : {}),
         retryCostUsd: collectable.has(shotId) || !matches(job) ? 0 : priceOf(job),

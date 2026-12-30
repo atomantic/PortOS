@@ -688,3 +688,77 @@ describe('A shot\'s own references and end frame', () => {
     expect(references[2].name).toContain('Brass lantern');
   });
 });
+
+describe('Refining a Film still', () => {
+  const setup = async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    await Promise.all(['mara-sheet.png', 'lamp.png'].map((file) => writeFile(join(PATHS.images, file), 'png')));
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+    const script = SCRIPT.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png]]\n[[TAKE gone.png]]\n[[TAKE spare.png | Spare | rejected]]');
+    const film = await screenplay({ script, imageStyle: { prompt: 'Grainy film' } });
+    const base = `/api/writers-room/works/${film.workId}`;
+    const stills = (path, input) => request(app).post(`${base}/film/stills${path}`).send({ ...film.snapshot, shotIds: ['A1'], ...input });
+    return { ...film, base, stills };
+  };
+  const refine = { source: 'lamp.png', instruction: 'Remove the hand.' };
+
+  it('queues exactly the previewed edit of the still as one more take of the shot', async () => {
+    const { stills } = await setup();
+    const preview = await stills('/preview', { refine });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const [shot] = preview.body.shots;
+    expect(shot.prompt).toBe('Remove the hand.');
+    expect(shot.sentPrompt).not.toContain('Grainy film');
+    expect(shot.referenceFiles[0]).toBe('lamp.png');
+
+    const queued = await stills('', { refine });
+    expect(queued.status).toBe(202);
+    expect(queued.body.jobs).toEqual([{ jobId: 'still-job-1', shotId: 'A1', addsTake: true }]);
+    const { params } = state.enqueue.mock.calls[0][0];
+    expect(params.prompt).toBe(shot.prompt);
+    expect(params.referenceImagePaths[0]).toBe(join(PATHS.images, 'lamp.png'));
+    expect(params.filmShot).toMatchObject({ shotId: 'A1', refine });
+    expect(params.filmShot).not.toHaveProperty('onlyWithoutTake');
+  });
+
+  it('sends only the still when the shot references are left out', async () => {
+    const { stills } = await setup();
+    const res = await stills('/preview', { refine: { ...refine, includeReferences: false } });
+    expect(res.body.shots[0].referenceFiles).toEqual(['lamp.png']);
+  });
+
+  it.each([
+    ['a rejected still', { refine: { ...refine, source: 'spare.png' } }, 422, 'FILM_REFINE_SOURCE'],
+    ['a still gone from the gallery', { refine: { ...refine, source: 'gone.png' } }, 422, 'FILM_REFINE_SOURCE'],
+    ['another shot\'s picture', { refine: { ...refine, source: 'mara-sheet.png' } }, 422, 'FILM_REFINE_SOURCE'],
+    ['two shots', { refine, shotIds: ['A1', 'A2'] }, 400, 'VALIDATION_ERROR'],
+    ['an end frame at once', { refine, frame: 'end' }, 400, 'VALIDATION_ERROR'],
+  ])('refuses %s and queues nothing', async (_name, input, status, code) => {
+    const { stills } = await setup();
+    const res = await stills('', input);
+    expect([res.status, res.body.code]).toEqual([status, code]);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('refuses a renderer that takes no input image instead of rendering without the source', async () => {
+    const { stills } = await setup();
+    state.settings = { imageGen: { mode: 'google', google: { enabled: true } } };
+    const res = await stills('', { refine, mode: 'google', model: 'imagen-4.0-generate-001' });
+    expect([res.status, res.body.code]).toEqual([422, 'FILM_REFINE_UNSUPPORTED']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('offers a failed edit for retry and sends the same one again, until its source is rejected', async () => {
+    const { workId, snapshot, base, stills } = await setup();
+    await stills('', { refine });
+    const { params } = state.enqueue.mock.calls[0][0];
+    state.jobs = [stillJob('edit-failed', 'failed', workId, snapshot, 'A1', { params: { filmShot: params.filmShot } })];
+    const listed = (await request(app).get(`${base}/film/stills`)).body;
+    expect(listed.failed).toEqual([expect.objectContaining({ shotId: 'A1', addsTake: true })]);
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 1, changed: [] });
+
+    const body = (await request(app).get(base)).body.activeDraftBody;
+    await request(app).put(`${base}/draft`).send({ body: body.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png | Original | rejected]]') });
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 0, changed: ['A1'] });
+  });
+});
