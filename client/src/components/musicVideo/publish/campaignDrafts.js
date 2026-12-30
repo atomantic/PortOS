@@ -22,10 +22,19 @@ export function campaignEvidence(project) {
   return (Array.isArray(items) ? items : []).filter(item => item && item.kind !== 'video' && item.kind !== 'note' && safeRef(item.assetId));
 }
 
-export function campaignMaster(project) {
-  if (!project?.renderHistoryId || isFinalRenderStale(project)) return null;
-  const ref = project.renderHistoryId;
-  return { kind: 'video', ref, filename: project.source?.filename || `${ref}.mp4`, mediaUrl: `/api/video-gen/history/${encodeURIComponent(ref)}/file` };
+export function campaignMasterRef(project) {
+  return project?.renderHistoryId && !isFinalRenderStale(project) ? project.renderHistoryId : null;
+}
+
+// The actual history filename can differ from the history ID. The history route
+// measures local file size on every read and strips stale stored size when missing.
+export function campaignMaster(project, entry) {
+  const ref = campaignMasterRef(project);
+  const filename = entry?.filename;
+  if (!ref || entry?.id !== ref || typeof filename !== 'string' || /[/\\:\0]/.test(filename)
+    || !/\.(?:mp4|m4v|mov|webm)$/i.test(filename) || !Number.isFinite(entry.fileSizeBytes) || entry.fileSizeBytes <= 0
+    || (project.source?.filename && project.source.filename !== filename)) return null;
+  return { kind: 'video', ref, filename, mediaUrl: `/data/videos/${encodeURIComponent(filename)}`, fileSizeBytes: entry.fileSizeBytes };
 }
 
 export function campaignStarters(project) {
@@ -38,8 +47,8 @@ export function campaignStarters(project) {
 }
 
 // Copy text is always user-written or quoted from explicit saved evidence. No generated claims.
-export function campaignPayload(role, draft, accountId, project) {
-  const attachments = role === 'release' ? [campaignMaster(project)].filter(Boolean) : draft.attachments;
+export function campaignPayload(role, draft, accountId, master) {
+  const attachments = role === 'release' ? [master].filter(Boolean) : draft.attachments;
   return {
     accountId, body: draft.body.trim(), pillar: 'Creative work',
     format: role === 'release' ? 'Native video' : attachments.length ? 'Images' : 'Text',

@@ -3,7 +3,8 @@ import { useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
 import { createXDraft, getXAccounts } from '../../../services/apiX.js';
-import { CAMPAIGN_ROLES, campaignMaster, campaignPayload, campaignStarters } from './campaignDrafts.js';
+import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
+import { CAMPAIGN_ROLES, campaignMaster, campaignMasterRef, campaignPayload, campaignStarters } from './campaignDrafts.js';
 import CampaignDraftMedia from './CampaignDraftMedia.jsx';
 import PublishCard from './PublishCard.jsx';
 import ListLoadError from '../../ui/ListLoadError.jsx';
@@ -11,6 +12,7 @@ import XDraftAttachments, { hasOverLimitAltText } from '../../x/XDraftAttachment
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 
 const ACCOUNT_EVENTS = ['x:changed'];
+const MASTER_EVENTS = ['media:history:changed'];
 const BODY_MAX = 4000;
 
 function CampaignDraftEditor({ project }) {
@@ -27,13 +29,20 @@ function CampaignDraftEditor({ project }) {
   const role = CAMPAIGN_ROLES.find(item => item.id === roleId);
   const draft = drafts[roleId];
   const update = patch => setDrafts(previous => ({ ...previous, [roleId]: { ...previous[roleId], ...patch } }));
-  const master = campaignMaster(project);
+  const masterRef = roleId === 'release' && !draft.saved ? campaignMasterRef(project) : null;
+  const masterRead = useSocketResource(
+    ({ signal }) => getVideoHistoryItem(masterRef, { signal, silent: true }),
+    { events: MASTER_EVENTS, resourceKey: masterRef, enabled: !!masterRef, coalesceMs: 150 },
+  );
+  const master = masterRead.error ? null : campaignMaster(project, masterRead.data);
   const savedStory = typeof project.publishKit?.copy?.x?.story === 'string' ? project.publishKit.copy.x.story : '';
   const canUseStory = roleId === 'craft' || roleId === 'receipt';
   const blocked = !account ? 'Choose an enabled X account.'
     : !draft.body.trim() ? 'Write the draft text.'
       : draft.body.length > BODY_MAX ? 'Shorten the draft text.'
-        : roleId === 'release' && !master ? 'Render a current final video before preparing a native release.'
+        : roleId === 'release' && !masterRef ? 'Render a current final video before preparing a native release.'
+          : roleId === 'release' && masterRead.loading ? 'Checking the master video…'
+            : roleId === 'release' && !master ? 'The selected master video is unavailable.'
           : ['craft', 'receipt'].includes(roleId) && draft.attachments.length === 0 ? 'Choose an actual evidence image.'
             : hasOverLimitAltText(draft.attachments) ? 'Shorten the image alt text.'
               : draft.attachments.some(row => !row.altText?.trim()) ? 'Describe each selected image with alt text.' : '';
@@ -44,7 +53,7 @@ function CampaignDraftEditor({ project }) {
     setSaving(true);
     update({ error: '' });
     try {
-      const saved = await createXDraft(campaignPayload(roleId, draft, account.id, project), { silent: true });
+      const saved = await createXDraft(campaignPayload(roleId, draft, account.id, master), { silent: true });
       update({ saved: { id: saved.id, accountId: account.id } });
     } catch (err) {
       update({ error: err?.message || 'Could not save the X draft. Check X drafts before retrying.' });
@@ -86,6 +95,9 @@ function CampaignDraftEditor({ project }) {
         <div className="space-y-1">
           <p className="text-port-text-muted">Native release: the selected master only; no images or re-encodes.</p>
           {master && <XDraftAttachments attachments={[master]} />}
+          {masterRef && !master && !masterRead.loading && (
+            <ListLoadError what="the selected master video" error={masterRead.error || new Error('The local video file is missing or does not match this release.')} onRetry={masterRead.refetch} retrying={masterRead.loading} />
+          )}
         </div>
       ) : <CampaignDraftMedia key={roleId} project={project} draft={draft} onChange={update} disabled={saving || !!draft.saved} />)}
       {draft.error && <p role="alert" className="text-port-error">{draft.error} If the save response was lost, check X drafts before trying again.</p>}

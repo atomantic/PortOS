@@ -1,4 +1,4 @@
-import { mkdir, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { Router } from '../lib/http/index.js';
@@ -101,6 +101,24 @@ describe('remote unauthenticated probe protection on publish-kit and video histo
     }
     expect(publishKitEffects.getPublishKitCropPreview).not.toHaveBeenCalled();
     expect(publishKitEffects.describePublishFrameSource).not.toHaveBeenCalled();
+  });
+
+  it('returns the exact history filename and current local file size on the plain history route for a release draft', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    const filename = 'timeline-fictional final.mp4';
+    const path = join(PATHS.videos, filename);
+    const entry = { id: 'render-fictional', filename, fileSizeBytes: 123456 };
+    await writeFile(path, 'actual bytes');
+    const app = buildLocalApp(async id => id === entry.id ? entry : null);
+    const present = await request(app).get('/api/video-gen/history/render-fictional');
+    expect(present.status).toBe(200);
+    expect(present.body).toMatchObject({ id: entry.id, filename, fileSizeBytes: 12 });
+    await unlink(path);
+    const missing = await request(app).get('/api/video-gen/history/render-fictional');
+    expect(missing.status).toBe(200);
+    expect(missing.body).toMatchObject({ id: entry.id, filename });
+    expect(missing.body).not.toHaveProperty('fileSizeBytes');
+    expect(probeVideoGeometryResult).not.toHaveBeenCalled();
   });
 
   it('caches video geometry by file stat across consecutive and concurrent remote reads, and invalidates on file change', async () => {

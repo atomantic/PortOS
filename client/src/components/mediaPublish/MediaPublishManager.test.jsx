@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
-const xApi = vi.hoisted(() => ({ getXAccounts: vi.fn(), createXDraft: vi.fn() }));
+const xApi = vi.hoisted(() => ({ getXAccounts: vi.fn(), createXDraft: vi.fn(), getVideoHistoryItem: vi.fn() }));
 vi.mock('../../services/apiX.js', () => xApi);
+vi.mock('../../services/apiImageVideo.js', async importOriginal => ({ ...(await importOriginal()), getVideoHistoryItem: xApi.getVideoHistoryItem }));
 
 const api = vi.hoisted(() => ({
   getMusicVideoFestivalPacket: vi.fn(),
@@ -36,6 +37,7 @@ describe('Publish stage delivery cards', () => {
     vi.clearAllMocks();
     localStorage.clear();
     xApi.getXAccounts.mockResolvedValue({ accounts: [{ id: 'account-1', label: 'Example', username: 'example', enabled: true }] });
+    xApi.getVideoHistoryItem.mockResolvedValue({ id: 'render-a', filename: 'timeline-final.mp4', fileSizeBytes: 1000 });
     xApi.createXDraft.mockResolvedValue({ id: 'draft-1' });
     api.getMusicVideoFestivalPacket.mockResolvedValue({
       packet: { version: 1, fields: {}, include: [], festivals: [], rights: 'unknown', musicRights: 'unknown', consent: 'unknown' },
@@ -50,6 +52,7 @@ describe('Publish stage delivery cards', () => {
     for (const name of FOLDED) expect(toggle(new RegExp(`^${name.replace(/[()]/g, '\\$&')}`))).toHaveAttribute('aria-expanded', 'false');
     await Promise.resolve();
     expect(xApi.getXAccounts).not.toHaveBeenCalled();
+    expect(xApi.getVideoHistoryItem).not.toHaveBeenCalled();
     expect(api.getMusicVideoFestivalPacket).not.toHaveBeenCalled();
     expect(api.getMusicVideoFestivalVariants).not.toHaveBeenCalled();
     expect(api.getMusicVideoPromotionPlan).not.toHaveBeenCalled();
@@ -62,6 +65,7 @@ describe('Publish stage delivery cards', () => {
     expect(xApi.createXDraft).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('X account for this draft'), { target: { value: 'account-1' } });
     fireEvent.change(screen.getByLabelText('Release draft text'), { target: { value: 'Example release' } });
+    await screen.findByLabelText('Video preview: timeline-final.mp4');
     fireEvent.click(screen.getByRole('button', { name: 'Save to X drafts' }));
     await screen.findByText(/Draft saved locally/);
     expect(xApi.createXDraft.mock.calls[0][0]).toMatchObject({ body: 'Example release', attachments: [{ kind: 'video', ref: 'render-a' }] });

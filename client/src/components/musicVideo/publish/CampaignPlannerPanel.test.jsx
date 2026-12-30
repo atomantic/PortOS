@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import CampaignPlannerPanel from './CampaignPlannerPanel.jsx';
 
-const api = vi.hoisted(() => ({ getXAccounts: vi.fn(), createXDraft: vi.fn() }));
+const api = vi.hoisted(() => ({ getXAccounts: vi.fn(), createXDraft: vi.fn(), getVideoHistoryItem: vi.fn() }));
 vi.mock('../../../services/apiX.js', () => api);
+vi.mock('../../../services/apiImageVideo.js', async importOriginal => ({ ...(await importOriginal()), getVideoHistoryItem: api.getVideoHistoryItem }));
 vi.mock('../../imageGen/GalleryImagePicker.jsx', () => ({ default: ({ open, onSelect }) => open && <button type="button" onClick={() => onSelect({ filename: 'gallery.png' })}>Select gallery image</button> }));
 
 const project = {
@@ -33,6 +34,7 @@ describe('X campaign planner', () => {
     localStorage.clear();
     vi.clearAllMocks();
     api.getXAccounts.mockResolvedValue({ accounts: [{ id: 'account-1', label: 'Example', username: 'example', enabled: true }, { id: 'disabled', enabled: false }] });
+    api.getVideoHistoryItem.mockResolvedValue({ id: 'render-fictional', filename: 'timeline-fictional final.mp4', fileSizeBytes: 1000 });
     api.createXDraft.mockResolvedValue({ id: 'draft-1', state: 'draft' });
   });
 
@@ -42,7 +44,8 @@ describe('X campaign planner', () => {
     await open();
     expect(screen.getByLabelText('Release draft text')).toHaveValue('My film introduction');
     expect(screen.queryByText('Existing long story')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Video preview: render-fictional.mp4')).toHaveAttribute('src', '/api/video-gen/history/render-fictional/file');
+    expect(await screen.findByLabelText('Video preview: timeline-fictional final.mp4')).toHaveAttribute('src', '/data/videos/timeline-fictional%20final.mp4');
+    expect(api.getVideoHistoryItem).toHaveBeenCalledWith('render-fictional', expect.objectContaining({ signal: expect.any(AbortSignal), silent: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Save to X drafts' }));
     await screen.findByText(/Draft saved locally/);
     expect(api.createXDraft).toHaveBeenCalledWith({ accountId: 'account-1', body: 'My film introduction', pillar: 'Creative work', format: 'Native video', hookType: 'Release', attachments: [{ kind: 'video', ref: 'render-fictional' }] }, { silent: true });
@@ -53,6 +56,25 @@ describe('X campaign planner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save to X drafts' }));
     await waitFor(() => expect(api.createXDraft).toHaveBeenCalledTimes(2));
     expect(api.createXDraft.mock.calls[1][0]).toMatchObject({ body: 'What do you notice about the lighting?', hookType: 'Discussion', attachments: [] });
+  });
+
+  it('requires a local master file with the exact history identity and retries a missing file without creating a draft', async () => {
+    api.getVideoHistoryItem.mockResolvedValueOnce({ id: 'render-fictional', filename: 'timeline-fictional final.mp4' });
+    mount(); await open();
+    await screen.findByText('The selected master video is unavailable.');
+    expect(screen.getByRole('button', { name: 'Save to X drafts' })).toBeDisabled();
+    expect(screen.queryByLabelText(/Video preview/)).not.toBeInTheDocument();
+    expect(api.createXDraft).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    expect(await screen.findByLabelText('Video preview: timeline-fictional final.mp4')).toHaveAttribute('src', '/data/videos/timeline-fictional%20final.mp4');
+    expect(screen.getByRole('button', { name: 'Save to X drafts' })).toBeEnabled();
+  });
+
+  it('does not use a filename from a different saved film master even if the history file exists', async () => {
+    mount({ ...project, source: { kind: 'film', filename: 'different.mp4' } }); await open();
+    await screen.findByText('The selected master video is unavailable.');
+    expect(screen.queryByLabelText(/Video preview/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save to X drafts' })).toBeDisabled();
   });
 
   it('curates four unique images, keeps order and authored alt text, and never copies evidence without an explicit click', async () => {
