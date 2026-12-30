@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { AudioLines, Copy, Crosshair, Mic, Scissors, Trash2, Undo2, Volume2, VolumeX, X } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { preMusicClipSound, preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { clipOffsetSec, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import SourceWaveform from '../../media/waveform/SourceWaveform.jsx';
+import { clipTimeAt } from '../animaticTiming.js';
 import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerTrim } from '../../../../../server/lib/musicVideo/musicVideoAudioLayerTrim.js';
 import { MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
 import { voiceoverDbToGain } from '../../../../../server/lib/musicVideo/musicVideoVoiceover.js';
@@ -136,6 +138,8 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, songStartS
   // Positions and readouts share the picture clock. Drag math and writes stay on the song.
   const filmStart = view.startSec + songStartSec;
   const left = filmStart * pxPerSec;
+  // The mix cuts a layer at the song's end, so the waveform stops there too.
+  const soundSec = Math.min(spanSec, Math.max(0, durationSec - view.startSec));
   const trimming = drag && !drag.saving && (drag.inSec !== trim.inSec || drag.outSec !== trim.outSec);
   const handleCls = 'absolute inset-y-1 z-20 w-2 cursor-ew-resize touch-none rounded-sm bg-port-accent/70 opacity-70 hover:opacity-100 focus:outline-hidden focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:w-4';
   return (
@@ -145,6 +149,12 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, songStartS
           className="pointer-events-none absolute inset-y-1 rounded-sm border border-dashed border-port-accent/50"
           style={{ left: (filmStart - view.inSec) * pxPerSec, width: fileSec * pxPerSec }} />
       )}
+      {/* Under the block, whose tint and name are drawn over it. */}
+      <SourceWaveform
+        kind="music" asset={layer.filename} sourceStart={view.inSec} sourceEnd={viewEnd} blockSec={soundSec}
+        widthPx={soundSec * pxPerSec} muted={layer.muted || layer.volume === 0}
+        className="absolute inset-y-1" style={{ left, width: soundSec * pxPerSec }}
+      />
       <div role="slider" tabIndex={0} aria-orientation="horizontal" data-layer-id={layer.id}
         aria-label={`Audio layer ${name}${voiceOnly ? ' (voice only)' : ''}${layer.muted ? ' (muted)' : ''}`}
         aria-valuemin={songStartSec} aria-valuemax={roundMs(songStartSec + maxStart)} aria-valuenow={roundMs(filmStart)} aria-valuetext={formatTimecode(filmStart)}
@@ -341,8 +351,19 @@ export function TimelineClipSoundRow({ shots, pxPerSec, shotName, activeSceneId,
     const width = Math.max(LAYER_MIN_PX, span * pxPerSec);
     const name = shotName ? shotName(scene) : 'Shot';
     const active = scene.sceneId === activeSceneId;
+    // As the preview plays it: a clip held on its first frame is silent until it moves.
+    const leadSec = Math.max(0, -clipOffsetSec(scene));
+    const sourceStart = clipTimeAt(scene, (scene.startSec || 0) + leadSec);
     return (
-      <button key={scene.sceneId} type="button" onClick={() => onOpen?.(scene)} aria-pressed={active}
+      <Fragment key={scene.sceneId}>
+      <SourceWaveform
+        kind="video" asset={scene.videoHistoryId} sourceStart={sourceStart} sourceEnd={sourceStart + span - leadSec}
+        leadSec={leadSec} blockSec={span} widthPx={span * pxPerSec}
+        // A cold-open shot that is reversed or re-timed renders silent.
+        muted={clipReversed(scene) || clipSpeedRate(scene) !== 1}
+        className="absolute inset-y-0.5" style={{ left: startSec * pxPerSec, width: span * pxPerSec }}
+      />
+      <button type="button" onClick={() => onOpen?.(scene)} aria-pressed={active}
         aria-label={`Open ${name}: ${summary}`} title={summary}
         className={`absolute inset-y-0.5 overflow-hidden rounded-sm border text-left focus-visible:outline-2 focus-visible:outline-port-accent ${active ? 'border-port-accent bg-port-accent/25' : 'border-port-success/50 bg-port-success/10 hover:border-port-success'}`}
         style={{ left: startSec * pxPerSec, width }}>
@@ -355,6 +376,7 @@ export function TimelineClipSoundRow({ shots, pxPerSec, shotName, activeSceneId,
           </span>
         )}
       </button>
+      </Fragment>
     );
   });
 }

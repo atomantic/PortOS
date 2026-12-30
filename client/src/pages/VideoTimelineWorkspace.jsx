@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
+import WaveformToggle from '../components/media/waveform/WaveformToggle.jsx';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import toast from '../components/ui/Toast';
 import { clamp, formatTimecode } from '../lib/formatters';
@@ -386,12 +387,14 @@ export default function VideoTimelineWorkspace({
             className="w-20"
           />
         </label>
+        <WaveformToggle />
       </div>
 
       <VideoTimelineTracks
         playSegments={playSegments}
         overlays={overlays}
         playTracks={playTracks}
+        clipVolume={audio.clipVolume}
         selection={selection}
         setSelection={setSelection}
         patchLane={patchLane}
