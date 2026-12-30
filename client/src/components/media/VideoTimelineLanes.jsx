@@ -12,7 +12,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
-import { X, Film, Plus, Pause, Play } from '../icons';
+import { X, Film, Link2, Plus, Pause, Play } from '../icons';
 import usePointerDrag from '../../hooks/usePointerDrag.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatDateTime, formatDurationSec, libraryAudioName } from '../../lib/formatters';
@@ -175,7 +175,7 @@ export const LaneBlock = memo(function LaneBlock({
         type="button"
         aria-pressed={isSelected}
         className={`absolute inset-0 h-full w-full rounded text-left cursor-grab active:cursor-grabbing select-none ${isSelected ? 'touch-none' : ''}`}
-        title={entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ${entry.assetFile}` : entry.assetFile}
+        title={`${entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ` : ''}${entry.assetFile}${entry.attachment ? ' · attached to a clip' : ''}`}
         onClick={() => onSelect(entry._key)}
         {...handlers}
       >
@@ -191,6 +191,7 @@ export const LaneBlock = memo(function LaneBlock({
         />
         {/* In normal flow, so a long block's name stays in view while the lanes scroll. */}
         <span className={`sticky left-1 inline-block max-w-full truncate px-1 text-[9px] leading-6 text-white ${showRemove ? 'pr-8' : ''}`}>
+          {entry.attachment && <Link2 data-testid="attached-mark" className="mr-0.5 inline h-2.5 w-2.5" aria-hidden="true" />}
           {isMissing ? '(missing)' : label}
         </span>
       </button>

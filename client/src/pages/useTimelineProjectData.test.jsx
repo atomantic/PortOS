@@ -21,9 +21,9 @@ vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty
 vi.mock('../components/ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
 vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
-const clip = { type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4 };
-const overlay = { type: 'image', assetKind: 'images', assetFile: 'title.png', durationSec: 2 };
-const bed = { assetKind: 'music', assetFile: 'score.mp3', durationSec: 3 };
+const clip = { type: 'clip', placementId: 'shot', clipId: 'clip-1', inSec: 0, outSec: 4 };
+const overlay = { type: 'image', placementId: 'title', assetKind: 'images', assetFile: 'title.png', durationSec: 2 };
+const bed = { placementId: 'score', assetKind: 'music', assetFile: 'score.mp3', durationSec: 3 };
 const project = {
   id: 'timeline-1', name: 'Rough cut', updatedAt: 'revision-1',
   segments: [clip], overlays: [overlay], audio: { clipVolume: 1, tracks: [bed] },
@@ -86,6 +86,7 @@ describe('useTimelineProjectData', () => {
     expect(updateTimelineProject).toHaveBeenCalledExactlyOnceWith(project.id, {
       expectedUpdatedAt: 'revision-1', segments: [{ ...clip, outSec: 3 }],
       overlays: [{ ...overlay, durationSec: 1 }], audio: { clipVolume: 1, tracks: [{ ...bed, volume: 0.4 }] },
+      supportsAttachments: true,
     }, { silent: true });
     expect(result.current.lanes.segments[0]._key).toBe(originalKey);
     expect(result.current.save.routeGuard.dirty).toBe(false);
@@ -207,7 +208,7 @@ describe('useTimelineProjectData', () => {
   });
 
   it('retains conflicting local edits and keeps the Undo of a removal from reaching behind the other change', async () => {
-    const first = { ...clip, clipId: 'first' };
+    const first = { ...clip, placementId: 'first', clipId: 'first' };
     getTimelineProject.mockResolvedValue({ ...project, segments: [first, clip] });
     updateTimelineProject.mockRejectedValueOnce(conflict);
     const { result } = await mountProject();
@@ -271,6 +272,20 @@ describe('useTimelineProjectData', () => {
       expect(result.current.save.hasConflict).toBe(false);
       expect(result.current.save.saveError).toBeNull();
       expect(result.current.save.routeGuard.dirty).toBe(false);
+    });
+
+    it('Keep my version keeps the placement ids and the attachments', async () => {
+      const link = { parentId: clip.placementId, offsetSec: 1 };
+      const attached = { ...project, audio: { clipVolume: 1, tracks: [{ ...bed, startSec: 1, attachment: link }] } };
+      strictServer();
+      getTimelineProject.mockResolvedValue(attached);
+      const { result } = await mountProject();
+      act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ volume: 0.5 })));
+      await act(async () => { await result.current.save.retrySave(); });
+      await act(async () => { await result.current.save.keepMyVersion(); });
+      expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, {
+        expectedUpdatedAt: SERVER_REVISION, segments: [{ ...clip, volume: 0.5 }], overlays: [overlay], audio: attached.audio, supportsAttachments: true,
+      }, { silent: true });
     });
 
     it('Keep my version offers the same choice again when the revision moved once more', async () => {

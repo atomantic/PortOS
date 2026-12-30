@@ -16,6 +16,7 @@ import {
   MAX_HOLD_SEC,
   OVERLAY_PLACE,
 } from './videoTimelineConstraints.js';
+import { PLACEMENT_ID_PATTERN } from './videoTimelineAttachments.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
 import { cropFields, shotCutEffectSchema, shotGlitchSchema, shotTextSchema, shotWipeSchema } from '../film/shotEffectsValidation.js';
@@ -35,6 +36,14 @@ const fadeFields = {
   fadeInSec: z.number().min(0).max(MAX_FADE_SEC).optional(),
   fadeOutSec: z.number().min(0).max(MAX_FADE_SEC).optional(),
 };
+
+// Which placement an entry is. Absent on an entry that was never saved with one; the service then gives it one.
+const placementIdSchema = z.string().regex(PLACEMENT_ID_PATTERN);
+
+// The picture an overlay or audio track moves with. The service derives `offsetSec` from `startSec` on every save.
+const attachmentSchema = z.object({ parentId: placementIdSchema, offsetSec: z.number() }).strict();
+
+const freeEntryFields = { placementId: placementIdSchema.optional(), attachment: attachmentSchema.optional() };
 
 const outAfterIn = [
   (c) => c.outSec > c.inSec,
@@ -87,6 +96,7 @@ const clipSegmentSchema = z.object({
   reverse: z.boolean().optional(),
   ...fadeFields,
   filmLook: filmLookSchema.optional(),
+  placementId: placementIdSchema.optional(),
   ...segmentEffectFields,
 }).refine(...outAfterIn);
 
@@ -96,6 +106,7 @@ const stillSegmentSchema = z.object({
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
   ...fadeFields,
   filmLook: filmLookSchema.optional(),
+  placementId: placementIdSchema.optional(),
   ...segmentEffectFields,
 });
 
@@ -112,6 +123,7 @@ const overlaySchema = z.object({
   y: z.number().min(OVERLAY_PLACE.min).max(OVERLAY_PLACE.max).optional(),
   width: z.number().gt(0).max(4).optional(),
   opacity: z.number().min(0).max(1).optional(),
+  ...freeEntryFields,
   ...fadeFields,
 });
 
@@ -122,6 +134,7 @@ const audioTrackSchema = z.object({
   offsetSec: z.number().min(0).optional(),
   durationSec: z.number().gt(0).max(MAX_AUDIO_TRACK_SEC),
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
+  ...freeEntryFields,
   ...fadeFields,
 });
 
@@ -144,6 +157,8 @@ export const timelineSourceSchema = z.object({
   namedByFilm: z.boolean().optional(),
   // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
   audioFiles: z.array(z.string().max(255)).optional(),
+  // The placement ids of those tracks; absent on cuts made before placements had ids.
+  audioPlacements: z.array(placementIdSchema).optional(),
 }).strict();
 
 // A Film cut's finishing (Writers Room → Prepare cut): the film's look plus the
@@ -185,6 +200,9 @@ export const updateBodySchema = z.object({
   audio: audioSchema.optional(),
   // null removes the Film finishing from this timeline; an object restores it (undo).
   finishing: timelineFinishingSchema.nullable().optional(),
+  // Says that the caller keeps `attachment` and `placementId` when it writes a lane back. Without it, a write that would
+  // erase saved attachments is refused.
+  supportsAttachments: z.literal(true).optional(),
   expectedUpdatedAt: z.string().optional(),
 }).refine((b) => PATCHABLE_KEYS.some((k) => b[k] !== undefined), {
   message: `PATCH body must include at least one of: ${PATCHABLE_KEYS.join(', ')}`,

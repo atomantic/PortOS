@@ -215,7 +215,7 @@ function StartField({ id, value, playheadRef, onCommit }) {
   );
 }
 
-export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, imageFor, bedName, isSegmentMissing, playheadRef, linkPanel, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -335,6 +335,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           <PictureName image={imageFor(selectedOverlay.assetFile)} file={selectedOverlay.assetFile} />
           <StartField id="overlay-start" value={selectedOverlay.startSec} playheadRef={playheadRef}
             onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ startSec: n }), 'start change')} />
+          {linkPanel}
           <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_MEDIA_SEC} max={MAX_STILL_SEC}
             onCommit={(n) => commitDuration('overlay', selectedOverlay._key, n)} />
           <div className="grid grid-cols-2 gap-2">
@@ -365,6 +366,7 @@ export function VideoTimelineInspector({ ref, selected, lane, position, onStep, 
           </div>
           <StartField id="bed-start" value={selectedBed.startSec} playheadRef={playheadRef}
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }), 'start change')} />
+          {linkPanel}
           <NumberField id="bed-offset" label="Source offset (s)" value={selectedBed.offsetSec ?? 0}
             hint="Where playback starts inside the file"
             onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ offsetSec: n }), 'source offset change')} />

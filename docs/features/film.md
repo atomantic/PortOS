@@ -254,6 +254,17 @@ device’s share sheet. If the cut or the film has changed, the previous file is
 labeled **Download older MP4**. Update a stale cut and render it again for
 the current film.
 
+In Video Timeline, an overlay or sound is pinned to program time: moving or
+trimming clips does not move it. To keep it with a clip, select it and choose
+**Attach to clip at playhead**, or pick a **Clip** and choose **Attach to this
+clip**. It stays where it is and from then on moves with that clip. PortOS
+attaches nothing by itself, so the film's score and mix stay put. **Detach and
+keep this time** pins it again. When you trim, split or remove a clip around
+something attached to it, or a move would put it outside the timeline, the
+editor asks before it changes anything: stay with the clip, detach, or remove
+it from the timeline. **Update cut** keeps attachments to the shots that the
+film still has and names the ones it had to detach.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.

@@ -1,5 +1,5 @@
 /** Prepare a Video Timeline from a saved screenplay or one of its chapters. */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
@@ -18,6 +18,7 @@ import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.
 import { filmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
+import { isFilmPlacedTrack, keepFilmCutAttachments, withShotPlacements } from './filmCutAttachments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
 const rounded = value => Math.round(value * 1e3) / 1e3;
@@ -219,19 +220,25 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions, proje
   const render = projectId ? latestTimelineRenders(history).get(projectId) : undefined;
   // Older callers may omit the revision. Record the actual crop so a later change to Fit is visible.
   const finishingRevision = hasFilmCrop(active.finishing) ? active.finishing.revision : input.finishingRevision;
-  return { lanes, resolved, durations, markers, audioNames, generatedAudio, unversionedName, render, finishingRevision };
+  return { lanes, resolved, durations, markers, audioNames, generatedAudio, shotIds, history, unversionedName, render, finishingRevision };
 }
 
-const filmCutSource = (workId, input, lanes, finishingRevision) => ({
+// `filmTracks` are the tracks Film places, with their placement ids.
+const filmCutSource = (workId, input, filmTracks, finishingRevision) => ({
   kind: 'film', workId, draftId: input.draftId, contentHash: input.contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null,
   soundtrackRevision: input.soundtrackRevision,
   ...(finishingRevision !== undefined ? { finishingRevision } : {}),
-  audioFiles: [...new Set(lanes.audio.tracks.map(track => track.assetFile))],
+  audioFiles: [...new Set(filmTracks.map(track => track.assetFile))],
+  audioPlacements: filmTracks.map(track => track.placementId),
 });
 
 export async function createFilmChapterCut(workId, input) {
-  const [{ lanes, finishingRevision }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
-  return createProject(lanes.name, { ...lanes, source: filmCutSource(workId, input, lanes, finishingRevision) });
+  const [{ lanes, shotIds, finishingRevision }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
+  const tracks = lanes.audio.tracks.map(track => ({ ...track, placementId: randomUUID() }));
+  return createProject(lanes.name, {
+    ...lanes, segments: withShotPlacements(lanes.segments, shotIds), audio: { ...lanes.audio, tracks },
+    source: filmCutSource(workId, input, tracks, finishingRevision),
+  });
 }
 
 const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut list loaded. Reload the cuts and try again.';
@@ -249,8 +256,10 @@ async function unrecordedFilmAudio(workId, source, tracks) {
 /**
  * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
  * soundtrack tracks); overlays and other audio tracks stay. A Film track is a music track whose file Film placed in
- * this cut before or places in it now. Overlays keep their absolute times and the ones now past the end are returned. A name Film
- * gave the cut follows it to the new version; a name the user typed stays.
+ * this cut before or places in it now; a second placement of that file, made in the timeline, stays. Overlays and audio
+ * attached to a shot stay with it, and `detached` lists those whose shot is gone. The other overlays keep their absolute
+ * times, and the ones now past the end are returned. A name Film gave the cut follows it to the new version; a name the
+ * user typed stays.
  */
 export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
@@ -259,15 +268,22 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
-  const { lanes, unversionedName, render, finishingRevision } = await resolveFilmCut(workId, input, { projectId });
+  const { lanes, shotIds, history, unversionedName, render, finishingRevision } = await resolveFilmCut(workId, input, { projectId });
   const placedBefore = source.audioFiles ?? await unrecordedFilmAudio(workId, source, existing.audio.tracks);
   const owned = new Set([...lanes.audio.tracks.map(track => track.assetFile), ...placedBefore]);
   const namedByFilm = source.namedByFilm ?? existing.name === unversionedName;
-  const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && owned.has(track.assetFile)));
+  const isFilmTrack = track => isFilmPlacedTrack(track, existing, owned);
+  const { lanes: kept, detached } = keepFilmCutAttachments(existing, {
+    segments: withShotPlacements(lanes.segments, shotIds),
+    filmTracks: lanes.audio.tracks,
+    savedFilmTracks: existing.audio.tracks.filter(isFilmTrack),
+    extraTracks: existing.audio.tracks.filter(track => !isFilmTrack(track)),
+  }, history);
   const patch = {
-    segments: lanes.segments, finishing: lanes.finishing ?? null, canvas: lanes.canvas,
-    audio: { clipVolume: existing.audio.clipVolume, tracks: [...lanes.audio.tracks, ...extraAudio] },
-    source: { ...filmCutSource(workId, input, lanes, finishingRevision), namedByFilm },
+    segments: kept.segments, audio: kept.audio, supportsAttachments: true,
+    ...(existing.overlays.some(overlay => overlay.attachment) ? { overlays: kept.overlays } : {}),
+    finishing: lanes.finishing ?? null, canvas: lanes.canvas,
+    source: { ...filmCutSource(workId, input, kept.audio.tracks.slice(0, lanes.audio.tracks.length), finishingRevision), namedByFilm },
     ...(namedByFilm ? { name: lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
@@ -277,7 +293,7 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   const overlaysPastEnd = project.overlays.filter(overlay => overlay.startSec + overlay.durationSec > total + 0.001)
     .map(({ assetKind, assetFile, startSec, durationSec }) => ({ assetKind, assetFile, startSec, durationSec }));
   // Changing only the source preference can leave the rendered picture and sound identical.
-  return { project, overlaysPastEnd, ...lastRenderOf(render, project) };
+  return { project, overlaysPastEnd, detached, ...lastRenderOf(render, project) };
 }
 
 /** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History and whether the cut changed since. */

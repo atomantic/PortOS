@@ -49,6 +49,18 @@ async function prepareProjectLines(project, clips) {
   return placedProjectVoices(lines);
 }
 
+// The clips as segments of a reused timeline. Each keeps the placement of its take there, or else of its scene, so that
+// what the user attached to a scene stays with it.
+function stitchSegments(clips, saved = []) {
+  const left = [...saved];
+  const take = (index) => (index in left ? left.splice(index, 1, null)[0]?.placementId : undefined);
+  const byTake = clips.map(({ clipId }) => take(left.findIndex((segment) => segment?.clipId === clipId)));
+  return clips.map((clip, index) => {
+    const placementId = byTake[index] ?? take(index);
+    return { type: 'clip', ...clip, ...(placementId ? { placementId } : {}) };
+  });
+}
+
 export async function runStitch(projectId) {
   const project = await getProject(projectId);
   if (!project) {
@@ -87,7 +99,7 @@ export async function runStitch(projectId) {
     // clips-only save with SCHEMA_TOO_NEW, which would fail the whole retry.
     // The accepted scenes ARE the cut, so the lane is replaced wholesale — but
     // as clip segments, which can carry those fields.
-    await updateTimelineProject(timelineProject.id, { segments: clips.map((c) => ({ type: 'clip', ...c })) });
+    await updateTimelineProject(timelineProject.id, { segments: stitchSegments(clips, timelineProject.segments) });
 
     const { jobId } = await renderTimelineProject(timelineProject.id);
     const outcome = await waitForTimelineRenderJob(jobId, {

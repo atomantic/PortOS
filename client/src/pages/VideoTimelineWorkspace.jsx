@@ -235,8 +235,7 @@ export default function VideoTimelineWorkspace({
     }
     // Stops playback. "Start here" follows the picture to the clip's new start; a split stays in the second part.
     const splitAt = edit === 'split' ? liveStart + segmentDuration(liveCut.clips[0]) : 0;
-    seek(edit === 'start' ? liveStart : Math.max(liveT, splitAt));
-    cutSegment(liveSegment._key, liveCut.clips, what);
+    cutSegment(liveSegment._key, liveCut.clips, what, () => seek(edit === 'start' ? liveStart : Math.max(liveT, splitAt)));
   };
 
   return (

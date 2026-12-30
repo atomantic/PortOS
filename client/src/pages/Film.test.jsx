@@ -643,6 +643,7 @@ describe('Film', () => {
     listFilmCuts.mockResolvedValueOnce([row, { ...row, projectId: 'fresh', name: 'Fresh cut', contentHash: 'hash-now' }]);
     updateFilmCut.mockResolvedValueOnce({
       overlaysPastEnd: [{ assetFile: 'logo.png' }, { assetFile: 'title.png' }],
+      detached: [{ lane: 'overlay', assetFile: 'title.png', reason: 'picture-gone' }, { lane: 'audio', assetFile: 'door.wav', label: 'Door', reason: 'removed' }],
       project: { id: 'old', name: 'Old cut', createdAt: row.createdAt, updatedAt: '2026-01-04T00:00:00.000Z',
         source: { kind: 'film', workId: 'example', draftId: 'wr-draft-1', contentHash: 'hash-now', chapterId: null, soundtrackRevision: 's1', finishingRevision: 'f1' } },
     });
@@ -655,7 +656,7 @@ describe('Film', () => {
       draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1', expectedUpdatedAt: row.updatedAt,
     }, { silent: true }));
     await waitFor(() => expect(staleBadges()).toHaveLength(0));
-    expect(toastInfo).toHaveBeenCalledWith('2 overlays now run past the end');
+    expect(toastInfo).toHaveBeenCalledWith("2 overlays now run past the end. No longer attached to a shot, now pinned to program time: title.png. Attached, but no longer in the film's sound: Door", { duration: 15_000 });
     // The updated cut's render is from before the update; the other cut's render is not marked.
     expect(screen.getByRole('link', { name: 'Open older render of Old cut' })).toHaveTextContent('Open older render');
     expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toBeInTheDocument();

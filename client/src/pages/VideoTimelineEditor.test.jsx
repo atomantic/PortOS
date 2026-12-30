@@ -108,10 +108,10 @@ const project = (over = {}) => ({
   segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] }, clips: [], ...over,
 });
 
-const clipSegment = { type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 1 };
-const stillSegment = { type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3, fadeInSec: 0, fadeOutSec: 0 };
-const overlayEntry = { type: 'image', assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: 2, x: 0, y: 0, width: 0.25, opacity: 1, fadeInSec: 0, fadeOutSec: 0 };
-const bedEntry = { assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 4, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
+const clipSegment = { type: 'clip', placementId: 'sunrise', clipId: CLIP_A, inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 0, volume: 1 };
+const stillSegment = { type: 'still', placementId: 'plate', assetKind: 'images', assetFile: 'plate.png', durationSec: 3, fadeInSec: 0, fadeOutSec: 0 };
+const overlayEntry = { type: 'image', placementId: 'logo', assetKind: 'images', assetFile: 'logo.png', startSec: 0, durationSec: 2, x: 0, y: 0, width: 0.25, opacity: 1, fadeInSec: 0, fadeOutSec: 0 };
+const bedEntry = { placementId: 'bed', assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, offsetSec: 0, durationSec: 4, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
 
 let prefersReducedMotion;
 
@@ -398,7 +398,7 @@ describe('undo of timeline edits (#26090)', () => {
     expect(api.updateTimelineProject).toHaveBeenCalledOnce();
     await act(async () => { save.resolve({ updatedAt: 'u2' }); });
     await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2));
-    expect(saved()).toEqual({ ...lanesOf(api.project), expectedUpdatedAt: 'u2' });
+    expect(saved()).toEqual({ ...lanesOf(api.project), supportsAttachments: true, expectedUpdatedAt: 'u2' });
   });
 
   it('renders one clip when one is selected, also with steps in the list', async () => {
