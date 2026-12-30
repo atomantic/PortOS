@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyDownloadDirPreference, createChromeLauncher } from './chromeLaunch.js';
 import { createBrowserSupervisor, ensureDirectory, shouldStartSupervisor } from './server.js';
+import { createBrowserHealthServer } from './healthServer.js';
 
 const SERVER_MODULE_URL = new URL('./server.js', import.meta.url).href;
 const SERVER_PATH = fileURLToPath(SERVER_MODULE_URL);
@@ -751,5 +752,79 @@ describe('applyDownloadDirPreference', () => {
     await makeDir(prefsPath, { recursive: true });
     expect(await apply()).toBe(false);
     expect((await stat(prefsPath)).isDirectory()).toBe(true);
+  });
+});
+
+describe('sidecar diagnostics keep raw error text out of /health (#27763)', () => {
+  const RAW = 'EACCES: permission denied, open /example/private/path/profile';
+  let logSpy;
+  let errorSpy;
+  let warnSpy;
+
+  beforeEach(() => {
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
+  });
+
+  it('reports a failed supervise wait as a code on /health and logs the original message', async () => {
+    // The first supervise wait after a failed launch rejects. The relaunch then stalls on its first
+    // poll, so /health reads the lastError that the failed wait left behind.
+    let failedWait = false;
+    const sleep = vi.fn((ms) => {
+      if (failedWait) return new Promise(() => {});
+      if (ms === LAUNCH_POLL_MS) return Promise.resolve();
+      failedWait = true;
+      return Promise.reject(Object.assign(new Error(RAW), { code: 'EACCES' }));
+    });
+    const supervisor = createBrowserSupervisor({
+      checkCdp: async () => null,
+      spawn: vi.fn(() => fakeChild()),
+      mkdir: async () => {},
+      ensureDirectory: async () => {},
+      applyDownloadDirPreference: async () => false,
+      sleep,
+      loadConfig: async () => ({ headless: true }),
+      platform: 'linux',
+      healthPort: 0,
+      bindSignals: false,
+    });
+    supervisor.main().catch(() => {});
+    await supervisor.ready;
+    const port = supervisor.healthServer.address().port;
+
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledWith(`❌ Browser supervise wait failed: ${RAW}`));
+    const health = await readHealth(port);
+    expect(health.statusCode).toBe(503);
+    expect(health.body).toMatchObject({ status: 'relaunching', lastError: 'Browser supervise wait failed (code=EACCES)' });
+    expect(JSON.stringify(health.body)).not.toContain('/example/private/path');
+    supervisor.healthServer.close();
+  });
+
+  it('answers the 500 body with a code when the health request handler throws', async () => {
+    const { healthServer, listenHealth, closeHealth } = createBrowserHealthServer({
+      checkCdp: async () => null,
+      getStatus: () => { throw Object.assign(new Error(RAW), { code: 'EACCES' }); },
+      cdpPort: 15556,
+      cdpHost: '127.0.0.1',
+      healthPort: 0,
+    });
+    await listenHealth();
+    try {
+      const response = await fetch(`http://127.0.0.1:${healthServer.address().port}/health`);
+      const text = await response.text();
+      expect(response.status).toBe(500);
+      expect(JSON.parse(text)).toEqual({ status: 'unhealthy', lastError: 'Browser health request failed (code=EACCES)' });
+      expect(text).not.toContain('/example/private/path');
+      expect(errorSpy).toHaveBeenCalledWith(`❌ Browser health request failed: ${RAW}`);
+    } finally {
+      await closeHealth();
+    }
   });
 });
