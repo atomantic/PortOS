@@ -21,13 +21,24 @@ export async function mapWithConcurrency(items, concurrency, fn) {
   const workerCount = Math.min(items.length, normalizedConcurrency);
   const results = new Array(items.length);
   let cursor = 0;
+  let failed = false;
+  let firstError;
 
   await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (cursor < items.length) {
+    while (!failed && cursor < items.length) {
       const i = cursor++;
-      results[i] = await fn(items[i], i);
+      try {
+        results[i] = await fn(items[i], i);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
+      }
     }
   }));
 
+  if (failed) throw firstError;
   return results;
 }
