@@ -217,14 +217,17 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const onView = useCallback((id, reading, options) => {
     let search = locationSearch;
-    if (options?.omitParams?.length && search) {
+    const omit = options?.omitParams;
+    const leavingIngredients = reading !== script;
+    if (search && (omit?.length || leavingIngredients)) {
       const next = new URLSearchParams(search);
-      for (const key of options.omitParams) next.delete(key);
+      if (omit?.length) for (const key of omit) next.delete(key);
+      if (leavingIngredients && next.get('panel') === 'ingredients') next.delete('panel');
       const query = next.toString();
       search = query ? `?${query}` : '';
     }
     navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}${search}`, { replace: true, state: locationState });
-  }, [navigate, base, locationSearch, locationState]);
+  }, [navigate, base, script, locationSearch, locationState]);
 
   const handleChangeRequest = (next) => {
     setChangeRequest(next);

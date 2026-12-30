@@ -196,15 +196,27 @@ describe('Film ingredients', () => {
     } finally { width.mockRestore(); }
   });
 
-  it('preserves Ingredients filters, search text, and router state across shot and script navigation', async () => {
+  it('preserves Ingredients filters, search text, and router state across typing, previewing, shot, and script navigation', async () => {
     open({
       pathname: '/film/example/shot/pier',
-      search: '?panel=ingredients&kind=clips&usage=unused&tag=raw&q=tide',
+      search: '?panel=ingredients',
       state: { filmLibrary: '?status=draft' },
     }, film);
     await settleFilm();
     await ingredientsPane().findByLabelText('Media type');
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+
+    filter('Media type', 'clips');
+    filter('Usage in open draft', 'unused');
+    filter('Tag', 'raw');
+    filter('Search ingredients', 'tide');
     expect(cards()).toEqual(['Preview Tide']);
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+
+    press('Preview Tide');
+    await screen.findByRole('dialog', { name: 'Tide' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tide' })).toBeNull());
     expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
 
     stepShot('next');
@@ -218,9 +230,11 @@ describe('Film ingredients', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Read & edit script' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: /^Script/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
     fireEvent.click(rehearseButton());
     await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
     expect(cabinLine()).toBeVisible();
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
     fireEvent.click(screen.getByRole('tab', { name: /Ingredients/ }));
     expect(await ingredientsPane().findByLabelText('Media type')).toHaveValue('clips');
     expect(ingredientsPane().getByLabelText('Usage in open draft')).toHaveValue('unused');
@@ -266,15 +280,19 @@ describe('Film ingredients', () => {
     expect(cards()).toEqual(['Preview Boat']);
   });
 
-  it('clears only the ingredient preview param when jumping to a shot from the lightbox', async () => {
+  it('clears ingredient preview and panel=ingredients on lightbox shot jump so reload stays on Stage while preserving filters', async () => {
     let latestLocation = null;
     function LocationProbe() {
       latestLocation = useLocation();
       return null;
     }
     getWritersRoomWork.mockResolvedValue(film);
-    render(
-      <MemoryRouter initialEntries={['/film/example/shot/pier?panel=ingredients&kind=clips&q=night&ingredient=video%3Anight.webm']}>
+    const { unmount } = render(
+      <MemoryRouter initialEntries={[{
+        pathname: '/film/example/shot/pier',
+        search: '?panel=ingredients&kind=clips&q=night&ingredient=video%3Anight.webm',
+        state: { filmLibrary: '?status=draft' },
+      }]}>
         <LocationProbe />
         <Routes>
           <Route path="/film/:workId/shot/:shotId" element={<Film />} />
@@ -290,8 +308,19 @@ describe('Film ingredients', () => {
     expect(latestLocation.pathname).toBe('/film/example/shot/cabin');
     const search = new URLSearchParams(latestLocation.search);
     expect(search.has('ingredient')).toBe(false);
+    expect(search.has('panel')).toBe(false);
     expect(search.get('kind')).toBe('clips');
     expect(search.get('q')).toBe('night');
+    expect(latestLocation.state).toEqual({ filmLibrary: '?status=draft' });
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+    const reloadedUrl = `${latestLocation.pathname}${latestLocation.search}`;
+    unmount();
+
+    open(reloadedUrl, film);
+    await settleFilm();
+    expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Ingredients/ })).toHaveAttribute('aria-selected', 'false');
+    expect(cabinLine()).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: /Ingredients/ }));
     expect(await ingredientsPane().findByLabelText('Media type')).toHaveValue('clips');
     expect(ingredientsPane().getByLabelText('Search ingredients')).toHaveValue('night');

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FRAME_ASPECTS, normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
-import { useSearchParams } from '../../../lib/router/index.js';
+import { useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { filmIngredientKey, filmIngredients, filterFilmIngredients, formatFilmSize, ingredientGroups } from '../../../lib/filmIngredients.js';
 import { formatCount, plural } from '../../../lib/formatters.js';
 import useMounted from '../../../hooks/useMounted.js';
@@ -116,6 +116,7 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
   const writing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const { state: locationState } = useLocation();
   const [params, setParams] = useSearchParams();
   const selected = params.get('ingredient');
   // Restore focus after the viewer's own focus trap returns to the opening card.
@@ -151,11 +152,11 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
       else next.delete(key);
     }
     return next;
-  }, { replace: true });
+  }, { replace: true, state: locationState });
   const filter = changes => setView({ ...changes, ingredient: null });
   const clearFilters = () => filter({ kind: null, usage: null, format: null, tag: null, q: null, group: null });
   const preview = item => setView({ ingredient: item?.key });
-  const jumpToShot = onShot ? shot => onShot(shot, { omitParams: ['ingredient'] }) : null;
+  const jumpToShot = onShot ? shot => onShot(shot, { omitParams: ['ingredient', 'panel'] }) : null;
   const tags = [...new Set(items.flatMap(item => item.tags ?? []))].sort();
   const matches = filterFilmIngredients(items, { kind, usage, query, tag, format: format === 'project' ? projectAspect : format });
   const groups = ingredientGroups.map(g => ({ ...g, count: matches.filter(g.matches).length }));

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from '../../lib/router/index.js';
+import { useLocation, useSearchParams } from '../../lib/router/index.js';
 import FilmArtifactBrowser from './development/FilmArtifactBrowser.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import DevArtifactDrawer from '../musicVideo/DevArtifactDrawer.jsx';
@@ -123,6 +123,7 @@ function LinksEditor({ artifact, drafts, shots, busy, onSave }) {
  */
 export default function FilmDevelopmentPanel({ workId, title, development, plan, shotId = null, drafts = [], activeDraftId = null, onStudy }) {
   const adapter = useMemo(() => filmDevelopmentAdapter(workId), [workId]);
+  const { state: locationState } = useLocation();
   const [params, setParams] = useSearchParams();
   const [linkShot, setLinkShot] = useState(true);
   const [linkDraft, setLinkDraft] = useState(false);
@@ -144,14 +145,14 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
     // A comparison belongs to the open file and survives only version switches within it.
     if (!id || id !== prev.get('dev')) next.delete('vs');
     return next;
-  }, { replace: true });
+  }, { replace: true, state: locationState });
   const compareVersion = Number(params.get('vs')) || null;
   const setCompare = (vs, version) => setParams((prev) => {
     const next = new URLSearchParams(prev);
     if (vs) next.set('vs', String(vs)); else next.delete('vs');
     if (version) next.set('v', String(version));
     return next;
-  }, { replace: true });
+  }, { replace: true, state: locationState });
 
   if (development.error && !development.library) {
     return <LoadFailedState title="Could not load the Development library" hint={development.error.message} onRetry={development.refetch} />;
