@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = vi.hoisted(() => ({ readGraph: vi.fn() }));
-vi.mock('./providerGraphStore.js', () => store);
+vi.mock('./providerGraphStore.js', async () => (await import('../../test/helpers/providerGraphStoreDouble.js')).withGraphReadCache(store));
 
 const { runChatCompletion } = await import('../chatCompletionExchange.js');
 const { describeConnectionPool, openCredentialSession, resetCredentialPoolRuntime } = await import('./credentialPoolRuntime.js');
+const { invalidateGraphCache } = await import('./providerGraphStore.js');
 
 const ROUTER = 'https://openrouter.ai/api/v1';
 const PRIMARY = 'sk-or-primary-key-0001';
@@ -36,6 +37,7 @@ describe('credential pool at the completion boundary', () => {
   let fetchMock;
   beforeEach(() => {
     resetCredentialPoolRuntime();
+    invalidateGraphCache();
     store.readGraph.mockResolvedValue({ connections: [connection()], bindings: [], routes: [] });
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
