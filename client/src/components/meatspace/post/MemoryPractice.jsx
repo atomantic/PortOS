@@ -1242,7 +1242,7 @@ const MAX_PRACTICE_RESULT_ELEMENTS = 50;
 // mastery-key or length validation. Only forward verified own keys from
 // `item.content.elementMap`, excluding prototype-polluting keys, deduplicated
 // and capped at 50 so standalone chunk saves never fail schema validation.
-export function normalizeTargetElements(item, rawElements) {
+function normalizeTargetElements(item, rawElements) {
   const elementMap = item?.content?.elementMap;
   if (!isPlainObject(elementMap) || !Array.isArray(rawElements) || rawElements.length === 0) {
     return null;
