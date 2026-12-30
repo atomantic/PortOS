@@ -703,6 +703,7 @@ export default function FilmWorkspace({
     const composed = composeShotPrompt({
       title, shot, text: finishing.shots?.[shot.sceneId]?.prompt ?? scriptShotPrompt(shot), worldStyle,
       characters: promptCast.characters, places: promptCast.places, screenTravel, mirrored, camera: shotCamera,
+      picked: finishing.shots?.[shot.sceneId]?.frameReferences ?? null,
     });
     const camera = composed.additions.filter((addition) => addition.label?.startsWith('Camera')).map((addition) => addition.text).join(' ');
     return {
@@ -776,6 +777,7 @@ export default function FilmWorkspace({
     onOpen: () => setPromptOpened(true),
     onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
     savedMotion: finishing.shots[shot.sceneId] ?? null,
+    savedReferences: finishing.shots[shot.sceneId]?.frameReferences ?? null,
     onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
   };
   const inlineRender = shot && {
@@ -786,6 +788,11 @@ export default function FilmWorkspace({
       : null),
     stillJobs,
     clipJobs,
+    entry: finishing.shots[shot.sceneId] ?? null,
+    onPatch: finishing.available && !disabled ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
+    cast: promptCast, moodBoardId,
+    onOpen: () => setPromptOpened(true),
+    onSaved: onDraftSaved,
   };
 
   const inspectorSections = [

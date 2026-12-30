@@ -11,7 +11,7 @@ import { abortSignalFromResponse } from '../../lib/requestAbort.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { filmShotTestSchema, filmShotTestSuggestSchema, shotTestRecordSchema } from '../../lib/shotTest/shotTestValidation.js';
-import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
+import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema, writersRoomFilmStartFrameSchema, writersRoomFilmLoopSchema, filmIngredientRatingSchema, filmVersionChangesQuerySchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { elevenLabsReadSchema } from '../../lib/film/soundtrack/elevenLabsValidation.js';
 import { filmCuePreviewSchema, filmCueActionSchema, filmVoiceReadSchema } from '../../lib/film/soundtrack/cueGenerationValidation.js';
@@ -228,6 +228,16 @@ router.post('/works/:id/film/shots/:shotId/start-frame', asyncHandler(async (req
   const input = validateRequest(writersRoomFilmStartFrameSchema, req.body ?? {});
   const { saveFilmStartFrame } = await import('../../services/writersRoom/film/startCheck.js');
   res.json(await saveFilmStartFrame(req.params.id, shotId, input));
+}));
+
+// A silent looping clip made from the shot's own stills, encoded here and filed as its last take. No provider is called.
+router.post('/works/:id/film/shots/:shotId/frame-loop', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const shotId = validateRequest(filmShotIdParamSchema, req.params.shotId);
+  const input = validateRequest(writersRoomFilmLoopSchema, req.body ?? {});
+  const signal = abortSignalFromResponse(res);
+  const { createFilmFrameLoop } = await import('../../services/writersRoom/film/frameLoop.js');
+  res.status(201).json(await createFilmFrameLoop(req.params.id, shotId, input, signal));
 }));
 
 // Refine one saved clip take (#25120): options, a dry-run preview and the explicit submit share one body.

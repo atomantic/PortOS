@@ -73,6 +73,19 @@ describe('filmTakeHook', () => {
     expect((await savedBody(workId)).match(/clip-1\.mp4/g)).toHaveLength(1);
   });
 
+  it('makes the first end frame of a shot its end frame, and keeps one already chosen', async () => {
+    const { workId, draftId } = await filmWork();
+    const endFrame = async () => (await getWorkWithBody(workId)).manifest.drafts.find((draft) => draft.id === draftId).finishing?.shots?.pier?.endFrame;
+    await completed('image', { workId, draftId, shotId: 'pier' }, { id: 'still-1' });
+    expect(await endFrame()).toBeUndefined();
+    await completed('image', { workId, draftId, shotId: 'pier', frame: 'end' }, { id: 'end-1' });
+    expect(await endFrame()).toBe('end-1.png');
+    expect(await savedBody(workId)).toMatch(/\[\[TAKE end-1\.png \| [^\]]*End frame[^\]]*\]\]/);
+    await completed('image', { workId, draftId, shotId: 'pier', frame: 'end' }, { id: 'end-2' });
+    expect(await endFrame()).toBe('end-1.png');
+    expect(await savedBody(workId)).toContain('end-2.png');
+  });
+
   // #25030: a filed clip is measured off the request path, so its badge is ready when the shot opens.
   it('measures which way a filed clip travels, and not a still', async () => {
     const { workId, draftId } = await filmWork();

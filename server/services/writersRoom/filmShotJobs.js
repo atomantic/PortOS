@@ -3,7 +3,7 @@
  * jobs of one kind (`image` stills, `video` clips), tagged `filmShot`.
  *
  * Listing, canceling the queued ones and retrying the failed ones are the same for both batches, so a
- * shot rendering twice (and billing twice) is guarded in one place. `hasPicture(shot)` says what a
+ * shot rendering twice (and billing twice) is guarded in one place. `hasPicture(shot, tag)` says what a
  * finished batch leaves on a shot: any picture for stills, a clip take for clips.
  */
 import { filmScript } from '../../lib/film/filmScript.js';
@@ -136,7 +136,7 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
     const { shotId } = newest.params.filmShot;
     if (newest.status !== 'failed' && !collectable.has(shotId)) continue;
     const shot = shots.get(shotId);
-    if (!shot || hasPicture(shot)) {
+    if (!shot || hasPicture(shot, newest.params.filmShot)) {
       out.skipped += 1;
       continue;
     }

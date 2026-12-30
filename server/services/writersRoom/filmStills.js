@@ -18,7 +18,8 @@
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { frameSize, generationFrame } from '../../lib/film/filmFrame.js';
-import { filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { shotEndFrame } from '../../lib/film/shotFrames.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
@@ -61,24 +62,38 @@ export function checkedFilmScript(work, body, input) {
 /**
  * One shot as a batch renders it: the prompt the shot panel composes, its labelled additions and the cast's reference sheets.
  * `clip` composes the clip made from the shot's still, which sends the director's motion text when Motion from still is on (#25114).
+ * `end` composes the shot's end frame: its own prompt, with the start frame as the first reference.
+ *
+ * `picked` says the references are the director's own. `inputs` names those and the start or end frame for the prompt
+ * hash, so a failed render is not retried with files the shot no longer uses.
  */
-export function composeFilmShot(work, active, shot, { characters, places, clip = false }) {
+export function composeFilmShot(work, active, shot, { characters, places, clip = false, end = false }) {
   const finishing = active.finishing?.shots?.[shot.sceneId];
-  const visual = shotVisual(shot, finishing?.prompt);
-  const { prompt, additions, referenceFiles, references, guideChoices, motion } = composeShotPrompt({
+  const visual = end ? { text: finishing?.endFramePrompt?.trim() ?? '', composed: false } : shotVisual(shot, finishing?.prompt);
+  const picked = (clip ? finishing?.clipReferences : finishing?.frameReferences) ?? null;
+  const { prompt, additions, references: composedReferences, guideChoices, motion } = composeShotPrompt({
+    picked,
     title: work.title, shot, text: visual.text, worldStyle: work.imageStyle?.prompt || '', characters, places, screenTravel: finishing?.screenTravel ?? null,
     // The panel's own inputs: Mirror asks for screen travel the other way, and the shot's effective camera setup.
     mirrored: finishing?.mirror === true, camera: filmShotCamera(active.finishing, shot.sceneId),
     motion: clip ? shotMotionText(shot, finishing) : null,
   });
+  const start = end ? filmDefaultTake(shot, { kind: 'still' })?.filename ?? null : null;
+  const references = start
+    ? [{ name: 'Start frame', filename: start, start: true }, ...composedReferences.filter((reference) => reference.filename !== start)] : composedReferences;
+  const endFrame = clip ? shotEndFrame(shot, finishing)?.filename ?? null : null;
   return {
+    picked: picked !== null,
+    inputs: [...(picked ? ['references', ...picked.map((reference) => reference.filename)] : []), ...(end ? ['start', start] : []), ...(endFrame ? ['end', endFrame] : [])],
     shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,
-    hasTake: hasUsableFilmPicture(shot), composed: visual.composed, motion, prompt, promptAdditions: additions, referenceFiles, references, guideChoices,
+    hasTake: hasUsableFilmPicture(shot), composed: visual.composed, motion, prompt, promptAdditions: additions,
+    referenceFiles: references.map((reference) => reference.filename), references, guideChoices,
   };
 }
 
-/** A render's prompt identity for "Retry failed": the prompt and labelled additions a batch composes for the shot. */
-export const shotPromptHash = ({ prompt, promptAdditions }) => createHash('sha256').update(JSON.stringify([prompt, promptAdditions])).digest('hex');
+/** A render's prompt identity for "Retry failed": the prompt and labelled additions a batch composes for the shot, and any files the director chose for it. */
+export const shotPromptHash = ({ prompt, promptAdditions, inputs = [] }) => createHash('sha256')
+  .update(JSON.stringify([prompt, promptAdditions, ...(inputs.length ? [inputs] : [])])).digest('hex');
 
 /**
  * The shots a batch renders, each with the prompt the shot panel composes (`composeShotPrompt`),
@@ -108,13 +123,19 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
   } else {
     shots = plan.scenes.filter(shot => !shot.creditsCard && stable.has(shot.sceneId) && !hasUsableFilmPicture(shot) && !inFlight.has(shot.sceneId));
   }
+  const end = input.frame === 'end';
+  if (end) for (const shot of shots) {
+    if (!filmDefaultTake(shot, { kind: 'still' })) throw fail(`Shot ${shot.sceneId} needs a start frame before its end frame.`, 422, 'FILM_END_FRAME_NO_START');
+    if (!active.finishing?.shots?.[shot.sceneId]?.endFramePrompt) throw fail('Describe the end frame first.', 422, 'FILM_END_FRAME_UNPROMPTED');
+  }
   return {
     draftId: active.id,
+    end,
     frame: frameSize(generationFrame(active.finishing?.frame)),
     negativePrompt: work.imageStyle?.negativePrompt || '',
     houseRules: input.houseRules,
     skipped,
-    shots: shots.map(shot => composeFilmShot(work, active, shot, { characters, places })),
+    shots: shots.map(shot => composeFilmShot(work, active, shot, { characters, places, end })),
   };
 }
 
@@ -185,8 +206,8 @@ function stillBody(workId, plan, shot, target) {
   const { mode, local, cloud } = target;
   const { sent } = splitReferences(shot, target);
   // A reference chip carries the sheet it attaches, so the preview shows it beside the text additions.
-  const sheets = sent.map(({ name, filename }, index) => ({
-    ...promptAddition(`reference-sheet-${index + 1}`, `Reference sheet: ${name}`, `Sent as a reference image with this still: ${filename}`),
+  const sheets = sent.map(({ name, filename, start }, index) => ({
+    ...promptAddition(`reference-sheet-${index + 1}`, start ? name : `${shot.picked ? 'Reference' : 'Reference sheet'}: ${name}`, `Sent as a reference image with this still: ${filename}`),
     referenceImages: [filename],
   }));
   return {
@@ -195,7 +216,7 @@ function stillBody(workId, plan, shot, target) {
     prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
     ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
     ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, ...(plan.end ? { frame: 'end' } : {}) },
   };
 }
 
@@ -232,7 +253,7 @@ export async function queueFilmStills(workId, input) {
     // Stills already queued keep rendering; tell the caller which ones landed.
     partialContext: queued => ({ jobs: queued }),
     enqueue: async (shot) => {
-      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
+      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, ...(plan.end ? { frame: 'end' } : {}), expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
       const { jobId } = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
       return { jobId, shotId: shot.shotId };
     },
@@ -241,12 +262,12 @@ export async function queueFilmStills(workId, input) {
   return { draftId: plan.draftId, mode: target.mode, model: target.model, jobs };
 }
 
-const stillExpectation = (shot, { work, active, characters, places }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places })) });
+const stillExpectation = (shot, { work, active, characters, places, filmShot }) => ({ promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, end: filmShot.frame === 'end' })) });
 
 /** This work's stills: see `listFilmShotJobs`. */
 export const listFilmStillJobs = workId => listFilmShotJobs(workId, 'image', stillExpectation);
 
 export const cancelQueuedFilmStills = workId => cancelQueuedFilmShotJobs(workId, 'image');
 
-/** Re-queue each shot's newest failed still; a shot with any picture now is skipped (see `retryFailedFilmShotJobs`). */
-export const retryFailedFilmStills = workId => retryFailedFilmShotJobs(workId, 'image', hasUsableFilmPicture, stillExpectation);
+/** Re-queue each shot's newest failed still; a shot with any picture now is skipped, unless the still was its end frame (see `retryFailedFilmShotJobs`). */
+export const retryFailedFilmStills = workId => retryFailedFilmShotJobs(workId, 'image', (shot, { frame }) => frame !== 'end' && hasUsableFilmPicture(shot), stillExpectation);

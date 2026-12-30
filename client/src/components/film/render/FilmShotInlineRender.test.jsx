@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   queueFilmStills: vi.fn(),
   previewFilmClips: vi.fn(),
   queueFilmClips: vi.fn(),
+  createFilmFrameLoop: vi.fn(),
   getVideoGenModelContext: vi.fn(async () => ({
     usableBackends: ['grok', 'gemini', 'local', 'fal', 'reactor', 'google'],
     models: [{ id: 'text', name: 'Text only', supportedModes: ['text'] }, { id: 'local-video', name: 'Local clip', supportedModes: ['image'] }],
@@ -21,6 +22,7 @@ vi.mock('../../../services/apiFilm', () => ({
   queueFilmStills: mocks.queueFilmStills,
   previewFilmClips: mocks.previewFilmClips,
   queueFilmClips: mocks.queueFilmClips,
+  createFilmFrameLoop: mocks.createFilmFrameLoop,
 }));
 const collectPaidMediaJob = vi.hoisted(() => vi.fn(async (jobId) => ({ jobId })));
 vi.mock('../../../services/apiMediaJobs.js', () => ({ collectPaidMediaJob }));
@@ -33,6 +35,9 @@ vi.mock('../../imageGen/RecordRenderPinRow', () => ({
       Pick fal still
     </button>
   ),
+}));
+vi.mock('../../imageGen/GalleryImagePicker.jsx', () => ({
+  default: ({ open, onSelect }) => (open ? <button type="button" onClick={() => onSelect({ filename: 'gallery.png' })}>Gallery picture</button> : null),
 }));
 vi.mock('../../ui/Toast', () => ({ default: { success: mocks.toastSuccess, error: vi.fn() } }));
 
@@ -290,5 +295,140 @@ describe('FilmShotInlineRender after a finishing save', () => {
     await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(1));
     rerender(view({ revision: 2 }));
     await waitFor(() => expect(mocks.previewFilmClips).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('A shot\'s own references, end frame and loop', () => {
+  const ENTRY_SHOT = {
+    ...SHOT,
+    takes: [
+      { filename: 'open.png', src: '/data/images/open.png', name: 'Opening', video: false, review: null },
+      { filename: 'close.png', src: '/data/images/close.png', name: 'Closing', video: false, review: null },
+      { filename: 'old.png', src: '/data/images/old.png', name: 'Old', video: false, review: 'rejected' },
+    ],
+  };
+  const SHEET = { filename: 'keeper-sheet.png', name: 'Keeper', role: 'character' };
+  const LAMP = { filename: 'lamp-prop.png', name: 'Lamp', role: 'prop' };
+  const CAST = { status: 'ready', references: [SHEET, LAMP] };
+  const still = (over) => ({ shotId: 'shot-18', prompt: 'Wide', sentPrompt: 'Wide', promptAdditions: [], references: [{ name: 'Keeper', filename: SHEET.filename }], skippedReferences: [], ...over });
+  const show = async (props) => {
+    const onPatch = vi.fn();
+    const onOpen = vi.fn();
+    render(<MemoryRouter><FilmShotInlineRender workId="wr-1" shot={ENTRY_SHOT} revision={REVISION} stable cast={CAST} onPatch={onPatch} onOpen={onOpen} {...props} /></MemoryRouter>);
+    await act(async () => {});
+    return { onPatch, onOpen };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.previewFilmStills.mockResolvedValue({ mode: 'codex', model: null, estimateUsd: null, shots: [still()], skipped: [] });
+    mocks.queueFilmStills.mockResolvedValue({ jobs: [{ jobId: 'end-1', shotId: 'shot-18' }] });
+    mocks.previewFilmClips.mockResolvedValue({ lane: 'grok', estimateUsd: null, skipped: [], shots: [{
+      shotId: 'shot-18', clipSec: 6, prompt: 'Push in', sentPrompt: 'Push in', promptAdditions: [],
+      skippedReferences: [{ ...LAMP, reason: 'unsupported' }], endFrameSkipped: 'This renderer takes no end frame', startFrameGuides: true,
+    }] });
+  });
+
+  it('adds a cast picture to the automatic frame references, drops one, and goes back to auto', async () => {
+    const { onPatch, onOpen } = await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    expect(onOpen).toHaveBeenCalled();
+    const remove = await screen.findByRole('button', { name: 'Remove reference Keeper' });
+    expect(screen.getByText('Auto: cast named in this shot')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lamp' }));
+    expect(onPatch).toHaveBeenLastCalledWith({ frameReferences: [SHEET, LAMP] });
+    fireEvent.click(remove);
+    expect(onPatch).toHaveBeenLastCalledWith({ frameReferences: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'From gallery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery picture' }));
+    expect(onPatch).toHaveBeenLastCalledWith({ frameReferences: [SHEET, { filename: 'gallery.png', name: 'gallery.png' }] });
+  });
+
+  it('shows saved picks instead of the automatic ones and can clear them', async () => {
+    const { onPatch } = await show({ entry: { frameReferences: [LAMP] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    expect(await screen.findByRole('button', { name: 'Remove reference Lamp' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove reference Keeper' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to auto' }));
+    expect(onPatch).toHaveBeenCalledWith({ frameReferences: null });
+  });
+
+  it('saves an end frame prompt, then renders the end frame from the saved one', async () => {
+    const { onPatch } = await show();
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End frame' }));
+    await act(async () => {});
+    const prompt = screen.getByLabelText('What the end frame shows');
+    expect(screen.getByRole('button', { name: 'Queue end frame' })).toBeDisabled();
+    fireEvent.change(prompt, { target: { value: 'The lamp is dark.' } });
+    fireEvent.blur(prompt);
+    expect(onPatch).toHaveBeenCalledWith({ endFramePrompt: 'The lamp is dark.' });
+  });
+
+  it('queues the end frame alone', async () => {
+    await show({ entry: { endFramePrompt: 'The lamp is dark.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End frame' }));
+    const queue = screen.getByRole('button', { name: 'Queue end frame' });
+    await waitFor(() => expect(queue).toBeEnabled());
+    fireEvent.click(queue);
+    await waitFor(() => expect(mocks.queueFilmStills).toHaveBeenCalledWith('wr-1', expect.objectContaining({ frame: 'end', shotIds: ['shot-18'] }), { silent: true }));
+  });
+
+  it('previews again when the shot settings are saved, and keeps the picked renderer while they save', async () => {
+    const props = { workId: 'wr-1', shot: ENTRY_SHOT, stable: true, cast: CAST, onPatch: vi.fn() };
+    const saved = (revision) => ({ ...REVISION, finishing: { revision } });
+    const { rerender } = render(<FilmShotInlineRender {...props} revision={saved(1)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick fal still' }));
+    await waitFor(() => expect(mocks.previewFilmStills).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ mode: 'fal' }), { silent: true }));
+    const before = mocks.previewFilmStills.mock.calls.length;
+    rerender(<FilmShotInlineRender {...props} revision={saved(1)} blocked="Saving shot settings…" />);
+    expect(screen.getByRole('button', { name: 'Queue still' })).toBeDisabled();
+    rerender(<FilmShotInlineRender {...props} revision={saved(2)} />);
+    await waitFor(() => expect(mocks.previewFilmStills.mock.calls.length).toBeGreaterThan(before));
+    expect(mocks.previewFilmStills).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ mode: 'fal', model: 'flux-pro' }), { silent: true });
+  });
+
+  it('sets the clip\'s end frame and references, and says what the renderer leaves out', async () => {
+    const { onPatch } = await show({ entry: { endFrame: 'close.png', clipReferences: [LAMP] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Render new clip' }));
+    const end = screen.getByLabelText('End frame');
+    expect(end).toHaveValue('close.png');
+    expect([...end.options].map((option) => option.textContent)).toEqual(['None', 'Opening', 'Closing']);
+    await chooseRenderer('grok');
+    expect(await screen.findByText('Renders without the end frame. This renderer takes no end frame.')).toBeInTheDocument();
+    expect(screen.getByText('Lamp · not sent')).toBeInTheDocument();
+    expect(screen.getByText(/uses the start frame as a guide/)).toBeInTheDocument();
+    fireEvent.change(end, { target: { value: '' } });
+    expect(onPatch).toHaveBeenLastCalledWith({ endFrame: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove reference Lamp' }));
+    expect(onPatch).toHaveBeenLastCalledWith({ clipReferences: [] });
+  });
+
+  it('makes a loop from the usable stills in the order they were tapped and hands back the saved script', async () => {
+    const work = { id: 'wr-1' };
+    mocks.createFilmFrameLoop.mockResolvedValue({ filename: 'loop.mp4', seconds: 4, work });
+    const onSaved = vi.fn();
+    await show({ onSaved });
+    fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
+    expect(screen.queryByRole('button', { name: /Old/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Opening, frame 1' }));
+    expect(screen.getByRole('button', { name: 'Make loop' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Opening' }));
+    fireEvent.change(screen.getByLabelText('Seconds per frame'), { target: { value: '0.25' } });
+    fireEvent.click(screen.getByLabelText('Back and forth'));
+    fireEvent.click(screen.getByRole('button', { name: 'Make loop' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(work, { id: REVISION.id, contentHash: REVISION.contentHash }));
+    expect(mocks.createFilmFrameLoop).toHaveBeenCalledWith('wr-1', 'shot-18', {
+      draftVersionId: REVISION.id, expectedContentHash: REVISION.contentHash, frames: ['close.png', 'open.png'], holdSec: 0.25, pingPong: true,
+    }, { silent: true });
+  });
+
+  it('asks for a second frame before a loop', async () => {
+    await show({ shot: SHOT });
+    fireEvent.click(screen.getByRole('button', { name: 'Make GIF loop' }));
+    expect(screen.getByText(/A loop needs two frames/)).toBeInTheDocument();
   });
 });

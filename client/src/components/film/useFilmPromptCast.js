@@ -9,11 +9,13 @@ const NONE = Object.freeze([]);
 const castOf = (data) => ({
   characters: Array.isArray(data?.characters) ? data.characters : NONE,
   places: Array.isArray(data?.places) ? data.places : NONE,
+  references: Array.isArray(data?.references) ? data.references : NONE,
 });
 
 /**
  * Read when `enabled`, and again when the Cast tab links or unlinks something (`castRevision` for own edits,
- * `catalog:refs-changed` for any other); `{ status: 'idle' | 'loading' | 'ready' | 'error', characters, places }`.
+ * `catalog:refs-changed` for any other); `{ status: 'idle' | 'loading' | 'ready' | 'error', characters, places, references }`,
+ * where `references` are the pictures a shot can send with a render.
  */
 export default function useFilmPromptCast(workId, enabled, castRevision = 0) {
   const [cast, setCast] = useState(null);
@@ -36,5 +38,5 @@ export default function useFilmPromptCast(workId, enabled, castRevision = 0) {
   // `request` toasts a refused pick; the cast shown stays as it was.
   const chooseGuide = useCallback(({ ingredientId, filename }) => chooseWorkCastGuideSheet(workId, { ingredientId, filename })
     .then((data) => setCast(castOf(data)), () => {}), [workId]);
-  return useMemo(() => ({ status, characters: cast?.characters ?? NONE, places: cast?.places ?? NONE, chooseGuide }), [status, cast, chooseGuide]);
+  return useMemo(() => ({ status, characters: cast?.characters ?? NONE, places: cast?.places ?? NONE, references: cast?.references ?? NONE, chooseGuide }), [status, cast, chooseGuide]);
 }

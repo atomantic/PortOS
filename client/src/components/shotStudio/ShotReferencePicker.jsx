@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { Search, X } from '../../icons';
-import MediaImage from '../../MediaImage';
-import Modal from '../../ui/Modal';
+import { Search, X } from '../icons';
+import MediaImage from '../MediaImage';
+import Modal from '../ui/Modal';
 
 const CATEGORIES = [
   { id: 'all', label: 'All' },
@@ -63,7 +63,7 @@ function ReferenceGallery({ references, label, tileProps, onFilterChange, childr
 }
 
 /** The gallery a shot's references are added from: every choice as a tile large enough to tell its sheets apart. */
-export default function SceneReferencePicker({ open, references, label, hint, onClose, tileProps, onFilterChange, children }) {
+export default function ShotReferencePicker({ open, references, label, hint, onClose, tileProps, onFilterChange, children }) {
   return (
     <Modal open={open} onClose={onClose} size="xl" usePortal
       panelClassName="bg-port-card border border-port-border rounded-xl flex flex-col" ariaLabel={label}>

@@ -308,8 +308,8 @@ router.get('/works/:id/synced-review', asyncHandler(async (req, res) => {
 
 // The cast a Film work composes prompts from: its bible merged with the Catalog cast linked in Film's Cast tab.
 router.get('/works/:id/cast', asyncHandler(async (req, res) => {
-  const { loadWorkCast } = await import('../services/writersRoom/workCast.js');
-  res.json(await loadWorkCast(req.params.id));
+  const { loadWorkCastReferences } = await import('../services/writersRoom/workCast.js');
+  res.json(await loadWorkCastReferences(req.params.id));
 }));
 
 // The director's pick among a cast member's photographic guide sheets; answers the fresh cast.

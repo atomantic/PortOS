@@ -13,6 +13,8 @@ const filmShotTagSchema = z.object({
   shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
   // false leaves the owner's house rules out of this render (#25770).
   houseRules: z.boolean().optional(),
+  // An end frame still becomes the shot's end frame when it has none.
+  frame: z.enum(['end']).optional(),
   // What the job was queued for: its `promptHash` (a clip's from #25114), and a clip's planned `seconds` and start `still`. "Retry failed" skips a job whose shot no longer matches.
   // A hand-picked start frame stays valid for collection while it is still usable on this shot.
   pinnedStill: z.boolean().optional(),

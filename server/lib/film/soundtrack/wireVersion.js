@@ -35,6 +35,7 @@ const SIGNAL_EFFECTS = new Set(['sync-fold', 'field-stack', 'raster-contour', 'c
 // Before v8 a peer lowered clip sound above 100% to 100%. Before v9 it dropped animated shot text, and before v10 its second line, timing, exit, style and design. Non-objects hold neither.
 function finishingShotVersion(shot) {
   if (!shot || typeof shot !== 'object' || Array.isArray(shot)) return 1;
+  if (['frameReferences', 'clipReferences', 'endFrame', 'endFramePrompt'].some((field) => shot[field] != null)) return 16;
   if (shot.keptStart != null) return 15;
   if (shot.transitionIn === 'signal-tune' || shot.transitionOut === 'signal-tune'
     || (Array.isArray(shot.glitches) && shot.glitches.some(g => g?.style === 'signal-tune' || g?.tuning != null || g?.wholeShot != null))) return 14;
