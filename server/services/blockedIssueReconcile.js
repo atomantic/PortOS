@@ -44,9 +44,17 @@ const LOOKUP_BATCH = 8;
 // glab's practical max page. The blocked-issue walk continues until a short
 // page and refuses a still-full page once GH_LIST_LIMIT rows are in hand.
 const GL_PER_PAGE = 100;
-// Cap concurrent forge CLI lookups and mutations to avoid secondary rate limits and subprocess spikes.
+// Cap concurrent forge CLI read lookups to avoid secondary rate limits and subprocess spikes.
 const FORGE_LOOKUP_CONCURRENCY = 5;
-const FORGE_MUTATION_CONCURRENCY = 5;
+
+/** True when a forge CLI error indicates a primary/secondary rate limit or quota pause. */
+function isForgeQuotaError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.code === 'GITHUB_QUOTA_WAIT' || Number.isFinite(err.retryAt)) return true;
+  const text = `${err.ghStderr || ''}\n${err.message || ''}`;
+  if (/rate limiting is not enabled/i.test(text)) return false;
+  return /rate limit exceeded|secondary rate limit|HTTP 429|too many requests/i.test(text);
+}
 
 /**
  * Parse the issue numbers named by a `Blocked by #N[, #M, ...]` line (an
@@ -157,6 +165,8 @@ async function getGithubBlockedState(repoPath, { repoSpec, apiHost, fullName }, 
  */
 async function listGitlabBlockedIssues(repoPath) {
   const blocked = [];
+  const seenIids = new Set();
+  let fetched = 0;
   const maxPages = Math.ceil(GH_LIST_LIMIT / GL_PER_PAGE);
   for (let page = 1; page <= maxPages; page += 1) {
     const { rows, reason } = await execGlabJson(
@@ -167,9 +177,17 @@ async function listGitlabBlockedIssues(repoPath) {
       console.error(`❌ blocked-issue-reconcile: glab issue list unavailable (${reason}) — skipping this cycle`);
       return null;
     }
-    blocked.push(...rows);
+    fetched += rows.length;
+    for (const row of rows) {
+      // Offset pagination can repeat an issue when newer issues shift between pages.
+      if (Number.isInteger(row?.iid)) {
+        if (seenIids.has(row.iid)) continue;
+        seenIids.add(row.iid);
+      }
+      blocked.push(row);
+    }
     if (rows.length < GL_PER_PAGE) return blocked;
-    if (blocked.length >= GH_LIST_LIMIT) break;
+    if (fetched >= GH_LIST_LIMIT) break;
   }
   console.warn(`⚠️ blocked-issue-reconcile: GitLab blocked-issue list is incomplete at the ${GH_LIST_LIMIT} cap — skipping this cycle`);
   return null;
@@ -282,32 +300,60 @@ export async function unblockIssues(ready, { forge, repoSpec, fullName, repoPath
   const execOpts = forge === 'github' ? await forgeExecOptionsOrSkip('blocked-issue-reconcile', repoPath, forgeAccount) : null;
   if (forge === 'github' && !execOpts) return 0;
 
-  const outcomes = await mapWithConcurrency(ready, FORGE_MUTATION_CONCURRENCY, async (issue) => {
+  let unblocked = 0;
+  const seen = new Set();
+  for (const issue of ready) {
     const number = String(issue.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
     const blockersList = issue.closedBlockers.map((n) => `#${n}`).join(', ');
     const commentBody = `Unblocking: every issue named in \`Blocked by\` (${blockersList}) is now closed. Removing the \`${BLOCKED_LABEL}\` label so this rejoins the claim queue.`;
 
-    let ok;
+    let ok = false;
+    let quotaHit = false;
     if (forge === 'github') {
       await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', commentBody], undefined, execOpts).catch((err) => {
         console.error(`❌ blocked-issue-reconcile: could not comment on #${number} in ${fullName}: ${err.message}`);
+        if (isForgeQuotaError(err)) quotaHit = true;
       });
+      if (quotaHit) {
+        console.log(`⏳ blocked-issue-reconcile: stopping unblocks in ${fullName} after forge rate limit`);
+        break;
+      }
       ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', BLOCKED_LABEL], undefined, execOpts)
         .then(() => true)
         .catch((err) => {
           console.error(`❌ blocked-issue-reconcile: could not unblock #${number} in ${fullName}: ${err.message}`);
+          if (isForgeQuotaError(err)) quotaHit = true;
           return false;
         });
     } else {
-      const noted = await execGlab(['issue', 'note', number, '--message', commentBody], repoPath).catch(() => null);
+      const noted = await execGlab(['issue', 'note', number, '--message', commentBody], repoPath, undefined, { rejectOnError: true })
+        .catch((err) => {
+          if (isForgeQuotaError(err)) quotaHit = true;
+          return null;
+        });
       if (noted === null) console.error(`❌ blocked-issue-reconcile: could not comment on #${number} in ${fullName}`);
-      const result = await execGlab(['issue', 'update', number, '--unlabel', BLOCKED_LABEL], repoPath).catch(() => null);
+      if (quotaHit) {
+        console.log(`⏳ blocked-issue-reconcile: stopping unblocks in ${fullName} after forge rate limit`);
+        break;
+      }
+      const result = await execGlab(['issue', 'update', number, '--unlabel', BLOCKED_LABEL], repoPath, undefined, { rejectOnError: true })
+        .catch((err) => {
+          if (isForgeQuotaError(err)) quotaHit = true;
+          return null;
+        });
       ok = result !== null;
       if (!ok) console.error(`❌ blocked-issue-reconcile: could not unblock #${number} in ${fullName}`);
     }
-    if (!ok) return false;
-    console.log(`🔓 blocked-issue-reconcile unblocked #${number} in ${fullName}: ${blockersList} closed`);
-    return true;
-  });
-  return outcomes.filter(Boolean).length;
+    if (quotaHit) {
+      console.log(`⏳ blocked-issue-reconcile: stopping unblocks in ${fullName} after forge rate limit`);
+      break;
+    }
+    if (ok) {
+      unblocked += 1;
+      console.log(`🔓 blocked-issue-reconcile unblocked #${number} in ${fullName}: ${blockersList} closed`);
+    }
+  }
+  return unblocked;
 }

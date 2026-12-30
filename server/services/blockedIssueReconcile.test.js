@@ -463,16 +463,39 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
     expect(state.ready.map((i) => i.number)).toEqual([50, 51, 53, 54, 55, 56, 57, 58, 59]);
   });
 
-  it('bounds concurrency, enforces comment-before-edit, and isolates failures in unblockIssues (GitHub)', async () => {
+  it('deduplicates overlapping issue numbers when moving GitLab pagination repeats an issue across pages', async () => {
+    getOriginInfo.mockResolvedValue({ isGithub: false, host: 'gitlab.com', fullName: 'group/proj' });
+    readOriginRemoteUrl.mockResolvedValue('git@gitlab.com:group/proj.git');
+    const page1 = Array.from({ length: 100 }, (_, i) => ({
+      iid: 100 + i,
+      title: `Blocked ${100 + i}`,
+      description: i === 99 ? 'Blocked by #10' : 'No blocker line',
+      web_url: `https://gitlab.com/group/proj/-/issues/${100 + i}`,
+    }));
+    // Offset pagination shifted: #199 reappears on page 2 alongside #200.
+    const page2 = [
+      { iid: 199, title: 'Blocked 199', description: 'Blocked by #10', web_url: 'https://gitlab.com/group/proj/-/issues/199' },
+      { iid: 200, title: 'Blocked 200', description: 'Blocked by #10', web_url: 'https://gitlab.com/group/proj/-/issues/200' },
+    ];
+    execGlabJsonMock
+      .mockResolvedValueOnce({ rows: page1, reason: 'ok' })
+      .mockResolvedValueOnce({ rows: page2, reason: 'ok' });
+    execGlabMock.mockResolvedValueOnce(JSON.stringify({ iid: 10, state: 'closed' }));
+
+    const state = await gatherBlockedIssueState('/repo');
+    expect(state.ready.map((i) => i.number)).toEqual([199, 200]);
+  });
+
+  it('keeps unblockIssues sequential, enforces comment-before-edit, deduplicates same-issue inputs, and stops on quota limits (GitHub)', async () => {
     const gate = createDeferredGate();
     const eventsByIssue = new Map();
     const record = (num, ev) => {
       if (!eventsByIssue.has(num)) eventsByIssue.set(num, []);
       eventsByIssue.get(num).push(ev);
     };
-    const ready = Array.from({ length: 8 }, (_, i) => ({
-      number: 70 + i,
-      title: `Issue ${70 + i}`,
+    const ready = [70, 71, 72, 73, 74, 70].map((number) => ({
+      number,
+      title: `Issue ${number}`,
       url: 'u',
       blockingNumbers: [10],
       closedBlockers: [10],
@@ -487,8 +510,8 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
         const op = args[1]; // 'comment' | 'edit'
         const num = Number(args[2]);
         record(num, `${op}:start`);
-        // Fail comment on #71 (still removes label and counts); fail edit on #74 (does not count).
-        const shouldReject = (op === 'comment' && num === 71) || (op === 'edit' && num === 74);
+        // Non-quota comment failure on #71 still removes label and counts; non-quota edit failure on #73 does not count.
+        const shouldReject = (op === 'comment' && num === 71) || (op === 'edit' && num === 73);
         return gate.track(shouldReject ? new Error(`fail ${op} #${num}`) : '', {
           reject: shouldReject,
           onEnd: () => record(num, `${op}:end`),
@@ -499,28 +522,51 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
       await gate.drain();
       const count = await promise;
 
-      expect(gate.peak).toBeGreaterThan(1);
-      expect(gate.peak).toBeLessThanOrEqual(5);
-      expect(count).toBe(7);
-      for (const issue of ready) {
-        expect(eventsByIssue.get(issue.number)).toEqual(['comment:start', 'comment:end', 'edit:start', 'edit:end']);
+      expect(gate.peak).toBe(1);
+      expect(count).toBe(4);
+      for (const num of [70, 71, 72, 73, 74]) {
+        expect(eventsByIssue.get(num)).toEqual(['comment:start', 'comment:end', 'edit:start', 'edit:end']);
       }
+
+      // Quota error on #71 comment skips #71 edit and stops before #72..#74.
+      const callsCommentLimit = [];
+      execGhMock.mockImplementation((args) => {
+        callsCommentLimit.push(`${args[1]}:#${args[2]}`);
+        if (args[1] === 'comment' && args[2] === '71') {
+          return Promise.reject(Object.assign(new Error('You have exceeded a secondary rate limit'), { status: 503, code: 'GITHUB_QUOTA_WAIT', retryAt: Date.now() + 60_000 }));
+        }
+        return Promise.resolve('');
+      });
+      expect(await unblockIssues(ready, ctx)).toBe(1);
+      expect(callsCommentLimit).toEqual(['comment:#70', 'edit:#70', 'comment:#71']);
+
+      // Quota error on #71 edit stops before #72..#74.
+      const callsEditLimit = [];
+      execGhMock.mockImplementation((args) => {
+        callsEditLimit.push(`${args[1]}:#${args[2]}`);
+        if (args[1] === 'edit' && args[2] === '71') {
+          return Promise.reject(new Error('HTTP 429: API rate limit exceeded'));
+        }
+        return Promise.resolve('');
+      });
+      expect(await unblockIssues(ready, ctx)).toBe(1);
+      expect(callsEditLimit).toEqual(['comment:#70', 'edit:#70', 'comment:#71', 'edit:#71']);
     } finally {
       errorSpy.mockRestore();
       logSpy.mockRestore();
     }
   });
 
-  it('bounds concurrency, enforces note-before-unlabel, and isolates failures in unblockIssues (GitLab)', async () => {
+  it('keeps unblockIssues sequential, enforces note-before-unlabel, deduplicates same-issue inputs, and stops on rate limits (GitLab)', async () => {
     const gate = createDeferredGate();
     const eventsByIssue = new Map();
     const record = (num, ev) => {
       if (!eventsByIssue.has(num)) eventsByIssue.set(num, []);
       eventsByIssue.get(num).push(ev);
     };
-    const ready = Array.from({ length: 8 }, (_, i) => ({
-      number: 90 + i,
-      title: `Issue ${90 + i}`,
+    const ready = [90, 91, 92, 93, 94, 90].map((number) => ({
+      number,
+      title: `Issue ${number}`,
       url: 'u',
       blockingNumbers: [10],
       closedBlockers: [10],
@@ -535,8 +581,8 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
         const op = args[1]; // 'note' | 'update'
         const num = Number(args[2]);
         record(num, `${op}:start`);
-        // Fail note on #92 (still unlabels and counts); fail update on #95 (does not count).
-        const result = (op === 'note' && num === 92) || (op === 'update' && num === 95) ? null : 'ok';
+        // Non-quota note failure on #92 still unlabels and counts; non-quota update failure on #93 does not count.
+        const result = (op === 'note' && num === 92) || (op === 'update' && num === 93) ? null : 'ok';
         return gate.track(result, { onEnd: () => record(num, `${op}:end`) });
       });
 
@@ -544,12 +590,31 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
       await gate.drain();
       const count = await promise;
 
-      expect(gate.peak).toBeGreaterThan(1);
-      expect(gate.peak).toBeLessThanOrEqual(5);
-      expect(count).toBe(7);
-      for (const issue of ready) {
-        expect(eventsByIssue.get(issue.number)).toEqual(['note:start', 'note:end', 'update:start', 'update:end']);
+      expect(gate.peak).toBe(1);
+      expect(count).toBe(4);
+      for (const num of [90, 91, 92, 93, 94]) {
+        expect(eventsByIssue.get(num)).toEqual(['note:start', 'note:end', 'update:start', 'update:end']);
       }
+
+      // HTTP 429 on #91 note skips #91 update and stops before #92..#94.
+      const callsNoteLimit = [];
+      execGlabMock.mockImplementation((args) => {
+        callsNoteLimit.push(`${args[1]}:#${args[2]}`);
+        if (args[1] === 'note' && args[2] === '91') return Promise.reject(new Error('HTTP 429 Too Many Requests'));
+        return Promise.resolve('ok');
+      });
+      expect(await unblockIssues(ready, ctx)).toBe(1);
+      expect(callsNoteLimit).toEqual(['note:#90', 'update:#90', 'note:#91']);
+
+      // HTTP 429 on #91 update stops before #92..#94.
+      const callsUpdateLimit = [];
+      execGlabMock.mockImplementation((args) => {
+        callsUpdateLimit.push(`${args[1]}:#${args[2]}`);
+        if (args[1] === 'update' && args[2] === '91') return Promise.reject(new Error('HTTP 429 Too Many Requests'));
+        return Promise.resolve('ok');
+      });
+      expect(await unblockIssues(ready, ctx)).toBe(1);
+      expect(callsUpdateLimit).toEqual(['note:#90', 'update:#90', 'note:#91', 'update:#91']);
     } finally {
       errorSpy.mockRestore();
       logSpy.mockRestore();

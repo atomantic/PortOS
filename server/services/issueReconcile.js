@@ -60,9 +60,17 @@ const GH_LIST_LIMIT = 200;
 const GL_PER_PAGE = 100;
 const MERGED_LOOKUP_LIMIT = 20;
 const UNCOVERED_ISSUE_LIMIT = 25;
-// Cap concurrent forge CLI lookups and mutations to avoid secondary rate limits and subprocess spikes.
+// Cap concurrent forge CLI read lookups to avoid secondary rate limits and subprocess spikes.
 const FORGE_LOOKUP_CONCURRENCY = 5;
-const FORGE_MUTATION_CONCURRENCY = 5;
+
+/** True when a forge CLI error indicates a primary/secondary rate limit or quota pause. */
+function isForgeQuotaError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.code === 'GITHUB_QUOTA_WAIT' || Number.isFinite(err.retryAt)) return true;
+  const text = `${err.ghStderr || ''}\n${err.message || ''}`;
+  if (/rate limiting is not enabled/i.test(text)) return false;
+  return /rate limit exceeded|secondary rate limit|HTTP 429|too many requests/i.test(text);
+}
 const GH_MERGED_FIELDS = 'number,headRefName,body,url,mergedAt';
 // `gh pr list` orders by creation, which cannot bound when an omitted PR merged.
 const GH_MERGED_WINDOW_QUERY = 'query($owner:String!,$repo:String!,$after:String){repository(owner:$owner,name:$repo){'
@@ -831,29 +839,44 @@ export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullN
   if (forge !== 'github' || !repoSpec || !abandoned?.length) return 0;
   const execOpts = await forgeExecOptionsOrSkip('issue-reconcile', repoPath, forgeAccount);
   if (!execOpts) return 0;
-  const outcomes = await mapWithConcurrency(abandoned, FORGE_MUTATION_CONCURRENCY, async (issue) => {
+  let released = 0;
+  const seen = new Set();
+  for (const issue of abandoned) {
     const number = String(issue.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
     const isReservation = issue.state === 'RESERVED';
     const note = isReservation
       ? reservationReleaseNote(issue)
       : `Releasing the \`${IN_PROGRESS_LABEL}\` claim: this issue has had no linked pull request, no claim branch, and no activity for ${issue.staleDays} days. It is back in the queue — comment again to pick it up.`;
     const unassign = issue.assignees.flatMap((login) => ['--remove-assignee', login]);
+    let quotaHit = false;
     const ok = await execGh(['issue', 'edit', number, '--repo', repoSpec,
       '--remove-label', IN_PROGRESS_LABEL, ...unassign], undefined, execOpts)
       .then(() => true)
       .catch((err) => {
         console.error(`❌ issue-reconcile: could not release abandoned #${number} in ${fullName}: ${err.message}`);
+        if (isForgeQuotaError(err)) quotaHit = true;
         return false;
       });
-    if (!ok) return false;
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping abandoned claim releases in ${fullName} after forge rate limit`);
+      break;
+    }
+    if (!ok) continue;
+    released += 1;
     console.log(`🔓 issue-reconcile released #${number} in ${fullName}: ${isReservation ? 'reservation' : 'claim'} stale ${issue.staleDays}d, ${isReservation ? 'never claimed' : 'nothing shipped'}`);
     await execGh(['issue', 'comment', number, '--repo', repoSpec, '--body', note], undefined, execOpts)
       .catch((err) => {
         console.log(`⏭️ issue-reconcile: released #${number} in ${fullName} but could not comment: ${err.message}`);
+        if (isForgeQuotaError(err)) quotaHit = true;
       });
-    return true;
-  });
-  return outcomes.filter(Boolean).length;
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping abandoned claim releases in ${fullName} after forge rate limit`);
+      break;
+    }
+  }
+  return released;
 }
 
 /**
@@ -870,25 +893,40 @@ export async function releaseClosedClaims(closed, { forge, repoSpec, fullName, r
   if (!Array.isArray(closed) || !closed.length) return 0;
   const execOpts = forge === 'github' ? await forgeExecOptionsOrSkip('issue-reconcile', repoPath, forgeAccount) : null;
   if (forge === 'github' && !execOpts) return 0;
-  const outcomes = await mapWithConcurrency(closed, FORGE_MUTATION_CONCURRENCY, async (issue) => {
+  let released = 0;
+  const seen = new Set();
+  for (const issue of closed) {
     const number = String(issue.number);
+    if (seen.has(number)) continue;
+    seen.add(number);
     let ok = false;
+    let quotaHit = false;
     if (forge === 'github' && repoSpec) {
       ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', IN_PROGRESS_LABEL], undefined, execOpts)
         .then(() => true)
         .catch((err) => {
           console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}: ${err.message}`);
+          if (isForgeQuotaError(err)) quotaHit = true;
           return false;
         });
     } else if (forge === 'gitlab' && repoPath) {
-      ok = (await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath).catch(() => null)) !== null;
+      ok = await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath, undefined, { rejectOnError: true })
+        .then((res) => res !== null)
+        .catch((err) => {
+          if (isForgeQuotaError(err)) quotaHit = true;
+          return false;
+        });
       if (!ok) console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}`);
     }
-    if (!ok) return false;
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping closed claim releases in ${fullName} after forge rate limit`);
+      break;
+    }
+    if (!ok) continue;
+    released += 1;
     console.log(`🔓 issue-reconcile released closed #${number} in ${fullName}: removed stale \`${IN_PROGRESS_LABEL}\` label`);
-    return true;
-  });
-  return outcomes.filter(Boolean).length;
+  }
+  return released;
 }
 
 /** The comment posted after an expired reservation's `in-progress` label is removed, on either forge. */
@@ -907,23 +945,44 @@ function reservationReleaseNote(issue) {
  */
 async function releaseGitlabReservations(abandoned, { fullName, repoPath }) {
   if (!repoPath || !abandoned?.length) return 0;
-  const outcomes = await mapWithConcurrency(abandoned, FORGE_MUTATION_CONCURRENCY, async (issue) => {
+  let released = 0;
+  const seen = new Set();
+  for (const issue of abandoned) {
     const number = String(issue.number);
     if (issue.state !== 'RESERVED') {
       console.log(`⏭️ issue-reconcile: not releasing #${number} in ${fullName}: only an expired reservation is released on GitLab (state ${issue.state})`);
-      return false;
+      continue;
     }
-    const unlabeled = await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath).catch(() => null);
+    if (seen.has(number)) continue;
+    seen.add(number);
+    let quotaHit = false;
+    const unlabeled = await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath, undefined, { rejectOnError: true })
+      .catch((err) => {
+        if (isForgeQuotaError(err)) quotaHit = true;
+        return null;
+      });
     if (unlabeled === null) {
       console.error(`❌ issue-reconcile: could not release expired reservation #${number} in ${fullName}`);
-      return false;
+      if (quotaHit) {
+        console.log(`⏳ issue-reconcile: stopping reservation releases in ${fullName} after forge rate limit`);
+        break;
+      }
+      continue;
     }
-    const noted = await execGlab(['issue', 'note', number, '--message', reservationReleaseNote(issue)], repoPath).catch(() => null);
+    const noted = await execGlab(['issue', 'note', number, '--message', reservationReleaseNote(issue)], repoPath, undefined, { rejectOnError: true })
+      .catch((err) => {
+        if (isForgeQuotaError(err)) quotaHit = true;
+        return null;
+      });
     if (noted === null) console.error(`❌ issue-reconcile: could not comment on released reservation #${number} in ${fullName}`);
+    released += 1;
     console.log(`🔓 issue-reconcile released #${number} in ${fullName}: reservation stale ${issue.staleDays}d, never claimed`);
-    return true;
-  });
-  return outcomes.filter(Boolean).length;
+    if (quotaHit) {
+      console.log(`⏳ issue-reconcile: stopping reservation releases in ${fullName} after forge rate limit`);
+      break;
+    }
+  }
+  return released;
 }
 
 /**

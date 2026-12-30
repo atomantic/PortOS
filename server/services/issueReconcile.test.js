@@ -1933,19 +1933,24 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
     expect(gathered.issues.map((i) => i.mergedPr?.number)).toEqual([900, 901, 902, 903, 904, 905, 906, 907]);
   });
 
-  it('bounds concurrency, enforces edit-before-comment, and isolates failures in releaseAbandonedClaims (GitHub)', async () => {
+  it('keeps releaseAbandonedClaims sequential, enforces edit-before-comment, deduplicates same-issue inputs, and isolates non-quota failures (GitHub)', async () => {
     const gate = createDeferredGate();
     const eventsByIssue = new Map();
     const record = (num, ev) => {
       if (!eventsByIssue.has(num)) eventsByIssue.set(num, []);
       eventsByIssue.get(num).push(ev);
     };
-    const abandoned = Array.from({ length: 8 }, (_, i) => ({
-      number: 300 + i,
-      assignees: i % 2 === 0 ? [`vol${i}`] : [],
-      state: i % 2 === 0 ? 'ABANDONED' : 'RESERVED',
-      staleDays: 20,
-    }));
+    const abandoned = [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        number: 300 + i,
+        assignees: i % 2 === 0 ? [`vol${i}`] : [],
+        state: i % 2 === 0 ? 'ABANDONED' : 'RESERVED',
+        staleDays: 20,
+      })),
+      // Duplicate of #300 and #301 — must be skipped without duplicate writes/comments.
+      { number: 300, assignees: ['vol0'], state: 'ABANDONED', staleDays: 20 },
+      { number: 301, assignees: [], state: 'RESERVED', staleDays: 20 },
+    ];
     const ctx = { forge: 'github', repoSpec: 'github.com/o/r', fullName: 'o/r', repoPath: '/repo' };
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1955,8 +1960,8 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
         const op = argv[1]; // 'edit' | 'comment'
         const num = Number(argv[2]);
         record(num, `${op}:start`);
-        // Fail edit on #302 (should skip comment and not count); fail comment on #305 (should still count).
-        const shouldReject = (op === 'edit' && num === 302) || (op === 'comment' && num === 305);
+        // Fail edit on #302 (should skip comment and not count); fail comment on #304 (should still count).
+        const shouldReject = (op === 'edit' && num === 302) || (op === 'comment' && num === 304);
         return gate.track(shouldReject ? new Error(`fail ${op} #${num}`) : '', {
           reject: shouldReject,
           onEnd: () => record(num, `${op}:end`),
@@ -1967,14 +1972,12 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
       await gate.drain();
       const count = await promise;
 
-      expect(gate.peak).toBeGreaterThan(1);
-      expect(gate.peak).toBeLessThanOrEqual(5);
-      // 7 of 8 released (#302 failed edit, #305 still counted despite comment failure).
-      expect(count).toBe(7);
+      expect(gate.peak).toBe(1);
+      // 5 of 6 unique issues released (#302 failed edit, #304 still counted despite comment failure).
+      expect(count).toBe(5);
       expect(eventsByIssue.get(302)).toEqual(['edit:start', 'edit:end']);
-      for (const issue of abandoned) {
-        if (issue.number === 302) continue;
-        expect(eventsByIssue.get(issue.number)).toEqual(['edit:start', 'edit:end', 'comment:start', 'comment:end']);
+      for (const num of [300, 301, 303, 304, 305]) {
+        expect(eventsByIssue.get(num)).toEqual(['edit:start', 'edit:end', 'comment:start', 'comment:end']);
       }
     } finally {
       errorSpy.mockRestore();
@@ -1982,53 +1985,118 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
     }
   });
 
-  it('bounds concurrency and isolates failures in releaseClosedClaims (GitHub and GitLab)', async () => {
-    const ghGate = createDeferredGate();
-    const closed = Array.from({ length: 8 }, (_, i) => ({ number: 400 + i }));
-    const ghCtx = { forge: 'github', repoSpec: 'github.com/o/r', fullName: 'o/r', repoPath: '/repo' };
-    const glCtx = { forge: 'gitlab', repoSpec: null, fullName: 'g/p', repoPath: '/repo' };
+  it('stops releaseAbandonedClaims immediately after first quota or secondary rate-limit response (GitHub)', async () => {
+    const abandoned = [310, 311, 312, 313].map((number) => ({
+      number,
+      assignees: ['vol'],
+      state: 'ABANDONED',
+      staleDays: 20,
+    }));
+    const ctx = { forge: 'github', repoSpec: 'github.com/o/r', fullName: 'o/r', repoPath: '/repo' };
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
+      // Case 1: secondary rate limit on #311 edit stops before #311 comment and #312/#313.
+      const callsEditLimit = [];
       execGh.mockImplementation((argv) => {
-        const num = Number(argv[2]);
-        const fail = num === 403;
-        return ghGate.track(fail ? new Error('HTTP 500') : '', { reject: fail });
+        callsEditLimit.push(`${argv[1]}:#${argv[2]}`);
+        if (argv[1] === 'edit' && argv[2] === '311') {
+          return Promise.reject(Object.assign(new Error('HTTP 403: You have exceeded a secondary rate limit'), { status: 503, code: 'GITHUB_QUOTA_WAIT', retryAt: Date.now() + 60_000 }));
+        }
+        return Promise.resolve('');
       });
+      expect(await releaseAbandonedClaims(abandoned, ctx)).toBe(1);
+      expect(callsEditLimit).toEqual(['edit:#310', 'comment:#310', 'edit:#311']);
 
-      const ghPromise = releaseClosedClaims(closed, ghCtx);
-      await ghGate.drain();
-      expect(await ghPromise).toBe(7);
-      expect(ghGate.peak).toBeGreaterThan(1);
-      expect(ghGate.peak).toBeLessThanOrEqual(5);
-
-      const glGate = createDeferredGate();
-      execGlab.mockImplementation((argv) => {
-        const num = Number(argv[2]);
-        return glGate.track(num === 404 ? null : '');
+      // Case 2: quota error on #311 comment keeps #311 counted (edit succeeded) and stops before #312/#313.
+      const callsCommentLimit = [];
+      execGh.mockImplementation((argv) => {
+        callsCommentLimit.push(`${argv[1]}:#${argv[2]}`);
+        if (argv[1] === 'comment' && argv[2] === '311') {
+          return Promise.reject(new Error('HTTP 429: API rate limit exceeded'));
+        }
+        return Promise.resolve('');
       });
-
-      const glPromise = releaseClosedClaims(closed, glCtx);
-      await glGate.drain();
-      expect(await glPromise).toBe(7);
-      expect(glGate.peak).toBeGreaterThan(1);
-      expect(glGate.peak).toBeLessThanOrEqual(5);
+      expect(await releaseAbandonedClaims(abandoned, ctx)).toBe(2);
+      expect(callsCommentLimit).toEqual(['edit:#310', 'comment:#310', 'edit:#311', 'comment:#311']);
     } finally {
       errorSpy.mockRestore();
       logSpy.mockRestore();
     }
   });
 
-  it('bounds concurrency, enforces unlabel-before-note, and isolates failures in releaseGitlabReservations', async () => {
+  it('keeps releaseClosedClaims sequential, deduplicates same-issue inputs, isolates non-quota failures, and stops on quota limits (GitHub and GitLab)', async () => {
+    const ghGate = createDeferredGate();
+    const closed = [400, 401, 402, 403, 404, 401].map((number) => ({ number }));
+    const ghCtx = { forge: 'github', repoSpec: 'github.com/o/r', fullName: 'o/r', repoPath: '/repo' };
+    const glCtx = { forge: 'gitlab', repoSpec: null, fullName: 'g/p', repoPath: '/repo' };
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const ghSeen = [];
+      execGh.mockImplementation((argv) => {
+        const num = Number(argv[2]);
+        ghSeen.push(num);
+        const fail = num === 403;
+        return ghGate.track(fail ? new Error('HTTP 500') : '', { reject: fail });
+      });
+
+      const ghPromise = releaseClosedClaims(closed, ghCtx);
+      await ghGate.drain();
+      expect(await ghPromise).toBe(4);
+      expect(ghGate.peak).toBe(1);
+      expect(ghSeen).toEqual([400, 401, 402, 403, 404]);
+
+      const glGate = createDeferredGate();
+      const glSeen = [];
+      execGlab.mockImplementation((argv) => {
+        const num = Number(argv[2]);
+        glSeen.push(num);
+        return glGate.track(num === 402 ? null : '');
+      });
+
+      const glPromise = releaseClosedClaims(closed, glCtx);
+      await glGate.drain();
+      expect(await glPromise).toBe(4);
+      expect(glGate.peak).toBe(1);
+      expect(glSeen).toEqual([400, 401, 402, 403, 404]);
+
+      // Quota stop on GitHub.
+      const ghQuotaCalls = [];
+      execGh.mockImplementation((argv) => {
+        ghQuotaCalls.push(Number(argv[2]));
+        if (argv[2] === '401') return Promise.reject(Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT', retryAt: Date.now() + 30_000 }));
+        return Promise.resolve('');
+      });
+      expect(await releaseClosedClaims(closed, ghCtx)).toBe(1);
+      expect(ghQuotaCalls).toEqual([400, 401]);
+
+      // Quota stop on GitLab (HTTP 429).
+      const glQuotaCalls = [];
+      execGlab.mockImplementation((argv) => {
+        glQuotaCalls.push(Number(argv[2]));
+        if (argv[2] === '401') return Promise.reject(new Error('HTTP 429 Too Many Requests'));
+        return Promise.resolve('');
+      });
+      expect(await releaseClosedClaims(closed, glCtx)).toBe(1);
+      expect(glQuotaCalls).toEqual([400, 401]);
+    } finally {
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
+    }
+  });
+
+  it('keeps releaseGitlabReservations sequential, enforces unlabel-before-note, deduplicates same-issue inputs, and stops on rate limits', async () => {
     const gate = createDeferredGate();
     const eventsByIssue = new Map();
     const record = (num, ev) => {
       if (!eventsByIssue.has(num)) eventsByIssue.set(num, []);
       eventsByIssue.get(num).push(ev);
     };
-    const abandoned = Array.from({ length: 8 }, (_, i) => ({
-      number: 500 + i,
+    const abandoned = [500, 501, 502, 503, 500].map((number) => ({
+      number,
       assignees: [],
       state: 'RESERVED',
       staleDays: 21,
@@ -2042,8 +2110,8 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
         const op = argv[1]; // 'update' | 'note'
         const num = Number(argv[2]);
         record(num, `${op}:start`);
-        // Fail unlabel on #501 (must skip note and not count); fail note on #506 (must still count).
-        const result = (op === 'update' && num === 501) || (op === 'note' && num === 506) ? null : 'ok';
+        // Fail unlabel on #501 (must skip note and not count); fail note on #502 (must still count).
+        const result = (op === 'update' && num === 501) || (op === 'note' && num === 502) ? null : 'ok';
         return gate.track(result, { onEnd: () => record(num, `${op}:end`) });
       });
 
@@ -2051,14 +2119,32 @@ describe('bounded concurrency, per-issue ordering, and error isolation', () => {
       await gate.drain();
       const count = await promise;
 
-      expect(gate.peak).toBeGreaterThan(1);
-      expect(gate.peak).toBeLessThanOrEqual(5);
-      expect(count).toBe(7);
+      expect(gate.peak).toBe(1);
+      expect(count).toBe(3);
       expect(eventsByIssue.get(501)).toEqual(['update:start', 'update:end']);
-      for (const issue of abandoned) {
-        if (issue.number === 501) continue;
-        expect(eventsByIssue.get(issue.number)).toEqual(['update:start', 'update:end', 'note:start', 'note:end']);
+      for (const num of [500, 502, 503]) {
+        expect(eventsByIssue.get(num)).toEqual(['update:start', 'update:end', 'note:start', 'note:end']);
       }
+
+      // Quota stop on GitLab 429 during update skips note and remaining issues.
+      const callsUpdateLimit = [];
+      execGlab.mockImplementation((argv) => {
+        callsUpdateLimit.push(`${argv[1]}:#${argv[2]}`);
+        if (argv[1] === 'update' && argv[2] === '501') return Promise.reject(new Error('HTTP 429 Too Many Requests'));
+        return Promise.resolve('ok');
+      });
+      expect(await releaseAbandonedClaims(abandoned, ctx)).toBe(1);
+      expect(callsUpdateLimit).toEqual(['update:#500', 'note:#500', 'update:#501']);
+
+      // Quota stop on GitLab 429 during note keeps #501 counted and stops before #502/#503.
+      const callsNoteLimit = [];
+      execGlab.mockImplementation((argv) => {
+        callsNoteLimit.push(`${argv[1]}:#${argv[2]}`);
+        if (argv[1] === 'note' && argv[2] === '501') return Promise.reject(new Error('HTTP 429 Too Many Requests'));
+        return Promise.resolve('ok');
+      });
+      expect(await releaseAbandonedClaims(abandoned, ctx)).toBe(2);
+      expect(callsNoteLimit).toEqual(['update:#500', 'note:#500', 'update:#501', 'note:#501']);
     } finally {
       errorSpy.mockRestore();
       logSpy.mockRestore();
