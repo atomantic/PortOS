@@ -132,13 +132,14 @@ export default function ProviderModelAccess({ catalog, value, onChange, configur
                   className="px-2 py-1 text-xs bg-port-bg border border-port-border rounded-sm text-port-text"
                 >Clear</button>
               </div>
-              {/* One Tab stop for the whole list: the roving `tabIndex` below puts it on `tabStop`, and the arrow keys move within. */}
+              {/* One Tab stop for the whole list: the roving `tabIndex` below puts it on `tabStop`, and the arrow keys move within.
+                  `relative` keeps the rows' `sr-only` text inside this scroll box, so it cannot stretch the drawer. */}
               <div
                 role="group"
                 aria-label="Catalog models: the up and down arrow keys move between them"
                 onKeyDown={onRovingListKeyDown}
                 onFocus={(event) => { const model = event.target.dataset.model; if (model) setActiveModel(model); }}
-                className="max-h-64 overflow-y-auto border border-port-border rounded-lg divide-y divide-port-border"
+                className="relative max-h-64 overflow-y-auto border border-port-border rounded-lg divide-y divide-port-border"
               >
                 {sortedCatalog.map(model => (
                   <button
