@@ -11,13 +11,14 @@ const ciProof = vi.fn();
 const ciApply = vi.fn();
 const checkPassword = vi.fn();
 const recordLoginFailure = vi.fn();
+const clearLoginFailures = vi.fn();
+const isLoginRateLimited = vi.fn();
 vi.mock('../services/requiredCiMigrationReview.js', () => ({
   proposeRequiredCiMigration: ciProof,
   approveRequiredCiMigration: ciApply,
 }));
 vi.mock('../services/auth.js', () => ({
-  isLoginRateLimited: () => false, verifyPassword: checkPassword, recordLoginFailure,
-  clearLoginFailures: () => {},
+  isLoginRateLimited, verifyPassword: checkPassword, recordLoginFailure, clearLoginFailures,
 }));
 const MAX_REVIEW_QUEUE_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -31,6 +32,7 @@ vi.mock('../services/reviewQueue.js', () => ({
 }));
 
 const { default: routes } = await import('./review.js');
+const { reviewEvents } = await import('../services/review.js');
 
 const makeApp = (auth) => {
   const app = express();
@@ -43,6 +45,8 @@ const makeApp = (auth) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  checkPassword.mockReset();
+  isLoginRateLimited.mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -141,6 +145,28 @@ describe('POST /api/review/queue/triage', () => {
   });
 });
 
+describe('POST /api/review/queue/promote-ask', () => {
+  const promote = (body) => request(makeApp()).post('/api/review/queue/promote-ask').send(body);
+
+  it('announces the queue change after a promotion', async () => {
+    promoteAskQueueItem.mockResolvedValue({ promoted: true });
+
+    const response = await promote({ id: 'ask:a1', target: 'goal', goalId: 'example-goal' });
+
+    expect(response.body).toEqual({ promoted: true });
+    expect(promoteAskQueueItem).toHaveBeenCalledWith('ask:a1', 'goal', 'example-goal');
+    expect(reviewEvents.emit).toHaveBeenCalledExactlyOnceWith('queue:changed');
+  });
+
+  it('announces nothing for an invalid request', async () => {
+    const response = await promote({ id: 'ask:a1', target: 'goal' });
+
+    expect(response.status).toBe(400);
+    expect(promoteAskQueueItem).not.toHaveBeenCalled();
+    expect(reviewEvents.emit).not.toHaveBeenCalled();
+  });
+});
+
 describe('required check migration authority', () => {
   const owner = { enabled: true, authenticated: true, method: 'session', sessionId: 'owner-session' };
   const proposal = {
@@ -161,15 +187,36 @@ describe('required check migration authority', () => {
     expect(ciApply).not.toHaveBeenCalled();
   });
 
+  // Each case changes exactly one thing about a request that is otherwise accepted.
   it.each([
-    ['auth-off localhost', { enabled: false }, false],
-    ['agent key', { ...owner, sessionLabel: 'agent-key' }, false],
-    ['peer', { ...owner, method: 'peer' }, false],
-    ['Bearer', owner, true],
-  ])('refuses approval from %s', async (_source, auth, bearer) => {
-    const req = request(makeApp(auth)).post(`${path}/apply`).set('Cookie', 'session=mock');
+    ['no auth context', { auth: null }],
+    ['auth turned off', { auth: { ...owner, enabled: false } }],
+    ['an unauthenticated request', { auth: { ...owner, authenticated: false } }],
+    ['a peer', { auth: { ...owner, method: 'peer' } }],
+    ['a missing session id', { auth: { ...owner, sessionId: undefined } }],
+    ['a labelled session', { auth: { ...owner, sessionLabel: 'agent-key' } }],
+    ['a Bearer header', { bearer: true }],
+    ['a missing Cookie header', { cookie: false }],
+  ])('refuses approval from %s', async (_source, { auth = owner, bearer = false, cookie = true }) => {
+    checkPassword.mockResolvedValue(true);
+    const req = request(makeApp(auth ?? undefined)).post(`${path}/apply`);
+    if (cookie) req.set('Cookie', 'session=mock');
     if (bearer) req.set('Authorization', 'Bearer mock');
-    expect((await req.send(approval)).status).toBe(403);
+    const response = await req.send(approval);
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe('CI_CHECK_OWNER_REQUIRED');
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(ciApply).not.toHaveBeenCalled();
+  });
+
+  it('rate limits before checking the password or approving', async () => {
+    isLoginRateLimited.mockReturnValue(true);
+    checkPassword.mockResolvedValue(true);
+    const response = await request(makeApp(owner)).post(`${path}/apply`).set('Cookie', 'session=mock').send(approval);
+    expect(response.status).toBe(429);
+    expect(response.body.code).toBe('AUTH_RATE_LIMITED');
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(clearLoginFailures).not.toHaveBeenCalled();
     expect(ciApply).not.toHaveBeenCalled();
   });
 
@@ -179,10 +226,13 @@ describe('required check migration authority', () => {
     checkPassword.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     expect((await apply()).status).toBe(403);
     expect(recordLoginFailure).toHaveBeenCalledTimes(1);
+    expect(clearLoginFailures).not.toHaveBeenCalled();
     expect(ciApply).not.toHaveBeenCalled();
     ciApply.mockResolvedValueOnce({ applied: true });
     expect((await apply()).body).toEqual({ applied: true });
     expect(ciApply).toHaveBeenCalledWith(approval.notificationId, approval.revision);
+    expect(clearLoginFailures).toHaveBeenCalledTimes(1);
+    expect(recordLoginFailure).toHaveBeenCalledTimes(1);
   });
 
   it('does not accept caller-supplied rules or duplicate replacement names', async () => {
