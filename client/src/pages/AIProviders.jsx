@@ -339,6 +339,7 @@ export default function AIProviders() {
     if (result) {
       providerListRevision.current.mutation += 1;
       setActiveProviderId(id);
+      toast.success(`${providers.find(p => p.id === id)?.name || 'Provider'} is now the default`);
     }
   };
 
@@ -353,12 +354,14 @@ export default function AIProviders() {
   // Removed in place. A mode of a grouped card is the exception: the server owns
   // the grouping (`executionModes`), so removing one re-reads to regroup.
   const handleDelete = (id) => mutateProvider(id, async () => {
+    const name = providers.find(p => p.id === id)?.name || 'Provider';
     try {
       await deleteProvider(id);
     } catch {
       return; // apiCore already reported the failure.
     }
     if (!observationMounted.current) return;
+    toast.success(`${name} deleted`);
     const groupedMode = providers.some(p => p.id !== id && (p.executionModes || []).some(mode => mode.id === id));
     if (groupedMode || providers.find(p => p.id === id)?.executionModes?.length > 1) {
       await loadData();
@@ -395,8 +398,11 @@ export default function AIProviders() {
     if (!observationMounted.current) return;
     // Only `enabled` is patched: the response is a bare record without the
     // list-only fields (`executionModes`, `prerequisitesMet`, codex account).
+    // The toast names the state the server stored, not the one requested.
+    const nowEnabled = typeof updated?.enabled === 'boolean' ? updated.enabled : !provider.enabled;
     providerListRevision.current.mutation += 1;
-    setProviders(prev => prev.map(p => (p.id === provider.id ? { ...p, enabled: typeof updated?.enabled === 'boolean' ? updated.enabled : !provider.enabled } : p)));
+    setProviders(prev => prev.map(p => (p.id === provider.id ? { ...p, enabled: nowEnabled } : p)));
+    toast.success(`${provider.name} ${nowEnabled ? 'enabled' : 'disabled'}`);
   });
 
   // llama.cpp (and similar local daemons) answer as a single model id — the

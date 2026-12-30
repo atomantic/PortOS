@@ -80,6 +80,7 @@ export default function ProviderCardActions({
       {isLaunchableTuiProvider(shellProvider) && (
         <ShellLaunchControl
           provider={shellProvider}
+          displayName={displayName}
           apps={apps}
           onLaunch={(cwd) => navigate(shellLaunchPath(shellProvider.id, cwd))}
         />
@@ -88,6 +89,7 @@ export default function ProviderCardActions({
       <button
         onClick={() => onTest(provider.id)}
         disabled={testResult?.testing || !subscriptionReady}
+        aria-label={`${testResult?.testing ? 'Testing...' : 'Test'} ${displayName}`}
         className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors disabled:opacity-50"
       >
         {testResult?.testing ? 'Testing...' : 'Test'}
@@ -101,6 +103,7 @@ export default function ProviderCardActions({
 
       <ProviderModeActions
         provider={provider}
+        displayName={displayName}
         modes={modes}
         unified={unified}
         isCardDefault={isCardDefault}
@@ -117,6 +120,7 @@ export default function ProviderCardActions({
           onClick={() => onAddTuiMode(provider)}
           disabled={addingTuiMode}
           title={`Add the interactive (TUI) mode of ${displayName}, using its existing command and connection`}
+          aria-label={`${addingTuiMode ? 'Adding…' : 'Add interactive mode'} ${displayName}`}
           className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors disabled:opacity-50"
         >
           <Terminal size={14} />
@@ -131,6 +135,7 @@ export default function ProviderCardActions({
 
 function ProviderModeActions({
   provider,
+  displayName,
   modes,
   unified,
   isCardDefault,
@@ -146,26 +151,32 @@ function ProviderModeActions({
           type="button"
           onClick={() => onSetActive(provider.id)}
           disabled={!subscriptionReady}
+          aria-label={`Set Default ${displayName}`}
           className="port-btn port-btn-tint px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded"
         >
           Set Default
         </button>
       )}
 
-      {unified && modes.map(mode => (
-        <span key={mode.id} className="inline-flex flex-wrap items-center gap-2">
-          {provider.enabled && (
-            <button
-              type="button"
-              onClick={() => onSetActive(mode.id)}
-              disabled={mode.id === activeProviderId || !codexModeReady(mode)}
-              className="port-btn port-btn-tint px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded disabled:opacity-50"
-            >
-              {mode.id === activeProviderId ? `${mode.type.toUpperCase()} default` : `Set ${mode.type.toUpperCase()} default`}
-            </button>
-          )}
-        </span>
-      ))}
+      {unified && modes.map(mode => {
+        const isActive = mode.id === activeProviderId;
+        const label = isActive ? `${mode.type.toUpperCase()} default` : `Set ${mode.type.toUpperCase()} default`;
+        return (
+          <span key={mode.id} className="inline-flex flex-wrap items-center gap-2">
+            {provider.enabled && (
+              <button
+                type="button"
+                onClick={() => onSetActive(mode.id)}
+                disabled={isActive || !codexModeReady(mode)}
+                aria-label={`${label} ${mode.name}`}
+                className="port-btn port-btn-tint px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded disabled:opacity-50"
+              >
+                {label}
+              </button>
+            )}
+          </span>
+        );
+      })}
     </>
   );
 }
@@ -196,12 +207,12 @@ const SHELL_LAUNCH_CLASS = 'flex items-center gap-1.5 px-3 py-1.5 pointer-coarse
 // Picking a managed app IS the launch, so the select's empty value is a prompt,
 // never a destination. With no app that has a repo path (still loading, failed,
 // or none registered) it degrades to the plain home-folder launch.
-function ShellLaunchControl({ provider, apps, onLaunch }) {
+function ShellLaunchControl({ provider, displayName, apps, onLaunch }) {
   const title = `Launch TUI in Shell: ${provider.tuiCommandLine}`;
   const launchable = apps.filter(app => app.repoPath && !app.archived);
   if (launchable.length === 0) {
     return (
-      <Link to={shellLaunchPath(provider.id)} className={SHELL_LAUNCH_CLASS} title={title}>
+      <Link to={shellLaunchPath(provider.id)} className={SHELL_LAUNCH_CLASS} title={title} aria-label={`Launch in Shell ${displayName}`}>
         <Terminal size={14} />
         Launch in Shell
       </Link>
@@ -214,7 +225,7 @@ function ShellLaunchControl({ provider, apps, onLaunch }) {
         apps={launchable}
         value=""
         label={null}
-        ariaLabel="Launch in Shell in app"
+        ariaLabel={`Launch in Shell ${displayName} in app`}
         placeholder="Launch in Shell…"
         showRepoPath={false}
         selectClassName={`${SHELL_LAUNCH_CLASS} pl-8 max-w-[14rem] cursor-pointer border-0`}

@@ -147,3 +147,14 @@ describe('ProviderEnvVars', () => {
     expect(code.className).toContain('break-all');
   });
 });
+
+describe('ProviderEnvVars owner names', () => {
+  it('names the owning provider on the expand and copy buttons of a long value', () => {
+    render(<ProviderEnvVars envVars={{ LONG_VAR: 'x'.repeat(120) }} contextLabel="OpenCode" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand LONG_VAR value for OpenCode' }));
+
+    expect(screen.getByRole('button', { name: 'Collapse LONG_VAR value for OpenCode' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy LONG_VAR value for OpenCode' })).toBeInTheDocument();
+  });
+});

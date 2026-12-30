@@ -275,10 +275,10 @@ describe('ProviderServicesTab', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Move NVIDIA_API_KEY_2 up' }));
     await waitFor(() => expect(api.updateServiceCredentialPool).toHaveBeenCalledWith('nvidia-nim', { order: ['primary', 'env:NVIDIA_API_KEY_2', 'key-1'] }));
 
-    fireEvent.click(await within(card).findByRole('button', { name: 'Re-bind to current endpoint' }));
+    fireEvent.click(await within(card).findByRole('button', { name: 'Re-bind to current endpoint Old host key nvapi-…0002' }));
     await waitFor(() => expect(api.updateServiceCredentialPoolKey).toHaveBeenCalledWith('nvidia-nim', 'key-1', { rebindOrigin: true }));
 
-    fireEvent.click(await within(card).findByRole('button', { name: 'Reset cooldown' }));
+    fireEvent.click(await within(card).findByRole('button', { name: 'Reset cooldown NVIDIA_API_KEY_2' }));
     await waitFor(() => expect(api.resetServiceCredentialPoolCooldowns).toHaveBeenCalledWith('nvidia-nim', { credentialId: 'env:NVIDIA_API_KEY_2' }));
     await waitFor(() => expect(within(card).queryByText(/Cooling \(quota\)/)).not.toBeInTheDocument());
   });

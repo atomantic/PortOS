@@ -124,6 +124,7 @@ export default function RetiredModelPinsPanel({ reloadKey = 0 }) {
                 {pin.href && (
                   <Link
                     to={pin.href}
+                    aria-label={`Open setting ${pinLabel(pin)}`}
                     className="rounded bg-port-border px-3 py-1.5 text-xs text-white transition-colors hover:bg-port-border/80"
                   >
                     Open setting
@@ -133,6 +134,7 @@ export default function RetiredModelPinsPanel({ reloadKey = 0 }) {
                   type="button"
                   onClick={() => handleClear(pin)}
                   disabled={clearing === pin.id}
+                  aria-label={`${clearing === pin.id ? 'Clearing…' : 'Clear pin'} ${pinLabel(pin)}`}
                   className="port-studio-btn port-studio-btn-primary"
                 >
                   {clearing === pin.id ? 'Clearing…' : 'Clear pin'}

@@ -187,6 +187,7 @@ export default function HarnessCard({
               <button
                 type="button"
                 onClick={() => onAction(detail || harness, 'update')}
+                aria-label={`Update ${effectiveLabel}`}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded transition-colors ${
                   updateAvailable
                     ? 'bg-port-accent text-port-on-accent hover:bg-port-accent/80'
@@ -202,6 +203,7 @@ export default function HarnessCard({
                 type="button"
                 disabled={refreshing}
                 onClick={() => onRefreshModels(detail || harness)}
+                aria-label={`Refresh models ${effectiveLabel}`}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white transition-colors disabled:opacity-50"
               >
                 {refreshing ? (
@@ -217,6 +219,7 @@ export default function HarnessCard({
               <button
                 type="button"
                 onClick={() => requestDelete(harness.id)}
+                aria-label={`Remove ${effectiveLabel}`}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-port-border text-gray-400 hover:border-port-error hover:text-port-error transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Remove
@@ -228,6 +231,7 @@ export default function HarnessCard({
                 href={detail.docsUrl}
                 target="_blank"
                 rel="noreferrer"
+                aria-label={`Vendor docs ${effectiveLabel}`}
                 className="text-port-accent hover:underline inline-flex items-center gap-1"
               >
                 Vendor docs <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -235,7 +239,7 @@ export default function HarnessCard({
             )}
 
             {QUOTA_TRACKED.has(harness.id) && (
-              <Link to="/devtools/usage" className="text-port-accent hover:underline inline-flex items-center gap-1">
+              <Link to="/devtools/usage" aria-label={`Quota ${effectiveLabel}`} className="text-port-accent hover:underline inline-flex items-center gap-1">
                 <Gauge className="w-3 h-3" aria-hidden="true" /> Quota
               </Link>
             )}

@@ -40,7 +40,7 @@ export default function ProviderVisionTest({ provider }) {
     request.then(setResult).catch(err => setError(err.message)).finally(() => setTesting(false));
   };
   return <>
-    <button type="button" className={buttonClass} disabled={!provider.enabled} onClick={checkHealth}>Test vision</button>
+    <button type="button" className={buttonClass} disabled={!provider.enabled} onClick={checkHealth} aria-label={`Test vision ${provider.name}`}>Test vision</button>
     {open && <Modal open usePortal onClose={() => setOpen(false)} ariaLabel={`Test vision — ${provider.name}`} panelClassName="bg-port-card border border-port-border rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-port-text">Test vision — {provider.name}</h2>
