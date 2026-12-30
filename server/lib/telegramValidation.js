@@ -3,9 +3,14 @@
  */
 
 import { z } from './schema/index.js';
+import { isValidTelegramBotToken } from './telegramTokenFormat.js';
 
 export const telegramConfigSchema = z.object({
-  token: z.string().optional().default(''),
+  token: z.string().trim()
+    .refine((value) => value === '' || isValidTelegramBotToken(value), {
+      message: 'Enter the bot token from BotFather, for example 123456789:ABC...'
+    })
+    .optional().default(''),
   chatId: z.string().optional().default('')
 });
 

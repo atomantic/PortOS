@@ -319,6 +319,7 @@ describe('googleAuth credentials and disconnect', () => {
     const [url, options, timeout] = fetchWithTimeout.mock.calls[0];
     expect(url).toBe('https://oauth2.googleapis.com/revoke');
     expect(options.method).toBe('POST');
+    expect(options.redirect).toBe('error');
     expect(options.body).toBe('token=durable-refresh');
     expect(timeout).toBeGreaterThan(0);
     expect(lastTokenWrite()).toEqual({});

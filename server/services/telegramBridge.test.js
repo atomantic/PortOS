@@ -154,6 +154,21 @@ describe('telegramBridge service', () => {
   });
 
   describe('init', () => {
+    it.each(['123456:', 'bad token', '123:abc/../x'])('reports a malformed .env token distinctly, never fetches it, and does not call it missing (%j)', async (token) => {
+      fileStore.set(ENV_FILE, `TELEGRAM_BOT_TOKEN=${token}\n`);
+      fileStore.set(ACCESS_FILE, JSON.stringify({ allowFrom: [CHAT_ID] }));
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      expect(await init()).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('bot token in ~/.claude/channels/telegram/.env is malformed'));
+      expect(logSpy.mock.calls.flat().join('\n')).not.toContain('no bot token');
+      expect(errorSpy.mock.calls.flat().join('\n')).not.toContain(token);
+      expect(getStatus()).toMatchObject({ connected: false, hasBotToken: false });
+    });
+
     it('returns false when no bot token file is present', async () => {
       expect(await init()).toBe(false);
       expect(getStatus()).toMatchObject({ connected: false, hasBotToken: false });

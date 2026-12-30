@@ -71,6 +71,7 @@ describe('googlePost', () => {
     const claims = JSON.parse(Buffer.from(assertion.split('.')[1], 'base64url').toString());
     expect(claims).toMatchObject({ iss: 'renderer@example-project.iam.gserviceaccount.com', scope: 'https://www.googleapis.com/auth/cloud-platform' });
     expect(fetchWithTimeout.mock.calls[2][1].headers.Authorization).toBe('Bearer tok-1');
+    expect(fetchWithTimeout.mock.calls.map(([, init]) => init.redirect)).toEqual(['error', 'error', 'error']);
   });
 
   it('marks a billed call unsettled on a lost response or 5xx, not on a 4xx', async () => {

@@ -129,6 +129,7 @@ async function getGoogleAccessToken(credential, { now = Date.now } = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${header}.${claims}.${signature}` }).toString(),
+    redirect: 'error',
   }, TOKEN_TIMEOUT_MS);
   const payload = await res.json().catch(() => null);
   if (!res.ok || typeof payload?.access_token !== 'string') {
@@ -180,7 +181,7 @@ function googleErrorDetail(payload) {
 export async function googlePost(config, url, body, { signal, timeoutMs = GOOGLE_REQUEST_TIMEOUT_MS, billed = true, onAccepted } = {}) {
   const headers = { ...(await authHeaders(config)), 'Content-Type': 'application/json' };
   signal?.throwIfAborted();
-  const res = await fetchWithTimeout(url, { method: 'POST', headers, body: JSON.stringify(body), signal }, timeoutMs).catch((err) => {
+  const res = await fetchWithTimeout(url, { method: 'POST', headers, body: JSON.stringify(body), signal, redirect: 'error' }, timeoutMs).catch((err) => {
     if (billed) maintenance.markCurrentUnsettled();
     if (signal?.aborted || err?.name === 'TimeoutError') onAccepted?.();
     throw err;
@@ -210,6 +211,7 @@ export async function checkGoogleModel(config, modelId, { location = null } = {}
     const host = !config.projectId || loc === 'global' ? 'aiplatform.googleapis.com' : `${loc}-aiplatform.googleapis.com`;
     const res = await fetchWithTimeout(`https://${host}/v1beta1/publishers/google/models/${encodeURIComponent(modelId)}`, {
       headers: await authHeaders(config),
+      redirect: 'error',
     }, GOOGLE_POLL_TIMEOUT_MS);
     const payload = await res.json().catch(() => null);
     if (res.ok) return { ok: true };

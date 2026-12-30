@@ -44,7 +44,7 @@ vi.mock('../lib/telegramClient.js', () => ({
 const cfg = vi.hoisted(() => ({ settings: null }));
 function defaultSettings() {
   return {
-    secrets: { telegram: { token: 'test-token' } },
+    secrets: { telegram: { token: '123456:test-token' } },
     telegram: { chatId: '42', forwardTypes: null },
     backup: { enabled: false },
   };
@@ -216,6 +216,16 @@ describe('telegram service', () => {
     expect(telegram.getStatus()).toMatchObject({ connected: false, botUsername: null });
   });
 
+  it.each(['123456:', 'not-a-token', '123456:a/../b'])('starts no bot and schedules no reconnect for a stored malformed token (%j)', async (token) => {
+    cfg.settings.secrets.telegram.token = token;
+    const telegram = await loadTelegramActive();
+    const { createTelegramBot } = await import('../lib/telegramClient.js');
+    await telegram.init(false);
+    expect(createTelegramBot).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('stored bot token is malformed'));
+    expect(errorSpy.mock.calls.flat().join('\n')).not.toContain(token);
+  });
+
   describe('rate limiting (token bucket)', () => {
     it('sends up to the bucket max then rejects further messages in the same window', async () => {
       const telegram = await loadTelegramActive();
@@ -256,7 +266,7 @@ describe('telegram service', () => {
       // Token present so init() builds a live bot, but chatId is null — so the
       // send guard must hit the authorizedChatId branch, not the no-bot branch.
       cfg.settings = {
-        secrets: { telegram: { token: 'test-token' } },
+        secrets: { telegram: { token: '123456:test-token' } },
         telegram: { chatId: null, forwardTypes: null },
         backup: { enabled: false },
       };
