@@ -637,8 +637,8 @@ export const optimizeForStreaming = async (videoPath) => {
   // Best-effort: faststart is a nicety, so a failed install is logged and
   // swallowed rather than surfaced — the original clip is already restored.
   const installed = await installEncodedVideo(tmpPath, videoPath, 'streaming-optimized');
-  // installed.reason can embed an fs error message with the full host path, so log the basename only.
-  if (!installed.ok) console.log(`⚠️ streaming optimization not installed (${basename(videoPath)})`);
+  // `installed.reason` can hold the full host path.
+  if (!installed.ok) console.log(`⚠️ Failed to install streaming-optimized video ${basename(videoPath)}: ${installed.code}`);
 };
 
 /**
