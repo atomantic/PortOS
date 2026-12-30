@@ -122,7 +122,7 @@ If the API provides no explicit rank or an ambiguous rank/generation for one
 insight, that insight is held without inventing a default or using list order.
 Eligible peers remain in the complete cohort. Unrecognized, oversized, incomplete or
 changed metadata holds the cohort rather than guessing. A cohort with no eligible assessment records the held insights without invoking a model. The model returns
-one exact assessment ID or a local skip with a reason for each insight. A
+one compact explicit choice per insight using server-issued, snapshot-local numeric handles (zero means skip). The server expands each choice back to the exact assessment ID and validates the complete cohort before delivery. Default low/medium-risk choices require no repeated rationale; alternatives, high-risk choices, and voluntary skips retain a concise rationale. A partial, duplicate or wrong-insight handle rejects the full evaluation. A
 skip is a local report, never a remote dismissal. Choose an app-wide engineering-risk policy: Conservative (known low only), Balanced
 (default, known low or medium), or Long-term correctness (also known high when
 the repository evidence warrants a durable root-cause fix instead of a
