@@ -168,7 +168,7 @@ export function createPromptsService(config = {}) {
     async createStage(stageName, config, template = '') {
       await enqueueConfigWrite(async () => {
         if (stageConfig.stages[stageName]) {
-          throw new Error(`Stage ${stageName} already exists`);
+          throw Object.assign(new Error(`Stage ${stageName} already exists`), { code: 'PROMPT_STAGE_EXISTS' });
         }
         const stages = { ...stageConfig.stages, [stageName]: config };
         await saveWithStageTemplate(stageName, template, () => saveStages(stages));
@@ -179,7 +179,7 @@ export function createPromptsService(config = {}) {
     async deleteStage(stageName) {
       await enqueueConfigWrite(async () => {
         if (!stageConfig.stages[stageName]) {
-          throw new Error(`Stage ${stageName} not found`);
+          throw Object.assign(new Error(`Stage ${stageName} not found`), { code: 'PROMPT_STAGE_NOT_FOUND' });
         }
         const stages = { ...stageConfig.stages };
         delete stages[stageName];
@@ -225,10 +225,13 @@ export function createPromptsService(config = {}) {
 
     async buildPrompt(stageName, data = {}) {
       const stage = stageConfig?.stages?.[stageName];
-      if (!stage) throw new Error(`Stage ${stageName} not found`);
+      if (!stage) throw Object.assign(new Error(`Stage ${stageName} not found`), { code: 'PROMPT_STAGE_NOT_FOUND' });
 
       const template = await this.getStageTemplate(stageName);
-      if (!template) throw new Error(`Template for ${stageName} not found`);
+      // An empty file is a valid (blank) template; only a missing one is an error.
+      if (template === null) {
+        throw Object.assign(new Error(`Template for ${stageName} not found`), { code: 'PROMPT_TEMPLATE_NOT_FOUND' });
+      }
 
       const allVars = { ...data };
       for (const varName of stage.variables || []) {

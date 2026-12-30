@@ -53,7 +53,13 @@ export function createPromptsRoutes(promptsService, { Router, asyncHandler, Serv
   }));
 
   router.post('/stages/:name/preview', asyncHandler(async (req, res) => {
-    const preview = await promptsService.previewPrompt(req.params.name, parseBody(promptPreviewBodySchema, req.body, 'preview data'));
+    const testData = parseBody(promptPreviewBodySchema, req.body, 'preview data');
+    const preview = await promptsService.previewPrompt(req.params.name, testData).catch((error) => {
+      if (error.code === 'PROMPT_STAGE_NOT_FOUND' || error.code === 'PROMPT_TEMPLATE_NOT_FOUND') {
+        throw new ServerError(error.message, { status: 404, code: 'NOT_FOUND' });
+      }
+      throw error;
+    });
     res.json({ preview });
   }));
 

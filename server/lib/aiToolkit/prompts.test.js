@@ -175,4 +175,18 @@ describe('AI Toolkit prompt persistence', () => {
     expect(service.getStage('existing')).toBeNull();
     expect(await service.getStageTemplate('existing')).toBeNull();
   });
+
+  it('renders a blank template and types stage conflicts and missing files', async () => {
+    await service.init();
+    await service.createStage('blank', { name: 'Blank' });
+    expect(await service.previewPrompt('blank')).toBe('');
+    await expect(service.createStage('blank', {})).rejects.toMatchObject({ code: 'PROMPT_STAGE_EXISTS' });
+
+    await rm(join(dataDir, 'prompts', 'stages', 'blank.md'));
+    await expect(service.previewPrompt('blank')).rejects.toMatchObject({ code: 'PROMPT_TEMPLATE_NOT_FOUND' });
+
+    await service.deleteStage('blank');
+    await expect(service.previewPrompt('blank')).rejects.toMatchObject({ code: 'PROMPT_STAGE_NOT_FOUND' });
+    await expect(service.deleteStage('blank')).rejects.toMatchObject({ code: 'PROMPT_STAGE_NOT_FOUND' });
+  });
 });

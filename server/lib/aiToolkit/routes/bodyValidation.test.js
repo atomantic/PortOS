@@ -70,6 +70,16 @@ describe('toolkit prompts routes validate their bodies', () => {
   });
 });
 
+describe('toolkit prompt preview errors', () => {
+  it.each(['PROMPT_STAGE_NOT_FOUND', 'PROMPT_TEMPLATE_NOT_FOUND'])('maps %s to 404', async (code) => {
+    const svc = promptsService();
+    svc.previewPrompt.mockRejectedValue(Object.assign(new Error('gone'), { code }));
+    const app = appFor('/api/prompts', createPromptsRoutes(svc, toolkitRouteOptions));
+    const res = await request(app).post('/api/prompts/stages/x/preview').send({});
+    expect([res.status, res.body.code]).toEqual([404, 'NOT_FOUND']);
+  });
+});
+
 describe('toolkit provider-status usage-limit route validates its body', () => {
   it('400s a non-string waitTime instead of letting the status service throw a 500', async () => {
     const status = { markUsageLimit: vi.fn().mockResolvedValue({ ok: true }) };

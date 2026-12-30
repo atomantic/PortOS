@@ -15,6 +15,20 @@ import {
   promptPreviewBodySchema
 } from '../lib/promptValidation.js';
 
+const STAGE_ERROR_RESPONSES = {
+  PROMPT_STAGE_EXISTS: { status: 409, code: 'CONFLICT' },
+  PROMPT_STAGE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' },
+  PROMPT_TEMPLATE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' }
+};
+
+// The service re-checks inside its write queue, so a request that passed the
+// route's pre-check can still lose a race.
+function rethrowStageError(error) {
+  const response = STAGE_ERROR_RESPONSES[error.code];
+  if (response) throw new ServerError(error.message, response);
+  throw error;
+}
+
 /**
  * Create PortOS-specific prompts routes
  * Wraps toolkit routes to match PortOS API contract
@@ -96,7 +110,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
       throw new ServerError(`Stage ${stageName} already exists`, { status: 409, code: 'CONFLICT' });
     }
     const config = { name, description, model, returnsJson, variables };
-    await promptsService.createStage(stageName, config, template);
+    await promptsService.createStage(stageName, config, template).catch(rethrowStageError);
     res.json({ success: true, stageName });
   }));
 
@@ -161,7 +175,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
     if (!promptsService.getStage(stageName)) {
       throw new ServerError('Stage not found', { status: 404 });
     }
-    await promptsService.deleteStage(stageName);
+    await promptsService.deleteStage(stageName).catch(rethrowStageError);
     res.json({ success: true });
   }));
 
@@ -171,7 +185,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
       throw new ServerError('Stage not found', { status: 404 });
     }
     const { testData } = validateRequest(promptPreviewBodySchema, req.body ?? {});
-    const preview = await promptsService.previewPrompt(req.params.stage, testData);
+    const preview = await promptsService.previewPrompt(req.params.stage, testData).catch(rethrowStageError);
     res.json({ preview });
   }));
 

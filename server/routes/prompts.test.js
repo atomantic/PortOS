@@ -62,6 +62,32 @@ it('creates one variable and returns a conflict for each concurrent duplicate', 
   }
 });
 
+it('maps stage create/delete races and preview of blank or missing templates', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'portos-prompt-routes-'));
+  try {
+    const service = createPromptsService({ dataDir });
+    await service.init();
+    const { app } = makeApp(service);
+    const outcomes = (responses) => responses.map(({ status, body }) => `${status} ${body.code ?? ''}`.trim()).sort();
+    const race = (send) => Promise.all(Array.from({ length: 5 }, send));
+
+    const creates = await race(() => request(app).post('/api/prompts').send({ stageName: 'example', name: 'Example' }));
+    expect(outcomes(creates)).toEqual(['200', ...Array(4).fill('409 CONFLICT')]);
+
+    const blank = await request(app).post('/api/prompts/example/preview').send({});
+    expect([blank.status, blank.body]).toEqual([200, { preview: '' }]);
+
+    await rm(join(dataDir, 'prompts', 'stages', 'example.md'));
+    const missing = await request(app).post('/api/prompts/example/preview').send({});
+    expect([missing.status, missing.body.code]).toEqual([404, 'NOT_FOUND']);
+
+    const deletes = await race(() => request(app).delete('/api/prompts/example'));
+    expect(outcomes(deletes)).toEqual(['200', ...Array(4).fill('404 NOT_FOUND')]);
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 describe('prompts routes — system stages', () => {
   it('rejects a repeated query key with 400 (protected-stage force, #16428)', async () => {
     const res = await request(app).delete('/api/prompts/any-stage?force=true&force=true');
