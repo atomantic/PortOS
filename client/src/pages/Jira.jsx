@@ -32,7 +32,7 @@ export default function Jira() {
     title="JIRA" apiBase="/jira" feature="jira" fields={fields} initialForm={initialForm} fromInstance={fromInstance} toPayload={toPayload}
     icon={Ticket}
     skeletonWidth="w-52" emptyDescription="Add a JIRA instance to enable ticket creation for your apps."
-    deleteDescription="This will not affect existing tickets."
+    deleteDescription="Its stored status reports are deleted too. This will not affect existing tickets."
     headerActions={<Link to="/devtools/jira/reports" className="px-4 py-2 border border-port-border hover:border-port-accent text-gray-300 hover:text-white rounded text-sm">Status Reports</Link>}
     summarize={instance => {
       const ageDays = instance.hasApiToken ? getTokenAgeDays(instance.tokenUpdatedAt) : null;

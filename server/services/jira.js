@@ -130,12 +130,28 @@ export async function upsertInstance(instanceId, instanceData, { mode = 'update'
 }
 
 /**
- * Delete JIRA instance
+ * Run `task` only while the instance is configured, else resolve null. It shares the delete's write queue, so
+ * nothing `task` stores can land after the instance's erasure. `task` must not write instances itself.
+ */
+export async function runWhileInstanceExists(instanceId, task) {
+  return queueInstanceWrite(async () => {
+    const { instances } = await getInstances();
+    return Object.hasOwn(instances, instanceId) ? task() : null;
+  });
+}
+
+/**
+ * Delete JIRA instance and the status reports stored for it
  */
 export async function deleteInstance(instanceId) {
   return queueInstanceWrite(async () => {
   const config = await getInstances();
+  const existed = Object.hasOwn(config.instances, instanceId);
   delete config.instances[instanceId];
+  // Stored copies go first: a failure leaves the instance configured, so the delete can be retried.
+  // Imported on use because jiraReports.js imports this module.
+  const { deleteReportsForInstance } = await import('./jiraReports.js');
+  await deleteReportsForInstance(instanceId, { noInstancesRemain: existed && Object.keys(config.instances).length === 0 });
   await saveInstances(config);
   clearCloudAssigneeCache(instanceId);
   clearCurrentUserCache(instanceId);
