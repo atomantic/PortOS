@@ -634,13 +634,13 @@ describe('app-wide scheduled evaluator', () => {
     { workspaceId: binding.workspaceId, insightId: 'insight-1', assessmentId: 'item-2', rationale: 'Smaller aligned scope' },
     { workspaceId: binding.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Already delivered' },
   ] };
-  const setupEvaluation = async (dryRun = true, { policy = 'balanced', risk = 'LOW', screen = vi.fn(async () => ({ ok: true, safe: true })), maxChars = 100_000, planFor = plan } = {}) => {
+  const setupEvaluation = async (dryRun = true, { policy = 'balanced', risk = 'LOW', screen = vi.fn(async () => ({ ok: true, safe: true })), maxChars = 100_000, planFor = plan, ...overrides } = {}) => {
     candidates[1].insightId = 'insight-1';
     const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo',
       loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
     const discover = vi.fn(async () => ({ workspaces: [workspace] }));
     readMetadata.mockImplementation(async (entry, options) => metadataFor(entry, options, 'CREATE_SUGGESTIONS', risk, planFor));
-    service = setup({ discover, screenSelectedPlans: (selected, specs) => screenSelectedStitchPlans(selected, specs, { screen, getLimit: async () => maxChars }), resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }) });
+    service = setup({ discover, screenSelectedPlans: (selected, specs) => screenSelectedStitchPlans(selected, specs, { screen, getLimit: async () => maxChars }), resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }), ...overrides });
     await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
     await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, policy, bindings: [binding] });
     return discover;
@@ -812,6 +812,92 @@ describe('app-wide scheduled evaluator', () => {
     expect(browser).toHaveBeenCalledTimes(3); // no second rank discovery
     expect(browser.mock.calls[2][1]).toMatchObject({ visibleRankProof: observedRanks, candidate: { rank: 1, itemId: 'item-2' } });
     expect((await store.read()).evaluationApps[0].lastDecisions[0]).toMatchObject({ selection: 'default', chosenRank: 1, outcome: 'dry-run' });
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('detaches paced rank preparation, wakes once, and consumes exact evidence without another browser visit', async () => {
+    let wake;
+    const finished = new Promise(resolve => { wake = vi.fn(resolve); });
+    await setupEvaluation(true, { wakeEvaluation: wake });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    let release;
+    const gap = new Promise(resolve => { release = resolve; });
+    sleep.mockImplementation(async ms => { await gap; now += ms; });
+    const waiting = await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true });
+    expect(waiting).toMatchObject({ skip: { reason: 'stitch-evaluation-preparing', recordExecution: false } });
+    await vi.waitFor(() => expect(sleep).toHaveBeenCalledTimes(1));
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toMatchObject(waiting);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(true);
+    release();
+    await finished;
+    expect(wake).toHaveBeenCalledTimes(1);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-active');
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(false);
+    const snapshot = await service.prepareEvaluation(target.appId, { deferRanks: true });
+    expect(snapshot.rankProofs).toHaveLength(2);
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(readMetadata).toHaveBeenCalledTimes(reads + 2);
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).entries).toEqual([]);
+  });
+  it('does not enter remote rank collection while another app model owns a prepared input', async () => {
+    const modelBusy = vi.fn(async () => true);
+    await setupEvaluation(true, { modelBusy });
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-active');
+    expect(await service.preflightEvaluationRequest(target.appId)).toBe(true);
+    expect(readMetadata).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+  });
+  it('holds a detached rank proof if CLI generation changed before its model is prepared', async () => {
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+    await setupEvaluation(true, { wakeEvaluation: done });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-preparing');
+    await finished;
+    readMetadata.mockImplementation(async (entry, options) => {
+      const metadata = await unrankedMetadata(entry, options);
+      metadata.cohort[0].insightTitle = 'Changed after rank collection';
+      return metadata;
+    });
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('records a detached 429 before releasing the scheduler and never retries within the cooldown', async () => {
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+    await setupEvaluation(true, { wakeEvaluation: done });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockRejectedValueOnce(Object.assign(new Error('429'), { stitchReason: 'browser-rate-limited' }));
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-preparing');
+    await finished;
+    const reads = readMetadata.mock.calls.length;
+    expect((await service.status()).automaticRateLimitUntil).toBe(new Date(now + 120 * 60_000).toISOString());
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-held');
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-rate-limit');
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('does not deliver a cached rank proof after the app grant is revoked', async () => {
+    let done;
+    const finished = new Promise(resolve => { done = resolve; });
+    await setupEvaluation(true, { wakeEvaluation: done });
+    readMetadata.mockImplementation((entry, options) => unrankedMetadata(entry, options));
+    browser.mockResolvedValue(observedRanks);
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-preparing');
+    await finished;
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'direct', dryRun: true, bindings: [binding] });
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId, { scheduled: true, deferRanks: true })).toHaveProperty('skip.reason', 'stitch-evaluation-not-ready');
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(browser).toHaveBeenCalledTimes(2);
     expect(click).not.toHaveBeenCalled();
   });
   it('refuses any changed raw generation rather than reusing a prior visible rank proof', async () => {

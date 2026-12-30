@@ -127,8 +127,14 @@ Ambiguous or incomplete rank/generation or a mismatched visible title/rank set
 holds that insight. Successful browser evidence is bound to the exact raw CLI
 generation; execution rechecks the whole CLI cohort and the chosen insight's
 complete visible rank/title map on its normal delivery visit. Discovery does
-not create Start receipts or expose Start controls to the evaluator.
-Eligible peers remain in the complete cohort. Unrecognized, oversized, incomplete or
+not create Start receipts or expose Start controls to the evaluator. Paced rank
+collection is a bounded local background preparation, not a model run: CoS
+continues admitting unrelated scheduled tasks, and the original manual request
+remains in the durable queue until evidence is ready. A single prepared app
+owns the evaluator lane through model judgment and delivery. The short-lived
+ready snapshot is consumed once and its raw CLI cohort and grant rechecked
+before passing evidence to the model. Revoked, expired, or changed evidence
+cannot authorize a Start. Eligible peers remain in the complete cohort. Unrecognized, oversized, incomplete or
 changed metadata holds the cohort rather than guessing. A cohort with no eligible assessment records the held insights without invoking a model. The model returns
 one compact explicit choice per insight using server-issued, snapshot-local numeric handles (zero means skip). The server expands each choice back to the exact assessment ID and validates the complete cohort before delivery. Default low/medium-risk choices require no repeated rationale; alternatives, high-risk choices, and voluntary skips retain a concise rationale. A partial, duplicate or wrong-insight handle rejects the full evaluation. A
 skip is a local report, never a remote dismissal. Choose an app-wide engineering-risk policy: Conservative (known low only), Balanced

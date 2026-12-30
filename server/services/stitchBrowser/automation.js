@@ -19,10 +19,13 @@ import { DEFAULT_STITCH_EVALUATION_POLICY, STITCH_EVALUATION_MAX_INSIGHTS, STITC
 import { scrubSecretTokens } from '../../lib/secretText.js';
 import { applyVisibleEvaluationRanks } from './evaluationMetadata.js';
 import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
+import { cosEvents } from '../cos/cosEvents.js';
 
 const CHECK_MS = 60_000;
 const BROWSER_VISIT_GAP_MS = 60_000;
 const EVALUATION_COOLDOWN_MS = 120 * CHECK_MS;
+const RANK_PREPARATION_TTL_MS = 30 * CHECK_MS;
+const MAX_READY_PREPARATIONS = 32;
 const waitForBrowserGap = (ms, signal) => delay(ms, undefined, { signal });
 const HISTORY_LIMIT = 24;
 const matches = (entry, { appId, loopId }) => entry.appId === appId && entry.loopId === loopId;
@@ -96,9 +99,13 @@ async function resolveRepository(appId) {
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans } = {}) {
+  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false } = {}) {
   let running = null;
   let evaluationActive = null;
+  // The scheduler must not await the minute-spaced browser visits. Ready
+  // snapshots are one-use, local, bounded and never a grant to start work.
+  let rankPreparation = null;
+  const readyPreparations = new Map();
   let switchingNative = null;
   let timer = null;
   let checking = false;
@@ -456,35 +463,127 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
 
-  async function prepareEvaluation(appId, { scheduled = false } = {}) {
+  const preparingEvaluation = () => ({ skip: { reason: 'stitch-evaluation-preparing', recordExecution: false,
+    detail: 'Reading visible Stitch recommendation ranks at the configured quiet interval; evaluation will continue when ready.' } });
+  function pruneRankPreparations() {
+    for (const [appId, ready] of readyPreparations) if (now() - ready.at > RANK_PREPARATION_TTL_MS) readyPreparations.delete(appId);
+    while (readyPreparations.size > MAX_READY_PREPARATIONS) readyPreparations.delete(readyPreparations.keys().next().value);
+  }
+  async function preparationFailure(grant, error) {
+    const rateLimitUntil = ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason) ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined;
+    const detail = boundedDeliveryReason(reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Could not verify the complete app cohort.'));
+    await recordEvaluation(grant, 'held', detail, undefined, rateLimitUntil);
+    return { skip: { reason: 'stitch-evaluation-held', detail } };
+  }
+  async function finishPreparation(grant, snapshot) {
+    if (!snapshot.cohort.length) {
+      const detail = `No active insights to evaluate in ${snapshot.loops.length} loops.`;
+      await recordEvaluation(grant, 'held', detail, []);
+      return { skip: { reason: 'stitch-evaluation-no-active-insights', detail } };
+    }
+    return { grant, ...snapshot };
+  }
+  async function prepareEvaluation(appId, { scheduled = false, deferRanks = false, preflight = false } = {}) {
     const state = await store.read();
     const grant = evaluationFor(state, appId);
     if (!grant || grant.mode !== 'evaluate' || !await feature()) return { skip: { reason: 'stitch-evaluation-not-ready', detail: 'Enable app Agent evaluation and the Stitch feature first.' } };
-    if (running || evaluationActive) return scheduled ? evaluationDeferred('stitch-evaluation-active') : { skip: { reason: 'stitch-evaluation-active', detail: 'Another Stitch check or app evaluation is running.' } };
+    pruneRankPreparations();
+    // A model's one-use prepared input is ownership too. Starting a slow
+    // rank collection while it judges another app could hold its eventual
+    // server-owned delivery. No remote poll is needed for this local gate.
+    if (deferRanks && await modelBusy(appId, preflight)) return preflight ? preparingEvaluation() : scheduled ? evaluationDeferred('stitch-evaluation-active') : { skip: { reason: 'stitch-evaluation-active', detail: 'Another Stitch app evaluation is queued or running.' } };
+    // Keep another app from taking the browser in the short preclaim→hook
+    // handoff of a ready manual request. The reservation expires with evidence.
+    if (deferRanks && [...readyPreparations].some(([id, value]) => id !== appId && value.manualOnly)) return preflight ? preparingEvaluation() : evaluationDeferred('stitch-evaluation-active');
+    const ready = readyPreparations.get(appId);
+    if (ready && ready.grant.revision !== grant.revision) readyPreparations.delete(appId);
+    else if (ready) {
+      if (preflight) {
+        ready.manualOnly = true;
+        return running || evaluationActive ? preparingEvaluation() : { ready: true };
+      }
+      if (scheduled && ready.manualOnly) return evaluationDeferred('stitch-evaluation-active');
+      if (running || evaluationActive) return scheduled ? evaluationDeferred('stitch-evaluation-active') : { skip: { reason: 'stitch-evaluation-active', detail: 'Another Stitch check or app evaluation is running.' } };
+      // Consume one snapshot. Before the model gets it, check the local grant
+      // and exact raw cohort again, never reuse proof for a new generation.
+      readyPreparations.delete(appId);
+      if (ready.result.skip) return ready.result;
+      evaluationActive = grant;
+      try {
+        const fresh = await readEvaluationCohort(grant);
+        if (fresh.fingerprint !== (ready.result.rawFingerprint ?? ready.result.fingerprint)) throw problem('Stitch recommendations changed during rank preparation. Run a fresh app evaluation.');
+        return ready.result;
+      } catch (error) { return await preparationFailure(grant, error); }
+      finally { evaluationActive = null; await changed(); }
+    }
+    if (rankPreparation?.grant.appId === appId) {
+      if (preflight) rankPreparation.manualOnly = true;
+      return preparingEvaluation();
+    }
+    if (running || evaluationActive) return preflight ? preparingEvaluation() : scheduled ? evaluationDeferred('stitch-evaluation-active') : { skip: { reason: 'stitch-evaluation-active', detail: 'Another Stitch check or app evaluation is running.' } };
     const holdUntil = allHolds(state);
     if (holdUntil > now()) return scheduled ? evaluationDeferred('stitch-evaluation-rate-limit', holdUntil) : { skip: { reason: 'stitch-evaluation-rate-limit', detail: 'Stitch checks are paused after a rate limit. Wait for the recorded cooldown.' } };
     const lastAt = lastEvaluationAt(grant);
     if (scheduled && lastAt && lastAt + EVALUATION_COOLDOWN_MS > now()) return evaluationDeferred('stitch-evaluation-cooldown', lastAt + EVALUATION_COOLDOWN_MS);
-    // The whole preparation owns the singleton, including quiet browser
-    // waits. It cannot race another app or direct Start for a stale grant.
+    // Reserve synchronously before the first remote read; if a concurrent
+    // manual request arrives, it must not consume or duplicate this read.
     evaluationActive = grant;
+    let detached = false;
+    const stage = { grant, manualOnly: preflight };
+    if (deferRanks) rankPreparation = stage;
     try {
-      const snapshot = await discoverEvaluationRanks(grant, await readEvaluationCohort(grant));
-      if (!snapshot.cohort.length) {
-        const detail = `No active insights to evaluate in ${snapshot.loops.length} loops.`;
-        await recordEvaluation(grant, 'held', detail, []);
-        return { skip: { reason: 'stitch-evaluation-no-active-insights', detail } };
+      const raw = await readEvaluationCohort(grant);
+      if (deferRanks && raw.rankDiscovery.size) {
+        detached = true;
+        void (async () => {
+          let result;
+          try { result = await finishPreparation(grant, await discoverEvaluationRanks(grant, raw)); }
+          catch (error) {
+            // A storage/report failure must not turn a detached preparation
+            // into an immediately repeated remote check. Fail closed once.
+            result = { skip: { reason: 'stitch-evaluation-held', detail: 'Stitch preparation ended before its result could be recorded.' } };
+            result = await preparationFailure(grant, error);
+          }
+          finally {
+            if (result) readyPreparations.set(appId, { grant, result, at: now(), manualOnly: stage.manualOnly });
+            pruneRankPreparations();
+            rankPreparation = null;
+            evaluationActive = null;
+            await changed();
+            wakeEvaluation();
+          }
+        })().catch(() => console.log('⚠️ Stitch rank preparation ended before its result could be recorded.'));
+        return preparingEvaluation();
       }
-      return { grant, ...snapshot };
+      const result = await finishPreparation(grant, await discoverEvaluationRanks(grant, raw));
+      // A waiting explicit request reserves the result until its original
+      // queue record wins normal admission. No new synthetic request is made.
+      if (stage.manualOnly) {
+        readyPreparations.set(appId, { grant, result, at: now(), manualOnly: true });
+        return preflight ? { ready: true } : preparingEvaluation();
+      }
+      return result;
     } catch (error) {
-      const rateLimitUntil = ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason) ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined;
-      const detail = boundedDeliveryReason(reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Could not verify the complete app cohort.'));
-      await recordEvaluation(grant, 'held', detail, undefined, rateLimitUntil);
-      return { skip: { reason: 'stitch-evaluation-held', detail } };
+      const result = await preparationFailure(grant, error);
+      if (stage.manualOnly) {
+        readyPreparations.set(appId, { grant, result, at: now(), manualOnly: true });
+        return preflight ? { ready: true } : preparingEvaluation();
+      }
+      return result;
     } finally {
-      evaluationActive = null;
-      await changed();
+      if (!detached) {
+        if (rankPreparation === stage) rankPreparation = null;
+        evaluationActive = null;
+        await changed();
+        if (stage.manualOnly && !preflight) wakeEvaluation();
+      }
     }
+  }
+  // On-demand requests stay in their original durable queue during rank
+  // preparation, before claim/consume, so restarts cannot lose the request.
+  async function preflightEvaluationRequest(appId) {
+    const result = await prepareEvaluation(appId, { deferRanks: true, preflight: true });
+    return result.skip?.reason === 'stitch-evaluation-preparing';
   }
   async function ensureEvaluationEntry(grant, item) {
     const binding = grant.bindings.find(value => value.workspaceId === item.workspaceId);
@@ -571,6 +670,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     } finally {
       evaluationActive = null;
       await changed();
+      wakeEvaluation();
     }
   }
   async function discoverApp({ appId }) {
@@ -814,6 +914,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       } finally {
         running = null;
         await changed();
+        if (!evaluation) wakeEvaluation();
       }
     }
     return status();
@@ -864,13 +965,14 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, saveEvaluation, prepareEvaluation, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
+  return { status, save, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
 }
-const automation = createStitchBrowserAutomation();
+const automation = createStitchBrowserAutomation({ modelBusy: async (appId, preflight) => (await import('./evaluationTask.js')).hasPreparedStitchEvaluation(preflight ? null : appId) });
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
 export const saveStitchEvaluationApp = automation.saveEvaluation;
-export const prepareStitchEvaluation = automation.prepareEvaluation;
+export const prepareStitchEvaluation = (appId, options) => automation.prepareEvaluation(appId, { ...options, deferRanks: true });
+export const preflightStitchEvaluationRequest = automation.preflightEvaluationRequest;
 export const executeStitchEvaluation = automation.executeEvaluation;
 export const recordStitchEvaluation = automation.recordEvaluation;
 export const validateStitchEvaluationGrant = automation.checkEvaluationGrant;

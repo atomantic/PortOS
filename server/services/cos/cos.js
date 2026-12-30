@@ -228,6 +228,12 @@ export async function init() {
     if (isDaemonRunning()) scheduleDequeue();
   });
 
+  // Paced Stitch rank collection finishes independently of the improvement
+  // clock. Wake both the original Run Now and any held scheduled occurrence.
+  cosEvents.on('stitch:evaluation-prepared', () => {
+    if (isDaemonRunning()) scheduleDequeue({ queueImprovements: true });
+  });
+
   // Autonomous job lifecycle → re-register/cancel individual job timers
   cosEvents.on('jobs:toggled', async ({ id, enabled }) => {
     if (isDaemonRunning()) await registerSingleJobSchedule(id, { onEnable: enabled === true }).catch(err =>

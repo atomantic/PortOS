@@ -21,7 +21,7 @@ import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
 import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 
 import { emitLog } from './cos/cosEvents.js';
-import { isRefillRequest } from './taskScheduleConstants.js';
+import { isRefillRequest, isUserOriginRequest } from './taskScheduleConstants.js';
 import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs } from './onDemandHandoff.js';
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
@@ -353,6 +353,18 @@ export async function drainOnDemandRequests(ctx, adapter) {
         taskType: queuedRequest.taskType,
       });
       continue;
+    }
+
+    // Explicit Stitch requests retain their original durable queue identity
+    // while paced read-only browser rank discovery runs outside this drain.
+    // Do not acquire, record execution, or create a replacement trigger yet.
+    if (queuedRequest.taskType === STITCH_EVALUATION_TASK_TYPE && targetApp && isUserOriginRequest(queuedRequest)) {
+      const { preflightStitchEvaluationRequest } = await import('./stitchBrowser/automation.js');
+      if (await preflightStitchEvaluationRequest(targetApp.id)) {
+        await openCard(queuedRequest, apps);
+        await reportPreflightStep(queuedCardId, 'prepare', { detail: 'Waiting for verified Stitch recommendation evidence or the current app evaluation to finish. This request stays queued.' });
+        continue;
+      }
     }
 
     // Only the atomic removal winner owns preparation and the card's outcome.

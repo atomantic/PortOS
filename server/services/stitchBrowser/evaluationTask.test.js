@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execGit } from '../../lib/execGit.js';
-import { abandonStitchEvaluation, buildTaskInput, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, processTaskOutput, isTaskOutputPayload } from './evaluationTask.js';
+import { abandonStitchEvaluation, buildTaskInput, hasPreparedStitchEvaluation, collectStitchEvaluationContext, prepareStitchEvaluationPrompt, processTaskOutput, isTaskOutputPayload } from './evaluationTask.js';
 import { getTaskInputHook, getTaskOutputHook, isProgrammaticIoTaskType } from '../taskTypeHooks.js';
 import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js';
 
@@ -28,7 +28,9 @@ describe('Stitch scheduled task input and output boundary', () => {
     const screen = vi.fn(async () => ({ ok: true, safe: true }));
     const collect = vi.fn(async () => ({ commit, files: [{ path: 'GOALS.md', content: 'Keep documentation concise' }], omitted: 0 }));
     const prepare = vi.fn(async () => snapshot);
+    expect(hasPreparedStitchEvaluation('another-app')).toBe(false);
     const input = await buildTaskInput({ app }, { prepare, screen, collect });
+    expect(hasPreparedStitchEvaluation('another-app')).toBe(true);
     expect(prepare).toHaveBeenCalledExactlyOnceWith(app.id, { scheduled: false });
     expect(screen).toHaveBeenCalledTimes(1);
     expect(screen.mock.calls[0][0]).toMatchObject({ source: 'stitch-recommendation', policy: { classifierMode: 'required' } });
@@ -42,6 +44,7 @@ describe('Stitch scheduled task input and output boundary', () => {
     const deps = { execute, appLookup: async () => app, git: async () => ({ stdout: commit }), report: vi.fn() };
     const output = { appId: app.id, task, success: true, payload };
     expect(await processTaskOutput(output, deps)).toMatchObject({ accepted: true, summary: expect.stringContaining('0 default, 1 alternative, 0 skipped') });
+    expect(hasPreparedStitchEvaluation('another-app')).toBe(false);
     expect(execute).toHaveBeenCalledExactlyOnceWith(snapshot, canonicalPayload, { contextStillCurrent: expect.any(Function) });
     expect(await processTaskOutput(output, deps)).toMatchObject({ accepted: false });
     expect(execute).toHaveBeenCalledTimes(1);
