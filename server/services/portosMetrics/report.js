@@ -29,6 +29,7 @@ import {
 import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
 import { MATH_LADDER_TYPES } from '../../lib/post/postMathLadder.js';
 import {
+  isBenchmarkEnabled,
   isMemoryItemEnabled,
   isMemoryPracticeEnabled,
   isTopicEnabled,
@@ -150,6 +151,7 @@ const isMorseEnabled = (postConfig) => (
 );
 const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
 const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
+const isBenchmarkDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isBenchmarkEnabled(postConfig);
 const filterEnabledMemoryItems = (memoryItems, postConfig) => (
   hasReadablePostConfig(postConfig)
     ? memoryItems.filter((item) => isMemoryItemEnabled(postConfig, item?.id))
@@ -415,7 +417,13 @@ function summarizeBenchmarkSeries(rows) {
 /**
  * Protocol-scoped fixed-form benchmark summary from `progress.series.benchmark`.
  */
-export function summarizeBenchmark(benchmark) {
+export function summarizeBenchmark(benchmark, { postConfig } = {}) {
+  if (isPostConfigUnavailable(postConfig)) {
+    return { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' };
+  }
+  if (isBenchmarkDisabled(postConfig)) {
+    return { status: 'disabled' };
+  }
   if (!benchmark || typeof benchmark !== 'object' || Array.isArray(benchmark) || benchmark.status === 'unavailable') {
     return {
       status: 'unavailable',
@@ -456,21 +464,33 @@ export function summarizeBenchmark(benchmark) {
  * distinguishing measured deltas, all-benchmark-domains-trained, missing exposure,
  * and insufficient benchmark days.
  */
-export function summarizeTransfer(benchmark, trainingExposure = benchmark?.trainingExposure) {
+export function summarizeTransfer(benchmark, trainingExposure = benchmark?.trainingExposure, { postConfig } = {}) {
+  if (isPostConfigUnavailable(postConfig)) {
+    return { status: 'unavailable', reason: postConfig?.reason || 'post-config-read-failed' };
+  }
+  if (isBenchmarkDisabled(postConfig)) {
+    return { status: 'disabled' };
+  }
   if (!benchmark || typeof benchmark !== 'object' || Array.isArray(benchmark) || benchmark.status === 'unavailable') {
     return {
       status: 'unavailable',
       reason: benchmark?.reason || 'benchmark-series-unavailable',
     };
   }
+  if (benchmark.status === 'disabled') {
+    return { status: 'disabled' };
+  }
   const summary = Array.isArray(benchmark.byDay)
-    ? summarizeBenchmark(benchmark)
+    ? summarizeBenchmark(benchmark, { postConfig })
     : benchmark;
   if (!summary || summary.status === 'unavailable') {
     return {
       status: 'unavailable',
       reason: summary?.reason || 'benchmark-series-unavailable',
     };
+  }
+  if (summary.status === 'disabled') {
+    return { status: 'disabled' };
   }
 
   const benchmarkDomainDeltas = {};
@@ -660,7 +680,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
       : learnDisabled
         ? { status: 'disabled' }
         : summarizeNewMaterial(progress.mastery?.newMaterial);
-    const benchmark = summarizeBenchmark(progress.series?.benchmark);
+    const benchmark = summarizeBenchmark(progress.series?.benchmark, { postConfig });
     post = {
       ...engagement.post,
       learning: {
@@ -683,7 +703,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
         skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,
         recallHorizons: summarizeRecallHorizons(progress.mastery, postConfig),
         benchmark,
-        transfer: summarizeTransfer(benchmark, progress.series?.benchmark?.trainingExposure),
+        transfer: summarizeTransfer(benchmark, progress.series?.benchmark?.trainingExposure, { postConfig }),
       },
     };
     dailyStatus = typeof today === 'string' && today

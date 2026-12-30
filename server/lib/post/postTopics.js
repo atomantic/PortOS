@@ -138,6 +138,15 @@ export function isTopicEnabled(config, topicId) {
 }
 
 /**
+ * Whether the fixed-form POST benchmark battery is eligible under `config`.
+ * The foundation battery exercises both Mental Math and Cognitive tasks, so
+ * disabling either topic disables benchmarks (absent = enabled).
+ */
+export function isBenchmarkEnabled(config) {
+  return isTopicEnabled(config, 'math') && isTopicEnabled(config, 'cognitive');
+}
+
+/**
  * Whether memory practice participates AT ALL — the topic entry and the module
  * block, WITHOUT consulting any drill type.
  *

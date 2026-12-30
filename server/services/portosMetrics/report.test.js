@@ -645,6 +645,51 @@ describe('summarizeBenchmark', () => {
     const protocolDomains = [...new Set(POST_BENCHMARK_PROTOCOL.forms.flatMap((form) => form.tasks.map((task) => task.domain)))];
     expect(POST_BENCHMARK_DOMAINS).toEqual(protocolDomains);
   });
+
+  it('gates benchmark summaries on postConfig availability and shared math+cognitive eligibility', () => {
+    const rawBenchmark = {
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      byDay: [],
+      byDomain: {},
+      excludedCount: 0,
+    };
+
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { topics: { math: { enabled: false } } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { topics: { cognitive: { enabled: false } } } })).toEqual({
+      status: 'disabled',
+    });
+    expect(summarizeBenchmark(rawBenchmark, {
+      postConfig: { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+    })).toEqual({
+      status: 'disabled',
+    });
+
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: null })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeBenchmark(rawBenchmark, { postConfig: { status: 'unavailable' } })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeBenchmark(rawBenchmark, {
+      postConfig: { status: 'unavailable', reason: 'post-config-corrupt' },
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-corrupt',
+    });
+
+    expect(summarizeBenchmark(rawBenchmark, {
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true }, memory: { enabled: false } } },
+    })).toMatchObject({
+      status: 'ok',
+      sessions: 0,
+    });
+  });
 });
 
 describe('summarizeTransfer', () => {
@@ -815,6 +860,47 @@ describe('summarizeTransfer', () => {
       bothBenchmarkDomainsImproved: false,
       untrainedBenchmarkDomainsCount: 1,
       untrainedDomainBenchmarkDelta: -10,
+      untrainedDeltaState: 'measured',
+    });
+  });
+
+  it('gates transfer summaries on postConfig availability, benchmark topic eligibility, and disabled benchmark summaries', () => {
+    const exposure = {
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: { 'mental-math': 2 },
+    };
+
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { math: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { cognitive: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { math: { enabled: false }, cognitive: { enabled: false } } },
+    })).toEqual({ status: 'disabled' });
+    expect(summarizeTransfer({ status: 'disabled' }, exposure)).toEqual({ status: 'disabled' });
+
+    expect(summarizeTransfer(twoDayBenchmark, exposure, { postConfig: null })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, { postConfig: { status: 'unavailable' } })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { status: 'unavailable', reason: 'post-config-corrupt' },
+    })).toEqual({
+      status: 'unavailable',
+      reason: 'post-config-corrupt',
+    });
+
+    expect(summarizeTransfer(twoDayBenchmark, exposure, {
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true } } },
+    })).toMatchObject({
+      status: 'ok',
       untrainedDeltaState: 'measured',
     });
   });
@@ -1344,6 +1430,8 @@ describe('buildPortosMetricsReport', () => {
     expect(report.post.learning.newMaterial).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
     expect(report.post.learning.skillRetention).toEqual({ status: 'ok', reviewsTaken: 4, reviewsPassed: 3, retentionPct: 75 });
     expect(report.post.learning.skillRetentionPct).toBe(75);
     expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
@@ -1352,6 +1440,57 @@ describe('buildPortosMetricsReport', () => {
       reason: 'post-config-read-failed',
       level: 2,
       floorLevel: 1,
+    });
+
+    const nullConfigReport = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: null,
+    });
+    expect(nullConfigReport.post.learning.benchmark).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(nullConfigReport.post.learning.transfer).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+  });
+
+  it('marks benchmark and transfer disabled when math or cognitive topics are disabled, and ok when both are enabled', () => {
+    for (const topics of [
+      { math: { enabled: false } },
+      { cognitive: { enabled: false } },
+      { math: { enabled: false }, cognitive: { enabled: false } },
+    ]) {
+      const disabled = buildPortosMetricsReport({
+        engagement: { today, post: okPost, creativeCommissions: creative },
+        progress,
+        postConfig: { topics },
+      });
+      expect(disabled.post.learning.benchmark).toEqual({ status: 'disabled' });
+      expect(disabled.post.learning.transfer).toEqual({ status: 'disabled' });
+    }
+
+    const enabledZeroRuns = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress: {
+        ...progress,
+        series: {
+          ...progress.series,
+          benchmark: {
+            protocolId: 'post-foundation-battery',
+            protocolVersion: 1,
+            scorerVersion: 'post-deterministic-v2',
+            byDay: [],
+            byDomain: {},
+            excludedCount: 0,
+          },
+        },
+      },
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true } } },
+    });
+    expect(enabledZeroRuns.post.learning.benchmark).toMatchObject({
+      status: 'ok',
+      sessions: 0,
+    });
+    expect(enabledZeroRuns.post.learning.transfer).toMatchObject({
+      status: 'ok',
+      untrainedDeltaState: 'insufficient-benchmark-days',
     });
   });
 
