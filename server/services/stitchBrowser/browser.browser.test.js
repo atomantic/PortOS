@@ -23,7 +23,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
   beforeAll(async () => { fixture = await startOwnedBrowserFixture({ chromium, launchOptions: { executablePath: chrome, headless: true } }); }, 30000);
   afterAll(() => fixture?.close());
   afterEach(async () => { await context?.close(); context = null; });
-  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false } = {}) {
+  async function connectFor({ wrongOrigin = false, workspaceLabel = 'Example repo', loopTitle = 'Improve quality', insightTitle = 'Reduce duplicate code', insightHref = `${site}${insight}`, alternateOnly = false, duplicate = false, wrongRepo = false, dialog = false, aliasRepo = null, rateLimited = false, rateLimitNavigation = () => false, rateLimitSubresource = false, rankCards = null } = {}) {
     context = await fixture.browser.newContext({ serviceWorkers: 'block' });
     const frameOrigin = wrongOrigin ? 'https://example.invalid' : iframe;
     const contextPath = overview.replace(/\/loops$/, '/context');
@@ -32,7 +32,7 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
       [contextPath]: () => `<button role="tab" onclick="top.location.href='${site}${contextPath}?contextTab=code'">Code</button><div role="tabpanel" aria-label="Code"><a href="https://github.com/${(typeof aliasRepo === 'function' ? aliasRepo() : aliasRepo) ?? 'example/example-repo'}">Repository</a></div>`,
       [overview]: `<h2><a target="_top" onclick="sessionStorage.setItem('loop-nav','1')" href="${site}${loop}">${loopTitle}</a></h2>`,
       [loop]: `<h1>${loopTitle}</h1><section aria-label="Tasks"><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${insightHref}">${insightTitle}</a><a target="_top" onclick="sessionStorage.setItem('insight-nav','1')" href="${site}${insight2}">${metadata2.candidate.insightTitle}</a></section>`,
-      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}<p>Alternate approach</p>${card('C', metadata.candidate.solutionTitle, 'C')}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
+      [insight]: `<h1>${insightTitle}</h1><div role="tabpanel" aria-label="Solutions">${rankCards ? `<h2>Alternate approaches</h2>${rankCards.map(([letter, title], i) => card(letter, title, `visible-${i}`)).join('')}` : `${alternateOnly ? '' : `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'A')}`}${duplicate ? `<p>Recommended solution</p>${card('A', metadata.candidate.solutionTitle, 'duplicate')}` : ''}<p>Alternate approach</p>${card('B', metadata.candidate.solutionTitle, 'B')}<p>Alternate approach</p>${card('C', metadata.candidate.solutionTitle, 'C')}`}</div>${dialog ? '<div role="dialog">Confirm?</div>' : ''}<script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
       [insight2]: `<h1>${metadata2.candidate.insightTitle}</h1><div role="tabpanel" aria-label="Solutions"><p>Recommended solution</p>${card('A', metadata2.candidate.solutionTitle, 'A2')}<p>Alternate approach</p>${card('B', metadata2.candidate.solutionTitle, 'B2')}</div><script>if(!sessionStorage.getItem('loop-nav')||!sessionStorage.getItem('insight-nav'))document.querySelector('[role=tabpanel]').replaceChildren()</script>`,
 
     };
@@ -116,6 +116,46 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
       expect(await frame.locator('body').getAttribute('data-started')).toBe(letter);
     }, { connect, timeout: 2000 });
     expect(context.pages()).toHaveLength(1);
+  });
+  const rankCards = [['C', 'Third option'], ['A', 'Extract shared helper'], ['B', 'Second option']];
+  const rankDiscovery = { ...metadata, evaluation: true, rankDiscoveryTitles: ['Second option', 'Third option', 'Extract shared helper'] };
+  const visibleProof = [{ title: 'Second option', rank: 2 }, { title: 'Third option', rank: 3 }, { title: 'Extract shared helper', rank: 1 }];
+  const connectedEntry = { ...entry, repository: 'example/example-repo' };
+  it('collects explicit rank A/B/C under Alternate approaches without invoking any Start callback', async () => {
+    const connect = await connectFor({ rankCards });
+    const start = vi.fn();
+    expect(await withStitchBrowser(connectedEntry, rankDiscovery, start, { connect, timeout: 1500 })).toEqual(visibleProof);
+    expect(start).not.toHaveBeenCalled();
+    expect(context.pages()).toHaveLength(1);
+  });
+  it.each([
+    [['A', 'Extract shared helper'], ['A', 'Second option'], ['C', 'Third option']],
+    [['A', 'Extract shared helper'], ['B', 'Second option'], ['C', 'Wrong title']],
+    [['A', 'Extract shared helper'], ['B', 'Second option']],
+    [['A', 'Extract shared helper'], ['B', 'Extract shared helper'], ['C', 'Third option']],
+    [['A', 'Extract shared helper'], ['B', 'Second option'], ['D', 'Third option']],
+  ])('refuses ambiguous or incomplete rank cards %j', async (...cards) => {
+    // Vitest expands each array row into individual positional arguments.
+    const connect = await connectFor({ rankCards: cards });
+    const start = vi.fn();
+    await expect(withStitchBrowser(connectedEntry, rankDiscovery, start, { connect, timeout: 1000 })).rejects.toThrow('browser-recommended-unverified');
+    expect(start).not.toHaveBeenCalled();
+  });
+  it('revalidates the full explicit rank proof for an A card without Recommended label before dispatch', async () => {
+    const connect = await connectFor({ rankCards });
+    const selected = { ...metadata, evaluation: true, visibleRankProof: visibleProof, candidate: { ...metadata.candidate, rank: 1 } };
+    await withStitchBrowser(connectedEntry, selected, async control => {
+      await control.start(async ({ verify, click }) => { await verify(); await click(() => {}); });
+      const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+      expect(await frame.locator('body').getAttribute('data-started')).toBe('visible-1');
+    }, { connect, timeout: 1500 });
+  });
+  it('refuses a changed alternative rank mapping even while the selected A remains visible', async () => {
+    const connect = await connectFor({ rankCards: [['B', 'Third option'], ['A', 'Extract shared helper'], ['C', 'Second option']] });
+    const start = vi.fn();
+    const selected = { ...metadata, evaluation: true, visibleRankProof: visibleProof, candidate: { ...metadata.candidate, rank: 1 } };
+    await expect(withStitchBrowser(connectedEntry, selected, start, { connect, timeout: 1000 })).rejects.toThrow('browser-recommended-unverified');
+    expect(start).not.toHaveBeenCalled();
   });
   it('clicks only the verified rank-A card after authorization, and closes only its scratch tab', async () => {
     const connect = await connectFor();

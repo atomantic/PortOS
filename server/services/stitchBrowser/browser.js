@@ -99,6 +99,28 @@ const isRecommendedLabel = card => card.evaluate(node => {
   return bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible' && style.display !== 'none';
 });
 
+/** Complete read-only proof of visible rank letters, never inferred from
+ * card order or a missing Recommended label. Only evaluated unranked
+ * generations use this path. The caller provides every exact CLI title. */
+async function readVisibleRanks(frame, panel, expectedTitles, timeout) {
+  if (!Array.isArray(expectedTitles) || !expectedTitles.length || expectedTitles.length > 26
+    || new Set(expectedTitles).size !== expectedTitles.length) throw problem('browser-recommended-unverified');
+  const all = panel.locator('[data-slot="clickable-card"]:visible');
+  await all.first().waitFor({ state: 'visible', timeout }).catch(() => { throw problem('browser-recommended-unverified'); });
+  if (await all.count() !== expectedTitles.length) throw problem('browser-recommended-unverified');
+  const ranks = [];
+  for (const title of expectedTitles) {
+    const card = await soleVisible(all.filter({ has: frame.getByRole('button', { name: `View solution: ${title}`, exact: true }) }), 'browser-recommended-unverified', timeout);
+    await soleVisible(card.getByRole('button', { name: /^View solution: / }), 'browser-recommended-unverified', timeout);
+    const marker = await soleVisible(card.getByRole('img', { name: /^[A-Z]$/ }), 'browser-recommended-unverified', timeout);
+    const alt = await marker.getAttribute('alt');
+    if (!/^[A-Z]$/.test(alt || '')) throw problem('browser-recommended-unverified');
+    ranks.push({ title, rank: alt.charCodeAt(0) - 64 });
+  }
+  if (new Set(ranks.map(value => value.rank)).size !== ranks.length || ranks.some(value => value.rank > ranks.length)) throw problem('browser-recommended-unverified');
+  return ranks;
+}
+
 /** Observe only the scratch tab's official top-level workspace navigations,
  * not iframe, subresource or API responses. A 429 may replace the expected
  * page so preserve the precise failure even when the layout check throws. */
@@ -178,42 +200,67 @@ export function createStitchBrowserSession(entry, { connect = connectPortosBrows
       const loopFrame = await getStitchFrame(page, loop.pathname, metadata.workspaceLabel, overview, timeout);
       await soleVisible(loopFrame.getByRole('heading', { name: entry.loopName, exact: true, level: 1 }), 'browser-loop-unverified', timeout);
       const candidate = metadata.candidate;
+      const discoveringRanks = metadata.evaluation === true && Array.isArray(metadata.rankDiscoveryTitles);
       const rank = metadata.evaluation === true ? candidate.rank : 1;
-      if (!Number.isInteger(rank) || rank < 1 || rank > 26) throw problem('browser-recommended-unverified');
+      if (!discoveringRanks && (!Number.isInteger(rank) || rank < 1 || rank > 26)) throw problem('browser-recommended-unverified');
       const rankLetter = String.fromCharCode(64 + rank);
       const tasks = await soleVisible(loopFrame.getByRole('region', { name: 'Tasks', exact: true }), 'browser-layout-unverified', timeout);
       const insightLink = await soleVisible(tasks.getByRole('link', { name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
       const insight = verifyInsightHref(await insightLink.getAttribute('href'), entry, loop.pathname, candidate.insightId);
       await followLink(page, insightLink, insight, checkNavigation);
 
-      const verifiedAction = async () => {
+      const verifiedPanel = async () => {
         checkNavigation();
         const frame = await getStitchFrame(page, insight.pathname, metadata.workspaceLabel, overview, timeout);
         const heading = await soleVisible(frame.getByRole('heading', { level: 1, name: candidate.insightTitle, exact: true }), 'browser-insight-unverified', timeout);
         const panel = await soleVisible(frame.getByRole('tabpanel', { name: 'Solutions', exact: true }), 'browser-layout-unverified', timeout);
-        const cards = panel.locator(rank === 1 ? 'p + [data-slot="clickable-card"]' : '[data-slot="clickable-card"]')
+        if (await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
+        return { frame, heading, panel };
+      };
+      if (discoveringRanks) {
+        const { frame, panel } = await verifiedPanel();
+        const ranks = await readVisibleRanks(frame, panel, metadata.rankDiscoveryTitles, timeout);
+        if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-insight-unverified');
+        checkNavigation();
+        previousInsight = insight.pathname;
+        // No callback and no Start capability during discovery.
+        return ranks;
+      }
+      const visibleProof = metadata.evaluation === true ? metadata.visibleRankProof : null;
+      const verifyRanks = async (frame, panel) => {
+        if (!visibleProof) return;
+        const ranks = await readVisibleRanks(frame, panel, visibleProof.map(value => value.title), timeout);
+        if (ranks.some(value => !visibleProof.some(saved => saved.title === value.title && saved.rank === value.rank))
+          || !ranks.some(value => value.title === candidate.solutionTitle && value.rank === rank)) throw problem('browser-recommended-unverified');
+      };
+      const verifiedAction = async () => {
+        checkNavigation();
+        const { frame, heading, panel } = await verifiedPanel();
+        await verifyRanks(frame, panel);
+        const cards = panel.locator(rank === 1 && !visibleProof ? 'p + [data-slot="clickable-card"]' : '[data-slot="clickable-card"]')
           .filter({ has: frame.getByRole('img', { name: rankLetter, exact: true }) })
           .filter({ has: frame.getByRole('button', { name: `View solution: ${candidate.solutionTitle}`, exact: true }) });
         const card = await soleVisible(cards, 'browser-recommended-unverified', timeout);
-        if ((rank === 1) !== await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
+        if (!visibleProof && (rank === 1) !== await isRecommendedLabel(card)) throw problem('browser-recommended-unverified');
         const start = await soleVisible(card.locator('[data-slot="solution-row-actions"]').getByRole('button', { name: 'Start', exact: true }), 'browser-start-unavailable', timeout);
         if (!await start.isEnabled() || !allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)) throw problem('browser-start-unavailable');
         if (await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
         checkNavigation();
-        return { start, frame, heading, card };
+        return { start, frame, heading, card, panel };
       };
       await verifiedAction();
       previousInsight = insight.pathname;
       const result = await fn({ start: async admit => {
-        const { start, frame, heading, card } = await verifiedAction();
+        const { start, frame, heading, card, panel } = await verifiedAction();
         // This is only a capability to reverify and dispatch the already-scoped
         // control. The caller performs its final local authorization immediately
         // before click(), holding the same admission lock as configuration saves.
         return admit({
           verify: async () => {
             checkNavigation();
+            await verifyRanks(frame, panel);
             if (!allowed(page.url(), insight.pathname) || !matchesFramePath(frame.url(), insight.pathname)
-              || await heading.count() !== 1 || !await heading.isVisible() || (rank === 1) !== await isRecommendedLabel(card)
+              || await heading.count() !== 1 || !await heading.isVisible() || (!visibleProof && (rank === 1) !== await isRecommendedLabel(card))
               || await frame.getByRole('dialog').count() || await page.getByRole('dialog').count()
               || await start.count() !== 1 || !await start.isVisible() || !await start.isEnabled()) throw problem('browser-start-unavailable');
             checkNavigation();
