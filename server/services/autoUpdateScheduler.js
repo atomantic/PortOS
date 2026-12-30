@@ -464,8 +464,8 @@ async function runIdleGatedLaunch({ config, detail, prepare, launch }) {
   // it, a restart that lands before the update result is recorded would find
   // the interval already elapsed and immediately launch a second update.
   //
-  // The launch has already happened by this point — `setUpdateInProgress`'s
-  // persisted lock (acquired inside `launch`, not here) is what actually
+  // The launch has already happened by this point — the maintenance journal's
+  // update reservation (taken inside `launch`, not here) is what actually
   // prevents a second dispatch, not this bookkeeping write. If IT fails, the
   // launch itself must not be undone or retried; the tick result just carries
   // a degradation flag so callers know the runtime record may be stale until a

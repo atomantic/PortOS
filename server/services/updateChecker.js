@@ -36,13 +36,12 @@ const releaseCheckFlight = createSingleFlight();
 let releaseCheckGeneration = 0;
 let lastCommittedReleaseCheckGeneration = 0;
 
-// Legacy runtime-update callers still own this process-local flag. PortOS
-// self-updates additionally read the shared owner across server restarts.
-let updateInProgressMirror = false;
-
-/** True while a runtime update or acquired shared self-update hold is active. */
+/**
+ * True once a self-update has acquired its hold in the shared maintenance
+ * journal, the only update lock. A `waiting` update still lets other work start.
+ */
 export function isUpdateInProgress() {
-  return updateInProgressMirror || ['starting', 'running'].includes(maintenance.deferredUpdate.operation()?.phase);
+  return ['starting', 'running'].includes(maintenance.deferredUpdate.operation()?.phase);
 }
 
 const defaultState = () => ({
@@ -339,7 +338,7 @@ export async function getUpdateStatus() {
     currentVersion,
     ...state,
     deferredUpdate: maintenance.deferredUpdate.operation() ?? null,
-    updateInProgress: state.updateInProgress || ['starting', 'running'].includes(maintenance.deferredUpdate.operation()?.phase),
+    updateInProgress: state.updateInProgress || isUpdateInProgress(),
     updateAvailable: releaseAdvisory(state, currentVersion).updateAvailable,
     remoteInfo,
     upstream: { owner: UPSTREAM_OWNER, repo: UPSTREAM_REPO, fullName: UPSTREAM_FULL_NAME },
@@ -452,29 +451,6 @@ export async function clearIgnored() {
 }
 
 /**
- * Mark update as in progress or completed in state file.
- * When setting to true, atomically rejects if already in progress (returns false).
- * Returns true if the flag was set successfully.
- */
-export async function setUpdateInProgress(inProgress) {
-  return withLock(async () => {
-    const state = await loadState();
-    if (inProgress && state.updateInProgress) return false;
-    state.updateInProgress = inProgress;
-    state.updateStartedAt = inProgress ? new Date().toISOString() : null;
-    await saveState(state);
-    // Mirror BEFORE returning so the caller's next synchronous statement — and
-    // any spawn engine that runs before the next tick — already sees the gate.
-    updateInProgressMirror = inProgress;
-    // `false` here is an explicit lock release with no result record — the
-    // caller aborted the attempt. A finished attempt notes completion or
-    // failure from `recordUpdateResult` instead.
-    noteSystemActivity('update', inProgress ? 'start' : 'cancellation');
-    return true;
-  });
-}
-
-/**
  * Record the result of an update attempt.
  */
 export async function recordUpdateResult(result) {
@@ -484,7 +460,6 @@ export async function recordUpdateResult(result) {
     state.updateStartedAt = null;
     state.lastUpdateResult = result;
     await saveState(state);
-    updateInProgressMirror = false;
     noteSystemActivity('update', result?.success === true ? 'completion' : 'failure');
   });
 }
@@ -550,10 +525,10 @@ export async function processUpdateMarker() {
 const STALE_UPDATE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 /**
- * Clear stale updateInProgress flag on boot.
- * If the server was killed mid-update (before recordUpdateResult ran),
- * updateInProgress stays true and blocks future updates indefinitely.
- * This detects that condition via updateStartedAt age and clears it.
+ * Record a finished self-update from the maintenance journal, and clear a
+ * persisted `updateInProgress: true`. Nothing sets that flag any more, but an
+ * older version killed mid-update leaves it on disk, where it would report an
+ * update as running and hold back automatic ones. `updateStartedAt` gives its age.
  */
 export async function clearStaleUpdateInProgress() {
   const deferred = maintenance.deferredUpdate.reconcile();
@@ -587,7 +562,6 @@ export async function clearStaleUpdateInProgress() {
         log: deferred.result.interrupted ? 'Update interrupted; its processes have settled' : (deferred.result.success ? '' : 'Update failed'),
       };
       await saveState(state);
-      updateInProgressMirror = false;
       noteSystemActivity('update', deferred.result.success ? 'completion' : 'failure');
       return true;
     }
@@ -610,7 +584,6 @@ export async function clearStaleUpdateInProgress() {
         log: 'Cleared stale update lock on boot — server was likely killed mid-update'
       };
       await saveState(state);
-      updateInProgressMirror = false;
       noteSystemActivity('update', 'failure');
       return true;
     }

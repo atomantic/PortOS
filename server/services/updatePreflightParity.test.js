@@ -18,7 +18,6 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 // already exercised per-route in update.test.js.
 vi.mock('../services/updateChecker.js', () => ({
   getUpdateStatus: vi.fn(),
-  setUpdateInProgress: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('../services/updateExecutor.js', () => ({
   launchUpdate: vi.fn().mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) }),
@@ -103,7 +102,6 @@ describe('PortOS update preflight parity — route vs. socket', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSpawningTasks.clear();
-    updateChecker.setUpdateInProgress.mockResolvedValue(true);
     updateChecker.getUpdateStatus.mockResolvedValue(baseStatus());
     launchUpdate.mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) });
     getActiveAgentIds.mockReturnValue([]);
