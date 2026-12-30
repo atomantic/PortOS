@@ -331,6 +331,16 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
       expectKept();
     });
 
+    // As after a takeover from the Command Runner, which restores the files but not this server's environment.
+    it('restores its own environment when the files are already restored', async () => {
+      await runNodeUpdate();
+      writeFileSync(ENV_PATH, `PORTOS_NODE_INTERPRETER=${oldBinary}\n`);
+      writeFileSync(agentPath, oldAgent);
+
+      completion.resolve({ success: false });
+      await expectRestored();
+    });
+
     it('leaves a newer pin and its LaunchAgent alone', async () => {
       await runNodeUpdate();
       const newer = join(NVM_DIR, 'versions', 'node', 'v99.0.0', 'bin', 'node');
