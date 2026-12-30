@@ -142,6 +142,9 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     ['native image with contradictory aria-label', rank => `<img alt="${rank}" aria-label="D" src="data:image/svg+xml,%3Csvg/%3E">`],
     ['status circle with conflicting alt', rank => statusCircleMarker(rank, { attributes: 'alt="D"' })],
     ['status circle with conflicting visible glyph', rank => statusCircleMarker(rank, { glyph: 'D' })],
+    ['status circle with a hidden matching alias and visible conflicting glyph', rank => `<span role="img" aria-label="${rank}" data-testid="status-circle-letter"><span data-testid="status-icon-letter" aria-hidden="true" style="display:none">${rank}</span><span data-testid="status-icon-letter">D</span></span>`],
+    ['status circle with sole hidden glyph', rank => `<span role="img" aria-label="${rank}" data-testid="status-circle-letter" style="display:inline-block;width:20px;height:20px"><span data-testid="status-icon-letter" aria-hidden="true" style="visibility:hidden">${rank}</span></span>`],
+    ['status circle with sole transparent glyph', rank => `<span role="img" aria-label="${rank}" data-testid="status-circle-letter"><span style="opacity:0"><span data-testid="status-icon-letter" aria-hidden="true">${rank}</span></span></span>`],
     ['status circle with indirect label', rank => statusCircleMarker(rank, { attributes: 'aria-labelledby="unknown-label"' })],
     ['unverified role=img span', rank => `<span role="img" aria-label="${rank}">${rank}</span>`],
   ])('refuses %s during discovery without invoking Start', async (_name, rankMarker) => {

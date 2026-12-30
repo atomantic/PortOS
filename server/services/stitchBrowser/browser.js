@@ -124,8 +124,14 @@ async function readVisibleRanks(frame, panel, expectedTitles, timeout) {
       if (node.tagName === 'IMG') return label === null || label === alt ? alt : null;
       if (node.tagName !== 'SPAN' || node.getAttribute('role') !== 'img'
         || node.getAttribute('data-testid') !== 'status-circle-letter' || alt !== null) return null;
-      const glyph = node.querySelectorAll('[data-testid="status-icon-letter"][aria-hidden="true"]');
-      return glyph.length === 1 && glyph[0].textContent?.trim() === label ? label : null;
+      const glyphs = node.querySelectorAll('[data-testid="status-icon-letter"]');
+      if (glyphs.length !== 1 || glyphs[0].getAttribute('aria-hidden') !== 'true') return null;
+      const glyph = glyphs[0];
+      const bounds = glyph.getBoundingClientRect();
+      const style = getComputedStyle(glyph);
+      return bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible' && style.display !== 'none'
+        && typeof glyph.checkVisibility === 'function' && glyph.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        && glyph.textContent?.trim() === label ? label : null;
     });
     if (!/^[A-Z]$/.test(letter || '')) throw problem('browser-recommended-unverified');
     ranks.push({ title, rank: letter.charCodeAt(0) - 64 });
