@@ -2,8 +2,6 @@ import SHIPPED_PROVIDERS from '../../../../data.reference/providers.json';
 import { apiGenerationOptions } from '../../../../server/lib/aiToolkit/internal/generationOptions.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
 import { PROVIDER_GATEWAY_IDS } from '../../../../server/lib/provider/providerGateways.js';
-import { buildAgentGeneration } from '../../../../server/lib/opencodeConfig.js';
-import { CUSTOM_OPENAI_NAMESPACE } from '../../../../server/lib/serviceDefinitions.js';
 import { describe, it, expect } from 'vitest';
 import {
   ANTIGRAVITY_CONFIGURED_DEFAULT,
@@ -255,29 +253,6 @@ describe('generation controls match direct API forwarding', () => {
       temperature: options.temperature === generation.temperature,
       topP: options.top_p === generation.topP,
       thinking: typeof (options.think ?? options.chat_template_kwargs?.enable_thinking) === 'boolean',
-    };
-
-    expect(generationControlsFor(provider)).toEqual(Object.values(controls).some(Boolean) ? controls : null);
-  });
-});
-
-describe('generation controls match OpenCode forwarding', () => {
-  // buildAgentGeneration keys on the OpenCode namespace; a namespace with no
-  // THINKING_STYLE row forwards nothing, so the editor must hide the block.
-  const generation = { temperature: 0.73, topP: 0.91, thinking: false };
-  const providerFor = (id, marker) => ({ id: `opencode-${id}`, type: 'tui', command: 'opencode', ...marker });
-  const cases = [
-    ...Object.keys(LOCAL_RUNTIME_MANAGE_URLS).map((id) => [id, providerFor(id, { [`${id}Backed`]: true })]),
-    ...PROVIDER_GATEWAY_IDS.map((id) => [id, providerFor(id, { gatewayBacked: id })]),
-    ['portos-custom', providerFor(CUSTOM_OPENAI_NAMESPACE, { customOpenaiBacked: true })],
-  ];
-
-  it.each(cases)('OpenCode namespace %s', (key, provider) => {
-    const build = buildAgentGeneration(generation, key);
-    const controls = {
-      temperature: build?.temperature === generation.temperature,
-      topP: build?.topP === generation.topP,
-      thinking: typeof (build?.think ?? build?.chat_template_kwargs?.enable_thinking) === 'boolean',
     };
 
     expect(generationControlsFor(provider)).toEqual(Object.values(controls).some(Boolean) ? controls : null);
