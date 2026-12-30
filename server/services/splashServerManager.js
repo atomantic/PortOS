@@ -1012,11 +1012,11 @@ export function stopSplashServer() {
 /** The opt-in second slot does not change the primary's model, lifecycle or preset. */
 export async function getSplashCompanionStatus({ includeLogs = false } = {}) {
   const supported = usesInstallSidecars() && await supportsManagedSplash() && os.totalmem() / 2 ** 30 >= SPLASH_COMPANION_MIN_HOST_GIB;
-  if (!supported) return { supported, state: 'unsupported' };
+  if (!supported) return { supported, endpoint: null, state: 'unsupported' };
   const version = await readInstalledSplashVersion();
   const installed = version === SPLASH_VERSION;
   if (!installed) return {
-    supported, installed, version, state: 'stopped', canStart: false, canInstall: false,
+    supported, installed, version, endpoint: null, state: 'stopped', canStart: false, canInstall: false,
     reason: `Install or update the primary Splash runtime to ${SPLASH_VERSION} first.`,
   };
   const [pm2, models, probe] = await Promise.all([

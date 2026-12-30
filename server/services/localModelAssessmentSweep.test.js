@@ -24,6 +24,7 @@ import {
 } from './localModelAssessments.js';
 import { startSweep, getSweepStatus, cancelSweep, __resetSweep } from './localModelAssessmentSweep.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { SOFTWARE_SOCKET_CONTRACTS } from '../lib/socketContracts/software.js';
 // Not mocked: the grid is pure catalog data, and asserting the queue against the
 // real one is what proves the service runs the configurations it advertises.
 import { tuningGridFor } from '../lib/localModelTuning.js';
@@ -74,6 +75,20 @@ describe('startSweep — side-by-side benchmark', () => {
       ['example-mlx', 'benchmark', {}],
     ]);
     expect(getSweepStatus().results[1]).toMatchObject({ meanTokensPerSecond: 60, meanPromptTokensPerSecond: 900, meanTtftMs: 410, residentGb: 9.5 });
+  });
+
+  it('emits only fields and modes the published sweep socket contract documents', async () => {
+    getAssessmentReport.mockResolvedValue(report({ unassessed: [{ backend: 'mtplx', modelId: 'example-mtp' }, { backend: 'ollama', modelId: 'example-mlx' }] }));
+    runAssessment.mockResolvedValue({ verdict: 'fits', residentGb: 9.5, performance: { meanTokensPerSecond: 60, meanPromptTokensPerSecond: 900, meanTtftMs: 410 } });
+    await startSweep({ models: [{ backend: 'mtplx', modelId: 'example-mtp' }, { backend: 'ollama', modelId: 'example-mlx' }] });
+    await settle();
+    const { payloadSchema } = SOFTWARE_SOCKET_CONTRACTS['localLlm:sweep:changed'];
+    const snapshot = getSweepStatus();
+    expect(payloadSchema.properties.mode.enum).toContain(snapshot.mode);
+    expect(Object.keys(snapshot).filter((key) => !payloadSchema.properties[key])).toEqual([]);
+    for (const result of snapshot.results) {
+      expect(Object.keys(result).filter((key) => !payloadSchema.properties.results.items.properties[key])).toEqual([]);
+    }
   });
 
   it('refuses the whole benchmark when a pick is not installed, an embedding model, or the only distinct model', async () => {
