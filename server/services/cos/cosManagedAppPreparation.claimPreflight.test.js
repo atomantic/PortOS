@@ -149,7 +149,7 @@ it('defers automatic Stitch input checks without recording a fake execution, whi
   const schedule = { recordExecution };
   for (const request of [{}, { onDemand: true, onDemandOrigin: 'agents-done' }, { onDemand: true, onDemandOrigin: 'refill' }]) {
     getTaskInputHook.mockResolvedValueOnce(hook);
-    expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule, request)).toEqual({ skip: true, deferred: true, reason: 'stitch-evaluation-cooldown' });
+    expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule, request)).toEqual({ skip: true, deferred: true, reason: 'stitch-evaluation-cooldown', detail: null });
     expect(hook).toHaveBeenLastCalledWith(expect.objectContaining({ scheduled: true }));
   }
   expect(recordExecution).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ it('defers automatic Stitch input checks without recording a fake execution, whi
     expect(hook).toHaveBeenLastCalledWith(expect.objectContaining({ scheduled: false }));
   }
   getTaskInputHook.mockResolvedValueOnce(async () => ({ skip: { reason: 'stitch-evaluation-no-selectable-options' } }));
-  expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule)).toEqual({ skip: true });
+  expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule)).toEqual({ skip: true, reason: 'stitch-evaluation-no-selectable-options', detail: null });
   expect(recordExecution).toHaveBeenCalledExactlyOnceWith('stitch-evaluation', APP.id);
 });
 describe('scheduled claim-work pre-selection and server provisioning', () => {

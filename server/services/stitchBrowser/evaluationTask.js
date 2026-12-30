@@ -85,8 +85,12 @@ export async function buildTaskInput({ app, scheduled = false }, { prepare = pre
         ...(recommended ? { recommendedAssessmentId: recommended.itemId, recommendedTitle: scrubSecretTokens(recommended.solutionTitle).slice(0, 500), ...(recommended.axes?.risk?.level ? { recommendedRisk: recommended.axes.risk.level } : {}) } : {}),
         selection: 'held', outcome: 'held', rationale: item.unavailableReason || 'No selectable assessment; no agent evaluated this insight.' };
     });
-    await record(snapshot.grant, 'held', `No eligible assessments among ${snapshot.cohort.length} active insights in ${snapshot.loops.length} loops; no model or Start was run.`, decisions);
-    return { skip: { reason: 'stitch-evaluation-no-selectable-options' } };
+    const rankHeld = snapshot.cohort.filter(item => item.rankStatus === 'unranked' || item.rankStatus === 'ambiguous').length;
+    const detail = `No eligible assessments among ${snapshot.cohort.length} active insights in ${snapshot.loops.length} loops.`
+      + (rankHeld ? ` Recommendation ranks were missing or ambiguous for ${rankHeld} insight${rankHeld === 1 ? '' : 's'}.` : '')
+      + ' No model or Start was run.';
+    await record(snapshot.grant, 'held', detail, decisions);
+    return { skip: { reason: 'stitch-evaluation-no-selectable-options', detail } };
   }
   const external = JSON.stringify({ loops: snapshot.loops, insights: snapshot.cohort });
   const screenContent = screen || (await import('../untrustedContent.js')).screenUntrustedContent;
