@@ -9,7 +9,10 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // stored-pin fallback and the single-card render shape are pinned.
 vi.mock('../services/decks.js', () => ({
   listDecks: vi.fn(async () => []),
+  listDeckNames: vi.fn(async () => []),
   listDeckPage: vi.fn(async () => ({ items: [], total: 0, limit: 50, offset: 0 })),
+  listDeckSummaries: vi.fn(async () => []),
+  listDeckSummaryPage: vi.fn(async () => ({ items: [], total: 0, limit: 50, offset: 0 })),
   getDeck: vi.fn(),
   createDeck: vi.fn(),
   updateDeck: vi.fn(),
@@ -91,6 +94,48 @@ describe('deck routes', () => {
     expect(svc.listDeckPage).toHaveBeenCalledWith({ limit: 1, offset: 1 });
     expect(svc.listDecks).toHaveBeenCalledTimes(1);
     expect((await request(makeApp()).get('/api/decks?limit=1&limit=2')).status).toBe(400);
+  });
+
+  it('serves lightweight names from GET /api/decks/names without matching /:id', async () => {
+    const names = [{ id: D1, name: 'Night Deck', description: 'Moody tarot' }];
+    svc.listDeckNames.mockResolvedValueOnce(names);
+    const res = await request(makeApp()).get('/api/decks/names');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(names);
+    expect(svc.listDeckNames).toHaveBeenCalledTimes(1);
+    expect(svc.getDeck).not.toHaveBeenCalled();
+  });
+
+  it('dispatches ?view=summary (unpaginated and paginated) and rejects unknown view values', async () => {
+    const summaries = [{
+      id: D1,
+      name: 'Tarot Deck',
+      kind: 'tarot',
+      universeId: null,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      completion: { total: 78, prompted: 10, rendered: 5, inFlight: 1, failed: 0, approved: 2, percent: 6 },
+    }];
+    svc.listDeckSummaries.mockResolvedValueOnce(summaries);
+    svc.listDeckSummaryPage.mockResolvedValueOnce({ items: summaries, total: 1, limit: 10, offset: 0 });
+    svc.listDecks.mockResolvedValueOnce([{ id: D1 }]);
+
+    const summaryList = await request(makeApp()).get('/api/decks?view=summary');
+    expect(summaryList.status).toBe(200);
+    expect(summaryList.body).toEqual(summaries);
+    expect(svc.listDeckSummaries).toHaveBeenCalledTimes(1);
+    expect(svc.listDecks).not.toHaveBeenCalled();
+
+    const summaryPage = await request(makeApp()).get('/api/decks?view=summary&limit=10&offset=0');
+    expect(summaryPage.status).toBe(200);
+    expect(summaryPage.body).toEqual({ items: summaries, total: 1, limit: 10, offset: 0 });
+    expect(svc.listDeckSummaryPage).toHaveBeenCalledWith({ limit: 10, offset: 0 });
+
+    const fullList = await request(makeApp()).get('/api/decks?view=full');
+    expect(fullList.status).toBe(200);
+    expect(svc.listDecks).toHaveBeenCalledTimes(1);
+
+    const invalidView = await request(makeApp()).get('/api/decks?view=compact');
+    expect(invalidView.status).toBe(400);
   });
 
   it('validates the create body and returns 201', async () => {

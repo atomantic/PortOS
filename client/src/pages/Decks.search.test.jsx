@@ -3,12 +3,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
-  createDeck: vi.fn(), deleteDeck: vi.fn(), listDecks: vi.fn(), listUniverseSummaries: vi.fn(),
+  createDeck: vi.fn(), deleteDeck: vi.fn(), listDeckSummaries: vi.fn(), listUniverseSummaries: vi.fn(),
 }));
 vi.mock('../services/apiDecks.js', () => ({
   createDeck: api.createDeck,
   deleteDeck: api.deleteDeck,
-  listDecks: api.listDecks,
+  listDeckSummaries: api.listDeckSummaries,
 }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({ listUniverseSummaries: api.listUniverseSummaries }));
 vi.mock('../components/ui/Toast');
@@ -23,7 +23,7 @@ const DECKS = [
 describe('Decks search', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.listDecks.mockResolvedValue(DECKS);
+    api.listDeckSummaries.mockResolvedValue(DECKS);
     api.listUniverseSummaries.mockResolvedValue([]);
   });
 

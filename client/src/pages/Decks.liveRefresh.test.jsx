@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
-  createDeck: vi.fn(), deleteDeck: vi.fn(), listDecks: vi.fn(), getDeck: vi.fn(), listUniverseSummaries: vi.fn(),
+  createDeck: vi.fn(), deleteDeck: vi.fn(), listDeckSummaries: vi.fn(), getDeck: vi.fn(), listUniverseSummaries: vi.fn(),
   removeDeckSample: vi.fn(), renderDeckCard: vi.fn(), renderDeckCards: vi.fn(), updateDeck: vi.fn(),
   updateDeckCard: vi.fn(), generateDeckPrompts: vi.fn(), deckPromptsProgressUrl: vi.fn(() => ''),
   getDeckPromptStatus: vi.fn(async () => ({ run: null })), cancelDeckPrompts: vi.fn(),
@@ -82,15 +82,15 @@ describe('Deck detail live refresh', () => {
 
 describe('Decks list live refresh', () => {
   it('rereads the list when a deck changes elsewhere', async () => {
-    api.listDecks.mockResolvedValueOnce([{ id: 'd1', name: 'First deck', kind: 'tarot' }]);
+    api.listDeckSummaries.mockResolvedValueOnce([{ id: 'd1', name: 'First deck', kind: 'tarot' }]);
     render(<MemoryRouter><Decks /></MemoryRouter>);
     expect(await screen.findByText('First deck')).toBeInTheDocument();
 
-    api.listDecks.mockResolvedValueOnce([{ id: 'd1', name: 'First deck', kind: 'tarot' }, { id: 'd2', name: 'Synced deck', kind: 'tarot' }]);
+    api.listDeckSummaries.mockResolvedValueOnce([{ id: 'd1', name: 'First deck', kind: 'tarot' }, { id: 'd2', name: 'Synced deck', kind: 'tarot' }]);
     await act(async () => { socket.emit('deck:changed', { id: 'd2' }); });
     expect(await screen.findByText('Synced deck')).toBeInTheDocument();
 
-    api.listDecks.mockRejectedValueOnce(new Error('offline'));
+    api.listDeckSummaries.mockRejectedValueOnce(new Error('offline'));
     await act(async () => { socket.emit('deck:changed', { id: 'd2' }); });
     expect(screen.getByText('Synced deck')).toBeInTheDocument();
   });

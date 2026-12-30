@@ -28,12 +28,12 @@ import useCoalescedRead from '../hooks/useCoalescedRead';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import Pill from '../components/ui/Pill';
 import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
-import { createDeck, deleteDeck, listDecks } from '../services/apiDecks.js';
+import { createDeck, deleteDeck, listDeckSummaries } from '../services/apiDecks.js';
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
 
 const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
-const fetchDecks = () => listDecks({ silent: true });
+const fetchDecks = () => listDeckSummaries({ silent: true });
 
 export default function Decks() {
   const navigate = useNavigate();

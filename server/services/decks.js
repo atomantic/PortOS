@@ -250,6 +250,104 @@ export async function listDeckPage({ limit, offset = 0, includeDeleted = false }
   return { items: await projectDecksWithCompletion(rows), total, limit, offset };
 }
 
+const EMPTY_COMPLETION = Object.freeze({
+  total: 0, prompted: 0, rendered: 0, inFlight: 0, failed: 0, approved: 0, percent: 0,
+});
+
+const projectDeckSummary = (row, completion) => ({
+  id: row.id,
+  name: row.name,
+  kind: row.kind,
+  universeId: row.universe_id || null,
+  updatedAt: isoOrNull(row.updated_at),
+  completion: completion || { ...EMPTY_COMPLETION },
+});
+
+// Aggregate per-deck completion counters in PostgreSQL so index reads transfer
+// one summary row per deck instead of every card row. Mirrors the exact
+// `cardStatus` precedence and `cardApproved` rule in `lib/deckTemplates.js`.
+async function projectDeckSummariesWithCompletion(rows) {
+  if (!rows.length) return [];
+  const { rows: statRows } = await query(
+    `SELECT
+       deck_id,
+       COUNT(*)::int AS total,
+       COUNT(*) FILTER (WHERE btrim(COALESCE(definition->>'prompt', '')) <> '')::int AS prompted,
+       COUNT(*) FILTER (WHERE COALESCE(definition->'render'->>'status', '') IN ('queued', 'running'))::int AS in_flight,
+       COUNT(*) FILTER (
+         WHERE COALESCE(definition->'render'->>'status', '') NOT IN ('queued', 'running')
+           AND jsonb_typeof(definition->'imageRefs') = 'array'
+           AND jsonb_array_length(definition->'imageRefs') > 0
+       )::int AS rendered,
+       COUNT(*) FILTER (
+         WHERE COALESCE(definition->'render'->>'status', '') IN ('failed', 'canceled')
+           AND NOT (
+             jsonb_typeof(definition->'imageRefs') = 'array'
+             AND jsonb_array_length(definition->'imageRefs') > 0
+           )
+       )::int AS failed,
+       COUNT(*) FILTER (
+         WHERE NULLIF(btrim(COALESCE(definition->>'approvedImageRef', '')), '') IS NOT NULL
+           AND jsonb_typeof(definition->'imageRefs') = 'array'
+           AND jsonb_array_length(definition->'imageRefs') > 0
+           AND btrim(definition->>'approvedImageRef') = CASE
+             WHEN NULLIF(btrim(COALESCE(definition->>'primaryImageRef', '')), '') IS NOT NULL
+               AND (definition->'imageRefs') ? btrim(definition->>'primaryImageRef')
+             THEN btrim(definition->>'primaryImageRef')
+             ELSE (definition->'imageRefs')->>-1
+           END
+       )::int AS approved
+     FROM deck_cards
+     WHERE deck_id = ANY($1::uuid[])
+     GROUP BY deck_id`,
+    [rows.map((r) => r.id)],
+  );
+  const byDeck = new Map(statRows.map((s) => {
+    const total = Number(s.total) || 0;
+    const rendered = Number(s.rendered) || 0;
+    return [s.deck_id, {
+      total,
+      prompted: Number(s.prompted) || 0,
+      rendered,
+      inFlight: Number(s.in_flight) || 0,
+      failed: Number(s.failed) || 0,
+      approved: Number(s.approved) || 0,
+      percent: total ? Math.round((rendered / total) * 100) : 0,
+    }];
+  }));
+  return rows.map((row) => projectDeckSummary(row, byDeck.get(row.id)));
+}
+
+/**
+ * Compact index summaries (`{ id, name, kind, universeId, updatedAt, completion }`),
+ * newest first, without loading `decks.definition` or individual `deck_cards` rows.
+ */
+export async function listDeckSummaries({ includeDeleted = false } = {}) {
+  await ensureSchema();
+  const { rows } = await query(
+    `SELECT id, name, kind, universe_id, updated_at FROM decks ${includeDeleted ? '' : 'WHERE deleted IS NOT TRUE'} ORDER BY updated_at DESC, id`,
+  );
+  return projectDeckSummariesWithCompletion(rows);
+}
+
+/**
+ * One page of compact deck summaries, sliced in SQL with the same ordering and
+ * `{ items, total, limit, offset }` envelope as `listDeckPage`.
+ */
+export async function listDeckSummaryPage({ limit, offset = 0, includeDeleted = false } = {}) {
+  await ensureSchema();
+  const where = includeDeleted ? '' : 'WHERE deleted IS NOT TRUE';
+  const { rows } = await query(
+    `SELECT id, name, kind, universe_id, updated_at, COUNT(*) OVER()::int AS total_count FROM decks ${where} ORDER BY updated_at DESC, id LIMIT $1 OFFSET $2`,
+    [limit, offset],
+  );
+  let total = rows[0]?.total_count;
+  if (total === undefined) {
+    ({ rows: [{ total }] } = await query(`SELECT COUNT(*)::int AS total FROM decks ${where}`));
+  }
+  return { items: await projectDeckSummariesWithCompletion(rows), total, limit, offset };
+}
+
 export async function getDeck(id, { includeDeleted = false, reconcileRenders = true } = {}) {
   await ensureSchema();
   const { rows } = await query('SELECT * FROM decks WHERE id = $1', [id]);

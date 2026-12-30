@@ -17,7 +17,8 @@ import { recordEvents } from './sharing/recordEvents.js';
 import { sanitizeRecordForWire } from '../lib/syncWire.js';
 import { contentHashForRecord, flushBaseHashes, __resetBaseHashCacheForTests } from '../lib/conflictJournal.js';
 import {
-  DECK_KIND, listDecks, listDeckPage, createDeck, getDeck, updateDeck, updateCard, deleteDeck,
+  DECK_KIND, listDecks, listDeckNames, listDeckPage, listDeckSummaries, listDeckSummaryPage,
+  createDeck, getDeck, updateDeck, updateCard, deleteDeck,
   getDeckForSync, listDecksForSync, listDecksForIntegrity, listDeckIdsForSync,
   markCardsRenderQueued, markCardRenderTerminal, attachCardRender,
   mergeDecksFromSync, pruneTombstonedDecks, restoreDeck,
@@ -356,6 +357,61 @@ describe.skipIf(!ready)('deck index page', () => {
     const before = (await listDeckPage({ limit: 1 })).total;
     await deleteDeck(deck.id);
     expect((await listDeckPage({ limit: 1 })).total).toBe(before - 1);
+  });
+
+  it('matches deckCompletion() in SQL across every card state and omits style-guide fields', async () => {
+    const mixed = await make('Summary Parity');
+    await updateDeck(mixed.id, {
+      description: 'Long description',
+      styleNotes: 'Engraved ink style',
+      influences: { embrace: ['woodcut'], avoid: ['neon'] },
+      layoutPrompt: 'Ornate border',
+    });
+    const [cEmpty, cPrompted, cQueuedWithArt, cRunning, cRenderedApproved, cRenderedFailed, cFailed, cCanceled] = mixed.cards;
+    // Empty whitespace prompt should not count as prompted.
+    await updateCard(mixed.id, cEmpty.id, { prompt: '   ' });
+    await updateCard(mixed.id, cPrompted.id, { prompt: 'A quiet lantern' });
+    await updateCard(mixed.id, cQueuedWithArt.id, { prompt: 'Queued with prior art', imageRefs: ['old.png'], primaryImageRef: 'old.png' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cQueuedWithArt.id, render: { jobId: 'job-q', status: 'queued' } }]);
+    await updateCard(mixed.id, cRunning.id, { prompt: 'Running card' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cRunning.id, render: { jobId: 'job-r', status: 'running' } }]);
+    await updateCard(mixed.id, cRenderedApproved.id, {
+      prompt: 'Approved face', imageRefs: ['v1.png', 'v2.png'], primaryImageRef: 'v1.png', approved: true,
+    });
+    await updateCard(mixed.id, cRenderedFailed.id, { prompt: 'Rendered then failed retry', imageRefs: ['kept.png'] });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cRenderedFailed.id, render: { jobId: 'job-rf', status: 'queued' } }]);
+    await markCardRenderTerminal(mixed.id, cRenderedFailed.id, { jobId: 'job-rf', status: 'failed', error: 'retry failed' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cFailed.id, render: { jobId: 'job-f', status: 'queued' } }]);
+    await markCardRenderTerminal(mixed.id, cFailed.id, { jobId: 'job-f', status: 'failed', error: 'oom' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cCanceled.id, render: { jobId: 'job-c', status: 'queued' } }]);
+    await markCardRenderTerminal(mixed.id, cCanceled.id, { jobId: 'job-c', status: 'canceled' });
+
+    // Also verify a deck with zero cards returns all-zero completion.
+    const emptyDeck = await make('Zero Cards');
+    await query('DELETE FROM deck_cards WHERE deck_id = $1', [emptyDeck.id]);
+
+    const fullMixed = await getDeck(mixed.id, { reconcileRenders: false });
+    const fullEmpty = await getDeck(emptyDeck.id, { reconcileRenders: false });
+
+    const summaries = await listDeckSummaries();
+    const summaryMixed = summaries.find((d) => d.id === mixed.id);
+    const summaryEmpty = summaries.find((d) => d.id === emptyDeck.id);
+
+    expect(summaryMixed.completion).toEqual(fullMixed.completion);
+    expect(summaryEmpty.completion).toEqual(fullEmpty.completion);
+    expect(summaryEmpty.completion).toEqual({
+      total: 0, prompted: 0, rendered: 0, inFlight: 0, failed: 0, approved: 0, percent: 0,
+    });
+    for (const field of ['description', 'styleNotes', 'influences', 'layoutPrompt', 'samples', 'cardSize', 'promptLlm']) {
+      expect(summaryMixed).not.toHaveProperty(field);
+    }
+
+    const page = await listDeckSummaryPage({ limit: 2, offset: 0 });
+    expect(page).toEqual({ items: summaries.slice(0, 2), total: summaries.length, limit: 2, offset: 0 });
+
+    const namesRun = await countWireRoundTrips(() => listDeckNames());
+    expect(namesRun.result).toContainEqual(expect.objectContaining({ id: mixed.id, name: 'Summary Parity', description: 'Long description' }));
+    expect(namesRun.nonTxQueries.some((sql) => /\bdeck_cards\b/i.test(sql))).toBe(false);
   });
 });
 

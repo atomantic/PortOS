@@ -1,6 +1,6 @@
 // Both tabletop deck pickers keep their built-in rosters usable if Decks cannot load.
 import { useEffect, useState } from 'react';
-import { listDecks } from '../../services/apiDecks.js';
+import { listDeckNames } from '../../services/apiDecks.js';
 
 const NO_DECKS = [];
 
@@ -9,7 +9,7 @@ export default function useTabletopDeckChoices(enabled = true) {
   useEffect(() => {
     if (!enabled || result) return undefined;
     let live = true;
-    listDecks({ silent: true }).then(
+    listDeckNames({ silent: true }).then(
       (rows) => { if (live) setResult(Array.isArray(rows) ? { rows } : { failed: true }); },
       () => { if (live) setResult({ failed: true }); },
     );
