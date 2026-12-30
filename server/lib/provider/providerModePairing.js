@@ -52,34 +52,26 @@ export function tuiModeAddition(provider, providers = [], executionModes = null)
 
 /**
  * The argv a TUI sibling of a CLI `record` runs with: the harness recipe's
- * interactive argv, plus the endpoint tokens a binding appends to the record's
- * CLI argv (Pi's `--provider <name>`). Shared by `tuiModeAddition` and the
- * preset builder so the two TUI-minting paths cannot drift.
+ * interactive argv, plus the endpoint flags a binding owns (Pi's
+ * `--provider <name>`). Shared by `tuiModeAddition` and the preset builder so
+ * the two TUI-minting paths cannot drift.
  *
- * Only `flag <value>` pairs a binding OWNS are carried. Any other extra CLI
- * flag the user added (`--verbose`, `--print`) stays behind, and when the
- * stored args do not start with the recipe's CLI argv, the owned pairs cannot
- * be located exactly, so the recipe's TUI argv is returned as-is.
+ * Owned pairs are found by flag, not position, because the user may have edited
+ * the stored args. Every other CLI flag (`--print`, `--verbose`) stays behind.
+ * An unknown harness gets `[]` rather than a guess.
  *
- * @param {object|null|undefined} record - a CLI record (its `args` may be user-edited)
+ * @param {object|null|undefined} record - a CLI record
  * @param {object|null|undefined} harness - the `PROVIDER_HARNESSES` row for it
  * @returns {string[]} a fresh array
  */
 export function tuiArgsForCliRecord(record, harness) {
-  const recipeTui = [...(harness?.recipe?.modes?.tui?.args || [])];
-  const cliPrefix = harness?.recipe?.modes?.cli?.args || [];
   const args = Array.isArray(record?.args) ? record.args : [];
-  if (!harness?.recipe || !cliPrefix.every((token, i) => args[i] === token)) return recipeTui;
-
-  const ownedFlags = (harness.bindings || [])
+  const ownedFlags = new Set((harness?.bindings || [])
     .filter(binding => binding.baseUrl?.via === 'piProvider')
-    .map(binding => binding.baseUrl.flag);
-  const suffix = args.slice(cliPrefix.length);
-  const owned = [];
-  for (let i = 0; i + 1 < suffix.length; i += 1) {
-    if (!ownedFlags.includes(suffix[i])) continue;
-    owned.push(suffix[i], suffix[i + 1]);
-    i += 1;
-  }
-  return [...recipeTui, ...owned];
+    .map(binding => binding.baseUrl.flag));
+  const owned = [...ownedFlags].flatMap((flag) => {
+    const at = args.indexOf(flag);
+    return at >= 0 && at + 1 < args.length ? [flag, args[at + 1]] : [];
+  });
+  return [...(harness?.recipe?.modes?.tui?.args || []), ...owned];
 }

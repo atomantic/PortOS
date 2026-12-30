@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { tuiModeAddition } from './providerModePairing.js';
 
 // The refusal matrix and its status codes are asserted through the endpoint
-// that answers them (`routes/providers.tuiMode.test.js`), which runs this same
+// that answers them (`routes/providers.tuiLaunch.test.js`), which runs this same
 // function. What only a unit test can pin cheaply is where the sibling's ARGV
 // comes from — a detail no HTTP response shape makes visible.
 
@@ -42,8 +42,16 @@ describe('tuiModeAddition keeps binding-owned endpoint args', () => {
     expect(tuiModeAddition(pi, [pi])).toEqual({ ok: true, args: ['--approve', '--provider', 'nvidia'] });
   });
 
-  it('falls back to the recipe TUI argv when the stored args no longer start with the CLI prefix', () => {
-    const pi = { ...PI_CLI_NVIDIA, args: ['--provider', 'nvidia'] };
+  it.each([
+    ['the short print flag', ['-p', '--approve', '--provider', 'nvidia']],
+    ['the pair moved first', ['--provider', 'nvidia', '--print', '--approve']],
+  ])('keeps the pair when the user edited the CLI prefix: %s', (_label, args) => {
+    const pi = { ...PI_CLI_NVIDIA, args };
+    expect(tuiModeAddition(pi, [pi])).toEqual({ ok: true, args: ['--approve', '--provider', 'nvidia'] });
+  });
+
+  it('drops an owned flag that has no value', () => {
+    const pi = { ...PI_CLI_NVIDIA, args: ['--print', '--approve', '--provider'] };
     expect(tuiModeAddition(pi, [pi])).toEqual({ ok: true, args: ['--approve'] });
   });
 
