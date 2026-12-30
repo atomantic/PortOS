@@ -49,5 +49,6 @@ describe('saved post content filters', () => {
   it('leaves counts unfiltered without content filters', async () => {
     await countSavedPostTabs(ACCOUNT);
     expect(queryMock.mock.calls[0][1]).toEqual([ACCOUNT]);
+    expect(queryMock.mock.calls[0][0]).not.toContain('creator_reference');
   });
 });

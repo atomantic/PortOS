@@ -122,6 +122,18 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       screenUntrustedContent.mockResolvedValue({ ok: true, safe: true });
       const agentRead = await request(app).get(`${base}?remoteId=101`).set('X-PortOS-Saved-Agent', '1');
       expect(agentRead.body.posts[0]).not.toHaveProperty('creatorReference');
+      for (const filter of ['reference=any', 'ageBand=24-72h', 'minRatio=5']) {
+        expect((await request(app).get(`${base}?${filter}`).set('X-PortOS-Saved-Agent', '1')).status).toBe(403);
+      }
+      // A like filtered out by the existing reply/watch policy remains hidden
+      // regardless of its annotation, including in ordinary agent counts.
+      await query(`INSERT INTO x_saved_posts (account_id, remote_id, sources, state, signals)
+        VALUES ($1, '105', ARRAY['like'], 'new', '{"readable":true,"replyParent":{"statusId":"99"}}')`, [other]);
+      const beforeHidden = await request(app).get(base);
+      expect((await patch('105', creatorReference)).status).toBe(200);
+      const afterHidden = await request(app).get(base);
+      expect(afterHidden.body.counts).toEqual(beforeHidden.body.counts);
+      expect(afterHidden.body.posts.some(row => row.remoteId === '105')).toBe(false);
       expect(net.fetchPublicText).not.toHaveBeenCalled();
       expect(browser.executeXBrowserRead).not.toHaveBeenCalled();
 

@@ -128,7 +128,7 @@ export const SAVED_POST_READY = `NOT (p.sources = ARRAY['like']::text[] AND (
 export const AUTOMATION_READY = `${SAVED_POST_READY} AND p.signals#>>'{screeningHold,blocked}' IS DISTINCT FROM 'true'`;
 export const AUTOMATION_ORDER = "(p.signals->'screeningHold' IS NOT NULL), p.first_seen_at ASC";
 
-const SAVED_POST_VISIBLE = `(p.creator_reference IS NOT NULL OR p.state <> 'new' OR ${SAVED_POST_READY}
+const SAVED_POST_VISIBLE = `(p.state <> 'new' OR ${SAVED_POST_READY}
   OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`;
 const PENDING_SAVED_STATES = ['new', 'triaging'];
 

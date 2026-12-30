@@ -103,7 +103,13 @@ const requireSaved = (req) => {
 router.get('/accounts/:id/saved', asyncHandler(async (req, res) => {
   requireSaved(req);
   const filters = validateRequest(xSavedListQuerySchema, req.query);
-  const [watch, page] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPostPage(req.params.id, filters, { agent: savedAgent(req) })]);
+  const agent = savedAgent(req);
+  // Counts and IDs are sensitive too: filtering private operator annotations
+  // would disclose them even if the response body strips the field.
+  if (agent && (filters.reference !== undefined || filters.ageBand !== undefined || filters.minRatio !== undefined)) {
+    throw new ServerError('Only the operator can filter creator references', { status: 403 });
+  }
+  const [watch, page] = await Promise.all([xSaved.getSavedWatch(req.params.id), xSaved.listSavedPostPage(req.params.id, filters, { agent })]);
   res.json({ watch, ...page, signalsVersion: X_SAVED_SIGNALS_VERSION });
 }));
 
