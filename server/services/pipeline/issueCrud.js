@@ -82,7 +82,6 @@ export async function listIssueSummaries({
 } = {}) {
   const raw = await store().listSummariesBySeries(seriesId);
   const live = raw
-    .filter((i) => i && !i.deleted)
     .map(sanitizeIssueSummary)
     .filter((i) => i != null && i.seriesId === seriesId);
   const sorted = [...live].sort((a, b) => (a.number || 0) - (b.number || 0));

@@ -109,12 +109,22 @@ describe('pipeline issues store facade — file backend', () => {
     await s.saveOneNow('iss-dead', {
       id: 'iss-dead', seriesId: 'ser-1', number: 4, title: 'Deleted', deleted: true,
     });
+    await s.saveOneNow('iss-truthy-del', {
+      id: 'iss-truthy-del', seriesId: 'ser-1', number: 5, title: 'Truthy Deleted', deleted: 'yes',
+      stages: { idea: { input: '\ufeff\u00a0\u3000', output: '' } },
+    });
+    await s.saveOneNow('iss-literal-v', {
+      id: 'iss-literal-v', seriesId: 'ser-1', number: 6, title: 'Literal V',
+      stages: { prose: { input: '', output: '\ufeffv\u3000' } },
+    });
     await s.saveOneNow('iss-other', {
       id: 'iss-other', seriesId: 'ser-2', number: 1, title: 'Other',
     });
 
     const summaries = await s.listSummariesBySeries('ser-1');
-    expect(summaries.map((r) => r.id).sort()).toEqual(['iss-blank', 'iss-malformed', 'iss-text']);
+    expect(summaries.map((r) => r.id).sort()).toEqual([
+      'iss-blank', 'iss-literal-v', 'iss-malformed', 'iss-text', 'iss-truthy-del',
+    ]);
     const withText = summaries.find((r) => r.id === 'iss-text');
     expect(withText).not.toHaveProperty('stages');
     expect(withText.cover).toEqual(cover);
@@ -127,6 +137,11 @@ describe('pipeline issues store facade — file backend', () => {
     expect(malformed).not.toHaveProperty('stages');
     expect(malformed.cover).toBeNull();
     expect(malformed.hasTextContent).toBe(false);
+    const truthyDel = summaries.find((r) => r.id === 'iss-truthy-del');
+    expect(truthyDel.deleted).toBe('yes');
+    expect(truthyDel.hasTextContent).toBe(false);
+    const literalV = summaries.find((r) => r.id === 'iss-literal-v');
+    expect(literalV.hasTextContent).toBe(true);
   });
 
   it('listIds({ includeDeleted: false }) drops tombstones; default keeps them (#2540)', async () => {

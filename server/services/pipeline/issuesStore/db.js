@@ -110,12 +110,15 @@ export async function listRawBySeriesIds(seriesIds, { withHistory = true } = {})
 
 // Guard every JSONB traversal with jsonb_typeof so malformed legacy `stages`
 // containers (null, array, primitive) never throw and match LEAN_DATA tolerance.
+// Uses JS_WHITESPACE_TRIM_SQL + btrim so BOM and all 25 ECMAScript trim() code
+// points match JS String.prototype.trim() (PostgreSQL regex `\S` treats BOM as
+// non-whitespace).
 const HAS_TEXT_CONTENT_SQL = `COALESCE(
-  jsonb_typeof(data->'stages') = 'object' AND (
+  jsonb_typeof(data) = 'object' AND jsonb_typeof(data->'stages') = 'object' AND (
     ${TEXT_STAGE_IDS.map((stageId) => `(
       jsonb_typeof(data->'stages'->'${stageId}') = 'object' AND (
-        (jsonb_typeof(data->'stages'->'${stageId}'->'input') = 'string' AND (data->'stages'->'${stageId}'->>'input') ~ '\\S')
-        OR (jsonb_typeof(data->'stages'->'${stageId}'->'output') = 'string' AND (data->'stages'->'${stageId}'->>'output') ~ '\\S')
+        (jsonb_typeof(data->'stages'->'${stageId}'->'input') = 'string' AND btrim(data->'stages'->'${stageId}'->>'input', ${JS_WHITESPACE_TRIM_SQL}) <> '')
+        OR (jsonb_typeof(data->'stages'->'${stageId}'->'output') = 'string' AND btrim(data->'stages'->'${stageId}'->>'output', ${JS_WHITESPACE_TRIM_SQL}) <> '')
       )
     )`).join(' OR ')}
   ),
@@ -123,7 +126,8 @@ const HAS_TEXT_CONTENT_SQL = `COALESCE(
 )`;
 
 const SUMMARY_COVER_SQL = `CASE
-  WHEN jsonb_typeof(data->'stages') = 'object'
+  WHEN jsonb_typeof(data) = 'object'
+   AND jsonb_typeof(data->'stages') = 'object'
    AND jsonb_typeof(data->'stages'->'comicPages') = 'object'
    AND jsonb_typeof(data->'stages'->'comicPages'->'cover') = 'object'
   THEN data->'stages'->'comicPages'->'cover'
@@ -131,26 +135,31 @@ const SUMMARY_COVER_SQL = `CASE
 END`;
 
 /**
- * Compact per-series issue summary rows (metadata + cover + hasTextContent,
- * no stage bodies). Filters `deleted = FALSE` via `idx_issues_series`.
+ * Compact per-series issue summary rows (typed JSONB metadata + cover +
+ * hasTextContent, no stage bodies). Preserves `listRawBySeries`'s scoped
+ * `WHERE series_id = $1` predicate (`idx_issues_series_all`) and excludes only
+ * JSONB `deleted === true` tombstones so mismatched mirror columns and legacy
+ * non-string fields sanitize identically to full `listRawBySeries` reads.
  */
 export async function listSummariesBySeries(seriesId) {
   const { rows } = await query(
-    `SELECT id,
-            series_id AS "seriesId",
-            number,
-            data->>'title' AS title,
-            status,
-            season_id AS "seasonId",
+    `SELECT data->'id' AS id,
+            data->'seriesId' AS "seriesId",
+            data->'number' AS number,
+            data->'title' AS title,
+            data->'status' AS status,
+            data->'seasonId' AS "seasonId",
             data->'arcPosition' AS "arcPosition",
-            data->>'arcRole' AS "arcRole",
-            data->>'createdAt' AS "createdAt",
-            data->>'updatedAt' AS "updatedAt",
-            ephemeral,
+            data->'arcRole' AS "arcRole",
+            data->'createdAt' AS "createdAt",
+            data->'updatedAt' AS "updatedAt",
+            data->'deleted' AS deleted,
+            data->'ephemeral' AS ephemeral,
             ${SUMMARY_COVER_SQL} AS cover,
             ${HAS_TEXT_CONTENT_SQL} AS "hasTextContent"
        FROM pipeline_issues
-      WHERE series_id = $1 AND deleted = FALSE`,
+      WHERE series_id = $1
+        AND (data->'deleted') IS DISTINCT FROM 'true'::jsonb`,
     [seriesId],
   );
   return rows;

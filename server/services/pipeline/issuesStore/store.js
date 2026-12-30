@@ -85,6 +85,7 @@ const projectIssueSummary = (r) => ({
   arcRole: r.arcRole,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
+  deleted: r.deleted,
   ephemeral: r.ephemeral,
   cover: extractIssueCover(r.stages),
   hasTextContent: hasStageTextContent(r.stages),
@@ -165,7 +166,7 @@ const memo = createMemoizedDualStore(
           return (await listRaw()).filter((r) => wanted.has(r.seriesId));
         },
         listSummariesBySeries: async (seriesId) => (await listRaw())
-          .filter((r) => r && !r.deleted && r.seriesId === seriesId)
+          .filter((r) => r && typeof r === 'object' && r.deleted !== true && r.seriesId === seriesId)
           .map(projectIssueSummary),
         listRecentSummaries: async ({ limit = 10, statuses = null } = {}) => {
           if (Array.isArray(statuses) && statuses.length === 0) return { items: [], total: 0 };
