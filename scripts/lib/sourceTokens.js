@@ -317,31 +317,397 @@ const ASSET_URL_TOKENS = [
   [6, 'p', '.'], [7, 'id', 'meta'], [8, 'p', '.'], [9, 'id', 'url'], [10, 'p', ')'],
 ];
 
-// Both a local binding and an immediately called createRequire return a loader.
-function literalRequires(tokens) {
-  const names = new Set(['require']);
-  const calls = [];
-  const factories = new Set();
-  const open = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i];
-    if (token.t === 'id' && token.v === 'createRequire' && !isMember(tokens, i)
-      && tokens[i + 1]?.v === '(') {
-      factories.add(i + 1);
-      if (tokens[i - 1]?.v === '=' && tokens[i - 2]?.t === 'id') names.add(tokens[i - 2].v);
-    }
+const CONTROL_HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'switch', 'with']);
+const DECL_KEYWORDS = new Set(['const', 'let', 'var']);
+const PREV_CONTINUATION_OPS = new Set([
+  '.', '?.', ',', '=>', '(', '[', '{', '=', '?', ':', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>', '!', '~',
+]);
+const PREV_CONTINUATION_WORDS = new Set(['return', 'await', 'yield', 'typeof', 'void', 'new', 'delete', 'throw', 'in', 'instanceof', 'of', 'case', 'else']);
+const NEXT_CONTINUATION_OPS = new Set([
+  '.', '?.', '?', ':', '(', '[', '+', '-', '*', '/', '%', '=', '&', '|', '^', '<', '>',
+]);
+const NEXT_CONTINUATION_WORDS = new Set(['in', 'instanceof']);
+
+function buildBracketMap(stream) {
+  const closeOf = new Map();
+  const stack = [];
+  for (let i = 0; i < stream.length; i += 1) {
+    const token = stream[i];
     if (token.t !== 'p') continue;
-    if (token.v === '(') open.push(i);
-    if (token.v === ')' && factories.has(open.pop())) calls.push(i + 1);
-    if (token.v === '(' && tokens[i - 1]?.t === 'id' && !isMember(tokens, i - 1)) calls.push(i);
+    if (token.v === '(' || token.v === '[' || token.v === '{') stack.push(i);
+    else if ((token.v === ')' || token.v === ']' || token.v === '}') && stack.length > 0) {
+      closeOf.set(stack.pop(), i);
+    }
   }
-  return calls.flatMap((i) => {
-    if (tokens[i]?.t !== 'p' || tokens[i].v !== '(' || (tokens[i - 1]?.v !== ')' && !names.has(tokens[i - 1]?.v))) return [];
-    const literal = literalArgument(tokens[i + 1]);
-    const comma = tokens[i + 2]?.t === 'p' && tokens[i + 2].v === ',';
-    const end = tokens[i + (comma ? 3 : 2)];
-    return literal?.startsWith('.') && end?.t === 'p' && end.v === ')' ? [literal] : [];
-  });
+  return closeOf;
+}
+
+// Only createRequire calls anchored to the importing file resolve relative to
+// the importer's directory. Re-anchored loaders (e.g. `new URL('../package.json',
+// import.meta.url)` or `join(root, 'server', 'package.json')`) intentionally
+// resolve elsewhere and must be skipped.
+function isImporterAnchoredCreateRequire(stream, openIdx, closeIdx) {
+  if (closeIdx === undefined) return false;
+  let end = closeIdx;
+  if (end > openIdx + 1 && stream[end - 1].t === 'p' && stream[end - 1].v === ',') end -= 1;
+  const len = end - openIdx - 1;
+  if (len === 1) return stream[openIdx + 1].t === 'id' && stream[openIdx + 1].v === '__filename';
+  if (len === 5) {
+    return stream[openIdx + 1].t === 'id' && stream[openIdx + 1].v === IMPORT_KEYWORD
+      && stream[openIdx + 2].t === 'p' && stream[openIdx + 2].v === '.'
+      && stream[openIdx + 3].t === 'id' && stream[openIdx + 3].v === 'meta'
+      && stream[openIdx + 4].t === 'p' && stream[openIdx + 4].v === '.'
+      && stream[openIdx + 5].t === 'id' && (stream[openIdx + 5].v === 'url' || stream[openIdx + 5].v === 'filename');
+  }
+  return false;
+}
+
+function isSingleArgLiteral(stream, openIdx) {
+  const literal = literalArgument(stream[openIdx + 1]);
+  if (!literal?.startsWith('.')) return null;
+  const comma = stream[openIdx + 2]?.t === 'p' && stream[openIdx + 2].v === ',';
+  const end = stream[openIdx + (comma ? 3 : 2)];
+  return end?.t === 'p' && end.v === ')' ? literal : null;
+}
+
+function skipBalancedTo(stream, from, end, closeOf, stopValues) {
+  let i = from;
+  while (i < end) {
+    const token = stream[i];
+    if (token.t === 'p') {
+      if (stopValues.includes(token.v)) return i;
+      if (token.v === '(' || token.v === '[' || token.v === '{') {
+        const close = closeOf.get(i);
+        i = close !== undefined ? close + 1 : i + 1;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return end;
+}
+
+function extractBindingNames(stream, start, end, closeOf, inObject = false) {
+  const names = [];
+  let i = start;
+  while (i < end) {
+    const token = stream[i];
+    if (token.t === 'p') {
+      if (token.v === ',' || token.v === '...') { i += 1; continue; }
+      if (token.v === '=') {
+        i = skipBalancedTo(stream, i + 1, end, closeOf, [',']);
+        continue;
+      }
+      if (token.v === ':' && !inObject) {
+        i = skipBalancedTo(stream, i + 1, end, closeOf, [',', '=']);
+        continue;
+      }
+      if (token.v === '{' || token.v === '[') {
+        const close = closeOf.get(i);
+        if (close !== undefined && close < end) {
+          names.push(...extractBindingNames(stream, i + 1, close, closeOf, token.v === '{'));
+          i = close + 1;
+          continue;
+        }
+      }
+      i += 1;
+      continue;
+    }
+    if (token.t === 'id') {
+      if (inObject && stream[i + 1]?.t === 'p' && stream[i + 1].v === ':') {
+        i += 2;
+        continue;
+      }
+      names.push(token.v);
+    }
+    i += 1;
+  }
+  return names;
+}
+
+function isControlHeaderParen(stream, openIdx) {
+  const before = stream[openIdx - 1];
+  if (before?.t === 'id' && CONTROL_HEADER_KEYWORDS.has(before.v) && !isMember(stream, openIdx - 1)) return true;
+  if (before?.t === 'id' && before.v === 'await' && stream[openIdx - 2]?.t === 'id' && stream[openIdx - 2].v === 'for'
+    && !isMember(stream, openIdx - 2)) return true;
+  return false;
+}
+
+function hasLineBreakBetween(src, prev, next) {
+  return Boolean(src && prev && next && prev.i !== undefined && next.i !== undefined
+    && src.slice(prev.i, next.i).includes('\n'));
+}
+
+function isLineBreakTerminating(src, prev, next) {
+  if (!hasLineBreakBetween(src, prev, next)) return false;
+  if (prev.t === 'p' && PREV_CONTINUATION_OPS.has(prev.v)) return false;
+  if (prev.t === 'id' && PREV_CONTINUATION_WORDS.has(prev.v)) return false;
+  if (next.t === 'p' && NEXT_CONTINUATION_OPS.has(next.v)) return false;
+  if (next.t === 'id' && NEXT_CONTINUATION_WORDS.has(next.v)) return false;
+  return true;
+}
+
+// Extract relative literal specifiers from ordinary `require()`, importer-anchored
+// `createRequire()` (bound or immediate), and single-argument `.resolve()` calls,
+// while skipping re-anchored loaders, `.resolve()` with custom options/paths, and
+// lexically shadowed `require`/loader bindings.
+function literalRequires(tokens, src = '') {
+  const found = [];
+  const scopes = [{ kind: 'root', vars: new Map([['require', true]]), decl: null }];
+
+  const lookup = (name) => {
+    for (let s = scopes.length - 1; s >= 0; s -= 1) {
+      if (scopes[s].vars.has(name)) return scopes[s].vars.get(name);
+    }
+    return undefined;
+  };
+  const declare = (name, isLoader) => {
+    scopes.at(-1).vars.set(name, isLoader);
+  };
+  const assign = (name, isLoader) => {
+    for (let s = scopes.length - 1; s >= 0; s -= 1) {
+      if (scopes[s].vars.has(name)) {
+        scopes[s].vars.set(name, isLoader);
+        return;
+      }
+    }
+    scopes.at(-1).vars.set(name, isLoader);
+  };
+
+  const isUninvokedAnchoredFactory = (stream, idx, closeOf) => {
+    if (stream[idx]?.t !== 'id' || stream[idx].v !== 'createRequire' || isMember(stream, idx)) return false;
+    if (stream[idx + 1]?.t !== 'p' || stream[idx + 1].v !== '(') return false;
+    const close = closeOf.get(idx + 1);
+    if (!isImporterAnchoredCreateRequire(stream, idx + 1, close)) return false;
+    const after = stream[close + 1];
+    // `const mod = createRequire(import.meta.url)('./x')` binds the loaded module, not a loader.
+    if (after?.t === 'p' && (after.v === '(' || after.v === '.' || after.v === '?.')) return false;
+    return true;
+  };
+
+  const walk = (stream) => {
+    const closeOf = buildBracketMap(stream);
+    const anchoredFactories = new Set();
+    const paramListEnd = new Map();
+    const arrowExprParams = new Map();
+    const paramRanges = [];
+    let pendingBlockParams = null;
+
+    const inParamList = (idx) => paramRanges.some(([start, end]) => idx > start && idx < end);
+
+    const popArrowScopesOn = (token, prev) => {
+      while (scopes.at(-1).kind === 'arrow') {
+        const top = scopes.at(-1);
+        if (top.paren !== 0 || top.bracket !== 0) break;
+        const terminates = (token.t === 'p' && (token.v === ';' || token.v === ',' || token.v === ')' || token.v === ']' || token.v === '}'))
+          || isLineBreakTerminating(src, prev, token);
+        if (!terminates) break;
+        scopes.pop();
+      }
+    };
+
+    for (let i = 0; i < stream.length; i += 1) {
+      const token = stream[i];
+      const prev = i > 0 ? stream[i - 1] : null;
+      popArrowScopesOn(token, prev);
+
+      const currentScope = scopes.at(-1);
+      if (currentScope.decl && currentScope.decl.paren === 0 && currentScope.decl.bracket === 0
+        && !currentScope.decl.expectBinding && isLineBreakTerminating(src, prev, token)) {
+        currentScope.decl = null;
+      }
+
+      if (token.t === 'tpl') {
+        for (const expr of token.exprs) walk(expr);
+        continue;
+      }
+
+      if (token.t === 'p') {
+        if (token.v === '{') {
+          if (scopes.at(-1).decl?.expectBinding && scopes.at(-1).decl.paren === 0 && scopes.at(-1).decl.bracket === 0) {
+            const close = closeOf.get(i);
+            if (close !== undefined) {
+              for (const name of extractBindingNames(stream, i + 1, close, closeOf, true)) {
+                if (name !== 'createRequire') declare(name, false);
+              }
+            }
+            scopes.at(-1).decl.expectBinding = false;
+          }
+          const vars = new Map();
+          if (pendingBlockParams) {
+            for (const name of pendingBlockParams) vars.set(name, false);
+            pendingBlockParams = null;
+          }
+          scopes.push({ kind: 'block', vars, decl: null });
+          continue;
+        }
+        if (token.v === '}') {
+          if (scopes.length > 1) scopes.pop();
+          continue;
+        }
+        if (token.v === '=>') {
+          const params = arrowExprParams.get(i);
+          if (params) {
+            const vars = new Map(params.map((name) => [name, false]));
+            scopes.push({ kind: 'arrow', vars, decl: null, paren: 0, bracket: 0 });
+          }
+          continue;
+        }
+        if (token.v === ';') {
+          scopes.at(-1).decl = null;
+          continue;
+        }
+        if (token.v === '[') {
+          if (scopes.at(-1).kind === 'arrow') scopes.at(-1).bracket += 1;
+          if (scopes.at(-1).decl?.expectBinding && scopes.at(-1).decl.paren === 0 && scopes.at(-1).decl.bracket === 0) {
+            const close = closeOf.get(i);
+            if (close !== undefined) {
+              for (const name of extractBindingNames(stream, i + 1, close, closeOf, false)) declare(name, false);
+            }
+            scopes.at(-1).decl.expectBinding = false;
+          } else if (scopes.at(-1).decl) {
+            scopes.at(-1).decl.bracket += 1;
+          }
+          continue;
+        }
+        if (token.v === ']') {
+          if (scopes.at(-1).kind === 'arrow' && scopes.at(-1).bracket > 0) scopes.at(-1).bracket -= 1;
+          if (scopes.at(-1).decl && scopes.at(-1).decl.bracket > 0) scopes.at(-1).decl.bracket -= 1;
+          continue;
+        }
+        if (token.v === ',') {
+          if (scopes.at(-1).decl && scopes.at(-1).decl.paren === 0 && scopes.at(-1).decl.bracket === 0) {
+            scopes.at(-1).decl.expectBinding = true;
+          }
+          continue;
+        }
+        if (token.v === '(') {
+          if (scopes.at(-1).kind === 'arrow') scopes.at(-1).paren += 1;
+          if (scopes.at(-1).decl) scopes.at(-1).decl.paren += 1;
+
+          const close = closeOf.get(i);
+          if (close !== undefined) {
+            const after = stream[close + 1];
+            const isArrowParams = after?.t === 'p' && after.v === '=>';
+            const isBlockParams = after?.t === 'p' && after.v === '{' && !isControlHeaderParen(stream, i);
+            if (isArrowParams || isBlockParams) {
+              const names = extractBindingNames(stream, i + 1, close, closeOf, false);
+              paramListEnd.set(close, names);
+              paramRanges.push([i, close]);
+            }
+          }
+
+          if (stream[i - 1]?.t === 'id' && !isMember(stream, i - 1) && lookup(stream[i - 1].v) === true) {
+            const literal = isSingleArgLiteral(stream, i);
+            if (literal !== null) found.push(literal);
+          } else if (stream[i - 1]?.t === 'id' && stream[i - 1].v === 'resolve'
+            && stream[i - 2]?.t === 'p' && stream[i - 2].v === '.'
+            && stream[i - 3]?.t === 'id' && !isMember(stream, i - 3) && lookup(stream[i - 3].v) === true) {
+            const literal = isSingleArgLiteral(stream, i);
+            if (literal !== null) found.push(literal);
+          }
+          continue;
+        }
+        if (token.v === ')') {
+          if (scopes.at(-1).kind === 'arrow' && scopes.at(-1).paren > 0) scopes.at(-1).paren -= 1;
+          if (scopes.at(-1).decl && scopes.at(-1).decl.paren > 0) scopes.at(-1).decl.paren -= 1;
+
+          if (paramListEnd.has(i)) {
+            const names = paramListEnd.get(i);
+            const next = stream[i + 1];
+            if (next?.t === 'p' && next.v === '{') {
+              pendingBlockParams = names;
+            } else if (next?.t === 'p' && next.v === '=>') {
+              if (stream[i + 2]?.t === 'p' && stream[i + 2].v === '{') pendingBlockParams = names;
+              else arrowExprParams.set(i + 1, names);
+            }
+          }
+
+          if (anchoredFactories.has(i)) {
+            if (stream[i + 1]?.t === 'p' && stream[i + 1].v === '(') {
+              const literal = isSingleArgLiteral(stream, i + 1);
+              if (literal !== null) found.push(literal);
+            } else if (stream[i + 1]?.t === 'p' && stream[i + 1].v === '.'
+              && stream[i + 2]?.t === 'id' && stream[i + 2].v === 'resolve'
+              && stream[i + 3]?.t === 'p' && stream[i + 3].v === '(') {
+              const literal = isSingleArgLiteral(stream, i + 3);
+              if (literal !== null) found.push(literal);
+            }
+          }
+          continue;
+        }
+        if (token.v === '=' && stream[i + 1]?.v !== '=' && !inParamList(i)
+          && stream[i - 1]?.t === 'id' && !isMember(stream, i - 1)) {
+          // Handle reassignments (`require = custom` or `load = createRequire(import.meta.url)`).
+          const isDecl = scopes.at(-1).decl !== null;
+          if (!isDecl) {
+            assign(stream[i - 1].v, isUninvokedAnchoredFactory(stream, i + 1, closeOf));
+          }
+        }
+        continue;
+      }
+
+      if (token.t !== 'id' || isMember(stream, i)) continue;
+
+      // Single-identifier arrow parameter: `require => ...`
+      if (stream[i + 1]?.t === 'p' && stream[i + 1].v === '=>') {
+        if (stream[i + 2]?.t === 'p' && stream[i + 2].v === '{') pendingBlockParams = [token.v];
+        else arrowExprParams.set(i + 1, [token.v]);
+        continue;
+      }
+
+      // `createRequire(import.meta.url | import.meta.filename | __filename)`
+      if (token.v === 'createRequire' && stream[i + 1]?.t === 'p' && stream[i + 1].v === '(') {
+        const close = closeOf.get(i + 1);
+        if (isImporterAnchoredCreateRequire(stream, i + 1, close)) anchoredFactories.add(close);
+        continue;
+      }
+
+      // `const`/`let`/`var` declarations
+      if (DECL_KEYWORDS.has(token.v)) {
+        scopes.at(-1).decl = { paren: 0, bracket: 0, expectBinding: true };
+        continue;
+      }
+
+      // `function name(...)` and `class name ...`
+      if (token.v === 'function') {
+        const nameIdx = stream[i + 1]?.t === 'p' && stream[i + 1].v === '*' ? i + 2 : i + 1;
+        if (stream[nameIdx]?.t === 'id') declare(stream[nameIdx].v, false);
+        continue;
+      }
+      if (token.v === 'class' && stream[i + 1]?.t === 'id' && stream[i + 1].v !== 'extends') {
+        declare(stream[i + 1].v, false);
+        continue;
+      }
+
+      // Static `import` bindings that shadow `require`
+      if (token.v === IMPORT_KEYWORD && stream[i + 1] && stream[i + 1].t !== 's'
+        && !(stream[i + 1].t === 'p' && (stream[i + 1].v === '(' || stream[i + 1].v === '.'))) {
+        let j = i + 1;
+        while (j < stream.length && !(stream[j].t === 'p' && stream[j].v === ';')
+          && !(stream[j].t === 'id' && stream[j].v === FROM_KEYWORD)) {
+          if (stream[j].t === 'id' && stream[j].v === 'require' && stream[j + 1]?.v !== 'as') {
+            declare('require', false);
+          }
+          j += 1;
+        }
+        continue;
+      }
+
+      // Identifier binding in a `const`/`let`/`var` declarator
+      if (scopes.at(-1).decl?.expectBinding && scopes.at(-1).decl.paren === 0 && scopes.at(-1).decl.bracket === 0) {
+        const hasInit = stream[i + 1]?.t === 'p' && stream[i + 1].v === '=' && stream[i + 2]?.v !== '=';
+        const isAnchored = hasInit && isUninvokedAnchoredFactory(stream, i + 2, closeOf);
+        declare(token.v, isAnchored);
+        scopes.at(-1).decl.expectBinding = false;
+      }
+    }
+
+    while (scopes.at(-1).kind === 'arrow') scopes.pop();
+  };
+
+  walk(tokens);
+  return found;
 }
 
 /**
@@ -355,8 +721,7 @@ export function moduleImports(src, { jsx = true, includeAssetUrls = false, inclu
   const deferred = [];
   const mocked = [];
   const assetUrls = [];
-  const requires = [];
-  const scanRequires = includeRequires && /\b(?:require|createRequire)\b/.test(src);
+  const requires = includeRequires && /\b(?:require|createRequire)\b/.test(src) ? literalRequires(tokens, src) : [];
   let computed = false;
   const scan = (stream) => {
     // Static declarations do not nest inside an expression; their braces only
@@ -369,7 +734,6 @@ export function moduleImports(src, { jsx = true, includeAssetUrls = false, inclu
       if (token.v === '}' && stack.length) match[stack.pop()] = i;
     });
     statics.push(...staticEdges(stream, match));
-    if (scanRequires) requires.push(...literalRequires(stream));
     for (let i = 0; i < stream.length; i += 1) {
       const token = stream[i];
       if (token.t === 'tpl') {
