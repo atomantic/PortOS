@@ -894,8 +894,8 @@ describe('runtime-write failure handling', () => {
   });
 
   // The launch itself must never be treated as undone or retried because its
-  // OWN bookkeeping write failed afterward — `setUpdateInProgress`'s
-  // persisted lock, not this write, is what guards against a second launch.
+  // OWN bookkeeping write failed afterward — the maintenance journal's update
+  // reservation, not this write, is what guards against a second launch.
   // The caller instead gets an explicit degradation flag.
   it('preserves the launched outcome and flags a post-launch record failure without retrying', async () => {
     deps.recordRuntime.mockImplementation((patch) => {

@@ -12,7 +12,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // off — and the assumptions both other modes rely on then stop holding.
 vi.mock('./updateChecker.js', () => ({
   getUpdateStatus: vi.fn(),
-  setUpdateInProgress: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('./updateExecutor.js', () => ({
   launchUpdate: vi.fn().mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) }),
@@ -31,9 +30,14 @@ vi.mock('./cos/cosState.js', () => ({
   withStateLock: vi.fn(async (fn) => fn()),
 }));
 
+import { maintenance } from '../lib/maintenanceAdmission.js';
 import * as updateChecker from './updateChecker.js';
 import { launchUpdate } from './updateExecutor.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
+
+// The journal is the only update lock. `launchUpdate` reserves it and is mocked
+// here, so whatever this returns was left by the launcher itself.
+const updateOwner = () => maintenance.deferredUpdate.launch() ?? maintenance.deferredUpdate.operation();
 
 // An install with nothing pending and no newer release — the state a reconcile
 // refuses outright.
@@ -53,7 +57,6 @@ describe('startPortosSelfUpdate — refresh mode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSpawningTasks.clear();
-    updateChecker.setUpdateInProgress.mockResolvedValue(true);
     updateChecker.getUpdateStatus.mockResolvedValue(inSyncStatus());
     launchUpdate.mockResolvedValue({ started: true, completion: Promise.resolve({ success: true, version: '1.26.0' }) });
   });
@@ -209,22 +212,21 @@ describe('startPortosSelfUpdate — refresh mode', () => {
       .resolves.toEqual({ started: true, tag: 'v1.26.0' });
     fail(new Error('completion failed'));
     await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.any(Object)));
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
     expect(io.emit).toHaveBeenCalledWith('portos:update:error', {
       message: 'completion failed', step: 'unknown',
     });
   });
 
   it('reports launch failure without claiming or releasing admission', async () => {
-    // The executor clears the flag through recordUpdateResult on refusal and
-    // completion; a rejection reports none, and the stuck flag then
-    // wedges every later update and every CoS agent spawn (#6036).
+    // A rejection reports no result, so a lock taken here would never be
+    // released and would wedge every later update and CoS agent spawn (#6036).
     launchUpdate.mockRejectedValue(new Error('spawn EACCES'));
 
     await startPortosSelfUpdate({ io, mode: 'refresh' }).catch(() => {});
 
     await vi.waitFor(() => expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.any(Object)));
-    expect(updateChecker.setUpdateInProgress).not.toHaveBeenCalled();
+    expect(updateOwner()).toBeNull();
     expect(io.emit).toHaveBeenCalledWith('portos:update:error', expect.objectContaining({
       message: 'spawn EACCES',
     }));

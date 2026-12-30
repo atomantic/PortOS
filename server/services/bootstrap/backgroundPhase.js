@@ -172,7 +172,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
   // read/validate/record/cleanup lifecycle lives in updateChecker.js.
   processUpdateMarker().catch(err => logBootstrapFailure('❌ Update marker processing failed', err));
 
-  // Clear stale updateInProgress if the server was killed mid-update
+  // Record an update that finished while the server was down, and clear a stale updateInProgress
   clearStaleUpdateInProgress().catch(err => logBootstrapFailure('❌ Stale update recovery failed', err));
 
   // Capture the commit this process booted at, so /api/update/status can detect

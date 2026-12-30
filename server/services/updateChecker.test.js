@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 
@@ -56,7 +57,6 @@ import {
   processUpdateMarker,
   updateEvents,
   isUpdateInProgress,
-  setUpdateInProgress,
   recordUpdateResult,
   startUpdateScheduler
 } from './updateChecker.js';
@@ -396,7 +396,7 @@ describe('clearStaleUpdateInProgress', () => {
     ensureDir.mockResolvedValue(undefined);
   });
 
-  it.each([false, true])('preserves a newer result and active runtime update after a retained deferred outcome (previously consumed: %s)', async (consumed) => {
+  it.each([false, true])('preserves a newer result and a newer persisted lock after a retained deferred outcome (previously consumed: %s)', async (consumed) => {
     const outcome = { id: 'completed-self-update', success: true, completedAt: '2026-01-01T00:00:00.000Z' };
     const reconcile = vi.spyOn(maintenance.deferredUpdate, 'reconcile').mockReturnValue({ operation: null, result: outcome });
     let persisted = { updateInProgress: false, lastUpdateResult: null };
@@ -406,14 +406,13 @@ describe('clearStaleUpdateInProgress', () => {
       if (consumed) expect(await clearStaleUpdateInProgress()).toBe(true);
       const newer = { success: false, completedAt: '2026-01-02T00:00:00.000Z', log: 'A later launch was refused' };
       await recordUpdateResult(newer);
-      await setUpdateInProgress(true);
+      persisted = { ...persisted, updateInProgress: true, updateStartedAt: new Date().toISOString() };
       expect(await clearStaleUpdateInProgress()).toBe(false);
       expect(persisted.lastUpdateResult).toEqual(newer);
       expect(persisted.lastDeferredUpdateId).toBe(outcome.id);
-      expect(isUpdateInProgress()).toBe(true);
+      expect(persisted.updateInProgress).toBe(true);
     } finally {
       reconcile.mockRestore();
-      await setUpdateInProgress(false);
     }
   });
 
@@ -488,124 +487,53 @@ describe('clearStaleUpdateInProgress', () => {
   });
 });
 
-// ─── isUpdateInProgress — the synchronous mirror (issue #4124) ──────────────
+// ─── isUpdateInProgress — the synchronous spawn gate (issue #4124) ──────────
 //
 // The CoS spawn engines gate on this to avoid launching an agent into a process
-// `update.sh` is about to `pm2 delete`. It must track every write this module
-// makes to the persisted flag — a mirror that drifts either wedges CoS (stuck
-// true) or silently re-opens the race (stuck false).
+// `update.sh` is about to `pm2 delete`. It must follow the journal: stuck true
+// wedges CoS, and stuck false silently re-opens the race.
 
-describe('isUpdateInProgress mirror', () => {
-  const persisted = (overrides = {}) => ({
-    lastCheck: null,
-    latestRelease: null,
-    ignoredVersions: [],
-    updateInProgress: false,
-    updateStartedAt: null,
-    lastUpdateResult: null,
-    ...overrides
-  });
+describe('isUpdateInProgress', () => {
+  const persistedLock = {
+    updateInProgress: true, updateStartedAt: new Date().toISOString(), lastUpdateResult: null
+  };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
     atomicWrite.mockResolvedValue(undefined);
     ensureDir.mockResolvedValue(undefined);
-    // Module state is shared across tests in this file — return to the boot
-    // value so each case starts from a known mirror.
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true }));
-    await recordUpdateResult({ version: '0.0.0', success: true, completedAt: null, log: '' });
-    // …and forget the reset's own write, so a test can assert on writes.
-    atomicWrite.mockClear();
   });
 
-  it('starts false — a live process is by definition post-restart', () => {
+  it('is true only while a self-update holds the maintenance journal', () => {
+    expect(isUpdateInProgress()).toBe(false);
+    const { id } = maintenance.deferredUpdate.request();
+    try {
+      expect(isUpdateInProgress()).toBe(false);
+      expect(maintenance.deferredUpdate.acquire(id)).toBe(true);
+      expect(isUpdateInProgress()).toBe(true);
+      maintenance.deferredUpdate.enter(id, process.pid);
+      expect(isUpdateInProgress()).toBe(true);
+    } finally {
+      maintenance.deferredUpdate.finish(id, true);
+      // The file shares one journal; a later case would record this outcome.
+      rmSync(join(maintenance.directory, 'update-result.json'));
+    }
     expect(isUpdateInProgress()).toBe(false);
   });
 
-  it('flips true the moment setUpdateInProgress(true) acquires the lock', async () => {
-    readJSONFile.mockResolvedValue(persisted());
-
-    const acquired = await setUpdateInProgress(true);
-
-    expect(acquired).toBe(true);
-    expect(isUpdateInProgress()).toBe(true);
-    // Lockstep: what the mirror reports is what was persisted.
-    const saved = JSON.parse(atomicWrite.mock.calls.at(-1)[1]);
-    expect(saved.updateInProgress).toBe(true);
-  });
-
-  it('flips back to false when the lock is released', async () => {
-    readJSONFile.mockResolvedValue(persisted());
-    await setUpdateInProgress(true);
-
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true }));
-    await setUpdateInProgress(false);
-
+  it('ignores a persisted lock from an older version, so it cannot hold every spawn', async () => {
+    readJSONFile.mockResolvedValue(persistedLock);
+    expect((await getAutoUpdateGateState()).updateInProgress).toBe(true);
     expect(isUpdateInProgress()).toBe(false);
   });
 
-  it('flips back to false when the update settles via recordUpdateResult', async () => {
-    readJSONFile.mockResolvedValue(persisted());
-    await setUpdateInProgress(true);
-    expect(isUpdateInProgress()).toBe(true);
-
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true }));
-    await recordUpdateResult({ version: '1.28.0', success: true, completedAt: new Date().toISOString(), log: '' });
-
-    expect(isUpdateInProgress()).toBe(false);
-  });
-
-  it('is not raised by a setUpdateInProgress(true) that LOSES the check-and-set', async () => {
-    // The persisted flag is already true — set from a process that has since
-    // died, since this one's mirror is false. Nothing is written, so nothing is
-    // mirrored: the 409 already stops /execute, and raising the flag here would
-    // hold every CoS spawn until the 30-minute stale sweep with no update
-    // actually running.
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true, updateStartedAt: new Date().toISOString() }));
-
-    const acquired = await setUpdateInProgress(true);
-
-    expect(acquired).toBe(false);
-    expect(isUpdateInProgress()).toBe(false);
-    expect(atomicWrite).not.toHaveBeenCalled();
-  });
-
-  it('notifies system activity when the update lock starts, is canceled, finishes, or fails', async () => {
+  it.each([[true, 'completion'], [false, 'failure']])('notifies system activity when an update records success: %s', async (success, phase) => {
     const { drainActivityNotesForTests } = await import('./systemActivityNotify.js');
     drainActivityNotesForTests();
-    readJSONFile.mockResolvedValue(persisted());
-    await setUpdateInProgress(true);
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true }));
-    await setUpdateInProgress(false);
-    readJSONFile.mockResolvedValue(persisted());
-    await setUpdateInProgress(true);
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true }));
-    await recordUpdateResult({ version: '1.2.3', success: true, completedAt: '2026-01-01T00:00:00.000Z', log: '' });
-    readJSONFile.mockResolvedValue(persisted());
-    await setUpdateInProgress(true);
-    readJSONFile.mockResolvedValue(persisted({ updateInProgress: true }));
-    await recordUpdateResult({ version: '1.2.3', success: false, completedAt: '2026-01-01T00:00:00.000Z', log: 'nope' });
-    expect(drainActivityNotesForTests()).toEqual([
-      { source: 'update', phase: 'start' },
-      { source: 'update', phase: 'cancellation' },
-      { source: 'update', phase: 'start' },
-      { source: 'update', phase: 'completion' },
-      { source: 'update', phase: 'start' },
-      { source: 'update', phase: 'failure' },
-    ]);
-  });
-
-  it('is cleared by the boot-time stale sweep', async () => {
-    readJSONFile.mockResolvedValue(persisted());
-    await setUpdateInProgress(true);
-
-    readJSONFile.mockResolvedValue(persisted({
-      updateInProgress: true,
-      updateStartedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString()
-    }));
-    expect(await clearStaleUpdateInProgress()).toBe(true);
-
-    expect(isUpdateInProgress()).toBe(false);
+    readJSONFile.mockResolvedValue(persistedLock);
+    await recordUpdateResult({ version: '1.2.3', success, completedAt: '2026-01-01T00:00:00.000Z', log: '' });
+    expect(JSON.parse(atomicWrite.mock.calls.at(-1)[1])).toMatchObject({ updateInProgress: false, updateStartedAt: null });
+    expect(drainActivityNotesForTests()).toEqual([{ source: 'update', phase }]);
   });
 });
 
