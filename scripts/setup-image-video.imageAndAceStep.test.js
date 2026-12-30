@@ -251,6 +251,21 @@ ${section}`;
   it('omits unused training-only peft from the ACE-Step Apple Silicon lock', () => {
     expect(lock).not.toMatch(/^peft==/m);
   });
+
+  // scripts/ml/_acestep_shims.py stands in for spacy, librosa, torchvision and
+  // loguru; everything else here was pulled only by those four.
+  it('omits the packages ACE-Step inference never needs and their exclusive dependencies', () => {
+    const omitted = [
+      'spacy', 'librosa', 'torchvision', 'loguru',
+      'annotated-types', 'audioop-lts', 'audioread', 'blis', 'catalogue', 'cloudpathlib', 'cloudpickle',
+      'confection', 'cymem', 'decorator', 'httpcore', 'httpx', 'joblib', 'lazy-loader', 'llvmlite', 'msgpack',
+      'murmurhash', 'narwhals', 'numba', 'platformdirs', 'pooch', 'preshed', 'pydantic', 'pydantic-core',
+      'scikit-learn', 'scipy', 'smart-open', 'soxr', 'spacy-legacy', 'spacy-loggers', 'srsly', 'standard-aifc',
+      'standard-chunk', 'standard-sunau', 'thinc', 'threadpoolctl', 'typing-inspection', 'wasabi', 'weasel', 'wrapt',
+    ];
+    const locked = new Set([...lock.matchAll(/^([a-z][\w.-]*)==/gm)].map(([, name]) => name));
+    expect(omitted.filter((name) => locked.has(name))).toEqual([]);
+  });
 });
 
 describe.each(['windows', 'linux'])('ACE-Step %s Install/Repair', (target) => {
