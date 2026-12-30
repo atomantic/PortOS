@@ -511,7 +511,7 @@ describe('executeTuiRun', () => {
           return path;
         }));
         stagingRoot = await mkdtemp(join(runsTmpDirRef.current, 'staging-'));
-        vi.stubEnv('TMPDIR', stagingRoot);
+        for (const name of ['TMPDIR', 'TMP', 'TEMP']) vi.stubEnv(name, stagingRoot);
       });
       afterEach(() => { vi.unstubAllEnvs(); });
 

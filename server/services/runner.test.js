@@ -434,6 +434,21 @@ it('confines an untrusted Claude image read while preserving configured authenti
   await flushMicrotasks();
 });
 
+it('settles the run record when an image cannot be cleaned, and spawns nothing', async () => {
+  const { prepareCliVisionRun } = await import('./visionCli.js');
+  prepareCliVisionRun.mockRejectedValueOnce(Object.assign(new Error('Image is missing or unreadable'), { code: 'INVALID_IMAGE' }));
+  await expect(executeCliRun({
+    runId: 'refused-image',
+    provider: { id: 'codex', type: 'cli', command: 'codex' },
+    prompt: 'Inspect this image',
+    workspacePath: TEST_WORKSPACE,
+    screenshots: ['frame.png'],
+  })).rejects.toMatchObject({ code: 'INVALID_IMAGE' });
+  expect(spawn).not.toHaveBeenCalled();
+  expect(atomicWrite).toHaveBeenCalledWith(expect.stringContaining('metadata.json'),
+    expect.objectContaining({ id: 'refused-image', success: false, error: 'Image is missing or unreadable' }));
+});
+
 it('confines an untrusted Antigravity image read with session deny settings and trailing --print prompt', async () => {
   const { prepareCliVisionRun } = await import('./visionCli.js');
   prepareCliVisionRun.mockResolvedValueOnce({
