@@ -1,6 +1,8 @@
 /**
- * A Film shot's own render inputs, kept in its finishing entry: the reference images picked for its stills and for its
- * clips, and the end frame its clips move to. Shared by the save schema, both batches and the shot editor.
+ * A Film shot's own render inputs: the reference images picked for its stills and its clips, and the end frame its
+ * clips move to.
+ *
+ * They are kept in the shot's finishing entry and shared by the save schema, both batches and the shot editor.
  */
 
 /** Saved picks per list. A renderer that takes fewer sends the first ones and the preview names the rest. */
