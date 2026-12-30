@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from '../../lib/router/index.js';
 import StitchAutomation from './StitchAutomation';
 import socket from '../../services/socket';
-import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop } from '../../services/apiStitchBrowser.js';
+import { discoverStitchBrowserRoster, discoverStitchBrowserLoops, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowser, runStitchBrowserLoop, saveStitchBrowserLoop, saveStitchEvaluationMode } from '../../services/apiStitchBrowser.js';
 
 vi.mock('../../services/apiStitchBrowser.js', () => ({
-  discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), findStitchBrowserWorkspaceUrl: vi.fn(), switchStitchBrowserNativeMode: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(),
+  discoverStitchBrowserRoster: vi.fn(), discoverStitchBrowserLoops: vi.fn(), findStitchBrowserWorkspaceUrl: vi.fn(), switchStitchBrowserNativeMode: vi.fn(), getStitchBrowser: vi.fn(), runStitchBrowserLoop: vi.fn(), saveStitchBrowserLoop: vi.fn(), saveStitchEvaluationMode: vi.fn(),
 }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: true } }));
 
@@ -30,6 +30,105 @@ const openCard = async (name = 'Maintenance') => {
 describe('Stitch automation', () => {
   beforeEach(() => { vi.resetAllMocks(); getStitchBrowser.mockResolvedValue(state); discoverStitchBrowserLoops.mockResolvedValue([]); discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([])); });
   afterEach(cleanup);
+
+  it('requires exact verified paths for all workspaces before saving app-level evaluation, defaults to dry-run and never enables a schedule', async () => {
+    const workspaces = [
+      { workspaceId: 'w1', label: 'First workspace', repository: entry.repository, repoSlug: 'PortOS', loops: [{ loopId: 'l1', loopName: 'First loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
+      { workspaceId: 'w2', label: 'Second workspace', repository: entry.repository, repoSlug: 'PortOS', loops: [{ loopId: 'l2', loopName: 'Second loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
+    ];
+    discoverStitchBrowserLoops.mockResolvedValue(workspaces);
+    findStitchBrowserWorkspaceUrl.mockResolvedValueOnce({ url: 'https://stitch.google.com/loop/team/portos-alias/loops' })
+      .mockResolvedValueOnce({ url: 'https://stitch.google.com/loop/other/PortOS/loops' });
+    const config = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: true, revision: 1,
+      bindings: [{ workspaceId: 'w1', workspaceSlug: 'team', repoSlug: 'portos-alias' }, { workspaceId: 'w2', workspaceSlug: 'other', repoSlug: 'PortOS' }] };
+    saveStitchEvaluationMode.mockResolvedValue({ ...state, evaluationApps: [config] });
+    show({ app });
+    await screen.findByRole('article', { name: 'Loop First loop' });
+    const mode = within(screen.getByRole('region', { name: 'Stitch mode for PortOS' }));
+    fireEvent.click(mode.getByRole('radio', { name: /Agent evaluation/ }));
+    expect(mode.getByLabelText('Evaluation dry run only')).toBeChecked();
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
+    fireEvent.click(mode.getAllByRole('button', { name: 'Verify workspace URL' })[0]);
+    await waitFor(() => expect(mode.getByText(/Verified path: team\/portos-alias/)).toBeInTheDocument());
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
+    fireEvent.click(mode.getByRole('button', { name: 'Verify workspace URL' }));
+    await waitFor(() => expect(mode.getByRole('button', { name: 'Save app mode' })).toBeEnabled());
+    expect(saveStitchEvaluationMode).not.toHaveBeenCalled();
+    fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'evaluate', dryRun: true,
+      bindings: [{ workspaceId: 'w1', workspaceSlug: 'team', browserRepoSlug: 'portos-alias' }, { workspaceId: 'w2', workspaceSlug: 'other', browserRepoSlug: 'PortOS' }] }, { silent: true }));
+    expect(await mode.findByRole('link', { name: 'Automation' })).toHaveAttribute('href', '/apps/portos-default/automation');
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('holds saved direct settings and Start in evaluation mode, shows decisions, and confirms resume of direct schedules', async () => {
+    const live = { ...entry, enabled: true, dryRun: false };
+    const evaluated = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: true, revision: 3, bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, repoSlug: entry.repoSlug }],
+      lastResult: { at: '2026-01-01T00:00:00Z', outcome: 'dry-run', message: 'Compared all options' }, lastDecisions: [{ workspaceId: entry.workspaceId, insightId: 'insight', assessmentId: 'alternative', rationale: 'Safer alternative', insightTitle: 'Improve error handling', solutionTitle: 'Alternative B', outcome: 'dry-run', selection: 'alternative', chosenRank: 2, recommendedTitle: 'Original A', loopId: entry.loopId, loopName: entry.loopName }] };
+    getStitchBrowser.mockResolvedValue({ ...state, entries: [live], evaluationApps: [evaluated] });
+    discoverStitchBrowserLoops.mockResolvedValue([{ workspaceId: entry.workspaceId, label: 'Workspace', repository: entry.repository, repoSlug: entry.repoSlug, loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }] }]);
+    saveStitchEvaluationMode.mockResolvedValue({ ...state, entries: [live], evaluationApps: [{ ...evaluated, mode: 'direct', revision: 4 }] });
+    show({ app });
+    await screen.findByRole('region', { name: 'Workspace Workspace' });
+    const local = await openCard();
+    expect(local.getByText('Direct automation held · Agent evaluation')).toBeInTheDocument();
+    expect(local.getByLabelText('Enable scheduled checks')).toBeChecked();
+    expect(local.getByLabelText('Enable scheduled checks')).toBeDisabled();
+    expect(local.getByRole('button', { name: 'Save settings' })).toBeDisabled();
+    expect(local.getByRole('button', { name: 'Run dry check' })).toBeDisabled();
+    expect(local.queryByRole('button', { name: 'Run live' })).not.toBeInTheDocument();
+    const mode = within(screen.getByRole('region', { name: 'Stitch mode for PortOS' }));
+    expect(mode.getByText('Compared all options')).toBeInTheDocument();
+    expect(mode.getByText('Non-default decisions and exceptions (1)')).toBeInTheDocument();
+    expect(mode.getByText('Chosen B: Alternative B')).toBeInTheDocument();
+    expect(mode.getByText('Reason: Safer alternative')).toBeInTheDocument();
+    expect(mode.getByText('Recommended A: Original A')).toBeInTheDocument();
+    expect(mode.getByText('0 Starts confirmed')).toBeInTheDocument();
+    fireEvent.click(mode.getByRole('radio', { name: /Direct recommendations/ }));
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
+    fireEvent.click(mode.getByLabelText(/I understand previously enabled direct/));
+    fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'direct', dryRun: true, bindings: [] }, { silent: true }));
+    expect(saveStitchBrowserLoop).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
+  it('offers exactly one central mode card per verified matching app, requires explicit live authorization and refuses incomplete discovery', async () => {
+    const workspaces = ['one', 'two'].map(workspaceId => ({ workspaceId, label: workspaceId, repository: entry.repository,
+      apps: [{ appId: app.id, appName: app.name, repository: entry.repository, repoSlug: entry.repoSlug }], loops: [] }));
+    getStitchBrowser.mockResolvedValue({ ...state, evaluationApps: [{ appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: true, revision: 1,
+      bindings: workspaces.map(workspace => ({ workspaceId: workspace.workspaceId, workspaceSlug: 'team', repoSlug: entry.repoSlug })) }] });
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse(workspaces));
+    show({ apps: [app], appsLoaded: true });
+    const mode = within(await screen.findByRole('region', { name: 'Stitch mode for PortOS' }));
+    expect(screen.getAllByRole('region', { name: 'Stitch mode for PortOS' })).toHaveLength(1);
+    await waitFor(() => expect(mode.getAllByText(/Verified path:/)).toHaveLength(2));
+    fireEvent.click(mode.getByLabelText('Evaluation dry run only'));
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled();
+    fireEvent.click(mode.getByLabelText(/I authorize live agent evaluation/));
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeEnabled();
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([...workspaces, { workspaceId: 'unknown', label: 'Unknown', loops: null, error: 'Unavailable', apps: [] }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh discovered loops' }));
+    await waitFor(() => expect(mode.getByRole('button', { name: 'Save app mode' })).toBeDisabled());
+    expect(saveStitchEvaluationMode).not.toHaveBeenCalled();
+  });
+
+  it.each([{ running: [] }, { running: [{ appId: app.id, loopId: 'evaluation' }] }])('can revoke live evaluation to dry run when unavailable and running state is %j', async ({ running }) => {
+    const evaluated = { appId: app.id, repository: entry.repository, mode: 'evaluate', dryRun: false, revision: 1,
+      bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, repoSlug: entry.repoSlug }] };
+    getStitchBrowser.mockResolvedValue({ ...state, featureEnabled: false, browser: { connected: false }, evaluationApps: [evaluated], running });
+    saveStitchEvaluationMode.mockResolvedValue({ ...state, featureEnabled: false, browser: { connected: false }, evaluationApps: [{ ...evaluated, dryRun: true, revision: 2 }], running });
+    show({ app });
+    const mode = within(await screen.findByRole('region', { name: 'Stitch mode for PortOS' }));
+    fireEvent.click(mode.getByLabelText('Evaluation dry run only'));
+    expect(mode.getByRole('button', { name: 'Save app mode' })).toBeEnabled();
+    fireEvent.click(mode.getByRole('button', { name: 'Save app mode' }));
+    await waitFor(() => expect(saveStitchEvaluationMode).toHaveBeenCalledExactlyOnceWith(app.id, { mode: 'evaluate', dryRun: true,
+      bindings: [{ workspaceId: entry.workspaceId, workspaceSlug: entry.workspaceSlug, browserRepoSlug: entry.repoSlug }] }, { silent: true }));
+    expect(findStitchBrowserWorkspaceUrl).not.toHaveBeenCalled();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
 
   it('shows global health and scoped app links without a loop mutation', async () => {
     getStitchBrowser.mockResolvedValue({ ...state, featureEnabled: false, browser: { connected: false }, cli: { signedIn: false, runtimeReady: false } });

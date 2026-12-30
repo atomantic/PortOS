@@ -1,4 +1,5 @@
 /** Opt-in scheduled and manual Stitch browser Starts, with exact identity/mode checks and a durable single-attempt fence. */
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/http/serverError.js';
@@ -14,6 +15,8 @@ import { getHealthStatus } from '../browserService.js';
 import { createStitchBrowserStore } from './store.js';
 import { discoverStitchLoops, discoverStitchRoster, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata, switchStitchNativeToSuggestions } from './cli.js';
 import { withStitchBrowser, createStitchBrowserSession, findStitchWorkspaceUrl, parseStitchOverviewUrl } from './browser.js';
+import { STITCH_EVALUATION_MAX_INSIGHTS, STITCH_EVALUATION_MAX_COHORT_BYTES, stitchEvaluationFingerprint, validateStitchEvaluationOutput } from '../../lib/stitchEvaluationPolicy.js';
+import { scrubSecretTokens } from '../../lib/secretText.js';
 
 const CHECK_MS = 60_000;
 const BROWSER_VISIT_GAP_MS = 60_000;
@@ -71,6 +74,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
   notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId } = {}) {
   let running = null;
+  let evaluationActive = null;
   let switchingNative = null;
   let timer = null;
   let checking = false;
@@ -98,15 +102,62 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   const withGrant = createMutex();
   const changed = () => Promise.resolve().then(notify).catch(() => {});
   const getEntry = async target => (await store.read()).entries.find(entry => matches(entry, target));
+  const evaluationFor = (state, appId) => (state.evaluationApps || []).find(app => app.appId === appId);
+  const evaluationMode = (state, appId, identity) => (state.evaluationApps || []).some(app => app.mode === 'evaluate' && (app.appId === appId || identity && sameRepo(app, identity)));
+  const allHolds = state => automaticHoldUntil([...state.entries, ...(state.evaluationApps || [])]);
   const replace = (target, fn) => store.update(state => ({ ...state, entries: state.entries.map(entry => matches(entry, target) ? fn(entry) : entry) }));
+  const reportAfterInterruption = report => report?.outcome === 'running' ? { ...report, outcome: 'held',
+    message: 'Evaluation delivery was interrupted. Review exact loop attempt history before running again.',
+    ...(report.decisions ? { decisions: report.decisions.map(decision => decision.outcome === 'selected' ? { ...decision, outcome: 'held' } : decision) } : {}) } : report;
+  const visibleEvaluationApp = app => evaluationActive?.appId === app.appId || app.lastResult?.outcome !== 'running' ? app : { ...app,
+    lastResult: reportAfterInterruption(app.lastResult), lastDecisions: app.lastDecisions.map(decision => decision.outcome === 'selected' ? { ...decision, outcome: 'held' } : decision),
+    reports: (app.reports || []).map(reportAfterInterruption) };
   async function status() {
     const [state, featureEnabled, browserHealth, source, installed] = await Promise.all([
       store.read(), feature(), health().catch(() => ({ connected: false })), cliAuth(), runtimeReady(),
     ]);
-    const blockedUntil = automaticHoldUntil(state.entries);
-    return { featureEnabled, browser: { connected: browserHealth?.connected === true }, cli: { signedIn: source !== 'none', authSource: source, runtimeReady: installed }, entries: state.entries, running: running ? [running] : [],
+    const blockedUntil = allHolds(state);
+    return { featureEnabled, browser: { connected: browserHealth?.connected === true }, cli: { signedIn: source !== 'none', authSource: source, runtimeReady: installed }, entries: state.entries, evaluationApps: (state.evaluationApps || []).map(visibleEvaluationApp), running: running ? [running] : evaluationActive ? [{ appId: evaluationActive.appId, loopId: 'evaluation' }] : [],
       automaticRateLimitUntil: blockedUntil > now() ? new Date(blockedUntil).toISOString() : null };
 
+  }
+  async function saveEvaluation({ appId }, config) {
+    const identity = await repo(appId);
+    const ownerInstanceId = await instanceId();
+    if (!identity || !ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('Managed app identity is unavailable.');
+    const prior = evaluationFor(await store.read(), appId);
+    const bindings = config.bindings.map(binding => ({ workspaceId: binding.workspaceId, workspaceSlug: binding.workspaceSlug, repoSlug: binding.browserRepoSlug }))
+      .sort((a, b) => a.workspaceId.localeCompare(b.workspaceId));
+    if (new Set(bindings.map(binding => binding.workspaceId)).size !== bindings.length) throw problem('Workspace bindings must be unique.');
+    const bindingMatches = (a, b) => a.workspaceId === b.workspaceId && a.workspaceSlug === b.workspaceSlug && a.repoSlug === b.repoSlug;
+    const sameBindings = prior && bindings.length === prior.bindings.length && bindings.every(binding => prior.bindings.some(saved => bindingMatches(saved, binding)));
+    const revocationOnly = config.mode === 'direct' || (prior?.mode === 'evaluate' && config.dryRun && sameBindings);
+    if (!revocationOnly) {
+      if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
+      const { workspaces } = await discover(identity);
+      if (!workspaces.length || workspaces.length !== bindings.length || workspaces.some(workspace => !Array.isArray(workspace.loops)
+        || !sameRepo(workspace, identity) || !bindings.some(binding => binding.workspaceId === workspace.workspaceId))) throw problem('Find and verify every current Stitch workspace before saving app evaluation.');
+      pruneUrls();
+      for (const binding of bindings) {
+        const verified = verifiedUrls.get(urlProofKey(appId, binding.workspaceId, identity.repository, binding.workspaceSlug, binding.repoSlug));
+        if (!verified && !prior?.bindings.some(saved => bindingMatches(saved, binding))) throw problem('Find and verify each workspace browser URL before saving app evaluation.');
+      }
+    }
+    await withGrant(() => store.update(state => {
+      const current = evaluationFor(state, appId);
+      if ((current?.revision ?? 0) !== (prior?.revision ?? 0)) throw problem('App mode changed; reload before saving.');
+      if (current && (!sameRepo(current, identity) || (current.ownerInstanceId !== ownerInstanceId && config.mode === 'evaluate'))) throw problem('The saved evaluator belongs to another repository or installation.');
+      if (config.mode === 'evaluate' && ((state.evaluationApps || []).some(app => app.appId !== appId && sameRepo(app, identity) && app.mode === 'evaluate') || state.entries.some(entry => sameRepo(entry, identity) && (entry.appId !== appId || entry.ownerInstanceId !== ownerInstanceId)))) throw problem('Existing loop authority belongs to another PortOS installation.');
+      const next = { lastResult: null, lastDecisions: [], reports: [], ...current, appId, ...identity, repository: identity.repository,
+        mode: config.mode, dryRun: config.mode === 'direct' || config.dryRun, bindings: config.mode === 'direct' ? current?.bindings || [] : bindings,
+        ownerInstanceId, revision: (current?.revision || 0) + 1 };
+      delete next.repoSlug;
+      return { ...state, evaluationApps: [...(state.evaluationApps || []).filter(app => app.appId !== appId), next] };
+    }));
+    if (pacing?.target?.appId === appId) pacing.controller.abort();
+    await changed();
+    await reconcile();
+    return status();
   }
   async function save(target, config) {
     const identity = await repo(target.appId);
@@ -134,6 +185,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
     await withGrant(() => store.update(state => {
       const prior = state.entries.find(entry => matches(entry, target));
+      if (evaluationMode(state, target.appId, identity) && config.enabled && !config.dryRun) throw problem('This repository uses app-level CoS evaluation. Direct live automation cannot be enabled.');
       if (switchingNative && switchingNative.workspaceId === config.workspaceId && switchingNative.loopId === target.loopId
         && config.enabled && !config.dryRun) throw problem('Wait for the native mode change to finish before enabling live automation.');
       if (prior && (prior.workspaceId !== config.workspaceId || prior.workspaceSlug !== config.workspaceSlug
@@ -164,18 +216,22 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       history: [event, ...entry.history].slice(0, HISTORY_LIMIT) }));
     await changed();
   }
-  async function checkAuthority(initial, dryRun) {
-    const current = await getEntry(initial);
+  async function checkAuthority(initial, dryRun, evaluation = null) {
+    const state = await store.read();
+    const current = state.entries.find(entry => matches(entry, initial));
     const identity = await repo(initial.appId);
     const owner = await instanceId();
     if (owner !== initial.ownerInstanceId || owner === UNKNOWN_INSTANCE_ID) throw problem('This loop belongs to another PortOS installation; Start was refused.');
-    if (!await feature() || !current || current.revision !== initial.revision || !identity || !sameRepo(identity, initial)
-      || (!dryRun && (!current.enabled || current.dryRun))) throw problem('Feature, app identity or saved loop settings changed; Start was refused.');
+    const appGrant = evaluationFor(state, initial.appId);
+    const authorized = evaluation ? appGrant?.mode === 'evaluate' && appGrant.revision === evaluation.revision
+      && appGrant.ownerInstanceId === owner && sameRepo(appGrant, initial) && (dryRun || !appGrant.dryRun)
+      : !evaluationMode(state, initial.appId, initial) && (dryRun || current?.enabled && !current.dryRun);
+    if (!await feature() || !current || current.revision !== initial.revision || !identity || !sameRepo(identity, initial) || !authorized) throw problem('Feature, app identity or saved loop settings changed; Start was refused.');
     return current;
   }
   // Across loops as well as within a cohort, leave a quiet interval after the
   // previous browser visit. No browser queue or remote reads during the wait.
-  async function paceBrowser(initial, dryRun) {
+  async function paceBrowser(initial, dryRun, evaluation = null) {
     while (now() < nextBrowserVisitAt) {
       const controller = new AbortController();
       pacing = { target: initial, controller };
@@ -186,9 +242,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       } finally {
         if (pacing?.controller === controller) pacing = null;
       }
-      await checkAuthority(initial, dryRun);
+      await checkAuthority(initial, dryRun, evaluation);
     }
-    await checkAuthority(initial, dryRun);
+    await checkAuthority(initial, dryRun, evaluation);
   }
   async function confirmAttempt(target, recordReconciliation = false) {
     const current = await getEntry(target);
@@ -199,23 +255,179 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     else await changed();
     return true;
   }
-  async function reserve(initial, candidate) {
+  async function reserve(initial, candidate, evaluation = null) {
     const at = nowIso(now);
     let previous;
     await store.update(state => {
       const current = state.entries.find(entry => matches(entry, initial));
-      if (!current || current.revision !== initial.revision || !current.enabled || current.dryRun) throw problem('Saved loop settings changed; Start was refused.');
+      const appGrant = evaluationFor(state, initial.appId);
+      const authorized = evaluation ? appGrant?.mode === 'evaluate' && appGrant.revision === evaluation.revision && !appGrant.dryRun
+        : !evaluationMode(state, initial.appId, initial) && current?.enabled && !current.dryRun;
+      if (!current || current.revision !== initial.revision || !authorized) throw problem('Saved loop settings changed; Start was refused.');
       const related = state.entries.filter(entry => sameRepo(entry, current));
       if (related.some(entry => entry.lastStart?.state === 'pending')) throw problem('A prior Start is unconfirmed. Inspect it in Stitch before another Start.');
-      if (related.some(entry => entry.startedIds.includes(candidate.itemId))) throw problem('This recommendation was already attempted; it will not be started again.');
+      if (related.some(entry => entry.startedIds.includes(candidate.itemId) || entry.startedInsightIds?.includes(candidate.insightId)
+        || entry.lastStart?.insightId === candidate.insightId)) throw problem('This insight was already attempted; no alternative will be started.');
       previous = current.lastStart;
-      return { ...state, entries: state.entries.map(entry => matches(entry, initial) ? { ...entry, startedIds: [...entry.startedIds, candidate.itemId], lastStart: { at, itemId: candidate.itemId, insightId: candidate.insightId, state: 'pending' } } : entry) };
+      return { ...state, entries: state.entries.map(entry => matches(entry, initial) ? { ...entry, startedIds: [...entry.startedIds, candidate.itemId], startedInsightIds: [...new Set([...(entry.startedInsightIds || []), ...(entry.lastStart ? [entry.lastStart.insightId] : []), candidate.insightId])], lastStart: { at, itemId: candidate.itemId, insightId: candidate.insightId, state: 'pending' } } : entry) };
     });
     return { at, previous };
   }
   async function releaseUndispatched(initial, candidate, receipt) {
     await replace(initial, entry => entry.lastStart?.at === receipt.at && entry.lastStart.itemId === candidate.itemId && entry.lastStart.state === 'pending'
-      ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId) } : entry);
+      ? { ...entry, lastStart: receipt.previous, startedIds: entry.startedIds.filter(id => id !== candidate.itemId), startedInsightIds: entry.startedInsightIds?.filter(id => id !== candidate.insightId) } : entry);
+  }
+  async function checkEvaluationGrant(grant) {
+    const state = await store.read();
+    const current = evaluationFor(state, grant.appId);
+    const identity = await repo(grant.appId);
+    const owner = await instanceId();
+    if (!await feature() || !current || current.mode !== 'evaluate' || current.revision !== grant.revision
+      || owner === UNKNOWN_INSTANCE_ID || owner !== current.ownerInstanceId || !identity || !sameRepo(identity, grant)
+      || allHolds(state) > now()) throw problem('App evaluation authority or cooldown changed; no Start was attempted.');
+    return state;
+  }
+  async function recordEvaluation(grant, outcome, message, decisions = [], rateLimitUntil, id = randomUUID()) {
+    const event = { at: nowIso(now), outcome, message: scrubSecretTokens(message).slice(0, 300) };
+    await store.update(state => ({ ...state, evaluationApps: (state.evaluationApps || []).map(app => {
+      if (app.appId !== grant.appId || !sameRepo(app, grant) || app.ownerInstanceId !== grant.ownerInstanceId) return app;
+      const report = { ...event, id, decisions };
+      return { ...app, lastResult: event, lastDecisions: decisions,
+        reports: [report, ...(app.reports || []).filter(previous => previous.id !== id).map(reportAfterInterruption)].slice(0, 10),
+        ...(rateLimitUntil ? { rateLimitUntil } : {}) };
+    }) }));
+    await changed();
+  }
+  async function readEvaluationCohort(grant) {
+    const state = await checkEvaluationGrant(grant);
+    const identity = await repo(grant.appId);
+    const related = state.entries.filter(entry => sameRepo(entry, grant));
+    for (const entry of related.filter(entry => entry.lastStart?.state === 'pending')) {
+      if (!await confirmAttempt(entry, true)) throw problem('A previous Start is unconfirmed. No alternate assessment can be started.');
+    }
+    const { workspaces } = await discover(identity);
+    if (!workspaces.length || workspaces.length !== grant.bindings.length || workspaces.some(workspace => !sameRepo(workspace, grant)
+      || !Array.isArray(workspace.loops) || !grant.bindings.some(binding => binding.workspaceId === workspace.workspaceId))) throw problem('Workspace roster changed; refresh the app evaluation bindings.');
+    if (new Set(workspaces.map(workspace => workspace.workspaceId)).size !== workspaces.length
+      || workspaces.reduce((sum, workspace) => sum + workspace.loops.length, 0) > 64
+      || workspaces.some(workspace => new Set(workspace.loops.map(loop => loop.loopId)).size !== workspace.loops.length)) throw problem('The complete loop roster is ambiguous or exceeds the evaluation limit.');
+    const loops = [];
+    const byInsight = new Map();
+    for (const workspace of [...workspaces].sort((a, b) => a.workspaceId.localeCompare(b.workspaceId))) {
+      const binding = grant.bindings.find(item => item.workspaceId === workspace.workspaceId);
+      for (const loop of [...workspace.loops].sort((a, b) => a.loopId.localeCompare(b.loopId))) {
+        await checkEvaluationGrant(grant);
+        const entry = { appId: grant.appId, repository: grant.repository, ...binding, ...loop };
+        const metadata = await readMetadata(entry, { evaluation: true });
+        if (!Array.isArray(metadata.cohort) || metadata.workspaceLabel !== workspace.label) throw problem('Stitch cohort could not be verified.');
+        loops.push({ workspaceId: binding.workspaceId, loopId: loop.loopId, loopName: loop.loopName, mode: metadata.mode });
+        for (const item of metadata.cohort) {
+          const eligible = metadata.mode === 'CREATE_SUGGESTIONS' && !related.some(saved => saved.startedInsightIds?.includes(item.insightId)
+            || saved.lastStart?.insightId === item.insightId || item.assessments.some(assessment => saved.startedIds.includes(assessment.itemId)));
+          const candidate = { ...item, assessments: item.assessments.map(assessment => ({ ...assessment, selectable: eligible && assessment.selectable })) };
+          const key = `${item.workspaceId}/${item.insightId}`;
+          const previous = byInsight.get(key);
+          if (previous) {
+            // A shared insight must have exactly the same generation and
+            // proposal data in both loops. Keep the first verified loop that
+            // can legally Start it; native-active loops cannot grant authority.
+            const comparable = ({ loopId, loopName, assessments, ...rest }) => ({ ...rest, assessments: assessments.map(({ selectable, ...assessment }) => assessment) });
+            if (stitchEvaluationFingerprint(comparable(previous)) !== stitchEvaluationFingerprint(comparable(candidate))) throw problem('Shared insight assessments disagree across loops.');
+            if (!previous.assessments.some(value => value.selectable) && candidate.assessments.some(value => value.selectable)) byInsight.set(key, candidate);
+          } else byInsight.set(key, candidate);
+        }
+      }
+    }
+    const cohort = [...byInsight.values()].sort((a, b) => `${a.workspaceId}/${a.insightId}`.localeCompare(`${b.workspaceId}/${b.insightId}`));
+    if (cohort.length > STITCH_EVALUATION_MAX_INSIGHTS || Buffer.byteLength(JSON.stringify({ loops, cohort })) > STITCH_EVALUATION_MAX_COHORT_BYTES) throw problem('The complete app cohort exceeds the evaluation limit; no partial decision was admitted.');
+    await checkEvaluationGrant(grant);
+    return { loops, cohort, fingerprint: stitchEvaluationFingerprint({ loops, cohort }) };
+  }
+  async function prepareEvaluation(appId) {
+    const state = await store.read();
+    const grant = evaluationFor(state, appId);
+    if (!grant || grant.mode !== 'evaluate' || running || evaluationActive || !await feature() || allHolds(state) > now()) return null;
+    try {
+      const snapshot = await readEvaluationCohort(grant);
+      if (!snapshot.cohort.length) {
+        await recordEvaluation(grant, 'held', 'No active insights to evaluate in the current app roster.', []);
+        return null;
+      }
+      return { grant, ...snapshot };
+    } catch (error) {
+      const rateLimitUntil = error?.stitchReason === 'cli-rate-limited' ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined;
+      await recordEvaluation(grant, 'held', reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Could not verify the complete app cohort.'), undefined, rateLimitUntil);
+      return null;
+    }
+  }
+  async function ensureEvaluationEntry(grant, item) {
+    const binding = grant.bindings.find(value => value.workspaceId === item.workspaceId);
+    const target = { appId: grant.appId, loopId: item.loopId };
+    await withGrant(async () => {
+      await checkEvaluationGrant(grant);
+      await store.update(state => {
+        const prior = state.entries.find(entry => matches(entry, target));
+        if (prior) {
+          if (!sameRepo(prior, grant) || prior.ownerInstanceId !== grant.ownerInstanceId || prior.workspaceId !== item.workspaceId
+            || prior.workspaceSlug !== binding.workspaceSlug || prior.repoSlug !== binding.repoSlug || prior.loopName !== item.loopName) throw problem('Existing loop receipt identity differs from this app evaluation.');
+          return state;
+        }
+        if (state.entries.some(entry => entry.workspaceId === item.workspaceId && entry.loopId === item.loopId)) throw problem('Loop receipt is owned by another app.');
+        return { ...state, entries: [...state.entries, { ...target, ...binding, loopName: item.loopName, repository: grant.repository,
+          ownerInstanceId: grant.ownerInstanceId, revision: 1, enabled: false, dryRun: true, intervalMinutes: 120,
+          nativeMode: null, lastResult: null, lastAttemptAt: null, lastStart: null, startedIds: [], history: [] }] };
+      });
+    });
+    return target;
+  }
+  async function executeEvaluation(snapshot, payload, { contextStillCurrent = async () => true } = {}) {
+    const { grant, cohort } = snapshot;
+    const validated = validateStitchEvaluationOutput(payload, cohort);
+    const reportId = randomUUID();
+    if (!validated || running || evaluationActive) {
+      await recordEvaluation(grant, validated ? 'held' : 'invalid', validated ? 'Another Stitch operation was running; no Start was attempted.' : 'Invalid or incomplete decision; no Start was attempted.', [], undefined, reportId);
+      return false;
+    }
+    evaluationActive = grant;
+    const decisions = validated.map(decision => {
+      const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
+      const assessment = item.assessments.find(value => value.itemId === decision.assessmentId);
+      const recommended = item.assessments.find(value => value.rank === 1);
+      return { ...decision, loopId: item.loopId, selection: assessment ? assessment.rank === 1 ? 'default' : 'alternative' : 'skip',
+        ...(recommended ? { recommendedAssessmentId: recommended.itemId, recommendedTitle: scrubSecretTokens(recommended.solutionTitle).slice(0, 500) } : {}), rationale: scrubSecretTokens(decision.rationale).slice(0, 1000), loopName: item.loopName, insightTitle: scrubSecretTokens(item.insightTitle).slice(0, 500),
+        ...(assessment ? { solutionTitle: scrubSecretTokens(assessment.solutionTitle).slice(0, 500), chosenRank: assessment.rank } : {}), outcome: assessment ? 'selected' : 'skipped' };
+    });
+    try {
+      const fresh = await readEvaluationCohort(grant);
+      if (!await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
+      if (fresh.fingerprint !== snapshot.fingerprint) throw problem('The app recommendation cohort changed; evaluate the new options on the next scheduled run.');
+      await recordEvaluation(grant, 'running', 'App-wide decision validated. Selected Starts are being checked.', decisions, undefined, reportId);
+      for (const decision of decisions.filter(value => value.assessmentId !== null)) {
+        await checkEvaluationGrant(grant);
+        if (!await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
+        const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
+        const assessment = item.assessments.find(value => value.itemId === decision.assessmentId);
+        const target = await ensureEvaluationEntry(grant, item);
+        const candidate = { ...assessment, insightId: item.insightId, insightTitle: item.insightTitle };
+        const result = await run(target, { dryRun: grant.dryRun, evaluation: grant, selection: { item, candidate }, contextStillCurrent });
+        const outcome = result.entries.find(entry => matches(entry, target))?.lastResult?.outcome;
+        decision.outcome = ['started', 'dry-run', 'uncertain'].includes(outcome) ? outcome : 'held';
+        await recordEvaluation(grant, 'running', 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
+        if (decision.outcome === 'uncertain' || decision.outcome === 'held') break;
+      }
+      for (const decision of decisions) if (decision.outcome === 'selected') decision.outcome = 'held';
+      const outcome = decisions.some(d => d.outcome === 'uncertain') ? 'uncertain' : decisions.some(d => d.outcome === 'held') ? 'held' : grant.dryRun ? 'dry-run' : 'completed';
+      await recordEvaluation(grant, outcome, 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
+      return outcome !== 'held' && outcome !== 'uncertain';
+    } catch (error) {
+      for (const decision of decisions) if (decision.outcome === 'selected') decision.outcome = 'held';
+      await recordEvaluation(grant, 'held', reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'App evaluation could not verify current authority.'), decisions,
+        error?.stitchReason === 'cli-rate-limited' ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined, reportId);
+      return false;
+    } finally {
+      evaluationActive = null;
+      await changed();
+    }
   }
   async function discoverApp({ appId }) {
     if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
@@ -286,7 +498,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   async function switchNativeMode(target, config) {
-    if (running) throw problem('Another Stitch operation is running.');
+    if (running || evaluationActive) throw problem('Another Stitch operation is running.');
     running = { ...target };
     switchingNative = { ...target, workspaceId: config.workspaceId };
     let dispatchAttempted = false;
@@ -294,7 +506,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
       const current = await repo(target.appId);
       if (!current || !sameRepo(identity, current)) throw problem('The managed repository changed. Refresh discovery.');
-      const related = (await store.read()).entries.filter(entry => matches(entry, target)
+      const state = await store.read();
+      if (evaluationMode(state, target.appId, identity)) throw problem('Switch back to direct mode before changing native automation.');
+      const related = state.entries.filter(entry => matches(entry, target)
         || entry.workspaceId === config.workspaceId && entry.loopId === target.loopId);
       if (related.some(entry => entry.workspaceId !== config.workspaceId || !sameRepo(entry, identity)
         || entry.enabled && !entry.dryRun || entry.lastStart?.state === 'pending')) {
@@ -333,8 +547,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await changed();
     }
   }
-  async function run(target, { dryRun = true, scheduled = false } = {}) {
-    if (running) throw problem('Another Stitch loop check is running.');
+  async function run(target, { dryRun = true, scheduled = false, evaluation = null, selection = null, contextStillCurrent = async () => true } = {}) {
+    if (running || (evaluationActive && evaluationActive !== evaluation)) throw problem('Another Stitch loop check is running.');
     running = { appId: target.appId, loopId: target.loopId };
     await changed();
     let initial;
@@ -346,14 +560,16 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       initial = await getEntry(target);
       if (!initial) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
       if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
-      await checkAuthority(initial, dryRun);
-      if ((!dryRun || scheduled) && (!initial.enabled || (!dryRun && initial.dryRun))) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
+      await checkAuthority(initial, dryRun, evaluation);
+      if (!evaluation && (!dryRun || scheduled) && (!initial.enabled || (!dryRun && initial.dryRun))) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
       await replace(target, entry => ({ ...entry, lastAttemptAt: nowIso(now) }));
-      const metadata = await readMetadata(initial);
+      const metadata = await readMetadata(initial, evaluation ? { insightId: selection.item.insightId, evaluation: true } : undefined);
       mode = metadata.mode;
-      candidate = metadata.candidate;
+      const currentSelection = fresh => fresh.cohort?.some(item => stitchEvaluationFingerprint(item) === stitchEvaluationFingerprint(selection.item));
+      if (evaluation && !currentSelection(metadata)) throw problem('The selected assessment generation changed; no Start was attempted.');
+      candidate = evaluation ? selection.candidate : metadata.candidate;
       await confirmAttempt(target, true);
-      await checkAuthority(initial, dryRun);
+      await checkAuthority(initial, dryRun, evaluation);
       if (mode !== 'CREATE_SUGGESTIONS') {
         await note(target, 'held', `Native Stitch autonomy is ${mode}; switch to CREATE_SUGGESTIONS before using browser Starts.`, undefined, mode);
       } else if (!candidate) {
@@ -362,35 +578,36 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         // A dry check proves the first pending visible control, not every
         // recommendation. Live runs process the initial cohort at most once.
         // Newly appearing recommendations wait for the next scheduled check.
-        const cohort = dryRun ? metadata.pending.slice(0, 1) : [...metadata.pending];
+        const cohort = evaluation ? [candidate] : dryRun ? metadata.pending.slice(0, 1) : [...metadata.pending];
         session = createBrowserSession(initial);
         for (const item of cohort) {
           candidate = item;
           reserved = false;
-          if (!metadata.pending.some(value => sameCandidate(value, candidate))) continue;
-          const current = await checkAuthority(initial, dryRun);
-          if (!dryRun && (current.lastStart?.state === 'pending' || current.startedIds.includes(candidate.itemId))) {
+          if (!evaluation && !metadata.pending.some(value => sameCandidate(value, candidate))) continue;
+          const current = await checkAuthority(initial, dryRun, evaluation);
+          if (!dryRun && (current.lastStart?.state === 'pending' || current.startedIds.includes(candidate.itemId) || current.startedInsightIds?.includes(candidate.insightId))) {
             await note(target, 'held', 'A previous Start is awaiting confirmation or this recommendation was already attempted.', candidate.itemId, mode);
             break;
           }
           session.checkNavigation?.();
-          await paceBrowser(initial, dryRun);
+          await paceBrowser(initial, dryRun, evaluation);
           session.checkNavigation?.();
-          const outcome = await browser(initial, { ...metadata, candidate }, async control => {
+          const outcome = await browser(initial, { ...metadata, candidate, ...(evaluation ? { evaluation: true } : {}) }, async control => {
             if (dryRun) {
-              await note(target, 'dry-run', `Verified the first pending recommended Start control (1 of ${metadata.pending.length}). No Start was clicked.`, candidate.itemId, mode);
+              await note(target, 'dry-run', evaluation ? 'Verified the selected assessment Start control. No Start was clicked.' : `Verified the first pending recommended Start control (1 of ${metadata.pending.length}). No Start was clicked.`, candidate.itemId, mode);
               return 'dry-run';
             }
             await control.start(async ({ verify, click }) => {
               // Read remote authority outside the local grant lock, so a user
               // can save a disable while the network or browser is preparing.
-              const fresh = await readMetadata(initial, { insightId: candidate.insightId });
+              const fresh = await readMetadata(initial, { insightId: candidate.insightId, ...(evaluation ? { evaluation: true } : {}) });
               mode = fresh.mode;
-              if (mode !== 'CREATE_SUGGESTIONS' || !fresh.pending.some(value => sameCandidate(candidate, value)) || fresh.workspaceLabel !== metadata.workspaceLabel) throw problem('Stitch native mode or recommendation changed; no Start was attempted.');
+              if (mode !== 'CREATE_SUGGESTIONS' || (evaluation ? !currentSelection(fresh) : !fresh.pending.some(value => sameCandidate(candidate, value))) || fresh.workspaceLabel !== metadata.workspaceLabel) throw problem('Stitch native mode or recommendation changed; no Start was attempted.');
               await withGrant(async () => {
                 await verify();
-                await checkAuthority(initial, false);
-                const receipt = await reserve(initial, candidate);
+                if (evaluation && !await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
+                await checkAuthority(initial, false, evaluation);
+                const receipt = await reserve(initial, candidate, evaluation);
                 reserved = true;
                 let dispatched = false;
                 try {
@@ -398,7 +615,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
                   // local/feature check follows all browser awaits; only an
                   // actual dispatch attempt can leave an ambiguous receipt.
                   await verify();
-                  await checkAuthority(initial, false);
+                  if (evaluation && !await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
+                  await checkAuthority(initial, false, evaluation);
                   await click(() => { dispatched = true; });
                   if (!dispatched) throw problem('The verified browser Start was not dispatched.');
                 } catch (error) {
@@ -414,7 +632,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             reserved = !confirmed;
             await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
             return confirmed ? 'started' : 'uncertain';
-          }, { session, beforeOpen: () => checkAuthority(initial, dryRun) }).finally(() => {
+          }, { session, beforeOpen: () => checkAuthority(initial, dryRun, evaluation) }).finally(() => {
             nextBrowserVisitAt = now() + BROWSER_VISIT_GAP_MS;
           });
           if (outcome === 'uncertain') break;
@@ -446,8 +664,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const entry = await getEntry(target);
     if (!entry) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
     if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
+    if (evaluationMode(await store.read(), target.appId, entry)) throw problem('This app uses CoS evaluation. Run the app-level scheduled task instead.');
     if (options.dryRun === false && (!entry.enabled || entry.dryRun)) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
-    if (running) throw problem('Another Stitch loop check is running.');
+    if (running || evaluationActive) throw problem('Another Stitch loop check is running.');
     // The HTTP request admits the run, not the entire cohort. The owner can
     // disable or change the saved loop while checks are in progress; every
     // subsequent Start revalidates the revision and current feature grant.
@@ -455,16 +674,17 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     return status();
   }
   async function tick() {
-    if (checking || running || !await feature()) return;
+    if (checking || running || evaluationActive || !await feature()) return;
     checking = true;
     try {
       const currentTime = now();
-      const saved = (await store.read()).entries;
+      const state = await store.read();
+      const saved = state.entries;
       // The provider credential is shared across loops. A typed, persisted
       // rate-limit cooldown applies even when the affected loop is disabled
       // or a later manual check succeeded, and survives a restart.
-      if (automaticHoldUntil(saved) > currentTime) return;
-      const entries = saved.filter(entry => entry.enabled)
+      if (allHolds(state) > currentTime) return;
+      const entries = saved.filter(entry => entry.enabled && !evaluationMode(state, entry.appId, entry))
         .map(entry => ({ entry, at: lastCheckAt(entry) }))
         .filter(({ entry, at }) => !at || currentTime - at >= entry.intervalMinutes * CHECK_MS)
         .sort((a, b) => a.at - b.at);
@@ -475,7 +695,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   async function reconcile() {
     const featureEnabled = await feature();
     if (!featureEnabled) pacing?.controller.abort();
-    const enabled = featureEnabled && (await store.read()).entries.some(entry => entry.enabled);
+    const state = await store.read();
+    const enabled = featureEnabled && state.entries.some(entry => entry.enabled && !evaluationMode(state, entry.appId, entry));
     if (enabled && !timer) {
       timer = setInterval(() => tick().catch(() => console.log('⚠️ Stitch browser check deferred; inspect Stitch configuration.')), CHECK_MS);
       timer.unref?.();
@@ -485,11 +706,16 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
+  return { status, save, saveEvaluation, prepareEvaluation, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
 }
 const automation = createStitchBrowserAutomation();
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
+export const saveStitchEvaluationApp = automation.saveEvaluation;
+export const prepareStitchEvaluation = automation.prepareEvaluation;
+export const executeStitchEvaluation = automation.executeEvaluation;
+export const recordStitchEvaluation = automation.recordEvaluation;
+export const validateStitchEvaluationGrant = automation.checkEvaluationGrant;
 export const runStitchBrowserLoop = automation.queueRun;
 export const discoverStitchBrowserApp = automation.discoverApp;
 export const discoverStitchBrowserRoster = automation.roster;

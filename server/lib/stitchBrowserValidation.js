@@ -26,6 +26,28 @@ export const stitchBrowserSwitchModeSchema = z.object({
   confirmed: z.literal(true),
 }).strict();
 export const stitchBrowserRunSchema = z.object({ dryRun: z.boolean().default(true) }).strict();
+const evaluationBindingSchema = z.object({ workspaceId: safeId, workspaceSlug: safeId, browserRepoSlug: repoSlug }).strict();
+export const stitchEvaluationConfigSchema = z.object({
+  mode: z.enum(['direct', 'evaluate']),
+  dryRun: z.boolean().default(true),
+  bindings: z.array(evaluationBindingSchema).max(32).default([]),
+}).strict();
+const evaluationDecisionSchema = z.object({
+  workspaceId: safeId, insightId: safeId, assessmentId: safeId.nullable(),
+  rationale: z.string().max(1000), loopId: safeId.optional(), recommendedAssessmentId: safeId.optional(), recommendedTitle: z.string().max(500).optional(), chosenRank: z.number().int().min(1).max(26).optional(), selection: z.enum(['default', 'alternative', 'skip']).optional(), loopName: z.string().max(160).optional(),
+  insightTitle: z.string().max(500).optional(), solutionTitle: z.string().max(500).optional(),
+  outcome: z.enum(['skipped', 'selected', 'dry-run', 'started', 'held', 'uncertain']).optional(),
+}).strict();
+const evaluationResultSchema = z.object({ at: timestamp, outcome: z.enum(['held', 'error', 'invalid', 'running', 'dry-run', 'completed', 'uncertain']), message: z.string().max(300) }).strict();
+const evaluationAppSchema = z.object({
+  appId: safeId, repository, mode: z.enum(['direct', 'evaluate']), dryRun: z.boolean(),
+  ownerInstanceId: safeId, revision: z.number().int().min(1),
+  bindings: z.array(z.object({ workspaceId: safeId, workspaceSlug: safeId, repoSlug }).strict()).max(32),
+  lastResult: evaluationResultSchema.nullable(),
+  lastDecisions: z.array(evaluationDecisionSchema).max(80),
+  reports: z.array(evaluationResultSchema.extend({ id: safeId, decisions: z.array(evaluationDecisionSchema).max(80) })).max(10).default([]),
+  rateLimitUntil: timestamp.optional(),
+}).strict();
 const outcomeSchema = z.object({
   at: timestamp,
   outcome: z.enum(['dry-run', 'started', 'held', 'error', 'uncertain', 'no-candidate']),
@@ -52,9 +74,13 @@ export const stitchBrowserEntrySchema = stitchBrowserConfigSchema.omit({ browser
   lastResult: outcomeSchema.nullable(),
   lastStart: attemptSchema.nullable(),
   startedIds: z.array(safeId),
+  // Assessment IDs retain direct-mode history; insight IDs prevent selecting
+  // another alternative after a Start in either execution mode.
+  startedInsightIds: z.array(safeId).optional(),
   history: z.array(outcomeSchema).max(24),
 }).strict();
 export const stitchBrowserStoreSchema = z.object({
   version: z.literal(1),
   entries: z.array(stitchBrowserEntrySchema),
+  evaluationApps: z.array(evaluationAppSchema).default([]),
 }).strict();

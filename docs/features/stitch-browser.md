@@ -51,7 +51,7 @@ explicitly enable the loop and turn off dry-run.
 A manual live run or scheduled run starts the currently verified pending
 recommended assessments sequentially. Each is revalidated with uncached official
 CLI reads immediately before clicking its own exact rank-A Start. New suggestions
-wait for the next check. Alternate solutions are never started. One private
+wait for the next check. Alternate solutions are never started in Direct mode. One private
 scratch tab is reused for the whole cohort through verified visible navigation;
 there is at least one minute between browser visits, including across loops.
 PortOS releases the shared browser queue during that pause and rechecks saved
@@ -94,3 +94,45 @@ Stitch automation remains available. Manual Send now is also gated by the
 reporting opt-in. Enabling reporting schedules the next daily check rather than
 sending immediately. Existing installations that previously enabled Stitch and
 saved a reporting workspace retain their reporting configuration during upgrade.
+
+## App-wide CoS evaluation (optional)
+
+Direct browser automation remains the default. On a managed app's Stitch tab
+(or its single app-level card in Apps → Stitch), choose **Agent evaluation** to
+hold the existing direct loop schedules without deleting their settings or
+Start receipts. Verify every accessible workspace for that exact managed
+repository with **Find workspace URL in Browser**, save the mode, and keep
+dry-run enabled while checking its decisions. Then configure the **Stitch
+recommendation evaluation** task on that app's Automation page and its provider
+and cadence. Changing mode does not itself enqueue, enable, or run a scheduled
+task. The task is on-demand by default. Changing back to Direct explicitly
+resumes any previously enabled direct schedules.
+
+Each task gathers a complete current CLI roster and all active insight
+assessment options across that app's loops, screens external text and evaluates
+one app-wide cohort in a tool-free model invocation. It sees a bounded subset
+of relevant committed repository files (not working-tree changes, credentials,
+or an unrestricted repository agent). Unrecognized, oversized, incomplete or
+changed metadata holds the cohort rather than guessing. The model returns
+one exact assessment ID or a local skip with a reason for each insight. A
+skip is a local report, never a remote dismissal. Medium- and low-risk
+alternatives may be selected; high/unknown-risk, ambiguous and already-started
+insights cannot be started. An unavailable safe model or failed screening
+cannot fall back to direct rank-A Starts.
+
+Only the server can execute a validated selection. It rechecks the complete
+cohort before delivery and revalidates the individual assessment, connected
+repository, current mode, generation and unique visible rank/title control
+before a Start. Unknown web layouts hold. Dry-run verifies controls without
+clicking. Live mode requires explicit opt-in; the existing quiet browser
+pacing, rate-limit holds, durable pending receipts and single-attempt insight
+fence apply across both modes. Changing back to dry-run revokes further
+live Starts even when the discovery service is unavailable. Existing direct
+settings and native Stitch settings are not changed by an evaluation.
+An agent completion reports validated choice counts; the app Stitch card
+separately reports actual delivery (confirmed, dry-run, held or uncertain)
+and stores the ten most recent app reports with default/alternative/skip
+counts, loop and insight, default and selected rank/title, and reasons.
+A confirmed task creation is not a guarantee that a PR opened or merged.
+No app evaluation or report is federated; configure live mode only on the
+installation that owns the Starts.

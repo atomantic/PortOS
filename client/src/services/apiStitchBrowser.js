@@ -5,7 +5,10 @@ const LOOP_PATH = (appId, loopId) => `/stitch-browser/apps/${encodeURIComponent(
 
 function requireState(state) {
   if (typeof state?.featureEnabled !== 'boolean' || typeof state.browser?.connected !== 'boolean'
-    || !Array.isArray(state.entries) || !Array.isArray(state.running)) {
+    || !Array.isArray(state.entries) || !Array.isArray(state.running)
+    || state.evaluationApps !== undefined && (!Array.isArray(state.evaluationApps)
+      || state.evaluationApps.some(app => typeof app?.appId !== 'string' || !['direct', 'evaluate'].includes(app.mode)
+        || typeof app.dryRun !== 'boolean' || !Array.isArray(app.bindings)))) {
     throw new Error('Stitch returned an incomplete status. Refresh and try again.');
   }
   return state;
@@ -43,3 +46,7 @@ export const findStitchBrowserWorkspaceUrl = (appId, workspaceId, options = {}) 
 export const switchStitchBrowserNativeMode = (appId, loopId, body, options = {}) => request(`${LOOP_PATH(appId, loopId)}/native-suggestions`, {
   ...options, method: 'POST', body: JSON.stringify(body),
 });
+
+export const saveStitchEvaluationMode = (appId, body, options = {}) => request(`/stitch-browser/apps/${encodeURIComponent(appId)}/evaluation`, {
+  ...options, method: 'PUT', body: JSON.stringify(body),
+}).then(requireState);

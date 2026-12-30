@@ -133,8 +133,9 @@ describe('taskSchedule', () => {
 
   describe('managed-app target task types', () => {
     it('keeps app-required scope explicit and separate from install-wide scope', () => {
-      expect([...MANAGED_APP_TARGET_TASK_TYPES]).toEqual(['private-security-assessment', 'pr-reviewer', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance'])
+      expect([...MANAGED_APP_TARGET_TASK_TYPES]).toEqual(['private-security-assessment', 'pr-reviewer', 'issue-reconcile', 'branch-reconcile', 'repo-maintenance', 'stitch-evaluation'])
       expect(requiresManagedAppTarget('pr-reviewer')).toBe(true)
+      expect(requiresManagedAppTarget('stitch-evaluation')).toBe(true)
       expect(requiresManagedAppTarget('security')).toBe(false)
       expect(requiresManagedAppTarget('repo-sync')).toBe(false)
     })

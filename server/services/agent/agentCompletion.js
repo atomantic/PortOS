@@ -6,6 +6,7 @@
  */
 
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
+import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 
 // agentCompletion.test.js's getConfig stub must name cosState.js: that is the
 // declaring module, and a stub on any other specifier intercepts nothing (the
@@ -22,11 +23,11 @@ import { finalizeMalwareScan } from '../malwareScanReports.js';
  */
 export async function processAgentCompletion(agentId, task, success) {
   // Private findings must not reach a later cloud prompt.
-  if (isPrivateSecurityTask(task)) {
+  if (isPrivateSecurityTask(task) || isStitchEvaluationTask(task)) {
     const { rm } = await import('node:fs/promises');
     const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
     await rm(privateSecurityScratchCwd(agentId), { recursive: true, force: true });
-    return;
+    if (isPrivateSecurityTask(task)) return;
   }
   await finalizeMalwareScan({ agentId, task, success }).catch(err => {
     emitLog('warn', `Failed to finalize malware scan for ${task.id}: ${err.message}`, { taskId: task.id, agentId });

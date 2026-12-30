@@ -63,7 +63,7 @@ export const WORKFLOW_STAGES = [
     id: 'review',
     label: 'Review',
     description: 'Review existing in-flight work — open pull requests and the current codebase — before planning new work.',
-    taskTypes: ['pr-reviewer', 'code-reviewer-a', 'code-reviewer-b', 'reference-watch'],
+    taskTypes: ['pr-reviewer', 'code-reviewer-a', 'code-reviewer-b', 'reference-watch', 'stitch-evaluation'],
     jobIds: []
   },
   {

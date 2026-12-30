@@ -613,3 +613,92 @@ describe('Stitch browser automation', () => {
     expect(click).not.toHaveBeenCalled();
   });
 });
+
+describe('app-wide scheduled evaluator', () => {
+  const binding = { workspaceId: base.workspaceId, workspaceSlug: base.workspaceSlug, browserRepoSlug: identity.repoSlug };
+  const cohortFor = loop => [{ workspaceId: binding.workspaceId, loopId: loop, loopName: loop === target.loopId ? base.loopName : 'Other',
+    insightId: loop === target.loopId ? 'insight-1' : 'insight-2', insightTitle: 'Relevant improvement', assessments: [
+      { itemId: loop === target.loopId ? 'item-1' : 'item-3', rank: 1, solutionTitle: 'Default', selectable: true },
+      { itemId: loop === target.loopId ? 'item-2' : 'item-4', rank: 2, solutionTitle: 'Alternative', selectable: true },
+    ] }];
+  const payload = { decisions: [
+    { workspaceId: binding.workspaceId, insightId: 'insight-1', assessmentId: 'item-2', rationale: 'Smaller aligned scope' },
+    { workspaceId: binding.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Already delivered' },
+  ] };
+  const setupEvaluation = async (dryRun = true) => {
+    candidates[1].insightId = 'insight-1';
+    const workspace = { workspaceId: binding.workspaceId, ...identity, label: 'Example repo',
+      loops: [{ loopId: target.loopId, loopName: base.loopName }, { loopId: 'loop-2', loopName: 'Other' }] };
+    const discover = vi.fn(async () => ({ workspaces: [workspace] }));
+    readMetadata.mockImplementation(async entry => ({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: workspace.label, cohort: cohortFor(entry.loopId) }));
+    service = setup({ discover, resolveWorkspaceUrl: async () => ({ url: 'https://stitch.google.com/loop/owner-123/example-repo/loops' }) });
+    await service.findWorkspaceUrl({ appId: target.appId, workspaceId: binding.workspaceId });
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun, bindings: [binding] });
+    return discover;
+  };
+  it('evaluates both loops, chooses exact rank B or skip, dry-run never clicks, and stores separate choices and delivery', async () => {
+    await setupEvaluation();
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(snapshot.loops).toHaveLength(2);
+    expect(snapshot.cohort).toHaveLength(2);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(browser.mock.calls[0][1].candidate).toMatchObject({ rank: 2, itemId: 'item-2' });
+    expect(click).not.toHaveBeenCalled();
+    const app = (await store.read()).evaluationApps[0];
+    expect(app.lastDecisions).toMatchObject([
+      { selection: 'alternative', chosenRank: 2, recommendedAssessmentId: 'item-1', outcome: 'dry-run', loopId: 'loop-1' },
+      { selection: 'skip', outcome: 'skipped', loopId: 'loop-2' },
+    ]);
+    expect(app.reports).toHaveLength(1);
+    expect(app.lastResult.outcome).toBe('dry-run');
+    await expect(service.queueRun(target)).rejects.toThrow(/CoS evaluation/);
+    expect(await service.executeEvaluation(snapshot, { decisions: [] })).toBe(false);
+    const next = (await store.read()).evaluationApps[0];
+    expect(next.lastResult.outcome).toBe('invalid');
+    expect(next.lastDecisions).toEqual([]);
+    expect(next.reports).toHaveLength(2);
+    expect(next.reports[1].decisions).toHaveLength(2);
+  });
+  it('holds a changed cohort, and local dry-run revocation does not need discovery', async () => {
+    const discover = await setupEvaluation(false);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    readMetadata.mockImplementation(async entry => ({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo',
+      cohort: cohortFor(entry.loopId).map(value => ({ ...value, insightTitle: 'Changed after judgment' })) }));
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).evaluationApps[0].lastDecisions[0].outcome).toBe('held');
+    discover.mockRejectedValue(new Error('offline'));
+    await service.saveEvaluation({ appId: target.appId }, { mode: 'evaluate', dryRun: true, bindings: [binding] });
+    expect((await store.read()).evaluationApps[0].dryRun).toBe(true);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it('releases an unsent receipt if committed context changes at final admission', async () => {
+    await setupEvaluation(false);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const current = vi.fn().mockResolvedValue(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await service.executeEvaluation(snapshot, payload, { contextStillCurrent: current })).toBe(false);
+    expect(click).not.toHaveBeenCalled();
+    const state = await store.read();
+    expect(state.entries[0].lastStart).toBeNull();
+    expect(state.entries[0].startedIds).toEqual([]);
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe('held');
+  });
+  it('rejects direct enable and native mutation while app mode is evaluate; confirms exact B once', async () => {
+    await setupEvaluation(false);
+    await expect(configure({ enabled: true, dryRun: false })).rejects.toThrow(/CoS evaluation/);
+    await expect(service.switchNativeMode(target, { workspaceId: binding.workspaceId })).rejects.toThrow(/direct mode/);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const outcome = await service.executeEvaluation(snapshot, payload);
+    expect(outcome, JSON.stringify(await store.read())).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    const state = await store.read();
+    expect(state.entries[0].startedInsightIds).toContain('insight-1');
+    expect(state.evaluationApps[0].lastDecisions[0].outcome).toBe('started');
+    const next = await service.prepareEvaluation(target.appId);
+    expect(next.cohort[0].assessments.every(item => !item.selectable)).toBe(true);
+    expect(await service.executeEvaluation(next, payload)).toBe(false);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+});

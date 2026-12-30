@@ -27,6 +27,7 @@
 
 import { publicReviewProviderBlock } from './provider/providerVendors.js';
 import { PUBLIC_REVIEW_NO_TOOL_POSTURE } from './agent/agentExecutionProfiles.js';
+import { isStitchEvaluationTask, STITCH_EVALUATION_EXECUTION_PROFILE } from './stitchEvaluationTypes.js';
 
 const PUBLIC_REVIEW_SCAN_STATUSES = new Set(['passed', 'findings']);
 
@@ -104,10 +105,12 @@ export async function checkPublicReviewSpawnPreconditions({
   privateSecurity,
   validateModel,
 } = {}) {
-  if (publicReview && !privateSecurity) {
+  const stitchEvaluation = isStitchEvaluationTask(task) && task.metadata?.executionProfile === STITCH_EVALUATION_EXECUTION_PROFILE;
+  if (publicReview && !privateSecurity && !stitchEvaluation) {
     const scanBlock = publicReviewScanBlock(task);
     if (scanBlock) return { ...scanBlock, emit: 'warn-log' };
   }
+  if ((isStitchEvaluationTask(task) || task.metadata?.executionProfile === STITCH_EVALUATION_EXECUTION_PROFILE) && (!stitchEvaluation || !publicReviewNoTools || !publicReview || privateSecurity)) return { reason: 'Stitch evaluation requires the enforced no-tool posture', category: 'stitch-evaluation-posture-required', emit: 'warn-log' };
   if (publicReviewActions) {
     const eligibilityBlock = publicReviewEligibilityBlock(task);
     if (eligibilityBlock) return { ...eligibilityBlock, emit: 'warn-log' };

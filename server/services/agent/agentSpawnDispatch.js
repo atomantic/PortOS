@@ -31,6 +31,7 @@ import { PUBLIC_REVIEW_ACTIONS_EXECUTION_PROFILE } from '../../lib/agent/agentEx
 import { formatPublicReviewInputPrompt } from '../../lib/modelAbuseGuard.js';
 import { validatePublicReviewModel } from '../modelAbuseGuard.js';
 import { loadPublicReviewSpawnInput } from '../publicReviewSpawnInput.js';
+import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { securityScanGrantFromArgs } from '../../lib/securityScanEvidence.js';
 import { registerAgent, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { createAgentRun } from './agentRunTracking.js';
@@ -196,11 +197,12 @@ async function runAgentDispatch(context, { spawnViaRunner } = {}) {
 async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   const { context, config, provider, modelSelection, privateSecurity, publicReview, publicReviewActions, publicReviewNoTools, isTui, notificationAuth, notificationBrief } = d;
   const { task, agentId } = context;
+  const stitchEvaluation = isStitchEvaluationTask(task);
   const { workspacePath, worktreeInfo, claimCheckout } = prep;
   let { selectedModel } = resolution;
   let publicReviewPromptData = null;
 
-  if (publicReview && !privateSecurity) {
+  if (publicReview && !privateSecurity && !stitchEvaluation) {
     const reviewInput = await loadPublicReviewSpawnInput({
       scanKey: task.metadata?.pipeline?.reviewInputKey,
       workspacePath,
@@ -212,7 +214,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     publicReviewPromptData = reviewInput.promptData;
   }
 
-  await import('../workspaceContext.js')
+  if (!stitchEvaluation) await import('../workspaceContext.js')
     .then((ws) => ws.snapshotOnRepoSwitch(task.metadata?.app || null))
     .catch((err) => {
       emitLog('warn', `Workspace auto-snapshot skipped for task ${task.id}: ${err?.message || err}`, { taskId: task.id });
@@ -226,7 +228,10 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     : null;
   const promptTrace = {};
   const promptTask = notificationBrief?.promptTask || task;
-  const promptResult = privateSecurity ? privatePrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
+  const stitchPrompt = stitchEvaluation
+    ? await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task))
+    : null;
+  const promptResult = privateSecurity ? privatePrompt : stitchEvaluation ? stitchPrompt : await buildAgentPrompt(promptTask, config, workspacePath, worktreeInfo, {
     promptTrace,
     claimDependencies: claimCheckout?.dependencies,
     claimTakeover: claimCheckout?.takeover ? claimCheckout : null,
@@ -248,7 +253,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     }
   }
   const basePrompt = typeof promptResult === 'string' ? promptResult : promptResult.userPrompt;
-  const unmarkedPrompt = publicReview && !privateSecurity
+  const unmarkedPrompt = publicReview && !privateSecurity && !stitchEvaluation
     ? `${basePrompt}\n\n${formatPublicReviewInputPrompt(publicReviewPromptData)}`
     : [basePrompt, dependencyGuidance].filter(Boolean).join('\n\n');
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;

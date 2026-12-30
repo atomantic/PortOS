@@ -107,6 +107,16 @@ describe.skipIf(!canRun)('Stitch browser visible recommended Start', () => {
     await expect(withStitchBrowser(aliased, metadata, run, { connect, timeout: 1000 })).rejects.toThrow('browser-workspace-unverified');
     expect(run).not.toHaveBeenCalled();
   });
+  it('selects only the exact rank B card for a reviewed evaluation and rechecks the connected repo', async () => {
+    const connect = await connectFor();
+    const evaluated = { ...metadata, evaluation: true, candidate: { ...metadata.candidate, rank: 2 } };
+    await withStitchBrowser({ ...entry, repository: 'example/example-repo' }, evaluated, async control => {
+      await control.start(async ({ verify, click }) => { await verify(); await click(() => {}); });
+      const frame = context.pages().find(p => p.url() !== 'about:blank').frames().find(f => f.url().startsWith(iframe));
+      expect(await frame.locator('body').getAttribute('data-started')).toBe('B');
+    }, { connect, timeout: 2000 });
+    expect(context.pages()).toHaveLength(1);
+  });
   it('clicks only the verified rank-A card after authorization, and closes only its scratch tab', async () => {
     const connect = await connectFor();
     const prepare = vi.fn(async () => {});

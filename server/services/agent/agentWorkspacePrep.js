@@ -17,6 +17,7 @@
  */
 
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
+import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { execGit } from '../../lib/execGit.js';
@@ -60,7 +61,7 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
     await blockTask(task, reason, 'pr-validation-unavailable');
     return onPrepared({ outcome: 'blocked', reason });
   }
-  if (isPrivateSecurityTask(task)) {
+  if (isPrivateSecurityTask(task) || isStitchEvaluationTask(task)) {
     const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
     const workspacePath = privateSecurityScratchCwd(agentId);
     await ensureDir(workspacePath);
