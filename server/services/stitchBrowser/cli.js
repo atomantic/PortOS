@@ -166,15 +166,18 @@ export const readStitchAttempt = (entry, deps) => withStitchReader(entry, async 
 const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: null }, async (read, readForWorkspace) => {
   const list = await read('find', 'workspaces', '--limit', '1000', '--page-size', '100');
   const workspaces = parseSolutionList(list);
-  const results = [];
   const seen = new Set();
-  let stopReason = null;
-  for (const item of workspaces) {
+  const targets = workspaces.map(item => {
     const workspaceId = resourceId(item?.name ?? item?.id);
     if (!workspaceId || seen.has(workspaceId)) throw problem('workspace-unverified');
     seen.add(workspaceId);
-    const root = `workspaces/${workspaceId}`;
-    let label = typeof item.displayName === 'string' && item.displayName.trim() && item.displayName.length <= 160 ? item.displayName : workspaceId;
+    const label = typeof item.displayName === 'string' && item.displayName.trim() && item.displayName.length <= 160 ? item.displayName : workspaceId;
+    return { workspaceId, root: `workspaces/${workspaceId}`, label };
+  });
+  const results = [];
+  let stopReason = null;
+  for (const { workspaceId, root, label: initialLabel } of targets) {
+    let label = initialLabel;
     let repository = null;
     let repositories = [];
     try {
@@ -206,7 +209,9 @@ const readWorkspaceRoster = (identity, deps) => withStitchReader({ workspaceId: 
       // Stop issuing further remote calls on quota/network or credential failures.
       if (identity) throw error;
       const reason = error?.stitchReason || 'cli-unavailable';
-      if (['cli-rate-limited', 'cli-network-error', 'cli-unavailable'].includes(reason)) stopReason = reason;
+      if (['cli-rate-limited', 'cli-network-error', 'cli-unavailable'].includes(reason)) {
+        stopReason = reason === 'cli-rate-limited' ? reason : (stopReason ?? reason);
+      }
       results.push({ workspaceId, label, repository, repositories, loops: null, error: reason });
     }
   }
