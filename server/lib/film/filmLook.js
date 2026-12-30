@@ -14,10 +14,11 @@
  * never of RNG state or wall time, so an excerpt, a re-render, the live preview
  * and the four worker browsers of a split render all draw the same frame.
  *
- * `filmLookFilterMarkup` and `filmLookRuntimeSource` are inlined into sandboxed
- * pages by `toString()`, so they must stay self-contained: no references to
- * module scope, no imports. `FILM_LOOK_CONTROLS` is the single table the UI, the
- * Zod schema (`filmLookValidation.js`) and the normalizer are built from.
+ * `filmLookFilterMarkup` and `filmLookMotionMarkup` are inlined into sandboxed
+ * pages by `filmLookRuntimeSource` alongside their shared module-private math
+ * and motion helpers, keeping the serialized runtime self-contained.
+ * `FILM_LOOK_CONTROLS` is the single table the UI, the Zod schema
+ * (`filmLookValidation.js`) and the normalizer are built from.
  */
 
 const FILM_LOOK_VERSION = 1;
@@ -457,6 +458,82 @@ export function sameFilmLook(a, b) {
   return left.version === right.version && FILM_LOOK_CONTROLS.every((control) => left[control.id] === right[control.id]);
 }
 
+// Integer hash -> [0, 1): the same frame hashes the same in every browser.
+function frameHash(seed) {
+  let x = Math.imul(seed + 0x9e3779b9, 0x85ebca6b) >>> 0;
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35) >>> 0;
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+function filmLookBreath(f, breath) {
+  if (breath <= 0) return { bExp: 0, bCon: 0, bCol: 0 };
+  return {
+    bExp: (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath,
+    bCon: (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath,
+    bCol: (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath,
+  };
+}
+
+function filmLookToneTransfer(f, { exposure, contrast, fade, flicker, flickerRate, breath, warmth = 0, tint = 0, extraContrast = 0 }) {
+  // Below full speed the exposure glides from one frame's random value to the next; at 1 it is the per-frame hash.
+  const at = f * flickerRate;
+  const i = Math.floor(at);
+  const wobble = frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i);
+  const { bExp, bCon, bCol } = filmLookBreath(f, breath);
+  const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * (wobble * 2 - 1));
+  const c = 1 + (contrast + 0.06 * bCon + extraContrast) * 0.8;
+  const s = 1 - 0.28 * fade;
+  const slope = e * c * s;
+  const intercept = s * ((1 - c) / 2) + 0.2 * fade;
+  const effWarmth = warmth + 0.08 * bCol;
+  const effTint = tint + 0.04 * bCol;
+  const r = (1 + 0.18 * effWarmth) * (1 + 0.07 * effTint);
+  const g = 1 - 0.15 * effTint;
+  const b = (1 - 0.18 * effWarmth) * (1 + 0.07 * effTint);
+  return { slope, intercept, effWarmth, effTint, r, g, b };
+}
+
+function filmLookWeaveOffset(f, weave, weaveRate, w, h) {
+  // A rate of 1 is the original drift, byte for byte.
+  const p = f * weaveRate;
+  return {
+    dx: weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6,
+    dy: weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6,
+  };
+}
+
+function filmLookExactScratchSlot(f, s, scratches, w, h) {
+  const life = 7 + s * 4;
+  const runId = Math.floor(f / life);
+  const active = frameHash(runId * 97 + s * 313 + 7) <= 0.35 + 0.55 * scratches;
+  if (!active) return { active: false, sx: 0, sy: 0, sw: 0, sh: 0, hexL: s % 2 === 0 ? '00' : 'ff' };
+  const baseX = 0.07 + 0.86 * frameHash(runId * 193 + s * 521 + 19);
+  const jitter = (frameHash(f * 13 + s * 71) - 0.5) * 0.004;
+  const sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
+  const sw = Math.max(1, Math.round((0.0008 + 0.0008 * frameHash(runId * 43 + s)) * w));
+  const partial = frameHash(runId * 67 + s * 11) > 0.55;
+  const sy = partial ? Math.round(frameHash(f * 17 + s * 89) * h * 0.55) : 0;
+  const sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * frameHash(f * 23 + s * 47)) * h))) : h;
+  const strength = Math.min(0.85, (0.28 + 0.52 * frameHash(f * 5 + s * 29)) * scratches);
+  const hexL = s % 2 === 0
+    ? Math.round(255 * strength).toString(16).padStart(2, '0')
+    : Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0');
+  return { active: true, sx, sy, sw, sh, hexL };
+}
+
+function filmLookTrackingJumpDx(f, tracking, w) {
+  return tracking * 0.03 * w * (0.6 + 0.4 * frameHash(f + 101));
+}
+
+function filmLookLeakTiming(f) {
+  return {
+    drift: 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047),
+    breathe: 0.75 + 0.25 * Math.sin(f * 0.023 + 1),
+  };
+}
+
 /**
  * The SVG `<filter>` for a look at one frame, in a `<svg>` element sized to
  * nothing, plus the CSS filter reference that applies it. `width`/`height` are
@@ -464,7 +541,6 @@ export function sameFilmLook(a, b) {
  * fraction of them, so the same look reads the same on a phone preview, the
  * 1920-wide render and a 4K still.
  *
- * SELF-CONTAINED by contract (inlined into sandboxed pages via toString()).
  * `look` is a normalized look; missing values read as their neutral.
  */
 export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1080, id = 'portos-film-look', annotate = false } = {}) {
@@ -476,12 +552,6 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   const w = Math.max(1, width);
   const h = Math.max(1, height);
   const f = Math.max(0, Math.floor(frame));
-  // Integer hash → [0, 1): the same frame hashes the same in every browser.
-  const hash = (seed) => {
-    let x = Math.imul(seed + 0x9e3779b9, 0x85ebca6b) >>> 0;
-    x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35) >>> 0; x ^= x >>> 16;
-    return (x >>> 0) / 4294967296;
-  };
   const LUMA = '0.2126 0.7152 0.0722';
   const lumaRgb = `${LUMA} 0 0 ${LUMA} 0 0 ${LUMA} 0 0 0 0 0 1 0`;
   const parts = [];
@@ -566,10 +636,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
 
   const weave = v('weave');
   if (weave > 0) {
-    // A rate of 1 is the original drift, byte for byte.
-    const p = f * v('weaveRate', 1);
-    const dx = weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6;
-    const dy = weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6;
+    const { dx, dy } = filmLookWeaveOffset(f, weave, v('weaveRate', 1), w, h);
     emit(`<feOffset${tag('weave')} in="${cur}" dx="${n(dx)}" dy="${n(dy)}" result=""/>`);
   }
   const defocus = v('defocus');
@@ -691,24 +758,12 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   const warmth = v('warmth');
   const tint = v('tint');
   if (exposure || contrast || fade || flicker || breath || warmth || tint) {
-    // Below full speed the exposure glides from one frame's random value to the next; at 1 it is the per-frame hash.
-    const at = f * v('flickerRate', 1);
-    const i = Math.floor(at);
-    const wobble = hash(i) + (hash(i + 1) - hash(i)) * (at - i);
-    const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
-    const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
-    const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
-    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * (wobble * 2 - 1));
-    const c = 1 + (contrast + 0.06 * bCon) * 0.8;
-    const s = 1 - 0.28 * fade;
-    const slope = e * c * s;
-    const intercept = s * ((1 - c) / 2) + 0.2 * fade;
-    const effWarmth = warmth + 0.08 * bCol;
-    const effTint = tint + 0.04 * bCol;
-    const channel = { r: (1 + 0.18 * effWarmth) * (1 + 0.07 * effTint), g: 1 - 0.15 * effTint, b: (1 - 0.18 * effWarmth) * (1 + 0.07 * effTint) };
+    const { slope, intercept, r, g, b } = filmLookToneTransfer(f, {
+      exposure, contrast, fade, flicker, flickerRate: v('flickerRate', 1), breath, warmth, tint,
+    });
     const dynamicTone = flicker > 0 || breath > 0;
     const fn = (name, scale) => `<feFunc${name}${dynamicTone ? tag(`tone-${name.toLowerCase()}`) : ''} type="linear" slope="${n(slope * scale)}" intercept="${n(intercept * scale)}"/>`;
-    emit(`<feComponentTransfer in="${cur}" result="">${fn('R', channel.r)}${fn('G', channel.g)}${fn('B', channel.b)}</feComponentTransfer>`);
+    emit(`<feComponentTransfer in="${cur}" result="">${fn('R', r)}${fn('G', g)}${fn('B', b)}</feComponentTransfer>`);
   }
   const saturation = v('saturation');
   if (saturation) emit(`<feColorMatrix in="${cur}" type="saturate" values="${n(Math.max(0, 1 + saturation))}" result=""/>`);
@@ -831,32 +886,18 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     let blackBg = null;
     let whiteBg = null;
     for (let s = 0; s < slots; s++) {
-      const life = 7 + s * 4;
-      const runId = Math.floor(f / life);
-      const activeSlot = hash(runId * 97 + s * 313 + 7) <= 0.35 + 0.55 * scratches;
-      if (!activeSlot && !annotate) continue;
-      let sx = 0; let sy = 0; let sw = 0; let sh = 0; let strength = 0;
-      if (activeSlot) {
-        const baseX = 0.07 + 0.86 * hash(runId * 193 + s * 521 + 19);
-        const jitter = (hash(f * 13 + s * 71) - 0.5) * 0.004;
-        sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
-        sw = Math.max(1, Math.round((0.0008 + 0.0008 * hash(runId * 43 + s)) * w));
-        const partial = hash(runId * 67 + s * 11) > 0.55;
-        sy = partial ? Math.round(hash(f * 17 + s * 89) * h * 0.55) : 0;
-        sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * hash(f * 23 + s * 47)) * h))) : h;
-        strength = Math.min(0.85, (0.28 + 0.52 * hash(f * 5 + s * 29)) * scratches);
-      }
+      const slot = filmLookExactScratchSlot(f, s, scratches, w, h);
+      if (!slot.active && !annotate) continue;
+      const { active: activeSlot, sx, sy, sw, sh, hexL } = slot;
       const prev = acc;
       let blended;
       if (s % 2 === 0) {
         if (!blackBg) blackBg = emit(`<feFlood flood-color="#000000" x="0" y="0" width="${w}" height="${h}" result=""/>`);
-        const hexL = activeSlot ? Math.round(255 * strength).toString(16).padStart(2, '0') : '00';
         const line = emit(`<feFlood${tag(`scratch-${s}`)} flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
         const flat = emit(`<feComposite in="${line}" in2="${blackBg}" operator="over" result=""/>`);
         blended = emit(`<feBlend in="${flat}" in2="${prev}" mode="screen" result=""/>`);
       } else {
         if (!whiteBg) whiteBg = emit(`<feFlood flood-color="#ffffff" x="0" y="0" width="${w}" height="${h}" result=""/>`);
-        const hexL = activeSlot ? Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0') : 'ff';
         const line = emit(`<feFlood${tag(`scratch-${s}`)} flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
         const mask = emit(`<feComposite in="${line}" in2="${whiteBg}" operator="over" result=""/>`);
         blended = emit(`<feBlend in="${prev}" in2="${mask}" mode="multiply" result=""/>`);
@@ -889,8 +930,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const dropped = emit(`<feComposite in="${streaks}" in2="${pic}" operator="over" result=""/>`);
     // Head switching: the bottom rows torn sideways and lifted, jumping a little every frame.
     const band = Math.max(1, (0.012 + 0.025 * tracking) * h);
-    const jump = 0.6 + 0.4 * hash(f + 101);
-    const torn = emit(`<feOffset${tag('tracking-torn')} in="${dropped}" dx="${n(tracking * 0.03 * w * jump)}" dy="0" x="0" y="${n(h - band)}" width="${n(w)}" height="${n(band)}" result=""/>`);
+    const torn = emit(`<feOffset${tag('tracking-torn')} in="${dropped}" dx="${n(filmLookTrackingJumpDx(f, tracking, w))}" dy="0" x="0" y="${n(h - band)}" width="${n(w)}" height="${n(band)}" result=""/>`);
     const lifted = emit(`<feComponentTransfer in="${torn}" x="0" y="${n(h - band)}" width="${n(w)}" height="${n(band)}" result=""><feFuncR type="linear" slope="0.85" intercept="0.1"/><feFuncG type="linear" slope="0.85" intercept="0.1"/><feFuncB type="linear" slope="0.85" intercept="0.1"/></feComponentTransfer>`);
     emit(`<feComposite in="${lifted}" in2="${dropped}" operator="over" result=""/>`);
   }
@@ -906,8 +946,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   const leak = v('leak');
   if (leak > 0) {
     const pic = cur;
-    const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
-    const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
+    const { drift, breathe } = filmLookLeakTiming(f);
     if (ver >= 2) {
       // Fogged from the film edge: a wide glow and a hotter, paler core pressed against the right side,
       // sliding up and down the edge as the frames advance.
@@ -1083,12 +1122,6 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   };
 }
 
-const frameHash = (seed) => {
-  let x = Math.imul(seed + 0x9e3779b9, 0x85ebca6b) >>> 0;
-  x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35) >>> 0; x ^= x >>> 16;
-  return (x >>> 0) / 4294967296;
-};
-
 /**
  * Per-frame attribute patches for an annotated exact-mode SVG filter built with
  * `filmLookFilterMarkup(look, { ..., annotate: true })`. Computes only the
@@ -1107,36 +1140,18 @@ export function filmLookExactFrameAttributes(look, { frame = 0, width = 1920, he
 
   const weave = v('weave');
   if (weave > 0) {
-    const p = f * v('weaveRate', 1);
-    const dx = weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6;
-    const dy = weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6;
+    const { dx, dy } = filmLookWeaveOffset(f, weave, v('weaveRate', 1), w, h);
     attrs.weave = { dx: n(dx), dy: n(dy) };
   }
 
   const flicker = v('flicker');
   const breath = ver >= 3 ? v('breath') : 0;
   if (flicker > 0 || breath > 0) {
-    const exposure = v('exposure');
-    const contrast = v('contrast');
-    const fade = v('fade');
-    const warmth = v('warmth');
-    const tint = v('tint');
-    const at = f * v('flickerRate', 1);
-    const i = Math.floor(at);
-    const wobble = frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i);
-    const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
-    const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
-    const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
-    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * (wobble * 2 - 1));
-    const c = 1 + (contrast + 0.06 * bCon) * 0.8;
-    const s = 1 - 0.28 * fade;
-    const slope = e * c * s;
-    const intercept = s * ((1 - c) / 2) + 0.2 * fade;
-    const effWarmth = warmth + 0.08 * bCol;
-    const effTint = tint + 0.04 * bCol;
-    const r = (1 + 0.18 * effWarmth) * (1 + 0.07 * effTint);
-    const g = 1 - 0.15 * effTint;
-    const b = (1 - 0.18 * effWarmth) * (1 + 0.07 * effTint);
+    const { slope, intercept, r, g, b } = filmLookToneTransfer(f, {
+      exposure: v('exposure'), contrast: v('contrast'), fade: v('fade'),
+      flicker, flickerRate: v('flickerRate', 1), breath,
+      warmth: v('warmth'), tint: v('tint'),
+    });
     attrs['tone-r'] = { slope: n(slope * r), intercept: n(intercept * r) };
     attrs['tone-g'] = { slope: n(slope * g), intercept: n(intercept * g) };
     attrs['tone-b'] = { slope: n(slope * b), intercept: n(intercept * b) };
@@ -1160,28 +1175,8 @@ export function filmLookExactFrameAttributes(look, { frame = 0, width = 1920, he
   if (scratches > 0) {
     const slots = Math.min(5, Math.max(1, Math.ceil(scratches * 5)));
     for (let s = 0; s < slots; s++) {
-      const life = 7 + s * 4;
-      const runId = Math.floor(f / life);
-      const activeSlot = frameHash(runId * 97 + s * 313 + 7) <= 0.35 + 0.55 * scratches;
-      attrs[`scratch-sel-${s}`] = activeSlot ? { k2: '1', k3: '0' } : { k2: '0', k3: '1' };
-      if (!activeSlot) {
-        attrs[`scratch-${s}`] = {
-          'flood-color': s % 2 === 0 ? '#000000' : '#ffffff',
-          x: '0', y: '0', width: '0', height: '0',
-        };
-        continue;
-      }
-      const baseX = 0.07 + 0.86 * frameHash(runId * 193 + s * 521 + 19);
-      const jitter = (frameHash(f * 13 + s * 71) - 0.5) * 0.004;
-      const sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
-      const sw = Math.max(1, Math.round((0.0008 + 0.0008 * frameHash(runId * 43 + s)) * w));
-      const partial = frameHash(runId * 67 + s * 11) > 0.55;
-      const sy = partial ? Math.round(frameHash(f * 17 + s * 89) * h * 0.55) : 0;
-      const sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * frameHash(f * 23 + s * 47)) * h))) : h;
-      const strength = Math.min(0.85, (0.28 + 0.52 * frameHash(f * 5 + s * 29)) * scratches);
-      const hexL = s % 2 === 0
-        ? Math.round(255 * strength).toString(16).padStart(2, '0')
-        : Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0');
+      const { active, sx, sy, sw, sh, hexL } = filmLookExactScratchSlot(f, s, scratches, w, h);
+      attrs[`scratch-sel-${s}`] = active ? { k2: '1', k3: '0' } : { k2: '0', k3: '1' };
       attrs[`scratch-${s}`] = {
         'flood-color': `#${hexL}${hexL}${hexL}`,
         x: String(sx), y: String(sy), width: String(sw), height: String(sh),
@@ -1194,15 +1189,13 @@ export function filmLookExactFrameAttributes(look, { frame = 0, width = 1920, he
 
   const tracking = v('tracking');
   if (tracking > 0) {
-    const jump = 0.6 + 0.4 * frameHash(f + 101);
     attrs['tracking-noise'] = { seed: String(((f * 13) % 9973) + 1) };
-    attrs['tracking-torn'] = { dx: n(tracking * 0.03 * w * jump) };
+    attrs['tracking-torn'] = { dx: n(filmLookTrackingJumpDx(f, tracking, w)) };
   }
 
   const leak = v('leak');
   if (leak > 0) {
-    const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
-    const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
+    const { drift, breathe } = filmLookLeakTiming(f);
     if (ver >= 2) {
       const top = h * (0.05 + 0.25 * (drift - 0.62) / 0.23);
       attrs['leak-glow'] = { y: n(top) };
@@ -1217,176 +1210,26 @@ export function filmLookExactFrameAttributes(look, { frame = 0, width = 1920, he
   return attrs;
 }
 
-/**
- * The look as a PLAYING picture can afford it: no SVG filter, which a browser
- * re-runs over every decoded video frame (the full chain drops a phone's
- * animatic from 30 fps to under 1 after #11215), only what the
- * compositor does for free. The focus, tone and saturation become CSS filter
- * functions on the box holding the picture (`filter`, with the gate weave as
- * its `transform`), and the cast, grain, tape bands, vignette and leak become
- * blended `overlays` in the render's order, each a flat color, a gradient or a
- * tile rasterized once (`image`) and shifted per song frame (`shift`, [0, 1)).
- * The glows, the fringing, the split tone, the dye crossover, the lens fall-off
- * and the tracking strip have no cheap stand-in and are left to the exact filter
- * the paused picture shows; tape softness rides in the round CSS blur. Returns null for a
- * neutral look.
- */
-export function filmLookMotionLayers(look, { frame = 0, width = 1920, height = 1080 } = {}) {
-  const settings = normalizeFilmLook(look);
-  if (!settings || isFilmLookNeutral(settings)) return null;
-  return filmLookMotionMarkup(settings, { frame, width, height });
-}
+const FILM_LOOK_TILE_PX = 256;
+const FILM_LOOK_STOCK_WASH = {
+  'vision3-50d': ['#ffd9a8', 0.08],
+  'vision3-250d': ['#ffc884', 0.14],
+  'vision3-500t': ['#4e9ec4', 0.14],
+  'kodak-2383': ['#1d6b70', 0.18],
+  'ektachrome-100d': ['#62a0ff', 0.14],
+  'portra-400': ['#ffd2a6', 0.16],
+  'kodachrome-64': ['#e87a42', 0.16],
+  'fuji-eterna': ['#4fa382', 0.14],
+};
+const FILM_LOOK_STOCK_CONTRAST = {
+  'kodak-2383': 0.12,
+  'ektachrome-100d': 0.16,
+  'kodachrome-64': 0.16,
+  'trix-bw': 0.22,
+  'double-x-bw': 0.1,
+};
 
-// Inlined into the page runtime; all dependencies stay inside this function.
-function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080 } = {}) {
-  const FILM_LOOK_TILE_PX = 256;
-  const svgDataUrl = (markup) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" ${markup}</svg>`)}`;
-  const frameHash = (seed) => {
-    let x = Math.imul(seed + 0x9e3779b9, 0x85ebca6b) >>> 0;
-    x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35) >>> 0; x ^= x >>> 16;
-    return (x >>> 0) / 4294967296;
-  };
-  const hexColor = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
-  const v = (key) => (Number.isFinite(settings[key]) ? settings[key] : 0);
-  const n = (value) => Number(value.toFixed(4));
-  const w = Math.max(1, width);
-  const h = Math.max(1, height);
-  const f = Math.max(0, Math.floor(frame));
-  const filter = [];
-  const defocus = v('defocus');
-  // CSS blur is round; tape softness and gauge softness ride in it lightly, their nearest compositor stand-ins.
-  const blur = Math.pow(defocus, 1.5) * 0.014 * w + v('smear') * 0.002 * w + v('filmResolution') * 0.0008 * w;
-  if (blur > 0) filter.push(`blur(${n(blur)}px)`);
-  // The render's per-channel transfer v' = slope·v + intercept, as brightness(b) then
-  // contrast(k): k·b·v + (1 − k)/2, so k = 1 − 2·intercept and b = slope / k.
-  const exposure = v('exposure'); const contrast = v('contrast'); const fade = v('fade'); const flicker = v('flicker'); const breath = v('breath');
-  const rate = (key) => (Number.isFinite(settings[key]) ? settings[key] : 1);
-  const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
-  const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
-  const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
-  const filmStock = v('filmStock');
-  const stockType = settings.stockType || 'vision3-250d';
-  const stockBw = filmStock > 0 && (stockType === 'trix-bw' || stockType === 'double-x-bw');
-  const stockContrast = filmStock > 0 ? ({ 'kodak-2383': 0.12, 'ektachrome-100d': 0.16, 'kodachrome-64': 0.16, 'trix-bw': 0.22, 'double-x-bw': 0.1 }[stockType] || 0) * filmStock : 0;
-  if (exposure || contrast || fade || flicker || breath || stockContrast) {
-    const at = f * rate('flickerRate');
-    const i = Math.floor(at);
-    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * ((frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i)) * 2 - 1));
-    const c = 1 + (contrast + 0.06 * bCon + stockContrast) * 0.8;
-    const s = 1 - 0.28 * fade;
-    const slope = e * c * s;
-    const intercept = s * ((1 - c) / 2) + 0.2 * fade;
-    const k = Math.max(0.05, 1 - 2 * intercept);
-    filter.push(`brightness(${n(slope / k)})`, `contrast(${n(k)})`);
-  }
-  const saturation = v('saturation');
-  const effSat = stockBw ? Math.max(0, (1 + saturation) * (1 - filmStock)) : Math.max(0, 1 + saturation);
-  if (saturation || stockBw) filter.push(`saturate(${n(effSat)})`);
-  const weave = v('weave');
-  const p = f * rate('weaveRate');
-  const transform = weave > 0
-    ? `translate(${n(weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6)}px, ${n(weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6)}px)`
-    : null;
-
-  const overlays = [];
-  const flat = (key, color, opacity, blend) => overlays.push({ key, kind: 'flat', color, opacity: n(opacity), blend });
-  // Warmth and tint are per-channel scales in the render; a soft-light wash leans the picture the same way.
-  const warmth = v('warmth') + 0.08 * bCol;
-  if (warmth) flat('warmth', warmth > 0 ? '#ff9a3c' : '#3c9aff', Math.min(1, Math.abs(warmth) * 0.9), 'soft-light');
-  const tint = v('tint') + 0.04 * bCol;
-  if (tint) flat('tint', tint > 0 ? '#ff3cff' : '#3cff3c', Math.min(1, Math.abs(tint) * 0.6), 'soft-light');
-  const cast = v('cast');
-  if (cast > 0) flat('cast', hexColor(settings.castColor, '#b9c04a'), cast, 'soft-light');
-  if (filmStock > 0 && !stockBw) {
-    const stockWash = { 'vision3-50d': ['#ffd9a8', 0.08], 'vision3-250d': ['#ffc884', 0.14], 'vision3-500t': ['#4e9ec4', 0.14], 'kodak-2383': ['#1d6b70', 0.18], 'ektachrome-100d': ['#62a0ff', 0.14], 'portra-400': ['#ffd2a6', 0.16], 'kodachrome-64': ['#e87a42', 0.16], 'fuji-eterna': ['#4fa382', 0.14] }[stockType];
-    if (stockWash) flat('stock', stockWash[0], stockWash[1] * filmStock, 'soft-light');
-  }
-  const mono = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1';
-  const color = '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1';
-  const grain = v('grain');
-  if (grain > 0) {
-    const size = Number.isFinite(settings.grainSize) ? settings.grainSize : 0.35;
-    const baseFrequency = Math.min(1.5, (0.95 - 0.7 * size) * (1920 / w));
-    const tile = FILM_LOOK_TILE_PX;
-    overlays.push({
-      key: 'grain', kind: 'tile', size: [tile, tile], opacity: n(grain), blend: 'overlay', shift: [n(frameHash(f)), n(frameHash(f + 1))],
-      image: svgDataUrl(`width="${tile}" height="${tile}"><filter id="g" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(baseFrequency)}" numOctaves="2" seed="7" stitchTiles="stitch"/><feColorMatrix type="matrix" values="${settings.grainColor === true ? color : mono}"/></filter><rect width="${tile}" height="${tile}" filter="url(#g)"/>`),
-    });
-  }
-  const dust = v('dust');
-  if (dust > 0) {
-    const tile = FILM_LOOK_TILE_PX;
-    const dFreq = Math.min(0.45, Math.max(0.03, 0.14 * (1920 / w)));
-    const wCut = 0.855 - 0.065 * dust;
-    overlays.push({
-      key: 'dust', kind: 'tile', size: [tile, tile], opacity: n(0.75 * dust), blend: 'screen', shift: [n(frameHash(f * 29 + 131)), n(frameHash(f * 41 + 509))],
-      image: svgDataUrl(`width="${tile}" height="${tile}"><filter id="d" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(dFreq)}" numOctaves="2" seed="19" stitchTiles="stitch"/><feComponentTransfer><feFuncR type="linear" slope="32" intercept="${n(-32 * wCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer><feColorMatrix type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1"/></filter><rect width="${tile}" height="${tile}" filter="url(#d)"/>`),
-    });
-  }
-  const scratches = v('scratches');
-  if (scratches > 0) {
-    const slots = Math.min(3, Math.max(1, Math.ceil(scratches * 3)));
-    const lines = [];
-    for (let s = 0; s < slots; s++) {
-      const runId = Math.floor(f / (7 + s * 4));
-      if (frameHash(runId * 97 + s * 313 + 7) > 0.35 + 0.55 * scratches) continue;
-      const pct = n((0.07 + 0.86 * frameHash(runId * 193 + s * 521 + 19) + (frameHash(f * 13 + s * 71) - 0.5) * 0.004) * 100);
-      const a = n(Math.min(0.75, (0.28 + 0.45 * frameHash(f * 5 + s * 29)) * scratches));
-      lines.push(`linear-gradient(to right, transparent ${pct}%, rgba(255,255,255,${a}) ${pct}%, rgba(255,255,255,${a}) calc(${pct}% + 1.5px), transparent calc(${pct}% + 1.5px))`);
-    }
-    if (lines.length) overlays.push({ key: 'scratches', kind: 'gradient', opacity: 1, blend: 'screen', gradient: lines.join(', ') });
-  }
-  const tape = v('tapeNoise');
-  if (tape > 0) {
-    const tileW = Math.round(w);
-    const tileH = 128;
-    overlays.push({
-      key: 'tape', kind: 'tile', size: [tileW, tileH], opacity: n(0.8 * tape), blend: 'soft-light', shift: [0, n(frameHash(f * 7))],
-      image: svgDataUrl(`width="${tileW}" height="${tileH}"><filter id="t" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(0.0015 * (1920 / w))} ${n(0.45 * (1080 / h))}" numOctaves="1" seed="11" stitchTiles="stitch"/><feColorMatrix type="matrix" values="${mono}"/></filter><rect width="${tileW}" height="${tileH}" filter="url(#t)"/>`),
-    });
-  }
-  const vignette = v('vignette');
-  if (vignette > 0) {
-    overlays.push({ key: 'vignette', kind: 'gradient', opacity: 1, blend: 'normal',
-      gradient: `radial-gradient(ellipse at center, rgba(0,0,0,0) ${Math.round(58 - 22 * vignette)}%, rgba(0,0,0,${n(vignette)}) 100%)` });
-  }
-  const leak = v('leak');
-  if (leak > 0) {
-    const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
-    const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
-    const color = hexColor(settings.leakColor, '#ff7a2a');
-    overlays.push(settings.version >= 2
-      ? { key: 'leak', kind: 'gradient', opacity: n(Math.min(1, 1.2 * leak * breathe)), blend: 'screen',
-        gradient: `radial-gradient(ellipse 35% 60% at 100% ${n((0.45 + 0.25 * (drift - 0.62) / 0.23) * 100)}%, ${color} 0%, rgba(0,0,0,0) 75%)` }
-      : { key: 'leak', kind: 'gradient', opacity: n(Math.min(1, leak * breathe)), blend: 'screen',
-        gradient: `radial-gradient(ellipse 40% 140% at ${n((drift + 0.15) * 100)}% 50%, ${color} 0%, rgba(0,0,0,0) 70%)` });
-  }
-  const gateBorder = v('gateBorder');
-  if (gateBorder > 0) {
-    const fmt = settings.gateFormat || 'super8';
-    const [mL, mR, mY] = fmt === '35mm' ? [1.2, 1.2, 1.6] : fmt === '16mm' ? [2.4, 2.4, 2.6] : [6.8, 2.2, 3.2];
-    const layers = [
-      `linear-gradient(to right, #000 0%, #000 ${mL}%, transparent ${mL + 1.2}%)`,
-      `linear-gradient(to left, #000 0%, #000 ${mR}%, transparent ${mR + 1.2}%)`,
-      `linear-gradient(to bottom, #000 0%, #000 ${mY}%, transparent ${mY + 1.4}%)`,
-      `linear-gradient(to top, #000 0%, #000 ${mY}%, transparent ${mY + 1.4}%)`,
-    ];
-    if (fmt === 'super8') layers.unshift('radial-gradient(ellipse 1.8% 11% at 2.8% 50%, rgba(242,235,224,0.92) 70%, transparent 100%)');
-    overlays.push({ key: 'gate', kind: 'gradient', opacity: n(gateBorder), blend: 'normal', gradient: layers.join(', ') });
-  }
-  return { filter: filter.join(' ') || null, transform, overlays };
-}
-
-/**
- * Frame-invariant motion-mode overlay definitions, building `svgDataUrl` tiles
- * for `grain`, `dust` and `tape` once per look and size. Dynamic layers
- * (`warmth`/`tint` when `breath > 0`, `scratches`, `leak`) stay mounted so
- * per-frame updates mutate DOM styles without React re-renders.
- */
-export function filmLookMotionStaticLayers(look, { width = 1920, height = 1080 } = {}) {
-  const settings = normalizeFilmLook(look);
-  if (!settings || isFilmLookNeutral(settings)) return null;
-  const FILM_LOOK_TILE_PX = 256;
+function buildFilmLookMotionStaticLayers(settings, { width = 1920, height = 1080 } = {}) {
   const svgDataUrl = (markup) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" ${markup}</svg>`)}`;
   const hexColor = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
   const v = (key) => (Number.isFinite(settings[key]) ? settings[key] : 0);
@@ -1399,11 +1242,12 @@ export function filmLookMotionStaticLayers(look, { width = 1920, height = 1080 }
   const stockBw = filmStock > 0 && (stockType === 'trix-bw' || stockType === 'double-x-bw');
   const overlays = [];
 
+  // Warmth and tint are per-channel scales in the render; a soft-light wash leans the picture the same way.
   const warmth = v('warmth');
   if (warmth || breath > 0) {
     overlays.push({
       key: 'warmth', kind: 'flat', blend: 'soft-light', dynamic: breath > 0,
-      color: warmth >= 0 ? '#ff9a3c' : '#3c9aff',
+      color: warmth > 0 ? '#ff9a3c' : '#3c9aff',
       opacity: warmth ? n(Math.min(1, Math.abs(warmth) * 0.9)) : 0,
     });
   }
@@ -1411,7 +1255,7 @@ export function filmLookMotionStaticLayers(look, { width = 1920, height = 1080 }
   if (tint || breath > 0) {
     overlays.push({
       key: 'tint', kind: 'flat', blend: 'soft-light', dynamic: breath > 0,
-      color: tint >= 0 ? '#ff3cff' : '#3cff3c',
+      color: tint > 0 ? '#ff3cff' : '#3cff3c',
       opacity: tint ? n(Math.min(1, Math.abs(tint) * 0.6)) : 0,
     });
   }
@@ -1420,7 +1264,7 @@ export function filmLookMotionStaticLayers(look, { width = 1920, height = 1080 }
     overlays.push({ key: 'cast', kind: 'flat', color: hexColor(settings.castColor, '#b9c04a'), opacity: n(cast), blend: 'soft-light', dynamic: false });
   }
   if (filmStock > 0 && !stockBw) {
-    const stockWash = { 'vision3-50d': ['#ffd9a8', 0.08], 'vision3-250d': ['#ffc884', 0.14], 'vision3-500t': ['#4e9ec4', 0.14], 'kodak-2383': ['#1d6b70', 0.18], 'ektachrome-100d': ['#62a0ff', 0.14], 'portra-400': ['#ffd2a6', 0.16], 'kodachrome-64': ['#e87a42', 0.16], 'fuji-eterna': ['#4fa382', 0.14] }[stockType];
+    const stockWash = FILM_LOOK_STOCK_WASH[stockType];
     if (stockWash) overlays.push({ key: 'stock', kind: 'flat', color: stockWash[0], opacity: n(stockWash[1] * filmStock), blend: 'soft-light', dynamic: false });
   }
   const mono = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1';
@@ -1483,13 +1327,7 @@ export function filmLookMotionStaticLayers(look, { width = 1920, height = 1080 }
   return { overlays };
 }
 
-/**
- * Per-frame style values for motion-mode playback (`picture` filter/transform
- * and dynamic overlay patches) without rebuilding `svgDataUrl` tile strings.
- */
-export function filmLookMotionFrameStyle(look, { frame = 0, width = 1920, height = 1080 } = {}) {
-  const settings = look && typeof look === 'object' ? (look.preset !== undefined ? look : normalizeFilmLook(look)) : null;
-  if (!settings) return null;
+function buildFilmLookMotionFrameStyle(settings, { frame = 0, width = 1920, height = 1080 } = {}) {
   const hexColor = (value, fallback) => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback);
   const v = (key) => (Number.isFinite(settings[key]) ? settings[key] : 0);
   const rate = (key) => (Number.isFinite(settings[key]) ? settings[key] : 1);
@@ -1500,50 +1338,49 @@ export function filmLookMotionFrameStyle(look, { frame = 0, width = 1920, height
 
   const filter = [];
   const defocus = v('defocus');
+  // CSS blur is round; tape softness and gauge softness ride in it lightly, their nearest compositor stand-ins.
   const blur = Math.pow(defocus, 1.5) * 0.014 * w + v('smear') * 0.002 * w + v('filmResolution') * 0.0008 * w;
   if (blur > 0) filter.push(`blur(${n(blur)}px)`);
 
+  // The render's per-channel transfer v' = slope·v + intercept, as brightness(b) then
+  // contrast(k): k·b·v + (1 − k)/2, so k = 1 − 2·intercept and b = slope / k.
   const exposure = v('exposure');
   const contrast = v('contrast');
   const fade = v('fade');
   const flicker = v('flicker');
   const breath = v('breath');
-  const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
-  const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
-  const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
   const filmStock = v('filmStock');
   const stockType = settings.stockType || 'vision3-250d';
   const stockBw = filmStock > 0 && (stockType === 'trix-bw' || stockType === 'double-x-bw');
-  const stockContrast = filmStock > 0 ? ({ 'kodak-2383': 0.12, 'ektachrome-100d': 0.16, 'kodachrome-64': 0.16, 'trix-bw': 0.22, 'double-x-bw': 0.1 }[stockType] || 0) * filmStock : 0;
+  const stockContrast = filmStock > 0 ? (FILM_LOOK_STOCK_CONTRAST[stockType] || 0) * filmStock : 0;
+  let tone = null;
   if (exposure || contrast || fade || flicker || breath || stockContrast) {
-    const at = f * rate('flickerRate');
-    const i = Math.floor(at);
-    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * ((frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i)) * 2 - 1));
-    const c = 1 + (contrast + 0.06 * bCon + stockContrast) * 0.8;
-    const s = 1 - 0.28 * fade;
-    const slope = e * c * s;
-    const intercept = s * ((1 - c) / 2) + 0.2 * fade;
-    const k = Math.max(0.05, 1 - 2 * intercept);
-    filter.push(`brightness(${n(slope / k)})`, `contrast(${n(k)})`);
+    tone = filmLookToneTransfer(f, {
+      exposure, contrast, fade, flicker, flickerRate: rate('flickerRate'), breath,
+      warmth: v('warmth'), tint: v('tint'), extraContrast: stockContrast,
+    });
+    const k = Math.max(0.05, 1 - 2 * tone.intercept);
+    filter.push(`brightness(${n(tone.slope / k)})`, `contrast(${n(k)})`);
   }
   const saturation = v('saturation');
   const effSat = stockBw ? Math.max(0, (1 + saturation) * (1 - filmStock)) : Math.max(0, 1 + saturation);
   if (saturation || stockBw) filter.push(`saturate(${n(effSat)})`);
 
   const weave = v('weave');
-  const p = f * rate('weaveRate');
-  const transform = weave > 0
-    ? `translate(${n(weave * 0.004 * w * (Math.sin(p * 0.37) + 0.6 * Math.sin(p * 1.13)) / 1.6)}px, ${n(weave * 0.004 * h * (Math.cos(p * 0.29) + 0.6 * Math.sin(p * 0.91)) / 1.6)}px)`
-    : null;
+  let transform = null;
+  if (weave > 0) {
+    const { dx, dy } = filmLookWeaveOffset(f, weave, rate('weaveRate'), w, h);
+    transform = `translate(${n(dx)}px, ${n(dy)}px)`;
+  }
 
   const overlays = {};
   if (breath > 0) {
-    const warmth = v('warmth') + 0.08 * bCol;
+    const warmth = tone.effWarmth;
     overlays.warmth = {
       color: warmth > 0 ? '#ff9a3c' : '#3c9aff',
       opacity: warmth ? n(Math.min(1, Math.abs(warmth) * 0.9)) : 0,
     };
-    const tint = v('tint') + 0.04 * bCol;
+    const tint = tone.effTint;
     overlays.tint = {
       color: tint > 0 ? '#ff3cff' : '#3cff3c',
       opacity: tint ? n(Math.min(1, Math.abs(tint) * 0.6)) : 0,
@@ -1569,8 +1406,7 @@ export function filmLookMotionFrameStyle(look, { frame = 0, width = 1920, height
   if (v('tapeNoise') > 0) overlays.tape = { shift: [0, n(frameHash(f * 7))] };
   const leak = v('leak');
   if (leak > 0) {
-    const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
-    const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
+    const { drift, breathe } = filmLookLeakTiming(f);
     const color = hexColor(settings.leakColor, '#ff7a2a');
     overlays.leak = settings.version >= 2
       ? { opacity: n(Math.min(1, 1.2 * leak * breathe)),
@@ -1581,6 +1417,86 @@ export function filmLookMotionFrameStyle(look, { frame = 0, width = 1920, height
 
   return { filter: filter.join(' ') || null, transform, overlays };
 }
+
+/**
+ * The look as a PLAYING picture can afford it: no SVG filter, which a browser
+ * re-runs over every decoded video frame (the full chain drops a phone's
+ * animatic from 30 fps to under 1 after #11215), only what the
+ * compositor does for free. The focus, tone and saturation become CSS filter
+ * functions on the box holding the picture (`filter`, with the gate weave as
+ * its `transform`), and the cast, grain, tape bands, vignette and leak become
+ * blended `overlays` in the render's order, each a flat color, a gradient or a
+ * tile rasterized once (`image`) and shifted per song frame (`shift`, [0, 1)).
+ * The glows, the fringing, the split tone, the dye crossover, the lens fall-off
+ * and the tracking strip have no cheap stand-in and are left to the exact filter
+ * the paused picture shows; tape softness rides in the round CSS blur. Returns null for a
+ * neutral look.
+ */
+export function filmLookMotionLayers(look, { frame = 0, width = 1920, height = 1080 } = {}) {
+  const settings = normalizeFilmLook(look);
+  if (!settings || isFilmLookNeutral(settings)) return null;
+  return filmLookMotionMarkup(settings, { frame, width, height });
+}
+
+// Inlined into the page runtime alongside its shared helpers.
+function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080 } = {}) {
+  const { overlays: staticOverlays } = buildFilmLookMotionStaticLayers(settings, { width, height });
+  const { filter, transform, overlays: dynamicPatches } = buildFilmLookMotionFrameStyle(settings, { frame, width, height });
+  const overlays = [];
+  for (const layer of staticOverlays) {
+    const patch = dynamicPatches[layer.key];
+    const { dynamic: _dynamic, ...base } = layer;
+    const merged = patch ? { ...base, ...patch } : base;
+    if ((merged.key === 'warmth' || merged.key === 'tint' || merged.key === 'scratches') && !merged.opacity) continue;
+    overlays.push(merged);
+  }
+  return { filter, transform, overlays };
+}
+
+/**
+ * Frame-invariant motion-mode overlay definitions, building `svgDataUrl` tiles
+ * for `grain`, `dust` and `tape` once per look and size. Dynamic layers
+ * (`warmth`/`tint` when `breath > 0`, `scratches`, `leak`) stay mounted so
+ * per-frame updates mutate DOM styles without React re-renders.
+ */
+export function filmLookMotionStaticLayers(look, options = {}) {
+  const settings = normalizeFilmLook(look);
+  if (!settings || isFilmLookNeutral(settings)) return null;
+  return buildFilmLookMotionStaticLayers(settings, options);
+}
+
+/**
+ * Per-frame style values for motion-mode playback (`picture` filter/transform
+ * and dynamic overlay patches) without rebuilding `svgDataUrl` tile strings.
+ */
+export function filmLookMotionFrameStyle(look, options = {}) {
+  const settings = look && typeof look === 'object' ? (look.preset !== undefined ? look : normalizeFilmLook(look)) : null;
+  if (!settings) return null;
+  return buildFilmLookMotionFrameStyle(settings, options);
+}
+
+const EXACT_RUNTIME_HELPERS_SOURCE = [
+  frameHash,
+  filmLookBreath,
+  filmLookToneTransfer,
+  filmLookWeaveOffset,
+  filmLookExactScratchSlot,
+  filmLookTrackingJumpDx,
+  filmLookLeakTiming,
+].map((fn) => fn.toString()).join('\n');
+
+const MOTION_RUNTIME_HELPERS_SOURCE = [
+  `const FILM_LOOK_TILE_PX = ${FILM_LOOK_TILE_PX};`,
+  `const FILM_LOOK_STOCK_WASH = ${JSON.stringify(FILM_LOOK_STOCK_WASH)};`,
+  `const FILM_LOOK_STOCK_CONTRAST = ${JSON.stringify(FILM_LOOK_STOCK_CONTRAST)};`,
+  buildFilmLookMotionStaticLayers.toString(),
+  buildFilmLookMotionFrameStyle.toString(),
+].join('\n');
+
+const filmLookFilterMarkupSource = Function.prototype.toString.call(filmLookFilterMarkup);
+Object.defineProperty(filmLookFilterMarkup, 'toString', {
+  value: () => `function filmLookFilterMarkup(look, options) {\n${EXACT_RUNTIME_HELPERS_SOURCE}\nreturn (${filmLookFilterMarkupSource})(look, options);\n}`,
+});
 
 /**
  * A browser script that applies a look to the page it runs in, re-seeding it
@@ -1602,7 +1518,9 @@ export function filmLookMotionFrameStyle(look, { frame = 0, width = 1920, height
  */
 export function filmLookRuntimeSource(look = null, { opaqueCanvas = false } = {}) {
   return `(() => {
-  const markup = ${filmLookFilterMarkup.toString()};
+  ${EXACT_RUNTIME_HELPERS_SOURCE}
+  ${MOTION_RUNTIME_HELPERS_SOURCE}
+  const markup = ${filmLookFilterMarkupSource};
   const motion = ${filmLookMotionMarkup.toString()};
   const hasDisplay = ${hasFilmLookDisplay.toString()};
   const ID = 'portos-film-look';
