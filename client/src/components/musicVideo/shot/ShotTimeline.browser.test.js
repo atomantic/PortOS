@@ -62,7 +62,8 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
                 ],
               };
 
-              const opening = new URLSearchParams(window.location.search).has('opening');
+              const params = new URLSearchParams(window.location.search);
+              const opening = params.has('opening');
               if (opening) {
                 project.scenes.unshift({ sceneId: 'before', preMusic: { durationSec: 5 } });
                 project.audioAnalysis.features = { envelopes: { fps: 1, rms: [0, 0.5, 1] } };
@@ -94,6 +95,7 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
                       songClock: () => ({ t: playhead.current, playing: false, start: 0, end: opening ? 25 : 20 }),
                       onSeek: (t) => { playhead.current = t; },
                       onMoveCut: () => Promise.resolve(),
+                      onReorder: params.has('reorder') ? () => {} : undefined,
                       range,
                       onRangeChange: setRange,
                       cueTracks,
@@ -119,6 +121,26 @@ describe.skipIf(!chrome)('ShotTimeline fine-pointer target hit-testing', () => {
 
   afterAll(async () => {
     await fixture?.close();
+  });
+
+  it('keeps both move labels readable alongside shot navigation in a compact timeline', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 640, height: 420 } });
+    try {
+      await isolateFixturePage(page, fixture.origin);
+      await page.goto(`${fixture.origin}shot-timeline-test?reorder`, { waitUntil: 'domcontentloaded' });
+      const moves = page.getByRole('group', { name: 'Reorder shot' });
+      // Screen-reader-only labels still have accessible names and a 1px bounding box.
+      const earlier = await moves.getByText('Move earlier').boundingBox();
+      const later = await moves.getByText('Move later').boundingBox();
+      expect(earlier.width).toBeGreaterThan(40);
+      expect(later.width).toBeGreaterThan(40);
+      expect(earlier.y).toBe(later.y);
+      expect(earlier.x + earlier.width).toBeLessThanOrEqual(later.x);
+      await page.getByRole('button', { name: 'Next shot on timeline' }).click();
+      await page.getByText('Shot 2', { exact: true }).waitFor();
+    } finally {
+      await page.close();
+    }
   });
 
   it('scrubs opening pictures from the left edge of the ruler and aligns the song waveform with the first musical shot', async () => {
