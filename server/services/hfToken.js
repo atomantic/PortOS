@@ -49,7 +49,7 @@ export async function getHfTokenInfo() {
 
 // Spread into a child_process spawn `env` to give the Python child whichever
 // token variable name its code reads.
-export async function hfTokenEnv() {
+async function hfTokenEnv() {
   const token = await getHfToken();
   if (!token) return {};
   return {

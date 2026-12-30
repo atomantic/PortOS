@@ -82,7 +82,7 @@ async function saveMeta(meta) {
  * Format: rsid \t chromosome \t position \t genotype
  * Lines starting with # are comments/headers.
  */
-export function parseGenomeFile(content) {
+function parseGenomeFile(content) {
   const index = new Map();
   let build = null;
   const lines = content.split('\n');

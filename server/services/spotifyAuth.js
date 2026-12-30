@@ -43,7 +43,7 @@ const TOKENS_FILE = dataPath('spotify', 'tokens.json');
 const PLAYLISTS_FILE = dataPath('spotify', 'playlists.json');
 export const SPOTIFY_SYNC_STATE_FILE = dataPath('spotify', 'sync-state.json');
 export const SPOTIFY_LIKED_SONGS_FILE = dataPath('spotify', 'liked-songs.json');
-export const SPOTIFY_LIBRARY_SCOPE = 'user-library-read';
+const SPOTIFY_LIBRARY_SCOPE = 'user-library-read';
 const LEGACY_CACHE_DIR = dataPath('spotify', 'cache');
 const LEGACY_CACHE_FILE = dataPath('spotify', 'cache', 'recently-played.json');
 

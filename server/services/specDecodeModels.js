@@ -48,7 +48,7 @@ import {
  * that belong in the hub cache. Anything else is a path the user or a test
  * named explicitly, and is left alone.
  */
-export const isShippedPresetModelsPath = (path) => {
+const isShippedPresetModelsPath = (path) => {
   if (typeof path !== 'string') return false;
   const normalized = path.trim().replace(/\\/g, '/');
   if (!normalized.startsWith('models/')) return false;

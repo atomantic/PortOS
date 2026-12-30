@@ -28,7 +28,7 @@ export const ytDlpJobs = createSoftwareJobRunner({
   reserve: (kind) => reserveYtDlp(kind === 'ytdlp-install' ? 'install' : 'update'),
 });
 
-export const YTDLP_DOWNLOAD_URL = 'https://github.com/yt-dlp/yt-dlp#installation';
+const YTDLP_DOWNLOAD_URL = 'https://github.com/yt-dlp/yt-dlp#installation';
 
 /**
  * Run a small local command and retain its output without throwing. Version and

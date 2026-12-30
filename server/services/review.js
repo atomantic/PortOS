@@ -38,7 +38,7 @@ const toReference = (value) => {
  * adapters and their vocabulary for every caller that only needs review
  * storage.
  */
-export const isSourceOwnedReviewItem = (item) => {
+const isSourceOwnedReviewItem = (item) => {
   const metadata = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
   const category = toText(metadata.category);
 

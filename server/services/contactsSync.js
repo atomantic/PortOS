@@ -220,7 +220,7 @@ export function resolveHandleAgainstContacts(handle, contactIndex) {
 // Filesystem: discover AddressBook DBs
 // ---------------------------------------------------------------------------
 
-export function addressBookRoot() {
+function addressBookRoot() {
   return expandHome(process.env.CONTACTS_AB_ROOT || DEFAULT_AB_ROOT);
 }
 
@@ -228,7 +228,7 @@ export function addressBookRoot() {
  * List every AddressBook-v22.abcddb under the root (root + Sources/*).
  * Pure-ish: uses readdir/stat only.
  */
-export async function discoverAddressBookPaths(root = addressBookRoot()) {
+async function discoverAddressBookPaths(root = addressBookRoot()) {
   const paths = [];
   const rootDb = join(root, 'AddressBook-v22.abcddb');
   if (await pathExists(rootDb)) paths.push(rootDb);

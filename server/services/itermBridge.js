@@ -50,8 +50,8 @@ import {
   requestItermCookie,
 } from './itermAuth.js';
 
-export const ITERM_FEATURE_ID = 'iterm';
-export const ITERM_SESSION_PREFIX = 'iterm-';
+const ITERM_FEATURE_ID = 'iterm';
+const ITERM_SESSION_PREFIX = 'iterm-';
 const ITERM_SUBPROTOCOL = 'api.iterm2.com';
 
 const LOG_PREFIX = 'iTerm2 bridge';

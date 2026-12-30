@@ -45,7 +45,7 @@ import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 const SETTINGS_FILE = join(INSIGHTS_DIR, 'goal-scorecard-settings.json');
 
 // How many weeks (including the current one) the trend series spans.
-export const TREND_WEEKS = 4;
+const TREND_WEEKS = 4;
 
 // Deterministic time-allocation proxy per event kind. The timeline stores real
 // durations for calendar/media events; conversations are point-in-time, so a
