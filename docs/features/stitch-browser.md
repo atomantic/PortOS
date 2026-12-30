@@ -144,7 +144,10 @@ If the API provides no explicit rank for an otherwise eligible insight,
 PortOS can read the exact complete set of visible solution titles and A/B/C
 rank letters from the official Solutions view, using the same verified
 workspace/repository/loop/insight navigation, one read-only visit per insight
-with the conservative one-minute quiet interval. It does not infer rank from list/card order.
+with the conservative one-minute quiet interval. Rank letters can be native image alt
+text or the explicit accessible labels on Stitch's letter status circles, with their
+matching displayed glyphs. Conflicting or indirect labels are not evidence of rank.
+It does not infer rank from list/card order.
 Ambiguous or incomplete rank/generation or a mismatched visible title/rank set
 holds that insight. Successful browser evidence is bound to the exact raw CLI
 generation; execution rechecks the whole CLI cohort and the chosen insight's
