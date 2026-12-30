@@ -54,6 +54,124 @@ export function safeJsonParse(str, fallback = {}) {
   }
 }
 
+const INVALID_START_TIME_MS = Number.NEGATIVE_INFINITY;
+
+export function parseStartTimeMs(startTime) {
+  if (typeof startTime === 'number') {
+    return Number.isFinite(startTime) ? startTime : INVALID_START_TIME_MS;
+  }
+  if (typeof startTime === 'string' && startTime.length > 0) {
+    const ms = Date.parse(startTime);
+    return Number.isFinite(ms) ? ms : INVALID_START_TIME_MS;
+  }
+  return INVALID_START_TIME_MS;
+}
+
+export function compareRunRecords(a, b) {
+  if (a.startTimeMs !== b.startTimeMs) {
+    return a.startTimeMs > b.startTimeMs ? -1 : 1;
+  }
+  return a.idStr.localeCompare(b.idStr);
+}
+
+// Max-heap under compareRunRecords so heap[0] is always the worst entry kept
+// in the top-K window (oldest timestamp, or latest id on a tie).
+function siftUpWorst(heap, index) {
+  let i = index;
+  const item = heap[i];
+  while (i > 0) {
+    const parent = (i - 1) >>> 1;
+    if (compareRunRecords(item, heap[parent]) <= 0) break;
+    heap[i] = heap[parent];
+    i = parent;
+  }
+  heap[i] = item;
+}
+
+function siftDownWorst(heap, index) {
+  let i = index;
+  const len = heap.length;
+  const item = heap[i];
+  let left = i * 2 + 1;
+  while (left < len) {
+    const right = left + 1;
+    let worst = left;
+    if (right < len && compareRunRecords(heap[right], heap[left]) > 0) {
+      worst = right;
+    }
+    if (compareRunRecords(heap[worst], item) <= 0) break;
+    heap[i] = heap[worst];
+    i = worst;
+    left = i * 2 + 1;
+  }
+  heap[i] = item;
+}
+
+export function selectRunPage(records, limit = 50, offset = 0, source = 'all', status = 'all') {
+  const safeOffset = Number.isNaN(offset) || offset < 0 ? 0 : Math.floor(offset);
+  const safeLimit = Number.isNaN(limit) || limit <= 0
+    ? 0
+    : (Number.isFinite(limit) ? Math.floor(limit) : Number.POSITIVE_INFINITY);
+
+  const checkSource = source !== 'all';
+  const checkStatus = status !== 'all';
+
+  if (safeLimit === 0 || !Number.isFinite(safeOffset)) {
+    let total = 0;
+    for (let i = 0; i < records.length; i++) {
+      const metadata = records[i].metadata;
+      if (checkSource && (metadata.source || 'devtools') !== source) continue;
+      if (checkStatus) {
+        const runStatus = metadata.success === true ? 'success' : metadata.success === false ? 'failed' : 'running';
+        if (runStatus !== status) continue;
+      }
+      total++;
+    }
+    return { total, runs: [] };
+  }
+
+  const windowSize = safeOffset + safeLimit;
+  const useBoundedHeap = windowSize < records.length;
+
+  let total = 0;
+  const selected = [];
+
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    const metadata = record.metadata;
+    if (checkSource && (metadata.source || 'devtools') !== source) continue;
+    if (checkStatus) {
+      const runStatus = metadata.success === true ? 'success' : metadata.success === false ? 'failed' : 'running';
+      if (runStatus !== status) continue;
+    }
+    total++;
+
+    if (!useBoundedHeap) {
+      selected.push(record);
+    } else if (selected.length < windowSize) {
+      selected.push(record);
+      siftUpWorst(selected, selected.length - 1);
+    } else if (compareRunRecords(record, selected[0]) < 0) {
+      selected[0] = record;
+      siftDownWorst(selected, 0);
+    }
+  }
+
+  if (safeOffset >= total) {
+    return { total, runs: [] };
+  }
+
+  selected.sort(compareRunRecords);
+
+  // Copies, so a caller that decorates a page cannot edit the cached records.
+  const end = Math.min(selected.length, safeOffset + safeLimit);
+  const runs = new Array(end - safeOffset);
+  for (let i = safeOffset; i < end; i++) {
+    runs[i - safeOffset] = structuredClone(selected[i].metadata);
+  }
+  return { total, runs };
+}
+
 export function createRunStore({ runsPath, withAssetPublication }) {
   const existingRunDir = (runId) => {
     if (typeof runId !== 'string' || !SAFE_RUN_ID.test(runId)) return null;
@@ -88,7 +206,7 @@ export function createRunStore({ runsPath, withAssetPublication }) {
     }
     const signature = statSignature(info);
     const cached = runRecordCache.get(runId);
-    if (cached?.signature === signature) return cached.metadata;
+    if (cached?.signature === signature) return cached;
     const metadata = safeJsonParse(await readFile(metadataPath, 'utf-8').catch(() => '{}'));
     // A record caught mid-write parses as {} and is not cached, so the next
     // scan reads it again instead of hiding the run until its next rewrite.
@@ -96,13 +214,20 @@ export function createRunStore({ runsPath, withAssetPublication }) {
       runRecordCache.delete(runId);
       return null;
     }
-    runRecordCache.set(runId, { signature, metadata });
-    return metadata;
+    const entry = {
+      signature,
+      runId,
+      metadata,
+      startTimeMs: parseStartTimeMs(metadata.startTime),
+      idStr: String(metadata.id),
+    };
+    runRecordCache.set(runId, entry);
+    return entry;
   }
 
-  // Every run record on disk as { runId, metadata }, in directory order. One
-  // readdir per call picks up directories created by other processes; ids that
-  // vanished are evicted.
+  // Every run record on disk as { signature, runId, metadata, startTimeMs, idStr },
+  // in directory order. One readdir per call picks up directories created by
+  // other processes; ids that vanished are evicted.
   async function scanRunRecords() {
     await ensureRunsDir();
     const entries = await readdir(runsPath, { withFileTypes: true });
@@ -113,7 +238,9 @@ export function createRunStore({ runsPath, withAssetPublication }) {
     for (let i = 0; i < runIds.length; i += RUN_SCAN_CONCURRENCY) {
       const batch = runIds.slice(i, i + RUN_SCAN_CONCURRENCY);
       const parsed = await Promise.all(batch.map(readRunRecord));
-      parsed.forEach((metadata, j) => { if (metadata) records.push({ runId: batch[j], metadata }); });
+      for (let j = 0; j < parsed.length; j++) {
+        if (parsed[j]) records.push(parsed[j]);
+      }
     }
     return records;
   }
@@ -158,19 +285,7 @@ export function createRunStore({ runsPath, withAssetPublication }) {
     },
 
     async listRuns(limit = 50, offset = 0, source = 'all', status = 'all') {
-      const filteredRuns = (await scanRunRecords()).map(({ metadata }) => metadata).filter(run => {
-        const runSource = run.source || 'devtools';
-        const runStatus = run.success === true ? 'success' : run.success === false ? 'failed' : 'running';
-        return (source === 'all' || runSource === source) && (status === 'all' || runStatus === status);
-      });
-
-      filteredRuns.sort((a, b) => new Date(b.startTime) - new Date(a.startTime) || String(a.id).localeCompare(String(b.id)));
-
-      // Copies, so a caller that decorates a page cannot edit the cached records.
-      return {
-        total: filteredRuns.length,
-        runs: filteredRuns.slice(offset, offset + limit).map(run => structuredClone(run))
-      };
+      return selectRunPage(await scanRunRecords(), limit, offset, source, status);
     },
 
     async removeRun(runId) {
