@@ -8,6 +8,7 @@ import { dependencyHash, npmConfigHash, readDependencyHashes, writeDependencyHas
 import { dependencyWorkspaces, hasLinkedDependencies, inspectWorkspaceDependencies } from './lib/workspaceDependencies.js';
 import { PM2_BIN, PM2_PRIVACY_KEYS } from './lib/pm2Resolve.js';
 import { clearDependencyReconcilePending, pendingReconcilePath } from './lib/dependencyReconcile.js';
+import { restorePreviousNodePin } from './lib/nodePinRestore.js';
 import { prepareWindowsSafeSpawn, resolveWindowsExecutable } from '../server/lib/aiToolkit/internal/windowsSafeSpawn.js';
 
 const root = join(import.meta.dirname, '..');
@@ -19,12 +20,14 @@ const peerExpected = process.env.PORTOS_PEER_UPDATE_EXPECTED_SHA;
 const localHead = updateId && !peerId ? process.env.PORTOS_UPDATE_LOCAL_HEAD : undefined;
 const releaseTag = updateId && !peerId ? process.env.PORTOS_UPDATE_RELEASE_TAG : undefined;
 const targetCommit = updateId && !peerId ? process.env.PORTOS_UPDATE_TARGET_COMMIT : undefined;
+// Only a Node.js update sends this: what to put back if it fails before its install finishes.
+const nodeRestore = updateId && !peerId ? process.env.PORTOS_UPDATE_NODE_RESTORE : undefined;
 // A supervisor older than the settle flag asks for every manual update to stop first; keep honoring it.
 const stopFirst = process.env.PORTOS_UPDATE_STOP_FIRST === '1' || process.env.PORTOS_UPDATE_INTERRUPT === '1';
 const settleAfterStop = stopFirst || (!peerId && process.env.PORTOS_UPDATE_SETTLE_STOPPED === '1');
 // PM2 would hand these on to the restarted server, and from there to its next update.
 if (peerId || updateId) {
-  for (const key of ['PORTOS_UPDATE_LOCAL_HEAD', 'PORTOS_UPDATE_RELEASE_TAG', 'PORTOS_UPDATE_TARGET_COMMIT', 'PORTOS_UPDATE_SETTLE_STOPPED']) delete process.env[key];
+  for (const key of ['PORTOS_UPDATE_LOCAL_HEAD', 'PORTOS_UPDATE_RELEASE_TAG', 'PORTOS_UPDATE_TARGET_COMMIT', 'PORTOS_UPDATE_SETTLE_STOPPED', 'PORTOS_UPDATE_NODE_RESTORE']) delete process.env[key];
 }
 const applyPm2Privacy = !peerId && Boolean(updateId) && process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY === '1';
 if (peerId || updateId) delete process.env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
@@ -42,6 +45,8 @@ const pm2Start = ['start', 'ecosystem.config.cjs', '--only', coreApps.join(',')]
 const PM2_PRIVACY_UNVERIFIED = 2;
 const signals = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 };
 let stopped = false;
+// Once true, the native addons match the pulled code and the current Node.
+let installed = false;
 let signalCode = 0;
 let recovering = false;
 let restartBlockedByRebase = false;
@@ -130,6 +135,8 @@ async function serverAnswers() {
 async function recover(code) {
   if (!stopped) return;
   stopped = false;
+  // Before anything that can give up on the restart, so a manual start or a reboot gets the old Node too.
+  if (nodeRestore && !installed) restorePreviousNodePin(nodeRestore, { root, log });
   if (restartBlockedByRebase) {
     step('restart', 'error', 'Restore the checkout before restarting PortOS');
     return;
@@ -673,6 +680,7 @@ async function main() {
   }
   await stopApps();
   await install(plan);
+  installed = true;
   await migrateData();
   if (!buildEarly) await buildClient();
   await publishClient();

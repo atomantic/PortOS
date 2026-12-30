@@ -250,6 +250,11 @@ describe.skipIf(process.platform === 'win32')('startNodeUpdate', () => {
     it('restores the pin and the LaunchAgent when the update fails', async () => {
       await runNodeUpdate();
       expectKept();
+      // The update script restores the same things once this server is stopped.
+      expect(mocks.startPortosSelfUpdate).toHaveBeenCalledWith(expect.objectContaining({ nodePinRestore: {
+        pinned: nodeBinary, saved: oldBinary, exported: oldBinary,
+        launchAgent: { file: agentPath, contents: oldAgent },
+      } }));
 
       completion.resolve({ success: false, failedStep: 'starting' });
       await expectRestored();
