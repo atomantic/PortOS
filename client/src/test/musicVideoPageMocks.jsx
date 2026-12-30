@@ -33,6 +33,7 @@ vi.mock('../services/apiBrainIdeas.js', (importOriginal) => mockApi(importOrigin
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...await importOriginal(), listQueueMediaJobs: vi.fn(async () => []), listMediaHolds: vi.fn(async () => []) }));
 vi.mock('../services/apiExportReview.js', async (importOriginal) => ({ ...await importOriginal(), listExportReviews: vi.fn(async () => []) }));
 vi.mock('../services/apiMusicVideoStories.js', async (importOriginal) => ({ ...await importOriginal(), getMusicVideoResearchRuns: vi.fn(async () => ({ runs: [] })) }));
+vi.mock('../services/apiMusicVideoPublishing.js', async (importOriginal) => ({ ...await importOriginal(), getPostReminders: vi.fn(async () => ({ actions: [] })) }));
 
 const PROJECT_WITH_CLIP = {
   id: 'mv-1', name: 'Neon Run', mode: 'director', status: 'ready',
