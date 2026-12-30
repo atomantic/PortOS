@@ -11,7 +11,7 @@
 | [makingOf/](makingOf/) | Making-of capture, export and posting |
 | [publish/](publish/) | Release assets, promotion plans, platform posting and YouTube thumbnails |
 | [reference/](reference/) | Reference picking, review and catalog lookups |
-| [scene/](scene/) | Scene cards, frame and clip controls, rendering and take selection |
+| [scene/](scene/) | Scene cards, rendering and take selection. `SceneFrames.jsx` and `SceneClipForm.jsx` map a shot to `shotStudio/ShotFrameForm.jsx` and `shotStudio/ShotClipForm.jsx`, which Film renders too: add a new input there, not in one suite. |
 | [shot/](shot/) | Shot inspection, timing, effects, sheets and timeline editing |
 | [stages/](stages/) | Stage panels and their workspace wiring |
 

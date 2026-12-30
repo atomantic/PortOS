@@ -9,6 +9,8 @@ import { resolveTestChrome } from '../../../../scripts/lib/testChrome.js';
 
 const chrome = resolveTestChrome();
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+// Only the page's own media: a checkout under a `data/` folder has it in its module paths too.
+const isMedia = url => url.pathname.startsWith('/data/');
 
 describe.skipIf(!chrome)('saved examination responsive table', () => {
   let fixture;
@@ -44,7 +46,7 @@ describe.skipIf(!chrome)('saved examination responsive table', () => {
         server: { host: '127.0.0.1', port: 0 },
       }),
       warmup: async (page, origin) => {
-        await page.route('**/data/**', route => route.fulfill({ contentType: 'image/png', body: pixel }));
+        await page.route(isMedia, route => route.fulfill({ contentType: 'image/png', body: pixel }));
         await page.goto(`${origin}prompt-history-test`);
         await page.getByRole('heading', { name: 'Saved examinations' }).waitFor();
       },
@@ -55,7 +57,7 @@ describe.skipIf(!chrome)('saved examination responsive table', () => {
   it.each([[1200, 1100], [390, 390], [1200, 420]])('reflows at %ipx viewport and %ipx container', async (width, containerWidth) => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
     try {
-      await page.route('**/data/**', route => route.fulfill({ contentType: 'image/png', body: pixel }));
+      await page.route(isMedia, route => route.fulfill({ contentType: 'image/png', body: pixel }));
       await page.goto(`${fixture.origin}prompt-history-test`);
       await page.locator('main').evaluate((element, size) => { element.style.width = `${size}px`; }, containerWidth);
       await page.getByRole('heading', { name: 'Saved examinations' }).waitFor();

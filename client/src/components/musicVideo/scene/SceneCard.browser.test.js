@@ -442,6 +442,27 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
     }
   }, 30000);
 
+  // Uniquely catches a frame form that pushes the shot editor sideways on a phone.
+  it('keeps both frames and their actions inside a phone', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 840 }, hasTouch: true });
+    try {
+      await isolateFixturePage(page, fixture.origin);
+      await page.goto(`${fixture.origin}shot-editor-test?width=390&drawer=1&frames=1`);
+      await page.getByRole('tablist', { name: 'Show' }).getByRole('tab', { name: 'Frames' }).click();
+      const still = page.getByRole('region', { name: 'Still' });
+      await still.getByRole('button', { name: 'Image model for this start frame take', exact: true }).click();
+      await still.getByRole('button', { name: 'Refine', exact: true }).first().click();
+      await still.getByLabel('Render on').first().selectOption('codex');
+      await still.getByRole('textbox', { name: 'What to change' }).waitFor();
+      const outside = await still.evaluate(region => [...region.querySelectorAll('button, select, input, textarea')]
+        .filter(control => { const rect = control.getBoundingClientRect(); return rect.width > 0 && (rect.left < 0 || rect.right > innerWidth); })
+        .map(control => control.textContent || control.id));
+      expect(outside).toEqual([]);
+      expect(await still.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    } finally { await page.close(); }
+  });
+
   describe('renderer controls', () => {
     // One loaded page serves every size; each row mounts its own card. A failed
     // row discards the page, so the next one starts from a clean load.

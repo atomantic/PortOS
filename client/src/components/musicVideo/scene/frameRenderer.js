@@ -1,7 +1,5 @@
-import { IMAGE_GEN_MODE, IMAGE_PIN_MODES, modeLabel, supportsCloudModelOverride } from '../../../lib/imageGenBackends';
+import { IMAGE_GEN_MODE, IMAGE_PIN_MODES, imagePinOptions, modeLabel, supportsCloudModelOverride } from '../../../lib/imageGenBackends';
 import { safeReadJsonStorage, safeWriteJsonStorage } from '../../../lib/safeStorage.js';
-import ImageModelField from '../../imageGen/ImageModelField.jsx';
-import { COMPACT_SELECT, RenderOnSelect } from '../../media/RenderOnSelect.jsx';
 
 // Separate from the clip tab's key: a video pick must not become the next frame's service.
 const LAST_FRAME_RENDER_KEY = 'portos.musicVideo.lastFrameRenderOn';
@@ -14,13 +12,6 @@ export function frameRenderProjectLabel(project) {
   if (!mode || mode === 'auto') return 'Auto';
   const name = modeLabel(mode);
   return project.imageModelId ? `${name} · ${project.imageModelId}` : name;
-}
-
-function frameRenderTargetOptions(project) {
-  return [
-    { value: '', label: `Project setting · ${frameRenderProjectLabel(project)}` },
-    ...IMAGE_PIN_MODES.map((mode) => ({ value: mode, label: modeLabel(mode) })),
-  ];
 }
 
 /**
@@ -50,27 +41,18 @@ export function lastFrameRenderTarget() {
 }
 
 /**
- * Where one shot's frames render. '' follows the project image service; any
- * other value is this render only. The model control is the same one the
- * project pin uses.
+ * Where one shot's frames render, as `ShotRenderer` takes it. '' follows the project image service, or what
+ * `defaultOption` names; any other value is this render only. `remember` keeps the pick for the next shot opened here.
  */
-export default function SceneFrameRenderTarget({
-  id, value, onChange, options = {}, onOptionsChange, project = null, disabled = false, editing = false, remember = true, defaultOption = null,
-}) {
-  const setModel = (modelId) => {
-    const next = { modelId: modelId || null };
+export function frameRenderer({ id, value, onChange, options = {}, onOptionsChange, project = null, disabled = false, editing = false, remember = true, defaultOption = null }) {
+  const update = (pick, next) => {
     onOptionsChange?.(next);
-    if (remember) rememberFrameRenderTarget(value, next);
+    if (remember) rememberFrameRenderTarget(pick, next);
   };
-  const targets = frameRenderTargetOptions(project);
-  if (defaultOption) targets[0] = { value: '', label: defaultOption };
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <RenderOnSelect id={id} value={value} disabled={disabled} options={targets}
-        title={remember ? "Where this shot's frames render. Only this shot; the project image service stays as it is." : "Where only this take renders. This does not change your image settings."}
-        onChange={(next) => { onChange(next); onOptionsChange?.({}); if (remember) rememberFrameRenderTarget(next, {}); }} />
-      <ImageModelField id={`${id}-model`} mode={value} value={options.modelId || null} disabled={disabled}
-        editing={editing} commit="change" inline className={`${COMPACT_SELECT} flex-1`} onChange={setModel} />
-    </div>
-  );
+  return {
+    id, value, disabled, options: imagePinOptions(defaultOption || `Project setting · ${frameRenderProjectLabel(project)}`),
+    title: remember ? "Where this shot's frames render. Only this shot; the project image service stays as it is." : 'Where only this take renders. This does not change your image settings.',
+    onChange: (pick) => { onChange(pick); update(pick, {}); },
+    imageModel: { value: options.modelId, editing, onChange: (modelId) => update(value, { modelId: modelId || null }) },
+  };
 }

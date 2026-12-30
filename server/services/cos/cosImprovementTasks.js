@@ -28,6 +28,7 @@ import { PRIORITY_VALUES } from '../../lib/taskParser.js';
 import { markAppReviewCooldown, bindAppReviewAgent, getNextAppForReview, loadAppActivity, isAppActivityOnCooldown } from '../appActivity.js';
 import { getActiveApps, getAppTaskTypeOverrides, isTaskTypeEnabledForApp } from '../apps.js';
 import { beginPreflightActivity } from '../preflightActivity.js';
+import { isUserOriginRequest } from '../taskScheduleConstants.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
 import { appendReviewerEffortBlock, buildLocalReviewerInstructions } from './cosTaskPrompts.js';
@@ -781,7 +782,10 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
 
   // First, check for any on-demand task requests for this app
   const onDemandRequests = await taskSchedule.getOnDemandRequests();
-  const appRequests = onDemandRequests.filter(r => r.appId === app.id);
+  // Priority 0 owns explicit Stitch requests: it preserves the original
+  // durable queue row through paced rank preparation. The idle tier must not
+  // steal that row while background evidence is still being collected.
+  const appRequests = onDemandRequests.filter(r => r.appId === app.id && !(r.taskType === STITCH_EVALUATION_TASK_TYPE && isUserOriginRequest(r)));
 
   let nextType;
   let selectionReason;

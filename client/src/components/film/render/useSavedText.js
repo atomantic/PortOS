@@ -15,9 +15,3 @@ export function useSavedText(saved, fallback, onSave) {
   const reset = () => { setTyped(null); onSave(null); };
   return { text, over, setTyped, commit, reset };
 }
-
-export const OverLimit = ({ length }) => (
-  <p role="alert" className="text-[11px] text-port-error">
-    This prompt is {length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
-  </p>
-);

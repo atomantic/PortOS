@@ -4,7 +4,8 @@
  * after the shot's takes.
  */
 import { useId, useState } from 'react';
-import FilmShotReferences from '../render/FilmShotReferences.jsx';
+import { filmReferences } from '../render/filmReferences.js';
+import ShotReferences from '../../shotStudio/ShotReferences.jsx';
 import toast from '../../ui/Toast';
 import ClipRefinementDrawer from '../../media/ClipRefinementDrawer.jsx';
 import ClipRefinementForm from '../../media/ClipRefinementForm.jsx';
@@ -16,8 +17,10 @@ function EditReferences({ options, selected, limit, onChange, disabled, moodBoar
   const offers = options.map(({ id, label, role }) => ({ filename: id, name: label || id, role }));
   const picks = selected.map((id) => offers.find((offer) => offer.filename === id) ?? { filename: id, name: id });
   return (
-    <FilmShotReferences label={`Image references (${selected.length}/${limit})`} picks={picks.length ? picks : null} automaticText="None. Only the clip is sent." resetLabel="Remove all"
-      offers={offers} limit={limit} moodBoardId={moodBoardId} disabled={disabled} onSave={(list) => onChange((list ?? []).map((reference) => reference.filename))} />
+    <ShotReferences references={filmReferences({
+      label: `Image references (${selected.length}/${limit})`, picks: picks.length ? picks : null, autoText: 'None. Only the clip is sent.', resetLabel: 'Remove all',
+      cast: { references: offers }, limit, moodBoardId, disabled, onSave: (list) => onChange((list ?? []).map((reference) => reference.filename)),
+    })} />
   );
 }
 

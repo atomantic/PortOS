@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import SceneFrameReferences from './SceneFrameReferences.jsx';
+import ShotReferences from '../../shotStudio/ShotReferences.jsx';
+import { frameReferences } from './frameReferences.js';
 import { musicVideoLinkedReferenceId } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
+
+const FrameReferences = (props) => {
+  const references = frameReferences(props);
+  return references && <ShotReferences references={references} />;
+};
 
 const project = { visualSpec: { references: [
   { id: 'r1', imageId: 'lead.png', role: 'character', label: 'Lead — character sheet, black sweater', condition: true },
@@ -14,11 +20,11 @@ describe('a shot\'s References row', () => {
     const linked = { concept: { subjects: [{ id: 'kit', kind: 'character', name: 'Kit', ingredientId: 'cat-chr-kit' }] } };
     const shot = { sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-kit' } };
     const onReload = vi.fn();
-    const { rerender } = render(<SceneFrameReferences project={linked} scene={shot} castMedia={{ 'cat-chr-kit': null }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    const { rerender } = render(<FrameReferences project={linked} scene={shot} castMedia={{ 'cat-chr-kit': null }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByText(/Cast guides could not be loaded/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onReload).toHaveBeenCalledTimes(1);
-    rerender(<SceneFrameReferences project={linked} scene={shot} castMedia={{ 'cat-chr-kit': [] }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    rerender(<FrameReferences project={linked} scene={shot} castMedia={{ 'cat-chr-kit': [] }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
@@ -26,12 +32,12 @@ describe('a shot\'s References row', () => {
   it('warns with a Retry for a cast member whose guides failed to load, and leaves the row editable', () => {
     const linked = { ...project, concept: { subjects: [{ id: 'kit', kind: 'character', name: 'Kit', ingredientId: 'cat-chr-kit' }] } };
     const onReload = vi.fn();
-    const { rerender } = render(<SceneFrameReferences project={linked} scene={{ sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-kit' } }} castMedia={{ 'cat-chr-kit': null }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    const { rerender } = render(<FrameReferences project={linked} scene={{ sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-kit' } }} castMedia={{ 'cat-chr-kit': null }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByText(/Cast guides could not be loaded/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add' }).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onReload).toHaveBeenCalledTimes(1);
-    rerender(<SceneFrameReferences project={linked} scene={{ sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-kit' } }} castMedia={{ 'cat-chr-kit': [] }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    rerender(<FrameReferences project={linked} scene={{ sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-kit' } }} castMedia={{ 'cat-chr-kit': [] }} onReloadCastMedia={onReload} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.queryByText(/Cast guides could not be loaded/)).toBeNull();
   });
 
@@ -45,7 +51,7 @@ describe('a shot\'s References row', () => {
       { kind: 'reference', role: 'sheet:standard', mediaKey: 'kit-sheet.png' },
       { kind: 'reference', role: 'design:1', mediaKey: 'kit-candidate.png' },
     ] };
-    render(<SceneFrameReferences project={linked} scene={scene} castMedia={castMedia} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={linked} scene={scene} castMedia={castMedia} onEditLocal={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     const picker = screen.getByRole('list', { name: 'References to add' });
     expect(picker.textContent).toContain('Kit · Portrait');
@@ -66,7 +72,7 @@ describe('a shot\'s References row', () => {
     ] } };
     const castMedia = Object.fromEntries(['guest', 'street', 'bike', 'lamp']
       .map((id) => [`cat-${id}`, [{ kind: 'portrait', mediaKey: `${id}.png` }]]));
-    render(<SceneFrameReferences project={linked} scene={scene} castMedia={castMedia} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={linked} scene={scene} castMedia={castMedia} onEditLocal={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByRole('button', { name: 'Desk lamp · Canonical image' })).toBeTruthy();
 
@@ -94,7 +100,7 @@ describe('a shot\'s References row', () => {
 
   // Uniquely catches the renderer-limit note returning to the working surface instead of the info icon.
   it('keeps the reference-order note behind a tap on the References info icon', () => {
-    render(<SceneFrameReferences project={project} scene={scene} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    render(<FrameReferences project={project} scene={scene} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.queryByText(/each render attaches/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'How references are sent' }));
     expect(screen.getByRole('tooltip').textContent).toContain('each render attaches');
@@ -103,13 +109,13 @@ describe('a shot\'s References row', () => {
   it('holds a saved catalog pick and the row until its cast media loads', () => {
     const onSave = vi.fn();
     const linked = { ...project, concept: { subjects: [{ id: 'kit', kind: 'character', name: 'Kit', ingredientId: 'cat-chr-kit' }] } };
-    render(<SceneFrameReferences project={linked} scene={{ sceneId: 's1', frameReferenceIds: ['r1', musicVideoLinkedReferenceId('kit-face.png')] }} castMedia={{}} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={linked} scene={{ sceneId: 's1', frameReferenceIds: ['r1', musicVideoLinkedReferenceId('kit-face.png')] }} castMedia={{}} onEditLocal={vi.fn()} onSave={onSave} />);
     expect(screen.getByRole('button', { name: 'Add' }).disabled).toBe(true);
   });
 
   it('warns when a saved catalog pick cannot resolve after its media failed to load', () => {
     const linked = { ...project, concept: { subjects: [{ id: 'kit', kind: 'character', name: 'Kit', ingredientId: 'cat-chr-kit' }] } };
-    render(<SceneFrameReferences project={linked} scene={{ sceneId: 's1', frameReferenceIds: ['r1', musicVideoLinkedReferenceId('kit-face.png')] }} castMedia={{ 'cat-chr-kit': null }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    render(<FrameReferences project={linked} scene={{ sceneId: 's1', frameReferenceIds: ['r1', musicVideoLinkedReferenceId('kit-face.png')] }} castMedia={{ 'cat-chr-kit': null }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByText(/picked cast reference is unavailable/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back to auto' }).disabled).toBe(false);
   });
@@ -118,9 +124,9 @@ describe('a shot\'s References row', () => {
   it('warns when the catalog check-in does not offer a saved pick, and stays quiet once the shot is on Auto', () => {
     const catalog = { visualSpec: { references: [{ id: 'mvr-cs-character', imageId: 'old-sheet.png', role: 'character', label: 'Lead sheet' }] },
       castAndSets: { source: 'catalog', catalogCheckin: { problems: [], items: [{ subjectId: 'kit', kind: 'character', name: 'Kit', images: ['kit.png'] }] } } };
-    const { rerender } = render(<SceneFrameReferences project={catalog} scene={{ sceneId: 's1', frameReferenceIds: ['mvr-cs-character'] }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    const { rerender } = render(<FrameReferences project={catalog} scene={{ sceneId: 's1', frameReferenceIds: ['mvr-cs-character'] }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByText(/does not offer Lead sheet/)).toBeTruthy();
-    rerender(<SceneFrameReferences project={catalog} scene={scene} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    rerender(<FrameReferences project={catalog} scene={scene} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.queryByText(/does not offer/)).toBeNull();
   });
 
@@ -128,7 +134,7 @@ describe('a shot\'s References row', () => {
   it('previews a reference large on mouse hover, and on a long-press without adding it', () => {
     vi.useFakeTimers();
     const onSave = vi.fn();
-    render(<SceneFrameReferences project={project} scene={scene} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={project} scene={scene} onEditLocal={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     const pier = screen.getByRole('button', { name: /The pier at night/ });
 
@@ -155,7 +161,7 @@ describe('a shot\'s References row', () => {
 
   // Uniquely catches a removed reference's preview staying open (its chip unmounts under the cursor, so no pointerleave).
   it('closes the preview of a reference taken off the shot', () => {
-    render(<SceneFrameReferences project={project} scene={scene} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    render(<FrameReferences project={project} scene={scene} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     fireEvent.pointerEnter(screen.getByTitle(/^Lead/), { pointerType: 'mouse' });
     expect(screen.getByRole('figure', { name: /Preview of Lead/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Don't send Lead/ }));
@@ -168,7 +174,7 @@ describe('a shot\'s References row', () => {
       visualSpec: { references: [{ id: 'mvr-cs-character', imageId: 'lead.png', role: 'character', label: 'Lead' }] },
       castAndSets: { status: 'approved', direction: { cast: [] }, overflowFaceReferences: [{ id: 'mvr-cs-expressions', imageId: 'face.png', role: 'character', label: 'Lead face sheet' }] },
     };
-    render(<SceneFrameReferences project={full} scene={{ sceneId: 's1', framePrompt: 'Close up of Lead' }} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={full} scene={{ sceneId: 's1', framePrompt: 'Close up of Lead' }} onEditLocal={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: "Don't send Lead face sheet" }));
     expect(onSave).toHaveBeenCalledWith('s1', { frameReferenceIds: ['mvr-cs-character'] });
   });
@@ -183,7 +189,7 @@ describe('a shot that names a Casting cast member', () => {
       { mediaKey: 'child.png', kind: 'reference', library: { variant: { age: 7 }, guide: true } },
     ] };
     const onSave = vi.fn();
-    render(<SceneFrameReferences project={cast} scene={{ sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-x', age: 7 } }} castMedia={castMedia} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={cast} scene={{ sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-x', age: 7 } }} castMedia={castMedia} onEditLocal={vi.fn()} onSave={onSave} />);
     expect(screen.getAllByRole('listitem').map((li) => li.getAttribute('title')).filter(Boolean)).toEqual(['Example Lead · age 7', expect.stringMatching(/^Lead/)]);
     fireEvent.click(screen.getByRole('button', { name: /Don't send Lead/ }));
     expect(onSave).toHaveBeenCalledWith('s1', { frameReferenceIds: ['mvr-guide-child.png'] });
@@ -194,9 +200,9 @@ describe('a shot whose Casting guides are still loading', () => {
   // Uniquely catches an edit made before the guides load saving the shot's references without them.
   it('locks the row until the cast member\'s media arrives', () => {
     const scene = { sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-x' }, frameReferenceIds: ['r1', 'mvr-guide-child.png'] };
-    const { rerender } = render(<SceneFrameReferences project={project} scene={scene} castMedia={{}} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    const { rerender } = render(<FrameReferences project={project} scene={scene} castMedia={{}} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Don't send Lead/ }).disabled).toBe(true);
-    rerender(<SceneFrameReferences project={project} scene={scene} castMedia={{ 'cat-chr-x': null }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    rerender(<FrameReferences project={project} scene={scene} castMedia={{ 'cat-chr-x': null }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Don't send Lead/ }).disabled).toBe(false);
   });
 });
@@ -206,7 +212,7 @@ describe('a shot whose Casting guides failed to load', () => {
   it('keeps saved guide ids that do not resolve when another reference is taken off', () => {
     const onSave = vi.fn();
     const scene = { sceneId: 's1', characterVariant: { ingredientId: 'cat-chr-x' }, frameReferenceIds: ['r1', 'r2', 'mvr-guide-child.png'] };
-    render(<SceneFrameReferences project={project} scene={scene} castMedia={{ 'cat-chr-x': null }} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={project} scene={scene} castMedia={{ 'cat-chr-x': null }} onEditLocal={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole('button', { name: /Don't send Lead/ }));
     expect(onSave).toHaveBeenCalledWith('s1', { frameReferenceIds: ['r2', 'mvr-guide-child.png'] });
   });
@@ -214,7 +220,7 @@ describe('a shot whose Casting guides failed to load', () => {
   it('counts unresolved guides before allowing another pick', () => {
     const references = Array.from({ length: 16 }, (_, i) => ({ id: `r${i}`, imageId: `${i}.png`, condition: false }));
     const picked = references.slice(0, 15).map((ref) => ref.id);
-    render(<SceneFrameReferences project={{ visualSpec: { references } }} scene={{ sceneId: 's1', frameReferenceIds: [...picked, 'mvr-guide-missing.png'] }} castMedia={{}} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    render(<FrameReferences project={{ visualSpec: { references } }} scene={{ sceneId: 's1', frameReferenceIds: [...picked, 'mvr-guide-missing.png'] }} castMedia={{}} onEditLocal={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Add' }).disabled).toBe(true);
     expect(screen.getByText(/A picked cast reference is unavailable/)).toHaveTextContent('Back to auto');
   });
@@ -223,7 +229,7 @@ describe('a shot whose Casting guides failed to load', () => {
     const references = Array.from({ length: 16 }, (_, i) => ({ id: `r${i}`, imageId: `${i}.png`, label: `Reference ${i}`, condition: false }));
     const onSave = vi.fn();
     const greybox = { reference: { id: 'mvr-greybox-wide', imageId: 'layout.png', label: 'Layout', greybox: true } };
-    render(<SceneFrameReferences project={{ visualSpec: { references } }} scene={{ sceneId: 's1', frameReferenceIds: references.map((ref) => ref.id) }} greybox={greybox} onEditLocal={vi.fn()} onSave={onSave} />);
+    render(<FrameReferences project={{ visualSpec: { references } }} scene={{ sceneId: 's1', frameReferenceIds: references.map((ref) => ref.id) }} greybox={greybox} onEditLocal={vi.fn()} onSave={onSave} />);
     expect(screen.getByText('Reference 15')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: "Don't send Reference 0" }));
     expect(onSave).toHaveBeenCalledWith('s1', { frameReferenceIds: references.slice(1).map((ref) => ref.id) });

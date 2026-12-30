@@ -352,6 +352,9 @@ export function applyRecordRenderPin(cfg, sources, availableBackends = null) {
 // MODE_LABELS already holds and grow a branch per backend.
 export const modeLabel = (mode) => MODE_LABELS[mode] || mode || '';
 
+/** The backends one record or render can be pinned to, after the `''` choice named `autoLabel` that pins none. */
+export const imagePinOptions = (autoLabel) => [{ value: '', label: autoLabel }, ...IMAGE_PIN_MODES.map((mode) => ({ value: mode, label: modeLabel(mode) }))];
+
 // True when a mode can run image-to-image.
 export const isI2iCapableMode = (mode) => I2I_CAPABLE_MODES.includes(mode);
 

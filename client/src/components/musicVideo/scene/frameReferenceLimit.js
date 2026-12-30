@@ -4,8 +4,8 @@ import {
 } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { musicVideoGreyboxReferences } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 
-/** A conditional preview: the server still resolves the actual renderer at submission. */
-export default function SceneFrameReferenceLimitNotice({ project, scene, castMedia, greybox, sourceImageId = null }) {
+/** What a Codex frame render leaves out, or null. A conditional preview: the server still resolves the actual renderer at submission. */
+export function frameReferenceLimitNotice({ project, scene, castMedia, greybox, sourceImageId = null }) {
   const auto = !Array.isArray(scene.frameReferenceIds);
   const greyboxFiles = musicVideoGreyboxReferences(greybox).map((ref) => ref.imageId);
   const choices = musicVideoConditioningReferences(project, scene, castMedia, greybox, { limit: MUSIC_VIDEO_MAX_REFERENCE_CHOICES + greyboxFiles.length });
@@ -38,9 +38,8 @@ export default function SceneFrameReferenceLimitNotice({ project, scene, castMed
   const labels = [...omitted.map((ref) => ref.label || ref.role || ref.imageId),
     ...omittedStyles.map((ref) => `mood-board image ${ref.imageId}`)];
   if (!labels.length) return null;
-  return (
-    <p role="status" className="text-xs text-port-warning">
-      If this frame uses Codex, its {capacity}-image limit leaves out: {labels.join(', ')}.
-    </p>
-  );
+  return {
+    id: 'codex-limit', role: 'status', tone: 'warning',
+    text: `If this frame uses Codex, its ${capacity}-image limit leaves out: ${labels.join(', ')}.`,
+  };
 }

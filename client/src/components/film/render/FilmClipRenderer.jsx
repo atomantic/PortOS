@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import useVideoContext from '../../../hooks/useVideoContext.js';
 import { filmClipLaneOptions, filmClipModelOptions } from '../../../lib/filmClipLanes.js';
-import { RenderOnSelect, RenderOptionSelect } from '../../media/RenderOnSelect.jsx';
+import ShotRenderer from '../../shotStudio/ShotRenderer.jsx';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 
 const LANES = filmClipLaneOptions();
@@ -26,30 +26,20 @@ export function useFilmClipRenderer(enabled = true) {
 export default function FilmClipRenderer({ target, label, disabled = false, onPick }) {
   const id = useId();
   const { lane, model, models, available, error, retry, pickLane, setModel } = target;
-  const options = LANES.filter(option => available?.includes(option.id)).map(option => ({ value: option.id, label: option.label }));
-  const choose = value => { pickLane(value); onPick?.(value); };
   if (error) return <ListLoadError what="video renderers" error={error} onRetry={retry} />;
+  const options = LANES.filter(option => available?.includes(option.id)).map(option => ({ value: option.id, label: option.label }));
   const placeholder = !available ? 'Loading renderers…' : options.length ? 'Choose a renderer' : 'No video renderers';
   return (
-    <>
-      {label ? (
-        <RenderOptionSelect id={id} label={label} value={lane} onChange={choose} disabled={disabled || !options.length}>
-          <option value="">{placeholder}</option>
-          {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </RenderOptionSelect>
-      ) : (
-        <RenderOnSelect id={id} value={lane} onChange={choose} disabled={disabled || !options.length}
-          options={[{ value: '', label: placeholder }, ...options]} />
-      )}
-      {available?.includes(lane) && models && (
-        <RenderOptionSelect id={`${id}-model`} label="Model" value={model} onChange={setModel} disabled={disabled || !models.length}>
-          <option value="">{models.length ? 'Choose a model' : 'No image-to-video models'}</option>
-          {models.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-        </RenderOptionSelect>
-      )}
-      {lane === 'local' && available && !models.length && (
-        <span className="text-xs text-port-warning">No compatible local model takes a start frame. Choose another renderer.</span>
-      )}
-    </>
+    <ShotRenderer renderer={{
+      id, label, value: lane, disabled: disabled || !options.length, options: [{ value: '', label: placeholder }, ...options],
+      onChange: value => { pickLane(value); onPick?.(value); },
+      settings: [available?.includes(lane) && models && {
+        id: `${id}-model`, label: 'Model', value: model, disabled: !models.length, onChange: setModel,
+        options: [{ value: '', label: models.length ? 'Choose a model' : 'No image-to-video models' }, ...models.map(option => ({ value: option.id, label: option.label }))],
+      }],
+      notices: [lane === 'local' && available && !models.length && {
+        id: 'no-model', tone: 'warning', text: 'No compatible local model takes a start frame. Choose another renderer.',
+      }],
+    }} />
   );
 }

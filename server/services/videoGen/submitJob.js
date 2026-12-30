@@ -159,7 +159,7 @@ async function prepareVideoSubmissionInputs(body, uploads, inputs) {
       else {
         const { model, modelId } = await resolveVideoModelSelection(body.modelId);
         // A model that cannot hear the song still renders the shot as an image clip;
-        // the shot card's clip references note says so (SceneClipReferences.jsx).
+        // the shot card's clip references note says so (clipReferences.js).
         if (!supportsSourceAudioWindow(model)) {
           console.log(`⏭️ ${model?.name || modelId || 'Local model'} hears no song audio; rendering ${body.musicVideo.sceneId} without its song window`);
           body = { ...body, mode: 'image', _suppliedAudio: false };

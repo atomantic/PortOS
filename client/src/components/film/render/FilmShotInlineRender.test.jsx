@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import FilmShotInlineRender from './FilmShotInlineRender.jsx';
+import { FAL_IMAGE_MODEL_OPTIONS } from '../../../lib/imageGenBackends';
 import { FFMPEG_MISSING_MESSAGE } from '../../../../../server/lib/ffmpeg/missing.js';
 
 const mocks = vi.hoisted(() => ({
@@ -33,12 +34,8 @@ vi.mock('../../../services/apiMediaJobs.js', () => ({ collectPaidMediaJob }));
 vi.mock('../../../services/apiImageVideo', () => ({
   getVideoGenModelContext: mocks.getVideoGenModelContext,
 }));
-vi.mock('../../imageGen/RecordRenderPinRow', () => ({
-  default: ({ onChange }) => (
-    <button type="button" onClick={() => onChange({ imageMode: 'fal', imageModelId: 'flux-pro' })}>
-      Pick fal still
-    </button>
-  ),
+vi.mock('../../../hooks/useFalImageCatalog.js', () => ({
+  useFalImageCatalog: () => ({ models: [], bundled: true, stale: true, truncated: false, refresh: () => Promise.resolve() }),
 }));
 vi.mock('../../imageGen/GalleryImagePicker.jsx', () => ({
   default: ({ open, onSelect }) => (open ? <button type="button" onClick={() => onSelect({ filename: 'gallery.png' })}>Gallery picture</button> : null),
@@ -385,14 +382,16 @@ describe('A shot\'s own references, end frame and loop', () => {
     const saved = (revision) => ({ ...REVISION, finishing: { revision } });
     const { rerender } = render(<FilmShotInlineRender {...props} revision={saved(1)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Pick fal still' }));
+    const model = FAL_IMAGE_MODEL_OPTIONS[0].id;
+    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'fal' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: model } });
     await waitFor(() => expect(mocks.previewFilmStills).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ mode: 'fal' }), { silent: true }));
     const before = mocks.previewFilmStills.mock.calls.length;
     rerender(<FilmShotInlineRender {...props} revision={saved(1)} blocked="Saving shot settings…" />);
     expect(screen.getByRole('button', { name: 'Queue still' })).toBeDisabled();
     rerender(<FilmShotInlineRender {...props} revision={saved(2)} />);
     await waitFor(() => expect(mocks.previewFilmStills.mock.calls.length).toBeGreaterThan(before));
-    expect(mocks.previewFilmStills).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ mode: 'fal', model: 'flux-pro' }), { silent: true });
+    expect(mocks.previewFilmStills).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ mode: 'fal', model }), { silent: true });
   });
 
   it('edits the take on screen beside the render buttons, once the draft is saved', async () => {

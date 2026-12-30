@@ -1,7 +1,5 @@
-import LtxVideoDecoderSelect from '../../videoGen/LtxVideoDecoderSelect.jsx';
 import { Suspense, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Activity, Clapperboard, Eraser, Maximize2, RefreshCw, Scissors, Shuffle, Video } from '../../icons';
+import { Maximize2 } from '../../icons';
 import { musicVideoUpscaleSettings } from '../../../../../server/lib/musicVideo/musicVideoUpscale.js';
 import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { trimMusicVideoClipToShot } from '../../../services/apiMusicVideo.js';
@@ -10,20 +8,15 @@ import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import toast from '../../ui/Toast';
 import { shotDownloadBasis } from '../../../../../server/lib/musicVideo/musicVideoShotDownloadBasis.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { formatUsd } from '../../../lib/formatters.js';
-import { LTX_REFERENCES_MIN_FRAMES } from '../../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../../lib/videoResolution.js';
 import { sceneTakeList } from '../../../lib/musicVideoTakes.js';
 import { clipReversed } from '../../../lib/musicVideoLayers.js';
 import { offsetFramesAtPlayhead } from '../../../lib/musicVideoClipPlayhead.js';
-import CastGuidesRetry from '../cast/CastGuidesRetry.jsx';
 import PerformanceEvidence from './PerformanceEvidence.jsx';
-import SceneCameraControls from './SceneCameraControls.jsx';
+import SceneClipForm from './SceneClipForm.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';
 import VideoGifExport from '../../media/VideoGifExport.jsx';
-import SceneClipReferences from './SceneClipReferences.jsx';
-import { FRAME_AS_REFERENCE_BACKENDS } from './sceneCardRenderPlan.js';
 import SceneClipTiming from './SceneClipTiming.jsx';
 import ScreenTravelSelect from '../../media/ScreenTravelSelect.jsx';
 import SceneFinalApproval from './SceneFinalApproval.jsx';
@@ -31,18 +24,12 @@ import SceneFrameFit from './SceneFrameFit.jsx';
 import SceneImageEffect from './SceneImageEffect.jsx';
 import ScenePicturePreview from './ScenePicturePreview.jsx';
 import ScenePoster from './ScenePoster.jsx';
-import SceneRenderInputs from './SceneRenderInputs.jsx';
-import SceneRenderTarget from './SceneRenderTarget.jsx';
-import SceneSequenceCoverage from './SceneSequenceCoverage.jsx';
-import SceneStoryboardClip from './SceneStoryboardClip.jsx';
 // Eager on purpose: lazy-loading it broke the shared song-clock audition in SceneCard.browser.test.js.
 import SceneTakeCompareModal from './SceneTakeCompareModal.jsx';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
-import SceneTimingPlan from './SceneTimingPlan.jsx';
-import SharedTakeOffers from '../SharedTakeOffers.jsx';
 import ShotDownload from '../shot/ShotDownload.jsx';
-import { ScenePromptField, SceneSpeakerField } from './ScenePromptField.jsx';
-import { CHECK_AGAIN_TITLE, PRIMARY_BUTTON, SECONDARY_BUTTON } from './sceneCardProps.js';
+import SceneSpeakerField from './SceneSpeakerField.jsx';
+import { SECONDARY_BUTTON } from './sceneCardProps.js';
 
 const VideoEraseDrawer = lazyWithReload(() => import('../../media/VideoEraseDrawer.jsx'));
 const VideoUpscaleDrawer = lazyWithReload(() => import('../../media/VideoUpscaleDrawer.jsx'));
@@ -132,111 +119,6 @@ function SceneClipMediaPreview({
             {(scene.referenceImageId || sourceWindow?.referenceImageId) ? 'Still · no clip yet' : 'No clip yet'}
           </span>
         </div>
-      )}
-    </>
-  );
-}
-
-function SceneClipRenderControls({
-  scene, project, layer, fromSheet, renderPlan, media, actions, fieldId, clipPreview,
-  renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs,
-  clipReferenceSaveState, setClipReferenceSaveState, referenceTarget,
-  applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
-}) {
-  const {
-    renderLane, timing, performance, endFramePlan,
-    referenceBackend, referenceModel, storyboardDefault,
-    canUseLtxReferences, ltxReferencesGreyboxBlocked, ltxReferencesReason, useLtxReferences,
-    cardRequest, runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout,
-    frameOnly, referenceCapacity, previewRequest,
-    renderCost, tierChoices, showLtxVideoDecoder, ltxVideoDecoder,
-  } = renderPlan;
-  const clipReferences = (
-    <SceneClipReferences editStoredPicks={Boolean(referenceTarget)} project={project} scene={scene} castMedia={media.castMedia} startFrameLayout={startFrameLayout}
-      backend={referenceBackend} model={referenceModel} songAudio={cardRequest.songAudio.state === 'on'}
-      capacityOverride={useLtxReferences ? 8 : runwayEndFrameOn ? referenceCapacity : undefined}
-      endFrameBlocksReferences={endFrameBlocksReferences} ltxReferencesOff={canUseLtxReferences && !useLtxReferences}
-      onEditLocal={actions.onEditLocal} onSave={actions.onSave}
-      saveState={clipReferenceSaveState} onSaveState={setClipReferenceSaveState} />
-  );
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        <SceneRenderTarget id={fieldId('render-on')} value={renderPick} onChange={setRenderPick} performance={performance}
-          options={renderOptions} onOptionsChange={setRenderOptions} scene={scene} scenes={project?.scenes}
-          models={media.videoModels} defaultModel={media.defaultVideoModel}
-          saved={media.falVideoSettings || {}} minFrames={useLtxReferences ? LTX_REFERENCES_MIN_FRAMES : null} />
-        {showLtxVideoDecoder && (
-          <LtxVideoDecoderSelect id={fieldId('video-decoder')} value={ltxVideoDecoder}
-            onChange={(value) => setRenderInputs((prev) => ({ ...prev, ltxVideoDecoder: value }))} />
-        )}
-        {renderCost && !tierChoices && <span className="text-[11px] text-port-text-muted">{renderCost}</span>}
-      </div>
-      {layer === 'footage' && canUseLtxReferences && (
-        <label className="flex items-center gap-2 text-xs text-port-text-muted">
-          <input type="checkbox" checked={useLtxReferences} disabled={ltxReferencesGreyboxBlocked}
-            onChange={(event) => setRenderInputs((prev) => ({
-              ...prev, ltxReferences: event.target.checked,
-              ...(event.target.checked ? { songAudio: false, endFrame: false } : {}),
-            }))} />
-          Use LTX reference images (Ingredients adapter; 5s minimum; no song audio or end frame)
-        </label>
-      )}
-      {useLtxReferences && !ltxReferencesGreyboxBlocked && (
-        <p className="text-xs text-port-text-muted">
-          For a 1–4s clip, turn off LTX reference images and pick a shorter Clip length. The opening frame still guides the render.
-        </p>
-      )}
-      {ltxReferencesReason && <p className="text-xs text-port-text-muted">{ltxReferencesReason}</p>}
-      {canUseLtxReferences && ltxReferencesGreyboxBlocked && (
-        <p className="text-xs text-port-text-muted">Clear the greybox reference to use LTX reference images.</p>
-      )}
-      {layer === 'footage' && referenceBackend === 'grok' && !storyboardDefault && scene.referenceImageId && (
-        <label className="flex items-center gap-2 text-xs text-port-text-muted">
-          <input type="checkbox" checked={startFrameLayout}
-            onChange={(event) => setRenderInputs((prev) => ({ ...prev, startFrameLayout: event.target.checked }))} />
-          Start frame for layout only (its people take the clip references' looks; the clip may not open on it exactly)
-        </label>
-      )}
-      {layer === 'footage' && FRAME_AS_REFERENCE_BACKENDS.has(referenceBackend) && !performance && scene.referenceImageId && (
-        <label className="flex items-center gap-2 text-xs text-port-text-muted">
-          <input type="checkbox" checked={frameOnly}
-            onChange={(event) => setRenderInputs((prev) => ({ ...prev, frameRoute: event.target.checked ? 'image' : undefined }))} />
-          {frameOnly
-            ? 'Image-to-video from the start frame (clip references left out)'
-            : 'Route: start frame sent as the first reference image when the shot has clip references; tick for plain image-to-video'}
-        </label>
-      )}
-      {layer === 'footage' && (referenceTarget ? createPortal(clipReferences, referenceTarget) : clipReferences)}
-      {/* The clip prompt sits under the clip's references, like each frame's prompt under its frame. */}
-      {layer === 'footage' && (
-        <ScenePromptField scene={scene} layer={layer} fromSheet={fromSheet} fieldId={fieldId}
-          applyPatch={applyPatch} markDirty={markDirty} clearDirty={clearDirty} saveIfDirty={saveIfDirty}
-          onEditLocal={actions.onEditLocal} onSave={actions.onSave} />
-      )}
-      {/* The camera move sits with the clip prompt and shows the text it adds to it. */}
-      {layer === 'footage' && (
-        <SceneCameraControls scene={scene} fieldId={fieldId} onEditLocal={actions.onEditLocal} onSave={actions.onSave}
-          adds={cardRequest.promptAdditions.find((item) => item.id === 'camera-move')?.text || null} />
-      )}
-      {!isPreMusicShot(scene) && <SceneTimingPlan timing={timing} lipSyncBackend={renderLane} />}
-      {layer === 'footage' && (
-        <SceneRenderInputs id={fieldId('inputs')} request={previewRequest}
-          onChange={(patch) => setRenderInputs((prev) => ({
-            ...prev, ...patch,
-            ...(patch.songAudio === true || patch.endFrame === true ? { ltxReferences: false } : {}),
-          }))}
-          previewBody={renderPlan.clipPreviewBody} preview={clipPreview} />
-      )}
-      {layer === 'footage' && scene.coverage === 'sequence' && <SceneSequenceCoverage project={project} scene={scene} />}
-      {layer === 'footage' && (
-        <SharedTakeOffers scenes={project?.scenes || []} sceneId={scene.sceneId}
-          onSave={(sceneId, patch) => { actions.onEditLocal(sceneId, patch); return saveShot(sceneId, patch); }} />
-      )}
-      {endFramePlan.endImageId && (
-        <p className={`text-[11px] ${endFramePlan.used ? 'text-port-text-muted' : 'text-port-warning'}`} data-testid="end-frame-plan">
-          {endFramePlan.used ? 'The clip ends on the end frame.' : `${endFramePlan.reason}.`}
-        </p>
       )}
     </>
   );
@@ -332,107 +214,6 @@ function useShotErase({ project, scene, media, takes }) {
   return { canErase, pending, disabled, openErase, drawer };
 }
 
-function SceneClipActionBar({
-  scene, layer, sourceWindow, renderPlan, media, takes, actions,
-  applyPatch, generateVideo, generateStoryboardClip, withFrameTarget, setSwapKind, upscale, erase, trimToShot,
-}) {
-  const {
-    storyboardDefault, storyboardRefusal, tierChoices, tierPriced,
-    renderBlocked, sendingClip, videoRefusal, performance, capability,
-    renderCost, performanceBlocked, clipJobs, guidesFailed,
-  } = renderPlan;
-  const renderTitle = videoRefusal || (performance
-    ? `${capability.style === 'music' ? "Animate this scene's frame to the song" : "Lip-sync this scene's frame to the song"} via ${capability.label} — ${renderCost}`
-    : "Render this shot's clip from its still");
-
-  return (
-    <>
-      {/* Render and the other ways to fill the shot, under all its prompts and settings. */}
-      <div className="flex flex-wrap items-center gap-2" data-testid="clip-actions">
-        {storyboardDefault && (
-          <SceneStoryboardClip refusal={storyboardRefusal} generatingFrame={!!media.generatingFrame}
-            onClip={generateStoryboardClip} onStill={actions.onGenerateFrame && !sourceWindow ? () => {
-              const options = withFrameTarget(null);
-              if (options) actions.onGenerateFrame(scene, options);
-              else actions.onGenerateFrame(scene);
-            } : null} />
-        )}
-        {media.hasPaidClip && !media.generatingVideo && (
-          <button type="button" onClick={() => actions.onCollectVideo(scene)} className={SECONDARY_BUTTON} title={CHECK_AGAIN_TITLE}>
-            <RefreshCw size={14} aria-hidden="true" /> Check again (no new charge)
-          </button>
-        )}
-        {!storyboardDefault && tierChoices && tierChoices.map(({ tier, resolution, costUsd }) => (
-          <button key={tier} type="button" onClick={() => generateVideo(tier)} disabled={renderBlocked}
-            className={tier === 'final' ? PRIMARY_BUTTON : SECONDARY_BUTTON} data-testid={`render-${tier}`}
-            title={videoRefusal || `Render this shot's clip as a ${tier} at ${resolution}`}>
-            {sendingClip ? <Activity size={14} className="animate-spin" /> : <Video size={14} />}
-            {sendingClip ? 'Sending…' : `Render ${tier}`}
-            <span>{`${resolution}${tierPriced && costUsd != null ? ` · ${formatUsd(costUsd)}` : ''}`}</span>
-          </button>
-        ))}
-        {!storyboardDefault && !tierChoices && (
-          <button onClick={() => generateVideo()} disabled={renderBlocked} className={PRIMARY_BUTTON} title={renderTitle}>
-            {sendingClip ? <Activity size={14} className="animate-spin" /> : <Video size={14} />}
-            {sendingClip ? 'Sending…' : `Render${scene.videoHistoryId || clipJobs.length ? ' again' : ''}`}
-          </button>
-        )}
-        {upscale?.canUpscale && (
-          <button type="button" className={SECONDARY_BUTTON} disabled={upscale.disabled} onClick={upscale.openUpscale}>
-            <Maximize2 size={14} aria-hidden="true" /> {upscale.pending ? 'Opening upscale…' : 'Upscale'}
-          </button>
-        )}
-        {trimToShot?.canTrim && (
-          <button type="button" className={SECONDARY_BUTTON} disabled={trimToShot.disabled} onClick={trimToShot.trim}
-            title="Cut this clip to the frames the shot plays (offset, length and speed), so an upscale pays only for those. The full clip stays as a take.">
-            {trimToShot.trimming ? <Activity size={14} className="animate-spin" aria-hidden="true" /> : <Scissors size={14} aria-hidden="true" />}
-            {trimToShot.trimming ? 'Trimming…' : 'Trim to shot'}
-          </button>
-        )}
-        {erase?.canErase && (
-          <button type="button" className={SECONDARY_BUTTON} disabled={erase.disabled} onClick={erase.openErase}
-            title="Paint over an unwanted object in this clip and erase it without re-rendering the shot">
-            <Eraser size={14} aria-hidden="true" /> {erase.pending ? 'Opening eraser…' : 'Erase object'}
-          </button>
-        )}
-        {actions.onPlacePoolItem && (
-          <button type="button" onClick={() => setSwapKind('video')} disabled={takes.busy} className={SECONDARY_BUTTON}
-            title="Pick a clip made for this video that no shot uses: this shot's other takes, other shots', or the floor">
-            <Shuffle size={14} /> Swap from unused
-          </button>
-        )}
-        {scene.videoHistoryId && media.canContinueShot && (
-          <button onClick={() => actions.onContinueVideo(scene)} disabled={media.settingsSaving || !!media.generatingVideo}
-            className={SECONDARY_BUTTON}
-            title="Native-extend this clip from its final latent frames and attach the longer result to this scene">
-            <Video size={14} /> Continue shot
-          </button>
-        )}
-        {actions.onImportClipTake && (
-          <button type="button" onClick={() => actions.onImportClipTake(scene)} disabled={takes.busy} className={SECONDARY_BUTTON}
-            title="Pick an existing clip from the gallery (e.g. made in an external tool) as a take">
-            <Clapperboard size={14} /> Import clip take
-          </button>
-        )}
-      </div>
-      {/* Why Render is off, on the card itself: a tooltip never shows on a phone. */}
-      {videoRefusal && videoRefusal !== performanceBlocked && layer === 'footage' && !storyboardDefault && (
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-port-warning" data-testid="render-refusal">
-          <span>{videoRefusal}</span>
-          {sourceWindow && (
-            <button type="button" className={SECONDARY_BUTTON} onClick={() => applyPatch({ sourceTake: null })}>
-              Use its own clip
-            </button>
-          )}
-        </div>
-      )}
-      {guidesFailed && actions.onReloadCastMedia && layer === 'footage' && !storyboardDefault && (
-        <CastGuidesRetry onRetry={actions.onReloadCastMedia} consequence="this clip" />
-      )}
-    </>
-  );
-}
-
 /**
  * Clip/Picture tab section of SceneCard: picture preview or clip playback/takes/approval,
  * renderer & reference controls, clip prompt, timing plan, and render action buttons.
@@ -502,20 +283,12 @@ export default function SceneVideoTakesSection({
           <SceneSpeakerField scene={scene} performance={renderPlan.performance} fieldId={fieldId}
             onEditLocal={actions.onEditLocal} onSave={actions.onSave}
             setSpeakerDirty={setSpeakerDirty} setSpeakerSaving={setSpeakerSaving} />
-          <SceneClipRenderControls clipPreview={clipPreview}
-            scene={scene} project={project} layer={layer} fromSheet={fromSheet}
-            renderPlan={renderPlan} media={media} actions={actions} fieldId={fieldId}
-            renderPick={renderPick} setRenderPick={setRenderPick}
-            renderOptions={renderOptions} setRenderOptions={setRenderOptions} setRenderInputs={setRenderInputs}
-            clipReferenceSaveState={clipReferenceSaveState} setClipReferenceSaveState={setClipReferenceSaveState} referenceTarget={referenceTarget}
-            applyPatch={applyPatch} markDirty={markDirty} clearDirty={clearDirty} saveIfDirty={saveIfDirty} saveShot={saveShot}
-          />
-          <SceneClipActionBar
-            scene={scene} layer={layer} sourceWindow={sourceWindow} renderPlan={renderPlan}
-            media={media} takes={takes} actions={actions} applyPatch={applyPatch}
-            generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip}
-            withFrameTarget={withFrameTarget} setSwapKind={setSwapKind} upscale={upscale} erase={erase} trimToShot={trimToShot}
-          />
+          <SceneClipForm scene={scene} project={project} layer={layer} fromSheet={fromSheet} sourceWindow={sourceWindow} renderPlan={renderPlan}
+            media={media} takes={takes} actions={actions} fieldId={fieldId} clipPreview={clipPreview} referenceTarget={referenceTarget}
+            inputs={{ renderPick, setRenderPick, renderOptions, setRenderOptions, setRenderInputs, clipReferenceSaveState, setClipReferenceSaveState }}
+            editing={{ applyPatch, markDirty, clearDirty, saveIfDirty }} saveShot={saveShot}
+            generateVideo={generateVideo} generateStoryboardClip={generateStoryboardClip} withFrameTarget={withFrameTarget}
+            setSwapKind={setSwapKind} upscale={upscale} erase={erase} trimToShot={trimToShot} />
           {scene.videoHistoryId && <VideoGifExport key={scene.videoHistoryId} videoId={scene.videoHistoryId} title="Make a GIF from the selected source clip" />}
           {upscale.drawer}
           {erase.drawer}

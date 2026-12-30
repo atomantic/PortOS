@@ -4,10 +4,10 @@
 export const COMPACT_SELECT = 'min-w-0 max-w-full bg-port-bg border border-port-border rounded px-1 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50';
 
 /** The "Render on" choice. `onChange` receives the option value. */
-export function RenderOnSelect({ id, value, onChange, disabled = false, title, options, unavailable = null }) {
+export function RenderOnSelect({ id, label = 'Render on', value, onChange, disabled = false, title, options, unavailable = null }) {
   return (
     <span className="flex min-w-0 max-w-full flex-1 basis-48 items-center gap-1 sm:flex-initial">
-      <label htmlFor={id} className="shrink-0 text-xs">Render on</label>
+      <label htmlFor={id} className="shrink-0 text-xs">{label}</label>
       <select id={id} value={value} disabled={disabled} title={title}
         onChange={(e) => onChange(e.target.value)}
         className={`${COMPACT_SELECT} flex-1`}>
