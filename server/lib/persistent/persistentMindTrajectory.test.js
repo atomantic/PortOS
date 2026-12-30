@@ -98,6 +98,14 @@ describe('assemblePersistentMindContext', () => {
     expect(context.chars).toBeLessThanOrEqual(1_000);
   });
 
+  it('reports the clamped budget it enforced as maxChars', () => {
+    const base = { identity: 'Resident mind', instructions: 'Stay grounded.' };
+    expect(assemblePersistentMindContext({ ...base, maxChars: 12_902 }).maxChars).toBe(12_902);
+    expect(assemblePersistentMindContext({ ...base, maxChars: 500 }).maxChars).toBe(1_000);
+    expect(assemblePersistentMindContext({ ...base, maxChars: 999_999 }).maxChars).toBe(100_000);
+    expect(assemblePersistentMindContext(base).maxChars).toBe(PERSISTENT_MIND_TRAJECTORY_LIMITS.maxContextChars);
+  });
+
   it('labels a partial bundle import even when no group finished', () => {
     const events = [
       event({ eventId: 'partial', sequence: 1, kind: 'mind.bundle.applied', data: { appliedGroups: [], importedMemoryCount: 1, partial: true } }),

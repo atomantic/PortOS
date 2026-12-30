@@ -827,6 +827,8 @@ export function assemblePersistentMindContext({
     text: final.text,
     outputFeedbackIds: feedback.ids,
     chars: final.text.length,
+    // The clamped budget this assembly enforced, so callers report the real cap.
+    maxChars: cap,
     approximateTokens: Math.ceil(final.text.length / 4),
     summaryState,
     coverageGap,

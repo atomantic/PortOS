@@ -33,6 +33,8 @@ import {
 } from './persistentMindRuntime.js';
 
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
+import { assemblePersistentMindContext } from '../../lib/persistent/persistentMindTrajectory.js';
+import { readPersistentMindVisibility } from './persistentMindVisibility.js';
 
 describe('persistent mind runtime telemetry', () => {
   beforeEach(() => {
@@ -206,6 +208,51 @@ describe('persistent mind runtime telemetry', () => {
       maxChars: 110_592,
     });
     expect(runtime.context.maxChars).toBe(110_592);
+  });
+
+  it('reports the budget a real assembled context enforced, without re-resolving the budget', async () => {
+    const context = assemblePersistentMindContext({
+      identity: 'Resident mind',
+      instructions: 'Stay grounded.',
+      maxChars: 12_902,
+    });
+    expect(context.maxChars).toBe(12_902);
+
+    const runtime = await inspectPersistentMindRuntime({
+      state: { activeTurn: null },
+      profile: { providerId: 'ollama', model: 'qwen3' },
+      provider: { id: 'ollama', endpoint: 'http://localhost:11434/v1' },
+      context,
+    });
+
+    expect(runtime.context.maxChars).toBe(12_902);
+    expect(runtime.context.chars).toBe(context.chars);
+    expect(mocks.resolvePersistentMindPromptBudget).not.toHaveBeenCalled();
+    expect(mocks.preparePersistentMindContext).not.toHaveBeenCalled();
+  });
+
+  it('computes visibility pressure against the assembled budget rather than the 32000 default', async () => {
+    const context = assemblePersistentMindContext({
+      identity: 'Resident mind',
+      instructions: 'i'.repeat(11_000),
+      maxChars: 12_902,
+    });
+    // 0.75 of the budget is "elevated"; the same text is "nominal" against 32000.
+    expect(context.chars / 12_902).toBeGreaterThanOrEqual(0.75);
+    expect(context.chars / 32_000).toBeLessThan(0.75);
+
+    const visibility = await readPersistentMindVisibility({
+      root: {},
+      state: { activeTurn: null },
+      profile: { providerId: 'codex', model: 'example-model' },
+      provider: { id: 'codex' },
+      context,
+      apps: [],
+      runtime: undefined,
+      now: 0,
+    });
+
+    expect(visibility.runtime.context).toMatchObject({ maxChars: 12_902, pressure: 'elevated' });
   });
 
   it('falls back to the default trajectory maxContextChars when the prompt budget is null or non-positive', async () => {
