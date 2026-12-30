@@ -4,7 +4,7 @@
  * One rule for two callers that must never disagree: the provider list decorates each record with `canAddTuiMode` (the card offers the action) and `POST /api/providers/:id/modes/tui` refuses on the same verdict (gating button and endpoint on different expressions makes a card advertise a rejected action).
  */
 
-import { harnessForProvider, harnessRecipe, harnessSupportsMode } from './providerHarnesses.js';
+import { harnessForProvider, harnessSupportsMode } from './providerHarnesses.js';
 import { modeSiblingId, providerModeGroups } from '../aiToolkit/internal/providerModes.js';
 
 /**
@@ -47,10 +47,31 @@ export function tuiModeAddition(provider, providers = [], executionModes = null)
     return refuse(409, 'TUI_MODE_EXISTS', `A provider with the ID “${siblingId}” already exists.`);
   }
 
-  return { ok: true, args: tuiSiblingArgs(harness) };
+  return { ok: true, args: tuiArgsForCliRecord(provider, harness) };
 }
 
-/** The argv a freshly minted TUI sibling starts with: from the harness recipe's proven interactive line for programs PortOS ships a row for; an unknown harness gets `[]` rather than a guess. */
-function tuiSiblingArgs(harness) {
-  return [...(harnessRecipe(harness?.id)?.modes?.tui?.args || [])];
+/**
+ * The argv a TUI sibling of a CLI `record` runs with: the harness recipe's
+ * interactive argv, plus the endpoint flags a binding owns (Pi's
+ * `--provider <name>`). Shared by `tuiModeAddition` and the preset builder so
+ * the two TUI-minting paths cannot drift.
+ *
+ * Owned pairs are found by flag, not position, because the user may have edited
+ * the stored args. Every other CLI flag (`--print`, `--verbose`) stays behind.
+ * An unknown harness gets `[]` rather than a guess.
+ *
+ * @param {object|null|undefined} record - a CLI record
+ * @param {object|null|undefined} harness - the `PROVIDER_HARNESSES` row for it
+ * @returns {string[]} a fresh array
+ */
+export function tuiArgsForCliRecord(record, harness) {
+  const args = Array.isArray(record?.args) ? record.args : [];
+  const ownedFlags = new Set((harness?.bindings || [])
+    .filter(binding => binding.baseUrl?.via === 'piProvider')
+    .map(binding => binding.baseUrl.flag));
+  const owned = [...ownedFlags].flatMap((flag) => {
+    const at = args.indexOf(flag);
+    return at >= 0 && at + 1 < args.length ? [flag, args[at + 1]] : [];
+  });
+  return [...(harness?.recipe?.modes?.tui?.args || []), ...owned];
 }

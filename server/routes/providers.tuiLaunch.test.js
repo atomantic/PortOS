@@ -222,3 +222,18 @@ describe('POST /api/providers/:id/modes/tui', () => {
     expect(flagged).toEqual(['my-agent']);
   });
 });
+
+describe('POST /api/providers/:id/modes/tui keeps Pi’s provider binding', () => {
+  it('mints the Pi TUI sibling with --provider <name> intact', async () => {
+    const piCli = {
+      id: 'pi-cli-nvidia-nim', name: 'Pi NVIDIA', type: 'cli', command: 'pi',
+      args: ['--print', '--approve', '--provider', 'nvidia'], envVars: {},
+    };
+    const createProviderTuiMode = vi.fn().mockResolvedValue({ id: 'pi-cli-nvidia-nim-tui', type: 'tui', command: 'pi' });
+    const app = appWith({ ...listing([piCli]), createProviderTuiMode });
+
+    const res = await request(app).post('/api/providers/pi-cli-nvidia-nim/modes/tui');
+    expect(res.status).toBe(201);
+    expect(createProviderTuiMode).toHaveBeenCalledWith('pi-cli-nvidia-nim', { args: ['--approve', '--provider', 'nvidia'] });
+  });
+});

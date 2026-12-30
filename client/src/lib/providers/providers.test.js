@@ -67,7 +67,7 @@ import {
   modelOptionLabel,
 } from './providerContextWindows.js';
 import { isKimiProvider } from './providerTypes.js';
-import { supportsModelRefresh } from './providerReadiness.js';
+import { supportsModelRefresh, credentialSource, providerCardState, PROVIDER_CARD_STATE } from './providerReadiness.js';
 // Use the server decorator to test the shipped catalog's actual refresh derivation.
 import { withRefreshCapabilityList } from '../../../../server/lib/aiToolkit/internal/modelFetchers.js';
 import * as serverProviderModels from '../../../../server/lib/provider/providerModels.js';
@@ -212,6 +212,26 @@ describe('generationControlsFor', () => {
     ['OpenCode Atlara', { id: 'opencode-atlara', type: 'tui', command: 'opencode', gatewayBacked: 'atlara' }, { temperature: true, topP: true, thinking: false }],
     ['cloud API provider', { id: 'anthropic', type: 'api', endpoint: 'https://api.anthropic.com/v1' }, null],
     ['vendor CLI', { id: 'claude-code', type: 'cli', command: 'claude' }, null],
+    // Codex, Hermes and Pi never read temperature, top_p or thinking from the
+    // provider record (no harness branch in server/lib/cliChildEnv.js or
+    // opencodeConfig.js), so a local or gateway record must not offer them.
+    ['shipped Codex Ollama', SHIPPED_PROVIDERS.providers['codex-ollama'], null],
+    ['shipped Codex LM Studio', SHIPPED_PROVIDERS.providers['codex-lmstudio'], null],
+    ['materialized Hermes on Ollama', { id: 'hermes.cli@ollama', type: 'cli', command: 'hermes', ollamaBacked: true }, null],
+    ['materialized Pi on a hosted gateway', { id: 'pi.cli@nvidia-nim', type: 'cli', command: 'pi', gatewayBacked: 'nvidia-nim' }, null],
+    // OpenCode on a custom OpenAI-compatible service forwards temperature and
+    // top_p; the gateway-style posture (no thinking toggle) applies to it.
+    ['OpenCode custom OpenAI-compatible', { id: 'opencode.cli@custom-openai', type: 'cli', command: 'opencode', customOpenaiBacked: true }, { temperature: true, topP: true, thinking: false }],
+    // Direct API sampling is forwarded only from a local backend
+    // (apiGenerationOptions returns {} otherwise), so neither a hosted gateway
+    // nor a custom OpenAI-compatible endpoint offers controls.
+    ['direct API on a hosted gateway', { id: 'openrouter-api', type: 'api', gatewayBacked: 'openrouter' }, null],
+    ['direct API on a custom OpenAI-compatible service', { id: 'custom-openai-api', type: 'api', customOpenaiBacked: true, endpoint: 'https://models.example.test/v1' }, null],
+    // Plain OpenCode with no backend marker has no namespace for buildAgentGeneration to key on.
+    ['plain OpenCode', { id: 'opencode', type: 'tui', command: 'opencode' }, null],
+    // The Claude harness forwards a thinking signal only through the persisted
+    // ollamaBacked marker (cliChildEnv.js); an endpoint alone does not qualify.
+    ['Claude harness on an Ollama endpoint without the marker', { id: 'claude-ollama-endpoint', type: 'tui', command: 'claude', endpoint: 'http://127.0.0.1:11434' }, null],
   ])('%s', (_label, provider, expected) => {
     expect(generationControlsFor(provider)).toEqual(expected);
   });
@@ -980,6 +1000,30 @@ describe('knownProviderContextWindow', () => {
 
   it('returns null for non-process providers', () => {
     expect(knownProviderContextWindow({ id: 'codex', type: 'api', command: 'codex' })).toBeNull();
+  });
+});
+
+describe('a Codex preset on a third-party service or API-key billing', () => {
+  // The shape `GET /api/providers` publishes: secrets masked, markers kept.
+  const thirdParty = {
+    id: 'codex.cli@nvidia-nim', type: 'cli', command: 'codex', enabled: true, serviceId: 'nvidia-nim', gatewayBacked: 'nvidia-nim',
+    envVars: { OPENAI_BASE_URL: 'https://models.example.com/v1', OPENAI_API_KEY: '' }, secretEnvVars: ['OPENAI_API_KEY'],
+    models: ['vendor/model-a'], codexModelCatalog: { models: [{ id: 'gpt-5.4' }], error: null }, missingPrerequisites: [],
+  };
+
+  it("keeps the service's own models and key check", () => {
+    expect(resolveProviderModelOptions(thirdParty, '').models).toEqual(['vendor/model-a']);
+    expect(credentialSource(thirdParty)).toEqual({ kind: 'env', ref: 'OPENAI_API_KEY' });
+    const card = providerCardState(thirdParty, { codexAccount: { status: 'signed-out' } });
+    expect(card.state).toBe(PROVIDER_CARD_STATE.BLOCKED);
+    expect(card.missing.map((entry) => entry.code)).not.toContain('codexAccount');
+  });
+
+  it('claims no Codex window, leaving a local preset on its numCtx', () => {
+    const lmStudio = { id: 'codex-lmstudio', type: 'cli', command: 'codex', lmstudioBacked: true, numCtx: 32768 };
+    expect(resolveModelContextWindow(lmStudio, 'qwen3-32b').tokens).toBe(32768);
+    expect(knownProviderContextWindow(thirdParty)).toBeNull();
+    expect(knownProviderContextWindow({ type: 'cli', command: 'codex', codexAuthMode: 'api' })).toBeNull();
   });
 });
 

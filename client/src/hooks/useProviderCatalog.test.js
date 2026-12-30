@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import useProviderCatalog, { __resetProviderCatalogCache, invalidateProviderCatalog } from './useProviderCatalog.js';
+import { effortLevelsForProvider } from '../lib/providers/providerModels.js';
 
 const api = vi.hoisted(() => ({ getProviderCatalog: vi.fn(), createProviderPreset: vi.fn() }));
 vi.mock('../services/apiProviders.js', () => ({
@@ -100,6 +101,54 @@ describe('useProviderCatalog', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.effortLevelsFor('pi', 'nvidia/example')).toEqual(['low', 'medium']);
     expect(result.current.effortLevelsFor('pi', 'some-other-model')).toEqual(CATALOG.effortLevels.pi);
+  });
+
+  it('effortLevelsFor treats an explicit null per-model ladder as no effort control', async () => {
+    api.getProviderCatalog.mockResolvedValue({
+      ...CATALOG,
+      effortLevels: { antigravity: ['low', 'medium', 'high'] },
+      effortLevelsByModel: { antigravity: { 'claude-sonnet-4-6': null } },
+    });
+    const { result } = renderHook(() => useProviderCatalog());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.effortLevelsFor('antigravity', 'claude-sonnet-4-6')).toEqual([]);
+    // A server without the per-service field still answers from the harness maps.
+    expect(result.current.effortLevelsFor('antigravity', 'other', 'antigravity')).toEqual(['low', 'medium', 'high']);
+  });
+
+  it('gives a composed route its service ladders, in lookups and on the resolved record', async () => {
+    api.getProviderCatalog.mockResolvedValue({
+      ...CATALOG,
+      harnesses: [{ id: 'opencode', label: 'OpenCode', modes: ['cli'], enabled: true }],
+      services: [{ slug: 'nvidia-nim', label: 'NVIDIA NIM', enabled: true, catalog: { models: ['example', 'kimi-k3', 'fixed'] } }],
+      effortLevels: { opencode: null },
+      effortLevelsByModel: { opencode: {} },
+      effortLevelsByService: { opencode: { 'nvidia-nim': {
+        default: ['low', 'medium', 'high'], byModel: { 'kimi-k3': ['low', 'high', 'max'], fixed: null },
+      } } },
+    });
+    const { result } = renderHook(() => useProviderCatalog());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.effortLevelsFor('opencode', null, 'nvidia-nim')).toEqual(['low', 'medium', 'high']);
+    expect(result.current.effortLevelsFor('opencode', 'kimi-k3', 'nvidia-nim')).toEqual(['low', 'high', 'max']);
+    const ref = result.current.resolveRef('opencode.cli@nvidia-nim');
+    expect(effortLevelsForProvider(ref, 'example')).toEqual(['low', 'medium', 'high']);
+    expect(effortLevelsForProvider(ref, 'kimi-k3')).toEqual(['low', 'high', 'max']);
+    expect(effortLevelsForProvider(ref, 'fixed')).toBeNull();
+  });
+
+  it('gives a composed route with no model pick the ladder of the model it will run', async () => {
+    api.getProviderCatalog.mockResolvedValue({
+      ...CATALOG,
+      harnesses: [{ id: 'antigravity', label: 'Antigravity', modes: ['cli'], enabled: true }],
+      services: [{ slug: 'antigravity', label: 'Antigravity', enabled: true, catalog: { models: ['claude-sonnet-4-6', 'gemini-3.8-flash'] } }],
+      effortLevels: { antigravity: ['low', 'medium', 'high'] },
+      effortLevelsByModel: { antigravity: { 'claude-sonnet-4-6': null } },
+      effortLevelsByService: { antigravity: { antigravity: { default: null, byModel: { 'gemini-3.8-flash': ['low', 'medium', 'high'] } } } },
+    });
+    const { result } = renderHook(() => useProviderCatalog());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(effortLevelsForProvider(result.current.resolveRef('antigravity.cli@antigravity'), null)).toBeNull();
   });
 
   describe('resolveRef', () => {

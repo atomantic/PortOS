@@ -35,7 +35,7 @@ export async function loadMinimaxH3Runtime() {
   return { python: MINIMAX_H3_VENV_PYTHON, repoDir: MINIMAX_H3_REPO_DIR, revision: MINIMAX_H3_EXPECTED_REVISION };
 }
 
-export const MINIMAX_H3_IMAGE_SCRIPT = () => join(PATHS.root, 'scripts', 'ml', 'generate_minimax_h3_image.py');
+const MINIMAX_H3_IMAGE_SCRIPT = () => join(PATHS.root, 'scripts', 'ml', 'generate_minimax_h3_image.py');
 const hostProblem = ({ platform = process.platform, osRelease = release(), appleSilicon } = {}) => {
   if (platform !== 'darwin' || !(appleSilicon ?? isAppleSilicon())) return 'MiniMax H3-Image (MLX) requires an Apple Silicon Mac.';
   if (Number(osRelease.split('.')[0]) < 23) return 'MiniMax H3-Image (MLX) requires macOS 14 or later.';

@@ -12,8 +12,7 @@
  * no server twin.
  */
 
-import { isGatewayBackedProvider } from './providerGateways.js';
-import { isAntigravityProvider, isClaudeCommandProvider, isCodexSubscriptionProvider, isOllamaBackedProvider, hasLocalRuntimeMarker } from './providerTypes.js';
+import { isAntigravityProvider, isCodexSubscriptionProvider } from './providerTypes.js';
 import {
   antigravityBaseModels,
   bareLocalModelId,
@@ -29,6 +28,8 @@ import { collapseSplashModelAliases, splashLocalFileId, SPLASH_INKLING_ALIAS, SP
 import { localRuntimeKind, modelPinIsOffered } from '../../../../server/lib/modelPinMembership.js';
 import { isGenerationModel } from '../../../../server/lib/localModelHeuristics.js';
 import { extractBakedModel } from '../../../../server/lib/aiToolkit/internal/bakedModel.js';
+
+export { generationControlsFor } from '../../../../server/lib/provider/providerGenerationControls.js';
 
 export {
   CODEX_CONFIGURED_DEFAULT,
@@ -316,12 +317,14 @@ export const seedModelEffort = (provider, model, effort) => {
  */
 export const effortLevelsForProvider = (provider, model = null) => {
   if (!provider) return null;
-  const known = serverEffortLevelsForProvider(provider, model);
-  if (known || isAntigravityProvider(provider)) return known;
-  const modelLevels = model ? provider.effortLevelsByModel?.[model] : null;
-  if (Array.isArray(modelLevels)) return modelLevels.length ? modelLevels : null;
-  if (Array.isArray(provider.effortLevels)) return provider.effortLevels.length ? provider.effortLevels : null;
-  return null;
+  // With no model pick, a composed route runs its service's default model; only the published ladder knows which.
+  const servicePublishes = provider.composite === true && !model;
+  const known = servicePublishes ? null : serverEffortLevelsForProvider(provider, model);
+  if (known || (!servicePublishes && isAntigravityProvider(provider))) return known;
+  // A published per-model `null` means no effort control, not "use the default".
+  const byModel = provider.effortLevelsByModel;
+  const levels = model && byModel && Object.hasOwn(byModel, model) ? byModel[model] : provider.effortLevels;
+  return Array.isArray(levels) && levels.length ? levels : null;
 };
 
 /**
@@ -377,29 +380,4 @@ export const mergeProviderUpdate = (target, payload) => {
   }
   if (payload.models) payload.models = mergeModelLists(target.models, payload.models);
   return payload;
-};
-
-/**
- * Which default generation controls the provider editor should offer, or null: only local OpenAI-compatible backends (Ollama, llama.cpp, MTPLX,
- * vLLM, direct or via OpenCode) and hosted gateways (OrcaRouter, OpenRouter) qualify. Controls are reported separately because forwarding is uneven
- * (gateways have no thinking toggle; the Claude harness on Ollama takes ONLY a thinking signal). MIRROR of `THINKING_STYLE` / `buildAgentGeneration`
- * in server/lib/opencodeConfig.js and `apiGenerationOptions` in server/lib/aiToolkit/internal/generationOptions.js; keep in lockstep.
- * @param {object|null|undefined} provider
- * @returns {{temperature:boolean, topP:boolean, thinking:boolean}|null}
- */
-export const generationControlsFor = (provider) => {
-  const gateway = isGatewayBackedProvider(provider);
-  // LM Studio forwards temperature/top_p, but reasoning belongs to the LOADED model instance (THINKING_STYLE.lmstudio on the server: no toggle).
-  const lmstudio = provider?.lmstudioBacked === true;
-  const inkling = provider?.splashBacked === true || provider?.mkserveBacked === true;
-  const local = isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider);
-  if (!local && !gateway) return null;
-  if (isClaudeCommandProvider(provider)) {
-    // A Claude harness owns its sampling; only a thinking signal is forwardable, and only on Ollama (`MAX_THINKING_TOKENS=0` in server/lib/cliChildEnv.js).
-    return isOllamaBackedProvider(provider)
-      ? { temperature: false, topP: false, thinking: true }
-      : null;
-  }
-  // LM Studio joins the gateways in having no forwardable thinking signal.
-  return { temperature: true, topP: true, thinking: !gateway && !lmstudio && !inkling };
 };
