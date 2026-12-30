@@ -4,8 +4,8 @@
 # with the command in the lock header.
 #
 # ACE-Step is cloned from ace-step/ACE-Step at ACESTEP_PIN and installed with
-# `pip install --no-deps --no-build-isolation ~/.portos/acestep` after the lock
-# is installed. Dependencies match the foundation music generation stack with
+# `--no-deps --no-build-isolation` after the lock, from a staged copy that
+# declares the pins below. Dependencies match the foundation music generation stack with
 # OSV-clean pins (torch 2.15.0, transformers 5.22.2, diffusers 0.42.1,
 # accelerate 1.15.0, filelock >= 4.2.1, pillow 13.0.0).
 # Inference only: scripts/ml/generate_acestep.py runs ACEStepPipeline. Upstream also declares tensorboard,
