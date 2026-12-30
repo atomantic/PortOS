@@ -668,7 +668,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
   }, 30000);
 
   describe('a list that loads page by page', () => {
-    const leaveAndReturn = async (page, growthSteps) => {
+    const leaveAndReturn = async (page, growthSteps, { onBeforeReturn } = {}) => {
       const scroller = page.locator(paddedBody);
       await page.getByRole('link', { name: 'Paged list' }).click();
       await page.getByRole('heading', { name: 'Paged list' }).waitFor();
@@ -676,6 +676,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await page.getByRole('link', { name: 'Detail' }).click();
       await page.getByRole('heading', { name: 'Detail' }).waitFor();
       await page.evaluate(steps => { window.growthSteps = steps; }, growthSteps);
+      if (onBeforeReturn) await onBeforeReturn();
       await page.goBack();
       await page.getByRole('heading', { name: 'Paged list' }).waitFor();
       return scroller;
@@ -692,16 +693,19 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
 
     it('lets go 2 seconds after the last growth, and at once when the wheel turns', async () => {
       await withPage(async page => {
-        const scroller = await leaveAndReturn(page, 3);
+        const scroller = await leaveAndReturn(page, 3, {
+          onBeforeReturn: () => page.clock.install(),
+        });
+        await page.clock.runFor(1600);
         await growth(page, 3);
         const place = () => scroller.evaluate(element => element.scrollTop);
         const bottom = () => scroller.evaluate(element => element.scrollHeight - element.clientHeight);
         await expectScroll(page, paddedBody, await bottom());
         // Not reached: a script's scroll is put back while the place is still awaited, and stays afterwards.
-        await page.waitForTimeout(2500);
+        await page.clock.runFor(2500);
         await scroller.evaluate(element => { element.scrollTop = 100; });
-        await page.waitForTimeout(100);
-        expect(await place()).toBe(100);
+        await page.clock.runFor(100);
+        await expect.poll(place).toBe(100);
       }, { showScroll: true });
       await withPage(async page => {
         const scroller = await leaveAndReturn(page, 10);

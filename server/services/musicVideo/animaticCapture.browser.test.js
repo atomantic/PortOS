@@ -324,14 +324,16 @@ describe.skipIf(!canRun)('saved storyboard pixels in a real browser', () => {
   it('keeps a visible save waiting past the deadline for a frame, then refuses it once the tab hides', async () => {
     const { page } = state;
     onTestFinished(async () => {
+      await page.clock.resume();
       await page.reload();
       await page.waitForFunction(() => typeof window.show === 'function');
     });
     await show(project(), 1);
+    await page.clock.install();
     await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
     await page.getByRole('button', { name: 'Save frame', exact: true }).click();
     // Visible frames that have not arrived yet are slow, not a failed preview.
-    await page.waitForTimeout(2500);
+    await page.clock.runFor(2500);
     expect(await page.evaluate(() => window.captureErrors)).toEqual([]);
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });

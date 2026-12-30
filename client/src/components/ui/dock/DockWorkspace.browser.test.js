@@ -300,7 +300,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.route('**/api/voice/profiles/voice-1', route => route.fulfill({ json: { profile } }));
       await page.route('**/data/voice-profiles/voice-1/source/base.wav', route =>
         route.fulfill({ contentType: 'audio/wav', body: Buffer.from(stored.baseBase64, 'base64') }));
-      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=classic-midnight`);
       await page.getByText('Start with a voice').waitFor();
       await screenshot('empty');
       const button = name => page.getByRole('button', { name, exact: true });
@@ -407,7 +407,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
           return target.stream;
         };
       }, wav.toString('base64'));
-      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=lumen-glass-day`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/voices&theme=lumen-glass-day`);
       const button = name => page.getByRole('button', { name, exact: true });
       await button('Generate').click();
       const engine = page.getByLabel('Speech engine');
@@ -456,7 +456,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
       try {
         await wireRoutes(page);
-        await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=${theme}`, { waitUntil: 'networkidle' });
+        await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=${theme}`);
         await page.getByRole('heading', { level: 1, name: 'Example Short Film' }).waitFor();
         await page.getByRole('region', { name: 'Timeline' }).waitFor();
         await expect.poll(async () => page.evaluate(() => {
@@ -531,7 +531,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         return { height: bar.getBoundingClientRect().height, titleClipped: h1.scrollWidth - h1.clientWidth, titleWidth: h1.getBoundingClientRect().width, overlaps, names: boxes.map((b) => b.name) };
       });
 
-      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=classic-midnight`);
       await page.getByRole('img', { name: 'Frame' }).waitFor();
       const clean = await header();
       expect(clean.overlaps).toEqual([]);
@@ -580,7 +580,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
-      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=classic-midnight&sidebar=1`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=classic-midnight&sidebar=1`);
       await page.getByRole('region', { name: 'Timeline' }).waitFor();
       const layout = await page.evaluate(() => {
         const toolbar = document.querySelector('[role="group"][aria-label="Zoom"]').closest('.flex-wrap');
@@ -606,7 +606,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
-      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=lumen-glass-day`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/film/film-demo&theme=lumen-glass-day`);
       await page.getByRole('region', { name: 'Timeline' }).waitFor();
       await expect.poll(async () => page.evaluate(() => {
         const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);
@@ -690,7 +690,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     const page = await context.newPage();
     try {
       await wireRoutes(page);
-      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=classic-midnight`);
       const titleInput = page.getByRole('textbox', { name: 'Project', exact: true });
       await titleInput.waitFor();
 
@@ -741,7 +741,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
-      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=lumen-glass-day`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=lumen-glass-day`);
       await page.getByRole('region', { name: 'Mixer' }).waitFor();
       await expect.poll(async () => page.evaluate(() => {
         const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);
@@ -773,7 +773,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
-      await page.goto(`${fixture.origin}dock-test?route=${route}&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=${route}&theme=classic-midnight`);
       const arrange = page.getByRole('button', { name: `Arrange ${moved}` });
       await arrange.waitFor();
       const loads = () => page.evaluate(() => window.panelLoads);
@@ -856,7 +856,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
-      await page.goto(`${fixture.origin}dock-test?route=/dashboard-dock&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      await page.goto(`${fixture.origin}dock-test?route=/dashboard-dock&theme=classic-midnight`);
       await page.getByRole('tab', { name: 'System Health' }).waitFor();
       await expect.poll(async () => page.evaluate(() => {
         const rights = [...document.querySelectorAll('[data-pane-id]')].map((el) => el.getBoundingClientRect().right);

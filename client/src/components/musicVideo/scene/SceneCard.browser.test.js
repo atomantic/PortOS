@@ -342,8 +342,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
         scroller.scrollTop = 200;
         return scroller.getBoundingClientRect().top;
       });
-      await page.waitForTimeout(100);
-      expect((await header.boundingBox()).y).toBeCloseTo(top, 0);
+      await expect.poll(async () => (await header.boundingBox()).y).toBeCloseTo(top, 0);
       }
     } finally { await page.close(); }
   });
