@@ -84,6 +84,11 @@ describe('CosAgentPanel StatusPill placement', () => {
     // is left-2 (8px) capped at 256px wide, so it ends at x 264. Classes encode that math.
     expect(pill).toHaveClass('cos-wide:left-2', 'cos-wide:right-auto', 'cos-wide:max-w-[calc(100%-4rem)]', 'cos-wide:truncate');
     expect(collapse).toHaveClass('absolute', 'top-2', 'right-2', 'min-w-[44px]');
+    // The pill is absolute inside the content container; its 30px bottom edge must sit above
+    // the "Digital Assistant" eyebrow, which starts at that container's padding-top.
+    const container = pill.parentElement;
+    expect(container).toHaveClass('cos-wide:pt-10', 'cos-wide:pb-6');
+    expect(container).not.toHaveClass('cos-wide:py-6');
   });
 });
 
