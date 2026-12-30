@@ -38,6 +38,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _acestep_shims import install_acestep_shims  # noqa: E402
 from _runner_common import emit_result, heartbeat, log_stage, wav_duration_seconds  # noqa: E402
 
 
@@ -52,6 +53,7 @@ def _import_pipeline(runtime_dir):
     """
     if runtime_dir and os.path.isdir(runtime_dir) and runtime_dir not in sys.path:
         sys.path.insert(0, runtime_dir)
+    install_acestep_shims()
     try:
         from acestep.pipeline_ace_step import ACEStepPipeline  # type: ignore
         return ACEStepPipeline

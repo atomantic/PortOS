@@ -41,7 +41,7 @@ import { platform as osPlatform, arch as osArch } from 'node:os';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { promisify } from 'node:util';
 import { unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { hfChildEnv } from '../hfToken.js';
@@ -268,7 +268,11 @@ export const ENGINES = Object.freeze({
     resolvePython: resolveAcestepPython,
     venvDefault: ACESTEP_VENV_DEFAULT,
     installEnv: 'INSTALL_ACESTEP',
-    healthProbe: 'import torch; from acestep.pipeline_ace_step import ACEStepPipeline',
+    // The Apple Silicon lock omits packages upstream imports but never needs, so
+    // the probe installs the sidecar's stand-ins (scripts/ml/_acestep_shims.py).
+    healthProbe: 'import sys; sys.path.insert(0, r"' + dirname(ACESTEP_SCRIPT) + '"); '
+      + 'from _acestep_shims import install_acestep_shims; install_acestep_shims(); '
+      + 'import torch; from acestep.pipeline_ace_step import ACEStepPipeline',
     // ACE-Step is lyric-aware: the route/UI may send `lyrics`, threaded into the
     // sidecar as --lyrics. The other engines ignore lyrics (the flag gates UI).
     lyrics: true,
