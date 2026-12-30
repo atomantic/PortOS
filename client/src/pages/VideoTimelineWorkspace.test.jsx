@@ -257,7 +257,8 @@ it('does not start a clip whose metadata loads while the playhead is in its held
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   HTMLMediaElement.prototype.play.mockClear();
   fireEvent.loadedMetadata(video);
-  expect(video.currentTime).toBe(2);
+  // Inside the last frame before Out, which the export holds.
+  expect(video.currentTime).toBeCloseTo(1.999, 9);
   expect(HTMLMediaElement.prototype.play.mock.contexts).not.toContain(video);
 });
 
@@ -508,7 +509,7 @@ it('commits React state on segment boundary, hold-tail transition, pause, and se
   step(1200); // t = 4.2s
   expect(onRender).toHaveBeenCalled();
   expect(HTMLMediaElement.prototype.pause.mock.contexts).toContain(video);
-  expect(video.currentTime).toBe(2);
+  expect(video.currentTime).toBeCloseTo(1.999, 9);
 
   // Within held tail: zero React renders until Pause.
   onRender.mockClear();

@@ -90,7 +90,7 @@ export const segmentDuration = (segment) => {
 };
 
 // Seeking exactly to the trim's end would show the frame after it, which the export never plays.
-const REVERSE_SEEK_EPSILON_SEC = 0.001;
+const TRIM_END_EPSILON_SEC = 0.001;
 
 /** The source time where `within` project-seconds of a clip's trim end and the rest begins. */
 const clipSourceBoundaryAt = (segment, within) => {
@@ -105,7 +105,9 @@ const clipSourceBoundaryAt = (segment, within) => {
  */
 export const clipSourceTimeAt = (segment, within) => {
   const at = clipSourceBoundaryAt(segment, within);
-  return segment.reverse ? Math.max(segment.inSec, at - REVERSE_SEEK_EPSILON_SEC) : at;
+  return segment.reverse
+    ? Math.max(segment.inSec, at - TRIM_END_EPSILON_SEC)
+    : Math.min(at, Math.max(segment.inSec, segment.outSec - TRIM_END_EPSILON_SEC));
 };
 
 export const timelineDuration = (segments) => (segments || []).reduce((sum, s) => sum + segmentDuration(s), 0);

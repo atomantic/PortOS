@@ -58,7 +58,7 @@ export function resolveSourceRange({ clip, measuredSec = null, inSec = null, out
  */
 function shownSourceSec(segment, within, fps) {
   const at = clipSourceTimeAt(segment, within);
-  if (!fps) return Math.min(at, Math.max(segment.inSec, segment.outSec - 0.001));
+  if (!fps) return at;
   const last = Math.ceil(segment.outSec * fps - FRAME_SLACK) - 1;
   return Math.min(Math.floor(at * fps + FRAME_SLACK), last) / fps;
 }
