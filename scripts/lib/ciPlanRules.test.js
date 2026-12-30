@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { touchesClientLintConfig, touchesLintConfig } from '../run-ci-lint.js';
+import { collectPlanInputs } from './ciPlanInputs.js';
 import { FULL_TRIGGER_RULES } from './ciPlanRiskRules.js';
 import {
   EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH, getAlwaysRunTests,
@@ -10,6 +11,8 @@ import {
 } from './ciPlanRules.js';
 import { pythonLintSelected, shellLintSelected, workflowLintSelected } from './pregateStages.js';
 import { touchesRuffConfig } from './ruff.js';
+import { WORKSPACE_SELECTION_MODULES } from './testMemo/constants.js';
+import { extractVitestConfigPaths, resolveVitestHarnessClosures } from './vitestHarness.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..', '..');
 
@@ -381,5 +384,233 @@ describe('isSharedClientDependency', () => {
     ['client/src/App.jsx', false],
   ])('%s -> %s', (path, expected) => {
     expect(isSharedClientDependency(path)).toBe(expected);
+  });
+});
+
+describe('derived Vitest harness closures', () => {
+  const { trackedFiles } = collectPlanInputs({ ciTier: 'full', cwd: REPO_ROOT });
+  const vitestHarness = resolveVitestHarnessClosures(trackedFiles, { cwd: REPO_ROOT });
+  const guards = getAlwaysRunTests(trackedFiles);
+
+  it.each([
+    'client/vite.fsAllow.js',
+    'client/src/test/storagePolyfill.js',
+    'client/src/test/networkGuard.js',
+    'client/src/test/formValidityPolyfill.js',
+    'client/src/test/timeouts.js',
+    'client/src/test/actWarnings.js',
+  ])('triggers client full and scoped server guards for client harness helper %s', (path) => {
+    expect(vitestHarness.client.has(path), path).toBe(true);
+    expect(vitestHarness.server.has(path), path).toBe(false);
+    expect(vitestHarness.db.has(path), path).toBe(false);
+    const plan = buildCiTestPlan([path], { trackedFiles, vitestHarness });
+    expect(plan).toMatchObject({
+      full: false,
+      client: { mode: 'full', files: [] },
+      server: { mode: 'files' },
+      db: false,
+    });
+    expect(plan.server.files).toEqual(expect.arrayContaining(guards));
+  });
+
+  it.each([
+    'server/vitest.setup.js',
+    'server/test/mediaRegistryEnvironment.js',
+    'server/test/memoReadObserver.js',
+    'server/test/admissionSetup.js',
+  ])('triggers server full and db for server/DB harness helper %s', (path) => {
+    expect(vitestHarness.server.has(path), path).toBe(true);
+    expect(vitestHarness.db.has(path), path).toBe(true);
+    expect(vitestHarness.client.has(path), path).toBe(false);
+    const plan = buildCiTestPlan([path], { trackedFiles, vitestHarness });
+    expect(plan).toMatchObject({
+      full: false,
+      server: { mode: 'full', files: [] },
+      client: { mode: 'skip', files: [] },
+      db: true,
+      dbLiveRestore: true,
+    });
+  });
+
+  it.each([
+    'scripts/vitestTempRootSetup.js',
+    'scripts/lib/vitestTempRoot.js',
+    'scripts/lib/vitestWatch.js',
+  ])('triggers server full, client full, and db for shared harness helper %s', (path) => {
+    expect(vitestHarness.server.has(path), path).toBe(true);
+    expect(vitestHarness.client.has(path), path).toBe(true);
+    expect(vitestHarness.db.has(path), path).toBe(true);
+    const plan = buildCiTestPlan([path], { trackedFiles, vitestHarness });
+    expect(plan).toMatchObject({
+      full: true,
+      server: { mode: 'full', files: [] },
+      client: { mode: 'full', files: [] },
+      db: true,
+      dbLiveRestore: true,
+    });
+  });
+
+  it('stops the harness walk at WORKSPACE_SELECTION_MODULES and general application libraries', () => {
+    const excluded = [
+      ...WORKSPACE_SELECTION_MODULES,
+      'server/lib/fileWriteQueue.js',
+      'server/lib/dataRoot.js',
+      'server/lib/killWithEscalation.js',
+      'server/lib/fileCore.js',
+      'lib/ports.js',
+      'lib/createKeyCachedQueue.js',
+    ];
+    for (const path of excluded) {
+      expect(vitestHarness.server.has(path), `server:${path}`).toBe(false);
+      expect(vitestHarness.client.has(path), `client:${path}`).toBe(false);
+      expect(vitestHarness.db.has(path), `db:${path}`).toBe(false);
+    }
+    expect(buildCiTestPlan(['scripts/lib/dbTestFiles.js'], { trackedFiles, vitestHarness }))
+      .toMatchObject({ full: false, server: { mode: 'files' }, db: true });
+    expect(buildCiTestPlan(['server/lib/fileWriteQueue.js'], { trackedFiles, vitestHarness }))
+      .toMatchObject({ full: false, server: { mode: 'files' }, db: false });
+  });
+
+  it('resolves all real repo harness closures cleanly without incomplete fallback', () => {
+    expect([...vitestHarness.incomplete]).toEqual([]);
+  });
+
+  it('extracts setupFiles, globalSetup, and custom environment paths including quoted keys and root-relative paths', () => {
+    const known = new Set([
+      'server/vitest.config.db.js',
+      'server/vitest.setup.js',
+      'server/test/customEnv.js',
+      'server/test/extraGlobal.js',
+      'server/test/quotedGlobal.js',
+      'server/test/rootRelativeSetup.js',
+      'scripts/globalHook.js',
+    ]);
+    const configSource = [
+      "import { join } from 'node:path';",
+      'export default {',
+      '  test: {',
+      "    // setupFiles: ['./ignoredInComment.js'],",
+      "    environment: join(import.meta.dirname, './test/customEnv.js'),",
+      "    setupFiles: ['./vitest.setup.js', 'test/rootRelativeSetup.js'],",
+      "    'globalSetup': ['./test/quotedGlobal.js', new URL('./test/extraGlobal.js', import.meta.url), join(__dirname, '../scripts/globalHook.js')],",
+      "    label: cond ? 'globalSetup' : 'other',",
+      '  },',
+      '};',
+    ].join('\n');
+    expect(extractVitestConfigPaths(configSource, 'server/vitest.config.db.js', known).sort()).toEqual([
+      'scripts/globalHook.js',
+      'server/test/customEnv.js',
+      'server/test/extraGlobal.js',
+      'server/test/quotedGlobal.js',
+      'server/test/rootRelativeSetup.js',
+      'server/vitest.setup.js',
+    ]);
+    expect(extractVitestConfigPaths("export default { test: { environment: 'happy-dom' } };", 'client/vitest.config.js', known))
+      .toEqual([]);
+  });
+
+  it('selects forced-full suites from owning harness closures rather than physical path prefixes', () => {
+    const syntheticTracked = [
+      'client/vitest.config.js',
+      'client/src/test/setup.js',
+      'client/src/test/serverOnlyHelper.js',
+      'server/vitest.config.js',
+      'server/vitest.setup.js',
+      'server/test/clientOnlyHelper.js',
+      'server/test/sharedCrossHelper.js',
+    ];
+    const files = {
+      'client/vitest.config.js': "export default { test: { environment: 'happy-dom', setupFiles: ['src/test/setup.js'] } };\n",
+      'client/src/test/setup.js': "import '../../../server/test/clientOnlyHelper.js';\nimport '../../../server/test/sharedCrossHelper.js';\n",
+      'client/src/test/serverOnlyHelper.js': 'export const s = 1;\n',
+      'server/vitest.config.js': "export default { test: { setupFiles: ['vitest.setup.js'] } };\n",
+      'server/vitest.setup.js': "import '../client/src/test/serverOnlyHelper.js';\nimport './test/sharedCrossHelper.js';\n",
+      'server/test/clientOnlyHelper.js': 'export const c = 1;\n',
+      'server/test/sharedCrossHelper.js': 'export const both = 1;\n',
+    };
+    const harness = resolveVitestHarnessClosures(syntheticTracked, { readText: (rel) => files[rel] ?? null });
+    expect([...harness.incomplete]).toEqual([]);
+    expect(harness.client.has('server/test/clientOnlyHelper.js')).toBe(true);
+    expect(harness.server.has('server/test/clientOnlyHelper.js')).toBe(false);
+    expect(harness.server.has('client/src/test/serverOnlyHelper.js')).toBe(true);
+    expect(harness.client.has('client/src/test/serverOnlyHelper.js')).toBe(false);
+
+    // Client-owned helper living under server/ must force client full, not server full.
+    expect(buildCiTestPlan(['server/test/clientOnlyHelper.js'], { trackedFiles: syntheticTracked, vitestHarness: harness }))
+      .toMatchObject({
+        full: false,
+        client: { mode: 'full', files: [] },
+        server: { mode: 'skip', files: [] },
+        build: true,
+        smoke: false,
+      });
+
+    // Server-owned helper living under client/ must force server full, not client full.
+    expect(buildCiTestPlan(['client/src/test/serverOnlyHelper.js'], { trackedFiles: syntheticTracked, vitestHarness: harness }))
+      .toMatchObject({
+        full: false,
+        server: { mode: 'full', files: [] },
+        client: { mode: 'skip', files: [] },
+        smoke: true,
+        build: false,
+      });
+
+    // Shared cross-scope helper or changes touching both owning closures force both suites full.
+    expect(buildCiTestPlan(['server/test/sharedCrossHelper.js'], { trackedFiles: syntheticTracked, vitestHarness: harness }))
+      .toMatchObject({ full: true, server: { mode: 'full', files: [] }, client: { mode: 'full', files: [] } });
+    expect(buildCiTestPlan(
+      ['server/test/clientOnlyHelper.js', 'client/src/test/serverOnlyHelper.js'],
+      { trackedFiles: syntheticTracked, vitestHarness: harness },
+    )).toMatchObject({ full: true, server: { mode: 'full', files: [] }, client: { mode: 'full', files: [] } });
+  });
+
+  it('fails closed conservatively when harness dependency analysis is inconclusive or throws', () => {
+    const syntheticTracked = [
+      'client/vitest.config.js',
+      'client/src/test/setup.js',
+      'client/src/App.jsx',
+      'server/vitest.config.js',
+      'server/vitest.setup.js',
+      'server/vitest.config.db.js',
+      'server/routes/health.js',
+    ];
+
+    // 1. Inconclusive dynamic import in client setup forces client full fallback on relevant changes.
+    const dynamicFiles = {
+      'client/vitest.config.js': "export default { test: { environment: 'happy-dom', setupFiles: ['./src/test/setup.js'] } };\n",
+      'client/src/test/setup.js': 'export const load = (name) => import(name);\n',
+      'server/vitest.config.js': "export default { test: { setupFiles: ['./vitest.setup.js'] } };\n",
+      'server/vitest.setup.js': 'export const ok = true;\n',
+      'server/vitest.config.db.js': "export default { test: { setupFiles: ['./vitest.setup.js'] } };\n",
+    };
+    const dynamicHarness = resolveVitestHarnessClosures(syntheticTracked, { readText: (rel) => dynamicFiles[rel] ?? null });
+    expect([...dynamicHarness.incomplete]).toEqual(['client']);
+    expect(buildCiTestPlan(['client/src/App.jsx'], { trackedFiles: syntheticTracked, vitestHarness: dynamicHarness }))
+      .toMatchObject({ full: false, client: { mode: 'full', files: [] }, server: { mode: 'skip', files: [] }, db: false });
+    expect(buildCiTestPlan(['server/routes/health.js'], { trackedFiles: syntheticTracked, vitestHarness: dynamicHarness }))
+      .toMatchObject({ full: true, client: { mode: 'full', files: [] }, server: { mode: 'full', files: [] }, db: false });
+    // Documentation-only changes stay outside the fallback.
+    expect(buildCiTestPlan(['docs/README.md'], { trackedFiles: syntheticTracked, vitestHarness: dynamicHarness }))
+      .toMatchObject({ full: false, client: { mode: 'skip', files: [] }, server: { mode: 'skip', files: [] }, db: false });
+
+    // 2. Caught read/tokenize failure on server/db config marks server and db incomplete and forces conservative fallback.
+    const failingHarness = resolveVitestHarnessClosures(syntheticTracked, {
+      readText: (rel) => {
+        if (rel === 'server/vitest.setup.js') throw new Error('EACCES');
+        if (rel === 'server/vitest.config.db.js') return 'export default { test: { globalSetup: [dynamicGlobal] } };\n';
+        return dynamicFiles[rel] ?? null;
+      },
+    });
+    expect(failingHarness.incomplete.has('server')).toBe(true);
+    expect(failingHarness.incomplete.has('db')).toBe(true);
+    expect(failingHarness.incomplete.has('client')).toBe(true);
+    expect(buildCiTestPlan(['server/routes/health.js'], { trackedFiles: syntheticTracked, vitestHarness: failingHarness }))
+      .toMatchObject({
+        full: true,
+        server: { mode: 'full', files: [] },
+        client: { mode: 'full', files: [] },
+        db: true,
+        dbLiveRestore: true,
+      });
   });
 });
