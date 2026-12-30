@@ -241,12 +241,12 @@ function MoaPresetCard({ preset, providersById, onDeleted, onEdit }) {
       </div>
       <div className="flex flex-wrap gap-2 shrink-0">
         {!preset.invalid && (
-          <Link to={`${BASE}/moa/${preset.id}`} data-moa-opener={preset.id} onClick={onEdit} onKeyDown={preventAccidentalEnter} className={buttonClass}>Edit</Link>
+          <Link to={`${BASE}/moa/${preset.id}`} data-moa-opener={preset.id} onClick={onEdit} onKeyDown={preventAccidentalEnter} aria-label={`Edit ${preset.name}`} className={buttonClass}>Edit</Link>
         )}
         {preset.id && (confirming ? (
           <ConfirmButtonPair prompt="Delete?" onConfirm={remove} onCancel={() => setConfirming(false)} busy={deleting} responsiveTouchTargets />
         ) : (
-          <button type="button" className={buttonClass} onClick={() => setConfirming(true)}>Delete</button>
+          <button type="button" className={buttonClass} onClick={() => setConfirming(true)} aria-label={`Delete ${preset.name}`}>Delete</button>
         ))}
       </div>
     </div>

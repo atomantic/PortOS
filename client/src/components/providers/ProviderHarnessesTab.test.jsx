@@ -295,7 +295,7 @@ describe('ProviderHarnessesTab', () => {
     expect(within(claude).getByText(/1 provider use `claude`/)).toBeInTheDocument();
     expect(within(claude).getByText(/cannot tell how it was installed/)).toBeInTheDocument();
 
-    const [, confirm] = within(claude).getAllByRole('button', { name: 'Remove' });
+    const [, confirm] = within(claude).getAllByRole('button', { name: /^Remove/ });
     fireEvent.click(confirm);
     expect(await screen.findByTestId('install-modal')).toHaveTextContent('claude · uninstall');
   });
@@ -411,7 +411,7 @@ describe('credential bootstraps section', () => {
     twoBootstraps();
     renderTab();
     const lab = await inRow('Lab auth');
-    fireEvent.click(lab.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(lab.getByRole('button', { name: 'Remove Lab auth' }));
     const row = lab.getByRole('group', { name: 'Confirm removing the Lab auth bootstrap' });
     expect(document.activeElement).toBe(row);
 
@@ -419,7 +419,7 @@ describe('credential bootstraps section', () => {
     else fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
     await act(async () => {});
 
-    expect(document.activeElement).toBe(lab.getByRole('button', { name: 'Remove' }));
+    expect(document.activeElement).toBe(lab.getByRole('button', { name: 'Remove Lab auth' }));
   });
 
   it('moves focus into the bootstrap form and back to the button that opened it', async () => {
@@ -435,7 +435,7 @@ describe('credential bootstraps section', () => {
     await act(async () => {});
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add bootstrap' }));
 
-    const edit = lab.getByRole('button', { name: 'Edit' });
+    const edit = lab.getByRole('button', { name: 'Edit Lab auth' });
     fireEvent.click(edit);
     expect(document.activeElement).toBe(screen.getByLabelText(/Label/));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

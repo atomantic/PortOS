@@ -469,7 +469,8 @@ export default function ProviderConnectionTab({
           </>
           )}
 
-          <FormField label="Custom endpoint">
+          <fieldset>
+            <legend className="block text-sm text-port-text-muted mb-1">Custom endpoint</legend>
             <label htmlFor="allowCustomEndpoint" className="flex items-start gap-2 cursor-pointer">
               <input
                 id="allowCustomEndpoint"
@@ -484,12 +485,13 @@ export default function ProviderConnectionTab({
                 cloud-metadata hosts are always blocked. Leave off unless you trust this host.
               </span>
             </label>
-          </FormField>
+          </fieldset>
         </>
       )}
 
       {isCodexProvider({ ...provider, ...formData, id: provider?.id }) && isProcessProvider(formData) && (
-        <FormField label="Codex user config">
+        <fieldset>
+          <legend className="block text-sm text-port-text-muted mb-1">Codex user config</legend>
           <label htmlFor="ignoreUserConfig" className="flex items-start gap-2 cursor-pointer">
             <input
               id="ignoreUserConfig"
@@ -505,7 +507,7 @@ export default function ProviderConnectionTab({
               the account this card reports on.
             </span>
           </label>
-        </FormField>
+        </fieldset>
       )}
 
       {isCodexProvider({ ...provider, ...formData, id: provider?.id }) && isProcessProvider(formData) && (

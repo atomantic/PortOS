@@ -121,7 +121,7 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
       required: ['status', 'settled', 'total', 'completed', 'results', 'cancelRequested'],
       properties: {
         status: { type: 'string', enum: ['idle', 'running', 'cancelled', 'failed', 'complete'] },
-        mode: { type: ['string', 'null'], enum: ['models', 'tunings', null] },
+        mode: { type: ['string', 'null'], enum: ['models', 'tunings', 'benchmark', null] },
         scope: { type: ['string', 'null'] },
         target: { type: ['object', 'null'], properties: { backend: { type: 'string' }, modelId: { type: 'string' } } },
         settled: { type: 'boolean' },
@@ -138,6 +138,8 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
           tuningLabel: { type: ['string', 'null'] }, finishedAt: { type: 'string' },
           verdict: { type: ['string', 'null'] }, error: { type: ['string', 'null'] },
           meanTokensPerSecond: { type: ['number', 'null'] }, meanCharsPerSecond: { type: ['number', 'null'] },
+          meanPromptTokensPerSecond: { type: ['number', 'null'] }, meanTtftMs: { type: ['number', 'null'] },
+          residentGb: { type: ['number', 'null'] },
           tokensEstimated: { type: ['boolean', 'null'] }, reasoningHidden: { type: ['boolean', 'null'] },
           tuningApplied: { type: ['boolean', 'null'] },
           tuningNotApplied: { type: ['string', 'null'] },

@@ -30,7 +30,7 @@ const store = vi.hoisted(() => ({
   applyServiceColumnBackfill: vi.fn(async () => {}),
   mergeServiceInstances: vi.fn(async () => {}),
 }));
-vi.mock('./providerGraphStore.js', () => store);
+vi.mock('./providerGraphStore.js', async () => (await import('../../test/helpers/providerGraphStoreDouble.js')).withGraphReadCache(store));
 vi.mock('../settings.js', () => ({
   settingsEvents: { on: () => {}, emit: () => {} },
   getSettings: vi.fn(async () => structuredClone(settingsState.current)),
@@ -49,6 +49,7 @@ vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitSta
 const { createProviderService } = await import('../../lib/aiToolkit/providers.js');
 const graph = await import('./providerGraph.js');
 const composite = await import('../compositeProviders.js');
+const { invalidateGraphCache } = await import('./providerGraphStore.js');
 const { isManagedSplashConnection, managedSplashConnectionId, syncSplashServiceInstances } = await import('./providerServices.js');
 const { getSelectableProviders } = await import('./providers.js');
 const { resolveProviderAndModel } = await import('../promptRunner.js');
@@ -72,7 +73,7 @@ beforeEach(async () => {
   };
   graphState.current = { connections: [], bindings: [], routes: [] };
   settingsState.current = {};
-  composite.invalidateCompositeCache();
+  invalidateGraphCache();
   graph.resetProviderGraphState();
   await graph.initProviderGraph();
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -441,7 +442,7 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       credentials: { apiKey: 'sk-reassigned' },
       catalog: { state: 'known', models: ['gpt-5'] },
     }];
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
 
     const afterOpenAiReplacement = await providerService().getProviderById('linked-splash-preset');
     expect(afterOpenAiReplacement).toMatchObject({
@@ -501,7 +502,7 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       credentials: { apiKey: 'custom-user-token' },
       catalog: { state: 'known', models: [initialModel] },
     }];
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
 
     await expect(resolveProviderAndModel({ providerId: 'linked-splash-preset' })).rejects.toMatchObject({
       status: 409,
@@ -526,7 +527,7 @@ describe('syncSplashServiceInstances ownership and lifecycle', () => {
       credentials: { apiKey: 'local-only', ANTHROPIC_AUTH_TOKEN: 'splash' },
       catalog: { state: 'known', models: [initialModel] },
     }];
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
 
     await expect(resolveProviderAndModel({ providerId: 'linked-splash-preset' })).rejects.toMatchObject({
       status: 409,

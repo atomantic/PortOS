@@ -47,7 +47,7 @@ const store = {
   mergeServiceInstances: vi.fn().mockResolvedValue(undefined),
   saveConnectionSettings: vi.fn().mockResolvedValue(2),
 };
-vi.mock('../services/provider/providerGraphStore.js', () => store);
+vi.mock('../services/provider/providerGraphStore.js', async () => (await import('../test/helpers/providerGraphStoreDouble.js')).withGraphReadCache(store));
 
 const providerService = {
   getAllProviders: vi.fn(),
@@ -96,6 +96,7 @@ vi.mock('../services/credentialInventory.js', async (importOriginal) => ({
 
 const graph = await import('../services/provider/providerGraph.js');
 const { createPortOSProviderRoutes } = await import('./providers.js');
+const { invalidateGraphCache } = await import('../services/provider/providerGraphStore.js');
 
 const ZEN_FREE = '11111111-1111-4111-8111-111111111111';
 const ZEN_PAID = '22222222-2222-4222-8222-222222222222';
@@ -170,6 +171,7 @@ beforeEach(async () => {
   auth.enabled = false;
   vi.clearAllMocks();
   graph.resetProviderGraphState();
+  invalidateGraphCache();
   store.readGraph.mockResolvedValue(graphFixture());
   store.saveConnectionSettings.mockResolvedValue(2);
   providerService.getAllProviders.mockResolvedValue({ activeProvider: null, providers: [] });

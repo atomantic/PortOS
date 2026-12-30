@@ -135,7 +135,7 @@ describe('ProviderCredentialPool', () => {
     expect(backupRow().getByText('Withheld: endpoint moved')).toBeVisible();
     expect(backupRow().getByText(/Added for https:\/\/old\.example\.com/)).toBeVisible();
     expect(backupRow().queryByRole('switch')).not.toBeInTheDocument();
-    fireEvent.click(backupRow().getByRole('button', { name: 'Re-bind to current endpoint' }));
+    fireEvent.click(backupRow().getByRole('button', { name: 'Re-bind to current endpoint Backup key ••••5678' }));
 
     expect(await backupRow().findByText('Ready')).toBeVisible();
     expect(updateServiceCredentialPoolKey).toHaveBeenCalledWith(SERVICE.slug, BACKUP.id, { rebindOrigin: true });
@@ -149,7 +149,7 @@ describe('ProviderCredentialPool', () => {
     resetServiceCredentialPoolCooldowns.mockResolvedValueOnce(pool([dead, BACKUP])).mockResolvedValueOnce(pool());
 
     expect(backupRow().getByText(/Cooling per model: example-model/)).toBeVisible();
-    fireEvent.click(backupRow().getByRole('button', { name: 'Reset cooldown' }));
+    fireEvent.click(backupRow().getByRole('button', { name: 'Reset cooldown Backup key ••••5678' }));
     await waitFor(() => expect(backupRow().queryByText(/Cooling per model/)).not.toBeInTheDocument());
     expect(resetServiceCredentialPoolCooldowns).toHaveBeenNthCalledWith(1, SERVICE.slug, { credentialId: BACKUP.id });
     expect(screen.getByText(/Rejected/)).toBeVisible();
@@ -163,7 +163,7 @@ describe('ProviderCredentialPool', () => {
   it('keeps the key when inline removal is canceled and removes it only on confirmation', async () => {
     await renderPool();
     removeServiceCredentialPoolKey.mockResolvedValue(pool([PRIMARY]));
-    const remove = () => backupRow().getByRole('button', { name: 'Remove' });
+    const remove = () => backupRow().getByRole('button', { name: 'Remove Backup key ••••5678' });
     const confirmation = () => within(backupRow().getByRole('group', { name: 'Confirm removing Backup key ••••5678' }));
 
     fireEvent.click(remove());
@@ -182,7 +182,7 @@ describe('ProviderCredentialPool', () => {
 
   it.each(['Escape', 'Cancel'])('focuses the removal question and returns to Remove after %s', async (how) => {
     await renderPool();
-    fireEvent.click(backupRow().getByRole('button', { name: 'Remove' }));
+    fireEvent.click(backupRow().getByRole('button', { name: 'Remove Backup key ••••5678' }));
     const row = backupRow().getByRole('group', { name: 'Confirm removing Backup key ••••5678' });
     expect(document.activeElement).toBe(row);
 
@@ -190,6 +190,6 @@ describe('ProviderCredentialPool', () => {
     else fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
     await act(async () => {});
 
-    expect(document.activeElement).toBe(backupRow().getByRole('button', { name: 'Remove' }));
+    expect(document.activeElement).toBe(backupRow().getByRole('button', { name: 'Remove Backup key ••••5678' }));
   });
 });

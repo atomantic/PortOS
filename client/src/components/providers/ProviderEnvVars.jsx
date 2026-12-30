@@ -28,7 +28,9 @@ function tryParseJson(value) {
  * Renders a single env var key-value row with truncation,
  * JSON formatting, expand/collapse, and safe secret masking.
  */
-function EnvVarRow({ name, value, isSecret, notSet }) {
+function EnvVarRow({ name, value, isSecret, notSet, contextLabel }) {
+  // Repeated across cards that define the same key, so the owner is part of the name.
+  const owner = contextLabel ? ` for ${contextLabel}` : '';
   const [expanded, setExpanded] = useState(false);
 
   if (isSecret) {
@@ -90,7 +92,7 @@ function EnvVarRow({ name, value, isSecret, notSet }) {
           onClick={() => setExpanded(!expanded)}
           className="inline-flex items-center gap-0.5 text-[11px] text-gray-400 hover:text-gray-200 transition-colors py-0.5 px-1 rounded hover:bg-port-border/40 select-none cursor-pointer"
           aria-expanded={expanded}
-          aria-label={expanded ? `Collapse ${name} value` : `Expand ${name} value`}
+          aria-label={expanded ? `Collapse ${name} value${owner}` : `Expand ${name} value${owner}`}
         >
           {expanded ? (
             <>
@@ -110,7 +112,7 @@ function EnvVarRow({ name, value, isSecret, notSet }) {
             type="button"
             onClick={handleCopy}
             title={`Copy ${name} value`}
-            aria-label={`Copy ${name} value`}
+            aria-label={`Copy ${name} value${owner}`}
             className="inline-flex items-center gap-1 text-[11px] text-gray-400 hover:text-gray-200 transition-colors py-0.5 px-1 rounded hover:bg-port-border/40 select-none cursor-pointer"
           >
             <Copy size={11} aria-hidden="true" className="shrink-0" />
@@ -144,8 +146,9 @@ function EnvVarRow({ name, value, isSecret, notSet }) {
  * @param {Record<string, string>} props.envVars
  * @param {string[]} [props.secretEnvVars]
  * @param {string} [props.className]
+ * @param {string} [props.contextLabel] - owning provider name, appended to the accessible names of the row's buttons
  */
-export default function ProviderEnvVars({ envVars, secretEnvVars = [], className = '' }) {
+export default function ProviderEnvVars({ envVars, secretEnvVars = [], className = '', contextLabel }) {
   if (!envVars || typeof envVars !== 'object') return null;
   const entries = Object.entries(envVars);
   if (entries.length === 0) return null;
@@ -164,6 +167,7 @@ export default function ProviderEnvVars({ envVars, secretEnvVars = [], className
               value={v}
               isSecret={isSecret}
               notSet={notSet}
+              contextLabel={contextLabel}
             />
           );
         })}

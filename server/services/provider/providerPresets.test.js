@@ -30,7 +30,7 @@ const store = vi.hoisted(() => ({
   applyServiceColumnBackfill: vi.fn(async () => {}),
   mergeServiceInstances: vi.fn(async () => {}),
 }));
-vi.mock('./providerGraphStore.js', () => store);
+vi.mock('./providerGraphStore.js', async () => (await import('../../test/helpers/providerGraphStoreDouble.js')).withGraphReadCache(store));
 vi.mock('./providerRuntimeInstaller.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peekProviderRuntimeStatuses: () => ({ pi: { installed: true, version: '1.0.0' }, claude: { installed: true, version: '2.0.0' } }),
@@ -51,6 +51,7 @@ vi.mock('../../lib/aiToolkitState.js', () => ({ requireToolkit: () => toolkitSta
 const { createProviderService } = await import('../../lib/aiToolkit/providers.js');
 const graph = await import('./providerGraph.js');
 const composite = await import('../compositeProviders.js');
+const { invalidateGraphCache } = await import('./providerGraphStore.js');
 const presets = await import('./providerPresets.js');
 const { managedSplashConnectionId } = await import('./providerServices.js');
 const { splashPresetTargets } = await import('../../lib/splashRuntime.js');
@@ -119,7 +120,7 @@ beforeEach(async () => {
     return synced;
   });
   settingsState.current = {};
-  composite.invalidateCompositeCache();
+  invalidateGraphCache();
   graph.resetProviderGraphState();
   await graph.initProviderGraph();
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -222,7 +223,7 @@ describe('createPresetFromComposite', () => {
     const created = await presets.createPresetFromComposite({ ...input, name: 'Drafting' });
     const conn = graphState.current.connections.find((row) => row.slug === 'splash-8010');
     conn.enabled = false;
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
 
     const readWhileDisabled = await providerService().getProviderById(created.id);
     expect(readWhileDisabled.enabled).toBe(false);
@@ -283,7 +284,7 @@ describe('createPresetFromComposite', () => {
   it('carries the +bootstrap suffix as credentialBootstrapId and writes the inline object the spawner reads', async () => {
     settingsState.current = { credentialBootstraps: { 'corp-auth': { label: 'Corp', command: 'corp-auth', args: ['run'], argsSeparator: '--', harnessNames: { claude: 'claude-code' } } } };
     graphState.current.connections.push({ id: uuid(5), revision: 1, enabled: true, kind: 'api', label: 'Anthropic', slug: 'anthropic', definitionId: 'anthropic', plan: 'paid', transports: { anthropic: { baseUrl: 'https://api.anthropic.com' } }, credentials: {}, credentialVia: 'bootstrap', catalog: { state: 'unknown', models: [] } });
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
     const created = await presets.createPresetFromComposite({ compositeId: 'claude.cli@anthropic+corp-auth', name: 'Claude (corp)' });
     expect(created).toMatchObject({ id: 'claude-cli-anthropic-corp-auth', name: 'Claude (corp)', credentialBootstrapId: 'corp-auth', credentialBootstrap: { command: 'corp-auth', harnessId: 'claude-code', argsSeparator: '--' } });
   });

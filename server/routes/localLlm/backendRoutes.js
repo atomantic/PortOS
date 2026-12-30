@@ -292,7 +292,7 @@ router.post('/switch', asyncHandler(async (req, res) => {
   if (!result.success) {
     emit('error', result.error || 'Switch failed')
     throw new ServerError(result.error || 'Switch failed', result.code === 'BACKEND_OVERRIDE_CONFLICT'
-      ? { status: 409 }
+      ? { status: 409, code: result.code }
       : { status: 502, code: 'INTERNAL_ERROR' })
   }
   emit('complete', `${to} is now the default backend`)

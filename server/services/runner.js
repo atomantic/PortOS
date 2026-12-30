@@ -129,10 +129,14 @@ export function getRunsPath() {
  * read it must not be recreated as an anonymous record. Deletion takes the same
  * turn (`serializeRunDeletion`), so the check cannot go stale before the write.
  *
+ * `onlyIfOpen: true` finalizes only a record that can be read and has no
+ * `endTime`, checked inside the same turn, so a run is never finished twice and
+ * a missing or unreadable record is not replaced by an invented one.
+ *
  * @returns the merged metadata object (also written to disk), or null when
- *   `onlyIfRecorded` found no record.
+ *   `onlyIfRecorded` or `onlyIfOpen` skipped the run.
  */
-export async function finalizeRunRecord({ runId, output, exitCode, success, error, startTime, extras, identity, reportFailure = true, onlyIfRecorded = false }) {
+export async function finalizeRunRecord({ runId, output, exitCode, success, error, startTime, extras, identity, reportFailure = true, onlyIfRecorded = false, onlyIfOpen = false }) {
   const toolkit = requireToolkit();
   const runDir = join(getRunsPath(), runId);
   const outputPath = join(runDir, 'output.txt');
@@ -140,13 +144,19 @@ export async function finalizeRunRecord({ runId, output, exitCode, success, erro
 
   const metadata = await publishRuntimeFiles([outputPath, metadataPath], async () => {
     let recorded = true;
+    let readable = true;
     const metadataStr = await readFile(metadataPath, 'utf-8').catch((err) => {
       if (err.code === 'ENOENT') recorded = false;
+      readable = false;
       return '{}';
     });
     if (onlyIfRecorded && !recorded) return null;
     let metadata = {};
-    try { metadata = JSON.parse(metadataStr); } catch { console.log('⚠️ Corrupted metadata for run, using fresh'); }
+    try { metadata = JSON.parse(metadataStr); } catch {
+      readable = false;
+      console.log('⚠️ Corrupted metadata for run');
+    }
+    if (onlyIfOpen && (!readable || !metadata || metadata.endTime)) return null;
     // A caller that never went through toolkit `createRun` — or whose run record
     // was lost — leaves `{}` here, and the completion fields below then describe a
     // run with no id, provider or model. That anonymous record still reaches the
@@ -236,6 +246,20 @@ export async function finalizeRunRecord({ runId, output, exitCode, success, erro
   }
 
   return metadata;
+}
+
+// PortOS's own refusals, which say nothing about the provider's health.
+const UNREPORTED_PRELAUNCH_CODES = new Set(['EXECUTION_OPTIONS_UNSUPPORTED', 'HTML_PAGES_OPENCODE_INCOMPATIBLE', 'INVALID_IMAGE']);
+
+/**
+ * Close the record of a run that failed with no process started, so no terminal
+ * event will ever settle it. Never throws: the caller rethrows `error`.
+ */
+export async function finalizeUnlaunchedRun({ runId, error, startTime, reportFailure = true }) {
+  await finalizeRunRecord({
+    runId, output: '', exitCode: 1, success: false, error: error?.message || String(error), startTime,
+    reportFailure: reportFailure && !UNREPORTED_PRELAUNCH_CODES.has(error?.code), onlyIfOpen: true,
+  }).catch((err) => console.error(`❌ Run ${runId} could not be closed after a failed launch: ${err.errors?.[0]?.code || err.code || err.name}`));
 }
 
 /**
@@ -393,10 +417,15 @@ const describeSpawnFailure = (spawnError, command) =>
  */
 export async function executeCliRun(options) {
   const permit = maintenance.admit('cli-run', options.runId, { continuation: true });
-  try { return await permit.run(() => executeAdmittedCliRun(options, permit)); }
+  const prelaunch = { spawned: false, recordClosed: false, release: null };
+  const startTime = Date.now();
+  try { return await permit.run(() => executeAdmittedCliRun(options, permit, prelaunch)); }
   catch (err) {
-    if (['EXECUTION_OPTIONS_UNSUPPORTED', 'HTML_PAGES_OPENCODE_INCOMPATIBLE', 'INVALID_IMAGE'].includes(err.code)) {
-      await finalizeRunRecord({ runId: options.runId, output: '', exitCode: 1, success: false, error: err.message, startTime: Date.now(), reportFailure: false });
+    if (!prelaunch.spawned) {
+      await prelaunch.release?.();
+      if (!prelaunch.recordClosed) {
+        await finalizeUnlaunchedRun({ runId: options.runId, error: err, startTime, reportFailure: options.reportFailure });
+      }
     }
     await permit.finish(); throw err;
   }
@@ -405,7 +434,7 @@ export async function executeCliRun(options) {
 async function executeAdmittedCliRun({
   runId, provider, prompt, workspacePath, screenshots = [], onData, onComplete, timeout, stallTimeoutMs = 0,
   reportFailure = true, toolFree = false, isolateMtplxOpenCode = false, beforeExecute, maxTokens, captureClaudeOutputLimit = false,
-}, permit) {
+}, permit, prelaunch) {
   const toolkit = requireToolkit();
   await patchRunMetadata(runId, runOwnership('cli'));
 
@@ -483,6 +512,24 @@ async function executeAdmittedCliRun({
       })
     : null;
   const cleanupVisionFiles = vision?.cleanup || (() => Promise.resolve());
+  let cleanupPromptFile = () => {};
+  let releaseOllamaWork = null;
+  let openCodeCwd;
+  const removeOpenCodeCwd = async () => {
+    if (openCodeCwd) await rm(openCodeCwd, { recursive: true, force: true }).catch((error) => {
+      console.error(`❌ Failed to remove restricted OpenCode workspace: ${error.code || error.name}`);
+    });
+  };
+  // Everything staged for a child that never starts. The terminal handlers own it after the spawn.
+  prelaunch.release = async () => {
+    releaseOllamaWork?.();
+    cleanupPromptFile();
+    await cleanupVisionFiles().catch(() => {});
+    if (isolateMtplxOpenCode) {
+      await removeOpenCodeCwd();
+      await withRuntimeFileTurn(outputPath, () => removeOpenCodeRunHome(runDir)).catch(logOpenCodeHomeRemovalFailure);
+    }
+  };
   // Build provider-specific args for prompt delivery
   // `toolFree`: a one-shot over caller-supplied text gets no approval bypass
   // and no tools where the vendor can disable them (#9008). A vision run keeps
@@ -508,9 +555,11 @@ async function executeAdmittedCliRun({
   //   - Every other provider: unchanged, prompt over stdin → useStdin=true.
   // cleanupPromptFile removes any temp file after the run (no-op otherwise).
   const promptInput = vision ? vision.invocation.stdin : prompt;
-  const { args, useStdin, cleanup: cleanupPromptFile } = (vision && vision.invocation.stdin == null)
+  const prepared = (vision && vision.invocation.stdin == null)
     ? { args: builtArgs, useStdin: false, cleanup: () => {} }
     : prepareCliPrompt(provider.command, builtArgs, promptInput, { cwd: effectiveCwd });
+  const { args, useStdin } = prepared;
+  cleanupPromptFile = prepared.cleanup;
   console.log(`🚀 Executing CLI: ${provider.command} (${prompt.length} chars via ${useStdin ? 'stdin' : 'argv'}${vision ? `, ${screenshots.length} images` : ''})`);
 
   // Ollama-backed CLIs (claude-ollama, opencode-ollama) reach the daemon
@@ -540,63 +589,50 @@ async function executeAdmittedCliRun({
 
   // Hold the daemon's window for the child's life. Finish this asynchronous
   // preparation before admission so a cancel while waiting still prevents spawn.
-  const releaseOllamaWork = isOllamaBackedProvider(provider)
+  releaseOllamaWork = isOllamaBackedProvider(provider)
     ? await import('./ollamaAgentContext.js').then(({ beginOllamaAgentWork }) => beginOllamaAgentWork(provider))
     : null;
-  let openCodeCwd;
   let runCwd = effectiveCwd;
-  const removeOpenCodeCwd = async () => {
-    if (openCodeCwd) await rm(openCodeCwd, { recursive: true, force: true }).catch((error) => {
-      console.error(`❌ Failed to remove restricted OpenCode workspace: ${error.code || error.name}`);
-    });
-  };
-  try {
-    // OpenCode can import project plugins during discovery even with --pure.
-    // Use a fresh cwd outside the workspace as well as private home and XDG roots.
-    if (restrictedOpenCodeCommand) openCodeCwd = await mkdtemp(join(tmpdir(), 'portos-opencode-run-'));
-    runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
-    const childEnv = buildCliChildEnv({
-      before: visionSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
-      model: launchModel,
-      ...(toolFreeOpenCode ? { toolFree: true } : {}),
-      ...(toolFree && maxTokens != null ? { splashClaudeMaxTokens: maxTokens } : {}),
-      ...(isolateMtplxOpenCode ? {
-        openCodeIsolationDir: resolve(runDir, 'opencode'),
-        openCodeNpmCache: resolve(runnerConfig.dataDir, 'cache', 'opencode-isolated-npm'),
-      } : {}),
-    });
-    // Resolve against the child PATH and apply any credential wrapper after
-    // preparing prompt delivery. The restricted recipe uses the probed binary.
-    const runCommand = restrictedOpenCodeCommand || vision?.invocation.command || provider.command;
-    const launch = resolveCliSpawn(provider, runCommand, args, childEnv);
-    spawnCommand = launch.command;
-    processGroup = needsProcessGroup(launch.wrapped);
-    if (beforeExecute) {
-      try { await beforeExecute(); }
-      catch (error) {
-        await finalizeRunRecord({ runId, output: '', exitCode: 1, success: false, error: error.message, startTime,
-          extras: { canceled: true, completionReason: 'canceled' } });
-        throw error;
-      }
+  // OpenCode can import project plugins during discovery even with --pure.
+  // Use a fresh cwd outside the workspace as well as private home and XDG roots.
+  if (restrictedOpenCodeCommand) openCodeCwd = await mkdtemp(join(tmpdir(), 'portos-opencode-run-'));
+  runCwd = openCodeCwd || vision?.invocation.cwd || effectiveCwd;
+  const childEnv = buildCliChildEnv({
+    before: visionSettingsEnv, provider: launchProvider, cwd: runCwd, guard: true,
+    model: launchModel,
+    ...(toolFreeOpenCode ? { toolFree: true } : {}),
+    ...(toolFree && maxTokens != null ? { splashClaudeMaxTokens: maxTokens } : {}),
+    ...(isolateMtplxOpenCode ? {
+      openCodeIsolationDir: resolve(runDir, 'opencode'),
+      openCodeNpmCache: resolve(runnerConfig.dataDir, 'cache', 'opencode-isolated-npm'),
+    } : {}),
+  });
+  // Resolve against the child PATH and apply any credential wrapper after
+  // preparing prompt delivery. The restricted recipe uses the probed binary.
+  const runCommand = restrictedOpenCodeCommand || vision?.invocation.command || provider.command;
+  const launch = resolveCliSpawn(provider, runCommand, args, childEnv);
+  spawnCommand = launch.command;
+  processGroup = needsProcessGroup(launch.wrapped);
+  if (beforeExecute) {
+    try { await beforeExecute(); }
+    catch (error) {
+      // A refusal is a cancel, not a provider failure: do not let the outer catch record it again.
+      prelaunch.recordClosed = true;
+      await finalizeRunRecord({ runId, output: '', exitCode: 1, success: false, error: error.message, startTime,
+        extras: { canceled: true, completionReason: 'canceled' } })
+        .catch((err) => console.error(`❌ Run ${runId} could not record its refusal: ${err.errors?.[0]?.code || err.code || err.name}`));
+      throw error;
     }
-    childProcess = spawn(spawnCommand, launch.args, {
-      cwd: runCwd,
-      env: childEnv,
-      // Own process group ONLY for a bootstrap-wrapped spawn — see
-      // needsProcessGroup. Never `unref()`ed: the child must still keep this
-      // run's lifecycle observable exactly as a non-detached one does.
-      detached: processGroup,
-    });
-  } catch (err) {
-    releaseOllamaWork?.();
-    cleanupPromptFile();
-    await cleanupVisionFiles().catch(() => {});
-    if (isolateMtplxOpenCode) {
-      await removeOpenCodeCwd();
-      await withRuntimeFileTurn(outputPath, () => removeOpenCodeRunHome(runDir)).catch(logOpenCodeHomeRemovalFailure);
-    }
-    throw err;
   }
+  childProcess = spawn(spawnCommand, launch.args, {
+    cwd: runCwd,
+    env: childEnv,
+    // Own process group ONLY for a bootstrap-wrapped spawn — see
+    // needsProcessGroup. Never `unref()`ed: the child must still keep this
+    // run's lifecycle observable exactly as a non-detached one does.
+    detached: processGroup,
+  });
+  prelaunch.spawned = true;
   // A failed spawn leaves `pid` unset and may never emit `exit`.
   if (releaseOllamaWork) {
     if (childProcess.pid == null) releaseOllamaWork();

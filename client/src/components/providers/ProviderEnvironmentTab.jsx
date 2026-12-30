@@ -92,8 +92,10 @@ export default function ProviderEnvironmentTab({
                         : 'text-gray-400 hover:bg-port-border/50'
                     }`}
                     title={isSecret ? 'Secret (click to unmask)' : 'Not secret (click to mask)'}
+                    aria-pressed={isSecret}
+                    aria-label={`Mark ${key} as secret`}
                   >
-                    {isSecret ? '🔒' : '🔓'}
+                    <span aria-hidden="true">{isSecret ? '🔒' : '🔓'}</span>
                   </button>
                   <button
                     type="button"
@@ -105,6 +107,7 @@ export default function ProviderEnvironmentTab({
                         secretEnvVars: prev.secretEnvVars.filter(k => k !== key)
                       };
                     })}
+                    aria-label={`Remove ${key}`}
                     className="px-2 py-1.5 text-xs text-port-error hover:bg-port-error/20 rounded transition-colors shrink-0"
                   >
                     Remove

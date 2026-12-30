@@ -62,6 +62,7 @@ import { getSplashSlots, withSplashPresetTarget, saveSplashSlot, prepareSplashSl
 import { SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
+import { localRuntimeStatusResponse } from '../lib/apiContracts/responseSchemas.js';
 
 const mockedApp = (rest = {}) => ({ name: SPLASH_APP, status: 'not_found', ...rest });
 
@@ -485,6 +486,17 @@ it('prepares and starts a capped companion without touching primary; stops only 
   await expect(uninstallSplashRuntime()).rejects.toThrow('Stop the Splash Glimmer companion');
   await stopSplashCompanion();
   expect(mocks.pm2Command).toHaveBeenCalledWith(['delete', '43']);
+});
+
+it('reports the companion status the runtime contract validates on every early return', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(16 * 2 ** 30);
+  const unsupported = await getSplashCompanionStatus();
+  expect(unsupported).toMatchObject({ state: 'unsupported', endpoint: null });
+  expect(localRuntimeStatusResponse.safeParse(unsupported).success).toBe(true);
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  const uninstalled = await getSplashCompanionStatus();
+  expect(uninstalled).toMatchObject({ state: 'stopped', installed: false, endpoint: null });
+  expect(localRuntimeStatusResponse.safeParse(uninstalled).success).toBe(true);
 });
 
 it('rejects a busy companion port and refuses to stop an external process', async () => {

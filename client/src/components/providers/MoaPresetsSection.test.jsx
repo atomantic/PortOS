@@ -92,7 +92,7 @@ describe('MoaPresetsSection', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('MoA preset cannot run');
     expect(screen.getByTestId('path')).toHaveTextContent('/ai/presets/moa/council');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Council' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.deleteMoaPreset).toHaveBeenCalledWith('council'));
     await waitFor(() => expect(screen.queryByText('moa:council')).not.toBeInTheDocument());
@@ -103,7 +103,7 @@ describe('MoaPresetsSection', () => {
     renderAt('/ai/presets');
     await screen.findByText('Council');
 
-    for (const name of ['New MoA preset', 'Edit']) {
+    for (const name of ['New MoA preset', 'Edit Council']) {
       fireEvent.click(screen.getByRole('link', { name }));
       await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')));
       fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
@@ -116,10 +116,10 @@ describe('MoaPresetsSection', () => {
     api.listMoaPresets.mockResolvedValue({ presets: [saved], maxReferenceModels: 5, instructions: null });
     api.updateMoaPreset.mockResolvedValue(saved);
     renderAt('/ai/presets');
-    fireEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit Council' }));
     screen.getByRole('button', { name: 'Save preset' }).focus();
     fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Edit' })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Edit Council' })));
   });
 
   it('leaves focus alone on a cold deep link', async () => {

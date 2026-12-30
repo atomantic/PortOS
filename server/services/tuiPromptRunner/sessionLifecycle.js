@@ -43,8 +43,11 @@ export async function runTuiSession(options, invocation, maintenanceLifecycle, w
   if (beforeExecute) {
     try { await beforeExecute(); }
     catch (error) {
+      // A refusal is a cancel, not a provider failure: do not let the outer catch record it again.
+      maintenanceLifecycle.recordClosed = true;
       await finalizeRunRecord({ runId, output: '', exitCode: 1, success: false, error: error.message, startTime: Date.now(),
-        extras: { canceled: true, completionReason: 'canceled' }, identity: runIdentity });
+        extras: { canceled: true, completionReason: 'canceled' }, identity: runIdentity })
+        .catch((err) => console.error(`❌ TUI run ${runId} could not record its refusal: ${err.errors?.[0]?.code || err.code || err.name}`));
       throw error;
     }
   }

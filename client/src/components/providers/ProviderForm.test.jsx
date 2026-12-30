@@ -77,6 +77,27 @@ describe('ProviderForm', () => {
     expect(api.updateProvider.mock.calls[0][1]).toMatchObject({ heavyModel: 'claude-opus-5-6', mediumModel: 'claude-sonnet-5' });
   });
 
+  it('binds every label to a form control and steps headings from the drawer title without skipping', async () => {
+    renderForm({ provider: { id: 'codex', name: 'Codex', type: 'cli', command: 'codex', endpoint: 'https://api.example.com/v1' } });
+    const expectLabelsBound = () => {
+      for (const label of document.querySelectorAll('label[for]')) {
+        expect(document.getElementById(label.htmlFor)?.matches('input,select,textarea'), label.textContent).toBe(true);
+      }
+    };
+    expectLabelsBound();
+    expect(screen.getByRole('group', { name: 'Codex user config' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Type *'), { target: { value: 'api' } });
+    expect(screen.getByRole('group', { name: 'Custom endpoint' })).toBeInTheDocument();
+    expectLabelsBound();
+
+    for (const [tab, heading] of [['Models', 'Model Tier Overrides'], ['Generation', 'Context Window']]) {
+      await act(async () => { switchTab(tab); });
+      expect(screen.getByRole('heading', { name: heading, level: 3 })).toBeInTheDocument();
+      expect(screen.queryAllByRole('heading', { level: 4 })).toHaveLength(0);
+      expectLabelsBound();
+    }
+  });
+
   describe('unsaved edits', () => {
     const example = { id: 'example', name: 'Example', type: 'cli', command: 'example' };
     const dirty = () => fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Edited name' } });

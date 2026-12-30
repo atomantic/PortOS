@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
+import { createGraphReadCache } from '../../lib/provider/graphReadCache.js';
 
 /**
  * Postgres adapter for the provider connection graph — `ai_connections`,
@@ -20,6 +21,9 @@ import { toPgJson } from '../../lib/pgJson.js';
  * Every write here runs inside one transaction, so a graph revision and its
  * pending projection snapshot commit together or not at all — that atomicity is
  * what makes an interrupted file write recoverable rather than ambiguous.
+ *
+ * The store also owns the one cached graph read ({@link readGraphCached}) and
+ * drops it after every committing write, so no caller has to remember to.
  */
 
 const connectionRow = (row) => ({
@@ -75,6 +79,8 @@ export async function readGraph() {
     routes: routes.rows.map(routeRow),
   };
 }
+
+export const { readGraphCached, invalidateGraphCache } = createGraphReadCache(readGraph);
 
 // Detect duplicate primary keys so batched `unnest(...)` statements (which
 // require unique target keys to avoid PostgreSQL error 21000) can fall back
@@ -292,6 +298,7 @@ export async function writeGraph({ connections, bindings, routes }) {
     await upsertBindings(client, bindings);
     await upsertRoutes(client, routes);
   });
+  invalidateGraphCache();
   return { connections: connections.length, bindings: bindings.length, routes: routes.length };
 }
 
@@ -412,6 +419,7 @@ export async function applyReconciliation(plan) {
     await upsertBindings(client, plan.imports.bindings);
     await upsertRoutes(client, plan.imports.routes);
   });
+  invalidateGraphCache();
 }
 
 /**
@@ -486,6 +494,7 @@ export async function acknowledgeProjection(providerIds) {
       WHERE provider_id = ANY($1::text[])`,
     [providerIds],
   );
+  invalidateGraphCache();
 }
 
 /**
@@ -525,6 +534,7 @@ export async function mergeServiceInstances({ keeper, absorbedIds, bindingMoves 
       );
     }
   });
+  invalidateGraphCache();
 }
 
 /** Hard-delete an orphan connection. Refused while a binding still names it. */
@@ -532,6 +542,7 @@ export async function deleteConnection(connectionId) {
   const { rows } = await query('SELECT 1 FROM ai_harness_bindings WHERE connection_id = $1 LIMIT 1', [connectionId]);
   if (rows.length > 0) return { deleted: false, reason: 'referenced-by-binding' };
   await query('DELETE FROM ai_connections WHERE id = $1', [connectionId]);
+  invalidateGraphCache();
   return { deleted: true };
 }
 
@@ -558,7 +569,7 @@ export async function deleteConnection(connectionId) {
 export async function saveConnectionSettings(
   { id, label, transports, credentials, catalog, plan, enabled, credentialVia, trustedEndpointOrigin }, projections = [],
 ) {
-  return withTransaction(async (client) => {
+  const revision = await withTransaction(async (client) => {
     const { rows } = await client.query(
       `UPDATE ai_connections
           SET label = $2, transports = $3, credentials = $4, catalog = $5,
@@ -576,6 +587,8 @@ export async function saveConnectionSettings(
     await stageProjections(client, projections);
     return rows[0].revision;
   });
+  invalidateGraphCache();
+  return revision;
 }
 
 /**
@@ -610,4 +623,5 @@ export async function applyServiceColumnBackfill(entries) {
       ],
     );
   });
+  invalidateGraphCache();
 }

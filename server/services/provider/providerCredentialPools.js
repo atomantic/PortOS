@@ -15,7 +15,6 @@ import { readGraph, saveConnectionSettings } from './providerGraphStore.js';
 import {
   describeConnectionPool,
   forgetConnectionPoolCredential,
-  invalidateCredentialPoolCache,
   poolForConnection,
   resetConnectionPoolCooldowns,
 } from './credentialPoolRuntime.js';
@@ -85,7 +84,6 @@ function editPool(ref, mutate) {
     await mutate(pool, { connection, definition, resolved });
     const credentials = writeStoredPool(connection.credentials, pool);
     const revision = await saveConnectionSettings({ ...connection, credentials });
-    invalidateCredentialPoolCache();
     return present({ ...connection, credentials, revision: revision ?? connection.revision });
   });
 }

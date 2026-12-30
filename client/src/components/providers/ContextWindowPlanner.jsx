@@ -23,10 +23,17 @@ function PlanCell({ plan, tokens }) {
   if (!row) {
     return <td className="px-2 py-1 text-gray-500">{plan.lazyCache ? 'grows' : '?'}</td>;
   }
-  const tone = row.fits === false ? 'text-port-error' : 'text-gray-300';
+  const over = row.fits === false;
   return (
-    <td className={`px-2 py-1 ${tone}`} title={`KV cache ${formatBytes(row.kvBytes)} + weights ${formatBytes(plan.weightsBytes || 0)}`}>
+    <td className={`px-2 py-1 ${over ? 'text-port-error' : 'text-gray-300'}`} title={`KV cache ${formatBytes(row.kvBytes)} + weights ${formatBytes(plan.weightsBytes || 0)}`}>
       {formatBytes(row.totalBytes)}
+      {over && (
+        <>
+          {' '}
+          <span className="rounded border border-port-error/50 px-1 text-[10px] uppercase">over</span>
+          <span className="sr-only"> (exceeds memory budget)</span>
+        </>
+      )}
     </td>
   );
 }
@@ -56,7 +63,7 @@ export default function ContextWindowPlanner({ modelNumCtxText, onChange }) {
     <div className="mt-2 space-y-2">
       <p className="text-xs text-gray-500">
         Memory each model needs at a window (weights + context cache, {cacheType} cache {CACHE_SOURCE_LABEL[cacheTypeSource] || ''}).
-        {budgetBytes ? ` One model can use about ${formatBytes(budgetBytes)} here; red needs more than that.` : ''}
+        {budgetBytes ? ` One model can use about ${formatBytes(budgetBytes)} here; cells marked “over” need more than that.` : ''}
         {' '}MLX builds reserve no cache up front, so they show “grows”.
       </p>
       <div className="overflow-x-auto">
