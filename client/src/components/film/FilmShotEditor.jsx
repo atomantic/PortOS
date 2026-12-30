@@ -21,6 +21,9 @@ import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmSaveError from './FilmSaveError.jsx';
 import FilmTakeDelete from './FilmTakeDelete.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
+import FilmTakeNote from './FilmTakeNote.jsx';
+import RejectUnused from '../shotStudio/RejectUnused.jsx';
+import { shotEndFrame } from '../../../../server/lib/film/shotFrames.js';
 import FilmStillCheck from './FilmStillCheck.jsx';
 import FilmStillRefine from './FilmStillRefine.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
@@ -98,7 +101,7 @@ function TakeChoice({ take, current, first, busy, onChoose }) {
   );
 }
 
-function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, onRefineStill = null, onCheckStill = null, repair = null, version = null }) {
+function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, onKeep, onRemove, onDelete, workId, shotId, onRefine, onRefineStill = null, onCheckStill = null, onNote = null, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
   return (
@@ -114,6 +117,7 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       )}
       <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
+      {take && !take.file && take.filename && onNote && <FilmTakeNote key={take.filename} take={take} onNote={onNote} disabled={busy} />}
       {take?.file && onKeep && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
@@ -285,7 +289,7 @@ export default function FilmShotEditor({
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
-  onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
+  onTrimTake = null, onNote = null, onRejectUnused = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
   onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null,
 }) {
@@ -331,8 +335,11 @@ export default function FilmShotEditor({
     setCandidate(keyOf(take));
     setPanel({ kind, filename: take.filename });
   } : null);
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), repair: repairOwner ? repair : null, version };
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onNote, repair: repairOwner ? repair : null, version };
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
+  // Takes nobody has judged that the shot does not use: the take in the cut, its start still and its end frame stay.
+  const inUse = [current, filmDefaultTake(shot, { kind: 'still' }), shotEndFrame(shot, savedFinishing)].map(item => item?.filename);
+  const unused = shot.takes.filter(item => !item.review && !inUse.includes(item.filename));
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
   const shotSec = Math.max(0, shot.endSec - shot.startSec);
@@ -571,6 +578,9 @@ export default function FilmShotEditor({
                     </>
                   )}
                 />
+
+                <RejectUnused count={unused.length} busy={busy} onReject={onRejectUnused && (() => onRejectUnused(unused))}
+                  title="Keeps the takes this shot uses and the approved ones. The files stay in the gallery." />
 
                 {preview && (
                   <div className="flex flex-wrap items-center gap-1.5">

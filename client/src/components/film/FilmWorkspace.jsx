@@ -58,7 +58,7 @@ import { isFilmInspectorSection } from './filmDockLayout.js';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, rejectFilmTakes, setFilmTakeNote, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -492,6 +492,18 @@ export default function FilmWorkspace({
   const reviewTake = (saved, review, reasons) => {
     const next = setFilmTakeReview(body, saved, review, reasons);
     if (next !== null && next !== body) onChange(next, { approved: 'Approve take', rejected: reasons ? 'Change why a take is rejected' : 'Reject take' }[review] ?? 'Clear take review');
+  };
+  const noteTake = (saved, note) => {
+    const next = setFilmTakeNote(body, saved, note ?? '');
+    if (next === null) {
+      toast.error('The take note changed. Select the take again to add your note.');
+      return;
+    }
+    if (next !== body) onChange(next, 'Take note');
+  };
+  const rejectTakes = (saved) => {
+    const next = rejectFilmTakes(body, saved);
+    if (next !== body) onChange(next, 'Reject unused takes');
   };
   // Notes are script lines, so adding or finishing one is a normal unsaved script edit.
   const addNote = (text) => {
@@ -1243,6 +1255,8 @@ export default function FilmWorkspace({
           onClose={() => { setEditorSection(null); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
+          onNote={disabled ? null : noteTake}
+          onRejectUnused={disabled ? null : rejectTakes}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
           onRefine={disabled ? null : (take) => setRefining({ shotId: shot.sceneId, source: take.filename })}

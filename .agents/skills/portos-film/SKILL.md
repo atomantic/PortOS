@@ -14,7 +14,7 @@ A new control explains itself on the page; edit the guide only when the order of
 Read the house rules first; add a rule here instead of in your own notes. `GET`, `POST` and `PATCH /api/production-rules` work as in [the Music Video skill](../portos-music-video/SKILL.md#house-rules). In a Film:
 
 - `promptAdditions` in every stills and clips preview has the rules as one `house-rules` entry. Send `"houseRules": false` in a preview and its queue call to leave them out once, or `PUT /api/production-rules/projects/film/:id` with `{"off":true}` for the whole film.
-- A rejected take says why with tags at the end of its label: `[[TAKE file.png | Wide try #extra-people | rejected]]`.
+- A rejected take says why with tags at the end of its label: `[[TAKE file.png | Wide try #extra-people | rejected]]`. A note for the next attempt sits before the tags as `{next:Warmer light}`, with `% | [ ] # { }` written as `%XX`; the shot editor writes it and starts a refine of that take from it.
 
 ## Stage order
 
