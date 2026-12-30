@@ -185,9 +185,13 @@ export async function clipRefinementPreview(plan) {
   };
 }
 
+// The pictures sent, in order: the same words with other references is another edit.
+const referencePaths = (params) => JSON.stringify((params.castReferences ?? []).map(({ path }) => path));
+
 const sameRefinement = (job, params, matches) => (job.status === 'queued' || job.status === 'running')
   && job.params?.refinement?.sourceId === params.refinement.sourceId && job.params.prompt === params.prompt
-  && job.params.modelId === params.modelId && matches(job);
+  && job.params.modelId === params.modelId && Boolean(job.params.generateAudio) === Boolean(params.generateAudio)
+  && referencePaths(job.params) === referencePaths(params) && matches(job);
 
 /**
  * Queue a planned refinement with its editor's tag. A blocker refuses it (409), as does the same edit of the
