@@ -1715,7 +1715,7 @@ describe('transient forge failures keep an approval for a later sweep', () => {
   });
 
   it.each([
-    ['answers success: false', () => ({ success: false })],
+    ['answers success: false', async () => ({ success: false })],
     ['rejects', () => Promise.reject(new Error('merge refused'))],
   ])('retains a green approval when the merge %s, then merges it at a later sweep', async (_case, mergeOutcome) => {
     withApproval(approval());
