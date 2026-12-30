@@ -45,6 +45,8 @@ export const state = {
   getLoom: vi.fn(),
   /** Render an open Drawer's children (off by default: drawers stay inert). */
   renderDrawerContent: false,
+  /** Render the real LocalSetupPanel instead of null (off by default). */
+  renderLocalSetupPanel: false,
   /** `getVideoGenStatus`; a spy so a suite can defer it, count calls or vary the payload. */
   getVideoGenStatus: vi.fn(),
   /**
@@ -77,6 +79,8 @@ export const state = {
   listVideoHistory: vi.fn(),
   /** `GET /api/video-gen/history/:id`, the fallback for a record older than the page load. */
   getVideoHistoryItem: vi.fn(),
+  /** `GET /api/image-gen/setup/check` used by LocalSetupPanel when mounted. */
+  checkImageGenSetup: vi.fn(),
   /**
    * Last props handed to the panels below, captured by mocks that still render
    * NOTHING — the five older suites assert over the DOM, so a probe element
@@ -103,13 +107,14 @@ export const state = {
   runtimeStatus: { installed: true, ready: true, current: true },
 };
 
-const SPIES = ['getVideoGenStatus', 'getVideoGenModelContext', 'generateVideo', 'previewVideoPrompt', 'start', 'startWhenIdle', 'repair', 'cancel', 'refresh', 'listVideoHistory', 'getVideoHistoryItem', 'listLorasFull'];
+const SPIES = ['getVideoGenStatus', 'getVideoGenModelContext', 'generateVideo', 'previewVideoPrompt', 'start', 'startWhenIdle', 'repair', 'cancel', 'refresh', 'listVideoHistory', 'getVideoHistoryItem', 'listLorasFull', 'checkImageGenSetup'];
 
 /** Restore every documented default, including fresh spies. Call it first in `beforeEach`. */
 export function resetVideoGenMockState() {
   state.peers = [];
   state.getLoom = vi.fn(async () => ({ episodes: [] }));
   state.renderDrawerContent = false;
+  state.renderLocalSetupPanel = false;
   state.settings = null;
   state.activeJob = null;
   state.modelStatuses = {};
@@ -136,6 +141,7 @@ export function resetVideoGenMockState() {
   state.getVideoHistoryItem.mockRejectedValue(Object.assign(new Error('Video history entry not found'), { status: 404 }));
   state.previewVideoPrompt.mockResolvedValue(null);
   state.listLorasFull.mockImplementation(async () => state.availableLoras);
+  state.checkImageGenSetup.mockResolvedValue(null);
 }
 
 /** A video model as `GET /api/video-gen/status` reports it. */
@@ -207,6 +213,9 @@ vi.mock('../services/apiImageVideo.js', () => ({
   getActiveVideoJob: vi.fn(async () => ({ activeJob: state.activeJob })),
   getVideoGenRuntimeStatus: vi.fn(async () => state.runtimeStatus),
   listLorasFull: (...args) => state.listLorasFull(...args),
+  checkImageGenSetup: (...args) => state.checkImageGenSetup(...args),
+  detectImageGenPython: vi.fn(async () => ({ path: null })),
+  createImageGenVenv: vi.fn(async () => ({ pythonPath: '/opt/example/venv/bin/python3' })),
 }));
 vi.mock('../services/apiProviders.js', () => ({
   getProviders: vi.fn(async () => ({ providers: [] })),
@@ -298,7 +307,13 @@ vi.mock('../components/videoGen/EpisodeComposer', () => ({
   default: ({ initialScenes }) => <div data-testid="episode-composer">{initialScenes?.length ?? 0} imported scenes</div>,
 }));
 vi.mock('../components/settings/ImageGenTab', () => ({ ImageGenTab: () => null }));
-vi.mock('../components/settings/LocalSetupPanel', () => ({ default: () => null }));
+vi.mock('../components/settings/LocalSetupPanel', async (importOriginal) => {
+  const actual = await importOriginal();
+  const RealLocalSetupPanel = actual.default;
+  return {
+    default: (props) => (state.renderLocalSetupPanel ? <RealLocalSetupPanel {...props} /> : null),
+  };
+});
 vi.mock('../components/videoGen/FramePanel', () => ({ default: () => null }));
 vi.mock('../components/videoGen/KeyframePanel', () => ({ default: () => null }));
 vi.mock('../components/videoGen/AudioPanel', () => ({ default: () => null }));

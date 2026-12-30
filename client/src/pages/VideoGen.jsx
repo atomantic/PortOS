@@ -311,6 +311,14 @@ export default function VideoGen() {
   const runwaySelected = lane.backend === 'runway';
   const runwayCreativeOnly = runwaySelected && !laneEnabled.runway;
   const showLocalRuntime = lane.backend === 'local' && !remoteTarget.isRemote;
+  // Once the local lane has been shown, keep VideoGenStatusBar / LocalSetupPanel
+  // mounted (visually hidden) across backend/peer switches so an in-progress
+  // pip install stream isn't aborted (SIGTERM'ing pip/bash) and logs aren't lost.
+  // Initial visits to hosted/remote lanes still never mount or probe setup.
+  const [localRuntimeMounted, setLocalRuntimeMounted] = useState(showLocalRuntime);
+  if (showLocalRuntime && !localRuntimeMounted) {
+    setLocalRuntimeMounted(true);
+  }
   const defaultRes = defaultResolutionForModel(currentModel);
   const hostedDisclosure = buildHostedVideoDisclosure({
     lane,
@@ -359,12 +367,14 @@ export default function VideoGen() {
 
       <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} showRunway />
 
-      {showLocalRuntime && (
-        <VideoGenStatusBar
-          status={status}
-          statusLoading={statusLoading}
-          onRefresh={refreshStatus}
-        />
+      {localRuntimeMounted && (
+        <div hidden={!showLocalRuntime} className={showLocalRuntime ? 'space-y-2' : 'hidden'}>
+          <VideoGenStatusBar
+            status={status}
+            statusLoading={statusLoading}
+            onRefresh={refreshStatus}
+          />
+        </div>
       )}
 
       {!runwayCreativeOnly && (
