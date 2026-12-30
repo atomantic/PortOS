@@ -1,7 +1,8 @@
 /**
  * Undo a Node.js update's runtime switch from `scripts/update.mjs`, once PortOS is stopped and the server that
- * pinned the new Node can no longer roll it back. ZERO external dependencies: it runs while `node_modules` may
- * be half installed.
+ * pinned the new Node can no longer roll it back.
+ *
+ * ZERO external dependencies: it runs while `node_modules` may be half installed.
  */
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
