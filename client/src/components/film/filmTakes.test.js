@@ -46,6 +46,8 @@ describe('a failed clip on a shot whose only clip take was rejected', () => {
     expect([...failedClipShots([shot], new Set(), failed).keys()]).toEqual(['pier']);
     const usable = shotOf(clipBody);
     expect([...failedClipShots([usable], new Set(), failed).keys()]).toEqual([]);
+    // A failed extension is not a clip to retry, whatever its source take became (#27771).
+    expect([...failedClipShots([shot], new Set(), new Map([['pier', { status: 'failed', jobId: 'job-2', extension: true }]])).keys()]).toEqual([]);
   });
 });
 

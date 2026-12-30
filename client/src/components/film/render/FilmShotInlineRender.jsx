@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import FilmClipRenderer, { useFilmClipRenderer } from './FilmClipRenderer.jsx';
 import FilmFrameLoop from './FilmFrameLoop.jsx';
+import FilmShotJoins from './FilmShotJoins.jsx';
 import FilmShotReferences from './FilmShotReferences.jsx';
 import { OverLimit, useSavedText } from './savedPromptText.jsx';
 import { captureFrame } from '../study/studyFrames.js';
@@ -153,7 +154,7 @@ function InlineStillForm({ workId, shot, revision, blocked, entry, onPatch, cast
   );
 }
 
-function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onQueued, onClose, submitting, setSubmitting }) {
+function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, entry, onPatch, cast, moodBoardId, onSave, savedMotion, onSaveMotion, onSaved, onQueued, onClose, submitting, setSubmitting }) {
   const idPrefix = useId();
   const { lane, model, label: laneLabel, modelLabel, ready } = target;
   const [picked, setPicked] = useState(null);
@@ -260,6 +261,13 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
             </select>
           </div>
         </div>
+      )}
+      {onPatch && onSaved && (
+        <FilmShotJoins workId={workId} shot={shot} revision={revision} startStill={startStill} endFrame={endFrame?.filename}
+          disabled={Boolean(blocked) || submitting || capturing} onSaved={onSaved}
+          onTraded={(filename) => setPicked({ take: identity, filename })}
+          grok={lane === 'grok'} layout={entry?.startFrameLayout === true} layoutSkipped={lastItem?.layoutSkipped}
+          onLayout={(startFrameLayout) => onPatch({ startFrameLayout: startFrameLayout || null })} />
       )}
       {endFrame && lastItem?.endFrameSkipped && <p role="status" className="text-port-warning">Renders without the end frame. {lastItem.endFrameSkipped}.</p>}
       {onPatch && (
@@ -392,7 +400,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
       </div>
       {reason && !panel && <p className="text-[11px] text-port-text-muted">{reason}</p>}
       {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}
-      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last clip failed: {clipFailed.error || 'render failed'}<FfmpegSettingsLink error={clipFailed.error} /></p>}
+      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last {clipFailed.extension ? 'extension' : 'clip'} failed: {clipFailed.error || 'render failed'}{clipFailed.extension && !clipFailed.collectable ? ' To try again, extend the take.' : ''}<FfmpegSettingsLink error={clipFailed.error} /></p>}
       {panel === 'still' && !stillRendering && (
         <InlineStillForm workId={workId} shot={shot} revision={revision} blocked={reason} entry={entry} onPatch={stable ? onPatch : null}
           cast={cast} moodBoardId={moodBoardId} onQueued={stillJobs?.add} onClose={() => setPanel(null)} />
@@ -403,7 +411,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
       {panel === 'clip' && (
         <InlineClipForm workId={workId} shot={shot} revision={revision} target={target}
           take={take} videoRef={videoRef} onKeep={stable ? onKeep : null} onSave={stable ? onSave : null}
-          savedMotion={savedMotion} onSaveMotion={onSaveMotion}
+          savedMotion={savedMotion} onSaveMotion={onSaveMotion} onSaved={onSaved}
           entry={entry} onPatch={stable ? onPatch : null} cast={cast} moodBoardId={moodBoardId}
           blocked={clipRendering ? 'A clip is already rendering.' : reason} submitting={submitting} setSubmitting={setSubmitting}
           onQueued={clipJobs?.add} onClose={closeClip} />

@@ -13,7 +13,11 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the Project menu's changes since the parent version, and the stretches Play changes runs. |
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Refine clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |
-| `render/FilmShotInlineRender.jsx`, `render/FilmShotReferences.jsx`, `render/FilmFrameLoop.jsx`, `render/savedPromptText.jsx` | Render one still, end frame or clip from the shot with its own references, or loop its stills into a silent clip. The picker and chips are Music Video's, from `shotStudio/`. |
+| `FilmStillRefine.jsx` | Change one still in words and preview the exact request. The form is `shotStudio/RefineForm.jsx`, shared with Music Video. |
+| `FilmStillCheck.jsx` | Check one still against its prompt and references with the reviewer the director picks (`shotStudio/ReviewerPicker.jsx`). |
+| `FilmTakeNote.jsx` | A saved take's note for the next attempt (`shotStudio/TakeNote.jsx`), stored in its TAKE note. |
+| `render/FilmShotInlineRender.jsx`, `render/FilmShotReferences.jsx`, `render/FilmShotJoins.jsx`, `render/FilmFrameLoop.jsx`, `render/savedPromptText.jsx` | Render one still, end frame or clip from the shot with its own references, join it to the next shot by its frames, or loop its stills into a silent clip. The picker and chips are Music Video's, from `shotStudio/`. |
+| `FilmTakeExtend.jsx` | Extend a saved clip take from the shot editor, on a model that can; the form is Music Video's, from `shotStudio/`. |
 | `FilmStartCheck.jsx` | On-demand comparison of each clip's first picture with its start still. |
 | `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmBatchQueue.jsx`, `FilmStoryboardPicks.jsx` | Batch shot generation and storyboard take selection. |
 | `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx` | Soundtrack, finishing and 3D blocking. |

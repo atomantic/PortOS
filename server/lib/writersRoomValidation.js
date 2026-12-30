@@ -1,5 +1,7 @@
 // Validates Writers Room works, drafts, exercises and story-bible records.
 
+import { filmStillRefineSchema } from './film/filmShotTagValidation.js';
+import { musicVideoPlateReviewerSchema } from './musicVideo/routeValidation/project.js';
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
@@ -344,11 +346,26 @@ export const writersRoomFilmStillsSchema = z.object({
   model: z.string().trim().min(1).max(128).nullable().optional(),
   // One shot's end frame, rendered from its own prompt with its start frame as the first reference; absent renders the shot's still.
   frame: z.enum(['end']).optional(),
+  // Edit one of the shot's stills into a new take.
+  refine: filmStillRefineSchema.optional(),
   // The shot settings the preview was made from: they hold the prompts and references.
   expectedFinishingRevision: z.string().max(128).nullable().optional(),
   // false leaves the owner's house rules out of these stills (#25770).
   houseRules: z.boolean().optional(),
-}).strict().refine(input => !input.frame || input.shotIds?.length === 1, { message: 'Choose exactly one shot for an end frame.', path: ['frame'] });
+}).strict()
+  .refine(input => !input.frame || input.shotIds?.length === 1, { message: 'Choose exactly one shot for an end frame.', path: ['frame'] })
+  .refine(input => !input.refine || input.shotIds?.length === 1, { message: 'Choose exactly one shot to refine a still.', path: ['refine'] })
+  .refine(input => !input.refine || !input.frame, { message: 'Refine a still or render an end frame, not both.', path: ['refine'] });
+
+// Check one still of a shot against its prompt and references; `reviewer` absent means the default one.
+export const writersRoomFilmStillCheckSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedFinishingRevision: z.string().max(128).nullable().optional(),
+  shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
+  source: z.string().max(500).regex(FILM_PICTURE_FILE),
+  reviewer: musicVideoPlateReviewerSchema.optional(),
+}).strict();
 
 // Save a clip head as a shot's start still (#27727): the saved draft and the comparison the start check returned.
 export const writersRoomFilmStartFrameSchema = z.object({
@@ -356,6 +373,18 @@ export const writersRoomFilmStartFrameSchema = z.object({
   expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
   signature: z.string().min(1).max(FILM_START_SIGNATURE_MAX),
 }).strict();
+
+// Join shots by their frames (services/writersRoom/film/handoff.js): the saved draft and shot settings the director saw.
+export const writersRoomFilmNextFrameSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedFinishingRevision: z.string().max(128).nullable(),
+}).strict();
+
+// Trading needs the start still on screen too, which may differ from the shot's default one.
+export const writersRoomFilmTradeFramesSchema = writersRoomFilmNextFrameSchema.extend({
+  startStill: z.string().max(500).regex(FILM_PICTURE_FILE),
+});
 
 // A loop of one shot's own stills (services/writersRoom/film/frameLoop.js): which ones in order, and how long each stays up.
 export const writersRoomFilmLoopSchema = z.object({

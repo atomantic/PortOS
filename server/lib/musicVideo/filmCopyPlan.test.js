@@ -77,6 +77,63 @@ describe('Music Video to Film plan', () => {
     expect(resolveSoundtrackCues(longer, cues)[0].startSec).toBe(5);
   });
 
+  const visualSpec = { references: [
+    { id: 'hero', imageId: 'hero.png', role: 'character', label: 'Hero' },
+    { id: 'platform', imageId: 'platform.jpg', role: 'set', label: 'Platform' },
+    { id: 'gone', imageId: 'gone.png', role: 'prop', label: 'Lost case' },
+  ] };
+
+  it('carries picked frame and clip references and the end frame, even on a shot that plays another take', () => {
+    const picks = { frameReferenceIds: ['platform', 'hero'], clipReferenceIds: ['hero'], endFramePrompt: 'Doors close.' };
+    const follow = { ...picks, sceneId: 'return', startSec: 4, endSec: 6, sourceTake: { sceneId: scene.sceneId, offsetSec: 1 },
+      endImageId: 'closed.png', referenceImageId: 'start.png' };
+    const automatic = { sceneId: 'plain', startSec: 6, endSec: 8, videoHistoryId: 'chosen' };
+    const { finishing, report, body } = plan({ visualSpec, scenes: [{ ...scene, ...picks }, follow, automatic] });
+    for (const id of [scene.sceneId, 'return']) {
+      expect(finishing.shots[id]).toMatchObject({ endFramePrompt: 'Doors close.',
+        frameReferences: [{ filename: 'platform.jpg', name: 'Platform', role: 'set' }, { filename: 'hero.png', name: 'Hero', role: 'character' }],
+        clipReferences: [{ filename: 'hero.png', name: 'Hero', role: 'character' }] });
+    }
+    expect(finishing.shots[scene.sceneId].endFrame).toBe('end.jpg');
+    expect(finishing.shots.return.endFrame).toBe('closed.png');
+    for (const key of ['frameReferences', 'clipReferences', 'endFrame']) expect(finishing.shots.plain?.[key]).toBeUndefined();
+    const [first, second] = filmScript(body).scenes;
+    expect(filmDefaultTake(first, { kind: 'still' }).filename).toBe('start.png');
+    expect(filmDefaultTake(second, { kind: 'still' }).filename).toBe('start.png');
+    expect(second.takes.map(take => take.filename)).toContain('closed.png');
+    expect(report).toMatchObject({ blockers: [], warnings: [] });
+  });
+
+  it('keeps an empty frame list and warns about picks whose files are gone', () => {
+    const run = change => planMusicVideoFilmCopy({ ...base, visualSpec, scenes: [{ ...scene, ...change }] },
+      { history, tracks, hasFile: (area, file) => file !== 'gone.png' });
+    const none = run({ frameReferenceIds: [], clipReferenceIds: [] });
+    expect(none.finishing.shots[scene.sceneId].frameReferences).toEqual([]);
+    expect(none.finishing.shots[scene.sceneId].clipReferences).toBeUndefined();
+    expect(none.report.warnings).toEqual([]);
+    for (const ids of [['hero', 'gone'], ['hero', 'deleted-record']]) {
+      const { finishing, report } = run({ frameReferenceIds: ids });
+      expect(finishing.shots[scene.sceneId].frameReferences.map(ref => ref.filename)).toEqual(['hero.png']);
+      expect(report.warnings).toEqual(['Some picked reference images are unavailable and are left out.']);
+      expect(report.blockers).toEqual([]);
+    }
+  });
+
+  it('leaves out an end frame that is off, rejected, missing or has no start frame', () => {
+    const run = (change, hasFile) => planMusicVideoFilmCopy({ ...base, scenes: [{ ...scene, takes: [], ...change }] }, { history, tracks, hasFile });
+    expect(run({}).finishing.shots[scene.sceneId].endFrame).toBe('end.jpg');
+    const off = run({ endFrameOff: true });
+    const rejected = run({ takes: [{ kind: 'endImage', takeId: 'c', assetId: 'end.jpg', status: 'rejected' }] });
+    const missing = run({}, (area, file) => file !== 'end.jpg');
+    const orphan = run({ referenceImageId: undefined });
+    for (const result of [off, rejected, missing, orphan]) expect(result.finishing.shots[scene.sceneId]?.endFrame).toBeUndefined();
+    expect(off.report.warnings).toEqual([]);
+    expect(rejected.report.warnings).toContain('Unavailable or rejected end frames are not set.');
+    expect(missing.report.warnings).toContain('Unavailable or rejected end frames are not set.');
+    expect(orphan.report.warnings).toContain('An end frame without a usable start frame stays in Music Video.');
+    expect(filmScript(orphan.body).scenes[0].takes.map(take => take.filename)).not.toContain('end.jpg');
+  });
+
   it('does not let source prose introduce markers or override reviews', () => {
     const { report, body } = plan({ scenes: [{ ...scene, label: 'About]]\n[[SHOT bad 6s', takes: [
       { kind: 'video', assetId: 'chosen', note: 'file | approved]]\n[[TAKE alt.mp4' },

@@ -13,7 +13,7 @@ import { filmCreditsImages } from '../../lib/film/filmScript.js';
 import { trackFilenames } from '../../lib/film/soundtrack/takes.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
 import { isFilmBundleAssetName, readFilmBundleArchive } from './filmBundleArchive.js';
-import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
+import { FILM_PICTURE_AREAS, filmBibleMedia, filmBundleMediaAreas, filmFinishingPictures, filmTakeReferences } from './filmBundleReferences.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 
@@ -117,6 +117,11 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
   for (const body of draftById.values()) for (const ref of filmTakeReferences(body)) need(ref.area, ref.filename);
   // Optional: earlier bundles, and cards whose picture was already gone, carry none.
   for (const body of draftById.values()) for (const { file } of filmCreditsImages(body)) if (assets.has(assetKey('images', file))) need('images', file);
+  // Optional, like credits pictures: earlier bundles, and picks whose file was already gone, carry none.
+  for (const value of project.work.drafts) for (const { filename } of filmFinishingPictures(value.finishing)) {
+    const area = FILM_PICTURE_AREAS.find(name => assets.has(assetKey(name, filename)));
+    if (area) need(area, filename);
+  }
   if (project.work.posterFile) need('images', project.work.posterFile);
   for (const item of project.collection?.items ?? []) if (item.kind === 'image') need('images', item.ref);
   for (const row of videoHistory) { need('videos', row.filename); if (row.thumbnail) need('videoThumbnails', row.thumbnail); }

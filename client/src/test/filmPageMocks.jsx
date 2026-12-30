@@ -100,6 +100,8 @@ vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   getVideoGenModelContext: vi.fn(async () => ({ usableBackends: ['local', 'grok', 'gemini', 'fal'], models: [] })),
   // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
   getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
+  // A shown clip take reads the model it was rendered with, to offer Extend; this one cannot extend.
+  getVideoHistoryItem: vi.fn(async () => ({ modelId: 'ltx-2.5' })),
   // The picture-style editor lists the curated presets; none is needed for these fixtures.
   listImageStylePresets: vi.fn(async () => []),
 }));

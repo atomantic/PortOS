@@ -15,7 +15,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
-const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [], media: {} }));
+const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [], media: {}, review: vi.fn() }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
@@ -33,6 +33,12 @@ vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
   },
 }));
 vi.mock('../../services/catalog/catalogCanonProjection.js', () => ({ projectToCanon: vi.fn(async () => ({ written: 0 })) }));
+vi.mock('../../services/promptRunner.js', async (original) => ({
+  ...(await original()),
+  runPromptThroughProvider: state.review,
+  assertVisionRunUsedImages: () => {},
+  resolveProviderAndModel: async ({ providerId, model }) => ({ provider: { id: providerId, type: 'api', enabled: true, imageReview: true }, selectedModel: model }),
+}));
 vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
 // Character sheets are rendered into the store by the sheet pipeline; the test names them directly.
 vi.mock('../../services/writersRoom/characters.js', async (original) => {
@@ -686,5 +692,122 @@ describe('A shot\'s own references and end frame', () => {
     const { references } = (await request(app).get(`${base}/cast`)).body;
     expect(references.map(({ filename, role }) => [filename, role])).toEqual([['mara-sheet.png', 'character'], ['pier.png', 'set'], ['lantern.png', 'prop']]);
     expect(references[2].name).toContain('Brass lantern');
+  });
+});
+
+describe('Refining a Film still', () => {
+  const setup = async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    await Promise.all(['mara-sheet.png', 'lamp.png'].map((file) => writeFile(join(PATHS.images, file), 'png')));
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+    const script = SCRIPT.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png]]\n[[TAKE gone.png]]\n[[TAKE spare.png | Spare | rejected]]');
+    const film = await screenplay({ script, imageStyle: { prompt: 'Grainy film' } });
+    const base = `/api/writers-room/works/${film.workId}`;
+    const stills = (path, input) => request(app).post(`${base}/film/stills${path}`).send({ ...film.snapshot, shotIds: ['A1'], ...input });
+    return { ...film, base, stills };
+  };
+  const refine = { source: 'lamp.png', instruction: 'Remove the hand.' };
+
+  it('queues exactly the previewed edit of the still as one more take of the shot', async () => {
+    const { stills } = await setup();
+    const preview = await stills('/preview', { refine });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const [shot] = preview.body.shots;
+    expect(shot.prompt).toBe('Remove the hand.');
+    expect(shot.sentPrompt).not.toContain('Grainy film');
+    expect(shot.referenceFiles[0]).toBe('lamp.png');
+
+    const queued = await stills('', { refine });
+    expect(queued.status).toBe(202);
+    expect(queued.body.jobs).toEqual([{ jobId: 'still-job-1', shotId: 'A1', addsTake: true }]);
+    const { params } = state.enqueue.mock.calls[0][0];
+    expect(params.prompt).toBe(shot.prompt);
+    expect(params.referenceImagePaths[0]).toBe(join(PATHS.images, 'lamp.png'));
+    expect(params.filmShot).toMatchObject({ shotId: 'A1', refine });
+    expect(params.filmShot).not.toHaveProperty('onlyWithoutTake');
+  });
+
+  it('sends only the still when the shot references are left out', async () => {
+    const { stills } = await setup();
+    const res = await stills('/preview', { refine: { ...refine, includeReferences: false } });
+    expect(res.body.shots[0].referenceFiles).toEqual(['lamp.png']);
+  });
+
+  it.each([
+    ['a rejected still', { refine: { ...refine, source: 'spare.png' } }, 422, 'FILM_REFINE_SOURCE'],
+    ['a still gone from the gallery', { refine: { ...refine, source: 'gone.png' } }, 422, 'FILM_REFINE_SOURCE'],
+    ['another shot\'s picture', { refine: { ...refine, source: 'mara-sheet.png' } }, 422, 'FILM_REFINE_SOURCE'],
+    ['two shots', { refine, shotIds: ['A1', 'A2'] }, 400, 'VALIDATION_ERROR'],
+    ['an end frame at once', { refine, frame: 'end' }, 400, 'VALIDATION_ERROR'],
+  ])('refuses %s and queues nothing', async (_name, input, status, code) => {
+    const { stills } = await setup();
+    const res = await stills('', input);
+    expect([res.status, res.body.code]).toEqual([status, code]);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('refuses a renderer that takes no input image instead of rendering without the source', async () => {
+    const { stills } = await setup();
+    state.settings = { imageGen: { mode: 'google', google: { enabled: true } } };
+    const res = await stills('', { refine, mode: 'google', model: 'imagen-4.0-generate-001' });
+    expect([res.status, res.body.code]).toEqual([422, 'FILM_REFINE_UNSUPPORTED']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('offers a failed edit for retry and sends the same one again, until its source is rejected', async () => {
+    const { workId, snapshot, base, stills } = await setup();
+    await stills('', { refine });
+    const { params } = state.enqueue.mock.calls[0][0];
+    state.jobs = [stillJob('edit-failed', 'failed', workId, snapshot, 'A1', { params: { filmShot: params.filmShot } })];
+    const listed = (await request(app).get(`${base}/film/stills`)).body;
+    expect(listed.failed).toEqual([expect.objectContaining({ shotId: 'A1', addsTake: true })]);
+    // The retried job says it adds a take too, so it is offered again if it fails.
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body)
+      .toMatchObject({ retried: 1, changed: [], jobs: [{ shotId: 'A1', addsTake: true }] });
+
+    // A page opened while the edit renders learns the same.
+    const [failedJob] = state.jobs;
+    state.jobs = [{ ...failedJob, status: 'running' }];
+    expect((await request(app).get(`${base}/film/stills`)).body.jobs).toEqual([expect.objectContaining({ shotId: 'A1', addsTake: true })]);
+    state.jobs = [failedJob];
+
+    const body = (await request(app).get(base)).body.activeDraftBody;
+    await request(app).put(`${base}/draft`).send({ body: body.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png | Original | rejected]]') });
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 0, changed: ['A1'] });
+  });
+});
+
+describe('Checking a Film still against its references', () => {
+  const setup = async () => {
+    await mkdir(PATHS.images, { recursive: true });
+    await Promise.all(['mara-sheet.png', 'lamp.png'].map((file) => writeFile(join(PATHS.images, file), 'png')));
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+    const script = SCRIPT.replace('The lamp turns.', 'Mara watches the lamp turn.');
+    const film = await screenplay({ script });
+    const check = (input) => request(app).post(`/api/writers-room/works/${film.workId}/film/stills/check`)
+      .send({ ...film.snapshot, shotId: 'A1', source: 'lamp.png', ...input });
+    return { ...film, check };
+  };
+
+  it('sends the still then the shot references to the chosen reviewer and names what it said and who said it', async () => {
+    const { check } = await setup();
+    state.review.mockResolvedValue({ runId: 'run-1', provider: { id: 'example-vision' }, model: 'vision-a', text: '{"checks":[{"id":"plate-prompt","status":"fail","note":"No keeper."}]}' });
+    const res = await check({ reviewer: { providerId: 'example-vision', model: 'vision-a' } });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const sent = state.review.mock.calls[0][0];
+    expect(sent.screenshots).toEqual([join(PATHS.images, 'lamp.png'), join(PATHS.images, 'mara-sheet.png')]);
+    expect(sent.prompt).toContain('Mara watches the lamp turn.');
+    expect(sent).toMatchObject({ toolFree: true, allowFallback: false, model: 'vision-a' });
+    expect(res.body).toMatchObject({ providerId: 'example-vision', model: 'vision-a', verdict: 'unverified', prompt: sent.prompt });
+    // A requirement the reviewer did not answer is never reported as passed.
+    expect(res.body.checks.map(({ status }) => status)).toEqual(['fail', 'unverified', 'unverified']);
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('asks no model about a picture that is not a still of the shot', async () => {
+    const { check } = await setup();
+    const res = await check({ source: 'mara-sheet.png' });
+    expect([res.status, res.body.code]).toEqual([422, 'FILM_STILL_CHECK']);
+    expect(state.review).not.toHaveBeenCalled();
   });
 });

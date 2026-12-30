@@ -14,6 +14,19 @@ const FILM_TAKE_REVIEWS = ['approved', 'rejected'];
 // Why a take was rejected: reason tags at the end of its label. Not a field of their own, because an older
 // PortOS that syncs the script reads a fourth field as a broken note and refuses to render the film.
 const reasonTags = new RegExp(`(?:^|\\s+)#(?:${TAKE_REASONS.map(({ id }) => id).join('|')})(?=\\s|$)`, 'gi');
+// The director's note on a take for the next attempt, inside the label for the same reason. The characters that
+// would end the note line, split its fields or read as a reason tag are written as %XX.
+const takeNotePart = /\s*\{next:([^{}]*)\}/i;
+export const FILM_TAKE_NOTE_MAX = 500;
+const cleanTakeNote = text => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, FILM_TAKE_NOTE_MAX).trim();
+const encodeTakeNote = text => text.replace(/[%|[\]#{}]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+const decodeTakeNote = text => text.replace(/%(23|25|5B|5D|7B|7C|7D)/gi, (_match, hex) => String.fromCharCode(parseInt(hex, 16)));
+
+// The one writer of a saved take's line. A review is the third field, so a reviewed take with nothing else to say repeats its filename as the label.
+function takeLine({ filename, label = '', note = '', reasons = [], review = null }) {
+  const text = [label || (review && !note ? filename : ''), note ? `{next:${encodeTakeNote(note)}}` : '', ...reasons.map(id => `#${id}`)].filter(Boolean).join(' ');
+  return `[[TAKE ${filename}${text ? ` | ${text}` : ''}${review ? ` | ${review}` : ''}]]`;
+}
 // A director's note: any `[[...]]` span that is not a reserved SHOT, SOUND, TAKE or CHAPTER marker.
 // It stays in the script text but never reaches an action line, prompt, voice line or runtime estimate.
 const NOTE_SPAN = /\[\[(?!(?:SHOT|SOUND|TAKE|CHAPTER)\b)[^[\]\r\n]*\]\]/gi;
@@ -154,7 +167,8 @@ export function filmScript(body) {
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
       // `[[TAKE file | label | review]]`: only the optional last field is a review word.
       const [tagged = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
-      const label = tagged.replace(reasonTags, '').trim();
+      const label = tagged.replace(takeNotePart, '').replace(reasonTags, '').trim();
+      const takeNote = decodeTakeNote(tagged.match(takeNotePart)?.[1] ?? '').trim();
       const verdict = extra.length ? undefined : review?.toLowerCase();
       if (review !== undefined && !FILM_TAKE_REVIEWS.includes(verdict)) {
         issues.push(`Check the note on line ${index + 1}: a take review is “approved” or “rejected”.`);
@@ -162,7 +176,7 @@ export function filmScript(body) {
       const start = lineStart + raw.indexOf(line);
       takes.push({
         name: label || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}`,
-        filename: media[1], label, review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
+        filename: media[1], label, ...(takeNote ? { note: takeNote } : {}), review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null,
         reasons: normalizeTakeReasons((tagged.match(reasonTags) ?? []).map(tag => tag.trim().slice(1).toLowerCase())), start, end: start + line.length,
       });
     } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
@@ -336,20 +350,31 @@ export function filmTakeAdditions(oldBody, newBody) {
   return replayed === newBody ? additions : null;
 }
 
+// Null when the parsed span no longer matches `body`, so a stale plan never edits another line.
+function rewriteTake(body, saved, fields) {
+  const match = body.slice(saved.start, saved.end).match(take);
+  if (!match || match[1] !== saved.filename) return null;
+  return body.slice(0, saved.start) + takeLine({ filename: saved.filename, label: saved.label, note: saved.note, ...fields }) + body.slice(saved.end);
+}
+
 /**
  * Rewrite one saved take's review word, or clear it when `review` is null. `reasons` say why it is rejected;
- * any other review drops them.
- * Returns null when the parsed span no longer matches `body`, so a stale plan never edits another line.
+ * any other review drops them. The take's note stays.
+ * Returns null when the parsed span no longer matches `body`.
  */
 export function setFilmTakeReview(body, saved, review, reasons = saved.reasons ?? []) {
   if (review !== null && !FILM_TAKE_REVIEWS.includes(review)) return null;
-  const current = body.slice(saved.start, saved.end);
-  const match = current.match(take);
-  if (!match || match[1] !== saved.filename) return null;
-  const label = [saved.label || (review ? saved.filename : ''), ...(review === 'rejected' ? normalizeTakeReasons(reasons).map(id => `#${id}`) : [])].filter(Boolean).join(' ');
-  const note = `[[TAKE ${saved.filename}${label ? ` | ${label}` : ''}${review ? ` | ${review}` : ''}]]`;
-  return body.slice(0, saved.start) + note + body.slice(saved.end);
+  return rewriteTake(body, saved, { review, reasons: review === 'rejected' ? normalizeTakeReasons(reasons) : [] });
 }
+
+/** Set or clear (empty) one saved take's note for the next attempt. Returns null for a stale span. */
+export function setFilmTakeNote(body, saved, note) {
+  return rewriteTake(body, saved, { note: cleanTakeNote(note), review: saved.review, reasons: saved.reasons ?? [] });
+}
+
+/** Reject several saved takes of one parsed `body`, from the end so the notes before each keep their place. */
+export const rejectFilmTakes = (body, saved) => [...saved].sort((a, b) => b.start - a.start)
+  .reduce((next, item) => setFilmTakeReview(next, item, 'rejected') ?? next, body);
 
 /** Remove one parsed TAKE line, including its indentation and line ending. A stale span returns null. */
 export function removeFilmTake(body, saved) {
@@ -467,7 +492,7 @@ export function splitFilmShot(body, sceneId, atSec, { carryTake = true, reserved
   const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
   const shift = marked.length - body.length;
   const carried = carryTake ? filmDefaultTake(shot) : null;
-  const takeNote = carried ? `${eol}${indent}[[TAKE ${carried.filename}${carried.label ? ` | ${carried.label}` : ''}]]` : '';
+  const takeNote = carried ? `${eol}${indent}${takeLine({ filename: carried.filename, label: carried.label, note: carried.note })}` : '';
   return {
     body: `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${takeNote}${marked.slice(at + shift)}`,
     newId, firstSec: first, take: carried,

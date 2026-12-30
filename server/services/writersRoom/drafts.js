@@ -76,7 +76,7 @@ function checkActiveDraft(manifest, current, { baseDraft, replacePendingText = f
  * An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet.
  * A write to the active draft without `baseDraft` passes `replacePendingText: false` to be refused then too.
  */
-export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText } = {}) {
+export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText, finishing } = {}) {
   return withBackupAssetPublication(async () => {
     const manifest = await getWork(workId);
     if (baseDraft || replacePendingText === false) checkActiveDraft(manifest, await readActiveDraftText(manifest), { baseDraft, replacePendingText });
@@ -100,6 +100,8 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       }
     }
     const text = String(body ?? '');
+    // Text saved together with finishing goes back if the row cannot be written, so neither changes alone.
+    const previousText = finishing ? await readDraftFile(workId, targetId) : null;
     await atomicWrite(wrDraftPath(workId, targetId), text);
     const meta = buildDraftMeta(text, manifest.drafts[draftIdx], manifest.kind);
     // Distinguish "caller omitted the field" (preserve the existing snapshot of
@@ -109,17 +111,49 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
     if (Array.isArray(referencedIngredientIds)) {
       meta.referencedIngredientIds = referencedIngredientIds;
     }
+    if (finishing) meta.finishing = finishing;
     manifest.drafts[draftIdx] = meta;
     // A restore must win against the current federated timestamp, even if the
     // peer's clock is ahead of this install's.
     manifest.updatedAt = draftId
       ? new Date(Math.max(Date.now(), (parseTsMs(manifest.updatedAt) ?? -Infinity) + 1)).toISOString()
       : nowIso();
-    await saveManifest(workId, manifest);
+    await saveManifest(workId, manifest).catch(async (error) => {
+      if (finishing) await atomicWrite(wrDraftPath(workId, targetId), previousText);
+      throw error;
+    });
     announceWorkChanged(workId, targetId, 'body');
+    if (finishing) announceWorkChanged(workId, targetId, 'finishing');
     shotsSaved(workId, meta);
     console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
     return { manifest, body: text };
+  });
+}
+
+// `finishing` with one shot's entry replaced (or dropped), under a new revision.
+function withShotFinishing(finishing, shotId, entry) {
+  const { filmLook = null, shots = {} } = finishing ?? {};
+  const { [shotId]: _previous, ...others } = shots;
+  const cleaned = cleanShotFinishing(entry);
+  return { ...finishing, revision: randomUUID(), filmLook, shots: { ...others, ...(cleaned ? { [shotId]: cleaned } : {}) } };
+}
+
+/**
+ * Change the active draft's text and one shot's finishing entry together, checked against the text and finishing the
+ * director saw. `change(body, entry)` returns `{ body, entry }`; it throws to refuse. Both land in one manifest write.
+ * A process that dies between the text file and that write leaves the draft reading as text pending, like any save.
+ */
+export function saveDraftShotTakes(workId, shotId, { draftVersionId, expectedContentHash, expectedFinishingRevision }, change) {
+  return queueWorkWrite(workId, async () => {
+    const { manifest, ...current } = await getWorkWithBody(workId);
+    const baseDraft = { id: draftVersionId, contentHash: expectedContentHash };
+    checkActiveDraft(manifest, current, { baseDraft });
+    const { finishing } = manifest.drafts.find((d) => d.id === draftVersionId);
+    if ((finishing?.revision ?? null) !== expectedFinishingRevision) {
+      throw new ServerError('The shot settings changed elsewhere. Reload the draft and try again.', { status: 409, code: 'FINISHING_CONFLICT' });
+    }
+    const next = change(current.body, finishing?.shots?.[shotId] ?? null);
+    return saveDraftBodyNow(workId, next.body, { baseDraft, finishing: withShotFinishing(finishing, shotId, next.entry) });
   });
 }
 
@@ -391,13 +425,10 @@ export function updateDraftShotFinishing(workId, draftId, shotId, change) {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
     if (!draft) throw notFound('Draft version');
-    const { filmLook = null, shots = {} } = draft.finishing ?? {};
-    const { [shotId]: entry = null, ...others } = shots;
     const script = await readDraftFile(workId, draftId);
-    const changed = change(entry, isDraftTextPending(draft, script) ? null : script);
+    const changed = change(draft.finishing?.shots?.[shotId] ?? null, isDraftTextPending(draft, script) ? null : script);
     if (changed === undefined) return false;
-    const cleaned = cleanShotFinishing(changed);
-    draft.finishing = { ...draft.finishing, revision: randomUUID(), filmLook, shots: { ...others, ...(cleaned ? { [shotId]: cleaned } : {}) } };
+    draft.finishing = withShotFinishing(draft.finishing, shotId, changed);
     await storeFinishing(workId, manifest, draft);
     return true;
   });

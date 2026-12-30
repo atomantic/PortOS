@@ -143,6 +143,8 @@ export const shotFinishingSchema = z.object({
   // The still take a clip ends on, and the prompt an end frame renders from; null clears each.
   endFrame: z.string().max(500).regex(FILM_PICTURE_FILE).nullable().optional(),
   endFramePrompt: filmShotPromptSchema.nullable().optional(),
+  // A Grok clip uses the start frame for place and blocking only, so the picked references lead; false/null clears it.
+  startFrameLayout: z.boolean().nullable().optional(),
   // The default video take's own sound (0 to MAX_VOLUME, where 1 is its recorded level) and where the clip starts, in seconds. Film-only; null clears.
   clipVolume: z.number().min(0).max(MAX_VOLUME).nullable().optional(),
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),

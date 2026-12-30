@@ -10,6 +10,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { planMusicVideoFilmCopy } from '../../lib/musicVideo/filmCopyPlan.js';
+import { musicVideoSceneCastIds } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { getTrack } from '../tracks/index.js';
 import { readHistorySnapshot } from '../videoGen/history.js';
@@ -28,15 +29,28 @@ const identity = (revision, kind) => {
 const stale = () => new ServerError('The project or its media changed. Review the Film copy again.', { status: 409, code: 'MUSIC_VIDEO_FILM_CHANGED' });
 const conflict = 'A deleted Film or another work already owns this copy. Restore that Film or revise the Music Video.';
 
+// What picked references resolve against. A failed catalog read fails the copy rather than dropping picks.
+async function readConditioning(project) {
+  const picked = (project.scenes ?? []).filter(scene => Array.isArray(scene.frameReferenceIds) || Array.isArray(scene.clipReferenceIds));
+  if (!picked.length) return {};
+  const conditioning = project.castAndSets?.source === 'catalog'
+    ? await (await import('./catalogCheckin.js')).withCatalogCheckin(project) : project;
+  const ids = [...new Set(picked.flatMap(scene => musicVideoSceneCastIds(conditioning, scene)))];
+  const castMedia = ids.length
+    ? Object.fromEntries(await (await import('../catalog/catalogDB.js')).listMediaForIngredients(ids)) : null;
+  return { conditioning, castMedia };
+}
+
 async function readPlan(project) {
   if (!project || project.deleted) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   const source = { ...project, audioLayers: normalizeAudioLayers(project.audioLayers) };
   const ids = new Set([project.trackId]);
   for (const scene of project.scenes ?? []) for (const layer of scene.preMusic?.layers ?? []) if (layer.trackId) ids.add(layer.trackId);
-  const [history, tracks] = await Promise.all([readHistorySnapshot(), mapWithConcurrency([...ids].filter(Boolean), 6, id => getTrack(id))]);
+  const [history, tracks, picks] = await Promise.all([readHistorySnapshot(),
+    mapWithConcurrency([...ids].filter(Boolean), 6, id => getTrack(id)), readConditioning(source)]);
   // Collect just the validated basenames the plan uses, then check them in parallel.
   const files = new Map();
-  const plan = planMusicVideoFilmCopy(source, { history, tracks, hasFile(area, file) {
+  const plan = planMusicVideoFilmCopy(source, { history, tracks, ...picks, hasFile(area, file) {
     files.set(area + '/' + file, join(PATHS[area], file));
     return true;
   } });
@@ -48,7 +62,7 @@ async function readPlan(project) {
     return [key, stat?.isFile() && stat.size ? [stat.size, stat.mtimeMs] : null];
   });
   const missing = new Set(media.filter(([, value]) => !value).map(([key]) => key));
-  const checked = missing.size ? planMusicVideoFilmCopy(source, { history, tracks,
+  const checked = missing.size ? planMusicVideoFilmCopy(source, { history, tracks, ...picks,
     hasFile: (area, file) => !missing.has(area + '/' + file) }) : plan;
   const revision = digest([project, checked.body, checked.cues, checked.finishing, media]);
   const workId = 'wr-work-' + identity(revision, 'work');

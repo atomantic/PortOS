@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, setFilmShotLength, splitFilmShot } from './filmScript.js';
+import { moveFilmTakeFirst, rejectFilmTakes, setFilmTakeNote, setFilmTakeReview, filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, setFilmShotLength, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -423,5 +423,32 @@ describe('setFilmShotLength', () => {
     expect(setFilmShotLength('[[SHOT x 1s]]\n\n[[SHOT x 1s]]', 'x', 3)).toBeNull();
     expect(setFilmShotLength(script, 'b', 0.05)).toBeNull();
     expect(setFilmShotLength(script, 'b', 4000)).toBeNull();
+  });
+});
+
+describe('a take note for the next attempt', () => {
+  const body = ['[[SHOT s1 4s]]', '[[TAKE a.png]]', '[[TAKE b.png | Still 2]]', 'A door.'].join('\n');
+  const takes = (text) => filmScript(text).scenes[0].takes;
+  const note = 'Drop [the] hand | #extra-people 100%\nand {keep} %7C';
+
+  it('keeps any text beside the reasons through review, choose and clear, as a line older parsers read', () => {
+    let next = setFilmTakeNote(body, takes(body)[0], note);
+    // An older PortOS reads at most a label and a review word, so the note cannot add a field or a bracket.
+    expect(next.split('\n')[1]).toMatch(/^\[\[TAKE a\.png \| [^|[\]]+\]\]$/);
+    next = setFilmTakeReview(next, takes(next)[0], 'rejected', ['wrong-direction']);
+    expect(takes(next)[0]).toMatchObject({ note: 'Drop [the] hand | #extra-people 100% and {keep} %7C', reasons: ['wrong-direction'], review: 'rejected', label: '' });
+    expect(filmScript(next).issues).toEqual([]);
+    next = setFilmTakeReview(next, takes(next)[0], null);
+    next = moveFilmTakeFirst(next, 's1', 'b.png');
+    expect(takes(next)[1]).toMatchObject({ filename: 'a.png', note: expect.stringContaining('Drop [the] hand'), review: null });
+    next = setFilmTakeNote(next, takes(next)[1], '  ');
+    expect(takes(next)[1]).not.toHaveProperty('note');
+  });
+
+  it('rejects several takes at once and keeps their notes', () => {
+    const noted = setFilmTakeNote(body, takes(body)[1], 'Warmer light');
+    const next = rejectFilmTakes(noted, takes(noted));
+    expect(takes(next).map((take) => [take.review, take.note ?? null])).toEqual([['rejected', null], ['rejected', 'Warmer light']]);
+    expect(setFilmTakeNote(next, takes(noted)[0], 'stale')).toBeNull();
   });
 });
