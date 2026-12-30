@@ -22,6 +22,7 @@ describe('VideoGenBackendSwitch', () => {
     expect(buttons).toHaveLength(8);
     for (const button of buttons) {
       expect(button.classList.contains('whitespace-nowrap')).toBe(true);
+      expect(button).toHaveClass('max-sm:min-h-11', 'pointer-coarse:min-h-11');
     }
     expect(within(strip).getByRole('button', { name: /Gemini Omni/ })).toBeTruthy();
     expect(within(strip).getByRole('button', { name: 'Local', pressed: true })).toBeTruthy();

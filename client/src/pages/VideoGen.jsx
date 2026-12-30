@@ -48,7 +48,7 @@ import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import RenderStatusCard from '../components/videoGen/RenderStatusCard';
 import VideoGenGallery from '../components/videoGen/VideoGenGallery';
-import VideoGenStatusBar from '../components/videoGen/VideoGenStatusBar';
+import VideoGenStatusBar, { VideoGenActionBar } from '../components/videoGen/VideoGenStatusBar';
 import { VideoGenBackendSwitch, VideoGenModeSwitch } from '../components/videoGen/VideoGenLaneSwitches';
 import VideoGenFormNotices from '../components/videoGen/VideoGenFormNotices';
 import VideoGenPromptField from '../components/videoGen/VideoGenPromptField';
@@ -310,6 +310,7 @@ export default function VideoGen() {
   const runwayPerformance = runway.runwayPerformance;
   const runwaySelected = lane.backend === 'runway';
   const runwayCreativeOnly = runwaySelected && !laneEnabled.runway;
+  const showLocalRuntime = lane.backend === 'local' && !remoteTarget.isRemote;
   const defaultRes = defaultResolutionForModel(currentModel);
   const hostedDisclosure = buildHostedVideoDisclosure({
     lane,
@@ -351,15 +352,20 @@ export default function VideoGen() {
 
   return (
     <div className="space-y-2">
-      <VideoGenStatusBar
-        status={status}
-        statusLoading={statusLoading}
-        onRefresh={refreshStatus}
+      <VideoGenActionBar
         onOpenEpisode={episode.openEpisodeComposer}
         onOpenSettings={openSettings}
       />
 
       <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} showRunway />
+
+      {showLocalRuntime && (
+        <VideoGenStatusBar
+          status={status}
+          statusLoading={statusLoading}
+          onRefresh={refreshStatus}
+        />
+      )}
 
       {!runwayCreativeOnly && (
         <>
