@@ -14,6 +14,7 @@ const {
   createDualCollectionStore,
   createMemoizedDualStore,
   createSoftDeleteFileOverrides,
+  getCommittedBatchIds,
   isTombstoneBefore,
 } = await import('./dualCollectionStore.js');
 
@@ -419,20 +420,26 @@ describe('createSoftDeleteFileOverrides', () => {
       },
     });
 
-    // First-item write failure (0 committed) must NOT fire onMutate.
+    // First-item write failure (0 committed) must NOT fire onMutate and reports no committed IDs.
     failSaveId = 'item-1';
-    await expect(s.saveManyNow([
+    const writeErr0 = await s.saveManyNow([
       ['item-1', { id: 'item-1', v: 1 }],
       ['item-2', { id: 'item-2', v: 2 }],
-    ])).rejects.toThrow('save failed on item-1');
+    ]).catch((err) => err);
+    expect(writeErr0).toBeInstanceOf(Error);
+    expect(writeErr0.message).toMatch('save failed on item-1');
+    expect(getCommittedBatchIds(writeErr0)).toEqual([]);
     expect(onMutate).toHaveBeenCalledTimes(0);
 
-    // Second-item write failure (item-1 committed) MUST fire onMutate once.
+    // Second-item write failure (item-1 committed) MUST fire onMutate once and report exact ['item-1'].
     failSaveId = 'item-2';
-    await expect(s.saveManyNow([
+    const writeErr1 = await s.saveManyNow([
       ['item-1', { id: 'item-1', v: 1 }],
       ['item-2', { id: 'item-2', v: 2 }],
-    ])).rejects.toThrow('save failed on item-2');
+    ]).catch((err) => err);
+    expect(writeErr1).toBeInstanceOf(Error);
+    expect(writeErr1.message).toMatch('save failed on item-2');
+    expect(getCommittedBatchIds(writeErr1)).toEqual(['item-1']);
     expect(onMutate).toHaveBeenCalledTimes(1);
     expect(await s.readRaw('item-1')).toMatchObject({ id: 'item-1', v: 1 });
 
@@ -441,14 +448,20 @@ describe('createSoftDeleteFileOverrides', () => {
     await s.saveOneNow('item-2', { id: 'item-2', v: 2 });
     expect(onMutate).toHaveBeenCalledTimes(2);
 
-    // First-item delete failure (0 committed) must NOT fire onMutate.
+    // First-item delete failure (0 committed) must NOT fire onMutate and reports no committed IDs.
     failDeleteId = 'item-1';
-    await expect(s.deleteManyNow(['item-1', 'item-2'])).rejects.toThrow('delete failed on item-1');
+    const delErr0 = await s.deleteManyNow(['item-1', 'item-2']).catch((err) => err);
+    expect(delErr0).toBeInstanceOf(Error);
+    expect(delErr0.message).toMatch('delete failed on item-1');
+    expect(getCommittedBatchIds(delErr0)).toEqual([]);
     expect(onMutate).toHaveBeenCalledTimes(2);
 
-    // Second-item delete failure (item-1 deleted) MUST fire onMutate once.
+    // Second-item delete failure (item-1 deleted) MUST fire onMutate once and report exact ['item-1'].
     failDeleteId = 'item-2';
-    await expect(s.deleteManyNow(['item-1', 'item-2'])).rejects.toThrow('delete failed on item-2');
+    const delErr1 = await s.deleteManyNow(['item-1', 'item-2']).catch((err) => err);
+    expect(delErr1).toBeInstanceOf(Error);
+    expect(delErr1.message).toMatch('delete failed on item-2');
+    expect(getCommittedBatchIds(delErr1)).toEqual(['item-1']);
     expect(onMutate).toHaveBeenCalledTimes(3);
     expect(await s.readRaw('item-1')).toBeNull();
     expect(await s.readRaw('item-2')).toMatchObject({ id: 'item-2', v: 2 });

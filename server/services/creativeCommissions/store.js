@@ -66,6 +66,7 @@ import {
   createDualCollectionStore,
   createMemoizedDualStore,
   createSoftDeleteFileOverrides,
+  getCommittedBatchIds,
 } from '../../lib/dualCollectionStore.js';
 import { preserveLegacyRenderPins } from '../../lib/schemaVersions/creativeMedia.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
@@ -1071,45 +1072,63 @@ export async function mergeCommissionsFromSync(remoteRecords, { source = { via: 
   // Collected on the transition only: re-emitting for an already-tombstoned record
   // on every sync would re-stop a project the user had since resumed.
   const newlyDeleted = [];
-  for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
-    const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
-    const chunkIds = [...new Set(chunk.map((r) => r.id))];
-    await store.queueRecordBatch(chunkIds, async () => {
-      const initialById = await store.readRawMany(chunkIds, { includeDeleted: true });
-      const currentById = new Map(initialById);
-      const toWrite = new Map();
-      let chunkChanged = 0;
-      const chunkDeleted = [];
-      for (const remote of chunk) {
-        const id = remote.id;
-        const local = currentById.get(id) ?? null;
-        const { next, inserted, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
-        if (!next) continue;
-        if (!inserted && !didChange) continue;
-        currentById.set(id, next);
-        toWrite.set(id, next);
-        if (next.deleted === true && local?.deleted !== true) chunkDeleted.push(id);
-        chunkChanged += 1;
-      }
-      if (toWrite.size === 0) return;
-      for (const [id, next] of toWrite) {
-        const initialLocal = initialById.get(id) ?? null;
-        if (initialLocal) {
-          await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id, local: initialLocal, remote: next, source, stampBase: false });
+  try {
+    for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      const chunkIds = [...new Set(chunk.map((r) => r.id))];
+      await store.queueRecordBatch(chunkIds, async () => {
+        const initialById = await store.readRawMany(chunkIds, { includeDeleted: true });
+        const currentById = new Map(initialById);
+        const toWrite = new Map();
+        let chunkChanged = 0;
+        const chunkDeleted = new Set();
+        for (const remote of chunk) {
+          const id = remote.id;
+          const local = currentById.get(id) ?? null;
+          const { next, inserted, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
+          if (!next) continue;
+          if (!inserted && !didChange) continue;
+          currentById.set(id, next);
+          toWrite.set(id, next);
+          if (next.deleted === true && local?.deleted !== true) chunkDeleted.add(id);
+          else if (next.deleted !== true) chunkDeleted.delete(id);
+          chunkChanged += 1;
         }
-      }
-      await store.writeRawMany(toWrite);
-      for (const [id, next] of toWrite) {
-        emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
-        await setSyncBaseHash(CREATIVE_COMMISSION_KIND, next.id, contentHashForRecord(CREATIVE_COMMISSION_KIND, next));
-      }
-      changed += chunkChanged;
-      newlyDeleted.push(...chunkDeleted);
-    });
+        if (toWrite.size === 0) return;
+        for (const [id, next] of toWrite) {
+          const initialLocal = initialById.get(id) ?? null;
+          if (initialLocal) {
+            await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id, local: initialLocal, remote: next, source, stampBase: false });
+          }
+        }
+        const finalizeWritten = async (writtenIds) => {
+          for (const id of writtenIds) {
+            const next = toWrite.get(id);
+            if (!next) continue;
+            emitRecordInvalidated(CREATIVE_COMMISSION_KIND, id);
+            await setSyncBaseHash(CREATIVE_COMMISSION_KIND, next.id, contentHashForRecord(CREATIVE_COMMISSION_KIND, next));
+            if (chunkDeleted.has(id)) newlyDeleted.push(id);
+          }
+        };
+        try {
+          await store.writeRawMany(toWrite);
+        } catch (err) {
+          const committedIds = getCommittedBatchIds(err);
+          if (committedIds.length > 0) {
+            await finalizeWritten(committedIds);
+            changed += committedIds.length;
+          }
+          throw err;
+        }
+        await finalizeWritten([...toWrite.keys()]);
+        changed += chunkChanged;
+      });
+    }
+  } finally {
+    await flushBaseHashes();
+    if (changed > 0) commissionEvents.emit('commission:changed', { action: 'merge' });
+    for (const id of newlyDeleted) commissionEvents.emit('commission:changed', { id, action: 'delete' });
   }
-  await flushBaseHashes();
-  if (changed > 0) commissionEvents.emit('commission:changed', { action: 'merge' });
-  for (const id of newlyDeleted) commissionEvents.emit('commission:changed', { id, action: 'delete' });
   return changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
 }
 
@@ -1143,7 +1162,14 @@ export async function pruneTombstonedCommissions(olderThanMs) {
         const stillPrunable = await store.filterPrunableIds(chunk, olderThanMs);
         if (stillPrunable.length === 0) return [];
         await tombstoneFeedbackForCommissions(stillPrunable);
-        await store.deleteRawMany(stillPrunable);
+        try {
+          await store.deleteRawMany(stillPrunable);
+        } catch (err) {
+          for (const id of getCommittedBatchIds(err)) {
+            await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
+          }
+          throw err;
+        }
         for (const id of stillPrunable) {
           await deleteSyncBaseHash(CREATIVE_COMMISSION_KIND, id).catch(() => {});
         }

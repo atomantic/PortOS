@@ -23,6 +23,7 @@ import {
   setSyncBaseHash,
   withBaseHashFlushBatch,
 } from '../../lib/conflictJournal.js';
+import { getCommittedBatchIds } from '../../lib/dualCollectionStore.js';
 import { sanitizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
 import { isValidStoryboardId } from '../../lib/storyboard/storyboardVocabulary.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
@@ -136,34 +137,48 @@ export async function mergeStoryboardsFromSync(remoteRecords, { source = { via: 
   }
   const entries = [...byId.values()];
   let changed = 0;
-  for (let start = 0; start < entries.length; start += SYNC_BATCH_CHUNK_SIZE) {
-    const chunk = entries.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
-    const chunkIds = chunk.map(({ remote }) => remote.id);
-    await queueStoryboardBatch(chunkIds, async () => {
-      const rawById = await readRawMany(chunkIds);
-      const toWrite = new Map();
-      for (const { remote: sanitized, raw } of chunk) {
-        const local = sanitizeStoryboard(rawById.get(sanitized.id) ?? null);
-        if (local && !compareNewerWins(sanitized.updatedAt, local.updatedAt)) continue;
-        // Re-receiving a tombstone already held would restart its GC grace period.
-        if (local?.deleted === true && sanitized.deleted === true) continue;
-        const remote = local && !local.deleted && !sanitized.deleted
-          ? keepFieldsSenderOmitted(sanitized, raw, local, senderVersion)
-          : sanitized;
-        if (local) {
-          await maybeJournalBeforeOverwrite({ kind: STORYBOARD_KIND, id: remote.id, local, remote, source, stampBase: false });
+  try {
+    for (let start = 0; start < entries.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = entries.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      const chunkIds = chunk.map(({ remote }) => remote.id);
+      await queueStoryboardBatch(chunkIds, async () => {
+        const rawById = await readRawMany(chunkIds);
+        const toWrite = new Map();
+        for (const { remote: sanitized, raw } of chunk) {
+          const local = sanitizeStoryboard(rawById.get(sanitized.id) ?? null);
+          if (local && !compareNewerWins(sanitized.updatedAt, local.updatedAt)) continue;
+          // Re-receiving a tombstone already held would restart its GC grace period.
+          if (local?.deleted === true && sanitized.deleted === true) continue;
+          const remote = local && !local.deleted && !sanitized.deleted
+            ? keepFieldsSenderOmitted(sanitized, raw, local, senderVersion)
+            : sanitized;
+          if (local) {
+            await maybeJournalBeforeOverwrite({ kind: STORYBOARD_KIND, id: remote.id, local, remote, source, stampBase: false });
+          }
+          toWrite.set(remote.id, remote);
         }
-        toWrite.set(remote.id, remote);
-      }
-      if (toWrite.size === 0) return;
-      await writeRawMany(toWrite);
-      for (const remote of toWrite.values()) {
-        await setSyncBaseHash(STORYBOARD_KIND, remote.id, contentHashForRecord(STORYBOARD_KIND, remote));
-      }
-      changed += toWrite.size;
-    });
+        if (toWrite.size === 0) return;
+        const stampWritten = async (writtenIds) => {
+          for (const id of writtenIds) {
+            const remote = toWrite.get(id);
+            if (!remote) continue;
+            await setSyncBaseHash(STORYBOARD_KIND, remote.id, contentHashForRecord(STORYBOARD_KIND, remote));
+          }
+        };
+        try {
+          await writeRawMany(toWrite);
+        } catch (err) {
+          const committedIds = getCommittedBatchIds(err);
+          if (committedIds.length > 0) await stampWritten(committedIds);
+          throw err;
+        }
+        await stampWritten([...toWrite.keys()]);
+        changed += toWrite.size;
+      });
+    }
+  } finally {
+    await flushBaseHashes();
   }
-  await flushBaseHashes();
   if (changed > 0) console.log(`🎬 Storyboard sync: merged ${changed} board(s)`);
   return { applied: changed > 0, count: changed };
 }
@@ -189,7 +204,12 @@ export async function pruneTombstonedStoryboards(cutoffEpochMs) {
           toDelete.push(id);
         }
         if (toDelete.length === 0) return [];
-        await deleteRawMany(toDelete);
+        try {
+          await deleteRawMany(toDelete);
+        } catch (err) {
+          for (const id of getCommittedBatchIds(err)) await deleteSyncBaseHash(STORYBOARD_KIND, id);
+          throw err;
+        }
         for (const id of toDelete) await deleteSyncBaseHash(STORYBOARD_KIND, id);
         return toDelete;
       });

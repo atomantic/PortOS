@@ -12,6 +12,7 @@ import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,
   deleteSyncBaseHash, withBaseHashFlushBatch,
 } from '../../lib/conflictJournal.js';
+import { getCommittedBatchIds } from '../../lib/dualCollectionStore.js';
 import { emitRecordDeleted } from '../sharing/recordEvents.js';
 import { unlinkCollectionsForSeries } from '../mediaCollections.js';
 import { isStr } from '../../lib/textUtils.js';
@@ -100,86 +101,100 @@ export async function mergeSeriesFromSync(remoteSeries, { source = { via: 'sync'
   // peer-sync push owns sync-time edit emits).
   const transitionedToDeleted = [];
   let changed = 0;
-  for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
-    const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
-    const chunkIds = [...new Set(chunk.map((r) => r.id))];
-    await s.queueRecordBatch(chunkIds, async () => {
-      const initialById = await s.loadMany(chunkIds);
-      const currentById = new Map(initialById);
-      const toWrite = new Map();
-      let chunkChanged = 0;
-      const chunkDeleted = [];
-      for (const remote of chunk) {
-        const sanitized = sanitizeSeries(remote);
-        if (!sanitized) continue;
-        // Strip inbound `ephemeral` — see mergeUniversesFromSync.
-        if ('ephemeral' in sanitized) delete sanitized.ephemeral;
-        // Strip inbound `importDraft` (issue #727) — local-only GC marker; a peer
-        // must not be able to mark our records GC-eligible.
-        if ('importDraft' in sanitized) delete sanitized.importDraft;
-        const local = currentById.get(sanitized.id) ?? null;
-        if (!local) {
-          // See universeBuilder.mergeUniversesFromSync — no local means no
-          // cascade work, regardless of inbound tombstone state.
-          currentById.set(sanitized.id, sanitized);
-          toWrite.set(sanitized.id, sanitized);
-          chunkChanged++;
-        } else if (local.ephemeral === true) {
-          // Local-ephemeral series are immune to inbound merges. See
-          // mergeUniversesFromSync for the contract.
-          continue;
-        } else if (compareNewerWins(sanitized.updatedAt, local.updatedAt)) {
-          // As sent: the restores below write into the record and its arc.
-          const received = { ...sanitized, arc: sanitized.arc && { ...sanitized.arc } };
-          // Hierarchy invariant on the sync path: an older peer (or a peer that
-          // cleared the link before the rule shipped) can push a newer series
-          // payload with universeId:null. updateSeries refuses to unlink, but
-          // this merge writes directly — so preserve the local link here too,
-          // or LWW would silently orphan a linked series. A *move* to a
-          // different non-empty universe still applies. Mirrors the importer's
-          // mergeOne guard.
-          if (!sanitized.deleted && !sanitized.universeId && local.universeId) {
-            sanitized.universeId = local.universeId;
+  try {
+    for (let start = 0; start < validRemotes.length; start += SYNC_BATCH_CHUNK_SIZE) {
+      const chunk = validRemotes.slice(start, start + SYNC_BATCH_CHUNK_SIZE);
+      const chunkIds = [...new Set(chunk.map((r) => r.id))];
+      await s.queueRecordBatch(chunkIds, async () => {
+        const initialById = await s.loadMany(chunkIds);
+        const currentById = new Map(initialById);
+        const toWrite = new Map();
+        let chunkChanged = 0;
+        const chunkDeleted = new Set();
+        for (const remote of chunk) {
+          const sanitized = sanitizeSeries(remote);
+          if (!sanitized) continue;
+          // Strip inbound `ephemeral` — see mergeUniversesFromSync.
+          if ('ephemeral' in sanitized) delete sanitized.ephemeral;
+          // Strip inbound `importDraft` (issue #727) — local-only GC marker; a peer
+          // must not be able to mark our records GC-eligible.
+          if ('importDraft' in sanitized) delete sanitized.importDraft;
+          const local = currentById.get(sanitized.id) ?? null;
+          if (!local) {
+            // See universeBuilder.mergeUniversesFromSync — no local means no
+            // cascade work, regardless of inbound tombstone state.
+            currentById.set(sanitized.id, sanitized);
+            toWrite.set(sanitized.id, sanitized);
+            chunkChanged++;
+          } else if (local.ephemeral === true) {
+            // Local-ephemeral series are immune to inbound merges. See
+            // mergeUniversesFromSync for the contract.
+            continue;
+          } else if (compareNewerWins(sanitized.updatedAt, local.updatedAt)) {
+            // As sent: the restores below write into the record and its arc.
+            const received = { ...sanitized, arc: sanitized.arc && { ...sanitized.arc } };
+            // Hierarchy invariant on the sync path: an older peer (or a peer that
+            // cleared the link before the rule shipped) can push a newer series
+            // payload with universeId:null. updateSeries refuses to unlink, but
+            // this merge writes directly — so preserve the local link here too,
+            // or LWW would silently orphan a linked series. A *move* to a
+            // different non-empty universe still applies. Mirrors the importer's
+            // mergeOne guard.
+            if (!sanitized.deleted && !sanitized.universeId && local.universeId) {
+              sanitized.universeId = local.universeId;
+            }
+            // Additive content fields: a behind/legacy peer (or one that never
+            // authored the field) pushes a newer payload that simply OMITS the
+            // key. `sanitizeSeries` already flattened that absence to null/[]/'',
+            // so re-inject the local value from the raw remote payload — otherwise
+            // LWW silently erases styleGuide/readerMap/tickingClock/styleNotes/
+            // seasons. An explicit null/empty from an up-to-date peer still
+            // applies. See issue #1361.
+            preserveAbsentAdditiveFields(sanitized, remote, local);
+            const stored = stampRestoredRecord('series', sanitized, received);
+            currentById.set(stored.id, stored);
+            toWrite.set(stored.id, stored);
+            if (sanitized.deleted && !local.deleted) chunkDeleted.add(sanitized.id);
+            else if (!sanitized.deleted) chunkDeleted.delete(sanitized.id);
+            chunkChanged++;
           }
-          // Additive content fields: a behind/legacy peer (or one that never
-          // authored the field) pushes a newer payload that simply OMITS the
-          // key. `sanitizeSeries` already flattened that absence to null/[]/'',
-          // so re-inject the local value from the raw remote payload — otherwise
-          // LWW silently erases styleGuide/readerMap/tickingClock/styleNotes/
-          // seasons. An explicit null/empty from an up-to-date peer still
-          // applies. See issue #1361.
-          preserveAbsentAdditiveFields(sanitized, remote, local);
-          const stored = stampRestoredRecord('series', sanitized, received);
-          currentById.set(stored.id, stored);
-          toWrite.set(stored.id, stored);
-          if (sanitized.deleted && !local.deleted) chunkDeleted.push(sanitized.id);
-          chunkChanged++;
         }
-      }
-      if (toWrite.size === 0) return;
-      for (const [id, stored] of toWrite) {
-        const initialLocal = initialById.get(id) ?? null;
-        if (initialLocal) {
-          // Non-blocking conflict journal — archive the losing local version on
-          // a true 3-way divergence; base hash is stamped only after durable write. Never throws.
-          await maybeJournalBeforeOverwrite({ kind: 'series', id, local: initialLocal, remote: stored, source, stampBase: false });
+        if (toWrite.size === 0) return;
+        for (const [id, stored] of toWrite) {
+          const initialLocal = initialById.get(id) ?? null;
+          if (initialLocal) {
+            // Non-blocking conflict journal — archive the losing local version on
+            // a true 3-way divergence; base hash is stamped only after durable write. Never throws.
+            await maybeJournalBeforeOverwrite({ kind: 'series', id, local: initialLocal, remote: stored, source, stampBase: false });
+          }
         }
-      }
-      await s.saveManyNow(toWrite);
-      // Stamp base hashes only after durable persistence succeeds.
-      for (const [id, rec] of toWrite) {
-        await setSyncBaseHash('series', id, contentHashForRecord('series', rec));
-      }
-      changed += chunkChanged;
-      transitionedToDeleted.push(...chunkDeleted);
-    });
+        const finalizeWritten = async (writtenIds) => {
+          for (const id of writtenIds) {
+            const rec = toWrite.get(id);
+            if (!rec) continue;
+            await setSyncBaseHash('series', id, contentHashForRecord('series', rec));
+            if (chunkDeleted.has(id)) transitionedToDeleted.push(id);
+          }
+        };
+        try {
+          await s.saveManyNow(toWrite);
+        } catch (err) {
+          const committedIds = getCommittedBatchIds(err);
+          if (committedIds.length > 0) await finalizeWritten(committedIds);
+          throw err;
+        }
+        // Stamp base hashes only after durable persistence succeeds.
+        await finalizeWritten([...toWrite.keys()]);
+        changed += chunkChanged;
+      });
+    }
+  } finally {
+    await flushBaseHashes();
+    for (const id of transitionedToDeleted) {
+      await cascadeDeleteSideEffects(id);
+    }
   }
-  await flushBaseHashes();
-  const result = changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
-  for (const id of transitionedToDeleted) {
-    await cascadeDeleteSideEffects(id);
-  }
-  return result;
+  return changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
 }
 
 /**
@@ -235,7 +250,14 @@ export async function pruneTombstonedSeries(beforeMs) {
             toDelete.push(id);
           }
           if (toDelete.length === 0) return [];
-          await s.deleteManyNow(toDelete);
+          try {
+            await s.deleteManyNow(toDelete);
+          } catch (err) {
+            const committedIds = getCommittedBatchIds(err);
+            for (const id of committedIds) await deleteSyncBaseHash('series', id);
+            pruned += committedIds.length;
+            throw err;
+          }
           for (const id of toDelete) await deleteSyncBaseHash('series', id);
           return toDelete;
         });

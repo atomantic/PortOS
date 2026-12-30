@@ -11,7 +11,7 @@
 import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';
+import { createDualCollectionStore, createMemoizedDualStore, recordCommittedBatchIds } from '../../lib/dualCollectionStore.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 
 const ID_PATTERN = /^loom-[A-Za-z0-9-]{1,80}$/;
@@ -34,12 +34,30 @@ const { get: store, reset } = createMemoizedDualStore(() => join(PATHS.data, 'fa
       writeRaw: (id, record) => queueMediaWrite(() => cs.saveOneNow(id, record)),
       writeRawMany: (entries) => queueMediaWrite(async () => {
         const deduped = new Map(entries);
-        for (const [id, record] of deduped) await cs.saveOneNow(id, record);
+        const committedIds = [];
+        try {
+          for (const [id, record] of deduped) {
+            await cs.saveOneNow(id, record);
+            committedIds.push(id);
+          }
+        } catch (err) {
+          recordCommittedBatchIds(err, committedIds);
+          throw err;
+        }
         return [...deduped.values()];
       }),
       deleteRaw: (id) => queueMediaWrite(() => cs.deleteOneNow(id)),
       deleteRawMany: (ids) => queueMediaWrite(async () => {
-        for (const id of new Set(ids)) await cs.deleteOneNow(id);
+        const committedIds = [];
+        try {
+          for (const id of new Set(ids)) {
+            await cs.deleteOneNow(id);
+            committedIds.push(id);
+          }
+        } catch (err) {
+          recordCommittedBatchIds(err, committedIds);
+          throw err;
+        }
       }),
     };
   },
