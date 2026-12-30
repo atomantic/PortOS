@@ -190,7 +190,11 @@ describe('database restore admission', () => {
     const releaseParent = Promise.withResolvers();
     const releaseNested = Promise.withResolvers();
     const entered = Promise.withResolvers();
-    pool.query.mockImplementationOnce(() => releaseNested.promise);
+    const nestedEntered = Promise.withResolvers();
+    pool.query.mockImplementationOnce(() => {
+      nestedEntered.resolve();
+      return releaseNested.promise;
+    });
     let nested;
     const parent = withTransaction(async () => {
       entered.resolve();
@@ -209,6 +213,10 @@ describe('database restore admission', () => {
       await expect(query('SELECT ordinary')).rejects.toMatchObject({ code: 'DATABASE_MAINTENANCE', status: 503 });
       releaseParent.resolve();
       await parent;
+      // Admission reads the disk, so the held query can still be on its way to the
+      // pool here. Ending maintenance first would let the ordinary query below take
+      // the held reply and wait on it forever.
+      await nestedEntered.promise;
       await vi.advanceTimersByTimeAsync(1);
       expect(outcome).toMatchObject({ status: 'rejected', reason: { code: 'DATABASE_RESTORE_BUSY', status: 409 } });
       expect(replay).not.toHaveBeenCalled();
