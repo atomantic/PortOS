@@ -25,6 +25,7 @@ import { STITCH_EVALUATION_TASK_TYPE } from '../../lib/stitchEvaluationTypes.js'
 
 const CHECK_MS = 60_000;
 const BROWSER_VISIT_GAP_MS = 60_000;
+const SAME_LOOP_VISIT_GAP_MS = 5_000;
 const EVALUATION_COOLDOWN_MS = 120 * CHECK_MS;
 const RANK_PREPARATION_TTL_MS = 30 * CHECK_MS;
 const MAX_READY_PREPARATIONS = 32;
@@ -114,6 +115,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   let checking = false;
   let rosterRead = null;
   let nextBrowserVisitAt = 0;
+  let nextSameLoopVisitAt = 0;
   let pacing = null;
   // Ephemeral one-time discovery evidence, bounded and scoped to the exact
   // current workspace, repository, path and verified loop roster. No disk state
@@ -264,14 +266,16 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (!await feature() || !current || current.revision !== initial.revision || !identity || !sameRepo(identity, initial) || !authorized) throw problem('Feature, app identity or saved loop settings changed; Start was refused.');
     return current;
   }
-  // Across loops as well as within a cohort, leave a quiet interval after the
-  // previous browser visit. No browser queue or remote reads during the wait.
-  async function paceBrowser(initial, dryRun, evaluation = null, verifyAuthority = () => checkAuthority(initial, dryRun, evaluation)) {
-    while (now() < nextBrowserVisitAt) {
+  // A new scratch page/loop begins only after the long quiet gap. A
+  // verified, retained same-loop session can use the shorter Start interval.
+  // Neither wait holds the browser queue or makes a remote read.
+  async function paceBrowser(initial, dryRun, evaluation = null, verifyAuthority = () => checkAuthority(initial, dryRun, evaluation), sameLoop = false) {
+    const deadline = sameLoop ? nextSameLoopVisitAt : nextBrowserVisitAt;
+    while (now() < deadline) {
       const controller = new AbortController();
       pacing = { target: initial, controller };
       try {
-        await sleep(nextBrowserVisitAt - now(), controller.signal);
+        await sleep(deadline - now(), controller.signal);
       } catch (error) {
         if (!controller.signal.aborted) throw error;
       } finally {
@@ -280,6 +284,31 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await verifyAuthority();
     }
     await verifyAuthority();
+  }
+  function markBrowserVisit() {
+    const finishedAt = now();
+    nextBrowserVisitAt = finishedAt + BROWSER_VISIT_GAP_MS;
+    nextSameLoopVisitAt = finishedAt + SAME_LOOP_VISIT_GAP_MS;
+  }
+  const browserScope = entry => JSON.stringify([entry.appId, entry.workspaceId, entry.workspaceSlug, entry.repository,
+    entry.repoSlug, entry.loopId, entry.loopName, entry.revision, entry.ownerInstanceId]);
+  async function closeBrowserGroup(group, verifyNavigation = false) {
+    const session = group.session;
+    group.session = null;
+    group.scope = null;
+    await session?.close();
+    // Closing itself waits for the shared browser queue. Preserve any scoped
+    // navigation 429 observed before the listener detached during that wait.
+    if (verifyNavigation) session?.checkNavigation?.();
+  }
+  async function paceBrowserGroup(group, initial, dryRun, evaluation, verifyAuthority) {
+    // Keep the prior tab's listener alive even on a cross-loop wait or a
+    // concurrent revocation; only close it after the quiet gap is over.
+    group.session?.checkNavigation?.();
+    const reused = Boolean(group.session && group.scope === browserScope(initial));
+    await paceBrowser(initial, dryRun, evaluation, verifyAuthority, reused);
+    group.session?.checkNavigation?.();
+    return reused;
   }
   async function confirmAttempt(target, recordReconciliation = false) {
     const current = await getEntry(target);
@@ -440,7 +469,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             candidate: { insightId: item.insightId, insightTitle: item.insightTitle },
             rankDiscoveryTitles: item.assessments.map(option => option.solutionTitle),
           }, () => { throw problem('Read-only rank discovery cannot access Start.'); }, { session, beforeOpen: verifyAuthority })
-            .finally(() => { nextBrowserVisitAt = now() + BROWSER_VISIT_GAP_MS; });
+            .finally(markBrowserVisit);
           const ranked = applyVisibleEvaluationRanks(item, ranks, grant.policy);
           if (!ranked) { results.set(insightKey, held(item)); continue; }
           rankProofs.push({ workspaceId: item.workspaceId, insightId: item.insightId, rawFingerprint: stitchEvaluationFingerprint(item), ranks });
@@ -643,6 +672,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
     evaluationActive = grant;
     let checkingDecision = null;
+    const browserGroup = { session: null, scope: null };
     const decisions = validated.map(decision => {
       const item = cohort.find(value => value.workspaceId === decision.workspaceId && value.insightId === decision.insightId);
       const assessment = item.assessments.find(value => value.itemId === decision.assessmentId);
@@ -664,7 +694,15 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (selected.length && !await screenSelectedPlans(selected, fresh.fullSpecs || [])) throw problem('Selected full implementation plans did not pass mandatory security screening; no Start was attempted.');
       await checkEvaluationGrant(grant);
       await recordEvaluation(grant, 'running', 'App-wide decision validated. Selected Starts are being checked.', decisions, undefined, reportId);
+      // Stable grouping keeps each exact workspace/loop in its own scratch
+      // tab while reports retain the evaluator's original decision order.
+      const groups = new Map();
       for (const decision of decisions.filter(value => value.assessmentId !== null)) {
+        const key = JSON.stringify([decision.workspaceId, decision.loopId]);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(decision);
+      }
+      for (const decision of [...groups.values()].flat()) {
         checkingDecision = decision;
         await checkEvaluationGrant(grant);
         if (!await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
@@ -673,7 +711,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         const target = await ensureEvaluationEntry(grant, item);
         const candidate = { ...assessment, insightId: item.insightId, insightTitle: item.insightTitle };
         const proof = snapshot.rankProofs?.find(value => value.workspaceId === item.workspaceId && value.insightId === item.insightId);
-        const result = await run(target, { dryRun: grant.dryRun, evaluation: grant, selection: { item, candidate, proof }, contextStillCurrent });
+        const result = await run(target, { dryRun: grant.dryRun, evaluation: grant, selection: { item, candidate, proof }, contextStillCurrent, browserGroup });
         const event = result.entries.find(entry => matches(entry, target))?.lastResult;
         const exactEvent = event?.itemId === candidate.itemId ? event : null;
         const outcome = exactEvent?.outcome;
@@ -684,21 +722,26 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         if (decision.outcome === 'uncertain' || decision.outcome === 'held') break;
       }
       for (const decision of decisions) if (decision.outcome === 'selected') Object.assign(decision, { outcome: 'held', deliveryReason: NOT_CHECKED_AFTER_HOLD });
+      if (!decisions.some(d => d.outcome === 'uncertain' || d.outcome === 'held' && d.selection !== 'held')) browserGroup.session?.checkNavigation?.();
       const outcome = decisions.some(d => d.outcome === 'uncertain') ? 'uncertain' : decisions.some(d => d.outcome === 'held' && d.selection !== 'held') ? 'held' : grant.dryRun ? 'dry-run' : 'completed';
       await recordEvaluation(grant, outcome, 'App-wide evaluation decisions and selected Start outcomes.', decisions, undefined, reportId);
       return outcome !== 'held' && outcome !== 'uncertain';
-    } catch (error) {
+    } catch (failure) {
+      let error = failure;
+      try { browserGroup.session?.checkNavigation?.(); } catch (navigationError) { error = navigationError; }
       const message = boundedDeliveryReason(safeFailure(error, 'cohort', true));
       for (const decision of decisions) if (decision.outcome === 'selected') Object.assign(decision, {
         outcome: 'held', deliveryReason: checkingDecision && checkingDecision !== decision ? NOT_CHECKED_AFTER_HOLD : message,
       });
       await recordEvaluation(grant, 'held', message, decisions,
-        error?.stitchReason === 'cli-rate-limited' ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined, reportId);
+        ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason) ? new Date(now() + 120 * CHECK_MS).toISOString() : undefined, reportId);
       return false;
     } finally {
-      evaluationActive = null;
-      await changed();
-      wakeEvaluation();
+      try { await closeBrowserGroup(browserGroup); } finally {
+        evaluationActive = null;
+        await changed();
+        wakeEvaluation();
+      }
     }
   }
   async function discoverApp({ appId }) {
@@ -819,7 +862,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await changed();
     }
   }
-  async function run(target, { dryRun = true, scheduled = false, evaluation = null, selection = null, contextStillCurrent = async () => true } = {}) {
+  async function run(target, { dryRun = true, scheduled = false, evaluation = null, selection = null, contextStillCurrent = async () => true, browserGroup = null } = {}) {
     if (running || (evaluationActive && evaluationActive !== evaluation)) throw problem('Another Stitch loop check is running.');
     running = { appId: target.appId, loopId: target.loopId };
     await changed();
@@ -828,13 +871,24 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     let phase = 'configuration';
     let mode;
     let reserved = false;
-    let session;
+    const group = browserGroup ?? { session: null, scope: null };
+    let paced = false;
+    let reused = false;
     try {
       initial = await getEntry(target);
       if (!initial) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
       if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
       await checkAuthority(initial, dryRun, evaluation);
       if (!evaluation && (!dryRun || scheduled) && (!initial.enabled || (!dryRun && initial.dryRun))) throw problem('Enable this loop and turn off dry-run before starting recommendations.');
+      // A preceding evaluation Start owns the quiet gap. Check its delayed
+      // navigation errors before any new remote metadata or scratch tab.
+      if (browserGroup?.session) {
+        reused = await paceBrowserGroup(group, initial, dryRun, evaluation, async () => {
+          await checkAuthority(initial, dryRun, evaluation);
+          if (!await contextStillCurrent()) throw problem('Committed repository context changed; evaluate again before starting.');
+        });
+        paced = true;
+      }
       await replace(target, entry => ({ ...entry, lastAttemptAt: nowIso(now) }));
       phase = 'metadata';
       const metadata = await readMetadata(initial, evaluation ? { insightId: selection.item.insightId, evaluation: true, policy: evaluation.policy } : undefined);
@@ -861,7 +915,6 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         // recommendation. Live runs process the initial cohort at most once.
         // Newly appearing recommendations wait for the next scheduled check.
         const cohort = evaluation ? [candidate] : dryRun ? metadata.pending.slice(0, 1) : [...metadata.pending];
-        session = createBrowserSession(initial);
         for (const item of cohort) {
           candidate = item;
           reserved = false;
@@ -871,9 +924,16 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             await note(target, 'held', 'A previous Start is awaiting confirmation or this recommendation was already attempted.', candidate.itemId, mode);
             break;
           }
-          session.checkNavigation?.();
-          await paceBrowser(initial, dryRun, evaluation);
-          session.checkNavigation?.();
+          if (!paced) reused = await paceBrowserGroup(group, initial, dryRun, evaluation);
+          // Even after the CLI read, recheck the prior listener immediately
+          // before closing it or following the next verified visible link.
+          group.session?.checkNavigation?.();
+          if (!reused) {
+            await closeBrowserGroup(group, true);
+            group.session = createBrowserSession(initial);
+            group.scope = browserScope(initial);
+          }
+          paced = false;
           phase = 'browser';
           const outcome = await browser(initial, { ...metadata, candidate, ...(evaluation ? { evaluation: true, ...(selection.proof ? { visibleRankProof: selection.proof.ranks } : {}) } : {}) }, async control => {
             if (dryRun) {
@@ -918,9 +978,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             reserved = !confirmed;
             await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
             return confirmed ? 'started' : 'uncertain';
-          }, { session, beforeOpen: () => checkAuthority(initial, dryRun, evaluation) }).finally(() => {
-            nextBrowserVisitAt = now() + BROWSER_VISIT_GAP_MS;
-          });
+          }, { session: group.session, beforeOpen: () => checkAuthority(initial, dryRun, evaluation) }).finally(markBrowserVisit);
           if (outcome === 'uncertain') break;
         }
       }
@@ -928,7 +986,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       let error = failure;
       // A delayed official navigation may have returned 429 during the quiet
       // gap, even if a local disable interrupted that wait. Preserve the hold.
-      try { session?.checkNavigation?.(); } catch (navigationError) { error = navigationError; }
+      try { group.session?.checkNavigation?.(); } catch (navigationError) { error = navigationError; }
       const rateLimited = ['cli-rate-limited', 'browser-rate-limited'].includes(error?.stitchReason);
       if (!initial || !await feature() && !reserved && !rateLimited) throw error;
       const rateLimitUntil = rateLimited ? new Date(now() + initial.intervalMinutes * CHECK_MS).toISOString() : undefined;
@@ -938,7 +996,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'browser-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', boundedDeliveryReason(detail), candidate?.itemId, mode, rateLimitUntil);
     } finally {
       try {
-        await session?.close();
+        if (!browserGroup) await closeBrowserGroup(group);
       } finally {
         running = null;
         await changed();
