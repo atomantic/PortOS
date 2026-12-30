@@ -19,6 +19,7 @@ const HISTORY_LIMIT = 24;
 const matches = (entry, { appId, loopId }) => entry.appId === appId && entry.loopId === loopId;
 const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCase();
 const problem = (message, code = 'STITCH_BROWSER_BLOCKED', status = 409) => new ServerError(message, { code, status });
+const checkoutUnavailable = 'Could not read this managed app’s Git checkout. Check its repository path in Edit app and try again.';
 const reasons = {
   'cli-unavailable': 'Stitch CLI could not read the workspace. Check the CLI sign-in and try again.',
   'cli-runtime-required': 'Prepare the existing Stitch CLI from the Stitch setup card first.',
@@ -49,7 +50,7 @@ const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) 
 async function resolveRepository(appId) {
   const app = await getAppById(appId);
   if (!app || app.archived || !app.repoPath) return null;
-  const origin = await getOriginInfo(app.repoPath);
+  const origin = await getOriginInfo(app.repoPath).catch(() => { throw problem(checkoutUnavailable); });
   if (githubApiHost(origin?.host) !== 'github.com' || !origin.fullName || !origin.repo) return null;
   return { repository: origin.fullName, repoSlug: origin.repo.toLowerCase() };
 }
@@ -183,7 +184,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   }
   async function discoverApp({ appId }) {
     if (!await feature()) throw problem('Turn on Stitch in Settings > Features first.');
-    const identity = await repo(appId);
+    let identity;
+    try { identity = await repo(appId); } catch { throw problem(checkoutUnavailable); }
     if (!identity) throw problem('A non-archived managed GitHub.com repository is required.');
     try { return await discover(identity); } catch (error) {
       throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
@@ -194,19 +196,27 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (rosterRead) return rosterRead;
     rosterRead = (async () => {
       try {
-        const { workspaces } = await discoverRoster();
+        const { workspaces } = await discoverRoster().catch(error => {
+          throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
+        });
         const bindings = [];
-        for (const app of await activeApps()) {
-          const identity = await repo(app.id);
-          if (identity) bindings.push({ appId: app.id, appName: app.name, ...identity });
+        const unavailableApps = [];
+        const apps = await activeApps().catch(() => { throw problem('Could not read the managed app registry. Check Apps and refresh discovery.'); });
+        for (const app of apps) {
+          // A moved, missing or inaccessible checkout cannot prove an origin.
+          // Preserve the remote roster and other verified local bindings.
+          try {
+            const identity = await repo(app.id);
+            if (identity) bindings.push({ appId: app.id, appName: app.name, ...identity });
+          } catch {
+            unavailableApps.push({ appId: app.id, appName: app.name });
+          }
         }
-        return { workspaces: workspaces.map(workspace => ({
+        return { unavailableApps, workspaces: workspaces.map(workspace => ({
           ...workspace,
           ...(workspace.error ? { error: reasons[workspace.error] || 'Could not read this workspace. Refresh discovery to try again.' } : {}),
           apps: workspace.repository ? bindings.filter(binding => sameRepo(binding, workspace)) : [],
         })) };
-      } catch (error) {
-        throw problem(reasons[error?.stitchReason] || 'Stitch workspace discovery failed. Verify the CLI sign-in and try again.');
       } finally {
         rosterRead = null;
       }

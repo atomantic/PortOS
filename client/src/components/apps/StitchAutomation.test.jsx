@@ -19,6 +19,7 @@ const entry = {
 const state = {
   featureEnabled: true, browser: { connected: true }, cli: { signedIn: true, runtimeReady: true }, entries: [entry], running: [],
 };
+const rosterResponse = (workspaces, unavailableApps = []) => ({ workspaces, unavailableApps });
 const show = props => render(<MemoryRouter><StitchAutomation {...props} /></MemoryRouter>);
 const openCard = async (name = 'Maintenance') => {
   const local = within(await screen.findByRole('article', { name: `Loop ${name}` }));
@@ -27,7 +28,7 @@ const openCard = async (name = 'Maintenance') => {
 };
 
 describe('Stitch automation', () => {
-  beforeEach(() => { vi.resetAllMocks(); getStitchBrowser.mockResolvedValue(state); discoverStitchBrowserLoops.mockResolvedValue([]); discoverStitchBrowserRoster.mockResolvedValue([]); });
+  beforeEach(() => { vi.resetAllMocks(); getStitchBrowser.mockResolvedValue(state); discoverStitchBrowserLoops.mockResolvedValue([]); discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([])); });
   afterEach(cleanup);
 
   it('shows global health and scoped app links without a loop mutation', async () => {
@@ -83,11 +84,11 @@ describe('Stitch automation', () => {
   it('automatically lists discovered managed and unmanaged loops, joining only exact saved identities', async () => {
     const saved = { ...entry, history: [{ at: '2026-01-01T00:00:00Z', outcome: 'held', message: 'Previously held' }] };
     getStitchBrowser.mockResolvedValue({ ...state, entries: [saved] });
-    discoverStitchBrowserRoster.mockResolvedValue([
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([
       { workspaceId: entry.workspaceId, label: 'PortOS workspace', repository: entry.repository, repositories: [entry.repository],
         apps: [{ appId: app.id, appName: app.name, repository: entry.repository, repoSlug: entry.repoSlug }], loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }, { loopId: 'new', loopName: 'Existing design loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
       { workspaceId: 'elsewhere', label: 'Unmanaged workspace', repository: 'example/other', apps: [], loops: [{ loopId: entry.loopId, loopName: 'Unmanaged existing loop', nativeMode: null }] },
-    ]);
+    ]));
     show({ apps: [app], appsLoaded: true });
     expect(await screen.findByText('3 discovered')).toBeInTheDocument();
     expect(screen.getByText('1 configured')).toBeInTheDocument();
@@ -104,11 +105,31 @@ describe('Stitch automation', () => {
     expect(runStitchBrowserLoop).not.toHaveBeenCalled();
   });
 
+  it('shows a moved checkout warning and keeps verified managed loops usable', async () => {
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([
+      { workspaceId: entry.workspaceId, label: 'Healthy workspace', repository: entry.repository,
+        apps: [{ appId: app.id, appName: app.name, repository: entry.repository, repoSlug: entry.repoSlug }],
+        loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }] },
+      { workspaceId: 'moved-workspace', label: 'Moved workspace', repository: 'example/moved', apps: [],
+        loops: [{ loopId: 'moved-loop', loopName: 'Moved loop', nativeMode: 'CREATE_SUGGESTIONS' }] },
+    ], [{ appId: other.id, appName: other.name }]));
+    show({ apps: [app, other], appsLoaded: true });
+    expect(await screen.findByText('2 discovered')).toBeInTheDocument();
+    const warning = screen.getByRole('alert');
+    expect(warning).toHaveTextContent('Verify their repository paths in Edit app');
+    expect(within(warning).getByRole('link', { name: other.name })).toHaveAttribute('href', '/apps/other');
+    expect(screen.getByText('No verified local app match')).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Loop Maintenance' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Configure automation' })).toBeEnabled();
+    expect(screen.getByText('Moved loop')).toBeInTheDocument();
+    expect(runStitchBrowserLoop).not.toHaveBeenCalled();
+  });
+
   it('configures and dry-checks a managed existing loop directly from the central page, with a shared saved URL', async () => {
     const next = { ...entry, loopId: 'next', loopName: 'Next loop', enabled: true, dryRun: true };
-    discoverStitchBrowserRoster.mockResolvedValue([{ workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository,
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([{ workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository,
       apps: [{ appId: app.id, appName: app.name, repository: entry.repository, repoSlug: entry.repoSlug }],
-      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }, { loopId: next.loopId, loopName: next.loopName, nativeMode: 'CREATE_ASSETS' }] }]);
+      loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_SUGGESTIONS' }, { loopId: next.loopId, loopName: next.loopName, nativeMode: 'CREATE_ASSETS' }] }]));
     saveStitchBrowserLoop.mockResolvedValue({ ...state, entries: [entry, next] });
     runStitchBrowserLoop.mockResolvedValue({ ...state, entries: [entry, next] });
     show({ apps: [app], appsLoaded: true });
@@ -181,10 +202,10 @@ describe('Stitch automation', () => {
   });
 
   it('shows verified partial results and per-workspace errors rather than empty loops', async () => {
-    discoverStitchBrowserRoster.mockResolvedValue([
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([
       { workspaceId: 'available', label: 'Available', apps: [], loops: [{ loopId: 'l1', loopName: 'Existing loop', nativeMode: 'CREATE_ASSETS' }] },
       { workspaceId: 'unavailable', label: 'Unavailable', apps: [], loops: null, error: 'Stitch rate-limited this check.' },
-    ]);
+    ]));
     show({ apps: [app], appsLoaded: true });
     expect(await screen.findByText('1 discovered (partial)')).toBeInTheDocument();
     expect(screen.getByText('Existing loop')).toBeInTheDocument();
@@ -262,7 +283,7 @@ describe('Stitch automation', () => {
   it('central roster applies newer socket result mode without refetching discovery', async () => {
     const workspace = { workspaceId: entry.workspaceId, label: 'Example', repository: entry.repository, apps: [{ appId: app.id, appName: app.name, repository: entry.repository }], observedAt: '2026-01-01T00:01:00Z',
       loops: [{ loopId: entry.loopId, loopName: entry.loopName, nativeMode: 'CREATE_ASSETS' }] };
-    discoverStitchBrowserRoster.mockResolvedValue([workspace]);
+    discoverStitchBrowserRoster.mockResolvedValue(rosterResponse([workspace]));
     show({ apps: [app], appsLoaded: true });
     expect(await screen.findByText('Native active · Assets')).toBeInTheDocument();
     expect(screen.getByText('Browser Start held')).toBeInTheDocument();
@@ -275,7 +296,7 @@ describe('Stitch automation', () => {
   });
 
   it('reports discovery errors instead of implying an empty roster, and offers retry', async () => {
-    discoverStitchBrowserRoster.mockRejectedValueOnce(new Error('Stitch network unreachable')).mockResolvedValueOnce([]);
+    discoverStitchBrowserRoster.mockRejectedValueOnce(new Error('Stitch network unreachable')).mockResolvedValueOnce(rosterResponse([]));
     show({ apps: [app], appsLoaded: true });
     expect(await screen.findByText('Stitch network unreachable')).toBeInTheDocument();
     expect(screen.queryByText('No Stitch workspaces found for this credential.')).not.toBeInTheDocument();
