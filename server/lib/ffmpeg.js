@@ -70,4 +70,5 @@ export {
   optimizeForStreaming,
   stripMediaContainerMetadata,
   withoutLocationTag,
+  withoutStoredLocation,
 } from './ffmpeg/transforms.js';

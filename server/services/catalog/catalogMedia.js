@@ -18,12 +18,14 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 // `models=1`; uploads hold the backup asset-publication lease.
 
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureDir, PATHS, atomicWrite, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { extractPngGenerationMetadata, normalizeGenerationMetadata } from '../../lib/pngMetadata.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { withoutStoredLocation } from '../../lib/ffmpeg.js';
 import { getIngredient, attachMedia } from './catalogDB.js';
 import { readImageSidecar, saveUploadedGalleryImage } from '../imageGen/local.js';
 import { transcribe } from '../voice/stt.js';
@@ -37,6 +39,7 @@ const MAX_CAPTION = 2_000;
 const AUDIO_EXT = {
   'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
   'audio/wave': 'wav', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'm4a',
+  'audio/x-m4a': 'm4a', 'audio/flac': 'flac', 'audio/x-flac': 'flac',
 };
 const VIDEO_EXT = {
   'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogv',
@@ -100,6 +103,20 @@ async function persistLibraryFile(buffer, dir, ext) {
   return filename;
 }
 
+// An uploaded clip or song can name where it was recorded. Strip in a private
+// (0700) directory so those bytes never reach a federating library dir.
+async function withoutLocationBytes(buffer, kind, ext) {
+  const staging = await mkdtemp(join(tmpdir(), 'portos-catalog-upload-'));
+  try {
+    const source = join(staging, `source.${ext}`);
+    await atomicWrite(source, buffer);
+    const stored = await withoutStoredLocation(source, join(staging, `clean.${ext}`), { kind });
+    return { bytes: stored.path === source ? buffer : await readFile(stored.path), checked: stored.checked };
+  } finally {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 // The media row first names bytes written just before it, so it commits under
 // the backup lease (#9982): a cut copies files before it dumps rows, and a row
 // that waits out the cut can only name a file the copy already took.
@@ -114,8 +131,8 @@ async function requireIngredient(getIngredientFn, ingredientId) {
 /**
  * Persist an uploaded file into the media library and attach it to an
  * ingredient. Images route through `saveUploadedGalleryImage` (magic-byte
- * sniffed, re-encoded to PNG, EXIF-baked); audio/video are stored as-is; models require a binary glTF 2 header. Returns
- * the attached media row. `deps` lets tests run without DB/disk.
+ * sniffed, re-encoded to PNG, EXIF-baked); audio/video lose any filming location; models require a binary glTF 2 header.
+ * Returns the attached media row, with `importWarnings` when location data could not be checked. `deps` lets tests run without DB/disk.
  */
 export async function uploadIngredientMediaFile(
   { ingredientId, dataBase64, mimeType, filename = null, role = null, caption = null, library = null } = {},
@@ -153,11 +170,16 @@ export async function uploadIngredientMediaFile(
     throw new ServerError('The file is not a valid binary glTF 2 model', { status: 422, code: 'UNSUPPORTED_MEDIA' });
   }
   const dir = { audio: PATHS.audio, video: PATHS.videos, model: PATHS.models }[classified.category];
-  const mediaKey = await persistFileFn(buffer, dir, classified.ext);
-  console.log(`📎 Catalog media upload: ${classified.kind} ${mediaKey} → ingredient ${ingredientId} (${(buffer.length / 1024).toFixed(0)}KB)`);
+  const { bytes, checked } = classified.category === 'model'
+    ? { bytes: buffer, checked: true }
+    : await withoutLocationBytes(buffer, classified.category, classified.ext);
+  const mediaKey = await persistFileFn(bytes, dir, classified.ext);
+  console.log(`📎 Catalog media upload: ${classified.kind} ${mediaKey} → ingredient ${ingredientId} (${(bytes.length / 1024).toFixed(0)}KB${checked ? '' : ', location data unchecked'})`);
   // `library` is server-set (a built model's builtFrom); the upload route never passes it.
   const options = library ? { ...mediaAttachOptions(meta), library } : mediaAttachOptions(meta);
-  return attachUnderLease(attachMediaFn, ingredientId, mediaKey, classified.kind, options);
+  const media = await attachUnderLease(attachMediaFn, ingredientId, mediaKey, classified.kind, options);
+  // A media row has no warning column, so the upload response carries it.
+  return checked ? media : { ...media, importWarnings: ['Location data could not be checked or removed (ffmpeg/ffprobe unavailable or unreadable media).'] };
 }
 
 /**

@@ -13,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import {
   findFfmpeg, safeUnder, generateThumbnail, optimizeForStreaming,
-  hasAudioStream, buildTrimConcatArgs, bt709TagFilter, runFfmpegProcess,
+  hasAudioStream, buildTrimConcatArgs, bt709TagFilter, runFfmpegProcess, STRIP_METADATA_ARGS,
 } from '../../lib/ffmpeg.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
@@ -227,7 +227,7 @@ export async function stitchVideos(videoIds, opts = {}) {
     }
     if (!trimsApplied) {
       await writeConcatList();
-      await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-y', outPath]);
+      await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', ...STRIP_METADATA_ARGS, '-y', outPath]);
     }
     await optimizeForStreaming(outPath);
     if (signal?.aborted) throw canceled();

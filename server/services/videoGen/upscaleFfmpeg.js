@@ -20,7 +20,7 @@
 
 import {
   findFfmpeg, runFfmpegProcess, bt709TagFilter,
-  H264_ENCODE_ARGS, BT709_CONTAINER_ARGS,
+  H264_ENCODE_ARGS, BT709_CONTAINER_ARGS, STRIP_METADATA_ARGS,
 } from '../../lib/ffmpeg.js';
 import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
@@ -70,8 +70,7 @@ export const padSourceForUpscale = async (sourcePath, outPath, {
       ...BT709_CONTAINER_ARGS,
       // Strip container and stream metadata (QuickTime location tags, device info)
       // before the padded clip is uploaded to a remote upscaler such as Topaz.
-      '-map_metadata', '-1',
-      '-map_metadata:s', '-1',
+      ...STRIP_METADATA_ARGS,
       '-an',
       '-y', outPath,
     ],
@@ -122,6 +121,7 @@ export const finalizeUpscaleOutput = async (renderedPath, outPath, {
       ...H264_ENCODE_ARGS,
       ...BT709_CONTAINER_ARGS,
       '-c:a', 'copy',
+      ...STRIP_METADATA_ARGS,
       // No output length bound: the `trim` above bounds the video. Never add
       // `-shortest` (or `-t`): an AAC track routinely runs a few ms short of
       // its video, and either would trim the video to match (#6514). The

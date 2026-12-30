@@ -75,6 +75,7 @@ vi.mock('../lib/ffmpeg.js', () => ({
   probeVideoGeometry: vi.fn(() => traceStage('geometry', async () => ({ width: 1440, height: 1080, durationSec: 2 }))),
   probeVideoDuration: vi.fn(() => traceStage('duration', async () => 2)),
   probeMediaTags: vi.fn(() => traceStage('tags', async () => ({}))),
+  withoutStoredLocation: vi.fn(async (path) => ({ path, checked: true })),
 }));
 vi.mock('../lib/video/mp4TrackSize.js', () => ({ readMp4TrackSize: vi.fn(async () => null) }));
 vi.mock('./videoGen/history.js', () => ({ mutateVideoHistory: vi.fn((mutate) => traceStage('history', async () => {
