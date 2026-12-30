@@ -5,7 +5,7 @@
  * the paused element each animation frame. Seeks aim at the middle of a frame, so rounding cannot show its neighbor.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import useVideoFrame, { videoFrameAt } from '../../hooks/useVideoFrame.js';
+import { videoFrameAt } from '../../hooks/useVideoFrame.js';
 import { clamp } from '../../lib/formatters';
 
 const MAX_SHUTTLE_RATE = 8;
@@ -15,7 +15,14 @@ const AT_END_SEC = 0.001;
 
 export default function useSourceTransport({ videoRef, fps, lengthSec, sourceKey, onStart }) {
   const grid = fps ?? FALLBACK_FPS;
-  const { frame, markFrame } = useVideoFrame(videoRef, grid, sourceKey);
+  const markFrameRef = useRef(null);
+  const notifyFrame = useCallback((frame) => markFrameRef.current?.(frame), []);
+  const registerMarkFrame = useCallback((fn) => {
+    markFrameRef.current = fn;
+    return () => {
+      if (markFrameRef.current === fn) markFrameRef.current = null;
+    };
+  }, []);
   const [rate, setRate] = useState(0);
   const rateRef = useRef(0);
   // A seek before the file's metadata is there does nothing, so it is repeated then.
@@ -50,8 +57,8 @@ export default function useSourceTransport({ videoRef, fps, lengthSec, sourceKey
     const wanted = fps ? Math.round(at * fps) : videoFrameAt(at, grid);
     wantRef.current = fps && !atEnd ? (wanted + 0.5) / fps : at;
     video.currentTime = wantRef.current;
-    markFrame(wanted);
-  }, [videoRef, stop, fps, grid, lengthSec, markFrame]);
+    notifyFrame(wanted);
+  }, [videoRef, stop, fps, grid, lengthSec, notifyFrame]);
 
   const step = useCallback((frames) => seek(position() + frames / grid), [seek, position, grid]);
 
@@ -102,17 +109,18 @@ export default function useSourceTransport({ videoRef, fps, lengthSec, sourceKey
       // A seek takes longer than a screen frame, so wait for it instead of piling them up.
       if (!video.seeking) {
         video.currentTime = at;
-        markFrame(videoFrameAt(at, grid));
+        notifyFrame(videoFrameAt(at, grid));
       }
       if (at === 0) {
         video.currentTime = 0;
+        notifyFrame(0);
         changeRate(0);
         return;
       }
       handle = requestAnimationFrame(rewind);
     });
     return () => cancelAnimationFrame(handle);
-  }, [rate, videoRef, grid, markFrame, changeRate]);
+  }, [rate, videoRef, grid, notifyFrame, changeRate]);
 
-  return { rate, frame, positionSec: frame / grid, position, seek, step, shuttle, toggle, stop };
+  return { rate, grid, position, seek, step, shuttle, toggle, stop, registerMarkFrame };
 }

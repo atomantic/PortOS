@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import VideoTimelineSource from './VideoTimelineSource';
 import useSourceMonitor from './useSourceMonitor.js';
 import { insertSyncImpact, planSourceEdit } from '../../lib/videoTimelineSourceEdit.js';
+import * as captionSearch from '../../lib/captionSearch.js';
+import * as videoTimelineModel from '../../lib/videoTimelineModel';
 
 const take = { id: 'take-1', filename: 'take 1.mp4', prompt: 'A ferry leaves', fps: 24, numFrames: 288 };
 const placed = { id: 'clip-1', filename: 'clip.mp4', fps: 24, numFrames: 240 };
@@ -277,4 +279,97 @@ it('searches the captions a take already has, and marks nothing in a file that d
   expect(button('Mark range 0:01.00 to 0:02.00')).toBeEnabled();
   fireEvent.error(video);
   expect(button('Mark range 0:01.00 to 0:02.00')).toBeDisabled();
+});
+
+it('updates readout across playback and rewind frames without re-rendering the monitor root or dialogue matches', async () => {
+  let vfcCallback = null;
+  const origRequestVfc = HTMLVideoElement.prototype.requestVideoFrameCallback;
+  const origCancelVfc = HTMLVideoElement.prototype.cancelVideoFrameCallback;
+  HTMLVideoElement.prototype.requestVideoFrameCallback = vi.fn((cb) => {
+    vfcCallback = cb;
+    return 1;
+  });
+  HTMLVideoElement.prototype.cancelVideoFrameCallback = vi.fn(() => {
+    vfcCallback = null;
+  });
+
+  try {
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    vi.spyOn(performance, 'now').mockReturnValue(1000);
+
+    const cues = Array.from({ length: 12 }, (_, i) => ({
+      start: i * 0.8 + 0.1,
+      end: i * 0.8 + 0.7,
+      text: `Harbor line ${i + 1}`,
+    }));
+    const { video } = setup({ clip: { ...take, captionCues: cues } });
+    let paused = true;
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => paused });
+
+    openDialogue();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Words spoken' }), 'Harbor line');
+    expect(within(screen.getByRole('list', { name: 'Dialogue matches' })).getAllByRole('listitem')).toHaveLength(12);
+
+    // Start forward playback and verify per-frame readout updates trigger zero root/Match renders.
+    paused = false;
+    fireEvent.play(video);
+    expect(vfcCallback).toBeTypeOf('function');
+
+    const rootRenderSpy = vi.spyOn(videoTimelineModel, 'segmentLabel');
+    const matchRenderSpy = vi.spyOn(captionSearch, 'captionMarkRange');
+
+    for (let f = 1; f <= 10; f++) {
+      const mediaTime = f / 24;
+      video.currentTime = mediaTime;
+      const cb = vfcCallback;
+      act(() => cb(1000 + (f * 1000) / 24, { mediaTime }));
+    }
+
+    const slider = screen.getByRole('slider', { name: 'Source position' });
+    expect(screen.getByText(/frame 10/)).toBeInTheDocument();
+    expect(Number(slider.value)).toBeCloseTo(10 / 24, 6);
+    expect(slider).toHaveAttribute('aria-valuetext', '0:00.42');
+    expect(rootRenderSpy).not.toHaveBeenCalled();
+    expect(matchRenderSpy).not.toHaveBeenCalled();
+
+    // Pause, seek to 2s, start rewind, and verify rewind ticks also trigger zero root/Match renders.
+    paused = true;
+    fireEvent.pause(video);
+    seekTo(2);
+    expect(screen.getByText(/frame 48/)).toBeInTheDocument();
+    expect(slider).toHaveAttribute('aria-valuetext', '0:02.00');
+
+    fireEvent.click(button('Rewind'));
+    rootRenderSpy.mockClear();
+    matchRenderSpy.mockClear();
+
+    act(() => requestFrame.mock.lastCall[0](1250));
+    act(() => requestFrame.mock.lastCall[0](1500));
+    expect(screen.getByText(/frame 36/)).toBeInTheDocument();
+    expect(Number(slider.value)).toBeCloseTo(1.5, 6);
+    expect(slider).toHaveAttribute('aria-valuetext', '0:01.50');
+    expect(rootRenderSpy).not.toHaveBeenCalled();
+    expect(matchRenderSpy).not.toHaveBeenCalled();
+
+    // Discrete monitor toggles (Picture only) should not re-render unchanged dialogue matches.
+    fireEvent.click(screen.getByRole('checkbox', { name: /Picture only/ }));
+    expect(matchRenderSpy).not.toHaveBeenCalled();
+
+    // Frame step and dialogue Seek click update timecode, frame counter, slider value, and aria-valuetext.
+    fireEvent.click(button('Pause source'));
+    press('.');
+    expect(screen.getByText(/frame 37/)).toBeInTheDocument();
+    expect(Number(slider.value)).toBeCloseTo(37 / 24, 6);
+
+    fireEvent.click(button('Seek to 0:00.10'));
+    expect(screen.getByText(/frame 2/)).toBeInTheDocument();
+    expect(Number(slider.value)).toBeCloseTo(2 / 24, 6);
+    expect(slider).toHaveAttribute('aria-valuetext', '0:00.08');
+  } finally {
+    if (origRequestVfc === undefined) delete HTMLVideoElement.prototype.requestVideoFrameCallback;
+    else HTMLVideoElement.prototype.requestVideoFrameCallback = origRequestVfc;
+    if (origCancelVfc === undefined) delete HTMLVideoElement.prototype.cancelVideoFrameCallback;
+    else HTMLVideoElement.prototype.cancelVideoFrameCallback = origCancelVfc;
+  }
 });
