@@ -208,6 +208,11 @@ describe('browser Chrome supervise loop', () => {
   ])('starts Chrome %s in the time zone of the system, not in that of the Node process', async (_how, options, command) => {
     vi.stubEnv('TZ', 'UTC');
     vi.stubEnv('PATH', '/example/bin');
+    // Server-held secrets must not reach Chrome, which is not one of PortOS's own children.
+    vi.stubEnv('OPENAI_API_KEY', 'sk-example-not-real');
+    vi.stubEnv('PGPASSWORD', 'example-password');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'example-vault-key');
+    vi.stubEnv('PORTOS_API_TOKEN', 'example-token');
     let cdpUp = false;
     const session = start({ checkCdp: async () => (cdpUp ? CDP_UP : null), mkdir: async () => {}, ensureDirectory: async () => {}, ...options });
     expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
@@ -219,6 +224,9 @@ describe('browser Chrome supervise loop', () => {
     expect(spawned).toBe(command);
     expect(env).toMatchObject({ PATH: '/example/bin' });
     expect(env).not.toHaveProperty('TZ');
+    for (const secret of ['OPENAI_API_KEY', 'PGPASSWORD', 'PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN']) {
+      expect(env, secret).not.toHaveProperty(secret);
+    }
   });
 
   it('relaunches within the backoff window after CDP drops and reopens the keep-alive', async () => {
