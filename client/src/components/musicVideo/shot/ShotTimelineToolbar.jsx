@@ -1,5 +1,5 @@
 import { RecordButton } from '../../videoEditor/VideoEditorWorkspace.jsx';
-import { ArrowLeft, ArrowRight, ArrowUpDown, ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
+import { ArrowLeft, ArrowRight, ArrowUpDown, FilePlus2, Film, Maximize2, Pause, Play, Repeat, Scissors, SkipBack, SkipForward, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { TIMELINE_ZOOM_STEP, canReorderShot, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -11,7 +11,8 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 // A danger action swaps the text and hover colors rather than stacking a second text color on the shared class.
 const dangerButtonCls = zoomButtonCls.replace('text-port-text', 'text-port-error').replace('hover:border-port-accent', 'hover:border-port-error');
-// Below 60rem of toolbar width a button's text is read by screen readers only, so its icon and tooltip carry it on screen.
+// Keep move labels visible even in compact docks so a reorder can't be mistaken for playback navigation.
+const moveButtonCls = `${zoomButtonCls} gap-1 px-1.5 text-xs font-medium *:shrink-0 @max-[38rem]:w-min @max-[38rem]:leading-3`;
 const labelCls = '@max-[60rem]:sr-only';
 
 export default function ShotTimelineToolbar({
@@ -22,7 +23,7 @@ export default function ShotTimelineToolbar({
   const { readoutRef, playing, beforeSong, canSplit, timeRef } = playhead;
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
   return (
-    <div className="@container flex min-w-0 flex-wrap items-center gap-2 px-2 py-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 px-2 py-1 @max-[38rem]:gap-x-1">
       <div className="contents" inert={recording || undefined}>
       {onTogglePlay && (
         <button type="button" className={zoomButtonCls} onClick={onTogglePlay} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'}>
@@ -37,20 +38,22 @@ export default function ShotTimelineToolbar({
         </span>
       )}
       {savedShots.length > 0 && (
-        <span title="Shot at the playhead" className="shrink-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs font-medium tabular-nums text-port-text">
-          {currentShotNumber == null ? 'No shot' : `Shot ${currentShotNumber}`}
-        </span>
-      )}
-      {onNavigateShot && savedShots.length > 0 && (
-        <div role="group" aria-label="Timeline shot navigation" className="flex items-center gap-1">
-          <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(previousShot)} disabled={!previousShot}
-            aria-label="Previous shot on timeline" title="Previous shot on timeline">
-            <ChevronLeft size={14} aria-hidden="true" />
-          </button>
-          <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(nextShot)} disabled={!nextShot}
-            aria-label="Next shot on timeline" title="Next shot on timeline">
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
+        <div className="flex items-center gap-1">
+          <span title="Shot at the playhead" className="shrink-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs font-medium tabular-nums text-port-text">
+            {currentShotNumber == null ? 'No shot' : `Shot ${currentShotNumber}`}
+          </span>
+          {onNavigateShot && (
+            <div role="group" aria-label="Timeline shot navigation" className="flex items-center gap-1">
+              <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(previousShot)} disabled={!previousShot}
+                aria-label="Previous shot on timeline" title="Previous shot on timeline">
+                <SkipBack size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className={zoomButtonCls} onClick={() => onNavigateShot(nextShot)} disabled={!nextShot}
+                aria-label="Next shot on timeline" title="Next shot on timeline">
+                <SkipForward size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </div>
       )}
       {cutDrag && draggedCut && (
@@ -65,7 +68,7 @@ export default function ShotTimelineToolbar({
         </button>
       )}
       {shotActions?.map(({ id, label, icon: Icon, title, disabled, onSelect, tone }) => (
-        <button key={id} type="button" className={`${tone === 'danger' ? dangerButtonCls : zoomButtonCls} gap-1 px-2 text-xs`} onClick={onSelect} disabled={disabled} title={title}>
+        <button key={id} type="button" className={`${tone === 'danger' ? dangerButtonCls : zoomButtonCls} gap-1 text-xs @min-[38rem]:px-2`} onClick={onSelect} disabled={disabled} title={title}>
           <Icon size={14} aria-hidden="true" /><span className={labelCls}>{label}</span>
         </button>
       ))}
@@ -101,13 +104,13 @@ export default function ShotTimelineToolbar({
       {onReorder && activeIndex >= 0 && (
         <div role="group" aria-label="Reorder shot" className="flex max-w-full flex-wrap items-center gap-1">
           <span className={`mr-1 text-xs font-medium text-port-text-muted ${labelCls}`}>Reorder shot</span>
-          <button type="button" className={`${zoomButtonCls} gap-1 px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex - 1)}
+          <button type="button" className={moveButtonCls} onClick={() => onReorder(activeIndex, activeIndex - 1)}
             disabled={!canReorderShot(savedShots, activeIndex, activeIndex - 1)} title="Move shot earlier in the timeline">
-            <ArrowLeft size={14} aria-hidden="true" /><span className={labelCls}>Move earlier</span>
+            <ArrowLeft size={14} aria-hidden="true" /><Film size={14} aria-hidden="true" />Move earlier
           </button>
-          <button type="button" className={`${zoomButtonCls} gap-1 px-2 text-xs font-medium`} onClick={() => onReorder(activeIndex, activeIndex + 1)}
+          <button type="button" className={moveButtonCls} onClick={() => onReorder(activeIndex, activeIndex + 1)}
             disabled={!canReorderShot(savedShots, activeIndex, activeIndex + 1)} title="Move shot later in the timeline">
-            <ArrowRight size={14} aria-hidden="true" /><span className={labelCls}>Move later</span>
+            Move later<Film size={14} aria-hidden="true" /><ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       )}

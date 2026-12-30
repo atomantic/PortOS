@@ -69,8 +69,8 @@ describe('ShotTimeline', () => {
     expect(onOpenShot).toHaveBeenLastCalledWith(project.scenes[2]);
   });
 
-  // #27408: below 60rem the toolbar drops the text, so each icon-only action keeps its accessible name and tooltip, and Remove shot keeps its danger tone.
-  it('names and titles each icon-only toolbar action and keeps the danger tone on Remove shot', () => {
+  // #27408: compact toolbars hide some action labels. All actions keep their accessible names and tooltips.
+  it('names and titles toolbar actions and keeps the danger tone on Remove shot', () => {
     const shotActions = [
       { id: 'merge-previous', label: 'Merge with previous', icon: ArrowLeftToLine, title: 'Shot s2: merge with the previous shot', onSelect: () => {} },
       { id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', title: 'Shot s2: delete it', onSelect: () => {} },
