@@ -7,10 +7,10 @@
  * draft that changed since the editor read it. The job is tagged `filmShot`, so the film take hook files the result
  * after the shot's existing takes: the default take, the original clip and the soundtrack stay as they are. The shot's
  * stills, its saved reference picks and the film's cast, environment and object pictures are offered as reference
- * images, any other gallery picture can be named, and only the ones picked are sent.
+ * images, any other gallery, catalog or board picture can be named, and only the ones picked are sent.
  */
 import { ServerError } from '../../../lib/errorHandler.js';
-import { resolveGalleryImage, resolveImageInputPath } from '../../../lib/pathSafety.js';
+import { resolveGalleryImage, resolveImageInputPath, resolveImageRef } from '../../../lib/pathSafety.js';
 import { getSettings } from '../../settings.js';
 import { getHistoryItem, readHistorySnapshot } from '../../videoGen/history.js';
 import {
@@ -58,11 +58,11 @@ async function offeredReferences(workId, shot, entry) {
   return offers;
 }
 
-/** The offers plus any other gallery picture the request names. A file that is gone stays out, so the plan refuses it. */
+/** The offers plus any other picture the request names from the picker: the gallery's, or a catalog sheet or board pin. A file that is gone stays out, so the plan refuses it. */
 async function pickedReferences(workId, shot, entry, ids) {
   const offers = await offeredReferences(workId, shot, entry);
   for (const id of ids) {
-    const path = offers.has(id) ? null : resolveGalleryImage(id);
+    const path = offers.has(id) ? null : resolveGalleryImage(id) || resolveImageRef(id);
     if (path) offers.set(id, { id, imageId: id, label: id, path });
   }
   return offers;

@@ -106,10 +106,12 @@ it('sends a picked still only on request, finds a take whose file is not its his
   expect((await request(app).post(base(workId, 'K2')).send({ ...seedance, acceptUnpriced: true })).status).toBe(202);
 });
 
-it('offers the pictures saved on the shot and sends any gallery picture named', async () => {
+it('offers the pictures saved on the shot and sends any gallery picture or board pin named', async () => {
   const workId = await film();
   await writeFile(join(PATHS.images, 'lantern.png'), 'png');
   await writeFile(join(PATHS.images, 'mood.png'), 'png');
+  await mkdir(PATHS.imageRefs, { recursive: true });
+  await writeFile(join(PATHS.imageRefs, 'pin.png'), 'png');
   const { draft } = (await request(app).get(`${base(workId)}?source=take-1.mp4`)).body;
   const saved = await request(app).put(`/api/writers-room/works/${workId}/versions/${draft.draftVersionId}/finishing`)
     .send({ baseRevision: null, shots: { K1: { clipReferences: [{ filename: 'lantern.png', name: 'Brass lantern', role: 'prop' }] } } });
@@ -118,10 +120,11 @@ it('offers the pictures saved on the shot and sends any gallery picture named', 
   expect(references).toEqual([
     { id: 'still.png', imageId: 'still.png', label: 'Image Gen still' }, { id: 'lantern.png', imageId: 'lantern.png', label: 'Brass lantern', role: 'prop' },
   ]);
-  const sent = await request(app).post(base(workId)).send({ ...draft, source: 'take-1.mp4', backend: 'gemini', prompt: 'Add the lantern.', referenceImages: ['lantern.png', 'mood.png'] });
+  const sent = await request(app).post(base(workId)).send({ ...draft, source: 'take-1.mp4', backend: 'gemini', prompt: 'Add the lantern.', referenceImages: ['lantern.png', 'mood.png', 'pin.png'] });
   expect(sent.status, JSON.stringify(sent.body)).toBe(202);
   expect(state.enqueue.mock.calls[0][0].params.castReferences).toEqual([
     { path: join(PATHS.images, 'lantern.png'), label: 'Brass lantern' }, { path: join(PATHS.images, 'mood.png'), label: 'mood.png' },
+    { path: join(PATHS.imageRefs, 'pin.png'), label: 'pin.png' },
   ]);
 });
 
