@@ -2,21 +2,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = {
   decks: [],
+  lastDeletedAt: null,
   sessions: [],
   entries: [],
 };
 
 vi.mock('../../lib/fileUtils.js', () => ({
   atomicWrite: vi.fn((filePath, data) => {
-    if (filePath.endsWith('post-learn-decks.json')) state.decks = structuredClone(data.decks);
-    else if (filePath.endsWith('post-sessions.json')) state.sessions = structuredClone(data.sessions);
+    if (filePath.endsWith('post-learn-decks.json')) {
+      state.decks = structuredClone(data.decks);
+      state.lastDeletedAt = data.lastDeletedAt ?? null;
+    } else if (filePath.endsWith('post-sessions.json')) state.sessions = structuredClone(data.sessions);
     else if (filePath.endsWith('post-training-log.json')) state.entries = structuredClone(data.entries);
     return Promise.resolve();
   }),
   PATHS: { meatspace: '/tmp/test-meatspace' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
   readJSONFile: vi.fn((filePath, fallback) => {
-    if (filePath.endsWith('post-learn-decks.json')) return Promise.resolve({ decks: structuredClone(state.decks) });
+    if (filePath.endsWith('post-learn-decks.json')) {
+      return Promise.resolve({
+        decks: structuredClone(state.decks),
+        ...(state.lastDeletedAt ? { lastDeletedAt: state.lastDeletedAt } : {}),
+      });
+    }
     if (filePath.endsWith('post-sessions.json')) return Promise.resolve({ sessions: structuredClone(state.sessions) });
     if (filePath.endsWith('post-training-log.json')) return Promise.resolve({ entries: structuredClone(state.entries) });
     return Promise.resolve(structuredClone(fallback));
@@ -42,6 +50,7 @@ import { getPostStats } from './meatspacePostStats.js';
 describe('meatspacePostLearn retention window upper bounds', () => {
   beforeEach(() => {
     state.decks = [];
+    state.lastDeletedAt = null;
     state.sessions = [];
     state.entries = [];
   });
@@ -230,6 +239,191 @@ describe('meatspacePostLearn retention window upper bounds', () => {
 
     // Backdated day3 matches original day3 snapshot exactly (c2 is treated as new and excluded from interval buckets; c1 is at stage 1, not needs-refresh stage 0; c3 and deck-2 excluded).
     expect(await getLearnMetrics(day3)).toEqual(originalDay3);
+  });
+
+  it('replays legacy failed initial exposure without awarding permanent mastery 90 days early', async () => {
+    // Exact state-machine fixture: failed initial exposure Jan 1, five delayed
+    // passes through May 12 (stage 4 / verificationPasses 5 / next Aug 10),
+    // sixth future pass Aug 10 (permanent / verificationPasses 6 / next null).
+    const jan1 = '2026-01-01T12:00:00.000Z';
+    const jan2 = '2026-01-02T12:00:00.000Z';
+    const jan5 = '2026-01-05T12:00:00.000Z';
+    const jan12 = '2026-01-12T12:00:00.000Z';
+    const feb11 = '2026-02-11T12:00:00.000Z';
+    const may12 = '2026-05-12T12:00:00.000Z';
+    const aug10 = '2026-08-10T12:00:00.000Z';
+
+    state.decks = [
+      {
+        id: 'deck-legacy',
+        title: 'Legacy Deck',
+        createdAt: jan1,
+        cards: [
+          {
+            id: 'c-failed-intro',
+            prompt: 'P',
+            answer: 'A',
+            addedAt: jan1,
+            firstPracticedAt: jan1,
+            weekCheck: { at: jan12, passed: true },
+            review: {
+              reviewStage: 4,
+              status: 'permanent',
+              nextReviewAt: null,
+              permanentAt: aug10,
+              lastPracticedAt: aug10,
+              lastReviewedAt: aug10,
+              reviewsTaken: 7,
+              reviewsPassed: 6,
+              verificationPasses: 6,
+              reviewHistory: [
+                { date: jan1, passed: false },
+                { date: jan2, passed: true, refresh: true, intervalDays: 1 },
+                { date: jan5, passed: true, stage: 1, intervalDays: 3 },
+                { date: jan12, passed: true, stage: 2, intervalDays: 7 },
+                { date: feb11, passed: true, stage: 3, intervalDays: 30 },
+                { date: may12, passed: true, stage: 4, intervalDays: 90 },
+                { date: aug10, passed: true, stage: 4, intervalDays: 90 },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+
+    // On May 12: card has only 5 verification passes and nextReviewAt Aug 10 -> scheduled at stage 4 (90d), NOT learned.
+    const asOfMay12 = await getLearnMetrics(new Date(may12));
+    expect(asOfMay12.status).toBeUndefined();
+    expect(asOfMay12.states).toEqual({ new: 0, due: 0, scheduled: 1, learned: 0 });
+    expect(asOfMay12.dueCount).toBe(0);
+    expect(asOfMay12.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 1]);
+
+    // On Aug 10 (after 6th pass): card reaches permanent/learned.
+    const asOfAug10 = await getLearnMetrics(new Date(aug10));
+    expect(asOfAug10.states).toEqual({ new: 0, due: 0, scheduled: 0, learned: 1 });
+    expect(asOfAug10.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('reports unavailable/partial instead of inventing a day-zero baseline when Learn reviewHistory is truncated at 25', async () => {
+    const startMs = Date.parse('2026-01-01T12:00:00.000Z');
+    const DAY = 24 * 60 * 60 * 1000;
+    const retainedHistory = Array.from({ length: 25 }, (_, i) => ({
+      date: new Date(startMs + (i + 4) * DAY).toISOString(),
+      passed: i % 2 === 0,
+      stage: 0,
+      intervalDays: 1,
+    }));
+    const cutoff = new Date(startMs + 20 * DAY);
+    const liveNow = new Date(startMs + 40 * DAY);
+
+    const truncatedCard = {
+      id: 'c-truncated',
+      prompt: 'P1',
+      answer: 'A1',
+      addedAt: new Date(startMs).toISOString(),
+      firstPracticedAt: new Date(startMs).toISOString(),
+      weekCheck: null,
+      review: {
+        reviewStage: 1,
+        status: 'fresh',
+        nextReviewAt: new Date(startMs + 31 * DAY).toISOString(),
+        lastPracticedAt: retainedHistory.at(-1).date,
+        lastReviewedAt: retainedHistory.at(-1).date,
+        reviewsTaken: 28,
+        reviewsPassed: 14,
+        verificationPasses: 2,
+        reviewHistory: retainedHistory,
+      },
+    };
+    const exactCard = {
+      id: 'c-exact',
+      prompt: 'P2',
+      answer: 'A2',
+      addedAt: new Date(startMs).toISOString(),
+      firstPracticedAt: null,
+      weekCheck: null,
+      review: { reviewStage: -1, status: 'fresh', nextReviewAt: new Date(startMs).toISOString(), verificationPasses: 0, reviewHistory: [] },
+    };
+
+    // Only truncated card: backdated snapshot is unavailable, no fabricated state or bucket counts.
+    state.decks = [{ id: 'd1', title: 'D1', createdAt: new Date(startMs).toISOString(), cards: [truncatedCard] }];
+    const unavailable = await getLearnMetrics(cutoff);
+    expect(unavailable).toMatchObject({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      totalCards: 1,
+      dueCount: 0,
+      states: { new: 0, due: 0, scheduled: 0, learned: 0 },
+    });
+    expect(unavailable.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 0]);
+
+    // Mixed truncated + exact card: backdated snapshot is partial and counts only the exact card in states.
+    state.decks = [{ id: 'd1', title: 'D1', createdAt: new Date(startMs).toISOString(), cards: [truncatedCard, exactCard] }];
+    const partial = await getLearnMetrics(cutoff);
+    expect(partial).toMatchObject({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      totalCards: 2,
+      states: { new: 1, due: 0, scheduled: 0, learned: 0 },
+    });
+
+    // Live snapshot (no future reviews after liveNow): exact, no partial/unavailable status.
+    const live = await getLearnMetrics(liveNow);
+    expect(live.status).toBeUndefined();
+    expect(live.unreconstructableCount).toBeUndefined();
+    expect(live.states).toEqual({ new: 1, due: 1, scheduled: 0, learned: 0 });
+  });
+
+  it('reports partial on backdated cutoffs when Learn cards or decks were deleted after the cutoff', async () => {
+    const day0 = new Date('2026-08-01T12:00:00.000Z');
+    const day3 = new Date('2026-08-04T12:00:00.000Z');
+    const day5 = new Date('2026-08-06T12:00:00.000Z');
+
+    state.decks = [
+      {
+        id: 'deck-1',
+        title: 'Deck 1',
+        createdAt: day0.toISOString(),
+        cards: [
+          {
+            id: 'c1',
+            prompt: 'P1',
+            answer: 'A1',
+            addedAt: day0.toISOString(),
+            firstPracticedAt: null,
+            weekCheck: null,
+            review: { reviewStage: -1, status: 'fresh', nextReviewAt: day0.toISOString(), verificationPasses: 0, reviewHistory: [] },
+          },
+          {
+            id: 'c2',
+            prompt: 'P2',
+            answer: 'A2',
+            addedAt: day0.toISOString(),
+            firstPracticedAt: null,
+            weekCheck: null,
+            review: { reviewStage: -1, status: 'fresh', nextReviewAt: day0.toISOString(), verificationPasses: 0, reviewHistory: [] },
+          },
+        ],
+      },
+    ];
+
+    await deleteLearnCard('deck-1', 'c2', day5);
+    expect(state.lastDeletedAt).toBe(day5.toISOString());
+
+    const backdated = await getLearnMetrics(day3);
+    expect(backdated).toMatchObject({
+      status: 'partial',
+      reason: 'deleted-history-unreconstructable',
+      deckCount: 1,
+      totalCards: 1,
+    });
+
+    // At or after deletion timestamp: live store reflects current inventory accurately.
+    const atDeletion = await getLearnMetrics(day5);
+    expect(atDeletion.status).toBeUndefined();
+    expect(atDeletion.totalCards).toBe(1);
   });
 });
 

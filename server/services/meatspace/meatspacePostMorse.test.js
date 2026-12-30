@@ -398,4 +398,22 @@ describe('getMorseDifficultySummary', () => {
       levelSet: true,
     });
   });
+
+  it('reports unavailable when round history is capped at MAX_ROUNDS and now predates all retained rounds', async () => {
+    const startMs = Date.parse('2026-08-01T00:00:00.000Z');
+    const rounds = Array.from({ length: 2000 }, (_, i) => ({
+      id: `r-${i}`,
+      timestamp: new Date(startMs + i * 60_000).toISOString(),
+      kochLevel: 5,
+      items: [],
+    }));
+    readJSONFile.mockResolvedValue({ kochLevel: 6, settings: null, rounds });
+    expect(await getMorseDifficultySummary(new Date('2026-07-01T00:00:00.000Z'))).toEqual({
+      status: 'unavailable',
+      reason: 'truncated-round-history',
+      level: null,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: null,
+    });
+  });
 });

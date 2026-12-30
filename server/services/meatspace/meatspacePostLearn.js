@@ -27,7 +27,7 @@ import { LEARN_LIMITS, isLearnAnswerCorrect, learnCardKey } from '../../lib/post
 import { isLocalDay, todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { scrubLearnCardContent } from '../postRunStore.js';
-import { applyReviewResult, isReviewDue } from './meatspacePostReview.js';
+import { MAX_REVIEW_HISTORY, applyReviewResult, isReviewDue } from './meatspacePostReview.js';
 // Shipped decks, added only when the user asks for one.
 import starterDecks from '../../../data.reference/meatspace/post-starter-decks.json' with { type: 'json' };
 
@@ -48,17 +48,25 @@ const METRICS_WINDOW_DAYS = 30;
 
 const queueDeckWrite = createFileWriteQueue();
 
-async function loadDecks() {
+async function loadDeckStore() {
   const data = await readJSONFile(DECKS_FILE, { decks: [] }, { allowArray: false, strict: true });
   if (!isPlainObject(data) || !Array.isArray(data.decks)) {
     throw unreadableStoreError(DECKS_FILE);
   }
-  return data.decks;
+  const lastDeletedAt = typeof data.lastDeletedAt === 'string' && !Number.isNaN(Date.parse(data.lastDeletedAt))
+    ? data.lastDeletedAt
+    : null;
+  return { decks: data.decks, lastDeletedAt };
 }
 
-async function saveDecks(decks) {
+async function loadDecks() {
+  return (await loadDeckStore()).decks;
+}
+
+async function saveDeckStore({ decks, lastDeletedAt = null }) {
   await ensureDir(PATHS.meatspace, { mode: 0o700 });
-  await atomicWrite(DECKS_FILE, { decks }, { mode: 0o600, dirMode: 0o700 });
+  const payload = lastDeletedAt ? { decks, lastDeletedAt } : { decks };
+  await atomicWrite(DECKS_FILE, payload, { mode: 0o600, dirMode: 0o700 });
 }
 
 const notFound = (what) => new ServerError(`${what} not found`, { status: 404, code: 'NOT_FOUND' });
@@ -172,13 +180,20 @@ export async function getLearnDeck(deckId, now = new Date()) {
 }
 
 // One queued load → edit → save; `edit` returns the deck to show, if any.
-async function editDecks(edit, now) {
+async function editDecks(edit, now, { recordDeletion = false } = {}) {
   const timezone = await getUserTimezone();
   return queueDeckWrite(async () => {
-    const decks = await loadDecks();
-    const deck = edit(decks, now.toISOString());
-    await saveDecks(decks);
-    const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
+    const store = await loadDeckStore();
+    const nowIso = now.toISOString();
+    const deck = edit(store.decks, nowIso);
+    if (recordDeletion) {
+      const prevMs = Date.parse(store.lastDeletedAt ?? '');
+      if (Number.isNaN(prevMs) || now.getTime() >= prevMs) {
+        store.lastDeletedAt = nowIso;
+      }
+    }
+    await saveDeckStore(store);
+    const newIntroducedToday = countNewIntroducedToday(store.decks, now, timezone);
     return deck && presentDeck(deck, now, timezone, { withCards: true, newIntroducedToday });
   });
 }
@@ -224,7 +239,7 @@ export async function deleteLearnCard(deckId, cardId, now = new Date()) {
     if (index < 0) throw notFound('Learn card');
     target.cards.splice(index, 1);
     return target;
-  }, now);
+  }, now, { recordDeletion: true });
   await scrubLearnCardContent({ cardIds: [cardId] });
   return deck;
 }
@@ -235,7 +250,7 @@ export async function deleteLearnDeck(deckId, now = new Date()) {
     const deck = findDeck(decks, deckId);
     cardIds = deck.cards.map(card => card.id);
     decks.splice(decks.indexOf(deck), 1);
-  }, now);
+  }, now, { recordDeletion: true });
   if (cardIds.length) await scrubLearnCardContent({ cardIds });
   console.log(`🗂️ Learn deck deleted: ${deckId}`);
   return { id: deckId };
@@ -359,7 +374,8 @@ export async function applySessionToLearnCards(tasks, now = new Date()) {
   if (!questions.length) return { reviewed: 0 };
   const timezone = await getUserTimezone();
   return queueDeckWrite(async () => {
-    const decks = await loadDecks();
+    const store = await loadDeckStore();
+    const { decks } = store;
     const cards = new Map(decks.flatMap(deck => deck.cards.map(card => [card.id, card])));
     let introducedToday = countNewIntroducedToday(decks, now, timezone);
     let reviewed = 0;
@@ -375,7 +391,7 @@ export async function applySessionToLearnCards(tasks, now = new Date()) {
         reviewed += 1;
       }
     }
-    if (reviewed) await saveDecks(decks);
+    if (reviewed) await saveDeckStore(store);
     return { reviewed };
   });
 }
@@ -392,59 +408,114 @@ function isOnOrBefore(value, nowMs) {
   return Number.isNaN(ms) || ms <= nowMs;
 }
 
+function isAfterMs(value, nowMs) {
+  const ms = Date.parse(value ?? '');
+  return !Number.isNaN(ms) && ms > nowMs;
+}
+
+function hasFutureCardReviewActivity(review, history, nowMs) {
+  if (isAfterMs(review?.lastReviewedAt, nowMs) || isAfterMs(review?.permanentAt, nowMs)) {
+    return true;
+  }
+  return history.some((entry) => isAfterMs(entry?.date, nowMs));
+}
+
+function isCardHistoryTruncated(review, history) {
+  if (Number.isInteger(review?.reviewsTaken)) {
+    return review.reviewsTaken > history.length;
+  }
+  return history.length >= MAX_REVIEW_HISTORY;
+}
+
 /**
  * Reconstruct a Learn card's state as of `nowMs`:
  *   - Cards introduced after `nowMs` appear unintroduced (`new`).
- *   - Cards with later reviews in `reviewHistory` replay causal reviews through
- *     `applyReviewResult(..., LEARN_REVIEW_PLAN)` to restore `reviewStage`,
- *     `status`, and `nextReviewAt`.
- *   - Cards with no future introduction or reviews are returned unchanged.
+ *   - Cards with no future review activity are returned as-is (with any future
+ *     `weekCheck` stripped) so live snapshots stay exact.
+ *   - Cards with future review activity and truncated/incomplete `reviewHistory`
+ *     return `reconstructable: false` instead of inventing a day-zero baseline.
+ *   - Cards with complete history replay either from pre-introduction stage -1
+ *     (when the initial exposure at `firstPracticedAt` is in `reviewHistory`,
+ *     preserving failed initial exposures) or from the `introduceCard` baseline.
  */
 function cardAsOf(card, nowMs) {
   const firstPracticedMs = Date.parse(card.firstPracticedAt ?? '');
   if (!Number.isNaN(firstPracticedMs) && firstPracticedMs > nowMs) {
     return {
-      ...card,
-      firstPracticedAt: null,
-      weekCheck: null,
-      review: {
-        reviewStage: -1,
-        status: 'fresh',
-        nextReviewAt: card.addedAt ?? null,
-        verificationPasses: 0,
-        reviewHistory: [],
+      card: {
+        ...card,
+        firstPracticedAt: null,
+        weekCheck: null,
+        review: {
+          reviewStage: -1,
+          status: 'fresh',
+          nextReviewAt: card.addedAt ?? null,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
       },
+      reconstructable: true,
     };
   }
   const history = Array.isArray(card.review?.reviewHistory) ? card.review.reviewHistory : [];
-  const hasFutureReview = history.some((entry) => {
-    const t = Date.parse(entry?.date ?? '');
-    return !Number.isNaN(t) && t > nowMs;
-  });
-  if (!hasFutureReview || Number.isNaN(firstPracticedMs)) return card;
+  const causalWeekCheck = isOnOrBefore(card.weekCheck?.at, nowMs) ? card.weekCheck : null;
+  if (!hasFutureCardReviewActivity(card.review, history, nowMs)) {
+    return {
+      card: causalWeekCheck === card.weekCheck ? card : { ...card, weekCheck: causalWeekCheck },
+      reconstructable: true,
+    };
+  }
+  if (isCardHistoryTruncated(card.review, history)) {
+    return { card: null, reconstructable: false, reason: 'truncated-review-history' };
+  }
+  if (Number.isNaN(firstPracticedMs) || history.length === 0 || history.some((entry) => Number.isNaN(Date.parse(entry?.date ?? '')))) {
+    return { card: null, reconstructable: false, reason: 'incomplete-review-history' };
+  }
 
-  let replayedReview = {
-    ...card.review,
-    lastPracticedAt: card.firstPracticedAt,
-    lastReviewedAt: null,
-    reviewStage: 0,
-    status: 'fresh',
-    nextReviewAt: new Date(firstPracticedMs + INTERVALS_DAYS[0] * DAY_MS).toISOString(),
-    reviewsPassed: 0,
-    reviewsTaken: 0,
-    verificationPasses: 1,
-    permanentAt: undefined,
-    reviewHistory: [],
-  };
+  // Legacy cards recorded their initial exposure in `reviewHistory` at
+  // `firstPracticedAt` via `applyReviewResult` on `reviewStage: -1`; a failed
+  // initial exposure yields `verificationPasses: 0` and `needs-refresh`, so we
+  // must replay it rather than assuming `introduceCard`'s `verificationPasses: 1`.
+  const hasInitialHistoryEntry = history.some((entry) => entry.date === card.firstPracticedAt);
+  let replayedReview = hasInitialHistoryEntry
+    ? {
+      ...card.review,
+      lastPracticedAt: null,
+      lastReviewedAt: null,
+      reviewStage: -1,
+      status: 'fresh',
+      nextReviewAt: card.addedAt ?? null,
+      reviewsPassed: 0,
+      reviewsTaken: 0,
+      verificationPasses: 0,
+      permanentAt: undefined,
+      reviewHistory: [],
+    }
+    : {
+      ...card.review,
+      lastPracticedAt: card.firstPracticedAt,
+      lastReviewedAt: null,
+      reviewStage: 0,
+      status: 'fresh',
+      nextReviewAt: new Date(firstPracticedMs + INTERVALS_DAYS[0] * DAY_MS).toISOString(),
+      reviewsPassed: 0,
+      reviewsTaken: 0,
+      verificationPasses: 1,
+      permanentAt: undefined,
+      reviewHistory: [],
+    };
   for (const entry of history) {
-    if (!entry || entry.date === card.firstPracticedAt) continue;
     const t = Date.parse(entry.date);
-    if (Number.isNaN(t) || t > nowMs) continue;
+    if (t > nowMs) continue;
     replayedReview = applyReviewResult(replayedReview, !!entry.passed, new Date(t), LEARN_REVIEW_PLAN);
   }
   return {
-    ...card,
-    review: replayedReview,
+    card: {
+      ...card,
+      weekCheck: causalWeekCheck,
+      review: replayedReview,
+    },
+    reconstructable: true,
   };
 }
 
@@ -492,15 +563,29 @@ function summarizeLearnIntervals(cards, now) {
 export async function getLearnMetrics(now = new Date()) {
   const nowMs = now.getTime();
   const cutoff = windowStart(now);
-  const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
+  const [{ decks, lastDeletedAt }, timezone] = await Promise.all([loadDeckStore(), getUserTimezone()]);
+  let totalSurvivingCards = 0;
+  let cardsAdded = 0;
+  let unreconstructableCount = 0;
+  let unreconstructableReason = null;
   const causalDecks = decks
     .filter(deck => isOnOrBefore(deck.createdAt, nowMs))
-    .map(deck => ({
-      ...deck,
-      cards: (deck.cards || [])
-        .filter(card => isOnOrBefore(card.addedAt, nowMs))
-        .map(card => cardAsOf(card, nowMs)),
-    }));
+    .map((deck) => {
+      const survivingCards = (deck.cards || []).filter(card => isOnOrBefore(card.addedAt, nowMs));
+      const reconstructedCards = [];
+      for (const card of survivingCards) {
+        totalSurvivingCards += 1;
+        if (isInWindow(card.addedAt, cutoff, nowMs)) cardsAdded += 1;
+        const reconstructed = cardAsOf(card, nowMs);
+        if (reconstructed.reconstructable) {
+          reconstructedCards.push(reconstructed.card);
+        } else {
+          unreconstructableCount += 1;
+          unreconstructableReason ??= reconstructed.reason;
+        }
+      }
+      return { ...deck, cards: reconstructedCards };
+    });
   const cards = causalDecks.flatMap(deck => deck.cards);
   const states = { new: 0, due: 0, scheduled: 0, learned: 0 };
   for (const card of cards) {
@@ -508,15 +593,27 @@ export async function getLearnMetrics(now = new Date()) {
   }
   const newIntroducedToday = countNewIntroducedToday(causalDecks, now, timezone);
   const checked = cards.filter(card => isInWindow(card.weekCheck?.at, cutoff, nowMs));
+  const hasFutureDeletion = isAfterMs(lastDeletedAt, nowMs);
+  const reasons = [];
+  if (unreconstructableCount > 0) reasons.push(unreconstructableReason);
+  if (hasFutureDeletion) reasons.push('deleted-history-unreconstructable');
+  const historicalStatus = reasons.length > 0
+    ? {
+      status: totalSurvivingCards > 0 && unreconstructableCount === totalSurvivingCards ? 'unavailable' : 'partial',
+      reason: reasons.join(','),
+      ...(unreconstructableCount > 0 ? { unreconstructableCount } : {}),
+    }
+    : {};
   return {
+    ...historicalStatus,
     windowDays: METRICS_WINDOW_DAYS,
     deckCount: causalDecks.length,
-    totalCards: cards.length,
+    totalCards: totalSurvivingCards,
     dueCount: states.due,
     newIntroducedToday,
     newRemainingToday: remainingNewToday(newIntroducedToday),
     states,
-    cardsAdded: cards.filter(card => isInWindow(card.addedAt, cutoff, nowMs)).length,
+    cardsAdded,
     cardsCheckedAt7Days: checked.length,
     cardsRetainedAt7Days: checked.length ? checked.filter(card => card.weekCheck.passed).length : null,
     ...summarizeRecall(cards, now),

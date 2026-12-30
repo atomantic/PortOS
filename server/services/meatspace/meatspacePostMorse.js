@@ -217,6 +217,15 @@ export async function getMorseDifficultySummary(now) {
 
   if (!hasFutureRound) return liveSummary;
   if (latestCausalLevel === null) {
+    if (data.rounds.length >= MAX_ROUNDS) {
+      return {
+        status: 'unavailable',
+        reason: 'truncated-round-history',
+        level: null,
+        maxLevel: MAX_KOCH_LEVEL,
+        levelSet: null,
+      };
+    }
     return {
       level: DEFAULT_KOCH_LEVEL,
       maxLevel: MAX_KOCH_LEVEL,

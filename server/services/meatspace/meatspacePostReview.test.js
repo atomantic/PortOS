@@ -1059,6 +1059,70 @@ describe('getRetentionReport', () => {
     const backdatedWeek3 = await getRetentionReport(week3);
     expect(backdatedWeek3).toEqual(originalWeek3Snapshot);
   });
+
+  it('reports unavailable/partial instead of inventing a day-zero baseline when skill reviewHistory is truncated at 25', async () => {
+    const startMs = Date.parse('2026-01-01T12:00:00.000Z');
+    const retainedHistory = Array.from({ length: 25 }, (_, i) => ({
+      date: new Date(startMs + (i + 4) * 7 * DAY).toISOString(),
+      passed: i % 2 === 0,
+      stage: 0,
+      intervalDays: 7,
+    }));
+    const cutoff = new Date(startMs + 20 * 7 * DAY);
+    const liveNow = new Date(startMs + 35 * 7 * DAY);
+
+    const truncatedSkill = {
+      ...defaultReviewEntry(skill({ skillId: 'skill-truncated', label: 'Truncated' }), new Date(startMs)),
+      reviewStage: 1,
+      status: 'fresh',
+      lastReviewedAt: retainedHistory.at(-1).date,
+      nextReviewAt: new Date(startMs + 30 * 7 * DAY).toISOString(),
+      reviewsTaken: 28,
+      reviewsPassed: 14,
+      verificationPasses: 1,
+      reviewHistory: retainedHistory,
+    };
+    const exactSkill = defaultReviewEntry(skill({ skillId: 'skill-exact', label: 'Exact' }), new Date(startMs));
+
+    // Only truncated skill -> unavailable, no fabricated state/stage counts.
+    store.skills = { 'skill-truncated': truncatedSkill };
+    const unavailable = await getRetentionReport(cutoff);
+    expect(unavailable).toMatchObject({
+      status: 'unavailable',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      trackedCount: 1,
+      dueCount: 0,
+      states: { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 },
+    });
+    expect(unavailable.skills[0]).toMatchObject({
+      skillId: 'skill-truncated',
+      state: 'unavailable',
+      reviewStage: null,
+      nextReviewAt: null,
+      historicalReason: 'truncated-review-history',
+    });
+    expect(unavailable.stages.map(s => s.tracked)).toEqual([0, 0, 0]);
+
+    // Mixed truncated + exact skill -> partial, only exact skill counted in states/stages.
+    store.skills = { 'skill-truncated': truncatedSkill, 'skill-exact': exactSkill };
+    const partial = await getRetentionReport(cutoff);
+    expect(partial).toMatchObject({
+      status: 'partial',
+      reason: 'truncated-review-history',
+      unreconstructableCount: 1,
+      trackedCount: 2,
+      dueCount: 1,
+      states: { fresh: 0, due: 1, 'needs-refresh': 0, permanent: 0 },
+    });
+    expect(partial.stages.map(s => s.tracked)).toEqual([1, 0, 0]);
+
+    // Live snapshot (after all reviews) -> exact, no partial/unavailable status.
+    const live = await getRetentionReport(liveNow);
+    expect(live.status).toBeUndefined();
+    expect(live.unreconstructableCount).toBeUndefined();
+    expect(live.states).toEqual({ fresh: 0, due: 2, 'needs-refresh': 0, permanent: 0 });
+  });
 });
 
 describe('removeMemoryReviewEntries (#27601)', () => {
