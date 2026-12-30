@@ -52,6 +52,41 @@ describe('XSavedPanel', () => {
     expect(await screen.findByRole('link', { name: 'Open video downloads' })).toHaveAttribute('href', '/devtools/video-download');
   });
 
+  it('records manual creator examples without changing triage or requesting X actions', async () => {
+    const user = userEvent.setup();
+    api.updateXSavedPost.mockImplementation(async (_account, _post, { creatorReference }) => ({ ...videoPost, creatorReference }));
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Add creator reference' }));
+    await user.selectOptions(screen.getByLabelText('Audience relevance'), 'relevant');
+    await user.type(screen.getByLabelText('Observed views'), '5000');
+    await user.type(screen.getByLabelText('Observed author followers'), '500');
+    await user.type(screen.getByLabelText('Community, technique or reference notes'), 'Indie animation community');
+    await user.click(screen.getByRole('button', { name: 'Save creator reference' }));
+    expect(api.updateXSavedPost).toHaveBeenCalledWith(account.id, '42', { creatorReference: {
+      relevance: 'relevant', source: 'x-public', approximate: true, views: 5000, followers: 500,
+      note: 'Indie animation community', publishedAt: null, observedAt: expect.any(String),
+    } }, { silent: true });
+    expect(await screen.findByText(/Views\/followers: 10×/)).toBeInTheDocument();
+    expect(screen.getByText(/Creator reference · Relevant to my audience/)).toBeInTheDocument();
+    expect(api.runXSavedAction).not.toHaveBeenCalled();
+    expect(api.refreshXSavedPost).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm remove reference' }));
+    expect(api.updateXSavedPost).toHaveBeenLastCalledWith(account.id, '42', { creatorReference: null }, { silent: true });
+    expect(await screen.findByRole('button', { name: 'Add creator reference' })).toBeInTheDocument();
+  });
+
+  it('uses server-wide filters for creator relevance, observation age and ratio', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('a short film');
+    await user.selectOptions(screen.getByLabelText('Creator references'), 'adjacent');
+    await user.selectOptions(screen.getByLabelText('Post age at observation'), '24-72h');
+    await user.selectOptions(screen.getByLabelText('Views / author followers'), '5');
+    await waitFor(() => expect(api.getXSaved).toHaveBeenLastCalledWith(account.id,
+      { reference: 'adjacent', ageBand: '24-72h', minRatio: '5' }, { silent: true, signal: expect.any(AbortSignal) }));
+  });
+
   it('shows a screening hold without hiding the preview or manual review controls', async () => {
     const post = { ...videoPost, signals: { ...videoPost.signals, screeningHold: { code: 'security-guard-low-confidence' } } };
     api.getXSaved.mockResolvedValueOnce({ watch, posts: [post], signalsVersion });

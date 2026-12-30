@@ -15,9 +15,13 @@ import xRoutes from './x.js';
 
 const ACCOUNT = '00000000-0000-4000-8000-000000000001';
 const base = `/api/x/accounts/${ACCOUNT}/saved`;
-const makeApp = () => {
+const makeApp = (sessionLabel) => {
   const app = express();
   app.use(express.json());
+  if (sessionLabel) app.use((req, _res, next) => {
+    req.portosAuthContext = { sessionLabel };
+    next();
+  });
   app.use('/api/x', xRoutes);
   app.use(errorMiddleware);
   return app;
@@ -92,6 +96,60 @@ describe('saved X post routes', () => {
     expect((await request(app).get(`${base}?before=2026-01-01T00:00:00Z%2Fbad`)).status).toBe(400);
     expect((await request(app).patch(`${base}/2`).send({ state: 'pending' })).status).toBe(400);
     expect((await request(app).get('/api/x/accounts/not-a-uuid/saved')).status).toBe(400);
+  });
+
+  it('validates manual creator observations and query-wide reference filters', async () => {
+    const creatorReference = {
+      relevance: 'relevant', note: 'Animation community', source: 'x-public', approximate: true,
+      views: 800, followers: 200, publishedAt: '2026-01-01T00:00:00Z', observedAt: '2026-01-02T12:00:00Z',
+    };
+    xSaved.updateSavedPost.mockResolvedValue({ remoteId: '9', creatorReference });
+    expect((await request(app).patch(`${base}/9`).send({ creatorReference })).status).toBe(200);
+    expect(xSaved.updateSavedPost).toHaveBeenCalledWith(ACCOUNT, '9', { creatorReference }, { actor: 'operator' });
+    for (const reference of [
+      { ...creatorReference, followers: -1 },
+      { ...creatorReference, views: 0.5 },
+      { ...creatorReference, ratio: 500 },
+      { ...creatorReference, observedAt: '2025-12-31T23:59:00Z' },
+      { ...creatorReference, relevance: 'famous' },
+    ]) expect((await request(app).patch(`${base}/9`).send({ creatorReference: reference })).status).toBe(400);
+    expect((await request(app).patch(`${base}/9`).send({ creatorReference, state: 'done' })).status).toBe(400);
+    expect((await request(app).patch(`${base}/9`).send({ creatorReference: { ...creatorReference, views: null, followers: 0, publishedAt: null, observedAt: null } })).status).toBe(200);
+    expect((await request(app).patch(`${base}/9`).send({ creatorReference: null })).status).toBe(200);
+    xSaved.getSavedWatch.mockResolvedValue({ enabled: false });
+    xSaved.listSavedPostPage.mockResolvedValue({ posts: [], counts: {}, nextBefore: null });
+    expect((await request(app).get(`${base}?reference=relevant&ageBand=24-72h&minRatio=5`)).status).toBe(200);
+    expect(xSaved.listSavedPostPage).toHaveBeenLastCalledWith(ACCOUNT, { reference: 'relevant', ageBand: '24-72h', minRatio: '5' }, { agent: false });
+    for (const query of ['reference=popular', 'ageBand=bogus', 'minRatio=0', 'minRatio=NaN']) {
+      expect((await request(app).get(`${base}?${query}`)).status).toBe(400);
+    }
+  });
+
+  it('refuses all creator metadata filters for delegated reads before querying posts or counts', async () => {
+    for (const [target, headers] of [
+      [app, { 'X-PortOS-Saved-Agent': '1' }],
+      [app, { Authorization: 'Bearer example-agent' }],
+      [makeApp('agent'), {}],
+      [makeApp('agent-key'), {}],
+    ]) {
+      for (const filter of ['reference=any', 'reference=not-relevant', 'ageBand=unknown', 'minRatio=1']) {
+        const pending = request(target).get(`${base}?${filter}&remoteId=9`);
+        for (const [key, value] of Object.entries(headers)) pending.set(key, value);
+        const denied = await pending;
+        expect(denied.status).toBe(403);
+        expect(denied.body).not.toHaveProperty('counts');
+        expect(denied.body).not.toHaveProperty('posts');
+      }
+    }
+    expect(xSaved.getSavedWatch).not.toHaveBeenCalled();
+    expect(xSaved.listSavedPostPage).not.toHaveBeenCalled();
+    xSaved.getSavedWatch.mockResolvedValue({ enabled: false });
+    xSaved.listSavedPostPage.mockResolvedValue({ posts: [], counts: {}, nextBefore: null });
+    expect((await request(app).get(`${base}?reference=any&ageBand=unknown&minRatio=1`)).status).toBe(200);
+    expect(xSaved.listSavedPostPage).toHaveBeenLastCalledWith(ACCOUNT,
+      { reference: 'any', ageBand: 'unknown', minRatio: '1' }, { agent: false });
+    expect((await request(makeApp('agent')).get(`${base}?state=pending`)).status).toBe(200);
+    expect(xSaved.listSavedPostPage).toHaveBeenLastCalledWith(ACCOUNT, { state: 'pending' }, { agent: true });
   });
 
   it('passes search, media and source filters through and rejects invalid values', async () => {
