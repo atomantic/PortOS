@@ -63,7 +63,7 @@ vi.mock('../reviewInfrastructureFailure.js', () => ({ clearReviewInfrastructureI
 vi.mock('../publicReviewSpawnInput.js', () => ({
   loadPublicReviewSpawnInput: vi.fn(async () => ({ promptData: { pullRequests: [] } })),
 }));
-vi.mock('../stitchBrowser/evaluationTask.js', () => ({ prepareStitchEvaluationPrompt: vi.fn(async () => 'Screened Stitch cohort only') }));
+vi.mock('../stitchBrowser/evaluationTask.js', () => ({ prepareStitchEvaluationPrompt: vi.fn(async () => 'Screened Stitch cohort only'), releaseStitchEvaluationPrompt: vi.fn(() => true) }));
 vi.mock('../workspaceContext.js', () => ({ snapshotOnRepoSwitch: vi.fn() }));
 vi.mock('./agentProviderResolution.js', () => ({
   resolveAgentProviderAndModel: async (task) => {
@@ -279,6 +279,14 @@ it('retires only the unlaunched Stitch agent on a real CAS miss, without overwri
   expect(spawnDirectly).not.toHaveBeenCalled();
   expect(ctx.claimAcquired).toBe(false);
   expect(ctx.cleanupOnError).toHaveBeenCalledWith('Failed to persist task dispatch; task or ownership changed');
+  const { prepareStitchEvaluationPrompt, releaseStitchEvaluationPrompt } = await import('../stitchBrowser/evaluationTask.js');
+  expect(prepareStitchEvaluationPrompt).toHaveBeenCalledWith(expect.objectContaining({
+    metadata: expect.objectContaining({ stitchEvaluationId: 'old-receipt' }),
+  }), { claimId: 'agent-x' });
+  expect(releaseStitchEvaluationPrompt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id: task.id, metadata: expect.objectContaining({ stitchEvaluationId: 'old-receipt' }),
+  }), 'agent-x');
+  expect(ctx.stitchPromptClaim).toBeNull();
   expect(completeAgentRun).toHaveBeenCalledWith('run-example', '', 1, 0, expect.objectContaining({ category: 'spawn-error' }), false);
   expect(completeAgent).toHaveBeenCalledWith('agent-x', expect.objectContaining({ success: false }));
   expect(ctx.registeredRunId).toBeNull();

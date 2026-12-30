@@ -236,7 +236,10 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
   let stitchPrompt = null;
   if (stitchEvaluation) {
     try {
-      stitchPrompt = await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task));
+      // Bind the in-memory prompt claim to this exact pre-launch dispatch,
+      // independently of the task's durable claim/lease.
+      context.stitchPromptClaim = { task: { ...task, metadata: structuredClone(task.metadata) }, id: agentId };
+      stitchPrompt = await import('../stitchBrowser/evaluationTask.js').then(({ prepareStitchEvaluationPrompt }) => prepareStitchEvaluationPrompt(task, { claimId: agentId }));
     } catch {
       // An expired/abandoned input cannot be re-used by a pending-task retry.
       return { exit: { value: await context.blockAndBail({
@@ -495,6 +498,7 @@ async function persistInProgressDispatch(d, prep) {
     // not authority to release a possibly changed claim or discard work.
     context.claimAcquired = false;
     context.stitchOwnershipLost = true;
+    await context.releaseStitchPromptClaim?.();
     context.spawnWorktree = null;
     context.spawnClaimCheckout = null;
     await context.cleanupOnError(reason);

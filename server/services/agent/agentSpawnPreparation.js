@@ -38,9 +38,19 @@ export function createAgentSpawnContext(task) {
     registeredRunId: null,
   };
 
+  context.releaseStitchPromptClaim = async () => {
+    const claim = context.stitchPromptClaim;
+    if (!claim) return;
+    context.stitchPromptClaim = null;
+    await import('../stitchBrowser/evaluationTask.js')
+      .then(({ releaseStitchEvaluationPrompt }) => releaseStitchEvaluationPrompt(claim.task, claim.id))
+      .catch(err => emitLog('warn', `Failed to release unlaunched Stitch prompt claim: ${err.message}`, { taskId: context.task.id }));
+  };
+
   context.cleanupOnError = async (error) => {
     // A transient/pre-claim hold does not own the persisted snapshot. Only a
     // successful terminal CAS or a verified ephemeral job may abandon it.
+    if (context.stitchOwnershipLost) await context.releaseStitchPromptClaim();
     if (context.stitchAbandonTask && !context.stitchOwnershipLost) await import('../stitchBrowser/evaluationTask.js')
       .then(({ abandonStitchEvaluation }) => abandonStitchEvaluation(context.stitchAbandonTask))
       .catch(err => emitLog('warn', `Failed to retire Stitch evaluation preparation: ${err.message}`, { taskId: context.task.id }));
