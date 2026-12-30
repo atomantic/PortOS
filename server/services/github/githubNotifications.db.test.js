@@ -426,6 +426,44 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     }
   });
 
+  // A 304 sync that records a skipped Autopilot hand-off must reach an open Inbox; the skip is the only change in it.
+  it('emits one change for a 304 sync that records a skipped Autopilot hand-off, and none for a repeat', async () => {
+    vi.mocked(getAllApps).mockResolvedValue([{ id: 'app-acme', name: 'Acme App', repoPath: '/example/acme-app' }]);
+    vi.mocked(triggerOnDemandTask).mockReset().mockImplementation(async (taskType) => ({ id: `demand-${taskType}` }));
+    mockGh(args => githubListing(args, [thread('2301', { owner: 'acme', repo: 'app', reason: 'review_requested' })]), {
+      'repos/acme/app/pulls/2301': { author: 'mallory', association: 'NONE', state: 'open', merged: false },
+      'repos/acme/app/collaborators/mallory/permission': { user: { login: 'mallory' }, permission: 'read' },
+    });
+    // Observe-mode full sync: the managed review request is triaged, nothing is handed off yet.
+    await syncAccountNotifications(account.id);
+    expect(await getNotification(account.id, '2301')).toMatchObject({ decision: 'suggest-untrusted-review' });
+    expect((await getNotification(account.id, '2301')).evidence.handoff).toBeUndefined();
+
+    // The app is gone and Autopilot is switched on, so the next (304) sync hands off and the lane has no app to run in.
+    vi.mocked(getAllApps).mockResolvedValue([]);
+    await updateAccount(account.id, { mode: 'autopilot', agentRules: [{ id: 'rule-review', kind: 'review-request', repo: '*', agent: true }] });
+    const changed = vi.fn();
+    githubNotificationEvents.on('changed', changed);
+    const emitsForAccount = () => changed.mock.calls.filter(([event]) => event.accountId === account.id).length;
+    try {
+      const sync = await syncAccountNotifications(account.id);
+      expect(sync).toMatchObject({ changed: false });
+      // Only the recorded skip differs from a no-op sync: no triage, Assist or read changes.
+      expect(sync.triage.triaged).toBe(0);
+      expect(sync.assist).toMatchObject({ sorted: 0, acted: 0, handedOff: 0, recordedSkips: 1 });
+      expect((await getNotification(account.id, '2301')).evidence.handoff).toMatchObject({ skipped: 'no-managed-app' });
+      expect(triggerOnDemandTask).not.toHaveBeenCalled();
+      expect(emitsForAccount()).toBe(1);
+
+      // The skip is written once per activity, so a second 304 has nothing to change.
+      changed.mockClear();
+      await syncAccountNotifications(account.id);
+      expect(emitsForAccount()).toBe(0);
+    } finally {
+      githubNotificationEvents.off('changed', changed);
+    }
+  });
+
   it('rechecks the current forge state for inbox merges, preserves refusals and requires a confirmed merge', async () => {
     const repo = `${account.login}/hello`;
     mockGh(() => listing([thread('2012', { owner: account.login, reason: 'subscribed' })]), {
