@@ -25,6 +25,7 @@ command('--terminal', id, String(process.pid), '0');
 export function installUpdateContract(root) {
   installUpdateTestSupervisor(root, { standalone: true });
   for (const path of ['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/lib/dependencyReceipts.js', 'scripts/lib/dependencyReconcile.js',
+    'scripts/lib/nodePinRestore.js', 'scripts/lib/envFile.js', 'scripts/lib/envFile.cjs',
     'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/pm2Privacy.js', 'server/lib/gitStaleLock.js',
     'server/lib/homePath.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
     const target = join(root, path);

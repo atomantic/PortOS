@@ -88,6 +88,7 @@ function forceCleanWorkspacesFor(status) {
  *   Extra progress sink, for a caller with its own step stream.
  * @param {string} [options.targetCommit] - a `refresh` installs exactly this
  *   commit instead of origin's default branch.
+ * @param {object} [options.nodePinRestore] - a Node.js update's previous runtime, for the script to restore.
  * @returns {Promise<{started: true, tag: string}>}
  */
 async function startSelfUpdate({
@@ -103,6 +104,7 @@ async function startSelfUpdate({
   applyPm2Privacy = false,
   localHead,
   targetCommit,
+  nodePinRestore,
 } = {}) {
   // The value reaches a shell script; refuse anything but a full object name,
   // and never fall back to the branch tip on a bad one.
@@ -138,7 +140,7 @@ async function startSelfUpdate({
     console.error(`❌ Update launch failed for ${tag}: ${err.message}`);
     emitToOperatorsOn(io, 'portos:update:error', { message: err.message, step: 'unknown' });
   };
-  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(mode === 'release' && !peerExecution ? { releaseTag: tag } : {}), ...(localHead ? { localHead } : {}), ...(targetCommit ? { targetCommit } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
+  const launch = await launchUpdate(tag, emit, { forceCleanWorkspaces, ...(mode === 'release' && !peerExecution ? { releaseTag: tag } : {}), ...(localHead ? { localHead } : {}), ...(targetCommit ? { targetCommit } : {}), ...(nodePinRestore ? { nodePinRestore } : {}), ...(applyPm2Privacy ? { applyPm2Privacy } : {}), ...(automatic ? { automatic } : {}), ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}), ...(acknowledgePersistentMindImageBackup ? { acknowledgePersistentMindImageBackup } : {}), ...(peerExecution ? { peerExecution } : {}) }).catch(err => {
     reportFailure(err);
     throw err;
   });
