@@ -7,10 +7,12 @@ const tracker = vi.hoisted(() => ({
   inFlight: 0,
   maxInFlight: 0,
   spawnCount: 0,
+  failOnSpawn: null,
   reset() {
     this.inFlight = 0;
     this.maxInFlight = 0;
     this.spawnCount = 0;
+    this.failOnSpawn = null;
   },
 }));
 
@@ -21,11 +23,15 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
   const actual = await importOriginal();
   const spawn = (bin, args, ...rest) => {
     const isTestShim = String(bin).includes('export-review-media-test-') && existsSync(bin);
+    if (isTestShim) {
+      tracker.spawnCount += 1;
+      const injectedError = tracker.failOnSpawn?.(args);
+      if (injectedError) throw injectedError;
+    }
     const child = isTestShim
       ? actual.spawn(process.execPath, [bin, ...args], ...rest)
       : actual.spawn(bin, args, ...rest);
     if (isTestShim) {
-      tracker.spawnCount += 1;
       tracker.inFlight += 1;
       if (tracker.inFlight > tracker.maxInFlight) tracker.maxInFlight = tracker.inFlight;
       let settled = false;
@@ -194,6 +200,104 @@ describe('measureReviewItems', () => {
         expect(signalEntry.metric).toEqual(item.kind === 'hold' ? { hold: 'unavailable' } : { audio: 'unavailable' });
       }
     }
+  });
+
+  it('shares the 4-worker host bound across overlapping measureReviewItems calls and preserves per-review order', async () => {
+    const shim = createFfmpegShim(tmpDir, { delayMs: 30, varyDelay: true });
+    __setPlatformCandidatesForTest([shim]);
+
+    const reviewA = buildMixedItems(8);
+    const reviewB = buildMixedItems(8);
+    const reviewC = buildMixedItems(8);
+    const serialA = structuredClone(reviewA);
+    const serialB = structuredClone(reviewB);
+    const serialC = structuredClone(reviewC);
+
+    tracker.reset();
+    const results = await Promise.all([
+      measureReviewItems(reviewA, { path: '/fake/export-a.mp4', hasAudio: true, at: AT }),
+      measureReviewItems(reviewB, { path: '/fake/export-b.mp4', hasAudio: true, at: AT }),
+      measureReviewItems(reviewC, { path: '/fake/export-c.mp4', hasAudio: true, at: AT }),
+    ]);
+
+    expect(results).toEqual([{ ffmpeg: 'available' }, { ffmpeg: 'available' }, { ffmpeg: 'available' }]);
+    expect(tracker.spawnCount).toBe(24);
+    expect(tracker.maxInFlight).toBeGreaterThan(1);
+    expect(tracker.maxInFlight).toBeLessThanOrEqual(4);
+    expect(tracker.inFlight).toBe(0);
+
+    await measureReviewItems(serialA, { path: '/fake/export-a.mp4', hasAudio: true, at: AT, concurrency: 1 });
+    await measureReviewItems(serialB, { path: '/fake/export-b.mp4', hasAudio: true, at: AT, concurrency: 1 });
+    await measureReviewItems(serialC, { path: '/fake/export-c.mp4', hasAudio: true, at: AT, concurrency: 1 });
+
+    expect(JSON.stringify(reviewA)).toBe(JSON.stringify(serialA));
+    expect(JSON.stringify(reviewB)).toBe(JSON.stringify(serialB));
+    expect(JSON.stringify(reviewC)).toBe(JSON.stringify(serialC));
+  });
+
+  it('stops scheduling remaining items on rejection and does not leak shared gate capacity', async () => {
+    const shim = createFfmpegShim(tmpDir, { delayMs: 40 });
+    __setPlatformCandidatesForTest([shim]);
+
+    const failingItems = buildMixedItems(20);
+    const beforeSnapshot = JSON.stringify(failingItems);
+    tracker.failOnSpawn = (args) => {
+      const ssIdx = args.indexOf('-ss');
+      return ssIdx >= 0 && Number(args[ssIdx + 1]) === 0 ? new Error('simulated spawn failure') : null;
+    };
+
+    await expect(
+      measureReviewItems(failingItems, { path: '/fake/failing.mp4', hasAudio: true, at: AT }),
+    ).rejects.toThrow('simulated spawn failure');
+
+    // Wait for any already-started sibling subprocesses to exit before asserting final counts.
+    const deadline = Date.now() + 2000;
+    while (tracker.inFlight > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect(tracker.inFlight).toBe(0);
+    // At most the initial 4 worker slots could have been attempted before sibling workers stopped.
+    expect(tracker.spawnCount).toBeLessThanOrEqual(4);
+    // Items are not partially mutated when measurement rejects.
+    expect(JSON.stringify(failingItems)).toBe(beforeSnapshot);
+
+    // Follow-up review must still be able to use all 4 slots of the shared gate (zero leaked capacity).
+    tracker.reset();
+    const followUp = buildMixedItems(12);
+    const result = await measureReviewItems(followUp, { path: '/fake/followup.mp4', hasAudio: true, at: AT });
+    expect(result).toEqual({ ffmpeg: 'available' });
+    expect(tracker.spawnCount).toBe(12);
+    expect(tracker.maxInFlight).toBe(4);
+    expect(tracker.inFlight).toBe(0);
+  });
+
+  it('lets an overlapping healthy review finish with full order when a sibling review rejects', async () => {
+    const shim = createFfmpegShim(tmpDir, { delayMs: 25, varyDelay: true });
+    __setPlatformCandidatesForTest([shim]);
+
+    const failingItems = buildMixedItems(10);
+    const healthyItems = buildMixedItems(10);
+    const serialHealthy = structuredClone(healthyItems);
+
+    tracker.failOnSpawn = (args) => (
+      args.includes('/fake/failing.mp4') ? new Error('boom on failing export') : null
+    );
+
+    const [failingOutcome, healthyOutcome] = await Promise.allSettled([
+      measureReviewItems(failingItems, { path: '/fake/failing.mp4', hasAudio: true, at: AT }),
+      measureReviewItems(healthyItems, { path: '/fake/healthy.mp4', hasAudio: true, at: AT }),
+    ]);
+
+    expect(failingOutcome.status).toBe('rejected');
+    expect(failingOutcome.reason?.message).toBe('boom on failing export');
+    expect(healthyOutcome).toEqual({ status: 'fulfilled', value: { ffmpeg: 'available' } });
+    expect(tracker.maxInFlight).toBeLessThanOrEqual(4);
+    expect(tracker.inFlight).toBe(0);
+
+    tracker.reset();
+    await measureReviewItems(serialHealthy, { path: '/fake/healthy.mp4', hasAudio: true, at: AT, concurrency: 1 });
+    expect(JSON.stringify(healthyItems)).toBe(JSON.stringify(serialHealthy));
   });
 
   it('reports unavailable without spawning when ffmpeg is missing', async () => {

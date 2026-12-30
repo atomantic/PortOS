@@ -55,18 +55,9 @@ export async function presentReview(review) {
   };
 }
 
-/**
- * Start a review of the export behind `historyId`, or return the review already open on its current
- * revision. Refuses an export whose file cannot be read: nothing in it could be judged.
- */
-export async function startExportReview(historyId) {
-  const { entry, path } = await resolveExport(historyId);
-  if (!path) throw new ServerError('The exported file is missing, so it cannot be played or reviewed. Re-render it, then review the new export.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
-  const [mediaRevision, { durationSec, hasAudio }] = await Promise.all([mediaRevisionOf(path), probeExport(path)]);
-  if (!mediaRevision || !durationSec) throw new ServerError('The exported file cannot be read, so it cannot be played or reviewed.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
-  const existing = (await listReviewsForExport(historyId)).find((review) => review.mediaRevision === mediaRevision);
-  if (existing) return presentReview(existing);
+const pendingStarts = new Map();
 
+async function createExportReview({ historyId, entry, path, mediaRevision, durationSec, hasAudio }) {
   const { subject, intents } = await exportReviewSource(entry);
   const editMap = entry.exportEditMap ?? null;
   const at = new Date().toISOString();
@@ -84,7 +75,31 @@ export async function startExportReview(historyId) {
   });
   announce(saved);
   console.log(`🎬 Export review started [${saved.id.slice(0, 8)}]: ${subject.kind} export ${historyId.slice(0, 8)}, ${items.length} items`);
-  return presentReview(saved);
+  return saved;
+}
+
+/**
+ * Start a review of the export behind `historyId`, or return the review already open on its current
+ * revision. Refuses an export whose file cannot be read: nothing in it could be judged.
+ */
+export async function startExportReview(historyId) {
+  const { entry, path } = await resolveExport(historyId);
+  if (!path) throw new ServerError('The exported file is missing, so it cannot be played or reviewed. Re-render it, then review the new export.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
+  const [mediaRevision, { durationSec, hasAudio }] = await Promise.all([mediaRevisionOf(path), probeExport(path)]);
+  if (!mediaRevision || !durationSec) throw new ServerError('The exported file cannot be read, so it cannot be played or reviewed.', { status: 409, code: 'EXPORT_REVIEW_UNAVAILABLE' });
+  const existing = (await listReviewsForExport(historyId)).find((review) => review.mediaRevision === mediaRevision);
+  if (existing) return presentReview(existing);
+
+  const startKey = `${historyId}\0${mediaRevision}`;
+  let pending = pendingStarts.get(startKey);
+  if (!pending) {
+    pending = createExportReview({ historyId, entry, path, mediaRevision, durationSec, hasAudio })
+      .finally(() => {
+        if (pendingStarts.get(startKey) === pending) pendingStarts.delete(startKey);
+      });
+    pendingStarts.set(startKey, pending);
+  }
+  return presentReview(await pending);
 }
 
 export async function readExportReview(id) {
