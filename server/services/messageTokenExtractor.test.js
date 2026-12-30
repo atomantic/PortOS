@@ -17,15 +17,20 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
 
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { mockJsonResponse } from '../lib/testHelper.js';
-import { clearTokenCache, getToken, testApi } from './messageTokenExtractor.js';
+import { clearTokenCache, getToken, getTokenStatus, testApi } from './messageTokenExtractor.js';
 
-function makeJwt(expSeconds = Math.floor(Date.now() / 1000) + 3600) {
+function makeJwt(aud = 'https://outlook.office.com', expSeconds = Math.floor(Date.now() / 1000) + 3600) {
   const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({ exp: expSeconds, aud: 'https://outlook.office.com' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ exp: expSeconds, aud })).toString('base64url');
   return `${header}.${payload}.sig`;
 }
 
+const bearer = (token, url = 'https://outlook.office.com/api/v2.0/me') => ({ url, headers: { Authorization: `Bearer ${token}` } });
+
+// `delivered` resolves once the client has read every emitted request: it answers the ping after them.
 async function startMockCdpWs(requestsToEmit) {
+  let markDelivered;
+  const delivered = new Promise((resolve) => { markDelivered = resolve; });
   const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise((resolve) => wss.once('listening', resolve));
   const { port } = wss.address();
@@ -36,10 +41,13 @@ async function startMockCdpWs(requestsToEmit) {
         for (const req of requestsToEmit) {
           ws.send(JSON.stringify({ method: 'Network.requestWillBeSent', params: { request: req } }));
         }
+        ws.once('pong', markDelivered);
+        ws.ping();
       }
     });
   });
   return {
+    delivered,
     url: `ws://127.0.0.1:${port}`,
     close: () => new Promise((resolve) => wss.close(resolve)),
   };
@@ -55,6 +63,7 @@ describe('messageTokenExtractor strict HTTPS origin matching', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     while (openServers.length > 0) {
       await openServers.pop().close();
     }
@@ -96,6 +105,86 @@ describe('messageTokenExtractor strict HTTPS origin matching', () => {
     expect(await getToken('outlook')).toMatchObject({ error: 'no-tab', provider: 'outlook' });
     expect(await getToken('teams')).toMatchObject({ error: 'no-tab', provider: 'teams' });
     expect(mocks.evaluateOnPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['outlook', 'https://outlook.cloud.microsoft/mail/'],
+    ['outlook', 'https://outlook.office365.com/mail/'],
+    ['teams', 'https://teams.cloud.microsoft/'],
+  ])('finds a redirected %s tab at %s', async (provider, url) => {
+    const token = makeJwt();
+    const server = await startMockCdpWs([bearer(token, 'https://outlook.cloud.microsoft/owa/service.svc')]);
+    openServers.push(server);
+    const page = { type: 'page', url, webSocketDebuggerUrl: server.url };
+    mocks.getPages.mockResolvedValue([page]);
+    mocks.evaluateOnPage.mockResolvedValue(provider === 'teams' ? token : true);
+
+    expect(await getToken(provider)).toMatchObject({ token, fresh: true, provider });
+    expect(mocks.evaluateOnPage.mock.calls[0][0]).toBe(page);
+  });
+
+  it('refuses lookalike and http: cloud.microsoft tabs', async () => {
+    mocks.getPages.mockResolvedValue([
+      'https://outlook.cloud.microsoft.attacker.test/mail/',
+      'https://attacker.test/teams.cloud.microsoft',
+      'https://evil-outlook.cloud.microsoft/mail/',
+      'http://outlook.cloud.microsoft/mail/',
+      'http://teams.cloud.microsoft/',
+    ].map((url) => ({ url, webSocketDebuggerUrl: 'ws://127.0.0.1:1' })));
+
+    expect(await getToken('outlook')).toMatchObject({ error: 'no-tab' });
+    expect(await getToken('teams')).toMatchObject({ error: 'no-tab' });
+  });
+
+  it('reads a work tab ahead of personal-account and unattachable tabs', async () => {
+    const workPage = { url: 'https://teams.cloud.microsoft/', webSocketDebuggerUrl: 'ws://127.0.0.1:1' };
+    mocks.getPages.mockResolvedValue([
+      { url: 'https://teams.microsoft.com/v2/' },
+      { url: 'https://teams.live.com/v2/', webSocketDebuggerUrl: 'ws://127.0.0.1:2' },
+      workPage,
+    ]);
+    mocks.evaluateOnPage.mockResolvedValue(makeJwt());
+
+    await getToken('teams');
+    expect(mocks.evaluateOnPage).toHaveBeenCalledWith(workPage, expect.any(String));
+  });
+
+  it.each([
+    'https://outlook.office.com/',
+    'https://outlook.office365.com',
+    'https://outlook.office365.com/',
+    ['https://substrate.office.com', 'https://outlook.office.com'],
+  ])('skips other audiences and takes a later token for %j on the same socket', async (aud) => {
+    const wanted = makeJwt(aud);
+    const server = await startMockCdpWs([
+      ...[
+        'https://substrate.office.com',
+        'https://outlook.office.com.attacker.test',
+        'https://outlook.office.com/api',
+        ['https://graph.microsoft.com'],
+        undefined,
+      ].map((other) => bearer(makeJwt(other ?? null), 'https://substrate.office.com/search')),
+      bearer('not-a-jwt'),
+      bearer(wanted),
+    ]);
+    openServers.push(server);
+    mocks.getPages.mockResolvedValue([{ url: 'https://outlook.cloud.microsoft/mail/', webSocketDebuggerUrl: server.url }]);
+
+    expect(await getToken('outlook')).toMatchObject({ token: wanted, fresh: true });
+  });
+
+  it('returns no-token and caches nothing when only other audiences appear', async () => {
+    const server = await startMockCdpWs([bearer(makeJwt('https://substrate.office.com')), bearer('not-a-jwt')]);
+    openServers.push(server);
+    mocks.getPages.mockResolvedValue([{ url: 'https://outlook.live.com/mail/', webSocketDebuggerUrl: server.url }]);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const pending = getToken('outlook');
+    await server.delivered;
+    await vi.advanceTimersByTimeAsync(20000);
+
+    expect(await pending).toMatchObject({ error: 'no-token', provider: 'outlook' });
+    expect(getTokenStatus('outlook')).toEqual({ provider: 'outlook', cached: false });
   });
 
   it('attaches only to the legitimate HTTPS Teams tab for localStorage token extraction', async () => {
