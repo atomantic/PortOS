@@ -489,3 +489,68 @@ describe('insert and overwrite from the source monitor', () => {
     expect(result.current.lanes.segments).toHaveLength(3);
   });
 });
+
+describe('accepted suggested edits', () => {
+  const suggested = { ...clip, inSec: 1, outSec: 3 };
+  // The server moves what is attached to an edited clip.
+  const movedOverlay = { ...overlay, startSec: 1 };
+  const accepted = { ...project, updatedAt: 'revision-2', segments: [suggested], overlays: [movedOverlay] };
+
+  it('shows them as one edit on the saved revision, and one undo saves the old lanes back', async () => {
+    const { result } = await mountProject();
+    const before = result.current.lanes;
+    const accept = vi.fn(async () => accepted);
+    await act(async () => { expect(await result.current.save.applySuggestedEdits(accept)).toBe(true); });
+    expect(accept).toHaveBeenCalledExactlyOnceWith('revision-1');
+    expect(result.current.lanes.segments).toEqual([{ ...suggested, _key: expect.any(String) }]);
+    expect(result.current.lanes.overlays).toEqual([{ ...movedOverlay, _key: expect.any(String) }]);
+    expect(result.current.project).toMatchObject({ updatedAt: 'revision-2', cutEditedAt: 'revision-2' });
+    expect(result.current.undoList).toMatchObject({ count: 1, label: 'suggested edits' });
+    expect(updateTimelineProject).not.toHaveBeenCalled();
+
+    updateTimelineProject.mockResolvedValue({ updatedAt: 'revision-3' });
+    act(() => { result.current.undoList.undo(); });
+    expect(result.current.lanes).toBe(before);
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenCalledExactlyOnceWith(project.id, {
+      expectedUpdatedAt: 'revision-2', segments: [clip], overlays: [overlay], audio: { clipVolume: 1, tracks: [bed] }, supportsAttachments: true,
+    }, { silent: true });
+
+    act(() => { result.current.undoList.redo(); });
+    await act(async () => { await result.current.save.flushForRender(); });
+    expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
+      expectedUpdatedAt: 'revision-3', segments: [suggested], overlays: [movedOverlay],
+    }), { silent: true });
+  });
+
+  it('never asks the server while this page holds an edit that is not saved', async () => {
+    const { result } = await mountProject();
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 2 })));
+    const edited = result.current.lanes;
+    const accept = vi.fn(async () => accepted);
+    await act(async () => { expect(await result.current.save.applySuggestedEdits(accept)).toBe(false); });
+    expect(accept).not.toHaveBeenCalled();
+    expect(result.current.lanes).toBe(edited);
+
+    updateTimelineProject.mockRejectedValue(new Error('offline'));
+    await act(async () => { expect(await result.current.save.savedRevision()).toBeNull(); });
+    updateTimelineProject.mockResolvedValue({ updatedAt: 'revision-2' });
+    await act(async () => { expect(await result.current.save.savedRevision()).toBe('revision-2'); });
+  });
+
+  it('keeps an edit made while the server applies them, and reports it as a conflict', async () => {
+    const { result } = await mountProject();
+    const answer = deferred();
+    let applying;
+    const accept = vi.fn(() => answer.promise);
+    act(() => { applying = result.current.save.applySuggestedEdits(accept); });
+    await waitFor(() => expect(accept).toHaveBeenCalledOnce());
+    act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 2 })));
+    updateTimelineProject.mockRejectedValue(Object.assign(new Error('Changed'), { code: 'CONFLICT', context: { current: 'revision-2' } }));
+    await act(async () => { answer.resolve(accepted); await applying; });
+    await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
+    expect(updateTimelineProject).toHaveBeenCalledExactlyOnceWith(project.id, expect.objectContaining({ expectedUpdatedAt: 'revision-1' }), { silent: true });
+    expect(result.current.lanes.segments[0].outSec).toBe(2);
+    expect(result.current.save.hasConflict).toBe(true);
+  });
+});

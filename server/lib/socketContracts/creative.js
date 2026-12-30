@@ -64,6 +64,11 @@ export const CREATIVE_SOCKET_CONTRACTS = {
     summary: 'A Video Timeline project was saved by any client; updatedAt is its new revision. An open editor empties its undo list when the save was not its own.',
     payloadSchema: { type: 'object', properties: { id: { type: 'string' }, updatedAt: { type: 'string' } }, required: ['id', 'updatedAt'], additionalProperties: false },
   },
+  'video-timeline-proposals:changed': {
+    direction: 'server-to-client',
+    summary: 'The AI edit proposals of a Video Timeline project changed: one was staged, accepted or dismissed. Refetch the list.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+  },
   'world-project:changed': {
     direction: 'server-to-client',
     summary: 'A World Builder project was created, changed or deleted; refetch it.',

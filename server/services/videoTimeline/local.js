@@ -62,6 +62,7 @@ import {
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { planTimelineFinish } from './finish.js';
+import { removeTimelineProposals } from './proposalStore.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan, minTrimSec } from '../../lib/video/videoTimelineSourceSpans.js';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
@@ -309,7 +310,12 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   return project;
 }
 
-export const deleteProject = (id) => queueProjectWrite(() => deleteProjectNow(id));
+export async function deleteProject(id) {
+  const result = await queueProjectWrite(() => deleteProjectNow(id));
+  // After the project's own turn: accepting a proposal holds this queue and waits for that one.
+  await removeTimelineProposals(id).catch((err) => console.error(`❌ Could not remove the suggested edits of ${id.slice(0, 8)}: ${err.message}`));
+  return result;
+}
 
 async function deleteProjectNow(id) {
   // Only ids are compared here — nothing to normalize.

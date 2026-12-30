@@ -423,6 +423,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/shot-code/jobs/:jobId/log',
   // Discovers host applications for the code-animation runtime.
   'GET /api/code-animation/execution/blender-candidates',
+  // Edit suggestions carry the director's request and the full prompt that was sent (#27861).
+  'GET /api/video-timeline/projects/:id/proposals',
   // Fleet reads probe host topology and fan out to paired peers (#23413).
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',

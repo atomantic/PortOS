@@ -1,42 +1,14 @@
 // What an insert or overwrite of the source monitor will change: the span, the length of the cut, sync and the pictures at each cut.
 import { useEffect } from 'react';
 import { formatTimecode, plural } from '../../lib/formatters';
-import { assetUrl } from '../../lib/videoTimelineModel';
 import { sourceFps } from '../../lib/videoTimelineSource.js';
-import { pictureCropStyle } from '../../lib/videoFrame.js';
+import VideoTimelineEdgePicture from './VideoTimelineEdgePicture';
 
-const FRAME_CLASS = 'absolute inset-0 h-full w-full object-contain';
-
-/** One picture at a cut. `picture` is null where the cut starts or ends. */
+/** `picture` is null where the cut starts or ends. */
 function EdgePicture({ picture, clip, label, empty }) {
-  const segment = picture?.segment;
-  const style = segment && pictureCropStyle(segment.crop, segment.mirror);
-  const className = `${FRAME_CLASS} ${segment?.mirror ? '-scale-x-100' : ''}`;
   const fps = sourceFps(clip);
-  let content = <span className="absolute inset-0 flex items-center justify-center text-[10px] text-port-text-muted">{empty}</span>;
-  if (segment?.type === 'still') {
-    content = <img src={assetUrl(segment.assetKind, segment.assetFile)} alt="" style={style} className={className} />;
-  } else if (segment && !clip?.filename) {
-    content = <span className="absolute inset-0 flex items-center justify-center text-[10px] text-port-text-muted">Source missing</span>;
-  } else if (segment) {
-    content = (
-      <video
-        src={`/data/videos/${encodeURIComponent(clip.filename)}`}
-        muted
-        playsInline
-        preload="auto"
-        style={style}
-        className={className}
-        // The middle of the frame, so rounding cannot show the one before it.
-        onLoadedMetadata={(event) => { event.currentTarget.currentTime = picture.sourceSec + (fps ? 0.5 / fps : 0); }}
-      />
-    );
-  }
-  return (
-    <div role="img" aria-label={segment ? label : `${label}: ${empty}`} className="always-dark relative aspect-video overflow-hidden rounded bg-black">
-      {content}
-    </div>
-  );
+  const sourceSec = picture?.sourceSec == null ? null : picture.sourceSec + (fps ? 0.5 / fps : 0);
+  return <VideoTimelineEdgePicture segment={picture?.segment} clip={clip} sourceSec={sourceSec} label={label} empty={empty} />;
 }
 
 function EdgeRow({ title, pairs, clipFor }) {

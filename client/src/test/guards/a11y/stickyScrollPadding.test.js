@@ -17,6 +17,7 @@ const CLIENT_ROOT = join(REPO_ROOT, 'client');
 // overlaying scrolling controls above them.
 const SIDE_RAIL_ALLOWLIST = new Set([
   'src/pages/DataManager.jsx',
+  'src/pages/TimelineProposalDrawer.jsx',
   'src/components/brain/tabs/InboxTab.jsx',
   'src/components/worldBuilder/WorldSceneWorkspace.jsx',
 ]);

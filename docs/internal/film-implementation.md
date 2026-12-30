@@ -50,6 +50,32 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - **Fit music to cut.** `server/lib/musicFitPlan.js` (pure) picks the beat pairs, and `server/services/videoTimeline/musicFit.js` reads the saved cut and source for it. `POST /api/video-timeline/projects/:id/music-fit/plan` writes nothing. `.../music-fit/apply` plans again, refuses a changed plan id with 409 `MUSIC_FIT_STALE`, and publishes `music-fit-<title>-<ms>-<hash>.wav` by rename after checking its length, the source hash and the cut once more. The same recipe reuses its file. `renderFitRecipe` writes the same bytes again from the recipe in the WAV's comment tag. The join curve is `qsin` for unrelated sides and `tri` when both sides play the same recording, because `qsin` would add up to 3 dB there. `server/lib/musicFitJoin.js` holds the gains and ranges that the editor's audition shares with the render, and `server/lib/ffmpeg/audioSplice.js` is the splice shared with Music Video's range removal. The editor adopts the file with one `updateLanes` call.
 - Editable export: `POST /api/writers-room/works/:id/film-otio-export` (same body as the cut) is handled by `streamFilmOtioExport` in `server/services/writersRoom/filmOtioExport.js`. It shares `resolveFilmCut` with the cut, builds the timeline with `buildOtioTimeline` (`server/lib/video/otioExport.js`, also used by the Music Video export), and streams a ZIP64 of `timeline.otio` and `media/`. A retimed, reversed or mirrored shot is first baked to its own file with the cut's graph (`buildFfmpegArgs`, one segment) and Music Video's OTIO `encode`. There is no job: baking and refusals happen before the first byte.
 
+## Suggested edits in the Video Timeline
+
+A proposal is data for one exact cut. `server/lib/video/timelineProposalValidation.js`
+is its contract: a reason and up to 40 `move`, `trim`, `split`, `volume` and
+`fades` operations, every object strict. An operation names a clip by its place
+in the cut the request was made from and by that clip's fingerprint. The place
+never shifts with earlier operations, and after a split the operation must also
+name the `first` or `second` part. A new operation kind needs the schema, a rule
+in `timelineProposal.js`, a line in the prompt and one in `timelineProposalDiff.js`.
+Replacing a take is left out on purpose: a lane stores only a clip id, so the
+server cannot tell which other clips are takes of the same shot.
+
+The candidate comes from the editor's own rules in `videoTimelineEdits.js`, which
+the client model re-exports. Where the editor pulls a value into range, a proposal
+is refused. `settleProposedLanes` then moves attached overlays and sounds with
+`resolveAttachments`, as the save does, and refuses a candidate that would need a
+choice about one of them. The candidate is not stored, only its hash: each read
+builds it again and compares the project's `updatedAt`, the hash of all lanes and
+the candidate hash. A difference makes the proposal stale, and nothing rebases it.
+
+`proposalStore.js` keeps the drafts in `data/video-timeline-proposals/`, apart
+from `video-projects.json`, so peers and older builds see no new field. Accepting
+goes through `updateProject` with the proposal's own revision. The page does it
+inside its write queue (`applySuggestedEdits` in `useTimelineProjectData.js`),
+refuses while an edit is unsaved and records one undo entry.
+
 ## Client entry points
 
 - `client/src/pages/Film.jsx` is the route. It hosts the library and the editor.

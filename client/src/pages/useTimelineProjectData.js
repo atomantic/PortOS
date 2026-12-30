@@ -48,6 +48,17 @@ const withLaneEntries = (lanes, lane, next) => {
   return { ...lanes, segments: next };
 };
 
+// The page's lanes of a saved project. One from before placement ids gets them here, so that every undo step has the
+// same ones. The first save keeps them.
+const lanesOf = (project) => withPlacementIds({
+  segments: withKeys(project.segments, 'seg'),
+  overlays: withKeys(project.overlays, 'ov'),
+  audio: {
+    clipVolume: project.audio?.clipVolume == null ? 1 : project.audio.clipVolume,
+    tracks: withKeys(project.audio?.tracks, 'bed'),
+  },
+}, uuidv4);
+
 const hasEntry = (lanes, selection) => !!selection && laneEntries(lanes, selection.lane).some((e) => e._key === selection.key);
 
 // Where an added entry starts. Within 0.1 s of the cut's end (or past it),
@@ -170,15 +181,7 @@ export function useTimelineProjectData(projectId) {
       setCheckedClipIds(new Set(clipIds));
     }
     if (proj) {
-      // A project from before placement ids gets them here, so that every undo step has the same ones. The first save keeps them.
-      const nextLanes = withPlacementIds({
-        segments: withKeys(proj.segments, 'seg'),
-        overlays: withKeys(proj.overlays, 'ov'),
-        audio: {
-          clipVolume: proj.audio?.clipVolume == null ? 1 : proj.audio.clipVolume,
-          tracks: withKeys(proj.audio?.tracks, 'bed'),
-        },
-      }, uuidv4);
+      const nextLanes = lanesOf(proj);
       setProject(proj);
       updatedAtRef.current = proj.updatedAt;
       outdatedRef.current = false;
@@ -447,6 +450,13 @@ export function useTimelineProjectData(projectId) {
     return null;
   }, [showLanes, queueSave, recordUndo, forgetRedo]);
 
+  // The Undo button of a toast takes back only the edit it names.
+  const undoFromToast = useCallback(async (id) => {
+    if (undo(id)) return true;
+    toast("This is no longer the last change, so it can't be undone here.");
+    return false;
+  }, [undo]);
+
   // Every edit of the lanes goes through this, so attached overlays and sounds move with their clip in the same undo step.
   const sourceDurationFor = useCallback((clipId) => historySourceDuration(metaFor(clipId)), [metaFor]);
   const { updateLanes, pending: attachmentEdit, applyPending: applyAttachmentEdit, cancelPending: cancelAttachmentEdit } = useAttachmentEdits({
@@ -513,13 +523,9 @@ export function useTimelineProjectData(projectId) {
     // `inPlace`: the add is pressed in the library, so the page stays where the user is. The lanes and the preview still follow `show`.
     setSelection({ lane, key: entry._key, show: true, inPlace: true });
     // Same confirmation a removal gets, so the add is visible without the inspector scrolling into view.
-    showBoardUndoToast(`${LANE_ENTRY[lane]} added`, async () => {
-      if (undo(id)) return true;
-      toast("This is no longer the last change, so it can't be undone here.");
-      return false;
-    });
+    showBoardUndoToast(`${LANE_ENTRY[lane]} added`, () => undoFromToast(id));
     return true;
-  }, [audioLimit, updateLanes, entryName, undo]);
+  }, [audioLimit, updateLanes, entryName, undoFromToast]);
 
   const removeFromLane = useCallback((lane, key) => {
     const removed = laneEntries(lanesRef.current, lane).find((entry) => entry._key === key);
@@ -531,15 +537,11 @@ export function useTimelineProjectData(projectId) {
         select: { lane, key, inPlace: true },
         onApplied: (id) => {
           setSelection((sel) => (sel && sel.key === key ? null : sel));
-          showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, async () => {
-            if (undo(id)) return true;
-            toast("This is no longer the last change, so it can't be undone here.");
-            return false;
-          });
+          showBoardUndoToast(`${LANE_ENTRY[lane]} removed`, () => undoFromToast(id));
         },
       },
     );
-  }, [updateLanes, entryName, undo]);
+  }, [updateLanes, entryName, undoFromToast]);
 
   // Keep the metadata for placed clips across searches and tab changes.
   const keepClip = useCallback((clip) => {
@@ -667,6 +669,29 @@ export function useTimelineProjectData(projectId) {
     return saveTimeline(pendingLanesRef.current ?? lanes);
   };
 
+  // The revision to ask for suggested edits of, with every edit of this page in it. Null when one could not be saved.
+  const savedRevision = async () => ((await flushForRender()) ? updatedAtRef.current : null);
+
+  /**
+   * Shows the suggested edits that the user accepted, as one undoable edit. `accept(expectedUpdatedAt)` applies them on
+   * the server and returns the saved project. Resolves false, without calling it, while this page has an unsaved edit.
+   */
+  const applySuggestedEdits = (accept) => queueWrite(async () => {
+    if (pendingLanesRef.current) return false;
+    const before = lanesRef.current;
+    const saved = await accept(updatedAtRef.current);
+    // An edit made meanwhile keeps the old revision, so its save reports the conflict instead of overwriting these.
+    if (lanesRef.current !== before) return true;
+    updatedAtRef.current = saved.updatedAt;
+    setProject((p) => ({ ...p, updatedAt: saved.updatedAt, cutEditedAt: saved.updatedAt }));
+    // All lanes: the save also moved the overlays and sounds attached to an edited clip.
+    showLanes(lanesOf(saved));
+    setSelection(null);
+    const id = recordUndo('suggested edits', { lanes: before });
+    showBoardUndoToast('Suggested edits applied', () => undoFromToast(id));
+    return true;
+  });
+
   const selected = selection ? laneEntries(lanes, selection.lane)?.find((entry) => entry._key === selection.key) : null;
 
   return {
@@ -706,6 +731,7 @@ export function useTimelineProjectData(projectId) {
     },
     save: {
       saveError, hasConflict: conflict !== null, unsaved: pendingLanes !== null, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender,
+      savedRevision, applySuggestedEdits,
     },
   };
 }

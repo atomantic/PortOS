@@ -297,6 +297,37 @@ picture yourself. The take brings its own sound unless you choose
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
 
+### Slip and roll a cut
+
+Select a clip in Video Timeline to finish its cuts a frame at a time.
+
+- **Slip source** keeps the shot's length, start, sound, look and effects, and
+  moves which part of its file it shows. The offset counts frames of source
+  footage at the cut's frame rate, so a retimed clip moves by a different time
+  on screen. A later picture of a reversed clip is earlier in its file. An offset
+  past either end of the file is refused.
+- **Roll cut before** and **Roll cut after** move one cut. One clip grows and
+  the other shortens by the same number of timeline frames, so the total length,
+  later clips, music, sound effects and overlays keep their times. One that is
+  attached to a rolled clip stays with its picture, and the editor asks first
+  when the roll trims around it. Each clip's speed and direction is followed. A
+  large offset stops at the tighter side, and the panel says which one.
+
+Two pictures show the planned edit at the source times the render reads.
+**Apply** saves it as one edit, and one Undo takes both clips back. **Cancel**,
+Escape or choosing another clip discards it. If the timeline changes while the
+panel is open, start over.
+
+Timed glitches and shot text on the second clip of a roll move with their
+pictures. The panel says when one falls outside a new length, or when fades are
+shortened to fit. These are not offered or are refused, with the reason shown:
+
+- slipping a still, or a clip whose source length is unknown
+- rolling past a clip that holds its last frame (the clip after it can hold one)
+- an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll offset at which a retimed clip would change the rendered length by a
+  frame (the panel names the nearest offset that keeps it)
+
 ### Keep an overlay or sound with a clip
 
 In Video Timeline, an overlay or sound is pinned to program time: moving or
@@ -365,6 +396,27 @@ PortOS refuses, and says why, when the score is silent, has no steady beat, hold
 no two places that sound alike, is five minutes or longer, or has no readable
 length. It also refuses when the fit would run into the next audio track. Set
 **Duration** and **Fade out** by hand in those cases.
+
+### Suggested timeline edits
+
+In Video Timeline, **Suggest edits** asks a model for changes to the cut. Write
+what should change and press **Suggest edits**. That press makes one request to
+the model named beside **Runs on**. **Show the exact prompt** shows the text
+first and sends nothing. The model gets the names, times, trims, fades and
+volumes in the timeline. It gets no picture and no sound.
+
+The answer waits for your review and the timeline stays as it is. The panel
+lists every edit and what else it reaches: overlays, audio tracks and scene looks
+that now play over another picture or past the end, those that move with the clip
+they are attached to, and cut effects that join another clip. **Original** and **Proposed** switch the preview between the two
+cuts at the same time. The same two buttons beside an edit play each cut from a
+second before the edit to a second after it.
+
+**Apply edits** makes all of them one edit of the timeline, and one Undo takes
+them back. **Dismiss** removes the suggestion. If the cut changes first, also by
+a rename or in another tab, the suggestion can no longer be applied and **Ask
+again** makes a new request. Finished renders, Film versions and media files stay
+as they are.
 
 ## Review and generate
 
@@ -470,6 +522,17 @@ still or take. It only reads and calls no model.
 - In the Video Timeline, Undo and Redo go back and forth over 30 edits of the
   cut, saved ones too. **Update cut** in Film, or a save from another tab, clears
   both.
+- **Suggest edits** can move, trim and split clips, and change their volume and
+  fades. It cannot add, replace or remove a clip, or change overlays, audio
+  tracks, looks and effects. One edit that breaks a rule, such as a trim past the
+  end of its source, rejects the whole answer. So does one that cuts out the
+  moment an overlay or sound is attached to: detach it first, or ask for edits
+  that keep that moment.
+- Suggested edits need an API provider, or a command-line provider that can run
+  without tools. PortOS sends no second request when an answer cannot be used.
+- The newest five suggestions of a timeline are kept, only on this machine.
+- The preview of suggested edits is approximate, like the timeline's own. It
+  names the effects that only the render shows.
 - After **Update cut**, the last MP4 still shows the cut before the update. Film
   marks it **Open older render** and offers **Render** until the new cut is
   rendered.

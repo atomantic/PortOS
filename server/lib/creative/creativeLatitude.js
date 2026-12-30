@@ -145,6 +145,7 @@ export const CREATIVE_NAMES = Object.freeze([
   'taste-memory', // likes and dislikes learned from the user's own reactions, which name artists and works
   'taste-summary', // taste profiles built from the films/albums/artists the user named
   'threejs-model-generation',
+  'video-timeline-edits', // edit suggestions for a cut, over clip titles that name works and characters
 ]);
 
 /**
