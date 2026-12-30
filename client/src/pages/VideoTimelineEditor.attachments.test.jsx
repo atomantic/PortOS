@@ -276,6 +276,18 @@ describe('insert and overwrite from the source monitor', () => {
 });
 
 describe('the attachment controls', () => {
+  it('stand beside the music fit of a sound, one of each, as the selection moves between sounds', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await open();
+    for (const name of [/^Thunder/, /^Score/, /^Thunder/]) {
+      block(name);
+      expect(screen.getAllByRole('group', { name: 'Attachment' })).toHaveLength(1);
+      expect(screen.getAllByRole('button', { name: 'Fit music to cut' })).toHaveLength(1);
+    }
+    // React only reports two siblings with one key; which of them it drops or repeats is not defined.
+    expect(logged.mock.calls.filter(([message]) => String(message).includes('same key'))).toEqual([]);
+  });
+
   it('attach an entry to the clip at the playhead or a chosen one, and detach it, without moving it', async () => {
     const user = userEvent.setup();
     await open();

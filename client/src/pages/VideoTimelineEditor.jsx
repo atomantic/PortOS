@@ -410,7 +410,7 @@ function TimelineProjectEditor({ projectId }) {
               isSegmentMissing={isSegmentMissing}
               playheadRef={playheadRef}
               linkPanel={selected && selection.lane !== 'segment' && (
-                <VideoTimelineAttachment key={selected._key} lane={selection.lane} entry={selected} segments={playSegments} playheadRef={playheadRef} entryName={entryName} patchLane={patchLane} />
+                <VideoTimelineAttachment key={`attachment-${selected._key}`} lane={selection.lane} entry={selected} segments={playSegments} playheadRef={playheadRef} entryName={entryName} patchLane={patchLane} />
               )}
               patchLane={patchLane}
               removeFromLane={removeFromLane}
