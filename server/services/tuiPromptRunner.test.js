@@ -1,8 +1,10 @@
 import { SELF_CLEARING_RESUBMIT_INTERVAL_MS, SELF_CLEARING_RESUBMIT_ECHO_MS } from '../test/fixtures/tuiTiming.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { expectCleanAndUpright, taggedPhoto } from '../lib/image/taggedPhoto.testFixtures.js';
+import { ensureDir } from '../lib/fileUtils.js';
 
 // executeTuiRun validates that a requested workspace actually exists before
 // spawning (#3180 — a bad repoPath used to silently run in the PortOS root), so
@@ -474,7 +476,8 @@ describe('executeTuiRun', () => {
       });
       await vi.waitFor(() => expect(ptySpawnMock).toHaveBeenCalledTimes(1));
       const args = ptySpawnMock.mock.calls[0][1];
-      expect(args.slice(args.indexOf('--image'), args.indexOf('--image') + 2)).toEqual(['--image', imagePath]);
+      expect(args[args.indexOf('--image') + 1]).toMatch(/portos-vision-run-.*vision-1\.png$/);
+      expect(args).not.toContain(imagePath);
       ptyInstances[0].emitExit({ exitCode: 0 });
       await promise;
       ptySpawnMock.mockClear();
@@ -483,6 +486,99 @@ describe('executeTuiRun', () => {
         screenshots: [join(runsTmpDirRef.current, 'missing.png')], workspacePath: TEST_WORKSPACE,
       })).rejects.toThrow();
       expect(ptySpawnMock).not.toHaveBeenCalled();
+    });
+
+    describe('staged images', () => {
+      const provider = { id: 'codex-tui', type: 'tui', command: 'codex', defaultModel: 'gpt-x' };
+      let sources;
+      let stagingRoot;
+
+      const stagedFolders = () => readdir(stagingRoot);
+      const imageArgs = () => {
+        const args = ptySpawnMock.mock.calls[0][1];
+        return args.filter((_, index) => args[index - 1] === '--image');
+      };
+      const run = (options = {}) => executeTuiRun({
+        runId: 'run-staged', provider, prompt: 'Describe the images',
+        screenshots: sources, workspacePath: TEST_WORKSPACE, ...options,
+      });
+      const launched = () => vi.waitFor(() => expect(ptyInstances[0]?._exitHandler).toBeTypeOf('function'));
+
+      beforeEach(async () => {
+        sources = await Promise.all(['jpeg', 'png', 'webp'].map(async (format) => {
+          const path = join(runsTmpDirRef.current, `Example Holiday.${format}`);
+          await writeFile(path, await taggedPhoto(format));
+          return path;
+        }));
+        stagingRoot = await mkdtemp(join(runsTmpDirRef.current, 'staging-'));
+        vi.stubEnv('TMPDIR', stagingRoot);
+      });
+      afterEach(() => { vi.unstubAllEnvs(); });
+
+      it('hands Codex private, upright, metadata-free copies and logs no path', async () => {
+        const promise = run();
+        await launched();
+        const staged = imageArgs();
+        expect(staged).toHaveLength(3);
+        for (const [index, format] of ['jpeg', 'png', 'webp'].entries()) {
+          expect(dirname(dirname(staged[index]))).toBe(stagingRoot);
+          expect((await stat(staged[index])).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
+          await expectCleanAndUpright(await readFile(staged[index]), format);
+        }
+        const launchLog = console.log.mock.calls.map(([line]) => line).find((line) => line.includes('Executing TUI'));
+        expect(launchLog).toContain('3 images');
+        expect(launchLog).not.toContain(runsTmpDirRef.current);
+        ptyInstances[0].emitExit({ exitCode: 0 });
+        await promise;
+        expect(await stagedFolders()).toEqual([]);
+      });
+
+      it.each([
+        ['a failed exit', { exitCode: 1 }, false],
+        ['a stop', { exitCode: 0, signal: 15 }, true],
+      ])('removes the folder after %s', async (_, exit, stopped) => {
+        runnerMocks.consumeRunStopRequested.mockReturnValue(stopped);
+        const onComplete = vi.fn();
+        const promise = run({ onComplete });
+        await launched();
+        ptyInstances[0].emitExit(exit);
+        await promise;
+        expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
+        expect(await stagedFolders()).toEqual([]);
+      });
+
+      it('keeps the folder after a timeout until the terminal has gone', async () => {
+        await run({ timeout: 20 });
+        expect(await stagedFolders()).toHaveLength(1);
+        ptyInstances[0].emitExit({ exitCode: 0, signal: 1 });
+        await vi.waitFor(async () => expect(await stagedFolders()).toEqual([]));
+      });
+
+      it.each([
+        ['a missing binary', () => processEnvMocks.findCommandOnPath.mockReturnValue(null)],
+        ['an unusable workspace', () => runnerMocks.resolveRunCwd.mockResolvedValueOnce({ failure: { success: false } })],
+        ['a run folder error', () => ensureDir.mockRejectedValueOnce(new Error('disk full'))],
+        ['a spawn error', () => ptySpawnMock.mockImplementation(() => { throw new Error('ENOENT'); })],
+        ['an admission refusal', () => ({ beforeExecute: () => { throw new Error('stopped'); } })],
+      ])('removes the folder after %s', async (_, arrange) => {
+        const options = arrange();
+        await run(typeof options?.beforeExecute === 'function' ? options : {}).catch(() => {});
+        expect(ptyInstances).toHaveLength(0);
+        expect(await stagedFolders()).toEqual([]);
+      });
+
+      it.each([
+        ['corrupt', async (path) => writeFile(path, (await readFile(path)).subarray(0, 120))],
+        ['missing', (path) => rm(path)],
+      ])('fails the run and starts no terminal for a %s image', async (_, damage) => {
+        await damage(sources[1]);
+        await expect(run()).rejects.toMatchObject({ code: 'INVALID_IMAGE', message: expect.not.stringContaining('Holiday') });
+        expect(ptySpawnMock).not.toHaveBeenCalled();
+        expect(runnerMocks.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
+          runId: 'run-staged', success: false, reportFailure: false,
+        }));
+        expect(await stagedFolders()).toEqual([]);
+      });
     });
 
     it('disables Codex multi-agent fan-out for one-shot prompt runs', async () => {
