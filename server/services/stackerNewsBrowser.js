@@ -1,4 +1,4 @@
-import { isPrivateAddress } from '../lib/safeUrlFetch.js';
+import { isPublicPinnedHost } from '../lib/safeUrlFetch.js';
 import { navigateToUrlPinned } from './browserService.js';
 
 const ORIGIN = 'https://stacker.news';
@@ -37,7 +37,7 @@ export const verifyFinalOrigin = (url) => {
 
 export async function getStackerNewsBrowserIdentity() {
   const page = await navigateToUrlPinned(ORIGIN, {
-    verifyRemoteIp: (ip) => !isPrivateAddress(ip),
+    verifyRemoteIp: isPublicPinnedHost,
     settleMs: 1_000,
     evaluateExpression: STACKER_NEWS_IDENTITY_EXPRESSION,
   });
@@ -57,7 +57,7 @@ export async function openStackerNewsHandoff({ kind, value, expectedUsername }) 
   if (identity.username.toLowerCase() !== expectedUsername.toLowerCase()) throw new Error(`Pinned browser is signed in as @${identity.username}, not the selected account`);
   const target = fixedUrl(kind, value);
   const page = await navigateToUrlPinned(target, {
-    verifyRemoteIp: (ip) => !isPrivateAddress(ip),
+    verifyRemoteIp: isPublicPinnedHost,
     settleMs: 500,
   });
   verifyFinalOrigin(page.url);

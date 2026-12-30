@@ -1,7 +1,7 @@
 // Read-only X transport over the managed browser. The browser expression is a
 // closed DOM projection: it does not accept selectors, scripts, or URLs from a
 // caller, and its result is normalized again before it reaches the database.
-import { isPrivateAddress } from '../../lib/safeUrlFetch.js';
+import { isPublicPinnedHost } from '../../lib/safeUrlFetch.js';
 import { navigateToUrlPinned } from '../../services/browserService.js';
 import { fixedXUrl, verifyFinalXPath } from '../../services/xBrowser.js';
 
@@ -212,7 +212,7 @@ const normalizePosts = (posts) => [...new Map((Array.isArray(posts) ? posts : []
 
 async function readPage(url, expression, expectedPath, { evaluateTimeoutMs } = {}) {
   const page = await navigateToUrlPinned(url, {
-    verifyRemoteIp: (ip) => !isPrivateAddress(ip),
+    verifyRemoteIp: isPublicPinnedHost,
     settleMs: SETTLE_MS,
     evaluateExpression: expression,
     ...(evaluateTimeoutMs ? { evaluateTimeoutMs } : {}),

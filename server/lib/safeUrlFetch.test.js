@@ -21,7 +21,7 @@ vi.mock('./pinnedHttpRequest.js', () => ({
 
 const {
   isPublicHttpUrlSafe, assertPublicHttpUrl, fetchPublicText, fetchPublicBinary, buildPinnedLookup,
-  fetchPublicResponse, resolvePublicUrl,
+  fetchPublicResponse, resolvePublicUrl, isPrivateAddress, isBlockedIngestHost, isPublicPinnedHost,
 } = await import('./safeUrlFetch.js');
 
 const res = ({ ok = true, status = 200, headers = {}, text = '', body = new ArrayBuffer(0) } = {}) => ({
@@ -381,5 +381,47 @@ describe('resolvePublicUrl', () => {
     expect(await resolvePublicUrl('https://pin.it/example')).toBeNull();
     fetchMock.mockRejectedValue(new Error('network failure'));
     expect(await resolvePublicUrl('https://pin.it/example')).toBeNull();
+  });
+});
+
+describe('IP literal canonicalization (#27760)', () => {
+  const privateLiterals = [
+    '::1', '::', '::0', '0:0:0:0:0:0:0:1', 'fe80::1', 'FE80::1%en0', 'fc00::1', 'fd00:ec2::254',
+    'fd00:ec2:0:0:0:0:0:254', '::ffff:127.0.0.1', '::FFFF:192.168.1.1', '0:0:0:0:0:ffff:127.0.0.1',
+    '0:0:0:0:0:ffff:7f00:1', '127.0.0.1', '10.0.0.1', '192.168.1.1', '169.254.169.254', '100.100.100.200',
+  ];
+  const publicLiterals = ['93.184.216.34', '2606:4700:4700::1111', '2606:4700:4700:0:0:0:0:1111', '::ffff:93.184.216.34'];
+  const forms = (ip) => (ip.includes(':') ? [ip, `[${ip}]`] : [ip]);
+
+  it('isPrivateAddress classifies bare, bracketed and expanded literals', () => {
+    for (const ip of privateLiterals.flatMap(forms)) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of publicLiterals.flatMap(forms)) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
+  it('isPrivateAddress fails closed on anything that is not an IP literal', () => {
+    for (const value of [undefined, null, '', '[]', 'localhost', 'sub.localhost', 'metadata.google.internal', 'x.com', '1.2.3', '999.1.1.1']) {
+      expect(isPrivateAddress(value), String(value)).toBe(true);
+    }
+  });
+
+  it('isBlockedIngestHost catches expanded IPv6 loopback, unspecified and mapped forms', () => {
+    const blocked = [
+      '0:0:0:0:0:0:0:1', '::0', '0:0:0:0:0:ffff:127.0.0.1', '0:0:0:0:0:ffff:7f00:1', '[0:0:0:0:0:0:0:1]',
+      '::1%lo0', 'fd00:ec2:0:0:0:0:0:254', 'LOCALHOST.',
+    ];
+    for (const host of blocked) expect(isBlockedIngestHost(host), host).toBe(true);
+    expect(isBlockedIngestHost('2606:4700:4700::1111')).toBe(false);
+  });
+
+  it('isPublicPinnedHost refuses blocked names and every private literal', () => {
+    const hosts = ['', null, 'localhost', 'LocalHost.', 'sub.localhost', 'metadata.google.internal', '192.168.1.1.',
+      ...privateLiterals.flatMap(forms)];
+    for (const host of hosts) expect(isPublicPinnedHost(host), String(host)).toBe(false);
+  });
+
+  it('isPublicPinnedHost admits public literals and hostnames', () => {
+    for (const host of ['x.com', 'stacker.news', 'api.x.com.', ...publicLiterals.flatMap(forms)]) {
+      expect(isPublicPinnedHost(host), host).toBe(true);
+    }
   });
 });
