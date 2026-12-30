@@ -47,6 +47,7 @@ export async function migrateLegacyCollectionDir({
   recordPattern,
   importRecord,
   parkEachRecord = false,
+  followSymlinks = false,
   freshCounts = {},
   afterRecords = null,
   formatImportedLog = null,
@@ -70,8 +71,15 @@ export async function migrateLegacyCollectionDir({
   const incomplete = [];
   for (const entry of entries) {
     const name = entry.name;
-    if (!entry.isDirectory() || !recordPattern.test(name)) continue;
+    if (!recordPattern.test(name)) continue;
     const recordPath = join(legacyDir, name, 'index.json');
+    if (!entry.isDirectory()) {
+      if (!followSymlinks || !entry.isSymbolicLink?.()) continue;
+      // Preserve legacy symlinked-record support: follow links to directories,
+      // and fail closed on broken, unreadable, or non-directory targets.
+      const target = await stat(join(legacyDir, name)).then(s => s, () => null);
+      if (!target?.isDirectory()) { incomplete.push(recordPath); continue; }
+    }
     const source = await readLegacyJSON(recordPath);
     if (source.status === 'missing') {
       // Current DB-backed records may own file-primary siblings without legacy

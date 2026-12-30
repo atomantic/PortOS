@@ -75,6 +75,7 @@ export async function migrateSeriesToDB() {
     recordPattern: RECORD_RE,
     importRecord,
     parkEachRecord: true,
+    followSymlinks: true,
     formatImportedLog: ({ imported, skipped }) =>
       `🎬 pipeline-series→DB import: imported ${imported} series (${skipped} skipped); index.json renamed aside in place (review siblings kept)`,
   });

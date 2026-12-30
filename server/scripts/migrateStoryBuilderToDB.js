@@ -66,6 +66,7 @@ export async function migrateStoryBuilderToDB() {
     table: 'story_builder_sessions',
     recordPattern: RECORD_RE,
     importRecord,
+    followSymlinks: true,
     formatRenameFailedLog: ({ imported }, err) =>
       `⚠️ story-builder→DB import: imported ${imported} session(s) but renaming ${LEGACY_DIRNAME} aside failed (${err.message}) — leaving dir, will retry marker next boot`,
     formatImportedLog: ({ imported, skipped }) =>

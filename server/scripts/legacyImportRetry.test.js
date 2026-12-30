@@ -1,7 +1,7 @@
 // Regression: partial imports must survive repair/retry without replacing newer
 // DB rows. Real temporary filesystem, DB double only; never a live database.
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat, symlink, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -161,4 +161,61 @@ it.each([
   const strayDir = renamesDir ? `${domain}.imported` : domain;
   expect(await exists(`${strayDir}/index.json.123.example.tmp`)).toBe(true);
   expect(await exists(`${strayDir}/${prefix}-stray`)).toBe(true);
+});
+
+it.each([
+  ['pipeline-series', 'ser', 'pipeline_series', false, migrateSeriesToDB],
+  ['pipeline-issues', 'iss', 'pipeline_issues', true, migrateIssuesToDB],
+  ['story-builder', 'stb', 'story_builder_sessions', true, migrateStoryBuilderToDB],
+])('%s follows linked record dirs and retains source without marker or parking when a linked record is unreadable', async (domain, prefix, table, renamesDir, migrate) => {
+  const linked = `${prefix}-linked`, broken = `${prefix}-broken`, locked = `${prefix}-locked`;
+  const canChmod = process.platform !== 'win32' && process.getuid?.() !== 0;
+  await mkdir(join(dataDir, domain), { recursive: true });
+  await put(`external/${linked}/index.json`, { id: linked, seriesId: 'ser-parent' });
+  await symlink(join(dataDir, 'external', linked), join(dataDir, domain, linked), 'junction');
+  await symlink(join(dataDir, 'external', broken), join(dataDir, domain, broken), 'junction');
+  const lockedFile = join(dataDir, 'external', locked, 'index.json');
+  if (canChmod) {
+    await put(`external/${locked}/index.json`, { id: locked, seriesId: 'ser-parent' });
+    await symlink(join(dataDir, 'external', locked), join(dataDir, domain, locked), 'junction');
+    await chmod(lockedFile, 0o000);
+  }
+  try {
+    const first = await migrate();
+    expect(first).toMatchObject({ reason: 'incomplete', imported: 1, incomplete: canChmod ? 2 : 1 });
+    expect(tables.get(table).has(linked)).toBe(true);
+    expect(tables.get(table).has(broken)).toBe(false);
+    expect(await exists(`${domain}.migrated.json`)).toBe(false);
+    expect(await exists(`${domain}.imported`)).toBe(false);
+    expect(await exists(domain)).toBe(true);
+
+    await put(`external/${broken}/index.json`, { id: broken, seriesId: 'ser-parent' });
+    if (canChmod) await chmod(lockedFile, 0o644);
+
+    const second = await migrate();
+    expect(second).toMatchObject({ reason: 'imported', imported: canChmod ? 2 : 1 });
+    expect(tables.get(table).has(broken)).toBe(true);
+    if (canChmod) expect(tables.get(table).has(locked)).toBe(true);
+    expect(await exists(`${domain}.migrated.json`)).toBe(true);
+    if (renamesDir) {
+      expect(await exists(`${domain}.imported`)).toBe(true);
+      expect(await exists(domain)).toBe(false);
+    } else {
+      expect(await exists(`external/${linked}/index.json.imported`)).toBe(true);
+      expect(await exists(`external/${broken}/index.json.imported`)).toBe(true);
+    }
+  } finally {
+    if (canChmod) await chmod(lockedFile, 0o644).catch(() => {});
+  }
+});
+
+it('universes preserves its real-directory contract by skipping symlinked record entries', async () => {
+  await put('universes/uni-real/index.json', { id: 'uni-real' });
+  await put('external/uni-linked/index.json', { id: 'uni-linked' });
+  await symlink(join(dataDir, 'external', 'uni-linked'), join(dataDir, 'universes', 'uni-linked'), 'junction');
+  expect(await migrateUniversesToDB()).toMatchObject({ reason: 'imported', imported: 1 });
+  expect(tables.get('universes').has('uni-real')).toBe(true);
+  expect(tables.get('universes').has('uni-linked')).toBe(false);
+  expect(await exists('universes.migrated.json')).toBe(true);
+  expect(await exists('universes.imported')).toBe(true);
 });

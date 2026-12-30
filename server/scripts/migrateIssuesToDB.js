@@ -64,6 +64,7 @@ export async function migrateIssuesToDB() {
     table: 'pipeline_issues',
     recordPattern: RECORD_RE,
     importRecord,
+    followSymlinks: true,
     formatRenameFailedLog: ({ imported }, err) =>
       `⚠️ pipeline-issues→DB import: imported ${imported} issue(s) but renaming ${LEGACY_DIRNAME} aside failed (${err.message}) — leaving dir, will retry marker next boot`,
     formatImportedLog: ({ imported, skipped }) =>
