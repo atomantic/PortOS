@@ -374,7 +374,7 @@ describe('catalog effort ladders per service', () => {
   it('publishes for each composed route the ladder its materialized record accepts', async () => {
     const { effortLevelsForProvider } = await import('../lib/provider/providerModels.js');
     graphState.current = ladderGraph;
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
     const { effortLevelsByService, compatibility } = await composite.buildProviderCatalog();
 
     const compared = new Set();
