@@ -17,7 +17,8 @@ import { recordEvents } from './sharing/recordEvents.js';
 import { sanitizeRecordForWire } from '../lib/syncWire.js';
 import { contentHashForRecord, flushBaseHashes, __resetBaseHashCacheForTests } from '../lib/conflictJournal.js';
 import {
-  DECK_KIND, listDecks, listDeckPage, createDeck, getDeck, updateDeck, updateCard, deleteDeck,
+  DECK_KIND, listDecks, listDeckNames, listDeckPage, listDeckSummaries, listDeckSummaryPage,
+  createDeck, getDeck, updateDeck, updateCard, deleteDeck,
   getDeckForSync, listDecksForSync, listDecksForIntegrity, listDeckIdsForSync,
   markCardsRenderQueued, markCardRenderTerminal, attachCardRender,
   mergeDecksFromSync, pruneTombstonedDecks, restoreDeck,
@@ -356,6 +357,169 @@ describe.skipIf(!ready)('deck index page', () => {
     const before = (await listDeckPage({ limit: 1 })).total;
     await deleteDeck(deck.id);
     expect((await listDeckPage({ limit: 1 })).total).toBe(before - 1);
+  });
+
+  it('matches deckCompletion() in SQL across every card state and omits style-guide fields', async () => {
+    const mixed = await make('Summary Parity');
+    await updateDeck(mixed.id, {
+      description: 'Long description',
+      styleNotes: 'Engraved ink style',
+      influences: { embrace: ['woodcut'], avoid: ['neon'] },
+      layoutPrompt: 'Ornate border',
+    });
+    const [
+      cEmpty, cPrompted, cQueuedWithArt, cRunning, cRenderedApprovedPrimary,
+      cRenderedApprovedLatest, cRenderedStaleApproval, cRenderedFailed, cFailed, cCanceled,
+    ] = mixed.cards;
+    // Empty whitespace prompt should not count as prompted.
+    await updateCard(mixed.id, cEmpty.id, { prompt: '   ' });
+    await updateCard(mixed.id, cPrompted.id, { prompt: 'A quiet lantern' });
+    await updateCard(mixed.id, cQueuedWithArt.id, { prompt: 'Queued with prior art', imageRefs: ['old.png'], primaryImageRef: 'old.png' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cQueuedWithArt.id, render: { jobId: 'job-q', status: 'queued' } }]);
+    await updateCard(mixed.id, cRunning.id, { prompt: 'Running card' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cRunning.id, render: { jobId: 'job-r', status: 'running' } }]);
+    await updateCard(mixed.id, cRenderedApprovedPrimary.id, {
+      prompt: 'Approved primary face',
+      imageRefs: ['v1.png', 'v2.png'],
+      primaryImageRef: 'v1.png',
+      approved: true,
+      approvalImageRef: 'v1.png',
+    });
+    await updateCard(mixed.id, cRenderedApprovedLatest.id, {
+      prompt: 'Approved latest face',
+      imageRefs: ['a1.png', 'a2.png'],
+      approved: true,
+      approvalImageRef: 'a2.png',
+    });
+    await updateCard(mixed.id, cRenderedStaleApproval.id, {
+      prompt: 'Stale approval face',
+      imageRefs: ['s1.png'],
+      approved: true,
+      approvalImageRef: 's1.png',
+    });
+    await updateCard(mixed.id, cRenderedStaleApproval.id, {
+      imageRefs: ['s1.png', 's2.png'],
+    });
+    await updateCard(mixed.id, cRenderedFailed.id, { prompt: 'Rendered then failed retry', imageRefs: ['kept.png'] });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cRenderedFailed.id, render: { jobId: 'job-rf', status: 'queued' } }]);
+    await markCardRenderTerminal(mixed.id, cRenderedFailed.id, { jobId: 'job-rf', status: 'failed', error: 'retry failed' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cFailed.id, render: { jobId: 'job-f', status: 'queued' } }]);
+    await markCardRenderTerminal(mixed.id, cFailed.id, { jobId: 'job-f', status: 'failed', error: 'oom' });
+    await markCardsRenderQueued(mixed.id, [{ cardId: cCanceled.id, render: { jobId: 'job-c', status: 'queued' } }]);
+    await markCardRenderTerminal(mixed.id, cCanceled.id, { jobId: 'job-c', status: 'canceled' });
+
+    // Also verify a deck with zero cards returns all-zero completion.
+    const emptyDeck = await make('Zero Cards');
+    await query('DELETE FROM deck_cards WHERE deck_id = $1', [emptyDeck.id]);
+
+    const fullMixed = await getDeck(mixed.id, { reconcileRenders: false });
+    const fullEmpty = await getDeck(emptyDeck.id, { reconcileRenders: false });
+
+    const summaries = await listDeckSummaries();
+    const summaryMixed = summaries.find((d) => d.id === mixed.id);
+    const summaryEmpty = summaries.find((d) => d.id === emptyDeck.id);
+
+    expect(fullMixed.completion.approved).toBe(2);
+    expect(summaryMixed.completion).toEqual(fullMixed.completion);
+    expect(summaryEmpty.completion).toEqual(fullEmpty.completion);
+    expect(summaryEmpty.completion).toEqual({
+      total: 0, prompted: 0, rendered: 0, inFlight: 0, failed: 0, approved: 0, percent: 0,
+    });
+    for (const field of ['description', 'styleNotes', 'influences', 'layoutPrompt', 'samples', 'cardSize', 'promptLlm']) {
+      expect(summaryMixed).not.toHaveProperty(field);
+    }
+
+    const page = await listDeckSummaryPage({ limit: 2, offset: 0 });
+    expect(page).toEqual({ items: summaries.slice(0, 2), total: summaries.length, limit: 2, offset: 0 });
+
+    const namesRun = await countWireRoundTrips(() => listDeckNames());
+    expect(namesRun.result).toContainEqual(expect.objectContaining({ id: mixed.id, name: 'Summary Parity', description: 'Long description' }));
+    expect(namesRun.nonTxQueries.some((sql) => /\bdeck_cards\b/i.test(sql))).toBe(false);
+  });
+
+  it('matches deckCompletion() in SQL for legacy and malformed card JSONB definitions', async () => {
+    const legacy = await make('Legacy JSON Parity');
+    const [
+      cMissingRefsFailed,
+      cMissingRefsCanceled,
+      cNonArrayRefsFailed,
+      cNonStringPrompt,
+      cTabsOnlyPrompt,
+      cBlankOnlyRefsFailed,
+      cPaddedRefsApprovedPrimary,
+      cPaddedRefsApprovedLatest,
+      cNonObjectRender,
+      cUnicodeBlankFailed,
+      cUnicodePaddedApproved,
+    ] = legacy.cards;
+
+    const legacyDefs = [
+      // Missing imageRefs key entirely + failed status must count as failed (not NOT(NULL)).
+      [cMissingRefsFailed.id, { name: 'Missing refs failed', render: { status: 'failed' } }],
+      // Missing imageRefs key + canceled status must count as failed.
+      [cMissingRefsCanceled.id, { name: 'Missing refs canceled', render: { status: 'canceled' } }],
+      // Non-array imageRefs (scalar/object) must not crash or count as rendered.
+      [cNonArrayRefsFailed.id, { name: 'Non-array refs', imageRefs: 'legacy.png', render: { status: 'failed' } }],
+      // Non-string prompt must not be coerced to a non-empty string.
+      [cNonStringPrompt.id, { name: 'Non-string prompt', prompt: 12345, imageRefs: { broken: true } }],
+      // Tabs/newlines-only prompt must not count as prompted.
+      [cTabsOnlyPrompt.id, { name: 'Tabs prompt', prompt: '\t\n \r\f\u000B', imageRefs: [] }],
+      // Blank/non-string entries in imageRefs normalize to [] via filenames(), so failed counts as failed.
+      [cBlankOnlyRefsFailed.id, { name: 'Blank refs', imageRefs: ['  ', '\t\n', null, 42], render: { status: 'failed' } }],
+      // Padded imageRefs, primaryImageRef, and approvedImageRef normalize and match canonical approval.
+      [cPaddedRefsApprovedPrimary.id, {
+        name: 'Padded primary',
+        prompt: '\t Valid prompt \n',
+        imageRefs: ['  ', '  v1.png\t', null, ' v2.png '],
+        primaryImageRef: ' v1.png ',
+        approvedImageRef: '\tv1.png\n',
+      }],
+      // Padded imageRefs with trailing blanks and missing primary falls back to last valid trimmed ref.
+      [cPaddedRefsApprovedLatest.id, {
+        name: 'Padded latest',
+        imageRefs: ['old.png', '  latest.png  ', '   ', 99],
+        primaryImageRef: 'missing.png',
+        approvedImageRef: ' latest.png ',
+      }],
+      // Non-object render and non-string render.status/approvedImageRef must not coerce or crash.
+      [cNonObjectRender.id, {
+        name: 'Non-object render',
+        prompt: ['not', 'a', 'string'],
+        imageRefs: ['ok.png'],
+        primaryImageRef: 42,
+        approvedImageRef: true,
+        render: 'queued',
+      }],
+      // ECMAScript Unicode whitespace-only prompt and refs must trim to empty like JS String.prototype.trim().
+      [cUnicodeBlankFailed.id, {
+        name: 'Unicode whitespace blank',
+        prompt: '\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF',
+        imageRefs: ['\u2003', '\u3000\u2028'],
+        render: { status: 'failed' },
+      }],
+      // ECMAScript Unicode whitespace-padded prompt/imageRefs/primaryImageRef/approvedImageRef must match JS trim parity.
+      [cUnicodePaddedApproved.id, {
+        name: 'Unicode whitespace padded',
+        prompt: '\u2003Lantern in mist\u3000',
+        imageRefs: ['\u2003', '\u2003uni.png\u3000', '\u2029'],
+        primaryImageRef: '\u202Funi.png\u205F',
+        approvedImageRef: '\u1680uni.png\u2028',
+      }],
+    ];
+
+    for (const [cardId, def] of legacyDefs) {
+      await query('UPDATE deck_cards SET definition = $2::jsonb WHERE id = $1', [cardId, JSON.stringify(def)]);
+    }
+
+    const fullLegacy = await getDeck(legacy.id, { reconcileRenders: false });
+    const summaries = await listDeckSummaries();
+    const summaryLegacy = summaries.find((d) => d.id === legacy.id);
+
+    expect(fullLegacy.completion.failed).toBe(5);
+    expect(fullLegacy.completion.approved).toBe(3);
+    expect(fullLegacy.completion.prompted).toBe(2);
+    expect(fullLegacy.completion.rendered).toBe(4);
+    expect(summaryLegacy.completion).toEqual(fullLegacy.completion);
   });
 });
 

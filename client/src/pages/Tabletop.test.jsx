@@ -65,7 +65,7 @@ vi.mock('../services/apiMediaJobs.js', () => ({
 }));
 
 vi.mock('../services/apiDecks.js', () => ({
-  listDecks: vi.fn(async () => [{ id: 'deck-1', name: 'Night Deck' }]),
+  listDeckNames: vi.fn(async () => [{ id: 'deck-1', name: 'Night Deck' }]),
 }));
 vi.mock('../lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 vi.mock('../services/socket', async () => {
@@ -110,7 +110,7 @@ vi.mock('../lib/tabletop.js', async (importOriginal) => {
 
 import * as api from '../services/apiTabletop.js';
 import socket from '../services/socket';
-import { listDecks } from '../services/apiDecks.js';
+import { listDeckNames } from '../services/apiDecks.js';
 import { downloadBlob } from '../lib/downloadBlob';
 import { starterTabletopRules } from '../lib/tabletop.js';
 import { playerRange } from '../components/tabletop/TabletopPlayPanel.jsx';
@@ -365,7 +365,7 @@ describe('Tabletop page', () => {
   it.each([['/tabletop', true], ['/tabletop/tabletop-1/components', false]])(
     'recovers the saved-deck picker after a failed lookup on %s',
     async (path, index) => {
-      listDecks.mockRejectedValueOnce(new Error('Decks unavailable'));
+      listDeckNames.mockRejectedValueOnce(new Error('Decks unavailable'));
       if (!index) api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, format: 'card' });
       renderAt(path);
       if (index) fireEvent.click(await screen.findByLabelText('Card game'));

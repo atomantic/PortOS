@@ -8,6 +8,7 @@
  */
 
 import { z } from './schema/index.js';
+import { listViewSchema, paginationQuerySchema } from './queryValidation.js';
 import {
   DECK_CARD_ORIENTATIONS, DECK_CARD_SIZE_MAX, DECK_CARD_SIZE_MIN, DECK_KINDS,
   DECK_NAME_MAX, DECK_DESCRIPTION_MAX, DECK_LAYOUT_PROMPT_MAX, DECK_CARD_PROMPT_MAX,
@@ -133,3 +134,5 @@ export const deckParams = z.object({ id: z.uuid() });
 export const cardParams = deckParams.extend({ cardId: z.uuid() });
 
 export const sampleParams = deckParams.extend({ sampleId: z.string().trim().min(1).max(200) });
+
+export const deckListQuerySchema = paginationQuerySchema.extend({ view: listViewSchema.optional() });

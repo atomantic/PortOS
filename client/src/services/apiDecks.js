@@ -16,6 +16,10 @@ const json = (method, body) => ({ method, body: JSON.stringify(body ?? {}) });
 
 export const listDecks = (options) => request('/decks', options);
 
+export const listDeckSummaries = (options) => request('/decks?view=summary', options);
+
+export const listDeckNames = (options) => request('/decks/names', options);
+
 export const getDeck = (id, options) => request(`/decks/${encodeURIComponent(id)}`, options);
 
 export const createDeck = (data, options) => request('/decks', { ...json('POST', data), ...options });

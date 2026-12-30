@@ -12,7 +12,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
-import { emptyQuerySchema, isPaginationRequested, parsePagination, paginationQuerySchema } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   deckAddSampleSchema,
@@ -20,6 +20,7 @@ import {
   deckCardUpdateSchema,
   deckCreateSchema,
   deckGeneratePromptsSchema,
+  deckListQuerySchema,
   deckRenderSchema,
   deckUpdateSchema,
   deckParams,
@@ -51,10 +52,19 @@ const deckId = (req) => validateRequest(deckParams, req.params).id;
 const cardIds = (req) => validateRequest(cardParams, req.params);
 
 router.get('/', asyncHandler(async (req, res) => {
-  const query = validateRequest(paginationQuerySchema, req.query);
-  const { listDecks, listDeckPage } = await decks();
-  if (!isPaginationRequested(query)) return res.json(await listDecks());
-  res.json(await listDeckPage(parsePagination(query, { maxLimit: 500 })));
+  const query = validateRequest(deckListQuerySchema, req.query);
+  const { listDecks, listDeckPage, listDeckSummaries, listDeckSummaryPage } = await decks();
+  const summary = query.view === 'summary';
+  if (!isPaginationRequested(query)) return res.json(await (summary ? listDeckSummaries() : listDecks()));
+  const page = parsePagination(query, { maxLimit: 500 });
+  res.json(await (summary ? listDeckSummaryPage(page) : listDeckPage(page)));
+}));
+
+// Registered ahead of `/:id` so the literal path is not read as a deck id.
+router.get('/names', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listDeckNames } = await decks();
+  res.json(await listDeckNames());
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

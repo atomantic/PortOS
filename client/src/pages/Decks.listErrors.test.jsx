@@ -3,12 +3,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
-  createDeck: vi.fn(), deleteDeck: vi.fn(), listDecks: vi.fn(), listUniverseSummaries: vi.fn(),
+  createDeck: vi.fn(), deleteDeck: vi.fn(), listDeckSummaries: vi.fn(), listUniverseSummaries: vi.fn(),
 }));
 vi.mock('../services/apiDecks.js', () => ({
   createDeck: api.createDeck,
   deleteDeck: api.deleteDeck,
-  listDecks: api.listDecks,
+  listDeckSummaries: api.listDeckSummaries,
 }));
 vi.mock('../services/apiUniverseBuilder.js', () => ({ listUniverseSummaries: api.listUniverseSummaries }));
 vi.mock('../components/ui/Toast');
@@ -18,7 +18,7 @@ import Decks from './Decks';
 describe('Decks universe picker list', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.listDecks.mockResolvedValue([]);
+    api.listDeckSummaries.mockResolvedValue([]);
     api.listUniverseSummaries.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
   });
 
@@ -34,7 +34,7 @@ describe('Decks universe picker list', () => {
 
 it.each([false, true])('retries a failed decks read (has decks: %s)', async (hasDecks) => {
   api.listUniverseSummaries.mockResolvedValue([]);
-  api.listDecks.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(hasDecks ? [{ id: 'deck-1', name: 'Example deck', kind: 'tarot' }] : []);
+  api.listDeckSummaries.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce(hasDecks ? [{ id: 'deck-1', name: 'Example deck', kind: 'tarot' }] : []);
   render(<MemoryRouter><Decks /></MemoryRouter>);
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load decks');
