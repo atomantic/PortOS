@@ -7,12 +7,12 @@
  * its ready-to-paste text instead of a chat message they'll lose.
  */
 
-import { listQuerySchema } from '../lib/humanActionsValidation.js';
+import { listQuerySchema, planKeyParamsSchema } from '../lib/humanActionsValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { humanActionPlanSchema } from '../lib/humanActions.js';
-import { listHumanActions, scheduleHumanActionPlan } from '../services/humanActions.js';
+import { cancelHumanActionPlan, listHumanActions, scheduleHumanActionPlan } from '../services/humanActions.js';
 
 const router = Router();
 
@@ -24,6 +24,11 @@ router.get('/', asyncHandler(async (req, res) => {
 router.post('/plans', asyncHandler(async (req, res) => {
   const plan = validateRequest(humanActionPlanSchema, req.body ?? {});
   res.status(201).json(await scheduleHumanActionPlan(plan));
+}));
+
+router.delete('/plans/:planKey', asyncHandler(async (req, res) => {
+  const { planKey } = validateRequest(planKeyParamsSchema, req.params);
+  res.json(await cancelHumanActionPlan(planKey));
 }));
 
 export default router;
