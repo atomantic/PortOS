@@ -116,7 +116,7 @@ export async function actOnNotificationPullRequest(account, threadId, options, {
 
 /** Pending CI is checked again on the next scheduled run, even without thread activity. */
 export async function automateNotificationPullRequests(account, env, { now = Date.now(), managedApps = managedAppsByRepoKey } = {}) {
-  if (account.mode !== 'autopilot') return { merged: 0, reviews: 0 };
+  if (account.mode !== 'autopilot') return { merged: 0, reviews: 0, refused: 0 };
   const filter = pullRequestAutomationFilter(account.agentRules, 3);
   const { rows } = await query(`SELECT * FROM github_notifications WHERE account_id = $1 AND state = 'open' AND NOT suspect
     AND subject_type = 'PullRequest' AND COALESCE(decision, '') <> 'handed-off'
@@ -126,7 +126,7 @@ export async function automateNotificationPullRequests(account, env, { now = Dat
       OR (evidence->'pullRequestAttempt'->>'at')::timestamptz < gh_updated_at)
     AND (${filter.sql}) ORDER BY (evidence->'pullRequestAttempt'->>'at')::timestamptz ASC NULLS FIRST, gh_updated_at DESC LIMIT 50`,
   [account.id, new Date(now - PR_ATTEMPT_RETRY_MS).toISOString(), ...filter.params]);
-  const counts = { merged: 0, reviews: 0 };
+  const counts = { merged: 0, reviews: 0, refused: 0 };
   const apps = rows.length ? await managedApps() : new Map();
   await mapWithConcurrency(rows, PR_AUTOMATION_CONCURRENCY, async row => {
     const rule = pullRequestAutomationRule(account, row);
@@ -137,8 +137,12 @@ export async function automateNotificationPullRequests(account, env, { now = Dat
       .catch(error => ({ refused: error.code || CODE.ACTION_FAILED }));
     if (result.refused) {
       // Keep the reason bounded and visible; no raw forge output or thread text.
-      await query(`UPDATE github_notifications SET evidence = evidence || jsonb_build_object('pullRequestAttempt', $3::jsonb)
+      const { rowCount } = await query(`UPDATE github_notifications SET evidence = evidence || jsonb_build_object('pullRequestAttempt', $3::jsonb)
         WHERE account_id = $1 AND thread_id = $2`, [account.id, row.thread_id, toPgJson({ action: rule.action, reason: result.refused, at: new Date().toISOString() })]);
+      // A refusal the thread already carries is re-recorded on each retry; only a new
+      // action or reason is news for the open Inbox.
+      const prior = row.evidence?.pullRequestAttempt;
+      if (rowCount && (prior?.action !== rule.action || prior?.reason !== result.refused)) counts.refused += 1;
     } else counts[result.merged ? 'merged' : 'reviews'] += 1;
   });
   return counts;
