@@ -162,20 +162,22 @@ export function killProcessTree(child, signal = 'SIGTERM', { processGroup = fals
   child.kill(signal);
 }
 
+const TERMINATE_GRACE_MS = 5000;
 
 /**
  * Stop a child gracefully with forced escalation: SIGTERM now, SIGKILL after `graceMs` if it has not exited,
  * so a child that ignores SIGTERM (npm wrapper, docker compose) cannot outlive "stopped".
  *
  * Returns a cancel function for the `close`/`error` handler so an exited child never gets a SIGKILL aimed at a
- * reused pid. Windows `killProcessTree` is already `taskkill /F`, so the cancel is a no-op there.
+ * reused pid. A caller that does not wait for the exit uses `terminateInBackground`. Windows `killProcessTree` is
+ * already `taskkill /F`, so the cancel is a no-op there.
  *
  * @param {import('child_process').ChildProcess|{pid: number, kill?: Function}} child
  * @param {{ graceMs?: number, label?: string, processGroup?: boolean }} [opts]
  * @param {boolean} [isWin32] - platform override for tests
  * @returns {() => void} cancel the pending SIGKILL escalation
  */
-export function terminateWithEscalation(child, { graceMs = 5000, label = 'child process', processGroup = false } = {}, isWin32 = IS_WIN32) {
+export function terminateWithEscalation(child, { graceMs = TERMINATE_GRACE_MS, label = 'child process', processGroup = false } = {}, isWin32 = IS_WIN32) {
   killProcessTree(child, 'SIGTERM', { processGroup }, isWin32);
   if (isWin32) return () => {};
   const timer = setTimeout(() => {
@@ -202,6 +204,46 @@ function hasProcessGroup(pid) {
   if (!pid) return false;
   try { return process.kill(-pid, 0); }
   catch (err) { return err.code !== 'ESRCH'; }
+}
+
+const GROUP_EXIT_POLL_MS = 50;
+
+/**
+ * Resolve true once no process remains in the POSIX group, or false at the deadline.
+ *
+ * @param {number|undefined} pid - the group leader's pid; a child that never spawned has no group
+ * @param {number} deadlineMs
+ * @param {{unref?: boolean}} [opts] - `unref` lets the host process exit during the wait
+ * @returns {Promise<boolean>}
+ */
+export function waitForGroupExit(pid, deadlineMs, { unref = false } = {}) {
+  const until = Date.now() + deadlineMs;
+  return new Promise((resolve) => {
+    const poll = () => {
+      if (!hasProcessGroup(pid)) return resolve(true);
+      if (Date.now() >= until) return resolve(false);
+      const timer = setTimeout(poll, GROUP_EXIT_POLL_MS);
+      if (unref) timer.unref?.();
+    };
+    poll();
+  });
+}
+
+/**
+ * `terminateWithEscalation` for a caller that does not wait for the exit: the SIGKILL is cancelled here, when the
+ * child closes or, with `processGroup`, when the group is empty. A group can outlive its leader's `close`, and its
+ * id can be reused once it is empty. The host process can exit during the grace period, which sends no SIGKILL.
+ *
+ * @param {import('child_process').ChildProcess} child
+ * @param {{ graceMs?: number, label?: string, processGroup?: boolean }} [opts]
+ */
+export function terminateInBackground(child, { graceMs = TERMINATE_GRACE_MS, label, processGroup = false } = {}) {
+  const cancelEscalation = terminateWithEscalation(child, { graceMs, label, processGroup });
+  if (!processGroup) {
+    child.once('close', cancelEscalation);
+    return;
+  }
+  void waitForGroupExit(child.pid, graceMs, { unref: true }).then((gone) => { if (gone) cancelEscalation(); });
 }
 
 /**

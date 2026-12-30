@@ -22,11 +22,12 @@
  * lightweight cousin for fire-and-collect prompts.
  */
 
+import { basename } from 'node:path';
 import { resolveSplashHarnessContext } from './splashHarnessLaunch.js';
 import { followsSplashContext, splashHarnessTarget } from './provider/splashHarnessContext.js';
 import { spawn } from './childProcess.js';
 import { buildCliArgs, prepareCliPrompt } from './cliProviderArgs.js';
-import { killProcessTree, guardChildStdin } from './bufferedSpawn.js';
+import { guardChildStdin, terminateInBackground } from './bufferedSpawn.js';
 import { buildCliChildEnv } from './cliChildEnv.js';
 import { modelPinIsOffered } from './localProviderRuntime.js';
 import { providerCatalogListsModel } from './modelPinReconcile.js';
@@ -255,7 +256,7 @@ export function runCliProviderPrompt(args = {}) {
     // `safetyProfile` skips the wrap — see credentialBootstrap.js.
     const { command: spawnCommand, args: wrappedArgs, wrapped } = resolveCliSpawn(provider, provider.command, spawnArgs, childEnv, { safetyProfile });
     // A bootstrap-wrapped child is a supervising WRAPPER, not the harness, so
-    // the timeout kill below has to signal the whole process group or it leaves
+    // `terminate` below has to signal the whole process group or it leaves
     // the harness running past the run (#7496). False for every unwrapped
     // spawn — including the `sandboxed-actions` posture, which is never wrapped.
     const processGroup = needsProcessGroup(wrapped);
@@ -295,12 +296,14 @@ export function runCliProviderPrompt(args = {}) {
       } } } : result);
     };
 
+    // The call settles at once; a child that ignores SIGTERM is killed after the grace period.
+    const terminate = () => terminateInBackground(child, { label: basename(provider.command), processGroup });
     const onAbort = () => {
-      killProcessTree(child, 'SIGTERM', { processGroup });
+      terminate();
       done({ ...cancelled, text: stdout.trim(), stderr, stderrTail: stderrTailOf(stderr) });
     };
     const timer = setTimeout(() => {
-      if (!child.killed) killProcessTree(child, 'SIGTERM', { processGroup });
+      terminate();
       done({ ...(codeReview ? { code: 'REVIEWER_PROCESS_TIMEOUT' } : {}), error: idleWindowMs ? `Provider call inactive for ${idleWindowMs}ms` : `Provider call timed out after ${timeoutMs}ms`, text: stdout.trim(), stderr, stderrTail: stderrTailOf(stderr) });
     }, idleWindowMs ?? timeoutMs);
 
