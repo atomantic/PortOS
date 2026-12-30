@@ -94,7 +94,7 @@ import { getDueTasks, getPerpetualDrainState, recordPerpetualDispatch, recordPer
 import { emitLog } from './cosEvents.js';
 import { storedForm } from '../../lib/cos/cosTaskRows.js';
 import { STITCH_EVALUATION_DELIVERY, applyStitchEvaluationDelivery } from '../../lib/stitchEvaluationTypes.js';
-import { prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
+import { prepareManagedAppImprovementTask, resolveTaskInputHook } from './cosManagedAppPreparation.js';
 import { PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD, queueEligibleImprovementTasks } from './cosImprovementTasks.js';
 
 const APP = { id: 'app-1', name: 'Widget', repoPath: '/repo' };
@@ -140,6 +140,27 @@ it('persists the immutable Stitch delivery at genuine managed-app generation eve
   const dispatchMetadata = structuredClone(persisted.metadata);
   applyStitchEvaluationDelivery(dispatchMetadata);
   expect(dispatchMetadata).toEqual(persisted.metadata);
+});
+it('defers automatic Stitch input checks without recording a fake execution, while only human Run Now bypasses the cooldown', async () => {
+  const recordExecution = vi.fn();
+  const hook = vi.fn(async ({ scheduled }) => scheduled
+    ? { skip: { reason: 'stitch-evaluation-cooldown', recordExecution: false } }
+    : { prompt: 'Manual evaluation' });
+  const schedule = { recordExecution };
+  for (const request of [{}, { onDemand: true, onDemandOrigin: 'agents-done' }, { onDemand: true, onDemandOrigin: 'refill' }]) {
+    getTaskInputHook.mockResolvedValueOnce(hook);
+    expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule, request)).toEqual({ skip: true, deferred: true, reason: 'stitch-evaluation-cooldown' });
+    expect(hook).toHaveBeenLastCalledWith(expect.objectContaining({ scheduled: true }));
+  }
+  expect(recordExecution).not.toHaveBeenCalled();
+  for (const onDemandOrigin of [null, 'user']) {
+    getTaskInputHook.mockResolvedValueOnce(hook);
+    expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule, { onDemand: true, onDemandOrigin })).toMatchObject({ skip: false, hookPrompt: 'Manual evaluation' });
+    expect(hook).toHaveBeenLastCalledWith(expect.objectContaining({ scheduled: false }));
+  }
+  getTaskInputHook.mockResolvedValueOnce(async () => ({ skip: { reason: 'stitch-evaluation-no-selectable-options' } }));
+  expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule)).toEqual({ skip: true });
+  expect(recordExecution).toHaveBeenCalledExactlyOnceWith('stitch-evaluation', APP.id);
 });
 describe('scheduled claim-work pre-selection and server provisioning', () => {
   it('pre-pins, prefetches, and enables server checkout for the top eligible non-epic issue', async () => {

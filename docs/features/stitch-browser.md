@@ -106,7 +106,10 @@ dry-run enabled while checking its decisions. Then configure the **Stitch
 recommendation evaluation** task on that app's Automation page and its provider
 and cadence. Changing mode does not itself enqueue, enable, or run a scheduled
 task. The task is on-demand by default. Changing back to Direct explicitly
-resumes any previously enabled direct schedules.
+resumes any previously enabled direct schedules. Automatic app evaluations wait
+at least two hours after the last finished or held whole-app report, even if
+the provider task was queued much earlier. A deliberate Run Now retains its
+existing behavior; install-wide rate-limit and active-run holds still apply.
 
 Each task gathers a complete current CLI roster and all active insight
 assessment options across that app's loops, screens the complete candidate summaries, comparison axes and insight context (the full implementation plans are fingerprinted for freshness, not transmitted to the model) and evaluates
@@ -144,7 +147,10 @@ settings and native Stitch settings are not changed by an evaluation.
 An agent completion reports validated choice counts; the app Stitch card
 separately reports actual delivery (confirmed, dry-run, held or uncertain)
 and stores the ten most recent app reports with default/alternative/skip
-counts, loop and insight, default and selected rank/title, and reasons.
+counts, loop and insight, default and selected rank/title, and reasons. A held
+selected assessment records its checked delivery failure separately from the
+model rationale; remaining selections are marked not checked, not falsely
+reported as independently failed Starts.
 A confirmed task creation is not a guarantee that a PR opened or merged.
 No app evaluation or report is federated; configure live mode only on the
 installation that owns the Starts.

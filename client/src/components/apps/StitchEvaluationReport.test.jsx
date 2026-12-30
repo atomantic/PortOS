@@ -58,6 +58,15 @@ describe('Stitch evaluation report', () => {
     expect(screen.getByText('Reason: Native mode active')).toBeInTheDocument();
   });
 
+  it('shows a held assessment’s delivery failure separately from the model rationale and unattempted peers', () => {
+    show({ lastResult, lastDecisions: [
+      decision('first', 'alternative', 'held', { deliveryReason: 'Browser navigation timed out.' }),
+      decision('next', 'default', 'held', { deliveryReason: 'Not checked because a preceding assessment was held.' }),
+    ] });
+    expect(screen.getByText('Reason: Reason first')).toBeInTheDocument();
+    expect(screen.getByText('Delivery: Browser navigation timed out.')).toBeInTheDocument();
+    expect(screen.getByText('Delivery: Not checked because a preceding assessment was held.')).toBeInTheDocument();
+  });
   it('shows an invalid latest report without attaching old decisions, with history accessible on deliberate selection', () => {
     const previous = { ...lastResult, policy: 'balanced', id: 'previous', decisions: [decision('legacy-alt', 'alternative', 'started')] };
     const invalid = { at: '2026-01-03T00:00:00Z', outcome: 'invalid', message: 'Invalid model output', policy: 'conservative' };

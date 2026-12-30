@@ -1,10 +1,10 @@
 /**
- * Clock slots that a `runAfter` dependency blocked.
+ * Clock slots that a dependency or a local admission check blocked.
  *
  * A cron slot is due only during its own minute and a missed one is never
  * replayed. A slot refused by a running dependency is an exception:
  * `heldSlotAt` on that scope's execution record keeps it due until the
- * dependencies finish or the task's next slot replaces it. A clock drain whose
+ * dependencies finish, the evaluator cooldown clears, or the task's next slot replaces it. A clock drain whose
  * next hop is refused holds the slot that started it the same way. Provisional
  * scheduled claim preflight also uses the held slot so a late CPU hold or an
  * interrupted process during preflight cannot consume the occurrence. Once the
@@ -13,6 +13,7 @@
  */
 
 import { shouldContinuePerpetualDrain, shouldRunTask } from '../taskScheduleEvaluator.js';
+import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { ensureExecutionRecord, resolveExecutionRecord, updateSchedule } from '../taskScheduleStore.js';
 
 /**
@@ -53,5 +54,23 @@ export async function settleCheckedSlots({ released, skipped }, now) {
       changed = true;
     }
     return { result: changed, changed };
+  });
+}
+
+/** Preserve a due clock occurrence refused by the app evaluator's local
+ * completion cooldown. Re-evaluate the original tick under the schedule write
+ * lock: a concurrent successful dispatch or edited schedule wins. */
+export async function holdDeferredEvaluationSlot(taskType, appId, { now, hasActiveTask }) {
+  return updateSchedule(async schedule => {
+    const current = await shouldRunTask(taskType, appId, { schedule, now, hasActiveTask });
+    const slotAt = current.heldSlotAt ?? current.blockedSlotAt
+      ?? (current.reason === TASK_READINESS_REASON.CRON_DUE ? current.nextRunAt : null);
+    if (!slotAt) return { result: false, changed: false };
+    const record = ensureExecutionRecord(schedule, taskType, appId);
+    if (record.heldSlotAt === slotAt) return { result: true, changed: false };
+    // Never resurrect an occurrence already consumed by a concurrent run.
+    if (Date.parse(record.lastRun) >= Date.parse(slotAt) || Date.parse(record.heldSlotAt) > Date.parse(slotAt)) return { result: false, changed: false };
+    record.heldSlotAt = slotAt;
+    return { result: true, changed: true };
   });
 }

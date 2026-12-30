@@ -27,7 +27,7 @@ describe('Stitch scheduled task input and output boundary', () => {
     const collect = vi.fn(async () => ({ commit, files: [{ path: 'GOALS.md', content: 'Keep documentation concise' }], omitted: 0 }));
     const prepare = vi.fn(async () => snapshot);
     const input = await buildTaskInput({ app }, { prepare, screen, collect });
-    expect(prepare).toHaveBeenCalledExactlyOnceWith(app.id);
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(app.id, { scheduled: false });
     expect(screen).toHaveBeenCalledTimes(1);
     expect(screen.mock.calls[0][0]).toMatchObject({ source: 'stitch-recommendation', policy: { classifierMode: 'required' } });
     expect(collect).toHaveBeenCalledExactlyOnceWith(app.repoPath, snapshot.cohort);
@@ -45,6 +45,18 @@ describe('Stitch scheduled task input and output boundary', () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it('forwards automatic cooldown deferral without screening, collecting, or advancing the report', async () => {
+    const skip = { reason: 'stitch-evaluation-cooldown', recordExecution: false, until: '2026-01-01T12:00:00Z' };
+    const prepare = vi.fn(async () => ({ skip }));
+    const screen = vi.fn();
+    const collect = vi.fn();
+    const record = vi.fn();
+    expect(await buildTaskInput({ app, scheduled: true }, { prepare, screen, collect, record })).toEqual({ skip });
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(app.id, { scheduled: true });
+    expect(screen).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
   it('records nonempty but entirely ineligible cohorts without screening or invoking a model', async () => {
     const screen = vi.fn();
     const collect = vi.fn();
