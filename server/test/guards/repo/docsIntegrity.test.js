@@ -18,6 +18,7 @@ const readDoc = (file) => readText(join(REPO_ROOT, file));
 const git = (...args) => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 const AGENT_FILES = trackedFiles(REPO_ROOT, ['AGENTS.md', '*/AGENTS.md']);
+const CLAUDE_FILES = trackedFiles(REPO_ROOT, ['CLAUDE.md', '*/CLAUDE.md']);
 const TRACKED = trackedFiles(REPO_ROOT);
 const TRACKED_SET = new Set(TRACKED);
 
@@ -41,14 +42,13 @@ const DOCS = TRACKED.filter((file) => /^docs\/.*\.md$/.test(file));
 // gitignored runtime state (`data/`) and the `lib/slashdo` submodule (a separate
 // upstream repo, not ours to police) drop out for free.
 
-/** Every directory that carries the pair. Adding a nested one? Add it here. */
-const INSTRUCTION_DIRS = [
-  '.',
-  'client/src',
-  'client/src/components/dashboard',
-  'server',
-  'server/lib/aiToolkit',
-];
+/** Derive sorted unique POSIX directories from tracked AGENTS.md and CLAUDE.md paths. */
+function instructionDirsFromFiles(agentFiles, claudeFiles) {
+  return [...new Set([...agentFiles, ...claudeFiles].map((file) => posix.dirname(file)))].sort();
+}
+
+/** Every directory that carries a tracked AGENTS.md or CLAUDE.md file. */
+const INSTRUCTION_DIRS = instructionDirsFromFiles(AGENT_FILES, CLAUDE_FILES);
 
 // An absolute 90% line failed concurrent branches: two edits that each fit
 // under it merged separately and broke main (five branches on 2026-11-15). The
@@ -114,15 +114,29 @@ describe('agent-instructions files (#4852)', () => {
     expect(TRACKED).toContain('.agents/skills/portos-file-issue/SKILL.md');
   });
 
-  it('every location has a real AGENTS.md and a real CLAUDE.md holding only the import', () => {
-    for (const dir of INSTRUCTION_DIRS) {
-      const agentsPath = join(REPO_ROOT, dir, 'AGENTS.md');
-      const bridgePath = join(REPO_ROOT, dir, 'CLAUDE.md');
+  it('derives sorted unique instruction directories from root, nested, and unpaired files', () => {
+    expect(instructionDirsFromFiles(
+      ['only-agents/AGENTS.md', 'AGENTS.md', 'a/b/c/AGENTS.md'],
+      ['only-claude/CLAUDE.md', 'CLAUDE.md', 'a/b/c/CLAUDE.md'],
+    )).toEqual(['.', 'a/b/c', 'only-agents', 'only-claude']);
+  });
 
-      expect(lstatSync(agentsPath).isFile(), `${dir}/AGENTS.md must be a regular file`).toBe(true);
-      expect(lstatSync(bridgePath).isFile(), `${dir}/CLAUDE.md must be a regular file`).toBe(true);
-      expect(readText(agentsPath).trim().length, `${dir}/AGENTS.md must carry content`).toBeGreaterThan(0);
-      expect(readText(bridgePath), `${dir}/CLAUDE.md must be exactly the @AGENTS.md import`).toBe(IMPORT_BODY);
+  it('every location has a real AGENTS.md and a real CLAUDE.md holding only the import', () => {
+    expect(INSTRUCTION_DIRS, 'detector self-check: root instruction dir must be discovered').toContain('.');
+    expect(INSTRUCTION_DIRS, 'detector self-check: nested instruction dir must be discovered').toContain('scripts/ml');
+
+    for (const dir of INSTRUCTION_DIRS) {
+      const agentsRel = posix.join(dir, 'AGENTS.md');
+      const bridgeRel = posix.join(dir, 'CLAUDE.md');
+      const agentsPath = join(REPO_ROOT, agentsRel);
+      const bridgePath = join(REPO_ROOT, bridgeRel);
+
+      expect(TRACKED_SET.has(agentsRel), `${agentsRel} must be tracked in Git`).toBe(true);
+      expect(TRACKED_SET.has(bridgeRel), `${bridgeRel} must be tracked in Git`).toBe(true);
+      expect(lstatSync(agentsPath).isFile(), `${agentsRel} must be a regular file`).toBe(true);
+      expect(lstatSync(bridgePath).isFile(), `${bridgeRel} must be a regular file`).toBe(true);
+      expect(readText(agentsPath).trim().length, `${agentsRel} must carry content`).toBeGreaterThan(0);
+      expect(readText(bridgePath), `${bridgeRel} must be exactly the @AGENTS.md import`).toBe(IMPORT_BODY);
     }
   });
 
