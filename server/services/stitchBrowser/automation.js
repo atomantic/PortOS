@@ -105,7 +105,9 @@ const stitchActivity = admittedRenderMap('stitch-browser', { noun: 'Stitch opera
 export function reserveStitchActivity(activity = stitchActivity) {
   const key = randomUUID();
   activity.set(key, true);
-  return () => activity.release(key);
+  const release = () => activity.release(key);
+  release.run = fn => activity.run(key, fn);
+  return release;
 }
 const noopRelease = async () => {};
 const maintenanceDetail = 'PortOS is draining for maintenance. Wait for the update to finish before running Stitch again.';

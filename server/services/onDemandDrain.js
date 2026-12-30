@@ -17,16 +17,17 @@
  * instead of clearing them (#3294, #6618).
  */
 
-import { STITCH_EVALUATION_TASK_TYPE } from '../lib/stitchEvaluationTypes.js';
+import { STITCH_EVALUATION_TASK_TYPE, stitchOnDemandTaskId } from '../lib/stitchEvaluationTypes.js';
 import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 
 import { emitLog } from './cos/cosEvents.js';
 import { isRefillRequest, isUserOriginRequest } from './taskScheduleConstants.js';
-import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs } from './onDemandHandoff.js';
+import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs, isDurableStitchRequest, matchesOnDemandHandoffTask, requeueStitchOnDemandRequest, bindStitchOnDemandTask } from './onDemandHandoff.js';
+import { isMaintenanceHold } from '../lib/maintenanceAdmission.js';
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
 import { markAppReviewCooldown, bindAppReviewAgent } from './appActivity.js';
-import { isManualOnDemandRequest, onDemandRequestMetadata, stepProvenance } from '../lib/scheduledStepOrigin.js';
+import { isManualOnDemandRequest, onDemandRequestMetadata } from '../lib/scheduledStepOrigin.js';
 import { addTask, reviveBlockedTask } from './cos/cosTaskStore.js';
 import { cardIdForRequest, finishPreflightCard, finishPreflightDispatch, reportPreflightStep, startPreflightCard } from './preflightTaskCard.js';
 import { beginPreflightActivity } from './preflightActivity.js';
@@ -91,7 +92,7 @@ async function prepareInstallRequestTask({ request, state, lane, taskScheduleMod
 }
 
 async function acquireQueuedRequest(queuedRequest, taskScheduleMod) {
-  if (queuedRequest.burn) {
+  if (queuedRequest.burn || isDurableStitchRequest(queuedRequest)) {
     const claim = await claimOnDemandRequest(queuedRequest.id);
     return { claim, request: claim?.request };
   }
@@ -123,7 +124,12 @@ async function dropRequest(queuedRequest, apps, taskScheduleMod, level, reason, 
 async function persistOrReviveTask(task, request, claim, addTaskOptions, activity) {
   // Stamp provenance before addTask so a blocked twin inherits it on revival
   // and any continuing perpetual drain can decide which lane to use.
-  task.metadata = { ...(task.metadata || {}), ...onDemandRequestMetadata(request) };
+  task.metadata = { ...(task.metadata || {}), ...onDemandRequestMetadata(request), ...(isDurableStitchRequest(request) ? { stitchOnDemandRequestId: request.id } : {}) };
+  if (isDurableStitchRequest(request)) {
+    const intendedTaskId = stitchOnDemandTaskId(request.id);
+    if (claim?.intendedTaskId !== intendedTaskId) throw new Error('Stitch request is missing its intended task receipt');
+    task.id = intendedTaskId;
+  }
   // The dequeue engine can exclude a completing task from duplicate detection
   // because agent:completed fires before its status is committed.
   const persisted = await addTask(task, 'internal', { raw: true, ...addTaskOptions, suppressDequeue: true });
@@ -132,8 +138,19 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
     activity.acceptedTaskId = persisted?.id || task.id;
     return { outcome: 'dispatch', spawnTask: task };
   }
+  if (isDurableStitchRequest(request) && persisted.id === task.id) {
+    if (!matchesOnDemandHandoffTask(persisted, request)) throw new Error('Stitch intended task identity conflicts with another row');
+    activity.acceptedTaskId = persisted.id;
+    return { outcome: 'duplicate', existingTask: persisted };
+  }
   if (persisted.status === 'blocked') {
-    // Explicit Run resumes a failure-blocked twin (#2614).
+    if (isDurableStitchRequest(request) && (persisted.metadata?.analysisType !== STITCH_EVALUATION_TASK_TYPE
+      || persisted.metadata?.app !== request.appId)) throw new Error('Stitch blocked task identity conflicts with another task type or app');
+    // Explicit Run resumes a failure-blocked twin (#2614). Record the exact
+    // alternate row before it can be revived or escape the working set.
+    if (isDurableStitchRequest(request) && !await bindStitchOnDemandTask(claim, persisted.id)) {
+      throw new Error('Stitch request lost its task revival receipt');
+    }
     const stored = await reviveBlockedTask(persisted.id, { priority: task.priority, metadata: task.metadata }, 'internal', { suppressDequeue: true });
     if (stored?.error || stored?.statusChanged) return { outcome: 'held' };
     activity.acceptedTaskId = stored?.id || persisted.id;
@@ -141,7 +158,7 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
     const spawnTask = isLegacyDeepAudit(task.metadata) ? stored : { ...task, id: persisted.id };
     return { outcome: 'revived', spawnTask, revivedTaskId: persisted.id };
   }
-  if (!claim || stepProvenance(persisted.metadata).requestId === request.id) {
+  if (!claim || matchesOnDemandHandoffTask(persisted, request)) {
     activity.acceptedTaskId = persisted.id;
   }
   return { outcome: 'duplicate', existingTask: persisted };
@@ -192,6 +209,11 @@ async function processClaimedRequest(request, claim, activity, {
     : await prepareInstallRequestTask({ request, state, lane, taskScheduleMod, generateSelfImprovementTaskForType });
 
   if (!task && request.taskType === STITCH_EVALUATION_TASK_TYPE && skip?.gate === 'stitch-evaluation-deferred') {
+    if (isDurableStitchRequest(request) && claim) {
+      activity.deferClaim = true;
+      await reportPreflightStep(cardId, 'prepare', { detail: 'Stitch preparation is temporarily held. This request stays queued.' });
+      return;
+    }
     // An automated one-shot is not a clock occurrence. Settle it explicitly
     // as not dispatched; the app's independent schedule owns the next check.
     activity.refusalReason = 'Stitch evaluation is held by the app cooldown or an active batch. No evaluation was dispatched.';
@@ -382,11 +404,22 @@ export async function drainOnDemandRequests(ctx, adapter) {
     // while paced read-only browser rank discovery runs outside this drain.
     // Do not acquire, record execution, or create a replacement trigger yet.
     let endStitchHandoff = () => {};
+    let releaseStitchActivity = null;
     if (queuedRequest.taskType === STITCH_EVALUATION_TASK_TYPE && targetApp && isUserOriginRequest(queuedRequest)) {
-      const { preflightStitchEvaluationRequest, beginStitchManualRankHandoff } = await import('./stitchBrowser/automation.js');
+      const { preflightStitchEvaluationRequest, beginStitchManualRankHandoff, reserveStitchActivity } = await import('./stitchBrowser/automation.js');
       if (await preflightStitchEvaluationRequest(targetApp.id)) {
         await openCard(queuedRequest, apps);
         await reportPreflightStep(queuedCardId, 'prepare', { detail: 'Waiting for verified Stitch recommendation evidence or the current app evaluation to finish. This request stays queued.' });
+        continue;
+      }
+      // A ready preflight is not itself a maintenance reservation. Admit the
+      // entire claim -> classifier/context -> durable task handoff before
+      // removing the owner's request. Nested Stitch reads inherit this fence.
+      try { releaseStitchActivity = reserveStitchActivity(); }
+      catch (error) {
+        if (!isMaintenanceHold(error)) throw error;
+        await openCard(queuedRequest, apps);
+        await reportPreflightStep(queuedCardId, 'prepare', { detail: 'Waiting for PortOS maintenance to finish. This request stays queued.' });
         continue;
       }
       endStitchHandoff = beginStitchManualRankHandoff(targetApp.id);
@@ -399,13 +432,18 @@ export async function drainOnDemandRequests(ctx, adapter) {
       acceptedTaskId: null,
       handoffAttempted: false,
       refusalReason: null,
+      deferClaim: false,
     };
     let claim = null;
     let request = null;
     let preparationFailed = false;
     try {
       ({ claim, request } = await acquireQueuedRequest(queuedRequest, taskScheduleMod));
-      if (request) await processClaimedRequest(request, claim, activity, requestContext);
+      if (request) {
+        const prepare = () => processClaimedRequest(request, claim, activity, requestContext);
+        if (releaseStitchActivity) await releaseStitchActivity.run(prepare);
+        else await prepare();
+      }
     } catch (error) {
       preparationFailed = true;
       if (request) await finishPreflightCard(cardIdForRequest(request), {
@@ -415,9 +453,14 @@ export async function drainOnDemandRequests(ctx, adapter) {
       });
       throw error;
     } finally {
-      activity.endPreflight();
-      endStitchHandoff();
-      if (claim) await settleClaim(claim, activity, preparationFailed);
+      try {
+        if (claim && activity.deferClaim) await requeueStitchOnDemandRequest(claim);
+        else if (claim) await settleClaim(claim, activity, preparationFailed);
+      } finally {
+        activity.endPreflight();
+        endStitchHandoff();
+        await releaseStitchActivity?.();
+      }
     }
   }
 

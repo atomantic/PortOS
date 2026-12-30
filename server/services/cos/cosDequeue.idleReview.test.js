@@ -79,7 +79,7 @@ vi.mock('../appActivity.js', async (importActual) => ({
 }));
 // This suite exercises ordinary manual/idle admission; durable quota and
 // maintenance handoffs are exercised by onDemandDrain.test.js.
-vi.mock('../onDemandHandoff.js', () => ({ reconcileOnDemandHandoffs: async () => {} }));
+vi.mock('../onDemandHandoff.js', async importOriginal => ({ ...(await importOriginal()), reconcileOnDemandHandoffs: async () => {} }));
 vi.mock('../taskSchedule.js', async (importActual) => ({
   ...(await importActual()),
   loadSchedule: async () => ({ tasks: { 'code-quality': { enabled: true } } }),

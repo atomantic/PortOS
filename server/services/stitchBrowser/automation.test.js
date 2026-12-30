@@ -856,6 +856,23 @@ describe('app-wide scheduled evaluator', () => {
     return { admission, beginOperation: () => reserveStitchActivity(activity) };
   }
 
+  it('fences the prepared-rank to durable-model handoff even after a nested read has released', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    const releaseHandoff = beginOperation();
+    let update;
+    await releaseHandoff.run(async () => {
+      update = admission.deferredUpdate.request();
+      expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+      const releaseNested = beginOperation();
+      try {
+        expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+      } finally { await releaseNested(); }
+      expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    });
+    await releaseHandoff();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+  });
+
   it('fences automatic update during post-model browser delivery, even with zero active CoS agents', async () => {
     const { admission, beginOperation } = realActivityGate();
     await setupEvaluation(false, { beginOperation });

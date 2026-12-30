@@ -83,8 +83,8 @@ export async function resetOrphanedTasks({ bootRecovery = false } = {}) {
   const processOrphanedTasks = async (tasks) => {
     for (const task of tasks) {
       if (isPreflightCard(task)) {
-        if (isStalePreflightCard(task)) {
-          const closed = await closeStalePreflightCard(task).catch(error => {
+        if (bootRecovery || isStalePreflightCard(task)) {
+          const closed = await closeStalePreflightCard(task, Date.now(), { bootRecovery }).catch(error => {
             emitLog('warn', `Unable to verify stale preflight ownership: ${error.message}`, { taskId: task.id });
             return false;
           });

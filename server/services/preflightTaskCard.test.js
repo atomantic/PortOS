@@ -198,6 +198,31 @@ describe('preflightTaskCard', () => {
     expect.objectContaining({ expectedStatus: 'in_progress', expectedTask: expect.objectContaining({ metadata: task.metadata }) }));
   });
 
+  it('boot recovery closes a fresh orphan card but preserves a queued or claimed request', async () => {
+    const { createPreflightState } = await import('../lib/preflightPlan.js');
+    const preflight = createPreflightState({ requestId: 'demand-1', taskType: 'stitch-evaluation', appId: 'portos' });
+    const task = { ...cardFor(preflight), status: 'in_progress', description: 'Preparing', priority: 'HIGH',
+      metadata: { preflight, machineLocal: true } };
+    getTaskById.mockResolvedValue(task);
+    expect(await closeStalePreflightCard(task)).toBe(false);
+    schedule.value = { onDemandRequests: [{ id: 'demand-1' }] };
+    expect(await closeStalePreflightCard(task, Date.now(), { bootRecovery: true })).toBe(false);
+    schedule.value = { onDemandHandoffs: { 'demand-1': { status: 'preparing' } } };
+    expect(await closeStalePreflightCard(task, Date.now(), { bootRecovery: true })).toBe(false);
+    schedule.value = { onDemandHandoffs: { 'demand-1': { status: 'accepted', request: {
+      id: 'demand-1', appId: 'portos', taskType: 'stitch-evaluation'
+    }, taskId: 'sys-accepted' } } };
+    expect(await closeStalePreflightCard(task, Date.now(), { bootRecovery: true })).toBe(true);
+    expect(updateTask).toHaveBeenLastCalledWith(task.id, expect.objectContaining({
+      metadata: expect.objectContaining({ preflight: expect.objectContaining({ outcome: 'handed-off', resultTaskId: 'sys-accepted' }) }),
+    }), 'internal', expect.anything());
+    schedule.value = {};
+    expect(await closeStalePreflightCard(task, Date.now(), { bootRecovery: true })).toBe(true);
+    expect(updateTask).toHaveBeenLastCalledWith(task.id, expect.objectContaining({
+      metadata: expect.objectContaining({ preflight: expect.objectContaining({ outcome: 'interrupted' }) }),
+    }), 'internal', expect.anything());
+  });
+
   it('retains legacy/remote cards and ambiguous queue or handoff evidence', async () => {
     const { createPreflightState } = await import('../lib/preflightPlan.js');
     const preflight = createPreflightState({ requestId: 'demand-1', taskType: 'pr-reviewer' });
