@@ -44,6 +44,11 @@ const reasons = {
 };
 const sameCandidate = (a, b) => a && b && ['itemId', 'insightId', 'insightTitle', 'solutionTitle'].every(k => a[k] === b[k]);
 const nowIso = now => new Date(now()).toISOString();
+// The final recorded outcome may be much later than the start of a cohort.
+// A newer attempt or reserved Start protects the cadence after a crash before
+// its outcome was recorded; no receipt is required for a never-run loop.
+const lastCheckAt = entry => Math.max(0, ...[entry.lastAttemptAt, entry.lastResult?.at, entry.lastStart?.at]
+  .filter(Boolean).map(at => Date.parse(at)));
 const getFeature = () => isInstanceFeatureEnabled(STITCH_FEATURE_ID);
 const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) => emitToOperators('stitch-browser:changed', {}));
 
@@ -403,9 +408,12 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (checking || running || !await feature()) return;
     checking = true;
     try {
-      const entries = (await store.read()).entries.filter(entry => entry.enabled && (!entry.lastAttemptAt || now() - Date.parse(entry.lastAttemptAt) >= entry.intervalMinutes * CHECK_MS));
-      entries.sort((a, b) => (a.lastAttemptAt || '').localeCompare(b.lastAttemptAt || ''));
-      const entry = entries[0];
+      const currentTime = now();
+      const entries = (await store.read()).entries.filter(entry => entry.enabled)
+        .map(entry => ({ entry, at: lastCheckAt(entry) }))
+        .filter(({ entry, at }) => !at || currentTime - at >= entry.intervalMinutes * CHECK_MS)
+        .sort((a, b) => a.at - b.at);
+      const entry = entries[0]?.entry;
       if (entry) await run(entry, { dryRun: entry.dryRun, scheduled: true });
     } finally { checking = false; }
   }

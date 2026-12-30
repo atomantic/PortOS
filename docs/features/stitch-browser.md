@@ -60,8 +60,12 @@ repository; future checks can reconcile an exact positive task-created response.
 PortOS never retries an uncertain assessment or dismisses unexpected dialogs.
 Inspect recent activity, and use Stitch's own web UI to investigate a held or
 uncertain result. Login, layout, incomplete/ambiguous metadata, and rate-limit
-failures are surfaced in audit history. The configured interval applies to
-subsequent automatic checks; manual dry checks do not start tasks.
+failures are surfaced in audit history. Each loop waits its configured interval
+(two hours by default) after the latest recorded check outcome, including held
+or uncertain outcomes. If a run was interrupted, its newer recorded attempt or
+Start is used instead. Manual dry checks reset this interval but do not start
+tasks. Confirmation that a Stitch task was created is not confirmation that
+its pull request has opened.
 
 The machine-local configuration, bounded audit history, and attempted assessment
 IDs are preserved in the local protected store; they are not synced to peers or
