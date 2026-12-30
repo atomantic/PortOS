@@ -303,7 +303,8 @@ export const stripKey = (entry) => {
 /**
  * The PATCH body for a timeline save. Lanes are sent whole — the server
  * replaces each lane it receives — and `_key`s are stripped so they never
- * reach the persisted project.
+ * reach the persisted project. `supportsAttachments` tells the server that this page keeps attached
+ * overlays and sounds attached; without it, a save over them is refused.
  */
 export const timelinePatch = ({ segments, overlays, audio }) => ({
   segments: (segments || []).map(stripKey),
@@ -312,6 +313,7 @@ export const timelinePatch = ({ segments, overlays, audio }) => ({
     clipVolume: audio?.clipVolume == null ? 1 : audio.clipVolume,
     tracks: (audio?.tracks || []).map(stripKey),
   },
+  supportsAttachments: true,
 });
 
 /** Stable dnd/React identity for a lane entry. Never persisted. */

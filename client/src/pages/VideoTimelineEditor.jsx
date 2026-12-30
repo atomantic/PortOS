@@ -13,6 +13,8 @@ import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import FitMusicToCut from '../components/media/FitMusicToCut';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
+import VideoTimelineAttachment from '../components/media/VideoTimelineAttachment';
+import VideoTimelineAttachmentConfirm from '../components/media/VideoTimelineAttachmentConfirm';
 import useSourceMonitor from '../components/media/useSourceMonitor.js';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
@@ -44,7 +46,7 @@ function TimelineProjectEditor({ projectId }) {
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
     setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane: removeEntry, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
-    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save, sourceEdit,
+    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, entryName, attachmentEdit, save, sourceEdit,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
@@ -80,8 +82,8 @@ function TimelineProjectEditor({ projectId }) {
   // The pressed button goes away with the entry, or with its fields in the inspector. The keyboard stays at the lanes.
   const removeFromLane = useCallback((lane, key) => {
     const focused = document.activeElement;
+    if (removeEntry(lane, key) === false) return;
     if (inspectorRef.current?.contains(focused) || focused.closest('[data-entry-key]')) focusGroup(document.getElementById('timeline-lanes'));
-    removeEntry(lane, key);
   }, [removeEntry]);
   const renderButtonRef = useSwapFocus(unchanged || !!renderJobId);
 
@@ -138,8 +140,7 @@ function TimelineProjectEditor({ projectId }) {
   const moveClip = (delta, held) => {
     // The preview and the lanes follow the clip to its new place, and back.
     const select = { ...selection, show: true, inPlace: true };
-    moveSegment(clipIndex, clipIndex + delta, { select, held });
-    setSelection(select);
+    moveSegment(clipIndex, clipIndex + delta, { select, held, onApplied: () => setSelection(select) });
   };
 
   const ready = !loading && !error && !!project;
@@ -357,6 +358,9 @@ function TimelineProjectEditor({ projectId }) {
                 onCancel={dismissUnchanged}
               />
             )}
+            {attachmentEdit.pending && (
+              <VideoTimelineAttachmentConfirm pending={attachmentEdit.pending} entryName={entryName} onApply={attachmentEdit.apply} onCancel={attachmentEdit.cancel} />
+            )}
           </>
         )}
         {/* Each side rail and gap needs to fit alongside a 480px workspace. */}
@@ -405,6 +409,9 @@ function TimelineProjectEditor({ projectId }) {
               bedName={bedName}
               isSegmentMissing={isSegmentMissing}
               playheadRef={playheadRef}
+              linkPanel={selected && selection.lane !== 'segment' && (
+                <VideoTimelineAttachment key={`attachment-${selected._key}`} lane={selection.lane} entry={selected} segments={playSegments} playheadRef={playheadRef} entryName={entryName} patchLane={patchLane} />
+              )}
               patchLane={patchLane}
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}

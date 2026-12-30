@@ -21,7 +21,7 @@ function setup({ clip = take, options, apply = vi.fn(async () => null) } = {}) {
     plan: vi.fn((mode, source, playheadSec) => {
       const plan = planSourceEdit({ mode, source, playheadSec, segments: lanes.segments, metaFor: () => placed });
       return plan.reason ? plan : {
-        ...plan, split: plan.split && 'Harbor', replaced: plan.replaced.map(({ sec }) => ({ name: 'Harbor', sec })), sync: insertSyncImpact(lanes, plan.startSec),
+        ...plan, split: plan.split && 'Harbor', replaced: plan.replaced.map(({ sec }) => ({ name: 'Harbor', sec })), sync: insertSyncImpact(lanes, plan.startSec), attached: { moved: 0, asked: 0 },
       };
     }),
     apply,
@@ -223,4 +223,58 @@ it('shows the frame Match Frame asked for, again once the file has loaded', () =
   video.currentTime = 0;
   fireEvent.loadedMetadata(video);
   expect(video.currentTime).toBeCloseTo(3 + 0.5 / 24, 9);
+});
+
+const SRT = '1\n00:00:02,020 --> 00:00:03,500\nbut as sophisticated\n\n2\n00:00:03,600 --> 00:00:05,010\nas these systems\n';
+const openDialogue = () => fireEvent.click(screen.getByText('Search dialogue'));
+const attachCaptions = async () => {
+  openDialogue();
+  await userEvent.upload(screen.getByLabelText('Attach caption file'), new File([SRT], 'talk.srt'));
+  return screen.findByRole('searchbox', { name: 'Words spoken' });
+};
+
+it('marks a phrase that runs across two captions on whole frames, and leaves the cut alone', async () => {
+  const { video, sourceEdit } = setup();
+  await userEvent.type(await attachCaptions(), 'Sophisticated, as these');
+  await userEvent.click(button('Seek to 0:02.02'));
+  expect(video.currentTime).toBeCloseTo(2 + 0.5 / 24, 9);
+  expect(marks()).toEqual([null, null]);
+
+  seekTo(0);
+  await userEvent.click(button('Mark range 0:02.02 to 0:05.01'));
+  expect(marks()).toEqual([2, 121 / 24]);
+  expect(video.currentTime).toBeCloseTo(2 + 0.5 / 24, 9);
+  expect(screen.getByText('Range 3.04s')).toBeInTheDocument();
+  expect(sourceEdit.plan).not.toHaveBeenCalled();
+  expect(sourceEdit.apply).not.toHaveBeenCalled();
+});
+
+it('keeps its shortcuts out of the dialogue search field', async () => {
+  setup();
+  const field = await attachCaptions();
+  await userEvent.type(field, 'jkl io,.');
+  expect(field).toHaveValue('jkl io,.');
+  expect(marks()).toEqual([null, null]);
+  expect(button('Play source')).toBeInTheDocument();
+});
+
+it('drops the words, the matches and the caption file with the take they belong to', async () => {
+  setup();
+  await userEvent.type(await attachCaptions(), 'these systems');
+  expect(screen.getByRole('list', { name: 'Dialogue matches' })).toBeInTheDocument();
+  act(() => monitor.openSource({ ...take, id: 'take-2', filename: 'take 2.mp4' }));
+  openDialogue();
+  expect(screen.getByText(/This source has no captions/)).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Dialogue matches' })).toBeNull();
+  expect(screen.queryByRole('searchbox')).toBeNull();
+});
+
+it('searches the captions a take already has, and marks nothing in a file that did not load', async () => {
+  const { video } = setup({ clip: { ...take, captionCues: [{ start: 1, end: 2, text: 'Cast off' }] } });
+  openDialogue();
+  expect(screen.queryByLabelText('Attach caption file')).toBeNull();
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Words spoken' }), 'cast off');
+  expect(button('Mark range 0:01.00 to 0:02.00')).toBeEnabled();
+  fireEvent.error(video);
+  expect(button('Mark range 0:01.00 to 0:02.00')).toBeDisabled();
 });

@@ -276,8 +276,11 @@ it('opens the take behind the picture on screen at its frame, and says why a sti
   expect(props.cutSegment).not.toHaveBeenCalled();
 });
 
+// The page runs the last argument when the cut is made, which can wait for a question about attached sounds.
+const applyAtOnce = (_key, _clips, _what, onApplied) => onApplied();
+
 it('cuts the clip in the preview at the picture on screen, and says why a button is off', () => {
-  const props = fixture();
+  const props = { ...fixture(), cutSegment: vi.fn(applyAtOnce) };
   render(<VideoTimelineWorkspace {...props} />);
   const button = (name) => screen.getByRole('button', { name });
   const slider = screen.getByRole('slider', { name: 'Playhead position' });
@@ -291,7 +294,7 @@ it('cuts the clip in the preview at the picture on screen, and says why a button
   // One second into the clip, which starts at 2 s and plays its source from 3 s.
   seekTo(3);
   fireEvent.click(button('End here'));
-  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 3, outSec: 3 + 25 / 24 })], 'end change');
+  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 3, outSec: 3 + 25 / 24 })], 'end change', expect.any(Function));
   expect(slider).toHaveValue('3');
 
   fireEvent.click(button('Split'));
@@ -300,7 +303,7 @@ it('cuts the clip in the preview at the picture on screen, and says why a button
 
   // The playhead follows the picture to the clip's new start.
   fireEvent.click(button('Start here'));
-  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 4, outSec: 5 })], 'start change');
+  expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 4, outSec: 5 })], 'start change', expect.any(Function));
   expect(slider).toHaveValue('2');
 });
 
@@ -525,6 +528,7 @@ it('evaluates cutClip against live playheadRef.current when clicking Split durin
   const fullClip = { _key: 'clip', type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4, volume: 1 };
   const props = {
     ...fixture(),
+    cutSegment: vi.fn(applyAtOnce),
     lanes: { segments: [fullClip], overlays: [], audio: { clipVolume: 1, tracks: [] } },
     playSegments: [fullClip],
     playTracks: [],

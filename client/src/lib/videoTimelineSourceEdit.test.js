@@ -152,6 +152,8 @@ it('counts the overlays and audio tracks that play on after an insert', () => {
   const at = (startSec, durationSec) => ({ startSec, durationSec });
   expect(insertSyncImpact({ overlays: [at(0, 4), at(5, 1)], audio: { tracks: [at(0, 9), at(1, 3), at(4, 1)] } }, 4)).toEqual({ overlays: 1, tracks: 2 });
   expect(insertSyncImpact({}, 4)).toEqual({ overlays: 0, tracks: 0 });
+  // An attached entry moves with its clip, so it is not one that stays behind.
+  expect(insertSyncImpact({ overlays: [{ ...at(5, 1), attachment: { parentId: 'a', offsetSec: 5 } }, at(5, 1)] }, 4)).toEqual({ overlays: 1, tracks: 0 });
 });
 
 // The preview half of the parity fixture. server/services/videoTimeline/local.sourceEdit.test.js renders the same lanes.

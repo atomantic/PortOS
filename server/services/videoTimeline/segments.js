@@ -43,14 +43,16 @@ import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_AUDIO_TRACK_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX, OVERLAY_PLACE, timelinePictureFields } from '../../lib/video/videoTimelineConstraints.js';
+import { isAttachment, isPlacementId, placementFields, withoutDanglingAttachments } from '../../lib/video/videoTimelineAttachments.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC, OVERLAY_PLACE } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
-// Additive fields (a segment's `filmLook`, cut effect, wipes and glitches) do not bump this: the version only
-// changes when an older reader would misread the file. An older build ignores
+// Additive fields (a segment's `filmLook`, cut effect, wipes and glitches, an entry's `placementId` and `attachment`)
+// do not bump this: the version only changes when an older reader would misread the file. An older build ignores
 // the field and renders the cut ungraded per shot; a v1 `clips`-only save that
 // would drop a segment look is refused with SCHEMA_TOO_NEW (see updateProject).
+// An older build plays an attached entry at its saved `startSec`, which is right; its next save pins it there.
 export const TIMELINE_SCHEMA_VERSION = 2;
 
 // A segment's own finishing, normalized: its Film Look (an explicit Clean look is
@@ -141,6 +143,16 @@ const clipTimingFields = (raw) => {
   return { ...(speed !== 0 ? { speedFps: speed } : {}), ...(raw?.reverse === true ? { reverse: true } : {}) };
 };
 
+// Which placement this is and what it is attached to. A malformed link is refused, never dropped on the way to disk.
+const validPlacement = (raw, label) => {
+  if (raw.placementId != null && !isPlacementId(raw.placementId)) throw bad(`${label}: invalid placementId`);
+  if (raw.attachment != null && !isAttachment(raw.attachment)) throw bad(`${label}: attachment needs a parentId and an offsetSec`);
+  return placementFields(raw);
+};
+
+// Only overlays and audio tracks can be attached to a picture.
+const segmentPlacement = (raw) => placementFields({ placementId: raw?.placementId });
+
 const num = (value, fallback = 0) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
@@ -223,6 +235,7 @@ const validateClipSegment = (raw, label) => {
     fadeOutSec,
     volume: clamp(num(raw.volume, 1), 0, MAX_VOLUME),
     ...segmentFinish(raw),
+    ...validPlacement({ placementId: raw.placementId }, label),
   };
 };
 
@@ -233,7 +246,7 @@ const validateStillSegment = (raw, label) => {
     throw bad(`${label}: durationSec must be in (0, ${MAX_STILL_SEC}]`);
   }
   const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, durationSec, label);
-  return { type: 'still', assetKind, assetFile, durationSec, fadeInSec, fadeOutSec, ...segmentFinish(raw) };
+  return { type: 'still', assetKind, assetFile, durationSec, fadeInSec, fadeOutSec, ...segmentFinish(raw), ...validPlacement({ placementId: raw.placementId }, label) };
 };
 
 /**
@@ -282,6 +295,7 @@ export function validateOverlays(raw) {
       opacity: clamp(num(entry.opacity, 1), 0, 1),
       fadeInSec,
       fadeOutSec,
+      ...validPlacement(entry, label),
     };
   });
 }
@@ -310,6 +324,7 @@ export function validateAudio(raw) {
       volume: clamp(num(entry.volume, 1), 0, MAX_VOLUME),
       fadeInSec,
       fadeOutSec,
+      ...validPlacement(entry, label),
     };
   });
   return { clipVolume: clamp(num(raw.clipVolume, 1), 0, MAX_VOLUME), tracks };
@@ -371,7 +386,7 @@ const reconcileLegacyMirror = (segments, storedClips) => reconcileMirrorLane(seg
   const hold = holdFields(prior);
   const timing = clipTimingFields(prior);
   const fades = fitFades(prior?.fadeInSec, prior?.fadeOutSec, (c.outSec - c.inSec) / clipSpeedRate(timing) + (hold.holdSec ?? 0));
-  return { type: 'clip', ...c, ...hold, ...timing, volume: prior?.volume ?? 1, ...fades, ...segmentFinish(prior) };
+  return { type: 'clip', ...c, ...hold, ...timing, volume: prior?.volume ?? 1, ...fades, ...segmentFinish(prior), ...segmentPlacement(prior) };
 });
 
 /**
@@ -409,6 +424,7 @@ export function normalizeProject(project) {
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
         volume: clamp(num(entry.volume, 1), 0, MAX_VOLUME),
         ...segmentFinish(entry),
+        ...segmentPlacement(entry),
       }];
     }
     if (type === 'still') {
@@ -422,6 +438,7 @@ export function normalizeProject(project) {
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
         ...segmentFinish(entry),
+        ...segmentPlacement(entry),
       }];
     }
     return [];
@@ -446,6 +463,7 @@ export function normalizeProject(project) {
       opacity: clamp(num(o.opacity, 1), 0, 1),
       fadeInSec: clamp(num(o.fadeInSec, 0), 0, MAX_FADE_SEC),
       fadeOutSec: clamp(num(o.fadeOutSec, 0), 0, MAX_FADE_SEC),
+      ...placementFields(o),
     })).filter((o) => o.durationSec > 0)
     : [];
 
@@ -465,16 +483,17 @@ export function normalizeProject(project) {
         volume: clamp(num(t.volume, 1), 0, MAX_VOLUME),
         fadeInSec: clamp(num(t.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(t.fadeOutSec, 0), 0, MAX_FADE_SEC),
+        ...placementFields(t),
       })).filter((t) => t.durationSec > 0)
       : [],
   };
 
+  // Ids are never minted here: a read would answer other ones each time. The first save of a lane does (placements.js).
+  // A rolled-back build can have removed a picture that something was attached to. That entry keeps its time.
   return {
     ...project,
     schemaVersion: TIMELINE_SCHEMA_VERSION,
-    segments,
-    overlays,
-    audio,
+    ...withoutDanglingAttachments({ segments, overlays, audio }),
     clips: deriveLegacyClips(segments),
   };
 }

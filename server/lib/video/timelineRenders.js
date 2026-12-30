@@ -1,6 +1,7 @@
 // Which finished render of each Video Timeline project is the newest, and whether it shows the cut as it is now.
 
 import { sha256Text } from '../fileCore.js';
+import { renderedEntry } from './videoTimelineAttachments.js';
 import { isTimelineCrop, timelineCanvasDiffers, validTimelineCanvas } from './videoTimelineConstraints.js';
 
 /** The newest Media History entry of each timeline project, by project id. */
@@ -14,9 +15,13 @@ export function latestTimelineRenders(history) {
   return latest;
 }
 
-/** Identity of everything a render shows and plays. The project's name and its tracks' names are not part of it. */
+/**
+ * Identity of everything a render shows and plays. The project's name, its tracks' names, placement ids and attachments are
+ * not part of it, so a render from before those existed still counts as this cut.
+ */
 export const timelineCutHash = ({ segments, overlays, audio, finishing = null, canvas = null }) => sha256Text(JSON.stringify([
-  segments, overlays, audio.clipVolume, audio.tracks.map(({ label: _label, ...track }) => track), finishing, canvas,
+  segments.map(renderedEntry), overlays.map(renderedEntry), audio.clipVolume,
+  audio.tracks.map(({ label: _label, ...track }) => renderedEntry(track)), finishing, canvas,
 ]));
 
 function renderShowsOlderCut(entry, project) {

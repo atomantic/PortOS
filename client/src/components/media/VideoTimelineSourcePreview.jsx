@@ -63,15 +63,26 @@ function changeText({ mode, startSec, endSec, totalSec, durationChange, replaced
   return `Replaces ${formatTimecode(startSec)} to ${formatTimecode(endSec)}: ${listed(replaced.map(({ name, sec }) => `${sec.toFixed(2)}s of “${name}”`))}. The cut stays ${formatTimecode(totalSec)} long.`;
 }
 
+const entries = (count) => (count === 1 ? '1 overlay or sound' : `${count} overlays and sounds`);
+
+function attachedText({ moved, asked }) {
+  return [
+    moved > 0 && `${entries(moved)} attached to later clips ${moved === 1 ? 'moves' : 'move'} with the picture.`,
+    asked > 0 && `${entries(asked)} attached to the picture this edit changes: you choose what happens before anything is applied.`,
+  ].filter(Boolean).join(' ');
+}
+
+// Only about entries that are attached to no clip.
 function syncText({ mode, startSec, durationChange, sync }) {
-  if (mode !== 'insert') return 'Overlays and audio tracks stay as they are.';
+  if (mode !== 'insert') return 'Overlays and audio tracks at program time stay as they are.';
   const left = [sync.overlays && plural(sync.overlays, 'overlay'), sync.tracks && plural(sync.tracks, 'audio track')].filter(Boolean);
-  if (left.length === 0) return 'No overlays or audio tracks play after this point.';
+  if (left.length === 0) return 'No overlays or audio tracks at program time play after this point.';
   return `Sync: ${listed(left)} after ${formatTimecode(startSec)} will not move. The picture there moves ${durationChange.toFixed(2)}s later.`;
 }
 
 export default function VideoTimelineSourcePreview({ plan, metaFor, busy, onApply, onCancel, panelRef }) {
   const insert = plan.mode === 'insert';
+  const attached = attachedText(plan.attached);
   // The library scrolls in a short column, where the pictures and the buttons would open out of view.
   useEffect(() => { panelRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [plan, panelRef]);
   const clipFor = (picture) => {
@@ -94,6 +105,7 @@ export default function VideoTimelineSourcePreview({ plan, metaFor, busy, onAppl
     >
       <p className="text-xs text-port-text">{changeText(plan)}</p>
       <p className="text-xs text-port-text-muted">{syncText(plan)}</p>
+      {attached && <p className="text-xs text-port-text">{attached}</p>}
       {plan.shortened && <p className="text-xs text-port-text-muted">Out moves back by less than a frame, so no clip is left shorter than one.</p>}
       <EdgeRow title="Before" pairs={plan.edges.before} clipFor={clipFor} />
       <EdgeRow title="After" pairs={plan.edges.after} clipFor={clipFor} />

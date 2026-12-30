@@ -1,0 +1,10 @@
+{
+  "fps": 24,
+  "takes": { "take-a": 96, "take-b": 96 },
+  "before": [
+    { "type": "clip", "clipId": "take-a", "inSec": 0, "outSec": 3 },
+    { "type": "clip", "clipId": "take-b", "inSec": 0, "outSec": 4 }
+  ],
+  "entry": { "startSec": 4, "durationSec": 0.5 },
+  "moved": { "trimInSec": 0.5, "totalSec": 6.5, "spanSec": [0.5, 1] }
+}
