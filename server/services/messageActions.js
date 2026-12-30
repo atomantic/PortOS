@@ -6,7 +6,8 @@ import { getMessage, removeMessageFromCache } from './messageSync.js';
 import { openProviderPage, getPages, isAuthPage, evaluateOnPage } from './messagePlaywrightSync.js';
 import { recordCorrection } from './messageTriageRules.js';
 import { UUID_RE, sleep } from '../lib/fileUtils.js';
-import { isCdpTab, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
+import { isCdpTab } from '../lib/cdpOriginMatch.js';
+import { isProviderUrl } from '../lib/messageProviderHosts.js';
 
 const PROVIDER_URLS = {
   outlook: 'https://outlook.office.com/mail/',
@@ -27,7 +28,13 @@ async function ensureProviderPage(accountType) {
   if (!page) throw new ServerError(`Failed to open ${accountType} browser tab — is portos-browser running?`, { status: 503, code: 'BROWSER_TAB_UNAVAILABLE' });
 
   // If already on the mail page (not auth), we're good
-  if (!isAuthPage(page)) return page;
+  if (!isAuthPage(page)) {
+    if (isProviderUrl(accountType, page.url)) return page;
+    console.log(`📧 ${accountType} tab is not showing ${accountType} — not acting on it`);
+    throw new ServerError(`The browser tab is not showing ${accountType} — open ${accountType} in the PortOS browser and retry`, {
+      status: 503, code: 'BROWSER_TAB_UNAVAILABLE'
+    });
+  }
 
   // Auth page detected — poll until the user logs in (up to 2 minutes)
   console.log(`📧 Auth page detected for ${accountType} — waiting for login...`);
@@ -35,12 +42,11 @@ async function ensureProviderPage(accountType) {
   const pollInterval = 3000;
   const start = Date.now();
 
-  const targetUrl = new URL(url);
   while (Date.now() - start < maxWait) {
     await sleep(pollInterval);
     const pages = await getPages().catch(() => []);
-    page = pages.find(p => isCdpTab(p) && matchesTargetOrigin(p.url, targetUrl));
-    if (page && !isAuthPage(page)) {
+    page = pages.find(p => isCdpTab(p) && isProviderUrl(accountType, p.url) && !isAuthPage(p));
+    if (page) {
       console.log(`📧 ${accountType} auth complete, proceeding`);
       return page;
     }

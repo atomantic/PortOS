@@ -8,13 +8,13 @@ import { rm } from 'node:fs/promises';
 import vm from 'node:vm';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-const chrome = vi.hoisted(() => ({ tabs: [], opened: 0, load: null, dataRoot: '' }));
+const chrome = vi.hoisted(() => ({ tabs: [], opened: 0, load: null, evaluated: [], dataRoot: '' }));
 
 const LOGIN = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize';
 const ROWS = [{ innerText: 'Alice Example\nHello there\n10:00' }];
 
 const viewOf = tab => chrome.load(tab, Date.now() - tab.openedAt);
-const listed = tab => ({ id: tab.id, type: 'page', title: '', url: viewOf(tab).url, webSocketDebuggerUrl: `ws://chrome.test/${tab.id}` });
+const listed = tab => ({ id: tab.id, type: 'page', title: viewOf(tab).title ?? '', url: viewOf(tab).url, webSocketDebuggerUrl: `ws://chrome.test/${tab.id}` });
 const openTab = url => {
   const tab = { id: `tab-${++chrome.opened}`, target: url, openedAt: Date.now() };
   chrome.tabs.push(tab);
@@ -43,6 +43,7 @@ vi.mock('ws', () => ({
     send(raw) {
       const { id, params } = JSON.parse(raw);
       const { url, readyState = 'complete', rows = [] } = viewOf(this.tab);
+      chrome.evaluated.push(url);
       const document = { readyState, querySelector: () => rows[0] ?? null, querySelectorAll: () => rows };
       const value = vm.runInNewContext(params.expression, { document, location: { href: url } });
       queueMicrotask(() => this.emit('message', JSON.stringify({ id, result: { result: { value } } })));
@@ -83,7 +84,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.stubEnv('PORTOS_SHARED_SIDECARS', '1');
   vi.spyOn(console, 'log').mockImplementation(() => {});
-  Object.assign(chrome, { tabs: [], opened: 0, load: signedOut, dataRoot: createTempDataRoot('portos-provider-page-') });
+  Object.assign(chrome, { tabs: [], opened: 0, load: signedOut, evaluated: [], dataRoot: createTempDataRoot('portos-provider-page-') });
   sync = await import('./messagePlaywrightSync.js');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
@@ -203,6 +204,69 @@ describe('browser message sync, page did not load', () => {
   it('reports page-not-loaded from Test instead of blaming the selectors', async () => {
     chrome.load = failedLoad;
     expect(await finish(sync.testSelectors('outlook'))).toEqual({ provider: 'outlook', results: {}, status: 'page-not-loaded', error: reason });
+    expect(chrome.tabs).toHaveLength(1);
+  });
+});
+
+describe('browser message sync, provider moved to another of its hosts', () => {
+  const movedTo = url => (tab, age) => (age < 800 ? { url: tab.target } : { url, rows: ROWS });
+
+  it.each([
+    ['teams', 'https://teams.cloud.microsoft/'],
+    ['outlook', 'https://outlook.cloud.microsoft/mail/']
+  ])('reads %s after the redirect and keeps using that tab', async (provider, url) => {
+    chrome.load = movedTo(url);
+    for (let round = 0; round < 2; round++) {
+      expect((await finish(sync.testSelectors(provider))).status).toMatch(/^(ok|partial)$/);
+    }
+    expect(chrome.evaluated).toContain(url);
+    expect(chrome.tabs).toHaveLength(1);
+  });
+
+  it('reads a tab the person already has on a redirected host without opening another', async () => {
+    openTab('https://teams.cloud.microsoft/');
+    chrome.load = tab => ({ url: tab.target, rows: ROWS });
+    expect((await finish(sync.syncPlaywright(teams, cache()))).messages).toHaveLength(1);
+    expect(chrome.tabs).toHaveLength(1);
+  });
+
+  it('reads the list after a redirect to sign-in and back', async () => {
+    chrome.load = (tab, age) => (age >= 500 && age < 1500 ? { url: LOGIN } : movedTo('https://teams.cloud.microsoft/')(tab, age));
+    expect((await finish(sync.syncPlaywright(teams, cache()))).messages).toHaveLength(1);
+    expect(chrome.evaluated).not.toContain(LOGIN);
+  });
+});
+
+describe('browser message sync, tab on another site', () => {
+  const offSite = 'The browser tab is on another site. Open Outlook or Teams in it and sync again.';
+  const elsewhere = (url, extra) => (tab, age) => (age < 800 ? { url: LOGIN } : { url, rows: ROWS, ...extra });
+
+  it.each([
+    'https://sso.example.com/company',
+    'https://teams.microsoft.com.attacker.test/',
+    'https://attacker.test/teams.microsoft.com/',
+    'http://teams.microsoft.com/'
+  ])('runs no script on %s reached after sign-in, and keeps one tab across syncs', async url => {
+    chrome.load = elsewhere(url);
+    for (let round = 0; round < 3; round++) {
+      expect(await finish(sync.syncPlaywright(teams, cache()))).toMatchObject({ status: 'extraction-failed', messages: [], error: offSite });
+    }
+    expect(await finish(sync.testSelectors('teams'))).toEqual({ provider: 'teams', results: {}, status: 'page-not-loaded', error: offSite });
+    expect(chrome.evaluated).toEqual([]);
+    expect(chrome.tabs).toHaveLength(1);
+  });
+
+  it('runs no script on another site titled "Sign in"', async () => {
+    chrome.load = elsewhere('https://example.com/', { title: 'Sign in' });
+    expect(await finish(sync.syncPlaywright(teams, cache()))).toMatchObject({ status: 'auth-required', messages: [] });
+    expect(chrome.evaluated).toEqual([]);
+  });
+
+  it('reads the list in the same tab once the unrecognized site returns it', async () => {
+    chrome.load = elsewhere('https://sso.example.com/company');
+    await finish(sync.syncPlaywright(teams, cache()));
+    chrome.load = () => ({ url: 'https://teams.cloud.microsoft/', rows: ROWS });
+    expect((await finish(sync.syncPlaywright(teams, cache()))).messages).toHaveLength(1);
     expect(chrome.tabs).toHaveLength(1);
   });
 });
