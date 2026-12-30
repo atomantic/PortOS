@@ -14,6 +14,12 @@ const MAX_JOB_ERROR_CHARS = 300;
 export const isInFlight = job => job.status === 'queued' || job.status === 'running';
 // An extension of a clip take (videoGen/extendHosted.js) is tagged like a render but is not the shot's render.
 const isExtension = job => Boolean(job.params.filmShot.expected?.extendedFrom);
+// What the board needs to know if this job fails: an end frame or an edit of a still is offered for retry although the shot
+// already has a picture, an extension never is.
+const jobFlags = job => ({
+  ...(job.params.filmShot.frame === 'end' || job.params.filmShot.refine ? { addsTake: true } : {}),
+  ...(isExtension(job) ? { extension: true } : {}),
+});
 const finishedAt = job => String(job.completedAt || job.queuedAt || '');
 
 /** Every `kind` job tagged with this work's `filmShot`, in any state the queue and its archive still hold. */
@@ -68,18 +74,15 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
   const collectable = await collectableFilmShotJobs(jobs, matches);
   return {
     jobs: jobs.filter(isInFlight)
-      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status,
-        ...(isExtension(job) ? { extension: true } : {}) })),
+      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status, ...jobFlags(job) })),
     failed: ended.map((newest) => {
       const { shotId } = newest.params.filmShot;
       const job = collectable.get(shotId) ?? newest;
       return {
         jobId: job.id, shotId, draftId: job.params.filmShot.draftId, status: job.status,
-        // An end frame or an edit of a still is offered for retry although the shot already has a picture.
-        ...(job.params.filmShot.frame === 'end' || job.params.filmShot.refine ? { addsTake: true } : {}),
         error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_JOB_ERROR_CHARS) : null,
         ...(collectable.has(shotId) ? { collectable: true } : {}),
-        ...(isExtension(job) ? { extension: true } : {}),
+        ...jobFlags(job),
         retryCostUsd: collectable.has(shotId) || !matches(job) ? 0 : priceOf(job),
       };
     }),
@@ -161,7 +164,7 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
     }
     try {
       const result = await retryMediaJob(job, {});
-      out.jobs.push({ jobId: result.jobId, shotId, retriedFrom: job.id });
+      out.jobs.push({ jobId: result.jobId, shotId, ...jobFlags(job), retriedFrom: job.id });
       out.retried += 1;
     } catch (err) {
       console.log(`⚠️ film ${kind} retry-failed ${workId}/${shotId} skipped: ${err.message}`);

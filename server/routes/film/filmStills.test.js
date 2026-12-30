@@ -761,7 +761,15 @@ describe('Refining a Film still', () => {
     state.jobs = [stillJob('edit-failed', 'failed', workId, snapshot, 'A1', { params: { filmShot: params.filmShot } })];
     const listed = (await request(app).get(`${base}/film/stills`)).body;
     expect(listed.failed).toEqual([expect.objectContaining({ shotId: 'A1', addsTake: true })]);
-    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body).toMatchObject({ retried: 1, changed: [] });
+    // The retried job says it adds a take too, so it is offered again if it fails.
+    expect((await request(app).post(`${base}/film/stills/retry-failed`)).body)
+      .toMatchObject({ retried: 1, changed: [], jobs: [{ shotId: 'A1', addsTake: true }] });
+
+    // A page opened while the edit renders learns the same.
+    const [failedJob] = state.jobs;
+    state.jobs = [{ ...failedJob, status: 'running' }];
+    expect((await request(app).get(`${base}/film/stills`)).body.jobs).toEqual([expect.objectContaining({ shotId: 'A1', addsTake: true })]);
+    state.jobs = [failedJob];
 
     const body = (await request(app).get(base)).body.activeDraftBody;
     await request(app).put(`${base}/draft`).send({ body: body.replace('[[TAKE lamp.png]]', '[[TAKE lamp.png | Original | rejected]]') });

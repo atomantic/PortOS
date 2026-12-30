@@ -100,10 +100,9 @@ function placeEndFrame(scene, rows, endTake, { project, warnings }) {
 
 // A list the scene leaves automatic stays absent; a picked one is resolved as Music Video would send it.
 function shotReferences(scene, { conditioning, castMedia, hasFile, warnings }) {
-  const available = ref => {
-    const inGallery = hasFile('images', ref.imageId), inStore = hasFile('imageRefs', ref.imageId);
-    return FILM_PICTURE_FILE.test(ref.imageId) && (inGallery || inStore);
-  };
+  // Only a plain picture filename reaches the disk check. Both folders are asked, since the first pass records what to look up.
+  const available = ref => FILM_PICTURE_FILE.test(ref.imageId)
+    && ['images', 'imageRefs'].map(area => hasFile(area, ref.imageId)).some(Boolean);
   const list = (ids, sent) => {
     const source = { ...scene, frameReferenceIds: ids };
     const resolved = musicVideoConditioningReferences(conditioning, source, castMedia, null,
