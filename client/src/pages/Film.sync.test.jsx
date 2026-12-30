@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   cancelQueued, changedElsewhere, clipSpinner, draft, editButton, editShot, findChangedElsewhere, keepEditing, kodakTile, muteScore, open, openFilm,
-  openPanel, openScript, panel, pushSocket, pushWorkChanged, queueStrip, retryFailed, savedStatus, saveScript, savedWork, shotList, shotText,
+  openPanel, openScript, openShotEditor, motionTake, panel, pushSocket, pushWorkChanged, queueStrip, retryFailed, savedStatus, saveScript, savedWork, shotList, shotText,
   stillFailed, stillsBatch, stillsButton, stillSpinner,
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, listWritersRoomAnalyses, getWritersRoomAnalysis } from '../services/apiWritersRoom.js';
@@ -18,6 +18,39 @@ describe('Film changes made elsewhere', () => {
   const typeInShot = (text) => fireEvent.change(editShot(), { target: { value: text } });
   const SAVED = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
   const rendering = (overrides) => savedWork(SAVED, overrides);
+
+  it('keeps the shot renderer and start frame through a rejection and save, then queues just the reviewed shot', async () => {
+    const work = rendering();
+    const next = { ...SAVED, contentHash: 'c'.repeat(64) };
+    const changed = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion | rejected]]');
+    saveWritersRoomDraft.mockResolvedValueOnce(savedWork(next, { activeDraftBody: changed }));
+    previewFilmClips.mockResolvedValueOnce({ lane: 'grok', estimateUsd: null, shots: [
+      { shotId: 'pier', still: 'pier.png', clipSec: 6, prompt: 'Light fades', sentPrompt: 'Light fades', promptAdditions: [] },
+    ] });
+    queueFilmClips.mockResolvedValueOnce({ jobs: [{ jobId: 'one-shot', shotId: 'pier' }] });
+    open('/film/example/shot/pier', work);
+    const editor = await waitFor(openShotEditor);
+    fireEvent.click(motionTake(editor));
+    fireEvent.click(editor.getByRole('button', { name: 'Reject' }));
+    await editor.findByRole('option', { name: 'Grok' });
+    fireEvent.change(editor.getByLabelText('Render on'), { target: { value: 'grok' } });
+    expect(editor.getByLabelText('Start frame')).toHaveValue('pier.png');
+    expect(editor.getByRole('button', { name: 'Queue clip' })).toBeDisabled();
+    expect(previewFilmClips).not.toHaveBeenCalled();
+    fireEvent.click(editor.getByRole('button', { name: 'Save draft to preview' }));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, expect.anything());
+    const accept = await editor.findByRole('checkbox', { name: /without a price estimate/ });
+    expect(editor.getByLabelText('Render on')).toHaveValue('grok');
+    const input = { lane: 'grok', shotIds: ['pier'], startStill: 'pier.png', onlyApproved: false, draftVersionId: next.id,
+      expectedContentHash: next.contentHash, expectedFinishingRevision: null };
+    expect(previewFilmClips).toHaveBeenCalledWith('example', input, { silent: true });
+    expect(queueFilmClips).not.toHaveBeenCalled();
+    fireEvent.click(accept);
+    fireEvent.click(editor.getByRole('button', { name: 'Queue clip' }));
+    await waitFor(() => expect(queueFilmClips).toHaveBeenCalledExactlyOnceWith('example', { ...input, acceptUnpriced: true }, { silent: true }));
+    expect(await editor.findByRole('button', { name: 'Clip rendering…' })).toBeDisabled();
+    expect(motionTake(editor)).toHaveTextContent('Rejected');
+  });
 
   it('tells the director why a Film Look edit was refused on a page with unsaved text and saves the next one against the refreshed revision', async () => {
     const toastError = vi.spyOn(toast, 'error').mockImplementation(() => 'toast');

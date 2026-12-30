@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import toast from '../ui/Toast';
 import { previewFilmClips, queueFilmClips } from '../../services/apiFilm';
@@ -12,7 +12,7 @@ vi.mock('../../services/apiFilm', () => ({
 }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('../../services/apiProductionRules', () => ({ getProductionRules: vi.fn(async () => ({ rules: [] })) }));
-vi.mock('../../services/apiImageVideo', () => ({ listVideoModels: vi.fn(async () => []) }));
+vi.mock('../../services/apiImageVideo', () => ({ getVideoGenModelContext: vi.fn(async () => ({ usableBackends: ['local', 'grok', 'gemini'], models: [{ id: 'local-1', supportedModes: ['image'] }] })) }));
 
 // A still is the shot's default take; `review` decides whether `onlyApproved` counts it.
 const shot = (sceneId, still) => ({
@@ -23,6 +23,11 @@ const unapproved = { src: '/data/images/b.png', filename: 'b.png', review: null 
 const scenes = [shot('A', approved), shot('B', unapproved), shot('C', unapproved)];
 const stableIds = new Set(['A', 'B', 'C']);
 
+async function selectGrok() {
+  await screen.findByRole('option', { name: 'Grok' });
+  await act(async () => { fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } }); });
+}
+
 function renderBatch(extra = {}) {
   const onOpenShot = vi.fn();
   render(<FilmClipsBatch workId="wr-1" revision={{ id: 'wr-draft-1', contentHash: 'a'.repeat(64) }} scenes={scenes}
@@ -31,11 +36,12 @@ function renderBatch(extra = {}) {
 }
 
 describe('FilmClipsBatch waiting count', () => {
-  it('counts only approved stills while only approved is on, and every still once it is off', () => {
+  it('counts only approved stills while only approved is on, and every still once it is off', async () => {
     renderBatch();
     const button = screen.getByRole('button', { name: /Clips for shots with a still/ });
     expect(button).toHaveTextContent('Clips for shots with a still (1)');
     fireEvent.click(button);
+    await screen.findByRole('option', { name: 'Grok' });
     fireEvent.click(screen.getByLabelText('Only shots whose still is approved'));
     expect(screen.getByRole('button', { name: /Clips for shots with a still/ })).toHaveTextContent('(3)');
   });
@@ -48,9 +54,10 @@ it('says on Retry failed what the shown failures cost, without a shot that rende
 });
 
 describe('FilmClipsBatch ranges and Open shot', () => {
-  it('offers only shots at or after the From shot as To shot choices', () => {
+  it('offers only shots at or after the From shot as To shot choices', async () => {
     renderBatch();
     fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
+    await screen.findByRole('option', { name: 'Grok' });
     fireEvent.change(screen.getByLabelText('From shot'), { target: { value: 'B' } });
     const options = [...screen.getByLabelText('To shot').querySelectorAll('option')].map((option) => option.value);
     expect(options).toEqual(['', 'B', 'C']);
@@ -64,7 +71,7 @@ describe('FilmClipsBatch ranges and Open shot', () => {
     });
     const { onOpenShot } = renderBatch();
     fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
-    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    await selectGrok();
     fireEvent.click(await screen.findByText(/shot skipped/));
     fireEvent.click(within(screen.getByLabelText('Skipped shots')).getByRole('button', { name: 'Open shot' }));
     expect(onOpenShot).toHaveBeenCalledWith(scenes[1]);
@@ -81,7 +88,7 @@ it('leaves the house rules out of one batch, in the preview and in what it queue
   queueFilmClips.mockResolvedValue({ collected: 0, jobs: [{ jobId: 'j', shotId: 'A' }] });
   renderBatch();
   fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
-  fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+  await selectGrok();
   fireEvent.click(await screen.findByRole('checkbox', { name: 'House rules' }));
   await waitFor(() => expect(previewFilmClips).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ houseRules: false }), { silent: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Queue 1 clip' }));
@@ -100,7 +107,7 @@ describe('FilmClipsBatch Motion from still (#25114)', () => {
     });
     renderBatch();
     fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
-    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    await selectGrok();
     expect(await screen.findAllByText('Motion from still')).toHaveLength(1);
   });
 });
@@ -114,7 +121,7 @@ it('quotes the batch again when a render of the film ends, and keeps the reason 
     stableIds={stableIds} onQueued={vi.fn()} onOpenShot={vi.fn()} rendering={new Set(rendering)} />;
   const { rerender } = render(batch(['B']));
   fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
-  fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+  await selectGrok();
   queueFilmClips.mockRejectedValueOnce(new Error('The media queue is full'));
   fireEvent.click(await screen.findByRole('button', { name: 'Queue 1 clip' }));
   await screen.findByText('The media queue is full');
@@ -139,7 +146,7 @@ describe('FilmClipsBatch paid clips that never arrived (#26730)', () => {
     previewFilmClips.mockResolvedValueOnce({ lane: 'fal', model: 'example', maxBatch: 40, unpriced: 0, skipped: [], ...preview });
     renderBatch();
     fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
-    fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    await selectGrok();
     return screen.findByText(/already paid for/);
   };
 
@@ -159,8 +166,9 @@ describe('FilmClipsBatch paid clips that never arrived (#26730)', () => {
   });
 });
 
-it('shows the provisional-shot notice when unnoted shots exist', () => {
+it('shows the provisional-shot notice when unnoted shots exist', async () => {
   renderBatch({ stableIds: new Set(['A', 'B']) });
   fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
+  await screen.findByRole('option', { name: 'Grok' });
   expect(screen.getByText('Provisional shots need their own SHOT note before a clip can be filed under them.')).toBeInTheDocument();
 });

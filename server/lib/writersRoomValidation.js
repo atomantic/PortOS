@@ -358,6 +358,8 @@ export const writersRoomFilmClipsSchema = z.object({
   draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
   expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
   shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
+  // A single-shot render may start from another still without moving that take into the cut.
+  startStill: z.string().max(500).regex(/^[\w-][\w.-]*\.(png|webp|jpe?g)$/i).optional(),
   lane: z.enum(FILM_CLIP_LANES),
   model: z.string().trim().min(1).max(128).nullable().optional(),
   onlyApproved: z.boolean().default(true),
@@ -368,7 +370,8 @@ export const writersRoomFilmClipsSchema = z.object({
   houseRules: z.boolean().optional(),
   // The finishing the dialog previewed: a shot's speed and start offset set the length it was priced at.
   expectedFinishingRevision: z.string().max(128).nullable().optional(),
-}).strict();
+}).strict().refine(input => !input.startStill || (input.shotIds?.length === 1 && !input.fromShot && !input.toShot),
+  { message: 'Choose exactly one shot for a start frame.', path: ['startStill'] });
 
 export const writersRoomExerciseCreateSchema = z.object({
   workId: wrIdNullable.optional(),

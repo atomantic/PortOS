@@ -75,7 +75,7 @@ function RecordForm({ test, takes, onRecord }) {
  * revision, a renderer); `blocked` names why testing is unavailable; `controls` is the editor's renderer pickers.
  * `acceptUnpriced` marks a request an unpriced render needs (Film).
  */
-export default function ShotTestPanel({ shots, api, shotField, base, blocked = null, controls = null, acceptUnpriced = false, batchField, batchIds }) {
+export default function ShotTestPanel({ shots, api, shotField, base, blocked = null, controls = null, onOpen = null, acceptUnpriced = false, batchField, batchIds }) {
   const [state, setState] = useState({ status: 'loading', tests: [] });
   const [shotId, setShotId] = useState('');
   const [condition, setCondition] = useState('');
@@ -134,7 +134,10 @@ export default function ShotTestPanel({ shots, api, shotField, base, blocked = n
   const canRun = Boolean(preview && !busy && !preview.blockers.length && (!needsTick || accepted));
   return (
     <div className="shrink-0 border-b border-port-border/60 px-2 py-1" data-testid="shot-test-panel">
-      <button type="button" className="port-studio-btn" aria-expanded={open} onClick={() => setOpen((value) => !value)}>Test this shot first</button>
+      <button type="button" className="port-studio-btn" aria-expanded={open} onClick={() => {
+        if (!open) onOpen?.();
+        setOpen(!open);
+      }}>Test this shot first</button>
       {open && <div className="mt-1.5 space-y-2 text-xs">
         <p className="text-port-text-muted">Before a batch, render the riskiest beat once and say what must be visible. Nothing renders until you press Run test.</p>
         {blocked && <p role="status" className="text-port-warning">{blocked}</p>}

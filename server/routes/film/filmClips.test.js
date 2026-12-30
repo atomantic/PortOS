@@ -188,6 +188,56 @@ describe('Film clips batch', () => {
     expect(state.submit).not.toHaveBeenCalled();
   });
 
+  it('sends the selected alternate still to Gemini for one shot with an existing clip, with consent and the wide source', async () => {
+    const script = SCRIPT.replace('[[TAKE stairs.mp4', '[[TAKE keeper.png | alternate]]\n[[TAKE stairs.mp4');
+    const { workId, snapshot } = await screenplay({ script, frame: { aspect: '4:3', height: 720, sourceAspect: '16:9', fit: 'crop' } });
+    const input = { ...snapshot, shotIds: ['A3'], lane: 'gemini', model: undefined, startStill: 'keeper.png', onlyApproved: false };
+    const preview = await request(app).post(url(workId, '/preview')).send(input);
+    expect(preview.body).toMatchObject({
+      lane: 'gemini', estimateUsd: null, unpriced: 1, shots: [{ shotId: 'A3', hasClip: true, still: 'keeper.png', clipSec: 10 }],
+    });
+    const planned = state.preview.mock.calls[0][0];
+    expect(planned).toMatchObject({
+      backend: 'gemini', mode: 'image', width: 1280, height: 720, sourceImageFile: 'keeper.png',
+      filmShot: { shotId: 'A3', pinnedStill: true, expected: { still: 'keeper.png' } },
+    });
+    expect((await request(app).post(url(workId)).send(input)).body.code).toBe('FILM_CLIPS_PRICE_UNKNOWN');
+    expect(state.submit).not.toHaveBeenCalled();
+    const queued = await request(app).post(url(workId)).send({ ...input, acceptUnpriced: true });
+    expect(queued.status).toBe(202);
+    expect(state.submit).toHaveBeenCalledExactlyOnceWith(planned, {});
+    const failed = videoJob('accepted', 'failed', workId, snapshot, 'A3', { remoteRequest: { request: { requestId: 'example' }, meta: {} } });
+    failed.params.filmShot = planned.filmShot;
+    state.jobs = [failed];
+    expect((await request(app).get(url(workId))).body.failed).toMatchObject([{ jobId: 'accepted', collectable: true }]);
+  });
+
+  it('never substitutes a different frame when one named shot or its start frame is invalid', async () => {
+    const script = SCRIPT.replace('[[TAKE stairs.mp4', '[[TAKE rain.png | not this | rejected]]\n[[TAKE boat.png | alternate]]\n[[TAKE stairs.mp4');
+    const { workId, snapshot } = await screenplay({ script });
+    const input = { ...snapshot, shotIds: ['A3'], startStill: 'lamp.png' };
+    for (const path of ['/preview', '']) {
+      for (const changes of [{ shotIds: undefined }, { shotIds: ['A3', 'A1'] }, { fromShot: 'A3' }, { startStill: '../lamp.png' }, { startStill: 'stairs.mp4' }]) {
+        expect((await request(app).post(url(workId, path)).send({ ...input, ...changes })).status).toBe(400);
+      }
+    }
+    for (const startStill of ['lamp.png', 'rain.png', 'boat.png']) {
+      const picked = { ...input, startStill };
+      expect((await request(app).post(url(workId, '/preview')).send(picked)).body).toMatchObject({ count: 0, skipped: [{ shotId: 'A3' }] });
+      expect((await request(app).post(url(workId)).send(picked)).body.code).toBe('FILM_CLIPS_EMPTY');
+    }
+    expect(state.submit).not.toHaveBeenCalled();
+  });
+
+  it('skips shots beyond the Gemini composer length or canvas', async () => {
+    const { workId, snapshot } = await screenplay({ script: SCRIPT.replace('A1 4s', 'A1 12s'), frame: { aspect: '4:3', height: 720 } });
+    const preview = await request(app).post(url(workId, '/preview')).send({ ...snapshot, lane: 'gemini', model: undefined, shotIds: ['A1', 'A2'] });
+    expect(preview.body).toMatchObject({ count: 0, skipped: [
+      { shotId: 'A1', reason: expect.stringContaining('longer than one Gemini') },
+      { shotId: 'A2', reason: expect.stringContaining('16:9 or 9:16') },
+    ] });
+  });
+
   it('prices a hosted lane per clip and requires the tick for a lane with no price', async () => {
     const { workId, snapshot } = await screenplay();
     state.settings = { videoGen: { fal: { apiKey: 'example-key' } }, imageGen: { grok: { enabled: true } } };

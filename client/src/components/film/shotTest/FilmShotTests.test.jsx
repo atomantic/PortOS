@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { getVideoGenModelContext } from '../../../services/apiImageVideo';
 import FilmShotTests from './FilmShotTests.jsx';
 import { previewFilmShotTest } from '../../../services/apiFilm';
 
-vi.mock('../../../services/apiImageVideo', () => ({ listVideoModels: vi.fn(async () => []) }));
+vi.mock('../../../services/apiImageVideo', () => ({ getVideoGenModelContext: vi.fn(async () => ({ usableBackends: ['local', 'grok', 'gemini'], models: [{ id: 'local-1', supportedModes: ['image'] }] })) }));
 vi.mock('../../../services/apiFilm', () => ({
   listFilmShotTests: vi.fn(async () => ({ tests: [] })), suggestFilmShotTest: vi.fn(), recordFilmShotTest: vi.fn(), submitFilmShotTest: vi.fn(),
   previewFilmShotTest: vi.fn(async () => ({
@@ -16,6 +17,14 @@ const SCENES = [{ sceneId: 'S1', takes: [] }];
 const at = (finishingRevision) => ({ id: 'wr-draft-example', contentHash: 'example-hash', finishing: { revision: finishingRevision } });
 
 describe('FilmShotTests', () => {
+  it('reads the renderer list only when the test panel is opened', async () => {
+    await act(async () => { render(<FilmShotTests workId="work-1" revision={at('r1')} scenes={SCENES} />); });
+    expect(getVideoGenModelContext).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Test this shot first' }));
+    expect(await screen.findByRole('option', { name: 'Grok' })).toBeInTheDocument();
+    expect(getVideoGenModelContext).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the previewed finishing and drops the plan once a finishing save changes it', async () => {
     const view = render(<FilmShotTests workId="work-1" revision={at('r1')} scenes={SCENES} />);
     fireEvent.click(screen.getByRole('button', { name: 'Test this shot first' }));

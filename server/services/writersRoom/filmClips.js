@@ -20,6 +20,7 @@ import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLa
 import { filmDefaultTake, hasUsableFilmClip } from '../../lib/film/filmScript.js';
 import { filmShotSourceWindow } from '../../lib/film/retime/shotSourceWindow.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
+import { GEMINI_OMNI_WEB_MODEL, geminiWebRendersCanvas } from '../../lib/geminiWebVideo.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
@@ -41,7 +42,7 @@ const fail = (message, status = 422, code = 'FILM_CLIPS') => new ServerError(mes
 
 const LOCAL_CLIP_FPS = 24;
 const LANE_LABELS = Object.freeze({
-  local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
+  local: 'Local', grok: 'Grok', gemini: GEMINI_OMNI_WEB_MODEL.label, fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo', vivix: 'Vivix',
 });
 const round4 = value => Math.round(value * 1e4) / 1e4;
 /**
@@ -93,13 +94,20 @@ function clipSize({ width, height }) {
 // A clip starts from the still, so the cast's reference sheets (a still's inputs) are not carried.
 const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
 
-/** Why a shot is not queued, or null when it is. `stillOf` is its default still take. */
-function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip = false }) {
+// Resolve against the saved shot for both preview and submit. A missing selection must never silently use another take.
+function startFrame(shot, filename) {
+  return filename
+    ? shot.takes.find(take => !take.video && take.filename === filename && take.review !== 'rejected')
+    : filmDefaultTake(shot, { kind: 'still' });
+}
+
+function skipReason(shot, { stable, rendering, onlyApproved, allowExistingClip = false, startStill }) {
   if (shot.creditsCard) return 'is a credits card';
   if (!stable.has(shot.sceneId)) return 'needs its own [[SHOT]] note before a clip can be filed under it';
   if (rendering.has(shot.sceneId)) return 'a clip is already rendering';
   if (!allowExistingClip && hasUsableFilmClip(shot)) return 'already has a clip';
-  const still = filmDefaultTake(shot, { kind: 'still' });
+  const still = startFrame(shot, startStill);
+  if (!still && startStill) return 'the selected frame is missing or rejected on this shot';
   if (!still) return shot.takes.some(take => !take.video) ? 'its still is rejected' : 'no still yet';
   if (onlyApproved && still.review !== 'approved') return 'its still is not approved';
   if (!resolveGalleryImage(still.filename)) return 'its still is not in the gallery';
@@ -127,7 +135,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
       return byId.get(id);
     });
     for (const shot of named) {
-      const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved, allowExistingClip: true });
+      const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved, allowExistingClip: true, startStill: input.startStill });
       if (reason) skipped.push({ shotId: shot.sceneId, reason });
       else eligible.push(shot);
     }
@@ -155,12 +163,13 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
     draftId: active.id,
     frame: frameSize(generationFrame(active.finishing?.frame)),
     houseRules: input.houseRules,
+    pinnedStill: Boolean(input.startStill),
     skipped,
     shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
       ...omitReferences(composeFilmShot(work, active, shot, { characters, places, clip: true })),
       hasClip: hasUsableFilmClip(shot),
       ...clipNeed(shot, active.finishing),
-      still: filmDefaultTake(shot, { kind: 'still' }).filename,
+      still: startFrame(shot, input.startStill).filename,
     })),
   };
 }
@@ -248,6 +257,8 @@ function laneTake(target, seconds) {
       if (take.seconds === null) throw fail(`${getVivixVideoModel(target.modelId).label} takes at most ${getVivixVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
       return { fields: vivixShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
     }
+    case VIDEO_GEN_MODE.GEMINI:
+      return { fields: {}, clipSec: GEMINI_OMNI_WEB_MODEL.clipSeconds, costUsd: null };
     case VIDEO_GEN_MODE.GROK: {
       const { requestSec, needsSplit } = grokCoverage(seconds);
       return { fields: { grokDuration: requestSec }, clipSec: needsSplit ? null : requestSec, costUsd: null };
@@ -274,12 +285,18 @@ function clipRequest(plan, shot, target, workId) {
   if (take.clipSec === null || take.clipSec < shot.seconds - 1e-6) {
     return { refused: `longer than one ${LANE_LABELS[target.lane]} clip can cover (${shot.seconds} s)` };
   }
+  if (target.lane === VIDEO_GEN_MODE.GEMINI && !geminiWebRendersCanvas(null, plan.frame.width, plan.frame.height)) {
+    return { refused: 'Gemini needs a 16:9 or 9:16 source. Enable widescreen capture in Project or choose another renderer' };
+  }
   const body = {
     backend: target.lane, mode: 'image', sourceImageFile: shot.still,
     prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
     ...clipSize(plan.frame),
     ...take.fields,
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules, expected: plannedExpectation(shot) },
+    filmShot: {
+      workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules,
+      ...(plan.pinnedStill ? { pinnedStill: true } : {}), expected: plannedExpectation(shot),
+    },
   };
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);
@@ -356,8 +373,9 @@ export async function queueFilmClips(workId, input) {
   return { draftId: plan.draftId, lane: target.lane, model: target.modelId, collected: plan.collect.length, jobs };
 }
 
-const clipExpectation = (shot, { work, active, characters, places }) => ({
-  seconds: clipNeed(shot, active.finishing).seconds, still: filmDefaultTake(shot, { kind: 'still' })?.filename,
+const clipExpectation = (shot, { work, active, characters, places, filmShot }) => ({
+  seconds: clipNeed(shot, active.finishing).seconds,
+  still: startFrame(shot, filmShot.pinnedStill ? filmShot.expected?.still : undefined)?.filename,
   promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),
 });
 

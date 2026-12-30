@@ -1,13 +1,15 @@
 // Inline single-shot still and clip rendering inside Film's Shot Studio drawer: previews renderer, prompt and cost before queueing.
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { filmClipLaneOptions, filmClipModelOptions } from '../../../lib/filmClipLanes.js';
+import FilmClipRenderer, { useFilmClipRenderer } from './FilmClipRenderer.jsx';
+import { captureFrame } from '../study/studyFrames.js';
+import { FILM_SHOT_PROMPT_MAX } from '../../../../../server/lib/film/shotEffectsValidation.js';
+import { suggestedMotionPrompt } from '../../../lib/filmShotPrompt.js';
 import { filmDefaultTake } from '../../../lib/filmScript.js';
-import { formatUsd } from '../../../lib/formatters.js';
+import { formatTimecode, formatUsd } from '../../../lib/formatters.js';
 import { modeLabel } from '../../../lib/imageGenBackends';
 import { useAsyncAction } from '../../../hooks/useAsyncAction.js';
 import { collectPaidMediaJob } from '../../../services/apiMediaJobs.js';
-import { listVideoModels } from '../../../services/apiImageVideo';
 import { previewFilmClips, previewFilmStills, queueFilmClips, queueFilmStills } from '../../../services/apiFilm';
 import { useHouseRulesRevision } from '../../../hooks/useHouseRulesRevision';
 import RecordRenderPinRow from '../../imageGen/RecordRenderPinRow';
@@ -17,9 +19,7 @@ import toast from '../../ui/Toast';
 import FfmpegSettingsLink from '../../ui/FfmpegSettingsLink.jsx';
 
 const NO_PIN = { imageMode: null, imageModelId: null };
-const NO_LOCAL_MODELS = Object.freeze({ status: 'idle', models: [] });
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11';
-const LANES = filmClipLaneOptions();
 
 function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
   const idPrefix = useId();
@@ -101,65 +101,62 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
   );
 }
 
-function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
+function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep, blocked, onSave, savedMotion, onSaveMotion, onQueued, onClose, submitting, setSubmitting }) {
   const idPrefix = useId();
-  const still = filmDefaultTake(shot, { kind: 'still' });
-  const [lane, setLane] = useState('');
-  const [model, setModel] = useState('');
+  const { lane, model, label: laneLabel, modelLabel, ready } = target;
+  const [picked, setPicked] = useState(null);
+  const [motion, setMotion] = useState(null);
+  const editing = motion !== null;
+  const identity = take?.file ?? take?.src;
+  const frames = shot.takes.filter(item => !item.video && item.review !== 'rejected');
+  const preferred = take && !take.video ? take : filmDefaultTake(shot, { kind: 'still' });
+  const source = picked && picked.take === identity ? picked.filename : preferred?.filename;
+  const still = frames.find(frame => frame.filename === source);
   const [accepted, setAccepted] = useState(false);
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
-  const [local, setLocal] = useState(NO_LOCAL_MODELS);
-  const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
-  const [submitting, setSubmitting] = useState(false);
-
-  const modelOptions = useMemo(() => filmClipModelOptions(lane, local.models), [lane, local.models]);
-  const needsModel = modelOptions !== null;
-
-  useEffect(() => {
-    if (lane !== 'local' || local.status !== 'idle') return undefined;
-    let current = true;
-    setLocal({ status: 'loading', models: [] });
-    listVideoModels({ silent: true })
-      .then((models) => { if (current) setLocal({ status: 'ready', models }); })
-      .catch(() => { if (current) setLocal({ status: 'error', models: [] }); });
-    return () => { current = false; };
-  }, [lane, local.status]);
-
-  const input = useMemo(() => (still && revision?.id && revision.contentHash && lane && (!needsModel || model) ? {
+  const [preview, setPreview] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [grabFrame, capturing] = useAsyncAction(async () => {
+    // An unsuccessful capture must not leave the old frame ready to submit.
+    setPicked({ take: identity, filename: null });
+    const video = videoRef.current;
+    if (!video) throw new Error('Wait for the clip to load.');
+    const { time, url } = captureFrame(video);
+    const filename = await onKeep({ file: url, name: `Frame at ${formatTimecode(time)}`, video: false });
+    if (filename && videoRef.current === video) setPicked({ take: identity, filename });
+  });
+  const startStill = still?.filename;
+  const input = useMemo(() => (!blocked && !capturing && !editing && startStill && revision?.id && revision.contentHash && ready ? {
+    startStill,
     draftVersionId: revision.id,
     expectedContentHash: revision.contentHash,
     shotIds: [shot.sceneId],
     lane,
     onlyApproved: false,
-    ...(needsModel ? { model } : {}),
+    ...(model ? { model } : {}),
     ...(rulesOn ? {} : { houseRules: false }),
-    // Speed and start offset set the length and price, so a saved finishing change re-previews and an unseen one is refused.
+    // Speed and start offset set the length and price. An unseen finishing change requires a new preview.
     expectedFinishingRevision: revision.finishing?.revision ?? null,
-  } : null), [still, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, needsModel, rulesOn]);
+  } : null), [blocked, capturing, editing, startStill, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, ready, rulesOn]);
 
   useEffect(() => {
     setAccepted(false);
-    if (!input) {
-      setPreview({ status: 'idle', data: null, error: null });
-      return undefined;
-    }
+    if (!input) return undefined;
     let current = true;
-    setPreview((prev) => ({ ...prev, status: 'loading', error: null }));
     previewFilmClips(workId, input, { silent: true })
-      .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
-      .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare clip render' }); });
+      .then(data => { if (current) setPreview({ input, rulesRevision, attempt, data }); })
+      .catch(error => { if (current) setPreview({ input, rulesRevision, attempt, error: error.message || 'Could not prepare clip render' }); });
     return () => { current = false; };
-  }, [workId, input, rulesRevision]);
+  }, [workId, input, rulesRevision, attempt]);
 
-  const data = preview.status === 'ready' ? preview.data : null;
-  const item = data?.shots?.[0] ?? null;
-  const skipped = data?.skipped?.[0] ?? null;
-  const unpriced = data ? data.estimateUsd === null : false;
+  // Do not briefly enable a paid render with the last frame's quote while its replacement loads.
+  const quote = input && preview?.input === input && preview.rulesRevision === rulesRevision && preview.attempt === attempt ? preview : null;
+  const data = quote?.data;
+  const item = data?.shots?.[0];
+  const skipped = data?.skipped?.[0];
+  const unpriced = data?.estimateUsd === null;
   const canQueue = Boolean(item) && !submitting && (!unpriced || accepted);
-  const laneLabel = LANES.find((option) => option.id === data?.lane)?.label || data?.lane || '';
-  const modelLabel = modelOptions?.find((option) => option.id === data?.model)?.label || data?.model || '';
-
   const submit = async () => {
     if (!canQueue || !input) return;
     setSubmitting(true);
@@ -170,44 +167,59 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
       onClose();
     } catch (error) {
       if (error.context?.jobs?.length) onQueued?.(error.context.jobs);
-      setPreview((prev) => ({ ...prev, error: error.message || 'Could not queue clip render' }));
+      setPreview({ input, rulesRevision, attempt, error: error.message || 'Could not queue clip render' });
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (!still) {
-    return (
-      <div className="space-y-2 rounded border border-port-border bg-port-bg/50 p-2">
-        <p className="text-xs text-port-text-muted">Render or attach a still take for this shot first before queueing a clip.</p>
-        <button type="button" className="port-studio-btn" onClick={onClose}>Close</button>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-2 rounded border border-port-border bg-port-bg/50 p-2">
-      <p className="text-[11px] text-port-text-muted">Starts from still: <strong className="text-port-text">{still.name}</strong></p>
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <label htmlFor={`${idPrefix}-lane`} className="text-port-text-muted">Renderer</label>
-        <select id={`${idPrefix}-lane`} className={FIELD} value={lane} onChange={(event) => { setLane(event.target.value); setModel(''); }}>
-          <option value="" disabled>Choose a renderer</option>
-          {LANES.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-        </select>
-        {needsModel && (
-          <>
-            <label htmlFor={`${idPrefix}-model`} className="text-port-text-muted">Model</label>
-            <select id={`${idPrefix}-model`} className={FIELD} value={model} onChange={(event) => setModel(event.target.value)}
-              disabled={lane === 'local' && local.status !== 'ready'}>
-              <option value="" disabled>{lane === 'local' && local.status === 'loading' ? 'Reading local models…' : 'Choose a model'}</option>
-              {modelOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+    <div className="min-w-0 space-y-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        {still?.src && <img className="h-10 w-16 rounded bg-port-bg object-contain" src={still.src} alt="" />}
+        {frames.length > 0 && (
+          <div className="min-w-0 flex-1 basis-32">
+            <label htmlFor={idPrefix} className="mb-0.5 block text-port-text-muted">Start frame</label>
+            <select id={idPrefix} className={`${FIELD} w-full`} value={startStill ?? ''} disabled={submitting || capturing}
+              onChange={event => setPicked({ take: identity, filename: event.target.value })}>
+              {!still && <option value="" disabled>Choose another frame</option>}
+              {frames.map(frame => <option key={frame.filename} value={frame.filename}>{frame.name || frame.filename}</option>)}
             </select>
-          </>
+          </div>
+        )}
+        {take?.video && videoRef && onKeep && (
+          <button type="button" className="port-studio-btn" disabled={submitting || capturing}
+            title="Save the full source frame at the playhead as a new still, before cropping or effects."
+            onClick={grabFrame}>{capturing ? 'Saving frame…' : 'Use current frame'}</button>
         )}
       </div>
-      {lane === 'local' && local.status === 'error' && <p role="alert" className="text-xs text-port-error">Could not read this install&apos;s local video models.</p>}
-      {!input && <p className="text-xs text-port-text-muted">{lane ? 'Choose a model to preview this clip.' : 'Choose a renderer to preview duration and price.'}</p>}
-      {preview.status === 'loading' && <p role="status" className="text-xs text-port-text-muted">Preparing clip…</p>}
+      {!still && !capturing && <p className="text-port-text-muted">
+        {take?.file && !take.video ? 'Keep this local frame or choose a saved frame.' : frames.length
+          ? 'Choose an available frame to start this clip.' : 'Render or attach a still take for this shot first.'}
+      </p>}
+      {blocked && <div className="flex flex-wrap items-center gap-2">
+        {onSave
+          ? <button type="button" className="port-studio-btn" onClick={() => onSave()}>Save draft to preview</button>
+          : <p className="text-port-text-muted">{blocked}</p>}
+      </div>}
+      {editing && (
+        <div className="space-y-1.5">
+          <label htmlFor={`${idPrefix}-motion`} className="block font-medium">Motion from this frame</label>
+          <textarea className={`${FIELD} w-full leading-relaxed`} id={`${idPrefix}-motion`} rows={5} value={motion}
+            aria-invalid={motion.length > FILM_SHOT_PROMPT_MAX} onChange={event => setMotion(event.target.value)} />
+          {motion.length > FILM_SHOT_PROMPT_MAX && <p role="alert" className="text-port-error">
+            {motion.length} characters. Shorten to {FILM_SHOT_PROMPT_MAX} to save.
+          </p>}
+          <p className="text-port-text-muted">Saving sets the motion prompt for this shot. Review the new preview before queueing.</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className="port-studio-btn" disabled={!motion.trim() || motion.length > FILM_SHOT_PROMPT_MAX || !onSaveMotion}
+              onClick={() => { onSaveMotion({ motionMode: true, motionPrompt: motion }); setMotion(null); }}>Save motion</button>
+            <button type="button" className="port-studio-btn" onClick={() => setMotion(null)}>Discard changes</button>
+          </div>
+        </div>
+      )}
+      {!editing && !blocked && still && !ready && !target.error && <p className="text-port-text-muted">{lane ? 'Choose a model to preview this clip.' : 'Choose a renderer to preview duration and price.'}</p>}
+      {input && !quote && <p role="status" className="text-port-text-muted">Preparing clip…</p>}
       {item && (
         <p role="status" className="text-xs text-port-text">
           Queue {item.clipSec} s clip{item.lengthReason ? `, because ${item.lengthReason},` : ''} on {laneLabel}{modelLabel ? ` · ${modelLabel}` : ''}. {unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
@@ -221,7 +233,10 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
         </label>
       )}
       {skipped && <p role="status" className="text-xs text-port-warning">Skipped: {skipped.reason}.</p>}
-      {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
+      {quote?.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-port-error">
+        <span className="min-w-0 break-words">{quote.error}</span>
+        <button type="button" className="port-studio-btn" onClick={() => setAttempt(n => n + 1)}>Retry preview</button>
+      </div>}
       {item && (
         <details className="text-xs">
           <summary className="cursor-pointer text-[11px] text-port-text-muted">Sent prompt</summary>
@@ -231,19 +246,24 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
           </div>
         </details>
       )}
-      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(preview.error)} />
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} disabled={submitting} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(quote?.error)} />
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!canQueue} onClick={submit}>
           {submitting ? 'Queueing…' : 'Queue clip'}
         </button>
-        <button type="button" className="port-studio-btn" onClick={onClose}>Cancel</button>
+        {onSaveMotion && still && !editing && <button type="button" className="port-studio-btn" disabled={submitting}
+          onClick={() => setMotion(savedMotion?.motionPrompt ?? suggestedMotionPrompt(shot))}>Edit motion</button>}
+        <button type="button" className="port-studio-btn" disabled={submitting || editing} onClick={onClose}>Cancel</button>
       </div>
     </div>
   );
 }
 
-export default function FilmShotInlineRender({ workId, shot, revision, stable = false, blocked = null, stillJobs = null, clipJobs = null }) {
+export default function FilmShotInlineRender({ workId, shot, revision, take, videoRef, onKeep, onSave, savedMotion, onSaveMotion, stable = false, blocked = null, stillJobs = null, clipJobs = null }) {
   const [panel, setPanel] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const target = useFilmClipRenderer();
+  const closeClip = () => { setPanel(null); target.pickLane(''); };
   const stillRendering = Boolean(stillJobs?.rendering?.has(shot.sceneId));
   const clipRendering = Boolean(clipJobs?.rendering?.has(shot.sceneId));
   const stillFailed = !stillRendering ? stillJobs?.failed?.get(shot.sceneId) : null;
@@ -263,33 +283,33 @@ export default function FilmShotInlineRender({ workId, shot, revision, stable = 
             {checking ? 'Checking…' : 'Check again (no new charge)'}
           </button>
         )}
-        <button
-          type="button"
-          className={`port-studio-btn ${panel === 'still' ? 'port-studio-btn-primary' : ''}`}
-          aria-expanded={panel === 'still'}
-          disabled={Boolean(reason) || stillRendering}
-          onClick={() => setPanel((current) => (current === 'still' ? null : 'still'))}
-        >
-          {stillRendering ? 'Still rendering…' : 'Render new still'}
-        </button>
-        <button
-          type="button"
-          className={`port-studio-btn ${panel === 'clip' ? 'port-studio-btn-primary' : ''}`}
-          aria-expanded={panel === 'clip'}
-          disabled={Boolean(reason) || clipRendering}
-          onClick={() => setPanel((current) => (current === 'clip' ? null : 'clip'))}
-        >
-          {clipRendering ? 'Clip rendering…' : 'Render new clip'}
-        </button>
+        <FilmClipRenderer target={target} disabled={clipRendering || submitting} onPick={() => setPanel('clip')} />
+        {!target.lane && (
+          <button type="button" className="port-studio-btn" aria-expanded={panel === 'clip'} disabled={clipRendering}
+            onClick={() => setPanel(current => current === 'clip' ? null : 'clip')}>
+            {clipRendering ? 'Clip rendering…' : 'Render new clip'}
+          </button>
+        )}
+        {panel !== 'clip' && (
+          <button type="button" className="port-studio-btn" aria-expanded={panel === 'still'}
+            disabled={Boolean(reason) || stillRendering}
+            onClick={() => setPanel(current => current === 'still' ? null : 'still')}>
+            {stillRendering ? 'Still rendering…' : 'Render new still'}
+          </button>
+        )}
       </div>
-      {reason && <p className="text-[11px] text-port-text-muted">{reason}</p>}
+      {reason && panel !== 'clip' && <p className="text-[11px] text-port-text-muted">{reason}</p>}
       {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}
       {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last clip failed: {clipFailed.error || 'render failed'}<FfmpegSettingsLink error={clipFailed.error} /></p>}
       {panel === 'still' && !reason && (
         <InlineStillForm workId={workId} shot={shot} revision={revision} onQueued={stillJobs?.add} onClose={() => setPanel(null)} />
       )}
-      {panel === 'clip' && !reason && (
-        <InlineClipForm workId={workId} shot={shot} revision={revision} onQueued={clipJobs?.add} onClose={() => setPanel(null)} />
+      {panel === 'clip' && (
+        <InlineClipForm workId={workId} shot={shot} revision={revision} target={target}
+          take={take} videoRef={videoRef} onKeep={stable ? onKeep : null} onSave={stable ? onSave : null}
+          savedMotion={savedMotion} onSaveMotion={onSaveMotion}
+          blocked={clipRendering ? 'A clip is already rendering.' : reason} submitting={submitting} setSubmitting={setSubmitting}
+          onQueued={clipJobs?.add} onClose={closeClip} />
       )}
     </section>
   );
