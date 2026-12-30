@@ -137,6 +137,20 @@ describe('useProviderCatalog', () => {
     expect(effortLevelsForProvider(ref, 'fixed')).toBeNull();
   });
 
+  it('gives a composed route with no model pick the ladder of the model it will run', async () => {
+    api.getProviderCatalog.mockResolvedValue({
+      ...CATALOG,
+      harnesses: [{ id: 'antigravity', label: 'Antigravity', modes: ['cli'], enabled: true }],
+      services: [{ slug: 'antigravity', label: 'Antigravity', enabled: true, catalog: { models: ['claude-sonnet-4-6', 'gemini-3.8-flash'] } }],
+      effortLevels: { antigravity: ['low', 'medium', 'high'] },
+      effortLevelsByModel: { antigravity: { 'claude-sonnet-4-6': null } },
+      effortLevelsByService: { antigravity: { antigravity: { default: null, byModel: { 'gemini-3.8-flash': ['low', 'medium', 'high'] } } } },
+    });
+    const { result } = renderHook(() => useProviderCatalog());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(effortLevelsForProvider(result.current.resolveRef('antigravity.cli@antigravity'), null)).toBeNull();
+  });
+
   describe('resolveRef', () => {
     it('resolves a preset id to its stored record', async () => {
       const { result } = renderHook(() => useProviderCatalog());

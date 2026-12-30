@@ -316,8 +316,10 @@ export const seedModelEffort = (provider, model, effort) => {
  */
 export const effortLevelsForProvider = (provider, model = null) => {
   if (!provider) return null;
-  const known = serverEffortLevelsForProvider(provider, model);
-  if (known || isAntigravityProvider(provider)) return known;
+  // With no model pick, a composed route runs its service's default model; only the published ladder knows which.
+  const servicePublishes = provider.composite === true && !model;
+  const known = servicePublishes ? null : serverEffortLevelsForProvider(provider, model);
+  if (known || (!servicePublishes && isAntigravityProvider(provider))) return known;
   // A published per-model `null` means no effort control, not "use the default".
   const byModel = provider.effortLevelsByModel;
   const levels = model && byModel && Object.hasOwn(byModel, model) ? byModel[model] : provider.effortLevels;
