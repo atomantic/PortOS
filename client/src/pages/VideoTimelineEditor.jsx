@@ -414,6 +414,7 @@ function TimelineProjectEditor({ projectId }) {
                   flush={flushForRender} playersRef={playersRef} refreshLibrary={library.retryMusic} updateLanes={updateLanes}
                 />
               ) : null}
+              segments={segments}
             />
           )}
           {/* The library follows the settings when stacked and moves into

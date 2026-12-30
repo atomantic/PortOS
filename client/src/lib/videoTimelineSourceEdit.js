@@ -20,7 +20,8 @@ import {
 // Float slack in frames, as in `cutClip`.
 const FRAME_SLACK = 1e-6;
 
-const playLanes = (segments, metaFor) => resolvePlaybackLanes({ segments }, {
+/** The video lane as it plays: trims clamped to their sources, fades refit. */
+export const playLanes = (segments, metaFor) => resolvePlaybackLanes({ segments }, {
   sourceDurationFor: (clipId) => historySourceDuration(metaFor(clipId)),
 }).segments;
 

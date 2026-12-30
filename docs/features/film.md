@@ -287,6 +287,36 @@ unless you choose **Picture only**.
 The marks belong to one take, and opening another take clears them. They are not
 saved and never change the take in Media History.
 
+### Slip and roll a cut
+
+Select a clip in Video Timeline to finish its cuts a frame at a time.
+
+- **Slip source** keeps the shot's length, start, sound, look and effects, and
+  moves which part of its file it shows. The offset counts frames of source
+  footage at the cut's frame rate, so a retimed clip moves by a different time
+  on screen. A later picture of a reversed clip is earlier in its file. An offset
+  past either end of the file is refused.
+- **Roll cut before** and **Roll cut after** move one cut. One clip grows and
+  the other shortens by the same number of timeline frames, so the total length,
+  later clips, music, sound effects and overlays keep their times. Each clip's
+  speed and direction is followed. A large offset stops at the tighter side,
+  and the panel says which one.
+
+Two pictures show the planned edit at the source times the render reads.
+**Apply** saves it as one edit, and one Undo takes both clips back. **Cancel**,
+Escape or choosing another clip discards it. If the timeline changes while the
+panel is open, start over.
+
+Timed glitches and shot text on the second clip of a roll move with their
+pictures. The panel says when one falls outside a new length, or when fades are
+shortened to fit. These are not offered or are refused, with the reason shown:
+
+- slipping a still, or a clip whose source length is unknown
+- rolling past a clip that holds its last frame (the clip after it can hold one)
+- an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll offset at which a retimed clip would change the rendered length by a
+  frame (the panel names the nearest offset that keeps it)
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.

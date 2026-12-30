@@ -14,26 +14,16 @@
  * - wipe: holds the outgoing frame over the incoming segment before concat.
  * - beat toggle: preview-only here (it needs a beat grid).
  */
-import { fmtSec } from '../../lib/ffmpeg/audioFilters.js';
 import { blenderCutEffects, sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { isWholeShotSignal } from '../../lib/musicVideo/signalTuning.js';
 import { sceneFinishFilters } from '../../lib/musicVideo/musicVideoSceneFinish.js';
-import { clipSpeedRate } from '../../lib/musicVideo/musicVideoLayers.js';
 import { sceneWipeCuts } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { timelinePictureFields } from '../../lib/video/videoTimelineConstraints.js';
+import { dissolveHasFootage, segmentFrames } from '../../lib/video/videoTimelineCutFrames.js';
+
+export { segmentFrames };
 
 const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
-
-/** Count the frames that enter concat to keep effects on their cut. */
-export function segmentFrames(segment, fps) {
-  const frames = sec => Math.round(Number(fmtSec(sec)) * fps);
-  if (segment.type === 'still') return Math.max(1, frames(segment.duration));
-  // FFmpeg snaps each trim point before setpts truncates the retimed end
-  // timestamp to whole ticks. Use the same six-decimal rate as the filter.
-  const trimmed = frames(segment.outSec) - frames(segment.inSec);
-  const rate = Number(fmtSec(clipSpeedRate(segment)));
-  return Math.max(1, Math.floor(trimmed / rate)) + frames(segment.holdSec || 0);
-}
 
 const effectKeys = ['cutEffect', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches'];
 const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
@@ -82,12 +72,7 @@ export function planTimelineFinish(segments, { fps, width, height }) {
     const blend = planned.find((entry) => entry.style === 'dissolve' && entry.index === index);
     const outgoing = shots[index].segment;
     const incoming = shots[index + 1].segment;
-    const fits = blend && outgoing.type === 'clip' && incoming.type === 'clip'
-      && !outgoing.speedFps && !outgoing.reverse && !incoming.speedFps && !incoming.reverse
-      && Math.round(incoming.inSec * fps) - blend.beforeFrames >= 0
-      && !(outgoing.holdSec > 0)
-      && Number.isFinite(outgoing.sourceSec)
-      && Math.round(outgoing.outSec * fps) + blend.afterFrames <= Math.floor(outgoing.sourceSec * fps + 1e-6);
+    const fits = blend && dissolveHasFootage(outgoing, incoming, blend, fps);
     if (!fits) {
       notes.push(`Clip ${index + 1}: the dissolve into clip ${index + 2} needs spare footage past both clips' trims, so it plays as a cut.`);
       continue;
