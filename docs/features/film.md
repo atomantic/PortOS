@@ -276,13 +276,13 @@ panel is open, start over.
 
 Timed glitches and shot text on the second clip of a roll move with their
 pictures. The panel says when one falls outside a new length, or when fades are
-shortened to fit. At some playback speeds the render rounds to whole frames, and
-the panel says when a roll would change its length by a frame. These are not
-offered or are refused, with the reason shown:
+shortened to fit. These are not offered or are refused, with the reason shown:
 
 - slipping a still, or a clip whose source length is unknown
 - rolling past a clip that holds its last frame (the clip after it can hold one)
 - an offset that would drop or shorten a dissolve, wipe or fade through black
+- a roll offset at which a retimed clip would change the rendered length by a
+  frame (the panel names the nearest offset that keeps it)
 
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other

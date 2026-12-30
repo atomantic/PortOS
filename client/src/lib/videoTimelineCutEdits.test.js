@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { cutEditBasis, planCutEdit, playedSegments } from './videoTimelineCutEdits';
 import { segmentStarts, timelineDuration } from './videoTimelineModel';
+import { segmentFrames } from '../../../server/lib/video/videoTimelineCutFrames.js';
 
 const SOURCE = { fps: 24, numFrames: 240 }; // 10 s
 const metaFor = (id) => (id === 'unknown' ? { filename: 'u.mp4' } : { ...SOURCE, filename: `${id}.mp4` });
@@ -108,9 +109,23 @@ describe('roll', () => {
     expect(forward.notes).toEqual([]);
   });
 
-  it('says so when a retimed side cannot render the same number of frames', () => {
-    const plan = roll([clip(2, 5, { speedFps: 1 }), clip(1, 4)], 3);
-    expect(plan.notes.join(' ')).toMatch(/render rounds to whole frames here: it comes out 1 frame (shorter|longer)/);
+  it('refuses an offset at which a retimed side would change the rendered length, and names the nearest that does not', () => {
+    const rendered = (segments) => segments.reduce((sum, segment) => sum + segmentFrames({ ...segment, duration: segment.durationSec }, 24), 0);
+    for (const first of [clip(2, 5, { speedFps: 1 }), clip(2, 5, { speedFps: -12, reverse: true }), clip(2, 5, { speedFps: 24 })]) {
+      const mixed = [first, clip(1, 4)];
+      let refused = 0;
+      for (let delta = -20; delta <= 20; delta++) {
+        const plan = roll(mixed, delta);
+        const kept = rendered(applied(mixed, plan)) === rendered(mixed);
+        expect(Boolean(plan.refusal), `${first.speedFps} at ${delta}`).toBe(!kept);
+        if (kept) continue;
+        refused++;
+        const nearest = Number(plan.refusal.match(/keeps the length is ([+-]\d+)\./)[1]);
+        expect(roll(mixed, nearest).refusal).toBeNull();
+      }
+      // At 2x every timeline frame is two whole source frames, so nothing drifts.
+      expect(refused > 0).toBe(first.speedFps !== 24);
+    }
   });
 
   it('rolls stills, and a still against a clip', () => {
