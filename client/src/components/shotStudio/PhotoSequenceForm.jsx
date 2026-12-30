@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker.jsx';
 import {
-  DEFAULT_PHOTO_LAYOUT, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_INTERVAL_MAX_FRAMES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, photoStackLayouts,
+  DEFAULT_PHOTO_LAYOUT, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, photoStackLayouts,
 } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
+import { PHOTO_SEQUENCE_INTERVAL_MAX_FRAMES } from '../../../../server/lib/musicVideo/photoSequenceLimits.js';
 import { BEAT_TOGGLE_RATES, BEAT_TOGGLE_RATE_LABELS } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
 import { formatCount } from '../../lib/formatters.js';
 import MediaImage from '../MediaImage';

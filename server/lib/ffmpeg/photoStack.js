@@ -1,7 +1,8 @@
 /** The ffmpeg filter for a stacked photo sequence: overlapping and laid-out stills over a black ground. Music Video stills and Film loops share it. */
 
 import { ServerError } from '../errorHandler.js';
-import { PHOTO_STACK_RENDER_LIMIT, photoSequenceArrivals } from '../musicVideo/musicVideoImageEffects.js';
+import { photoSequenceArrivals } from '../musicVideo/musicVideoImageEffects.js';
+import { PHOTO_STACK_RENDER_LIMIT } from '../musicVideo/photoSequenceLimits.js';
 
 /**
  * #14277: every arrival of `sequence` (from `scenePhotoSequence`) visible in the section's `frames` is overlaid in
