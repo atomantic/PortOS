@@ -116,6 +116,120 @@ describe('meatspacePostLearn retention window upper bounds', () => {
       passed: 0,
       recallPct: null,
     });
+    // Future-added card-future must not inflate totalCards or states.
+    expect(metrics.totalCards).toBe(1);
+    expect(metrics.deckCount).toBe(1);
+  });
+
+  it('filters future decks and cards, treats future-introduced cards as new, and replays review state on backdated cutoffs', async () => {
+    const day0 = new Date('2026-08-01T12:00:00.000Z');
+    const day1 = new Date('2026-08-02T12:00:00.000Z');
+    const day3 = new Date('2026-08-04T12:00:00.000Z');
+    const day5 = new Date('2026-08-06T12:00:00.000Z');
+    const day12 = new Date('2026-08-13T12:00:00.000Z');
+
+    // Start with deck-1 created on day0 containing two cards (c1 and c2).
+    state.decks = [
+      {
+        id: 'deck-1',
+        title: 'Deck 1',
+        createdAt: day0.toISOString(),
+        cards: [
+          {
+            id: 'c1',
+            prompt: 'P1',
+            answer: 'A1',
+            addedAt: day0.toISOString(),
+            firstPracticedAt: null,
+            weekCheck: null,
+            review: { reviewStage: -1, status: 'fresh', nextReviewAt: day0.toISOString(), verificationPasses: 0, reviewHistory: [] },
+          },
+          {
+            id: 'c2',
+            prompt: 'P2',
+            answer: 'A2',
+            addedAt: day0.toISOString(),
+            firstPracticedAt: null,
+            weekCheck: null,
+            review: { reviewStage: -1, status: 'fresh', nextReviewAt: day0.toISOString(), verificationPasses: 0, reviewHistory: [] },
+          },
+        ],
+      },
+    ];
+
+    // Day 0: introduce c1 (scheduled for day1); c2 stays unintroduced (new).
+    await applySessionToLearnCards([{ type: 'learn-cards', questions: [{ cardId: 'c1', correct: true }] }], day0);
+    const originalDay0 = await getLearnMetrics(day0);
+    expect(originalDay0).toMatchObject({
+      deckCount: 1,
+      totalCards: 2,
+      dueCount: 0,
+      newIntroducedToday: 1,
+      states: { new: 1, due: 0, scheduled: 1, learned: 0 },
+    });
+    expect(originalDay0.intervals.map(b => b.cards)).toEqual([1, 0, 0, 0, 0]);
+
+    // Day 1: c1 passes its 1d review (advances to stage 1 / 3d -> due day4); c2 is still new.
+    await applySessionToLearnCards([{ type: 'learn-cards', questions: [{ cardId: 'c1', correct: true }] }], day1);
+    const originalDay3 = await getLearnMetrics(day3);
+    expect(originalDay3).toMatchObject({
+      deckCount: 1,
+      totalCards: 2,
+      dueCount: 0,
+      states: { new: 1, due: 0, scheduled: 1, learned: 0 },
+      reviews: 1,
+      recallPct: 100,
+    });
+    expect(originalDay3.intervals.map(b => b.cards)).toEqual([0, 1, 0, 0, 0]);
+
+    // Day 5: c2 is finally introduced; c1 fails its 3d review (resets to stage 0 / needs-refresh);
+    // a new card c3 is added to deck-1; and a future deck-2 is created on day12.
+    await applySessionToLearnCards([{
+      type: 'learn-cards',
+      questions: [
+        { cardId: 'c1', correct: false },
+        { cardId: 'c2', correct: true },
+      ],
+    }], day5);
+    state.decks[0].cards.push({
+      id: 'c3',
+      prompt: 'P3',
+      answer: 'A3',
+      addedAt: day5.toISOString(),
+      firstPracticedAt: day5.toISOString(),
+      weekCheck: null,
+      review: { reviewStage: 0, status: 'fresh', nextReviewAt: new Date(day5.getTime() + 86400000).toISOString(), verificationPasses: 1, reviewHistory: [] },
+    });
+    state.decks.push({
+      id: 'deck-2',
+      title: 'Future Deck',
+      createdAt: day12.toISOString(),
+      cards: [{
+        id: 'c4',
+        prompt: 'P4',
+        answer: 'A4',
+        addedAt: day12.toISOString(),
+        firstPracticedAt: day12.toISOString(),
+        weekCheck: null,
+        review: { reviewStage: 0, status: 'fresh', nextReviewAt: new Date(day12.getTime() + 86400000).toISOString(), verificationPasses: 1, reviewHistory: [] },
+      }],
+    });
+
+    // Before deck-1 existed: zero decks, zero cards.
+    const beforeAll = await getLearnMetrics(new Date('2026-07-31T12:00:00.000Z'));
+    expect(beforeAll).toMatchObject({
+      deckCount: 0,
+      totalCards: 0,
+      dueCount: 0,
+      states: { new: 0, due: 0, scheduled: 0, learned: 0 },
+    });
+    expect(beforeAll.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 0]);
+
+    // Backdated day0 matches original day0 snapshot exactly.
+    expect(await getLearnMetrics(day0)).toEqual(originalDay0);
+
+    // Backdated day3 matches original day3 snapshot exactly (c2 is treated as new and excluded from interval buckets; c1 is at stage 1, not needs-refresh stage 0; c3 and deck-2 excluded).
+    expect(await getLearnMetrics(day3)).toEqual(originalDay3);
   });
 });
 

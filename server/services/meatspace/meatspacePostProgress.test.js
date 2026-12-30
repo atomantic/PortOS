@@ -2,7 +2,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Route file reads by path so getPostProgress sees sessions, the training log,
 // and memory items independently (all share the same mocked fileUtils).
-const state = { sessions: [], training: [], memoryItems: [], morse: null, morseError: null, postConfig: null, postConfigError: null };
+const state = {
+  sessions: [],
+  training: [],
+  memoryItems: [],
+  morse: null,
+  morseError: null,
+  postConfig: null,
+  postConfigError: null,
+  reviewSchedule: null,
+  learnDecks: null,
+};
 
 vi.mock('../../lib/fileUtils.js', () => ({
   sleep: vi.fn().mockResolvedValue(undefined),
@@ -22,6 +32,12 @@ vi.mock('../../lib/fileUtils.js', () => ({
       if (path.includes('post-morse-progress')) {
         if (state.morseError) return Promise.reject(state.morseError);
         if (state.morse !== null) return Promise.resolve(state.morse);
+      }
+      if (path.includes('post-review-schedule') && state.reviewSchedule !== null) {
+        return Promise.resolve(state.reviewSchedule);
+      }
+      if (path.includes('post-learn-decks') && state.learnDecks !== null) {
+        return Promise.resolve(state.learnDecks);
       }
     }
     return Promise.resolve(defaultValue);
@@ -87,6 +103,8 @@ beforeEach(() => {
   state.morseError = null;
   state.postConfig = null;
   state.postConfigError = null;
+  state.reviewSchedule = null;
+  state.learnDecks = null;
   settingsState.timezone = 'UTC';
   readJSONFile.mockClear();
 });
@@ -2012,5 +2030,124 @@ describe('causal date bounds on backdated POST progress and ladder stats', () =>
       expect(cognitive.floorLevel).toBe(1);
       expect(Object.keys(cognitive.stats)).toEqual(['1']);
     }
+  });
+
+  it('forwards atDate to Morse, skill retention, and Learn loaders with zero future-state leakage', async () => {
+    state.morse = {
+      kochLevel: 6,
+      settings: null,
+      rounds: [
+        { id: 'r1', timestamp: '2026-08-05T12:00:00.000Z', kochLevel: 3, items: [] },
+        { id: 'r2', timestamp: '2026-08-25T12:00:00.000Z', kochLevel: 5, items: [] },
+      ],
+    };
+    state.reviewSchedule = {
+      skills: {
+        'mul:L1': {
+          skillId: 'mul:L1',
+          kind: 'multiplication',
+          label: 'Level 1',
+          drillType: 'multiplication',
+          masteredAt: '2026-08-01T12:00:00.000Z',
+          lastPracticedAt: '2026-08-25T12:00:00.000Z',
+          lastReviewedAt: '2026-08-25T12:00:00.000Z',
+          reviewStage: 1,
+          nextReviewAt: '2026-09-24T12:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 1,
+          reviewsTaken: 1,
+          verificationPasses: 1,
+          reviewHistory: [
+            { date: '2026-08-25T12:00:00.000Z', passed: true, stage: 0, intervalDays: 7 },
+          ],
+        },
+        'mul:L2': {
+          skillId: 'mul:L2',
+          kind: 'multiplication',
+          label: 'Level 2',
+          drillType: 'multiplication',
+          masteredAt: '2026-08-25T12:00:00.000Z',
+          lastPracticedAt: '2026-08-25T12:00:00.000Z',
+          lastReviewedAt: null,
+          reviewStage: 0,
+          nextReviewAt: '2026-09-01T12:00:00.000Z',
+          status: 'fresh',
+          reviewsPassed: 0,
+          reviewsTaken: 0,
+          verificationPasses: 0,
+          reviewHistory: [],
+        },
+      },
+    };
+    state.learnDecks = {
+      decks: [
+        {
+          id: 'deck-past',
+          title: 'Past Deck',
+          createdAt: '2026-08-01T12:00:00.000Z',
+          cards: [
+            {
+              id: 'card-past',
+              prompt: 'Q1',
+              answer: 'A1',
+              addedAt: '2026-08-01T12:00:00.000Z',
+              firstPracticedAt: '2026-08-25T12:00:00.000Z',
+              weekCheck: null,
+              review: {
+                reviewStage: 0,
+                status: 'fresh',
+                nextReviewAt: '2026-08-26T12:00:00.000Z',
+                verificationPasses: 1,
+                reviewHistory: [],
+              },
+            },
+            {
+              id: 'card-future',
+              prompt: 'Q2',
+              answer: 'A2',
+              addedAt: '2026-08-25T12:00:00.000Z',
+              firstPracticedAt: null,
+              weekCheck: null,
+              review: {
+                reviewStage: -1,
+                status: 'fresh',
+                nextReviewAt: '2026-08-25T12:00:00.000Z',
+                verificationPasses: 0,
+                reviewHistory: [],
+              },
+            },
+          ],
+        },
+        {
+          id: 'deck-future',
+          title: 'Future Deck',
+          createdAt: '2026-08-25T12:00:00.000Z',
+          cards: [],
+        },
+      ],
+    };
+
+    // Backdated before any mastery, deck, or Morse round: zero leaked items or future levels.
+    const beforeAll = await getPostProgress({ days: 30, now: new Date('2026-07-31T12:00:00.000Z') });
+    expect(beforeAll.mastery.morse).toEqual({ level: 2, maxLevel: 41, levelSet: false });
+    expect(beforeAll.mastery.reviews.trackedCount).toBe(0);
+    expect(beforeAll.mastery.newMaterial).toMatchObject({ deckCount: 0, totalCards: 0, dueCount: 0 });
+
+    // Backdated on 2026-08-10: Morse is level 3 (not 6), mul:L1 is due at stage 0 (mul:L2 excluded),
+    // deck-past has 1 new card (card-future and deck-future excluded).
+    const midWindow = await getPostProgress({ days: 30, now: new Date('2026-08-10T12:00:00.000Z') });
+    expect(midWindow.mastery.morse).toEqual({ level: 3, maxLevel: 41, levelSet: true });
+    expect(midWindow.mastery.reviews).toMatchObject({
+      trackedCount: 1,
+      dueCount: 1,
+      states: { fresh: 0, due: 1, 'needs-refresh': 0, permanent: 0 },
+    });
+    expect(midWindow.mastery.newMaterial).toMatchObject({
+      deckCount: 1,
+      totalCards: 1,
+      dueCount: 0,
+      states: { new: 1, due: 0, scheduled: 0, learned: 0 },
+    });
+    expect(midWindow.mastery.newMaterial.intervals.map(b => b.cards)).toEqual([0, 0, 0, 0, 0]);
   });
 });

@@ -182,15 +182,51 @@ export async function setKochLevel({ kochLevel, adopt = false, settings } = {}) 
 /**
  * Read-only Koch ladder summary for aggregate progress/metrics callers.
  * Skips rolling-window round scanning, timezone lookups, and confusion-matrix
- * computation while preserving strict store validation.
+ * computation while preserving strict store validation. When `now` is provided
+ * and later rounds exist, resolves the causal Koch level from the latest round
+ * on or before `now` (or `levelSet: false` if `now` precedes all recorded rounds).
  */
-export async function getMorseDifficultySummary() {
+export async function getMorseDifficultySummary(now) {
   const data = await loadMorseProgress();
-  const levelSet = typeof data.kochLevel === 'number' && Number.isFinite(data.kochLevel);
-  return {
-    level: levelSet ? clampLevel(data.kochLevel) : DEFAULT_KOCH_LEVEL,
+  const liveLevelSet = typeof data.kochLevel === 'number' && Number.isFinite(data.kochLevel);
+  const liveSummary = {
+    level: liveLevelSet ? clampLevel(data.kochLevel) : DEFAULT_KOCH_LEVEL,
     maxLevel: MAX_KOCH_LEVEL,
-    levelSet,
+    levelSet: liveLevelSet,
+  };
+  if (now === undefined || now === null) return liveSummary;
+
+  const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
+  if (Number.isNaN(nowMs)) return liveSummary;
+
+  let hasFutureRound = false;
+  let latestCausalMs = -Infinity;
+  let latestCausalLevel = null;
+  for (const round of data.rounds) {
+    const t = Date.parse(round?.timestamp ?? '');
+    if (Number.isNaN(t)) continue;
+    if (t > nowMs) {
+      hasFutureRound = true;
+      continue;
+    }
+    if (typeof round.kochLevel === 'number' && Number.isFinite(round.kochLevel) && t >= latestCausalMs) {
+      latestCausalMs = t;
+      latestCausalLevel = round.kochLevel;
+    }
+  }
+
+  if (!hasFutureRound) return liveSummary;
+  if (latestCausalLevel === null) {
+    return {
+      level: DEFAULT_KOCH_LEVEL,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: false,
+    };
+  }
+  return {
+    level: clampLevel(latestCausalLevel),
+    maxLevel: MAX_KOCH_LEVEL,
+    levelSet: true,
   };
 }
 

@@ -988,10 +988,76 @@ describe('getRetentionReport', () => {
     expect(report.refresh).toEqual({ reviewsTaken: 0, reviewsPassed: 0, retentionPct: null });
     expect(report.unattributed).toEqual({ reviewsTaken: 0, reviewsPassed: 0 });
     expect(report.stages).toEqual([
-      { stage: 0, intervalDays: 7, tracked: 1, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
-      { stage: 1, intervalDays: 30, tracked: 1, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
+      // Causal replay skips futureFail, so both skills passed their 7d check and are at stage 1 (30d) as of now.
+      { stage: 0, intervalDays: 7, tracked: 0, due: 0, reviewsTaken: 2, reviewsPassed: 2, retentionPct: 100 },
+      { stage: 1, intervalDays: 30, tracked: 2, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
       { stage: 2, intervalDays: 90, tracked: 0, due: 0, reviewsTaken: 0, reviewsPassed: 0, retentionPct: null },
     ]);
+  });
+
+  it('excludes future-mastered skills and replays historical review state on backdated cutoffs', async () => {
+    const week1 = new Date('2026-08-01T12:00:00.000Z');
+    const week2 = new Date('2026-08-08T12:00:00.000Z');
+    const week3 = new Date('2026-08-15T12:00:00.000Z');
+    const day38 = new Date(week2.getTime() + 30 * DAY);
+    const day128 = new Date(day38.getTime() + 90 * DAY);
+
+    // Master skill-a on week1, capture snapshot on week2 (before its 7d review is taken).
+    await applySessionToReviewSchedule({
+      masteredSkills: [skill({ skillId: 'skill-a', label: 'Skill A' })],
+      now: week1,
+    });
+    const originalWeek2Snapshot = await getRetentionReport(week2);
+    expect(originalWeek2Snapshot.trackedCount).toBe(1);
+    expect(originalWeek2Snapshot.dueCount).toBe(1);
+    expect(originalWeek2Snapshot.states).toEqual({ fresh: 0, due: 1, 'needs-refresh': 0, permanent: 0 });
+
+    // On week2 + 1h, pass skill-a's 7d review (advances to stage 1 / 30d).
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'skill-a', passed: true }],
+      now: new Date(week2.getTime() + 60 * 60 * 1000),
+    });
+    // Capture original snapshot on week3 (skill-a is fresh at stage 1, skill-b mastered on week3 is fresh at stage 0).
+    await applySessionToReviewSchedule({
+      masteredSkills: [skill({ skillId: 'skill-b', label: 'Skill B' })],
+      now: week3,
+    });
+    const originalWeek3Snapshot = await getRetentionReport(week3);
+    expect(originalWeek3Snapshot.trackedCount).toBe(2);
+    expect(originalWeek3Snapshot.dueCount).toBe(0);
+    expect(originalWeek3Snapshot.states).toEqual({ fresh: 2, due: 0, 'needs-refresh': 0, permanent: 0 });
+
+    // Later: skill-a passes 30d and 90d reviews to become permanent; skill-b fails its 7d review; skill-c is mastered later.
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'skill-a', passed: true }],
+      now: day38,
+    });
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'skill-a', passed: true }],
+      now: day128,
+    });
+    await applySessionToReviewSchedule({
+      reviewResults: [{ skillId: 'skill-b', passed: false }],
+      now: new Date(week3.getTime() + 7 * DAY),
+    });
+    await applySessionToReviewSchedule({
+      masteredSkills: [skill({ skillId: 'skill-c', label: 'Skill C' })],
+      now: new Date(week3.getTime() + 14 * DAY),
+    });
+
+    // Backdated before any mastery: zero tracked skills.
+    const beforeAll = await getRetentionReport(new Date('2026-07-25T12:00:00.000Z'));
+    expect(beforeAll.trackedCount).toBe(0);
+    expect(beforeAll.dueCount).toBe(0);
+    expect(beforeAll.states).toEqual({ fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 });
+
+    // Backdated week2 snapshot reproduces the exact original week2 snapshot (no skill-b/c, no future pass/permanent).
+    const backdatedWeek2 = await getRetentionReport(week2);
+    expect(backdatedWeek2).toEqual(originalWeek2Snapshot);
+
+    // Backdated week3 snapshot reproduces the exact original week3 snapshot (no skill-c, no future permanent/fail).
+    const backdatedWeek3 = await getRetentionReport(week3);
+    expect(backdatedWeek3).toEqual(originalWeek3Snapshot);
   });
 });
 

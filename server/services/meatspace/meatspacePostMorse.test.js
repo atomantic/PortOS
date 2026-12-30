@@ -346,4 +346,56 @@ describe('getMorseDifficultySummary', () => {
     readJSONFile.mockResolvedValueOnce(42);
     await expect(getMorseDifficultySummary()).rejects.toMatchObject({ code: 'UNREADABLE_STORE' });
   });
+
+  it('resolves causal Koch level from the latest round on or before now when later rounds exist', async () => {
+    readJSONFile.mockResolvedValue({
+      kochLevel: 6,
+      settings: null,
+      rounds: [
+        { id: 'r1', timestamp: '2026-08-01T10:00:00.000Z', kochLevel: 3, items: [] },
+        { id: 'r2', timestamp: '2026-08-08T10:00:00.000Z', kochLevel: 4, items: [] },
+        { id: 'r3', timestamp: '2026-08-15T10:00:00.000Z', kochLevel: 5, items: [] },
+      ],
+    });
+
+    // Before all recorded rounds -> DEFAULT_KOCH_LEVEL and levelSet: false.
+    expect(await getMorseDifficultySummary(new Date('2026-07-31T23:59:59.000Z'))).toEqual({
+      level: DEFAULT_KOCH_LEVEL,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: false,
+    });
+
+    // On or between rounds with later rounds present -> latest causal round's kochLevel.
+    expect(await getMorseDifficultySummary(new Date('2026-08-01T10:00:00.000Z'))).toEqual({
+      level: 3,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+      level: 4,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+
+    // When now is at or after all recorded rounds (no later rounds exist) -> preserves live data.kochLevel.
+    expect(await getMorseDifficultySummary(new Date('2026-08-15T10:00:00.000Z'))).toEqual({
+      level: 6,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+    expect(await getMorseDifficultySummary(new Date('2026-08-20T12:00:00.000Z'))).toEqual({
+      level: 6,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+  });
+
+  it('preserves live data.kochLevel when now is provided and no rounds exist yet', async () => {
+    readJSONFile.mockResolvedValue({ kochLevel: 8, settings: null, rounds: [] });
+    expect(await getMorseDifficultySummary(new Date('2026-08-10T12:00:00.000Z'))).toEqual({
+      level: 8,
+      maxLevel: MAX_KOCH_LEVEL,
+      levelSet: true,
+    });
+  });
 });

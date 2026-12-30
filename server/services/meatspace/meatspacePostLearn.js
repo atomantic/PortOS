@@ -387,6 +387,67 @@ function intervalBucketIndex(gapDays) {
   return 0;
 }
 
+function isOnOrBefore(value, nowMs) {
+  const ms = Date.parse(value ?? '');
+  return Number.isNaN(ms) || ms <= nowMs;
+}
+
+/**
+ * Reconstruct a Learn card's state as of `nowMs`:
+ *   - Cards introduced after `nowMs` appear unintroduced (`new`).
+ *   - Cards with later reviews in `reviewHistory` replay causal reviews through
+ *     `applyReviewResult(..., LEARN_REVIEW_PLAN)` to restore `reviewStage`,
+ *     `status`, and `nextReviewAt`.
+ *   - Cards with no future introduction or reviews are returned unchanged.
+ */
+function cardAsOf(card, nowMs) {
+  const firstPracticedMs = Date.parse(card.firstPracticedAt ?? '');
+  if (!Number.isNaN(firstPracticedMs) && firstPracticedMs > nowMs) {
+    return {
+      ...card,
+      firstPracticedAt: null,
+      weekCheck: null,
+      review: {
+        reviewStage: -1,
+        status: 'fresh',
+        nextReviewAt: card.addedAt ?? null,
+        verificationPasses: 0,
+        reviewHistory: [],
+      },
+    };
+  }
+  const history = Array.isArray(card.review?.reviewHistory) ? card.review.reviewHistory : [];
+  const hasFutureReview = history.some((entry) => {
+    const t = Date.parse(entry?.date ?? '');
+    return !Number.isNaN(t) && t > nowMs;
+  });
+  if (!hasFutureReview || Number.isNaN(firstPracticedMs)) return card;
+
+  let replayedReview = {
+    ...card.review,
+    lastPracticedAt: card.firstPracticedAt,
+    lastReviewedAt: null,
+    reviewStage: 0,
+    status: 'fresh',
+    nextReviewAt: new Date(firstPracticedMs + INTERVALS_DAYS[0] * DAY_MS).toISOString(),
+    reviewsPassed: 0,
+    reviewsTaken: 0,
+    verificationPasses: 1,
+    permanentAt: undefined,
+    reviewHistory: [],
+  };
+  for (const entry of history) {
+    if (!entry || entry.date === card.firstPracticedAt) continue;
+    const t = Date.parse(entry.date);
+    if (Number.isNaN(t) || t > nowMs) continue;
+    replayedReview = applyReviewResult(replayedReview, !!entry.passed, new Date(t), LEARN_REVIEW_PLAN);
+  }
+  return {
+    ...card,
+    review: replayedReview,
+  };
+}
+
 function summarizeLearnIntervals(cards, now) {
   const nowMs = now.getTime();
   const cutoff = windowStart(now);
@@ -398,7 +459,9 @@ function summarizeLearnIntervals(cards, now) {
   }));
   for (const card of cards) {
     const stage = card.review?.reviewStage;
-    if (card.firstPracticedAt && card.review?.status !== 'permanent' && Number.isInteger(stage) && stage >= 0) {
+    const firstPracticedMs = Date.parse(card.firstPracticedAt ?? '');
+    const introducedByNow = !Number.isNaN(firstPracticedMs) && firstPracticedMs <= nowMs;
+    if (introducedByNow && card.review?.status !== 'permanent' && Number.isInteger(stage) && stage >= 0) {
       const clampedStage = Math.min(INTERVALS_DAYS.length - 1, stage);
       buckets[clampedStage].cards += 1;
     }
@@ -430,16 +493,24 @@ export async function getLearnMetrics(now = new Date()) {
   const nowMs = now.getTime();
   const cutoff = windowStart(now);
   const [decks, timezone] = await Promise.all([loadDecks(), getUserTimezone()]);
-  const cards = decks.flatMap(deck => deck.cards);
+  const causalDecks = decks
+    .filter(deck => isOnOrBefore(deck.createdAt, nowMs))
+    .map(deck => ({
+      ...deck,
+      cards: (deck.cards || [])
+        .filter(card => isOnOrBefore(card.addedAt, nowMs))
+        .map(card => cardAsOf(card, nowMs)),
+    }));
+  const cards = causalDecks.flatMap(deck => deck.cards);
   const states = { new: 0, due: 0, scheduled: 0, learned: 0 };
   for (const card of cards) {
     states[cardState(card, now, timezone)] += 1;
   }
-  const newIntroducedToday = countNewIntroducedToday(decks, now, timezone);
+  const newIntroducedToday = countNewIntroducedToday(causalDecks, now, timezone);
   const checked = cards.filter(card => isInWindow(card.weekCheck?.at, cutoff, nowMs));
   return {
     windowDays: METRICS_WINDOW_DAYS,
-    deckCount: decks.length,
+    deckCount: causalDecks.length,
     totalCards: cards.length,
     dueCount: states.due,
     newIntroducedToday,

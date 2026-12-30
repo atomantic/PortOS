@@ -530,19 +530,60 @@ export async function getDueReviews(now = new Date(), limit = 2) {
 }
 
 /**
+ * Reconstruct a skill entry's review state as of `nowMs` when later reviews
+ * exist in `reviewHistory`. Entries with no future reviews are returned as-is
+ * so live snapshots and legacy/truncated histories remain unchanged.
+ */
+function entryAsOf(entry, nowMs) {
+  const history = Array.isArray(entry?.reviewHistory) ? entry.reviewHistory : [];
+  const hasFutureReview = history.some((h) => {
+    const t = Date.parse(h?.date ?? '');
+    return !Number.isNaN(t) && t > nowMs;
+  });
+  if (!hasFutureReview) return entry;
+
+  const masteredMs = Date.parse(entry?.masteredAt ?? '');
+  let replayed = {
+    ...entry,
+    lastReviewedAt: null,
+    reviewStage: 0,
+    nextReviewAt: Number.isNaN(masteredMs) ? entry.nextReviewAt : addDays(masteredMs, REVIEW_INTERVALS_DAYS[0]),
+    status: 'fresh',
+    reviewsPassed: 0,
+    reviewsTaken: 0,
+    verificationPasses: 0,
+    permanentAt: undefined,
+    reviewHistory: [],
+  };
+  for (const h of history) {
+    const t = Date.parse(h?.date ?? '');
+    if (Number.isNaN(t) || t > nowMs) continue;
+    replayed = applyReviewResult(replayed, !!h.passed, new Date(t), SKILL_REVIEW_PLAN);
+  }
+  return replayed;
+}
+
+/**
  * Per-skill retention states + an overall 90-day retention % for the progress
  * dashboard mastery block (issue #2091 + #2096).
  */
 export async function getRetentionReport(now = new Date()) {
+  const nowMs = now.getTime();
   // Memory retention moved to each memory item's mastery record; ignore legacy
   // per-chunk entries so one fact never receives two competing schedules.
-  const entries = (await getReviewSchedule()).filter(e => e.kind !== 'memory');
+  // Exclude skills mastered after `now` so backdated snapshots stay causal.
+  const entries = (await getReviewSchedule()).filter((e) => {
+    if (e.kind === 'memory') return false;
+    const masteredMs = Date.parse(e?.masteredAt ?? '');
+    return Number.isNaN(masteredMs) || masteredMs <= nowMs;
+  });
   let totalTaken = 0;
   let totalPassed = 0;
   let refreshTaken = 0;
   let refreshPassed = 0;
   let unattributedTaken = 0;
   let unattributedPassed = 0;
+  let dueCount = 0;
   const states = { fresh: 0, due: 0, 'needs-refresh': 0, permanent: 0 };
   const stageBuckets = REVIEW_INTERVALS_DAYS.map((intervalDays, stage) => ({
     stage,
@@ -553,8 +594,10 @@ export async function getRetentionReport(now = new Date()) {
     reviewsPassed: 0,
   }));
   const skills = entries.map(e => {
+    const asOf = entryAsOf(e, nowMs);
     const classified = classifyReviewHistory(e, now, RETENTION_WINDOW_DAYS);
-    const state = reviewState(e, now);
+    const state = reviewState(asOf, now);
+    const due = isReviewDue(asOf, now);
     totalTaken += classified.scheduled.reviewsTaken;
     totalPassed += classified.scheduled.reviewsPassed;
     refreshTaken += classified.refresh.reviewsTaken;
@@ -562,11 +605,14 @@ export async function getRetentionReport(now = new Date()) {
     unattributedTaken += classified.unattributed.reviewsTaken;
     unattributedPassed += classified.unattributed.reviewsPassed;
     if (Object.hasOwn(states, state)) states[state] += 1;
-    const rawStage = Number.isInteger(e.reviewStage) ? e.reviewStage : 0;
+    const rawStage = Number.isInteger(asOf.reviewStage) ? asOf.reviewStage : 0;
     const stageIdx = clampStage(rawStage);
     const currentBucket = stageBuckets[stageIdx];
     currentBucket.tracked += 1;
-    if (isReviewDue(e, now)) currentBucket.due += 1;
+    if (due) {
+      currentBucket.due += 1;
+      dueCount += 1;
+    }
     for (let i = 0; i < stageBuckets.length; i += 1) {
       stageBuckets[i].reviewsTaken += classified.stages[i].reviewsTaken;
       stageBuckets[i].reviewsPassed += classified.stages[i].reviewsPassed;
@@ -578,14 +624,10 @@ export async function getRetentionReport(now = new Date()) {
       state,
       reviewStage: stageIdx,
       masteredAt: e.masteredAt,
-      nextReviewAt: e.nextReviewAt,
+      nextReviewAt: asOf.nextReviewAt,
       retentionPct: classified.scheduled.retentionPct,
     };
   });
-  // "due" here means actually servable now (nextReviewAt elapsed) — a
-  // needs-refresh skill still inside its short refresh delay is shown with a
-  // needs-refresh badge but is NOT counted as due (it isn't served yet).
-  const dueCount = entries.filter(e => isReviewDue(e, now)).length;
   const stages = stageBuckets.map(({ reviewsTaken, reviewsPassed, ...rest }) => ({
     ...rest,
     reviewsTaken,
