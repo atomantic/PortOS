@@ -88,11 +88,11 @@ function placeEndFrame(scene, rows, endTake, { project, warnings }) {
   }
   const filename = sceneActiveEndImageId(scene);
   if (!filename) return null;
-  if (endTake.status === 'rejected' || project.assetMarks?.['image:' + filename] === 'bad') {
-    warnings.add('Unavailable or rejected end frames are not set.');
-  } else if (!rows.some(row => row.start && !row.endImage) && !rows.some(row => row.start && row.filename === filename)) {
+  const refused = endTake.status === 'rejected' || project.assetMarks?.['image:' + filename] === 'bad';
+  // A clip that ends on its start frame (a loop) has that one still as both.
+  if (!refused && !rows.some(row => row.start && (!row.endImage || row.filename === filename))) {
     warnings.add('An end frame without a usable start frame stays in Music Video.');
-  } else if (!rows.some(row => row.filename === filename) || !FILM_PICTURE_FILE.test(filename)) {
+  } else if (refused || !rows.some(row => row.filename === filename) || !FILM_PICTURE_FILE.test(filename)) {
     warnings.add('Unavailable or rejected end frames are not set.');
   } else return filename;
   return null;
@@ -131,7 +131,9 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
   const camera = shotCamera(project, scene);
   const shotDefaults = applyCameraCutDefaults(scene, project.cameras);
   const prompt = authoredShotPrompt(scene);
-  if (prompt.length > FILM_SHOT_PROMPT_MAX) warnings.add('Long prompts are shortened to the Film prompt limit.');
+  if (Math.max(prompt.length, scene.endFramePrompt?.length ?? 0) > FILM_SHOT_PROMPT_MAX) {
+    warnings.add('Long prompts are shortened to the Film prompt limit.');
+  }
   if (camera?.frame || camera?.osd || project.overscan) warnings.add('Camera masks, on-screen displays and overscan need to be set up again in Film.');
   if (scene.imageEffect || (!video && scene.stillMove && scene.stillMove !== 'none')) warnings.add('Animated stills become still images.');
   const settings = {
@@ -142,7 +144,6 @@ function shotSettings(shot, played, edit, video, endFrame, context) {
     ...shotReferences(scene, context),
     endFrame, endFramePrompt: scene.endFramePrompt?.slice(0, FILM_SHOT_PROMPT_MAX),
   };
-  if (scene.endFramePrompt?.length > FILM_SHOT_PROMPT_MAX) warnings.add('Long prompts are shortened to the Film prompt limit.');
   if (video) {
     const inSec = round3((edit?.inSec ?? 0) + clipOffsetSec(scene));
     if (inSec < 0) report.blockers.push(`Shot ${number} holds its first frame. Trim the clip before copying.`);

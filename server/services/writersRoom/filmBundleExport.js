@@ -17,7 +17,7 @@ import { listPlaces } from './places.js';
 import { listObjects } from './objects.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
 import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, validateFilmBundleEnvelope, writeFilmBundleArchive } from './filmBundleArchive.js';
-import { filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, filmTakeReferences } from './filmBundleReferences.js';
+import { FILM_PICTURE_AREAS, filmBibleMedia, filmBundleMediaAreas, filmBundleRatings, filmFinishingPictures, filmTakeReferences } from './filmBundleReferences.js';
 import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImportPlan.js';
 import { filmPortability } from '../../lib/projectBundles/portability.js';
 import { assertBundleMedia, restampRetainedMedia, sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
@@ -50,6 +50,13 @@ async function readFileSnapshot(path, limit, { optional = false } = {}) {
     if (offset !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw fail('A referenced Film file changed during export');
     return buffer.subarray(0, offset);
   } finally { await handle.close(); }
+}
+
+async function pictureArea(filename) {
+  for (const area of FILM_PICTURE_AREAS) {
+    if (await lstat(join(PATHS[area], filename)).then(info => info.isFile(), () => false)) return area;
+  }
+  return null;
 }
 
 /** Snapshot work state and obtain each media file from the selected staging strategy. */
@@ -123,6 +130,18 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
           ...(Object.hasOwn(asset, 'provenance') ? { provenance: asset.provenance } : {}) });
       }
     }
+    // Like the poster, a picked picture already gone is left out: renders skip it and name it.
+    const listed = new Set(references.map(({ area, filename }) => `${area}\u0000${filename}`));
+    const unlisted = new Set(), areas = new Map();
+    for (const draft of work.drafts) for (const { shotId, filename } of filmFinishingPictures(draft.finishing)) {
+      // Versions repeat the same picks, so each name is looked up once.
+      if (!areas.has(filename)) areas.set(filename, await pictureArea(filename));
+      const area = areas.get(filename);
+      if (!area) continue;
+      const key = `${area}\u0000${filename}`;
+      if (!listed.has(key)) unlisted.add(key);
+      references.push({ use: `reference of shot ${shotId} in ${draft.label || draft.id}`, area, filename });
+    }
     if (references.some(({ area, filename }) => !isFilmBundleAssetName(area, filename))) throw fail('A Film media reference has an unsafe filename', 422);
     await assertBundleMedia([...deletedVideos, ...references.map(({ area, filename, use }) => ({ path: join(PATHS[area], filename), filename, use }))], { status: missingStatus });
     const assets = [], contents = new Map(), byName = new Map();
@@ -153,8 +172,13 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes, missingStatus
       contents.set(sha256, staged.value);
     }
     const ratings = filmBundleRatings(filmIngredientRatings, assets);
+    // Older importers refuse media that nothing they read names. They do read the retained list, so pictures only
+    // shot settings name are listed there too.
+    const retained = [...restampRetainedMedia(work.filmBundle?.media ?? [], assets),
+      ...assets.filter(asset => unlisted.has(`${asset.area}\u0000${asset.filename}`))
+        .map(({ area, filename, sha256, size }) => ({ area, filename, localFilename: filename, sha256, size }))];
     const packedWork = { ...workDetails, ...(poster ? { posterFile } : {}), ...(ratings ? { filmIngredientRatings: ratings } : {}),
-      ...(work.filmBundle ? { filmBundle: { ...work.filmBundle, media: restampRetainedMedia(work.filmBundle.media, assets) } } : {}) };
+      ...(work.filmBundle || retained.length ? { filmBundle: { ...work.filmBundle, media: retained } } : {}) };
     return { manifest: { format: 'portos.film.bundle', version: 5, portability: filmPortability(), project: { work: packedWork, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
   });
 }

@@ -20,7 +20,7 @@ trust it.
 
 | Bundle | Carries | Leaves out or refuses |
 | --- | --- | --- |
-| Film (Writers Room) | The work, its versions and bibles, soundtrack, takes, linked Catalog items and collections with their media | Voice recordings and models, Development files, continuity facts, shot test records and spend totals. External links arrive inactive. A missing referenced file stops the export. |
+| Film (Writers Room) | The work, its versions and bibles, soundtrack, takes, picked reference images and end frames from the gallery or the reference store, linked Catalog items and collections with their media | Voice recordings and models, Development files, continuity facts, shot test records and spend totals. External links arrive inactive. A missing referenced file stops the export, but a picked reference image or end frame that is already gone is left out, as is one from any other folder. |
 | DAW | Sessions, tracks and take histories, audio, MIDI, recorded bounces, artists and albums with local artwork | External artwork, and older bounces with no session link |
 | Standalone production film | The whole workspace, soundtrack, reference and history videos, Catalog links | Dependencies the workspace does not declare. Export is refused while a job runs. |
 | Music Video | Footage, code-drawn and document projects with their song, media, takes and Catalog items | See below |
