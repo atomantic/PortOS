@@ -10,6 +10,7 @@
  * mean nothing elsewhere. Backed up with `data/brain/`; vault notes are outside it.
  */
 
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
@@ -31,6 +32,40 @@ export const ideaLoomListStore = () => store;
 const timestamp = () => new Date().toISOString();
 const withDefaults = (settings) => ({ ...DEFAULT_SETTINGS, ...(settings || {}) });
 
+const canonicalize = (value) => {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .filter((key) => value[key] !== undefined)
+        .sort()
+        .map((key) => [key, canonicalize(value[key])]),
+    );
+  }
+  return value;
+};
+
+/** Compute a deterministic SHA-256 digest of a list record, or null when absent. */
+export function listRecordDigest(record) {
+  if (!record) return null;
+  return createHash('sha256').update(JSON.stringify(canonicalize(record)), 'utf8').digest('hex');
+}
+
+const checkExpectedRecord = (current, { expectedDigest, expectedNotePath, expectedContentHash } = {}) => {
+  if (expectedDigest !== undefined && listRecordDigest(current) !== expectedDigest) {
+    if (expectedDigest !== null && !current) return { conflict: true, reason: 'record-deleted' };
+    if (expectedDigest === null && current) return { conflict: true, reason: 'record-created' };
+    return { conflict: true, reason: 'record-changed' };
+  }
+  if (expectedNotePath !== undefined && (current?.sync?.notePath ?? null) !== expectedNotePath) {
+    return { conflict: true, reason: 'note-path-changed' };
+  }
+  if (expectedContentHash !== undefined && (current?.sync?.lastKnownContentHash ?? null) !== expectedContentHash) {
+    return { conflict: true, reason: 'content-hash-changed' };
+  }
+  return null;
+};
+
 export async function getSettings() {
   const index = await store.loadTypeIndex();
   return withDefaults(index.config.settings);
@@ -51,9 +86,12 @@ export async function updateSettings(updates) {
 }
 
 export async function listLists() {
-  const ids = await store.listIds();
-  const lists = await Promise.all(ids.map((id) => store.loadOne(id)));
-  return lists.filter(Boolean).map((list) => ({ ...list })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const lists = await store.loadAll();
+  return lists.map((list) => ({ ...list })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function ensureTypeIndex() {
+  return store.saveTypeIndex();
 }
 
 export async function getList(id) {
@@ -78,11 +116,17 @@ export async function createList(data) {
  * replacing the note's timestamps. Import metadata is owned by the exchange
  * service, so normal list edits cannot accidentally overwrite it.
  */
-export async function upsertImportedList(id, data) {
+export async function upsertImportedList(
+  id,
+  data,
+  { saveTypeIndex = true, expectedDigest, expectedNotePath, expectedContentHash } = {},
+) {
   if (!store.isValidId(id)) return null;
-  await store.saveTypeIndex();
+  if (saveTypeIndex) await store.saveTypeIndex();
   return store.queueRecordWrite(id, async () => {
     const current = await store.loadOne(id);
+    const conflict = checkExpectedRecord(current, { expectedDigest, expectedNotePath, expectedContentHash });
+    if (conflict) return conflict;
     const now = timestamp();
     const list = {
       ...(current || {}),
@@ -99,10 +143,16 @@ export async function upsertImportedList(id, data) {
 }
 
 /** Update importer-owned local metadata without changing list content. */
-export async function updateSyncMetadata(id, sync) {
+export async function updateSyncMetadata(
+  id,
+  sync,
+  { expectedDigest, expectedNotePath, expectedContentHash } = {},
+) {
   if (!store.isValidId(id)) return null;
   return store.queueRecordWrite(id, async () => {
     const current = await store.loadOne(id);
+    const conflict = checkExpectedRecord(current, { expectedDigest, expectedNotePath, expectedContentHash });
+    if (conflict) return conflict;
     if (!current) return null;
     const list = { ...current, sync: { ...(current.sync || {}), ...sync } };
     await store.saveOneNow(id, list);

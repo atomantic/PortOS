@@ -77,6 +77,130 @@ describe('IdeaLoom local lists', () => {
       expect(await lists.deleteList(badId)).toBe(false);
     }
   });
+
+  it('loads lists through bounded store.loadAll()', async () => {
+    const store = lists.ideaLoomListStore();
+    const loadAllSpy = vi.spyOn(store, 'loadAll');
+    const created = await lists.createList(draft);
+
+    const all = await lists.listLists();
+
+    expect(loadAllSpy).toHaveBeenCalledOnce();
+    expect(all.map(({ id }) => id)).toContain(created.id);
+    loadAllSpy.mockRestore();
+  });
+
+  it('skips type index writes in upsertImportedList when saveTypeIndex is false and stamps by default', async () => {
+    const store = lists.ideaLoomListStore();
+    const saveTypeIndexSpy = vi.spyOn(store, 'saveTypeIndex');
+    const skippedId = '11111111-2222-4333-8444-555555555551';
+    const defaultId = '11111111-2222-4333-8444-555555555552';
+
+    await lists.upsertImportedList(skippedId, draft, { saveTypeIndex: false });
+    expect(saveTypeIndexSpy).not.toHaveBeenCalled();
+
+    await lists.ensureTypeIndex();
+    expect(saveTypeIndexSpy).toHaveBeenCalledTimes(1);
+
+    await lists.upsertImportedList(defaultId, draft);
+    expect(saveTypeIndexSpy).toHaveBeenCalledTimes(2);
+
+    expect((await lists.getList(skippedId))?.title).toBe(draft.title);
+    expect((await lists.getList(defaultId))?.title).toBe(draft.title);
+    saveTypeIndexSpy.mockRestore();
+  });
+
+  it('guards upsertImportedList and updateSyncMetadata against stale digests, deletions, and metadata drift', async () => {
+    const id = '11111111-2222-4333-8444-555555555560';
+    expect(lists.listRecordDigest(null)).toBeNull();
+
+    const created = await lists.upsertImportedList(id, {
+      ...draft,
+      sync: { notePath: 'Idea Loom/a.md', lastKnownContentHash: 'hash-1', lastImportedAt: '2026-08-29T10:00:00.000Z' },
+    }, {
+      saveTypeIndex: false,
+      expectedDigest: null,
+      expectedNotePath: null,
+      expectedContentHash: null,
+    });
+    expect(created.title).toBe(draft.title);
+
+    const initialDigest = lists.listRecordDigest(created);
+    expect(initialDigest).toBe(lists.listRecordDigest({ ...created, sync: { lastImportedAt: '2026-08-29T10:00:00.000Z', notePath: 'Idea Loom/a.md', lastKnownContentHash: 'hash-1' } }));
+
+    // Stale expectedDigest: null cannot overwrite an existing record.
+    const createConflict = await lists.upsertImportedList(id, { ...draft, title: 'Stale create' }, {
+      saveTypeIndex: false,
+      expectedDigest: null,
+      expectedNotePath: null,
+      expectedContentHash: null,
+    });
+    expect(createConflict).toEqual({ conflict: true, reason: 'record-created' });
+    expect((await lists.getList(id))?.title).toBe(draft.title);
+
+    // Local edit invalidates the previous digest for both upsert and rename metadata updates.
+    const edited = await lists.updateList(id, { title: 'User edit' });
+    expect(lists.listRecordDigest(edited)).not.toBe(initialDigest);
+
+    const editConflict = await lists.upsertImportedList(id, { ...draft, title: 'Stale import' }, {
+      saveTypeIndex: false,
+      expectedDigest: initialDigest,
+      expectedNotePath: 'Idea Loom/a.md',
+      expectedContentHash: 'hash-1',
+    });
+    expect(editConflict).toEqual({ conflict: true, reason: 'record-changed' });
+    expect((await lists.getList(id))?.title).toBe('User edit');
+
+    const renameConflict = await lists.updateSyncMetadata(id, { notePath: 'Idea Loom/b.md' }, {
+      expectedDigest: initialDigest,
+      expectedNotePath: 'Idea Loom/a.md',
+      expectedContentHash: 'hash-1',
+    });
+    expect(renameConflict).toEqual({ conflict: true, reason: 'record-changed' });
+    expect((await lists.getList(id))?.sync?.notePath).toBe('Idea Loom/a.md');
+
+    // Explicit path/hash guards also reject metadata drift without requiring expectedDigest.
+    const pathConflict = await lists.updateSyncMetadata(id, { notePath: 'Idea Loom/c.md' }, {
+      expectedNotePath: 'Idea Loom/other.md',
+    });
+    expect(pathConflict).toEqual({ conflict: true, reason: 'note-path-changed' });
+
+    const hashConflict = await lists.upsertImportedList(id, { ...draft, title: 'Hash mismatch' }, {
+      saveTypeIndex: false,
+      expectedContentHash: 'hash-other',
+    });
+    expect(hashConflict).toEqual({ conflict: true, reason: 'content-hash-changed' });
+
+    // Matching digest + metadata succeeds.
+    const editedDigest = lists.listRecordDigest(edited);
+    const renamed = await lists.updateSyncMetadata(id, { notePath: 'Idea Loom/b.md' }, {
+      expectedDigest: editedDigest,
+      expectedNotePath: 'Idea Loom/a.md',
+      expectedContentHash: 'hash-1',
+    });
+    expect(renamed.sync.notePath).toBe('Idea Loom/b.md');
+
+    // Deleting the record prevents upsert from resurrecting it and prevents rename metadata writes.
+    const renamedDigest = lists.listRecordDigest(renamed);
+    expect(await lists.deleteList(id)).toBe(true);
+
+    const deleteUpsertConflict = await lists.upsertImportedList(id, { ...draft, title: 'Resurrected' }, {
+      saveTypeIndex: false,
+      expectedDigest: renamedDigest,
+      expectedNotePath: 'Idea Loom/b.md',
+      expectedContentHash: 'hash-1',
+    });
+    expect(deleteUpsertConflict).toEqual({ conflict: true, reason: 'record-deleted' });
+    expect(await lists.getList(id)).toBeNull();
+
+    const deleteRenameConflict = await lists.updateSyncMetadata(id, { notePath: 'Idea Loom/d.md' }, {
+      expectedDigest: renamedDigest,
+      expectedNotePath: 'Idea Loom/b.md',
+      expectedContentHash: 'hash-1',
+    });
+    expect(deleteRenameConflict).toEqual({ conflict: true, reason: 'record-deleted' });
+    expect(await lists.getList(id)).toBeNull();
+  });
 });
 
 // #7261 — the type index's `config.settings` slot IS the user's vault binding,
@@ -92,6 +216,8 @@ describe('IdeaLoom settings against an unreadable index.json', () => {
 
     await expect(lists.getSettings()).rejects.toThrow(/Unreadable JSON file/);
     await expect(lists.updateSettings({ autoSync: true })).rejects.toThrow(/Unreadable JSON file/);
+    await expect(lists.ensureTypeIndex()).rejects.toThrow(/Unreadable JSON file/);
+    await expect(lists.upsertImportedList(UNKNOWN_ID, draft)).rejects.toThrow(/Unreadable JSON file/);
 
     expect(readFileSync(indexPath(), 'utf8')).toBe(TRUNCATED);
 
