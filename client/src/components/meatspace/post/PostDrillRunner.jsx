@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle, XCircle } from '../../icons';
 
 import { LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_LABELS } from './constants';
-import { formatSequenceFirstLetterHint, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
+import { formatSequenceFirstLetterHint, isMemorySequenceSelfPaced, normalizeRecall, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { powersBreakdownFromPrompt } from '../../../lib/powersBreakdown.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import EstimationPrecision from './EstimationPrecision';
@@ -101,15 +101,15 @@ export default function PostDrillRunner({ session }) {
   const timerRef = useRef(null);
   const timeExpiredRef = useRef(timeExpired);
 
+  const isSequenceDrill = currentDrill?.type === 'memory-sequence';
   // Training and self-paced drills run untimed and show the answer after each question.
-  const selfPaced = isTraining || currentDrill?.selfPaced === true;
+  const selfPaced = isTraining || (isSequenceDrill ? isMemorySequenceSelfPaced(currentDrill) : currentDrill?.selfPaced === true);
   const timeLimitMs = (currentDrill?.timeLimitSec || 120) * 1000;
   const totalQuestions = currentDrill?.questions?.length || 0;
   const question = currentDrill?.questions?.[currentQuestionIndex];
   const isFillBlankQuestion = currentDrill?.type === 'memory-fill-blank'
     && Array.isArray(question?.answers)
     && question.answers.length > 0;
-  const isSequenceDrill = currentDrill?.type === 'memory-sequence';
   const spotCheckDue = isSequenceDrill && currentDrill?.spotCheckDue === true;
 
   // Keep ref current to avoid stale closure in timer

@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
-import { scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
+import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
@@ -79,7 +79,9 @@ export async function submitPostSession(sessionData) {
         const sequenceTimeLimitSec = rest.config?.timeLimitSec
           ?? config.memory?.drillTypes?.['memory-sequence']?.timeLimitSec
           ?? 120;
-        const scored = scoreMemorySequenceDrill(rest.questions || [], sequenceTimeLimitSec * 1000);
+        const scored = scoreMemorySequenceDrill(rest.questions || [], sequenceTimeLimitSec * 1000, {
+          selfPaced: isMemorySequenceSelfPaced(rest),
+        });
         return {
           ...rest,
           ...scored,

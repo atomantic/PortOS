@@ -212,13 +212,28 @@ export function scoreSequenceRecall(answered, expected, { hintUsed = false } = {
 }
 
 /**
+ * Resolve whether a memory-sequence drill, task, or training attempt uses
+ * self-paced (untimed) mode. Explicit boolean markers on the object or its
+ * `config`/`difficulty` win; missing markers default to `false` (legacy timed)
+ * so pre-upgrade active and completed-unsaved runs stay consistent across
+ * runner UI, client scoring, and server rescoring.
+ */
+export function isMemorySequenceSelfPaced(source) {
+  if (!source || typeof source !== 'object') return false;
+  if (typeof source.selfPaced === 'boolean') return source.selfPaced;
+  if (typeof source.config?.selfPaced === 'boolean') return source.config.selfPaced;
+  if (typeof source.difficulty?.selfPaced === 'boolean') return source.difficulty.selfPaced;
+  return false;
+}
+
+/**
  * Score a completed memory-sequence drill deterministically from its questions.
  * Shared by client buildDrillResult and server rescoring so both produce
  * identical per-question wordCredit, accuracy, completion, and score.
- * Self-paced sequence recall (the default) uses pure word-credit accuracy with
- * no speed bonus; passing `{ selfPaced: false }` preserves legacy timed scoring.
+ * Passing `{ selfPaced: true }` scores on pure word-credit accuracy with no
+ * speed bonus; omitted or `{ selfPaced: false }` preserves legacy timed scoring.
  */
-export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, { selfPaced = true } = {}) {
+export function scoreMemorySequenceDrill(questions = [], timeLimitMs = 120000, { selfPaced = false } = {}) {
   const list = Array.isArray(questions) ? questions : [];
   const limitMs = Number.isFinite(timeLimitMs) && timeLimitMs > 0 ? timeLimitMs : 120000;
 

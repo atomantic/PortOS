@@ -158,6 +158,10 @@ const drillTypeConfigSchema = z.object({
   // validation rather than being stripped.
   memoryItemId: z.string().optional(),
   dueOnly: z.boolean().optional(),
+  // Memory sequence recall stamps `selfPaced: true` into `config` at generation
+  // time so client scoring and server rescoring agree on untimed vs legacy timed
+  // mode across scored-session round-trips without rewriting saved history.
+  selfPaced: z.boolean().optional(),
   // Learn drills: practice one deck instead of every due card.
   deckId: z.string().max(200).optional(),
   steps: z.number().int().min(1).max(50).optional(),

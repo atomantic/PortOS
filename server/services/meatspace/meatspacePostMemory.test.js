@@ -389,6 +389,7 @@ describe('generateMemoryDrill', () => {
     expect(drill).toBeTruthy();
     expect(drill.type).toBe('memory-sequence');
     expect(drill.selfPaced).toBe(true);
+    expect(drill.config.selfPaced).toBe(true);
     expect(drill.spotCheckDue).toBe(false);
     expect(drill.questions.length).toBeGreaterThan(0);
     expect(drill.questions.length).toBeLessThanOrEqual(3);
@@ -433,6 +434,7 @@ describe('generateMemoryDrill', () => {
     expect(drill).toBeTruthy();
     expect(drill.type).toBe('memory-sequence');
     expect(drill.selfPaced).toBe(true);
+    expect(drill.config.selfPaced).toBe(true);
     expect(drill.spotCheckDue).toBe(true);
   });
 

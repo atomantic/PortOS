@@ -364,7 +364,7 @@ function generateSequenceRecall(item, count, now = new Date()) {
     type: 'memory-sequence',
     memoryItemId: item.id,
     memoryItemTitle: item.title,
-    config: { count },
+    config: { count, selfPaced: true },
     selfPaced: true,
     spotCheckDue: isMemorySpotCheckDue(item, now),
     questions,

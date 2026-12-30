@@ -450,6 +450,46 @@ describe('PostDrillRunner memory-sequence scaffolding', () => {
     expect(screen.queryByText(/s remaining/)).toBeNull();
   });
 
+  it('keeps the timed countdown runner for a restored pre-upgrade memory-sequence drill lacking selfPaced', () => {
+    const props = makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        timeLimitSec: 90,
+      },
+      drillStartedAt: Date.now() - 5 * 60 * 1000,
+    });
+    render(<PostDrillRunner session={props} />);
+
+    expect(props.timeExpired).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('progressbar', { name: 'Time remaining' })).toBeInTheDocument();
+  });
+
+  it('treats config.selfPaced: true as untimed and explicit selfPaced: false as timed', () => {
+    const untimedProps = makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        config: { count: 1, selfPaced: true },
+      },
+      drillStartedAt: Date.now() - 5 * 60 * 1000,
+    });
+    const { rerender } = render(<PostDrillRunner session={untimedProps} />);
+    expect(untimedProps.timeExpired).not.toHaveBeenCalled();
+    expect(screen.queryByRole('progressbar', { name: 'Time remaining' })).toBeNull();
+
+    const explicitTimedProps = makeSequenceSession({
+      currentDrill: {
+        ...makeSequenceSession().currentDrill,
+        selfPaced: false,
+        config: { count: 1, selfPaced: true },
+        timeLimitSec: 90,
+      },
+      drillStartedAt: Date.now() - 5 * 60 * 1000,
+    });
+    rerender(<PostDrillRunner session={explicitTimedProps} />);
+    expect(explicitTimedProps.timeExpired).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('progressbar', { name: 'Time remaining' })).toBeInTheDocument();
+  });
+
   it('renders wrapped review feedback with word credit and missed-word highlighting in Test and Training modes', () => {
     const { rerender } = render(<PostDrillRunner session={makeSequenceSession({
       currentDrill: {

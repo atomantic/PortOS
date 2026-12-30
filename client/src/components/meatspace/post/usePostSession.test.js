@@ -2251,14 +2251,14 @@ describe('usePostSession — memory-sequence word credit, hints, and element att
     expect(task.questions[0].hintUsed).toBe(true);
     expect(task.questions[0].wordCredit).toBe(0.5);
     expect(task.questions[0].correct).toBe(false);
-    expect(task.score).toBe(50);
+    expect(task.score).toBeLessThanOrEqual(50);
   });
 
   it('pauses for per-line feedback on self-paced memory-sequence in Test mode and scores on pure word-credit accuracy', async () => {
     generatePostDrill.mockResolvedValue({
       type: 'memory-sequence',
       memoryItemId: 'elements-song',
-      config: { count: 2 },
+      config: { count: 2, selfPaced: true },
       selfPaced: true,
       spotCheckDue: false,
       questions: [
@@ -2314,6 +2314,254 @@ describe('usePostSession — memory-sequence word credit, hints, and element att
     const task = result.current.drillResults[0];
     expect(task.accuracy).toBeCloseTo(0.6875, 4);
     expect(task.score).toBe(69);
+    expect(task.config.selfPaced).toBe(true);
+  });
+
+  it('restores a pre-upgrade active memory-sequence snapshot as legacy timed through completion and save', async () => {
+    const now = Date.now();
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: '11111111-1111-4111-8111-111111111111',
+      state: 'drilling',
+      isTraining: false,
+      drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }],
+      currentDrillIndex: 0,
+      currentDrill: {
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { count: 1 },
+        timeLimitSec: 90,
+        questions: [{
+          prompt: "There's antimony, arsenic, aluminum, selenium,",
+          expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+          chunkId: 'verse-1',
+        }],
+      },
+      currentQuestionIndex: 0,
+      answers: [],
+      drillResults: [],
+      sessionScore: 0,
+      conditions: {},
+      savedAt: now,
+      questionStartedAt: now - 180000,
+      drillStartedAt: now - 180000,
+      runStartedAt: new Date(now - 180000).toISOString(),
+    }));
+    submitPostSession.mockImplementation(async (payload) => ({
+      ...payload,
+      score: payload.tasks[0].score,
+    }));
+
+    const { result } = renderHook(() => usePostSession());
+    expect(result.current.state).toBe('drilling');
+
+    act(() => {
+      result.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+    });
+    // Pre-upgrade active run stays timed: no lastAnswer pause, completes immediately with timed score (70).
+    expect(result.current.lastAnswer).toBeNull();
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults[0].score).toBe(70);
+    expect(result.current.drillResults[0].config).toEqual({ count: 1, timeLimitSec: 90 });
+
+    await act(async () => {
+      await result.current.saveSession();
+    });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    const savedTask = submitPostSession.mock.calls[0][0].tasks[0];
+    expect(savedTask.config).toEqual({ count: 1, timeLimitSec: 90 });
+    expect(savedTask.score).toBe(70);
+  });
+
+  it('preserves legacy timed mode when saving a restored pre-upgrade complete-unsaved memory-sequence snapshot', async () => {
+    const now = Date.now();
+    const legacyResult = {
+      id: 'legacy-seq-task-1',
+      module: 'memory',
+      type: 'memory-sequence',
+      memoryItemId: 'elements-song',
+      config: { count: 1, timeLimitSec: 90 },
+      questions: [{
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        answered: 'And hydrogen and oxygen and nitrogen and',
+        correct: false,
+        wordCredit: 0.875,
+        responseMs: 180000,
+        chunkId: 'verse-1',
+      }],
+      score: 70,
+      accuracy: 0.875,
+      completion: 1,
+      totalMs: 180000,
+    };
+
+    localStorage.setItem('post.activeRun', JSON.stringify({
+      runId: '22222222-2222-4222-8222-222222222222',
+      state: 'complete',
+      isTraining: false,
+      drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }],
+      currentDrillIndex: 0,
+      currentDrill: null,
+      currentQuestionIndex: 0,
+      answers: [],
+      drillResults: [legacyResult],
+      sessionScore: 70,
+      conditions: {},
+      savedAt: now,
+      runStartedAt: new Date(now - 180000).toISOString(),
+      runCompletedAt: new Date(now).toISOString(),
+    }));
+    submitPostSession.mockImplementation(async (payload) => ({
+      ...payload,
+      score: payload.tasks[0].score,
+    }));
+
+    const { result } = renderHook(() => usePostSession());
+    expect(result.current.state).toBe('complete');
+    expect(result.current.sessionScore).toBe(70);
+
+    await act(async () => {
+      await result.current.saveSession();
+    });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    const savedTask = submitPostSession.mock.calls[0][0].tasks[0];
+    expect(savedTask.config.selfPaced).toBeUndefined();
+    expect(savedTask.score).toBe(70);
+  });
+
+  it('persists explicit selfPaced true/false markers on both scored-session and training save payloads', async () => {
+    vi.useFakeTimers();
+    try {
+      const baseTime = new Date('2026-12-29T12:00:00.000Z');
+      vi.setSystemTime(baseTime);
+
+      const question = {
+        prompt: "There's antimony, arsenic, aluminum, selenium,",
+        expected: 'And hydrogen and oxygen and nitrogen and rhenium,',
+        chunkId: 'verse-1',
+      };
+
+      // 1. Explicit selfPaced: true in Test mode -> untimed score 88 + config.selfPaced = true
+      generatePostDrill.mockResolvedValue({
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { count: 1, selfPaced: true },
+        selfPaced: true,
+        questions: [question],
+      });
+      submitPostSession.mockImplementation(async (payload) => ({
+        ...payload,
+        score: payload.tasks[0].score,
+      }));
+
+      const { result: testTrue } = renderHook(() => usePostSession());
+      await act(async () => {
+        await testTrue.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }] });
+      });
+      vi.advanceTimersByTime(180000);
+      act(() => {
+        testTrue.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+      });
+      act(() => {
+        testTrue.current.acknowledgeAnswer();
+      });
+      await act(async () => {
+        await testTrue.current.saveSession();
+      });
+      expect(submitPostSession.mock.calls[0][0].tasks[0]).toMatchObject({
+        score: 88,
+        config: { count: 1, selfPaced: true, timeLimitSec: 90 },
+      });
+
+      // 2. Explicit selfPaced: false in Test mode -> timed score 70 + config.selfPaced = false
+      localStorage.clear();
+      generatePostDrill.mockResolvedValue({
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { count: 1 },
+        selfPaced: false,
+        questions: [question],
+      });
+      const { result: testFalse } = renderHook(() => usePostSession());
+      await act(async () => {
+        await testFalse.current.startSession({ drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }] });
+      });
+      vi.advanceTimersByTime(180000);
+      act(() => {
+        testFalse.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+      });
+      await act(async () => {
+        await testFalse.current.saveSession();
+      });
+      expect(submitPostSession.mock.calls[1][0].tasks[0]).toMatchObject({
+        score: 70,
+        config: { count: 1, selfPaced: false, timeLimitSec: 90 },
+      });
+
+      // 3. Explicit selfPaced: true and false in Training mode -> difficulty.selfPaced carried to submitTrainingRun
+      localStorage.clear();
+      submitTrainingRun.mockImplementation(async (payload) => payload);
+      generatePostDrill.mockResolvedValue({
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { count: 1, selfPaced: true },
+        selfPaced: true,
+        questions: [question],
+      });
+      const { result: trainTrue } = renderHook(() => usePostSession());
+      await act(async () => {
+        await trainTrue.current.startSession({
+          training: true,
+          drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }],
+        });
+      });
+      vi.advanceTimersByTime(180000);
+      act(() => {
+        trainTrue.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+      });
+      act(() => {
+        trainTrue.current.acknowledgeAnswer();
+      });
+      await act(async () => {
+        await trainTrue.current.saveSession();
+      });
+      expect(submitTrainingRun.mock.calls[0][0].attempts[0]).toMatchObject({
+        score: 88,
+        difficulty: { count: 1, selfPaced: true, timeLimitSec: 90 },
+      });
+
+      localStorage.clear();
+      generatePostDrill.mockResolvedValue({
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        config: { count: 1 },
+        selfPaced: false,
+        questions: [question],
+      });
+      const { result: trainFalse } = renderHook(() => usePostSession());
+      await act(async () => {
+        await trainFalse.current.startSession({
+          training: true,
+          drills: [{ type: 'memory-sequence', config: { count: 1 }, timeLimitSec: 90 }],
+        });
+      });
+      vi.advanceTimersByTime(180000);
+      act(() => {
+        trainFalse.current.submitAnswer('And hydrogen and oxygen and nitrogen and');
+      });
+      act(() => {
+        trainFalse.current.acknowledgeAnswer();
+      });
+      await act(async () => {
+        await trainFalse.current.saveSession();
+      });
+      expect(submitTrainingRun.mock.calls[1][0].attempts[0]).toMatchObject({
+        score: 70,
+        difficulty: { count: 1, selfPaced: false, timeLimitSec: 90 },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

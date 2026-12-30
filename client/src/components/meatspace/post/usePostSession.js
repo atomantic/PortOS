@@ -16,7 +16,7 @@ import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '..
 import { markPostCompletedTodayIfCompleted } from '../../../lib/postCompletionCache.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import { isLearnAnswerCorrect } from '../../../../../server/lib/post/postLearnCards.js';
-import { isRecallMatch, scoreMemorySequenceDrill, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
+import { isMemorySequenceSelfPaced, isRecallMatch, scoreMemorySequenceDrill, scoreSequenceRecall } from '../../../../../server/lib/post/postMemoryText.js';
 import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
 import {
   LLM_DRILL_TYPES, LEARN_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
@@ -510,11 +510,17 @@ export function usePostSession() {
     const isMemoryDrill = MEMORY_DRILL_TYPES.includes(drill.type);
     const isLearnDrill = LEARN_DRILL_TYPES.includes(drill.type);
     if (drill.type === 'memory-sequence') {
-      const scoredSequence = scoreMemorySequenceDrill(finalAnswers, timeLimitMs, {
-        selfPaced: drill.selfPaced !== false,
-      });
-      const effectiveConfig = drill.timeLimitSec && !drill.config?.timeLimitSec
-        ? { ...(drill.config || {}), timeLimitSec: drill.timeLimitSec }
+      const selfPaced = isMemorySequenceSelfPaced(drill);
+      const scoredSequence = scoreMemorySequenceDrill(finalAnswers, timeLimitMs, { selfPaced });
+      const hasExplicitSelfPaced = typeof drill.selfPaced === 'boolean' || typeof drill.config?.selfPaced === 'boolean';
+      const baseConfig = drill.config && typeof drill.config === 'object' ? drill.config : {};
+      const needsConfig = Boolean(drill.config) || Boolean(drill.timeLimitSec) || hasExplicitSelfPaced;
+      const effectiveConfig = needsConfig
+        ? {
+          ...baseConfig,
+          ...(drill.timeLimitSec && !baseConfig.timeLimitSec ? { timeLimitSec: drill.timeLimitSec } : {}),
+          ...(hasExplicitSelfPaced ? { selfPaced } : {}),
+        }
         : drill.config;
       return {
         id: newRunId(),
@@ -652,7 +658,10 @@ export function usePostSession() {
     setAnswers(newAnswers);
 
     // Training and self-paced drills pause to show feedback before advancing
-    if (isTraining || currentDrill.selfPaced) {
+    const isSelfPacedDrill = currentDrill.type === 'memory-sequence'
+      ? isMemorySequenceSelfPaced(currentDrill)
+      : currentDrill.selfPaced === true;
+    if (isTraining || isSelfPacedDrill) {
       setLastAnswer(answer);
       return;
     }

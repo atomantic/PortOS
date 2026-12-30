@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { filterPostEvidenceRecords, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
-import { scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
+import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
@@ -31,7 +31,9 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
   const scored = COGNITIVE_DRILL_TYPES.includes(attempt.drillType) && hasAnswerKey
     ? scoreCognitiveDrill(attempt.drillType, attempt.drillData, attempt.questions || [])
     : isSequence
-      ? scoreMemorySequenceDrill(attempt.questions, sequenceTimeLimitMs)
+      ? scoreMemorySequenceDrill(attempt.questions, sequenceTimeLimitMs, {
+        selfPaced: isMemorySequenceSelfPaced(attempt),
+      })
       : null;
   const normalized = scored ? { ...attempt, ...scored, scorerProvenance: 'server-deterministic' } : attempt;
   const questionCount = scored ? scored.questions.length : normalized.questionCount ?? normalized.questions?.length ?? 0;
