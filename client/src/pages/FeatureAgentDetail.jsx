@@ -27,6 +27,10 @@ const AGENT_EVENTS = ['cos:feature-agent:status', 'cos:feature-agent:run-complet
 
 const fetchApps = async () => ((await getApps({ silent: true })) || []).filter(app => !app.archived);
 
+// A late action or save response may patch only the record it was requested for,
+// and never revive a record that is already null (deleted or not found).
+const patchAgentRecord = (prev, targetId, patch) => (prev && prev.id === targetId ? { ...prev, ...patch } : prev);
+
 const fetchAgentRecord = id => getFeatureAgent(id, { silent: true }).catch(err => {
   if (err?.status === 404) return null;
   throw err;
@@ -54,16 +58,16 @@ export default function FeatureAgentDetail() {
     if (loadError && agent) toast.error(`Couldn’t refresh feature agent: ${loadError.message || 'Request failed'}`);
   }, [loadError]);
 
-  const applyAgent = useCallback((_id, patch) => setAgent(prev => ({ ...prev, ...patch })), [setAgent]);
+  const applyAgent = useCallback((targetId, patch) => setAgent(prev => patchAgentRecord(prev, targetId, patch)), [setAgent]);
   const actions = useFeatureAgentActions(applyAgent, SHORT_TOASTS);
 
   const handleSave = useCallback((saved) => {
     if (isCreate) {
       navigate(`/feature-agents/${saved.id}/overview`);
     } else {
-      setAgent(prev => ({ ...prev, ...saved }));
+      setAgent(prev => patchAgentRecord(prev, saved?.id, saved));
     }
-  }, [isCreate, navigate]);
+  }, [isCreate, navigate, setAgent]);
 
   if (loading) {
     return (

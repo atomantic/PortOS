@@ -6,6 +6,7 @@ import { FormField } from '../ui/FormField';
 import FormAlert from '../ui/FormAlert';
 import DraftNumber from '../ui/DraftNumber';
 import { createFeatureAgent, updateFeatureAgent } from '../../services/apiAgents.js';
+import useMounted from '../../hooks/useMounted';
 import useProviderModels from '../../hooks/useProviderModels';
 import useSettingsForm from '../../hooks/useSettingsForm';
 import useSingleFlight from '../../hooks/useSingleFlight';
@@ -76,6 +77,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   const remote = useMemo(() => configValues(isCreate ? null : agent), [agent, isCreate]);
   const { values: form, saved, isDirty, set, load, markSaved } = useSettingsForm(remote);
   const [saving, setSaving] = useState(false);
+  const mounted = useMounted();
   const [startOnCreate, setStartOnCreate] = useState(true);
   const scheduled = form.autonomyLevel !== 'standby';
   const willStart = startOnCreate && scheduled;
@@ -153,7 +155,8 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
         const created = await createFeatureAgent({ ...payload, startOnCreate: willStart }).catch(() => null);
         if (created) {
           announceCreated(created);
-          onSave?.(created);
+          // onSave opens the new agent. Do not pull back a user who already left this form.
+          if (mounted.current) onSave?.(created);
         }
       } else {
         const updated = await updateFeatureAgent(agent.id, payload).catch(() => null);

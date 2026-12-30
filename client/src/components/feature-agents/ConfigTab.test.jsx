@@ -66,6 +66,24 @@ describe('Feature agent code review controls', () => {
   });
 });
 
+describe('Feature agent creation', () => {
+  it.each([true, false])('opens the new agent only while the form is still open (open: %s)', async (open) => {
+    let resolveCreate;
+    api.createFeatureAgent.mockReturnValue(new Promise(resolve => { resolveCreate = resolve; }));
+    const onSave = vi.fn();
+    const { unmount } = render(<ConfigTab isCreate apps={[{ id: 'app-example', name: 'Example App' }]} onSave={onSave} />);
+    await act(async () => {});
+    fireEvent.submit(screen.getByLabelText('Name').closest('form'));
+    await waitFor(() => expect(api.createFeatureAgent).toHaveBeenCalledOnce());
+
+    if (!open) unmount();
+    await act(async () => { resolveCreate({ id: 'fa-example' }); });
+
+    expect(toastMock.success).toHaveBeenCalledWith('Feature agent created');
+    expect(onSave).toHaveBeenCalledTimes(open ? 1 : 0);
+  });
+});
+
 describe('Feature agent AI provider controls', () => {
   it('offers scheduled and standby run modes and preserves legacy scheduled values on save', async () => {
     api.updateFeatureAgent.mockResolvedValue({ id: 'saved-agent' });

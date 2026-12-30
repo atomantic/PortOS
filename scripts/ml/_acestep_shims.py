@@ -1,15 +1,17 @@
 """Stand-ins for the upstream ACE-Step imports the Apple Silicon lock leaves out.
 
-At ACESTEP_PIN the inference path imports spacy, librosa, torchvision and loguru
-but reaches only `torchvision.transforms.Compose`/`Normalize` and loguru's
-`logger`: spacy serves a sentence splitter with no callers, and librosa is used
-only under `music_vocoder.py`'s `__main__`. Re-check that surface when bumping
-the pin.
+At ACESTEP_PIN the inference path imports spacy, librosa, torchaudio, torchvision
+and loguru but reaches only `torchaudio.transforms.Resample`/`MelScale`,
+`torchvision.transforms.Compose`/`Normalize` and loguru's `logger`: spacy serves
+a sentence splitter with no callers, librosa is used only under
+`music_vocoder.py`'s `__main__`, `torchaudio.load` reads audio-to-audio input the
+runner never passes, and `torchaudio.save` is replaced by the runner. Re-check
+that surface when bumping the pin.
 
 The stand-ins are handed only to `acestep.*` modules and never enter
 `sys.modules`, so the availability probes in transformers, diffusers and
 accelerate keep reporting these packages as not installed. A package that is
-installed (the CUDA locks ship all four) is never replaced.
+installed (the CUDA locks ship all five) is never replaced.
 
 Stdlib-only at import time.
 """
@@ -21,15 +23,37 @@ import sys
 from types import SimpleNamespace
 
 
-def _unavailable(*_args, **_kwargs):
-    raise RuntimeError("spacy is not installed: ACE-Step's sentence splitter is not part of this runtime")
+def _unavailable(package, feature):
+    def fail(*_args, **_kwargs):
+        raise RuntimeError(f"{package} is not installed: ACE-Step's {feature} is not part of this runtime")
+
+    return fail
 
 
 def _spacy():
     languages = {"ar": "Arabic", "en": "English", "es": "Spanish", "ja": "Japanese", "zh": "Chinese"}
+    splitter = _unavailable("spacy", "sentence splitter")
     return SimpleNamespace(lang=SimpleNamespace(**{
-        code: SimpleNamespace(**{name: _unavailable}) for code, name in languages.items()
+        code: SimpleNamespace(**{name: splitter}) for code, name in languages.items()
     }))
+
+
+def _torchaudio():
+    # Deferred: _acestep_audio.py imports torch.
+    def resample(*args, **kwargs):
+        from _acestep_audio import Resample
+
+        return Resample(*args, **kwargs)
+
+    def mel_scale(*args, **kwargs):
+        from _acestep_audio import MelScale
+
+        return MelScale(*args, **kwargs)
+
+    return SimpleNamespace(
+        load=_unavailable("torchaudio", "audio-to-audio input"),
+        transforms=SimpleNamespace(Resample=resample, MelScale=mel_scale),
+    )
 
 
 def _compose(transforms):
@@ -98,7 +122,13 @@ def _loguru():
     ))
 
 
-_BUILDERS = {"spacy": _spacy, "librosa": SimpleNamespace, "torchvision": _torchvision, "loguru": _loguru}
+_BUILDERS = {
+    "spacy": _spacy,
+    "librosa": SimpleNamespace,
+    "torchaudio": _torchaudio,
+    "torchvision": _torchvision,
+    "loguru": _loguru,
+}
 
 
 def install_acestep_shims():

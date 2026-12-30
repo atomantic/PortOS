@@ -14,12 +14,14 @@ import {
   promptVariableCreateBodySchema, promptVariableUpdateBodySchema,
   promptPreviewBodySchema
 } from '../lib/promptValidation.js';
+import { previewPrompt } from '../services/promptService.js';
 
 const PROMPT_ERROR_RESPONSES = {
   PROMPT_VARIABLE_EXISTS: { status: 409, code: 'CONFLICT' },
   PROMPT_STAGE_EXISTS: { status: 409, code: 'CONFLICT' },
   PROMPT_STAGE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' },
-  PROMPT_TEMPLATE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' }
+  PROMPT_TEMPLATE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' },
+  PROMPT_PARTIAL_INVALID: { status: 422, code: 'PROMPT_PARTIAL_INVALID' }
 };
 
 // The service re-checks inside its write queue, so a request that passed the
@@ -181,7 +183,7 @@ export function createPortOSPromptsRoutes(aiToolkit) {
       throw new ServerError('Stage not found', { status: 404 });
     }
     const { testData } = validateRequest(promptPreviewBodySchema, req.body ?? {});
-    const preview = await promptsService.previewPrompt(req.params.stage, testData).catch(rethrowPromptError);
+    const preview = await previewPrompt(req.params.stage, testData).catch(rethrowPromptError);
     res.json({ preview });
   }));
 

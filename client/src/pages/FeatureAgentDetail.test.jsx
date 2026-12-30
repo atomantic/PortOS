@@ -48,7 +48,10 @@ vi.mock('../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn() },
 }));
 
-vi.mock('../components/feature-agents/OverviewTab', () => ({ default: () => null }));
+const overviewProps = vi.hoisted(() => ({ current: null }));
+vi.mock('../components/feature-agents/OverviewTab', () => ({
+  default: (props) => { overviewProps.current = props; return null; },
+}));
 vi.mock('../hooks/useProviderModels', () => ({ default: () => ({ providers: [], activeProviderId: '' }) }));
 vi.mock('../hooks/useCodeReviewDefaults', () => ({ useCodeReviewDefaults: () => ({ reviewers: [], usernames: [], optionalReviewers: [], reviewerMaxRounds: {} }) }));
 vi.mock('../hooks/useReviewerModelOptions', () => ({
@@ -59,7 +62,7 @@ vi.mock('../components/feature-agents/RunsTab', () => ({ default: () => null }))
 vi.mock('../components/feature-agents/OutputTab', () => ({ default: () => null }));
 vi.mock('../components/feature-agents/GitTab', () => ({ default: () => null }));
 
-import { getFeatureAgent, updateFeatureAgent } from '../services/apiAgents.js';
+import { getFeatureAgent, updateFeatureAgent, startFeatureAgent, stopFeatureAgent } from '../services/apiAgents.js';
 import socket from '../services/socket';
 import { getApps } from '../services/apiApps.js';
 import FeatureAgentDetail from './FeatureAgentDetail';
@@ -241,6 +244,90 @@ describe('FeatureAgentDetail load race', () => {
 
     await emit('cos:feature-agent:status', { ...saved, persona: 'Remote after save' });
     expect(persona).toHaveValue('Remote after save');
+  });
+
+  it('does not apply a lifecycle response for A after navigating to B', async () => {
+    const agentA = { id: 'agent-a', name: 'Agent Alpha', appId: 'app1' };
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/agent-a/overview']}>
+        <Harness />
+      </MemoryRouter>,
+    );
+    await act(async () => {}); // the resource hook starts its read one microtask after mount
+    await act(async () => { deferreds['agent-a'].resolve(agentA); });
+    await waitFor(() => expect(screen.getByText('Agent Alpha')).toBeInTheDocument());
+
+    makeDeferred('start-a');
+    startFeatureAgent.mockImplementationOnce(() => deferreds['start-a'].promise);
+    let inFlight;
+    await act(async () => { inFlight = overviewProps.current.onStart('agent-a'); });
+
+    await act(async () => { screen.getByText('go-b').click(); });
+    await waitFor(() => expect(getFeatureAgent).toHaveBeenCalledWith('agent-b', { silent: true }));
+    await act(async () => { deferreds['agent-b'].resolve({ id: 'agent-b', name: 'Agent Beta', appId: 'app2' }); });
+    await waitFor(() => expect(screen.getByText('Agent Beta')).toBeInTheDocument());
+
+    await act(async () => {
+      deferreds['start-a'].resolve({ ...agentA, status: 'active' });
+      await inFlight;
+    });
+    expect(screen.getByText('Agent Beta')).toBeInTheDocument();
+    expect(screen.queryByText('Agent Alpha')).not.toBeInTheDocument();
+  });
+
+  it('does not apply a Config save response for A after navigating to B', async () => {
+    const agentA = { id: 'agent-a', name: 'Agent Alpha', description: 'Maintain the app', appId: 'app1', persona: 'Original persona', goals: ['Goal'], schedule: { mode: 'cron', cronExpression: '0 9 * * *' } };
+    getApps.mockResolvedValueOnce([{ id: 'app1', name: 'Example App' }]);
+    getFeatureAgent.mockResolvedValueOnce(agentA);
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/agent-a/config']}>
+        <Harness />
+      </MemoryRouter>,
+    );
+    const persona = await screen.findByLabelText('Persona (system prompt)');
+    fireEvent.change(persona, { target: { value: 'Edited persona' } });
+
+    makeDeferred('save-a');
+    updateFeatureAgent.mockImplementationOnce(() => deferreds['save-a'].promise);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Config' })); });
+    expect(updateFeatureAgent).toHaveBeenCalledWith('agent-a', expect.anything());
+
+    await act(async () => { screen.getByText('go-b').click(); });
+    await waitFor(() => expect(getFeatureAgent).toHaveBeenCalledWith('agent-b', { silent: true }));
+    await act(async () => { deferreds['agent-b'].resolve({ id: 'agent-b', name: 'Agent Beta', appId: 'app2' }); });
+    await waitFor(() => expect(screen.getByText('Agent Beta')).toBeInTheDocument());
+
+    await act(async () => { deferreds['save-a'].resolve({ ...agentA, persona: 'Edited persona' }); });
+    expect(screen.getByText('Agent Beta')).toBeInTheDocument();
+    expect(screen.queryByText('Agent Alpha')).not.toBeInTheDocument();
+  });
+
+  it('does not resurrect the agent when a lifecycle response settles after it was deleted', async () => {
+    render(
+      <MemoryRouter initialEntries={['/feature-agents/agent-a/overview']}>
+        <Harness />
+      </MemoryRouter>,
+    );
+    await act(async () => {}); // the resource hook starts its read one microtask after mount
+    await act(async () => { deferreds['agent-a'].resolve({ id: 'agent-a', name: 'Agent Alpha', appId: 'app1' }); });
+    await waitFor(() => expect(screen.getByText('Agent Alpha')).toBeInTheDocument());
+
+    makeDeferred('stop-a');
+    stopFeatureAgent.mockImplementationOnce(() => deferreds['stop-a'].promise);
+    let inFlight;
+    await act(async () => { inFlight = overviewProps.current.onStop('agent-a'); });
+
+    getFeatureAgent.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('Feature agent not found'), { status: 404 })));
+    const statusHandler = socket.on.mock.calls.find(([event]) => event === 'cos:feature-agent:status')[1];
+    await act(async () => { statusHandler({ id: 'agent-a' }); });
+    await waitFor(() => expect(screen.getByText('Feature agent not found')).toBeInTheDocument());
+
+    await act(async () => {
+      deferreds['stop-a'].resolve({ id: 'agent-a', name: 'Agent Alpha', appId: 'app1', status: 'stopped' });
+      await inFlight;
+    });
+    expect(screen.getByText('Feature agent not found')).toBeInTheDocument();
+    expect(screen.queryByText('Agent Alpha')).not.toBeInTheDocument();
   });
 
   it('still renders the agent under StrictMode (mount→cleanup→remount must not strand the mounted guard)', async () => {
