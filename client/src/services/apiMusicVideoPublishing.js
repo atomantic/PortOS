@@ -152,3 +152,5 @@ export const getPostReminders = (planKey, options = {}) =>
   request(`/human-actions?planKey=${encodeURIComponent(planKey)}`, options);
 export const schedulePostReminder = (plan, options = {}) =>
   request('/human-actions/plans', { method: 'POST', body: JSON.stringify(plan), ...options });
+export const cancelPostReminder = (planKey, options = {}) =>
+  request(`/human-actions/plans/${encodeURIComponent(planKey)}`, { method: 'DELETE', ...options });
