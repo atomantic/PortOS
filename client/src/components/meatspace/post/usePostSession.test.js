@@ -3170,3 +3170,108 @@ describe('usePostSession — lapsed status persistence and evidence detection', 
     expect(readCachedPostStatus()).toBe(true);
   });
 });
+
+describe('usePostSession — Train-mode math answered-only accuracy metrics', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('emits and forwards answered-only accuracy and completion for partial Train-mode math runs', async () => {
+    const questions = Array.from({ length: 10 }, (_, idx) => ({
+      prompt: `${idx + 1} x 2`,
+      expected: (idx + 1) * 2,
+    }));
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 10, level: 3 },
+      questions,
+    });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'partial-math-train', attempts: [] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 10, level: 3 }, timeLimitSec: 120 }],
+        training: true,
+      });
+    });
+
+    // Answer 8 of 10 questions: 7 correct, 1 wrong; then expire timer on remaining 2.
+    for (let i = 0; i < 7; i++) {
+      act(() => { result.current.submitAnswer(String((i + 1) * 2)); });
+      act(() => { result.current.acknowledgeAnswer(); });
+    }
+    act(() => { result.current.submitAnswer('999'); });
+    act(() => { result.current.acknowledgeAnswer(); });
+    act(() => { result.current.timeExpired(); });
+
+    const drillResult = result.current.drillResults[0];
+    expect(drillResult.accuracy).toBe(0.875);
+    expect(drillResult.completion).toBe(0.8);
+    expect(drillResult.answeredCount).toBe(8);
+    expect(drillResult.totalCount).toBe(10);
+    expect(typeof drillResult.avgResponseMs).toBe('number');
+
+    await act(async () => {
+      await result.current.saveSession({});
+    });
+
+    expect(submitTrainingRun).toHaveBeenCalledTimes(1);
+    const attempt = submitTrainingRun.mock.calls[0][0].attempts[0];
+    expect(attempt).toMatchObject({
+      module: 'mental-math',
+      drillType: 'multiplication',
+      questionCount: 10,
+      correctCount: 7,
+      accuracy: 0.875,
+      completion: 0.8,
+      answeredCount: 8,
+      totalCount: 10,
+    });
+    expect(typeof attempt.avgResponseMs).toBe('number');
+  });
+
+  it('emits null accuracy and avgResponseMs when zero math questions are answered', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 2, level: 3 },
+      questions: [
+        { prompt: '2 x 3', expected: 6 },
+        { prompt: '3 x 4', expected: 12 },
+      ],
+    });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'zero-answered-train', attempts: [] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 2, level: 3 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+
+    act(() => { result.current.timeExpired(); });
+
+    const drillResult = result.current.drillResults[0];
+    expect(drillResult.accuracy).toBeNull();
+    expect(drillResult.completion).toBe(0);
+    expect(drillResult.avgResponseMs).toBeNull();
+    expect(drillResult.answeredCount).toBe(0);
+    expect(drillResult.totalCount).toBe(2);
+
+    await act(async () => {
+      await result.current.saveSession({});
+    });
+
+    expect(submitTrainingRun).toHaveBeenCalledTimes(1);
+    const attempt = submitTrainingRun.mock.calls[0][0].attempts[0];
+    expect(attempt).toMatchObject({
+      accuracy: null,
+      completion: 0,
+      avgResponseMs: null,
+      answeredCount: 0,
+      totalCount: 2,
+    });
+  });
+});

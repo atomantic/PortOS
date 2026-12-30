@@ -42,13 +42,21 @@ export function deriveTaskCompletion(task) {
   if (typeof task?.completion === 'number' && !Number.isNaN(task.completion)) return task.completion;
   const qs = Array.isArray(task?.questions) ? task.questions : [];
   if (!qs.length) return null;
-  if (task?.type === 'n-back') return 1;
+  const rawTotalCount = Number(task?.totalCount);
+  const rawQuestionCount = Number(task?.questionCount);
+  const declaredTotal = Math.max(
+    Number.isFinite(rawTotalCount) && rawTotalCount > 0 ? rawTotalCount : 0,
+    Number.isFinite(rawQuestionCount) && rawQuestionCount > 0 ? rawQuestionCount : 0,
+  );
+  const plannedTotal = declaredTotal > qs.length ? declaredTotal : qs.length;
+  if (task?.type === 'n-back') return qs.length / plannedTotal;
   if (task?.type === 'memory-fill-blank') {
     const attempts = expandMemoryQuestionResults(qs);
     if (!attempts.length) return null;
-    return attempts.filter(q => q?.answered != null).length / attempts.length;
+    const total = declaredTotal > attempts.length ? declaredTotal : attempts.length;
+    return attempts.filter(q => q?.answered != null).length / total;
   }
-  return qs.filter(q => q?.answered != null).length / qs.length;
+  return qs.filter(q => q?.answered != null).length / plannedTotal;
 }
 
 /**
@@ -66,33 +74,63 @@ export function deriveTaskAvgResponseMs(task) {
   return Math.round(timed.reduce((sum, q) => sum + q.responseMs, 0) / timed.length);
 }
 
-// Normalizes a legacy training-log entry into the scored-task shape the
-// session pipeline uses. Stays private: its only cross-module consumer reaches
-// it through summarizeSkillEvidence below.
+// Compact wordplay/rhetoric training records store `response` (not `answered`)
+// in `questions[]`. Only derive answered-only metrics when `questions[]`
+// actually carries `answered` evidence; otherwise preserve compact summary
+// fallback (`correctCount / questionCount`).
+function hasAnsweredEvidence(questions) {
+  return questions.length > 0 && questions.some((q) => q != null && Object.hasOwn(q, 'answered'));
+}
+
+// Normalizes a training-log entry into the scored-task shape the session
+// pipeline uses. Shared by summarizeSkillEvidence, skillEvidenceSessions, and
+// submitTrainingRun's review-schedule sync.
 export function trainingEntryTask(entry) {
   const rawQuestionCount = Number(entry?.questionCount);
   const rawCorrectCount = Number(entry?.correctCount);
+  const questions = Array.isArray(entry?.questions) ? entry.questions : [];
+  const useAnswerDerived = hasAnsweredEvidence(questions);
   const questionCount = Number.isFinite(rawQuestionCount) && rawQuestionCount > 0 ? rawQuestionCount : 0;
+  const totalCount = Math.max(questionCount, questions.length);
   const correctCount = Number.isFinite(rawCorrectCount)
     ? Math.max(0, Math.min(questionCount, rawCorrectCount))
     : 0;
-  const accuracy = typeof entry?.accuracy === 'number'
-    ? entry.accuracy
-    : questionCount > 0 ? correctCount / questionCount : null;
+  const rawTask = {
+    type: entry?.drillType,
+    questions,
+    totalCount,
+    accuracy: entry?.accuracy,
+    completion: entry?.completion,
+    avgResponseMs: entry?.avgResponseMs,
+  };
+  const accuracy = useAnswerDerived
+    ? deriveTaskAccuracy(rawTask)
+    : typeof entry?.accuracy === 'number' && !Number.isNaN(entry.accuracy)
+      ? entry.accuracy
+      : questionCount > 0 ? correctCount / questionCount : null;
+  const completion = useAnswerDerived
+    ? deriveTaskCompletion(rawTask)
+    : typeof entry?.completion === 'number' && !Number.isNaN(entry.completion)
+      ? entry.completion
+      : questionCount > 0 ? 1 : null;
+  const avgResponseMs = useAnswerDerived
+    ? deriveTaskAvgResponseMs(rawTask)
+    : typeof entry?.avgResponseMs === 'number' && !Number.isNaN(entry.avgResponseMs)
+      ? entry.avgResponseMs
+      : questionCount > 0 ? (entry?.totalMs || 0) / questionCount : null;
   return {
     id: entry?.id,
     module: entry?.module,
     type: entry?.drillType,
+    ...(entry?.memoryItemId ? { memoryItemId: entry.memoryItemId } : {}),
     config: entry?.difficulty || {},
-    questions: Array.isArray(entry?.questions) ? entry.questions : [],
+    questions,
     score: Number.isFinite(entry?.score) ? entry.score : (accuracy == null ? null : accuracy * 100),
     accuracy,
-    completion: typeof entry?.completion === 'number' ? entry.completion : (questionCount > 0 ? 1 : null),
-    avgResponseMs: typeof entry?.avgResponseMs === 'number'
-      ? entry.avgResponseMs
-      : questionCount > 0 ? (entry?.totalMs || 0) / questionCount : null,
+    completion,
+    avgResponseMs,
     totalMs: entry?.totalMs || 0,
-    totalCount: questionCount,
+    totalCount,
   };
 }
 

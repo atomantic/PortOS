@@ -546,8 +546,10 @@ export function usePostSession() {
     const { correct, total } = scored;
     const correctRatio = total > 0 ? correct / total : 0;
     const answered = finalAnswers.filter(a => hasAnsweredValue(a.answered));
-    const totalResponseMs = answered.reduce((sum, a) => sum + a.responseMs, 0);
-    const avgResponseMs = answered.length > 0 ? totalResponseMs / answered.length : timeLimitMs;
+    const answeredCount = answered.length;
+    const totalCount = finalAnswers.length;
+    const totalResponseMs = answered.reduce((sum, a) => sum + (a.responseMs || 0), 0);
+    const avgResponseMs = answeredCount > 0 ? totalResponseMs / answeredCount : timeLimitMs;
     const speedBonus = Math.max(0, 1 - avgResponseMs / timeLimitMs);
     const isSelfPacedMemory = isMemoryDrill && drill.selfPaced === true;
     // Learn and self-paced memory drills are untimed recall, so their score is
@@ -561,6 +563,15 @@ export function usePostSession() {
     } else {
       score = Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100)));
     }
+    const isMathDrill = !isMemoryDrill && !isLearnDrill;
+    const answeredCorrectCount = isMathDrill ? answered.filter(a => a.correct).length : 0;
+    const mathMetrics = isMathDrill ? {
+      accuracy: answeredCount > 0 ? answeredCorrectCount / answeredCount : null,
+      completion: totalCount > 0 ? answeredCount / totalCount : null,
+      avgResponseMs: answeredCount > 0 ? Math.round(totalResponseMs / answeredCount) : null,
+      answeredCount,
+      totalCount,
+    } : {};
 
     return {
       id: newRunId(),
@@ -576,6 +587,7 @@ export function usePostSession() {
       // save never consumes due reviews or introduces new cards.
       ...(isLearnDrill && drill.extraPractice === true ? { extraPractice: true } : {}),
       score,
+      ...mathMetrics,
       totalMs
     };
   }, []);
