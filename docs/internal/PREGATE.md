@@ -43,6 +43,8 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 | `npm run pregate -- --full` | Early checks, then every suite of a scheduled CI run that this machine can run: server, client, smoke, build, browser and database |
 | `node scripts/check-import-case.js` | Standalone relative import case check (pass `--base <ref>` and/or `--worktree` to scope to local changes) |
 | `node scripts/repo-health-audit.js --section hygiene --fail-on unreferenced` | Standalone repository hygiene check (unreferenced modules, unreadable source and stale declared loads); hosted CI enforces the same check in `Lint & build` |
+| `node scripts/run-actionlint.js` | Standalone pinned actionlint pass over `.github/workflows/*.yml` (pass file paths as positional arguments to target specific files) |
+| `node scripts/check-ui-copy.js` | Standalone UI copy check over `client/src/**/*.{js,jsx}` (pass file paths as positional arguments to target specific files) |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts and composite action `run:` blocks (`.github/actions/*/action.yml`) |
 | `node scripts/run-ruff.js` | Standalone pinned ruff (`E9`, `F`) pass over all tracked Python scripts |
 
@@ -110,6 +112,16 @@ release on `PATH` (for example `pipx install ruff==<version>`) or point
 parity. When the pinned binary is absent locally, pregate lists `ruff` in
 uncovered suites and hosted CI still enforces it. `run-ruff.js` passes
 `--no-cache` so no `.ruff_cache` directory is written to the working tree.
+
+### Pinned actionlint for workflow checks
+
+CI and pregate share the pinned `ACTIONLINT_VERSION` in
+`scripts/lib/actionlint.js`. Install the exact pinned `rhysd/actionlint` release
+on `PATH` or point `ACTIONLINT_BIN` at it, and ensure `shellcheck` is on `PATH`
+(actionlint runs its shell checks through `shellcheck` and silently skips them
+without it), so local pregate runs `node scripts/run-actionlint.js` with full CI
+parity. When the pinned binary or `shellcheck` is absent locally, pregate lists
+`actionlint` in uncovered suites and hosted CI still enforces it.
 
 ## Dependencies and working-tree stability
 
