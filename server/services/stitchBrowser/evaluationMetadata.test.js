@@ -77,6 +77,33 @@ describe('app-wide Stitch assessment decisions', () => {
     decisions[0].assessmentId = cohort[0].assessments[0].itemId;
     expect(validateStitchEvaluationOutput({ decisions }, cohort)).toBeNull();
   });
+  it('keeps the actual ten-insight plain-string projection and twenty unranked options without requiring detail GETs', () => {
+    const projected = Array.from({ length: 10 }, (_, index) => {
+      const id = `123e4567-e89b-12d3-a456-${String(index).padStart(12, '0')}`;
+      return { ...insight, id, name: `${root}/insights/${id}`, description: `Area ${index}: ${'Improve the user experience by retaining accessible navigation and consistent controls. '.repeat(5).trim()}` };
+    });
+    const options = projected.flatMap((value, index) => [1, 2].map(rank => {
+      const id = `223e4567-e89b-12d3-a456-${String(index * 2 + rank).padStart(12, '0')}`;
+      return solution(rank, { id, name: `${root}/assessments/${id}`, insights: [value.name], solutionSetInfo: { generationId: at } });
+    }));
+    const cohort = parseEvaluationAssessments(entry, projected, options);
+    expect(cohort).toHaveLength(10);
+    expect(cohort.flatMap(item => item.assessments)).toHaveLength(20);
+    expect(cohort.map(item => item.description)).toEqual(projected.map(item => item.description));
+    expect(cohort.every(item => item.rankStatus === 'unranked' && item.assessments.every(option => !option.selectable))).toBe(true);
+    const changed = structuredClone(projected);
+    changed[0].description += ' A new criterion.';
+    expect(stitchEvaluationFingerprint(parseEvaluationAssessments(entry, changed, options))).not.toBe(stitchEvaluationFingerprint(cohort));
+  });
+  it('normalizes plain and structured text identically while rejecting malformed, oversized or NUL-bearing descriptions', () => {
+    const options = [solution(1), solution(2)];
+    const plain = { ...insight, description: 'Sidebar needs contrast' };
+    expect(parseEvaluationAssessments(entry, [plain], options)).toEqual(parseEvaluationAssessments(entry, [insight], options));
+    expect(parseEvaluationAssessments(entry, [plain], options)[0].assessments.every(option => option.selectable)).toBe(true);
+    for (const description of [42, true, [], {}, ' ', 'a'.repeat(8001), 'unsafe\0text', { segments: [{ text: 42 }] }]) {
+      expect(() => parseEvaluationAssessments(entry, [{ ...insight, description }], options)).toThrow('recommendations-unverified');
+    }
+  });
   it('preserves ranked eligible peers alongside wholly unranked or ambiguous insight generations', () => {
     const second = { ...insight, name: `${root}/insights/insight-2` };
     const options = [solution(1), solution(2), solution(1, { name: `${root}/assessments/unranked-1`, insights: [second.name], solutionSetInfo: { generationId: at } }),

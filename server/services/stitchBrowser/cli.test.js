@@ -67,7 +67,7 @@ describe('official Stitch metadata', () => {
   });
   it('uses the same bounded CLI reads for unranked and ambiguous insights, retaining independently verified ranked peers', async () => {
     const at = '2026-01-01T00:00:00Z';
-    const metadata = [1, 2, 3].map(index => ({ ...insight(index), updateTime: at }));
+    const metadata = [1, 2, 3].map(index => ({ ...insight(index), updateTime: at, ...(index === 2 ? {} : { description: `Official projected description ${index}` }) }));
     const make = (index, rank, suffix) => solution(index, {
       name: `${root}/assessments/assessment-${index}-${suffix}`, id: `assessment-${index}-${suffix}`,
       title: `Option ${suffix}`, solutionSetInfo: { generationId: 'gen', ...(rank === undefined ? {} : { recommendedRank: rank }) }, updateTime: at,
@@ -79,7 +79,7 @@ describe('official Stitch metadata', () => {
     const deps = { spawn, resolveAuth: async () => ({ source: 'cli' }), cli: async () => '/fixture/stitch.js' };
     const result = await readStitchMetadata(entry, { deps, evaluation: true });
     expect(result.cohort.map(item => item.rankStatus)).toEqual(['ambiguous', 'unranked', undefined]);
-    expect(result.cohort.map(item => item.description)).toEqual([null, null, null]);
+    expect(result.cohort.map(item => item.description)).toEqual(['Official projected description 1', null, 'Official projected description 3']);
     expect(result.cohort.map(item => item.assessments.some(option => option.selectable))).toEqual([false, false, true]);
     expect(spawn).toHaveBeenCalledTimes(4);
   });
