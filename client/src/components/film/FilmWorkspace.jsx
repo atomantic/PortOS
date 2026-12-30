@@ -766,6 +766,27 @@ export default function FilmWorkspace({
     if (showIngredients) onFocusPanel?.('ingredients');
   }, [showIngredients, onFocusPanel]);
 
+  const promptContext = shot && {
+    title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
+    savedPrompt: finishing.shots[shot.sceneId]?.prompt,
+    screenTravel,
+    mirrored,
+    camera: shotCamera,
+    onOpen: () => setPromptOpened(true),
+    onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+    savedMotion: finishing.shots[shot.sceneId] ?? null,
+    onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
+  };
+  const inlineRender = shot && {
+    revision: stillsRevision,
+    stable: stableIds.has(shot.sceneId),
+    blocked: renderBlock('rendering takes') ?? (finishing.busy
+      ? (finishing.error ? 'Retry the shot settings save before rendering.' : 'Saving shot settings…')
+      : null),
+    stillJobs,
+    clipJobs,
+  };
+
   const inspectorSections = [
     {
       id: 'takes',
@@ -782,6 +803,9 @@ export default function FilmWorkspace({
           travel={travel}
           savedFinishing={finishing.shots[shot.sceneId]}
           frameAspect={finishing.frame?.aspect}
+          inlineRender={inlineRender}
+          videoRef={stageVisible && !stage3d ? playback.video : null}
+          onSave={dirty && !disabled && !saving ? onSave : null}
           clipSec={loadedClip && loadedClip.src === src ? loadedClip.sec : null}
           onOpenEditor={reviewShot}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
@@ -802,17 +826,7 @@ export default function FilmWorkspace({
           generateBlocked={frameBlock ?? generateBlocked}
           onAddNote={disabled ? null : addNote}
           onDoneNote={disabled ? null : doneNote}
-          promptContext={{
-            title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
-            savedPrompt: finishing.shots[shot.sceneId]?.prompt,
-            screenTravel,
-            mirrored,
-            camera: shotCamera,
-            onOpen: () => setPromptOpened(true),
-            onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
-            savedMotion: finishing.shots[shot.sceneId] ?? null,
-            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
-          }}
+          promptContext={promptContext}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}
           onDelete={disabled || saving ? null : deleteTake}
@@ -1240,28 +1254,10 @@ export default function FilmWorkspace({
           posterFile={posterFile}
           onGenerate={onGenerate}
           generateBlocked={frameBlock ?? generateBlocked}
-          promptContext={{
-            title, worldStyle, negativePrompt: imageStyle?.negativePrompt, cast: promptCast,
-            savedPrompt: finishing.shots[shot.sceneId]?.prompt,
-            screenTravel,
-            mirrored,
-            camera: shotCamera,
-            onOpen: () => setPromptOpened(true),
-            onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
-            savedMotion: finishing.shots[shot.sceneId] ?? null,
-            onSaveMotion: finishing.available ? (patch) => finishing.patchShot(shot.sceneId, patch) : null,
-          }}
+          promptContext={promptContext}
           onAddNote={disabled ? null : addNote}
           onDoneNote={disabled ? null : doneNote}
-          inlineRender={{
-            revision: stillsRevision,
-            stable: stableIds.has(shot.sceneId),
-            blocked: renderBlock('rendering takes') ?? (finishing.busy
-              ? (finishing.error ? 'Retry the shot settings save before rendering.' : 'Saving shot settings…')
-              : null),
-            stillJobs,
-            clipJobs,
-          }} />
+          inlineRender={inlineRender} />
       )}
       {refining && workId && (
         <Suspense fallback={null}>

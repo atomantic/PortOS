@@ -32,6 +32,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
               import React from 'react';
               import { createRoot } from 'react-dom/client';
               import FilmShotEditor from '/src/components/film/FilmShotEditor.jsx';
+              import { ShotRenderTools } from '/src/components/film/FilmShotPrompt.jsx';
               import src from '/src/test/fixtures/lightbox-controls.webm?url';
               import '/src/index.css';
               const noop = () => {};
@@ -43,16 +44,28 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
                 const [still, setStill] = React.useState(null);
                 const [dirty, setDirty] = React.useState(false);
                 const choices = still ? [...takes, still] : takes;
-                const render = location.search === '?render';
+                const docked = location.search === '?dock';
+                const render = docked || location.search === '?render';
                 const renderProps = render ? {
                   workId: 'example', dirty, onSave: () => setDirty(false),
-                  inlineRender: { stable: true, blocked: dirty ? 'Save draft' : null, revision: { id: 'd1', contentHash: 'example' } },
+                  inlineRender: { stable: true, blocked: dirty ? 'Save draft' : null, revision: {
+                    id: 'd1', contentHash: 'example', finishing: { frame: { aspect: '4:3', sourceAspect: '16:9' } },
+                  } },
                   onKeep: async item => {
                     setStill({ src: item.file, filename: 'captured.png', name: item.name });
                     setDirty(true);
                     return 'captured.png';
                   },
                 } : {};
+                if (docked) {
+                  const frame = { filename: 'frame.png', name: 'Source frame',
+                    src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"/>' };
+                  return React.createElement(ShotRenderTools, {
+                    ...renderProps, docked, take: frame, shot: { ...shot, takes: [frame], action: 'Fog lifts.', dialogue: [], narration: [] },
+                    promptContext: { title: 'Example', cast: { characters: [], places: [] }, onSaveMotion: noop },
+                    onGenerate: noop,
+                  });
+                }
                 return React.createElement(FilmShotEditor, {
                   ...renderProps, shot: { ...shot, takes: choices }, scenes: [shot], choices, frameAspect: '4:3', effectsOpen: !render,
                   shotLength: { scope: 'film', filmSec: 1, minSec: 0.1, maxSec: 5, onChange: noop },
@@ -75,6 +88,31 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(async () => { await fixture?.close(); });
+
+  it('keeps the provider, model, dimensions and submit action inside a narrow inspector', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 304, height: 650 }, hasTouch: true });
+    try {
+      await page.route('**/api/video-gen/model-context', route => route.fulfill({ json: {
+        usableBackends: ['local'], models: [{ id: 'local-1', name: 'A local video model with a long display name', supportedModes: ['image'] }],
+      } }));
+      await page.route('**/film/clips/preview', route => route.fulfill({ json: {
+        lane: 'local', estimateUsd: 0, shots: [{ clipSec: 2.0416667, width: 1920, height: 1080, prompt: 'Fog lifts.' }],
+      } }));
+      await page.goto(`${fixture.origin}shot-test?dock`, { waitUntil: 'domcontentloaded' });
+      await page.getByText('Prepare a frame or clip').click();
+      await page.getByLabel('Render on').selectOption('local');
+      await page.getByLabel('Model').selectOption('local-1');
+      await page.getByText('1920×1080').waitFor();
+      expect(await page.getByText('4:3 · 1 s').isVisible()).toBe(true);
+      expect(await page.getByText(/Queue 2.042 s clip/).isVisible()).toBe(true);
+      expect(await page.getByText('Open Video Gen').isVisible()).toBe(false);
+      const queue = page.getByRole('button', { name: 'Queue clip' });
+      expect(await queue.isEnabled()).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(304);
+    } finally {
+      await page.close();
+    }
+  });
 
   it('grabs a clip frame for the chosen renderer and fits the quote on a phone', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 840 } });

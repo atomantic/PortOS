@@ -34,8 +34,7 @@ import ShotLengthControl from '../shotStudio/ShotLengthControl.jsx';
 import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
-import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
-import { ShotNotes, ShotPrompt, TakeTravel } from './FilmShotPrompt.jsx';
+import { ShotNotes, ShotRenderTools, TakeTravel } from './FilmShotPrompt.jsx';
 import { CaptionedVideo } from '../media/CaptionedMedia.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 
@@ -530,11 +529,9 @@ export default function FilmShotEditor({
               )}
 
               <section className="order-2 min-w-0 space-y-3">
-                {workId && inlineRender && (
-                  <FilmShotInlineRender {...inlineRender} workId={workId} shot={shot} take={preview}
-                    videoRef={playerVideoRef} onKeep={busy ? null : onKeep} onSave={dirty && !busy ? onSave : null}
-                    savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
-                )}
+                <ShotRenderTools key={shot.sceneId} workId={workId} shot={shot} take={preview} inlineRender={inlineRender}
+                  videoRef={playerVideoRef} onKeep={busy ? null : onKeep} onSave={dirty && !busy ? onSave : null}
+                  promptContext={promptContext} onGenerate={onGenerate} generateBlocked={generateBlocked} />
                 <ShotTakeBin
                   takes={normalizedTakes}
                   group={group}
@@ -579,9 +576,6 @@ export default function FilmShotEditor({
                   {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
                 </div>
 
-                {onGenerate && promptContext && (
-                  <ShotPrompt key={shot.sceneId} idPrefix="film-studio" shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
-                )}
                 {(shot.notes?.length > 0 || onAddNote) && (
                   <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
                 )}

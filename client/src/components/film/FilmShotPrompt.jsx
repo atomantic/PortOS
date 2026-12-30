@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
-import { Maximize2 } from '../icons';
+import { ExternalLink, Maximize2 } from '../icons';
+import FilmShotInlineRender from './render/FilmShotInlineRender.jsx';
 import FilePickerButton from '../ui/FilePickerButton';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
@@ -67,8 +68,36 @@ const OverLimit = ({ length }) => (
 
 const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
+// Keep the same form in both surfaces. The dock can stay mounted during playback, so it
+// waits for the director to open the tools before reading the available video models.
+export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, onKeep, onSave, promptContext, onGenerate, generateBlocked, docked = false }) {
+  const [opened, setOpened] = useState(false);
+  const canRender = Boolean(workId && inlineRender);
+  const advanced = onGenerate && promptContext && (
+    <ShotPrompt shot={shot} idPrefix={docked ? 'film' : 'film-studio'} advanced={canRender}
+      onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />
+  );
+  if (!canRender) return advanced;
+  const tools = (
+    <div className="min-w-0 space-y-1.5">
+      {(!docked || opened) && (
+        <FilmShotInlineRender {...inlineRender} workId={workId} shot={shot} take={take} videoRef={videoRef}
+          onKeep={onKeep} onSave={onSave} savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
+      )}
+      {advanced}
+    </div>
+  );
+  if (!docked) return tools;
+  return (
+    <details className="min-w-0" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary className="cursor-pointer py-1 text-xs font-medium text-port-text">Prepare a frame or clip</summary>
+      {tools}
+    </details>
+  );
+}
+
 // #25114: Frame is the still's full visual prompt; Clip is what Video Gen gets, the motion text alone when a clip starts from the shot's still.
-export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked, idPrefix = 'film' }) {
+function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, savedPrompt, savedMotion = null, screenTravel = null, mirrored = false, camera = null, onSavePrompt, onSaveMotion = null, onOpen, onGenerate, generateBlocked, idPrefix = 'film', advanced = false }) {
   const [view, setView] = useState('frame');
   const scriptPrompt = scriptShotPrompt(shot);
   // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
@@ -94,7 +123,9 @@ export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, save
   );
   return (
     <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
-      <summary className="cursor-pointer text-xs font-medium text-port-text">Prepare a frame or clip</summary>
+      <summary className="cursor-pointer text-xs font-medium text-port-text">
+        {advanced ? 'Advanced prompts and generators' : 'Prepare a frame or clip'}
+      </summary>
       <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Prompt view">
         {tab('frame', 'Frame')}
         {tab('clip', 'Clip')}
@@ -174,11 +205,11 @@ export function ShotPrompt({ shot, title, worldStyle, negativePrompt, cast, save
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {view === 'frame' && (
           <button type="button" disabled={Boolean(generateBlocked) || !still.prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
-            Open Image Gen
+            <ExternalLink size={12} aria-hidden="true" /> Open Image Gen
           </button>
         )}
-        <button type="button" disabled={Boolean(generateBlocked) || !clip.prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
-          Open Video Gen
+        <button type="button" disabled={Boolean(generateBlocked) || !clip.prompt.trim()} className="port-studio-btn" onClick={() => open('video')}>
+          <ExternalLink size={12} aria-hidden="true" /> Open Video Gen
         </button>
         {view === 'frame' ? (
           <button type="button" className="port-studio-btn" disabled={savedPrompt == null && frame.text === scriptPrompt} onClick={frame.reset}>
@@ -252,7 +283,7 @@ export function FilmTakesPromptPanel({
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
   moodBoardId = null, startFromPrevious = null, onAddNote = null, onDoneNote = null, onTrimTake = null,
-  onOpenEditor = null,
+  onOpenEditor = null, inlineRender = null, videoRef = null, onSave = null,
 }) {
   const defaultTake = filmDefaultTake(shot);
   const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
@@ -296,6 +327,10 @@ export function FilmTakesPromptPanel({
           </button>
         </div>
       )}
+
+      <ShotRenderTools key={shot.sceneId} docked workId={workId} shot={shot} take={take} inlineRender={inlineRender}
+        videoRef={videoRef} onKeep={onKeep} onSave={onSave} promptContext={promptContext}
+        onGenerate={onGenerate} generateBlocked={generateBlocked} />
 
       {choices.length > 0 && (
         <ShotTakeBin
@@ -434,7 +469,6 @@ export function FilmTakesPromptPanel({
         Local files stay for this visit unless you keep them. Rehearsal holds a short clip&apos;s final frame; Prepare cut does too when Hold last frame is ticked.
       </p>
 
-      {onGenerate && <ShotPrompt key={shot.sceneId} shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />}
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
     </div>
   );
