@@ -63,9 +63,10 @@ export default function useRunwayCreativeTasks({ act, isPending, refreshUsage })
     return () => window.removeEventListener('storage', adopt);
   }, [refreshUsage]);
 
+  const isTaskPending = (task) => Boolean(isPending?.(isTaskActionKey(task.id)));
   const requireRoom = (excludeId = null) => {
     const base = excludeId ? tasksRef.current.filter(item => item.id !== excludeId) : tasksRef.current;
-    const room = makeRoom(base, reservedSlotsRef.current);
+    const room = makeRoom(base, reservedSlotsRef.current, isTaskPending);
     if (!room) throw new Error('All 20 Runway results are still unsaved. Save or clear one first.');
     return room;
   };
@@ -98,7 +99,9 @@ export default function useRunwayCreativeTasks({ act, isPending, refreshUsage })
       // Release this generate's reservation right before claiming the slot against the latest list.
       release();
       const { id: resultId, kind: resultKind } = result;
-      const current = requireRoom(resultId);
+      const base = tasksRef.current.filter(item => item.id !== resultId);
+      // Never throw after a paid provider submission succeeds; overflow capacity rather than lose the receipt.
+      const current = makeRoom(base, reservedSlotsRef.current, isTaskPending) ?? base;
       const task = { ...input, id: resultId, kind: resultKind, status: 'running', createdAt: new Date().toISOString() };
       if (videoFile) task.uploadedReference = true;
       commitTasks([task, ...current]);

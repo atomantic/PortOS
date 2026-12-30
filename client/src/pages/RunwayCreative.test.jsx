@@ -1359,4 +1359,178 @@ describe('Runway Creative scoped controls, task dismissal, and audio validation'
       expect(stored[0].id).toBe('gen-slot-20');
     });
   });
+
+  it('keeps partially saved audio unsaved until all outputs are imported and never evicts an in-flight import card at 20 cards', async () => {
+    const nineteenUnsaved = Array.from({ length: 19 }, (_, i) => ({
+      id: `unsaved-${i}`, kind: 'video', status: 'running',
+    }));
+    const partialAudio = {
+      id: 'partial-audio-20',
+      kind: 'audio',
+      status: 'ready',
+      prompt: 'Midnight strings',
+      model: 'seed-audio-1.5',
+      outputs: [
+        { index: 0, label: 'Audio 1' },
+        { index: 1, label: 'Audio 2' },
+      ],
+      savedAudio: {
+        0: { filename: 'audio-one.mp3' },
+      },
+    };
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([...nineteenUnsaved, partialAudio]));
+    let resolveSecondImport;
+    const statusWithRecent = {
+      connected: true,
+      credits: {
+        used: 40, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0,
+        recent: [{ id: 'runway-creative:orphan-21', taskId: 'orphan-21', kind: 'video', model: 'gen-4.5', status: 'submitted', credits: 40, at: '2026-12-01T00:00:00.000Z' }],
+      },
+    };
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve(statusWithRecent);
+      if (path.endsWith('/models')) return Promise.resolve({ catalog: { status: 'ready' }, models: { video: [videoModel] } });
+      if (path.endsWith('/import')) return new Promise((resolve) => { resolveSecondImport = resolve; });
+      if (path.endsWith('/generate')) return Promise.resolve({ id: 'after-all-audio-saved', kind: 'video' });
+      return Promise.resolve({});
+    });
+    page();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'Next shot' } });
+
+    // Even before starting the second import, the partially saved audio card is still unsaved and cannot be evicted.
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(false);
+
+    // Start the second audio import on the oldest card; neither Generate nor Retrieve may evict it while in flight.
+    fireEvent.click(screen.getByRole('button', { name: 'Save Audio 2 to Music Tracks' }));
+    expect(await screen.findByRole('button', { name: 'Saving Audio 2…' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Retrieve gen-4\.5 video/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks')).some(item => item.id === 'partial-audio-20')).toBe(true);
+
+    // Completing the second import maps onto the still-present card and preserves both savedAudio receipts.
+    await act(async () => {
+      resolveSecondImport({ filename: 'audio-two.mp3' });
+    });
+    expect(await screen.findByLabelText('Audio 2')).toHaveAttribute('src', '/data/music/audio-two.mp3');
+    expect(screen.getByLabelText('Audio 1')).toHaveAttribute('src', '/data/music/audio-one.mp3');
+    const savedCard = JSON.parse(localStorage.getItem('portos-runway-creative-tasks')).find(item => item.id === 'partial-audio-20');
+    expect(savedCard.savedAudio).toEqual({
+      0: { filename: 'audio-one.mp3' },
+      1: { filename: 'audio-two.mp3' },
+    });
+
+    // Once every audio output is imported and no action is pending, the card becomes evictable.
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('portos-runway-creative-tasks'));
+      expect(stored).toHaveLength(20);
+      expect(stored[0].id).toBe('after-all-audio-saved');
+      expect(stored.some(item => item.id === 'partial-audio-20')).toBe(false);
+    });
+  });
+
+  it('excludes an otherwise evictable card with a pending task action from capacity eviction', async () => {
+    const nineteenUnsaved = Array.from({ length: 19 }, (_, i) => ({
+      id: `unsaved-${i}`, kind: 'video', status: 'running',
+    }));
+    const importedCard = {
+      id: 'imported-remix-card', kind: 'video', key: 'video:clip-remix', status: 'imported',
+    };
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([...nineteenUnsaved, importedCard]));
+    let resolveHistory;
+    const statusWithRecent = {
+      connected: true,
+      credits: {
+        used: 40, count: 1, unquoted: 0, refunded: 0, unconfirmed: 0,
+        recent: [{ id: 'runway-creative:orphan-remix', taskId: 'orphan-remix', kind: 'video', model: 'gen-4.5', status: 'submitted', credits: 40, at: '2026-12-01T00:00:00.000Z' }],
+      },
+    };
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve(statusWithRecent);
+      if (path.endsWith('/models')) return Promise.resolve({ catalog: { status: 'ready' }, models: { video: [videoModel] } });
+      if (path.startsWith('/video-gen/history/')) return new Promise((resolve) => { resolveHistory = resolve; });
+      return Promise.resolve({});
+    });
+    page();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    await screen.findByRole('textbox', { name: 'Prompt' });
+
+    // Start Remix on the oldest imported card; while Remix is pending, Retrieve cannot evict it.
+    fireEvent.click(screen.getByRole('button', { name: 'Remix' }));
+    expect(await screen.findByRole('button', { name: 'Loading…' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Retrieve gen-4\.5 video/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(JSON.parse(localStorage.getItem('portos-runway-creative-tasks')).some(item => item.id === 'imported-remix-card')).toBe(true);
+
+    // Once Remix settles, the imported card is no longer pending and Retrieve can evict it.
+    await act(async () => {
+      resolveHistory({ id: 'clip-remix', modelId: 'runway-creative:gen-4.5', prompt: 'Remixed clip', aspectRatio: '16:9' });
+    });
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue('Remixed clip'));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Retrieve gen-4\.5 video/ }));
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('portos-runway-creative-tasks'));
+      expect(stored).toHaveLength(20);
+      expect(stored[0].id).toBe('orphan-remix');
+      expect(stored.some(item => item.id === 'imported-remix-card')).toBe(false);
+    });
+  });
+
+  it('preserves a paid Generate receipt when another tab fills capacity via storage event during the request', async () => {
+    const nineteenUnsaved = Array.from({ length: 19 }, (_, i) => ({
+      id: `tab-a-${i}`, kind: 'video', status: 'running',
+    }));
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(nineteenUnsaved));
+    let resolveGenerate;
+    api.mockImplementation((path) => {
+      if (path.endsWith('/status')) return Promise.resolve({ connected: true });
+      if (path.endsWith('/models')) return Promise.resolve({ catalog: { status: 'ready' }, models: { video: [videoModel] } });
+      if (path.endsWith('/generate')) return new Promise((resolve) => { resolveGenerate = resolve; });
+      return Promise.resolve({});
+    });
+    page();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'Paid multi-tab clip' } });
+
+    // Start Generate while 19 slots are occupied; paid provider request is now in flight.
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('button', { name: 'Generating…' })).toBeDisabled();
+
+    // Another tab fills the 20th unsaved slot and notifies this tab via StorageEvent while Generate is awaiting.
+    const externalTwenty = [{ id: 'tab-b-slot-20', kind: 'video', status: 'running' }, ...nineteenUnsaved];
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(externalTwenty));
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'portos-runway-creative-tasks' }));
+    });
+
+    // Provider succeeds: preserve the paid task receipt even though the list overflows 20 rather than throwing.
+    await act(async () => {
+      resolveGenerate({ id: 'paid-overflow-receipt', kind: 'video' });
+    });
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('portos-runway-creative-tasks'));
+      expect(stored).toHaveLength(21);
+      expect(stored[0].id).toBe('paid-overflow-receipt');
+      expect(stored[1].id).toBe('tab-b-slot-20');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Subsequent submissions are still blocked until unsaved slots are freed below 20.
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(api.mock.calls.filter(([path]) => path.endsWith('/generate'))).toHaveLength(1);
+  });
 });
