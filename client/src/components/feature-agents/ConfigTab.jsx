@@ -88,6 +88,10 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   const scheduleError = usingCron ? findCronExpressionError(form.schedule.cronExpression) : null;
   const invalidQuietHours = form.schedule.quietHours?.some(quietWindowError);
   const remoteChanged = !sameJsonShape(remote, saved);
+  // The apps list omits archived apps and is empty when it fails to load, so a
+  // saved app can be missing from it. Keep that saved id as an option so the
+  // required select stays valid for unrelated edits.
+  const savedAppUnavailable = !isCreate && !!saved.appId && !(apps || []).some(app => app.id === saved.appId);
 
   useEffect(() => {
     if (!isDirty && !saving && remoteChanged) load(remote);
@@ -190,6 +194,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
           <FormField label="App">
             <select value={form.appId} onChange={e => set('appId', e.target.value)} className={selectCls} required>
               <option value="">Select app...</option>
+              {savedAppUnavailable && <option value={saved.appId}>{saved.appId} (archived or unavailable)</option>}
               {(apps || []).map(app => (
                 <option key={app.id} value={app.id}>{app.name}</option>
               ))}
