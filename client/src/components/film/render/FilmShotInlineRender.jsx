@@ -392,7 +392,7 @@ export default function FilmShotInlineRender({ workId, shot, revision, take, vid
       </div>
       {reason && !panel && <p className="text-[11px] text-port-text-muted">{reason}</p>}
       {stillFailed && <p role="alert" className="text-[11px] text-port-error">Last still failed: {stillFailed.error || 'render failed'}<FfmpegSettingsLink error={stillFailed.error} /></p>}
-      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last clip failed: {clipFailed.error || 'render failed'}<FfmpegSettingsLink error={clipFailed.error} /></p>}
+      {clipFailed && <p role="alert" className="text-[11px] text-port-error">Last {clipFailed.extension ? 'extension' : 'clip'} failed: {clipFailed.error || 'render failed'}{clipFailed.extension && !clipFailed.collectable ? ' To try again, extend the take.' : ''}<FfmpegSettingsLink error={clipFailed.error} /></p>}
       {panel === 'still' && !stillRendering && (
         <InlineStillForm workId={workId} shot={shot} revision={revision} blocked={reason} entry={entry} onPatch={stable ? onPatch : null}
           cast={cast} moodBoardId={moodBoardId} onQueued={stillJobs?.add} onClose={() => setPanel(null)} />

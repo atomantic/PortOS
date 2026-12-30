@@ -6,6 +6,7 @@
 
 import { z } from './schema/index.js';
 import { mediaFilenameSchema } from './sharedSchemas.js';
+import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 
 // Media cancellation bodies (#9932). An OMITTED jobId keeps the legacy
 // "newest/running job" selection; a SUPPLIED jobId must be a usable id — a
@@ -69,7 +70,8 @@ export const unusedMediaDeleteSchema = z.object({
   keys: z.array(z.string().regex(/^(?:image|video):[^/]{1,500}$/)).min(1).max(UNUSED_MEDIA_DELETE_MAX),
 }).strict();
 
-// #16150: extend a hosted clip. A Music Video caller names the take it extends, and its house rules follow the prompt unless `houseRules` is false.
+// #16150: extend a hosted clip. A Music Video caller names the take it extends, a Film caller (`filmShot`, never both) the shot whose take it is;
+// the owner's house rules follow the prompt unless `houseRules` is false.
 export const videoExtendBodySchema = z.object({
   direction: z.enum(['after', 'before']).optional(),
   reviewedPlan: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -81,4 +83,10 @@ export const videoExtendBodySchema = z.object({
     takeId: z.string().min(1).max(128),
     houseRules: z.boolean().optional(),
   }).strict().optional(),
-}).strict();
+  filmShot: z.object({
+    workId: z.string().min(1).max(200),
+    draftId: z.string().min(1).max(200),
+    shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
+    houseRules: z.boolean().optional(),
+  }).strict().optional(),
+}).strict().refine((body) => !(body.musicVideo && body.filmShot), { message: 'Name a Music Video take or a Film shot, not both', path: ['filmShot'] });

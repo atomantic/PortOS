@@ -445,7 +445,10 @@ export async function queueFilmClips(workId, input) {
   return { draftId: plan.draftId, lane: target.lane, model: target.modelId, collected: plan.collect.length, jobs };
 }
 
-const clipExpectation = (shot, { work, active, characters, places, filmShot }) => ({
+// An extension job stands while the take it was made from does; a clip render while its inputs do.
+const clipExpectation = (shot, { work, active, characters, places, filmShot }) => (filmShot.expected?.extendedFrom ? {
+  extendedFrom: shot.takes.find(take => take.video && take.filename === filmShot.expected.extendedFrom && take.review !== 'rejected')?.filename,
+} : {
   seconds: clipNeed(shot, active.finishing).seconds,
   still: startFrame(shot, filmShot.pinnedStill ? filmShot.expected?.still : undefined)?.filename,
   promptHash: shotPromptHash(composeFilmShot(work, active, shot, { characters, places, clip: true })),

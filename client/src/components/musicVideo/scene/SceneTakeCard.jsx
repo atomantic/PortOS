@@ -10,7 +10,7 @@ import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from '../../media/AssetReferenceActions.jsx';
 import OverflowMenu from '../../ui/OverflowMenu.jsx';
 import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
-import TakeExtend, { useTakeExtendModel } from './TakeExtend.jsx';
+import TakeExtend, { useTakeExtendModel } from '../../shotStudio/TakeExtend.jsx';
 import ClipTravelBadge from '../../media/ClipTravelBadge.jsx';
 import { takeReasonsText } from '../../media/TakeReasonChips.jsx';
 import usePrefersReducedMotion from '../../../hooks/usePrefersReducedMotion.js';
@@ -363,7 +363,8 @@ export default function SceneTakeCard({ take, name, scene, project, greyboxPlace
           onMenuOpenChange={handleMenuOpenChange}
         />
         {canExtendTake && (
-          <TakeExtend projectId={project.id} scene={scene} take={take} busy={busy} open={extending} onOpenChange={setExtending} hideTrigger />
+          <TakeExtend assetId={take.assetId} owner="musicVideo" target={{ projectId: project.id, sceneId: scene.sceneId, takeId: take.takeId }}
+            busy={busy} open={extending} onOpenChange={setExtending} hideTrigger />
         )}
         <AssetReferenceFeedback status={refCopy.status} manual={refCopy.manual} onDismiss={refCopy.dismiss} />
         <SceneTakeWarnings scene={scene} take={take} name={name} project={project} frameTake={frameTake} isSelected={isSelected} onReview={onReview} busy={busy} saving={saving} />

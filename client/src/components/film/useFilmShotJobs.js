@@ -31,7 +31,7 @@ function settleJob(previous, jobId, failure) {
   const failed = (previous.failed || NO_FAILED).filter((item) => item.shotId !== job.shotId);
   return {
     jobs: previous.jobs.filter((item) => item.jobId !== jobId),
-    failed: failure ? [...failed, { jobId, shotId: job.shotId, draftId: job.draftId, ...failure }] : failed,
+    failed: failure ? [...failed, { jobId, shotId: job.shotId, draftId: job.draftId, ...(job.extension ? { extension: true } : {}), ...failure }] : failed,
   };
 }
 
@@ -85,7 +85,7 @@ export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDr
       const requeued = new Set(queued.map((job) => job.shotId));
       const endedFailures = queued
         .filter((job) => earlyEnds.get(job.jobId))
-        .map((job) => ({ jobId: job.jobId, shotId: job.shotId, draftId: activeDraftId, ...earlyEnds.get(job.jobId) }));
+        .map((job) => ({ ...job, draftId: activeDraftId, ...earlyEnds.get(job.jobId) }));
       return {
         jobs: [...(previous?.jobs || []), ...added],
         failed: [...(previous?.failed || NO_FAILED).filter((item) => !requeued.has(item.shotId)), ...endedFailures],

@@ -3,7 +3,8 @@
  * `extend` endpoint (Veo or Seedance). `dryRun` returns the exact body and price without sending anything; the
  * submit hosts the source clip on fal's CDN and queues one paid job. The preview and the submit build the
  * request with the same code. The new history row records `extendedFrom`; a Music Video caller names the take
- * it extends, and the hook files the result as an unselected child take (musicVideoSceneVideoHook.js).
+ * it extends, and the hook files the result as an unselected child take (musicVideoSceneVideoHook.js). A Film
+ * caller names the shot whose take it is, and the film take hook files the result as another take on it.
  */
 
 import { existsSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { buildFalVideoRequest, falExtendModel, falExtendSourceProblem } from '../../lib/falVideoModels.js';
-import { withMusicVideoHouseRules } from '../productionRules/houseRules.js';
+import { withFilmHouseRules, withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { verifyFalRefinementSource } from './falSourceClip.js';
 import { getHistoryItem } from './history.js';
 
@@ -35,11 +36,35 @@ async function assertTakeOwnsClip({ projectId, sceneId, takeId }, historyId) {
   return { take, scene };
 }
 
+/** Check the clip is a saved, unrejected video take of this shot in the film's active draft. */
+async function assertShotOwnsClip({ workId, draftId, shotId }, filename) {
+  const [{ getWorkWithBody }, { filmScript, stableFilmShotIds }] = await Promise.all([
+    import('../writersRoom/workManifest.js'), import('../../lib/film/filmScript.js'),
+  ]);
+  const { manifest, body } = await getWorkWithBody(workId);
+  if (manifest.activeDraftVersionId !== draftId) refuse(409, 'EXTEND_DRAFT_CHANGED', 'The film is on another version now. Reload it and preview again.');
+  const { scenes } = filmScript(body);
+  const shot = scenes.find((scene) => scene.sceneId === shotId);
+  if (!shot || !stableFilmShotIds(scenes).has(shotId)) refuse(404, 'NOT_FOUND', 'This shot is not a named [[SHOT]] in the saved script.');
+  if (!shot.takes.some((take) => take.video && take.filename === filename && take.review !== 'rejected')) {
+    refuse(409, 'EXTEND_TAKE_MISMATCH', 'This clip is not a saved take on this shot, or it is rejected.');
+  }
+}
+
+// What a Film clip render adds to its prompt (submitJob.js), in the same order: house rules, then continuity facts.
+async function withFilmAdditions(prompt, filmShot) {
+  const { applyContinuityText, continuityForRender, renderContinuityShot } = await import('../continuityAudit/renderInputs.js');
+  const ruled = await withFilmHouseRules({ prompt }, { kind: 'clip', filmShot });
+  const continuity = await continuityForRender(renderContinuityShot({ filmShot }));
+  return applyContinuityText(ruled, continuity?.chips);
+}
+
 /**
  * Plan (and with `dryRun: false`, queue) one extension of history row `historyId`.
  * `musicVideo`: `{ projectId, sceneId, takeId, houseRules? }`, optional; the shot's house rules follow `prompt`.
+ * `filmShot`: `{ workId, draftId, shotId, houseRules? }`, instead of `musicVideo`; a Film send needs the `reviewedPlan` of its preview.
  */
-export async function extendHistoryClip(historyId, { prompt: written, dryRun = false, musicVideo = null, direction = 'after', reviewedPlan = null } = {}) {
+export async function extendHistoryClip(historyId, { prompt: written, dryRun = false, musicVideo = null, filmShot = null, direction = 'after', reviewedPlan = null } = {}) {
   const row = await getHistoryItem(historyId);
   if (!row) refuse(404, 'NOT_FOUND', 'Video not found');
   const model = falExtendModel(row.modelId);
@@ -57,9 +82,10 @@ export async function extendHistoryClip(historyId, { prompt: written, dryRun = f
     if (problem) refuse(400, 'EXTEND_SOURCE_UNSUITABLE', problem);
   }
   const parent = musicVideo ? await assertTakeOwnsClip(musicVideo, historyId) : null;
+  if (filmShot) await assertShotOwnsClip(filmShot, row.filename);
   const { prompt, promptAdditions = [] } = parent ? await withMusicVideoHouseRules({ prompt: written }, {
     kind: 'clip', projectId: musicVideo.projectId, scene: parent.scene, off: musicVideo.houseRules === false,
-  }) : { prompt: written };
+  }) : filmShot ? await withFilmAdditions(written, filmShot) : { prompt: written };
 
   let built;
   try {
@@ -86,9 +112,10 @@ export async function extendHistoryClip(historyId, { prompt: written, dryRun = f
     body: built.body,
   };
   // A file can be replaced, or its quote can change, while the director reviews a preview.
-  if (model.bidirectionalExtension) {
-    plan.reviewedPlan = createHash('sha256').update(JSON.stringify([plan, geometry.identity, musicVideo])).digest('hex');
+  if (model.bidirectionalExtension || filmShot) {
+    plan.reviewedPlan = createHash('sha256').update(JSON.stringify([plan, geometry.identity, musicVideo ?? filmShot])).digest('hex');
   }
+  if (filmShot && !dryRun && !reviewedPlan) refuse(409, 'EXTEND_PREVIEW_REQUIRED', 'Preview this extension and its price before you send it.');
   if (reviewedPlan && reviewedPlan !== plan.reviewedPlan) {
     refuse(409, 'EXTEND_PREVIEW_CHANGED', 'The extension request changed. Preview its current price before sending.');
   }
@@ -116,9 +143,12 @@ export async function extendHistoryClip(historyId, { prompt: written, dryRun = f
       ...(parent.take.dependencies ? { musicVideoDependencies: parent.take.dependencies } : {}),
       musicVideoExtend: { parentTakeId: musicVideo.takeId, sourceSec: geometry.durationSec, extensionSec: built.seconds, ...(model.bidirectionalExtension ? { direction } : {}) },
     } : {}),
+    // `expected.extendedFrom` keeps the clip batch from treating this job as the shot's clip render (filmShotJobs.js).
+    ...(filmShot ? { filmShot: { ...filmShot, expected: { extendedFrom: row.filename } } } : {}),
     ...(Number.isFinite(built.estimatedCostUsd) ? { musicVideoCostUsd: built.estimatedCostUsd, musicVideoCostModelId: model.id } : {}),
   };
-  const { jobId } = await enqueueJob({ kind: 'video', owner: musicVideo ? `music-video-extend:${musicVideo.projectId}` : 'video-extend', params });
+  const owner = musicVideo ? `music-video-extend:${musicVideo.projectId}` : filmShot ? `film-extend:${filmShot.workId}` : 'video-extend';
+  const { jobId } = await enqueueJob({ kind: 'video', owner, params });
   console.log(`🎞️ extend ${historyId.slice(0, 8)} → ${model.id} ${built.seconds}s request ${jobId.slice(0, 8)}`);
   return { dryRun: false, jobId, generationId: jobId, ...plan };
 }

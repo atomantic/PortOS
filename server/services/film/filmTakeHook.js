@@ -25,11 +25,11 @@ import { clipTravelOf } from '../videoGen/clipTravel.js';
 import { filmScript, filmTakeLabel, hasUsableFilmPicture, insertFilmTake } from '../../lib/film/filmScript.js';
 import { shotEndFrame } from '../../lib/film/shotFrames.js';
 
-// A refinement (#25120) names its edit, so the alternate reads apart from the take it was made from.
+// A refinement (#25120) or an extension names what it did, so the alternate reads apart from the take it was made from.
 function takeLabel(job, shot) {
   const intent = job.params?.refinement ? (job.params.refinement.intent === 'lighting' ? 'Lighting edit' : 'Refined')
     : job.params?.filmShot?.frame === 'end' ? 'End frame' : '';
-  return filmTakeLabel(shot, { kind: job.kind, modelId: job.params?.modelId, detail: intent });
+  return filmTakeLabel(shot, { kind: job.kind, modelId: job.params?.modelId, detail: job.params?.extendedFrom ? 'Extended' : intent });
 }
 
 const hook = createMediaJobImageHook({

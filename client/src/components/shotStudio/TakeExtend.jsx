@@ -1,12 +1,12 @@
-import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Clapperboard, Loader2 } from '../../icons';
-import toast from '../../ui/Toast';
-import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
-import SentPromptPanel from '../../media/SentPromptPanel';
-import { extendVideoHistoryItem, getVideoHistoryItem } from '../../../services/apiImageVideo.js';
-import { falExtendModel } from '../../../lib/falVideoModels.js';
-import { formatUsd } from '../../../lib/formatters.js';
+import { Clapperboard, Loader2 } from '../icons';
+import toast from '../ui/Toast';
+import HouseRulesToggle, { withoutHouseRules } from '../media/HouseRulesToggle.jsx';
+import SentPromptPanel from '../media/SentPromptPanel';
+import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
+import { falExtendModel } from '../../lib/falVideoModels.js';
+import { formatUsd } from '../../lib/formatters.js';
 
 const EXTEND_PROMPT_LIMIT = 20000;
 
@@ -36,13 +36,21 @@ export function useTakeExtendModel(assetId, enabled = true) {
   return enabled && source?.assetId === assetId ? source.model : null;
 }
 
+const SMALL_TRIGGER = 'inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50';
+
 /**
  * "Extend this clip" on a video take (#16150): offered only when the clip's recorded model declares an extend
  * endpoint. The director writes the prompt, previews the exact request and price, then sends it; the result
- * arrives as an unselected child take on this shot.
+ * arrives as a new take on the same shot, and the take in use does not change.
+ *
+ * `assetId` is the clip's video history id. The request names its shot as `{ [owner]: target }`: `musicVideo`
+ * or `filmShot`, plus `houseRules: false` when the rules are left out.
  */
-export default function TakeExtend({ projectId, scene, take, busy = false, open: openProp, onOpenChange, hideTrigger = false }) {
-  const model = useTakeExtendModel(take.assetId, true);
+export default function TakeExtend({
+  assetId, owner, target, busy = false, open: openProp, onOpenChange, hideTrigger = false, onQueued,
+  triggerClassName = SMALL_TRIGGER, triggerTitle = 'The result is a new take; nothing is selected for you.',
+}) {
+  const model = useTakeExtendModel(assetId, true);
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
   const setOpen = (next) => {
@@ -59,8 +67,8 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
   const previewRequest = useRef(0);
 
   if (!model) return null;
-  const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId, ...(rulesOn ? {} : { houseRules: false }) };
-  const input = { assetId: take.assetId, body: { prompt, musicVideo: target, ...(model.bidirectionalExtension ? { direction } : {}) } };
+  const named = { ...target, ...(rulesOn ? {} : { houseRules: false }) };
+  const input = { assetId, body: { prompt, [owner]: named, ...(model.bidirectionalExtension ? { direction } : {}) } };
   const inputKey = JSON.stringify(input);
   const promptOverLimit = isTextOverLimit(prompt, EXTEND_PROMPT_LIMIT);
   const currentPlan = plan?.inputKey === inputKey ? plan : null;
@@ -88,6 +96,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
     if (!currentPlan || working) return;
     const result = await call(currentPlan.input, false, null, currentPlan.reviewedPlan);
     if (!result) return;
+    onQueued?.(result);
     toast.success('Extending the clip. It arrives here as a new take.');
     setOpen(false);
     setPlan(null);
@@ -99,8 +108,8 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
     if (hideTrigger) return null;
     return (
       <button type="button" disabled={busy} onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-        title={`Continue this clip with ${model.label}. The result is a new take; nothing is selected for you.`}>
+        className={triggerClassName}
+        title={`Continue this clip with ${model.label}. ${triggerTitle}`}>
         <Clapperboard size={11} aria-hidden="true" /> Extend this clip
       </button>
     );
@@ -112,7 +121,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
           Add footage
           <select disabled={pending === 'submit'} value={direction} onChange={(event) => {
             invalidatePreview(); setDirection(event.target.value);
-          }} className="ml-1 rounded border border-port-border bg-port-card px-1 py-1">
+          }} className="ml-1 rounded border border-port-border bg-port-card px-1 py-1 pointer-coarse:min-h-11">
             <option value="before">Before</option>
             <option value="after">After</option>
           </select>

@@ -4,16 +4,15 @@ import userEvent from '@testing-library/user-event';
 
 const getVideoHistoryItem = vi.fn();
 const extendVideoHistoryItem = vi.fn();
-vi.mock('../../../services/apiImageVideo.js', () => ({
+vi.mock('../../services/apiImageVideo.js', () => ({
   getVideoHistoryItem,
   extendVideoHistoryItem,
 }));
-vi.mock('../../ui/Toast');
+vi.mock('../ui/Toast');
 
 const { default: TakeExtend } = await import('./TakeExtend.jsx');
 
-const scene = { sceneId: 's1' };
-const take = (assetId) => ({ takeId: `t-${assetId}`, kind: 'video', assetId });
+const clip = (assetId, sceneId = 's1') => ({ assetId, owner: 'musicVideo', target: { projectId: 'p1', sceneId, takeId: `t-${assetId}` } });
 
 describe('TakeExtend', () => {
   beforeEach(() => {
@@ -24,10 +23,10 @@ describe('TakeExtend', () => {
   // Uniquely catches an Extend button on a clip whose recorded model declares no extend endpoint.
   it('offers extend only when the clip was rendered by a model that declares it', async () => {
     getVideoHistoryItem.mockImplementation(async (id) => ({ modelId: id === 'veo' ? 'fal:fal-ai/veo3.1/fast/image-to-video' : 'fal:fal-ai/kling-video/v3/pro/image-to-video' }));
-    const { container } = render(<TakeExtend projectId="p1" scene={scene} take={take('kling')} />);
+    const { container } = render(<TakeExtend {...clip('kling')} />);
     await waitFor(() => expect(getVideoHistoryItem).toHaveBeenCalled());
     expect(container.textContent).toBe('');
-    render(<TakeExtend projectId="p1" scene={scene} take={take('veo')} />);
+    render(<TakeExtend {...clip('veo')} />);
     expect(await screen.findByRole('button', { name: /Extend this clip/ })).toBeTruthy();
   });
 
@@ -35,7 +34,7 @@ describe('TakeExtend', () => {
   it('previews the price first, then sends the prompt as typed against the take', async () => {
     getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:fal-ai/veo3.1/fast/image-to-video' });
     extendVideoHistoryItem.mockResolvedValue({ seconds: 7, resolution: '720p', estimatedCostUsd: 1.05, body: { prompt: 'Walk on' } });
-    render(<TakeExtend projectId="p1" scene={scene} take={take('veo2')} />);
+    render(<TakeExtend {...clip('veo2')} />);
     fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
     fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'Walk on' } });
     expect(screen.getByRole('button', { name: /Send for/ }).disabled).toBe(true);
@@ -50,7 +49,7 @@ describe('TakeExtend', () => {
   it('names the house rules it sends and previews again without them', async () => {
     getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:fal-ai/veo3.1/fast/image-to-video' });
     extendVideoHistoryItem.mockResolvedValue({ seconds: 7, resolution: '720p', estimatedCostUsd: 1.05, body: { prompt: 'Walk on\n\nNobody speaks.' }, promptAdditions: [{ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' }] });
-    render(<TakeExtend projectId="p1" scene={scene} take={take('veo-rules')} />);
+    render(<TakeExtend {...clip('veo-rules')} />);
     fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
     fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'Walk on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
@@ -65,7 +64,7 @@ describe('TakeExtend', () => {
     const plan = { reviewedPlan: 'a'.repeat(64), seconds: 5, resolution: '720p', estimatedCostUsd: 2, body: { prompt: 'A kite rises' } };
     let resolvePreview;
     extendVideoHistoryItem.mockResolvedValueOnce(plan).mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve; })).mockResolvedValue(plan);
-    render(<TakeExtend projectId="p1" scene={scene} take={take('seedance')} />);
+    render(<TakeExtend {...clip('seedance')} />);
     fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
     fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'A kite rises' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
@@ -89,7 +88,7 @@ describe('TakeExtend', () => {
   it('reads an unpriced extend as an unknown price, never $0.00', async () => {
     getVideoHistoryItem.mockResolvedValue({ modelId: 'fal:fal-ai/veo3.1/fast/image-to-video' });
     extendVideoHistoryItem.mockResolvedValue({ seconds: 7, resolution: '720p', estimatedCostUsd: null, body: { prompt: 'Walk on' } });
-    render(<TakeExtend projectId="p1" scene={scene} take={take('veo3')} />);
+    render(<TakeExtend {...clip('veo3')} />);
     fireEvent.click(await screen.findByRole('button', { name: /Extend this clip/ }));
     fireEvent.change(screen.getByLabelText(/What happens next/), { target: { value: 'Walk on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview price' }));
@@ -104,7 +103,7 @@ describe('TakeExtend', () => {
     let resolvePreview;
     const stalePreview = new Promise((resolve) => { resolvePreview = resolve; });
     extendVideoHistoryItem.mockImplementation((_id, body) => body.dryRun ? stalePreview : Promise.resolve({ jobId: 'job' }));
-    const { rerender } = render(<TakeExtend projectId="p1" scene={scene} take={take('veo4')} />);
+    const { rerender } = render(<TakeExtend {...clip('veo4')} />);
     await user.click(await screen.findByRole('button', { name: /Extend this clip/ }));
     await user.type(screen.getByLabelText(/What happens next/), 'First prompt');
     await user.click(screen.getByRole('button', { name: 'Preview price' }));
@@ -122,7 +121,7 @@ describe('TakeExtend', () => {
     await screen.findByText(/7s at 720p/);
     expect(screen.getByRole('button', { name: 'Send for $2.00' }).disabled).toBe(false);
 
-    rerender(<TakeExtend projectId="p1" scene={{ sceneId: 's2' }} take={take('veo4')} />);
+    rerender(<TakeExtend {...clip('veo4', 's2')} />);
     expect(screen.getByRole('button', { name: /Send for preview first/ }).disabled).toBe(true);
   });
 });

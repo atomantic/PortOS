@@ -12,6 +12,8 @@ import { retryCostUsd } from '../../lib/video/renderRetryPrice.js';
 const MAX_JOB_ERROR_CHARS = 300;
 
 export const isInFlight = job => job.status === 'queued' || job.status === 'running';
+// An extension of a clip take (videoGen/extendHosted.js) is tagged like a render but is not the shot's render.
+const isExtension = job => Boolean(job.params.filmShot.expected?.extendedFrom);
 const finishedAt = job => String(job.completedAt || job.queuedAt || '');
 
 /** Every `kind` job tagged with this work's `filmShot`, in any state the queue and its archive still hold. */
@@ -66,7 +68,8 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
   const collectable = await collectableFilmShotJobs(jobs, matches);
   return {
     jobs: jobs.filter(isInFlight)
-      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status })),
+      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status,
+        ...(isExtension(job) ? { extension: true } : {}) })),
     failed: ended.map((newest) => {
       const { shotId } = newest.params.filmShot;
       const job = collectable.get(shotId) ?? newest;
@@ -74,6 +77,7 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
         jobId: job.id, shotId, draftId: job.params.filmShot.draftId, status: job.status,
         error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_JOB_ERROR_CHARS) : null,
         ...(collectable.has(shotId) ? { collectable: true } : {}),
+        ...(isExtension(job) ? { extension: true } : {}),
         retryCostUsd: collectable.has(shotId) || !matches(job) ? 0 : priceOf(job),
       };
     }),
@@ -129,10 +133,12 @@ export async function retryFailedFilmShotJobs(workId, kind, hasPicture, currentE
   const [{ shots, isInLineage, isChanged, matches }, { retryMediaJob }, jobs] = await Promise.all([
     loadShotMatch(workId, currentExpectation), import('../mediaJobRetry/retryMediaJob.js'), workFilmJobs(workId, kind),
   ]);
-  const collectable = await collectableFilmShotJobs(jobs, matches);
+  // A failed extension is sent again only from its take, after a new preview.
+  const renders = jobs.filter(job => !isExtension(job));
+  const collectable = await collectableFilmShotJobs(renders, matches);
   const out = { retried: 0, skipped: 0, failed: 0, jobs: [], changed: [] };
   let reason = null;
-  for (const newest of newestPerShot(jobs)) {
+  for (const newest of newestPerShot(renders)) {
     const { shotId } = newest.params.filmShot;
     if (newest.status !== 'failed' && !collectable.has(shotId)) continue;
     const shot = shots.get(shotId);

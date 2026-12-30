@@ -38,11 +38,12 @@ export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
 
 // The failed renders the board offers to retry: a failed (not canceled) render on a shot that has no
 // picture (`hasPicture`) and is not rendering another. A later render, a take or a render in flight supersedes it.
+// A failed clip extension is not one: it is sent again from its take, not by a batch retry.
 function failedShotRenders(scenes, rendering, failed, hasPicture) {
   const map = new Map();
   for (const shot of scenes) {
     const entry = failed.get(shot.sceneId);
-    if (entry?.status === 'failed' && !hasPicture(shot) && !rendering.has(shot.sceneId)) map.set(shot.sceneId, entry);
+    if (entry?.status === 'failed' && !entry.extension && !hasPicture(shot) && !rendering.has(shot.sceneId)) map.set(shot.sceneId, entry);
   }
   return map;
 }
