@@ -230,6 +230,14 @@ describe('PUT /api/settings/credentials/:id per-credential rules (#21638)', () =
     expect(telegramInit).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  it.each(['98765', 'not a token', '123:a/../b', '123:'])('refuses a malformed Telegram token with 400 and stores nothing (%j)', async (value) => {
+    const res = await request(buildApp()).put('/api/settings/credentials/telegram').send({ value });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).not.toContain(value);
+    expect(store.secrets?.telegram?.token).toBeUndefined();
+    expect(telegramInit).not.toHaveBeenCalled();
+  });
+
   it('refuses a Telegram token while the MCP bridge is active', async () => {
     store = { telegram: { method: 'mcp-bridge' } };
     const res = await request(buildApp()).put('/api/settings/credentials/telegram').send({ value: '123:example-token' });

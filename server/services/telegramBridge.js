@@ -18,6 +18,7 @@ import { notificationEvents } from './notifications.js';
 import { forwardNotification as forwardToTelegram } from './telegramForward.js';
 import { createTokenBucket } from '../lib/telegramRateLimit.js';
 import { uploadMedia } from '../lib/telegramClient.js';
+import { isValidTelegramBotToken } from '../lib/telegramTokenFormat.js';
 
 const CHANNELS_DIR = join(homedir(), '.claude', 'channels', 'telegram');
 const ENV_FILE = join(CHANNELS_DIR, '.env');
@@ -64,7 +65,7 @@ async function loadChatId() {
  * Make a Telegram Bot API call
  */
 async function apiCall(method, params) {
-  if (!botToken) return null;
+  if (!isValidTelegramBotToken(botToken)) return null;
   const url = `${API_BASE}${botToken}/${method}`;
   let res;
   try {
@@ -72,6 +73,7 @@ async function apiCall(method, params) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
+      redirect: 'error',
       signal: AbortSignal.timeout(10000)
     });
   } catch (err) {
@@ -103,6 +105,11 @@ export async function init() {
   botToken = await loadBotToken();
   if (!botToken) {
     console.log('📱 TG Bridge: no bot token in ~/.claude/channels/telegram/.env — skipping');
+    return false;
+  }
+  if (!isValidTelegramBotToken(botToken)) {
+    console.error('📱 TG Bridge: bot token in ~/.claude/channels/telegram/.env is malformed — expected a BotFather token');
+    botToken = null;
     return false;
   }
 

@@ -3,9 +3,12 @@
  */
 
 import { z } from './schema/index.js';
+import { isValidTelegramBotToken, TELEGRAM_BOT_TOKEN_HINT } from './telegramTokenFormat.js';
 
 export const telegramConfigSchema = z.object({
-  token: z.string().optional().default(''),
+  token: z.string().trim()
+    .refine((value) => value === '' || isValidTelegramBotToken(value), { message: TELEGRAM_BOT_TOKEN_HINT })
+    .optional().default(''),
   chatId: z.string().optional().default('')
 });
 

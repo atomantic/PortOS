@@ -67,7 +67,7 @@ describe('Telegram forwarding catalog contract', () => {
     const forwardTypes = ['health_issue', 'unknown_saved_type'];
     let settings = {
       telegram: { method: method === 'manual' ? 'mcp-bridge' : 'manual', forwardTypes },
-      secrets: { telegram: { token: 'test-token' } }
+      secrets: { telegram: { token: '123456:test-token' } }
     };
     getSettings.mockImplementation(async () => settings);
     updateSettingsWith.mockImplementation(async update => { settings = update(settings); return settings; });
@@ -98,7 +98,7 @@ describe('Telegram forwarding catalog contract', () => {
   it('rejects manual bot configuration while the MCP bridge is active', async () => {
     getSettings.mockResolvedValue({ telegram: { method: 'mcp-bridge' } });
 
-    const response = await request(app).put('/api/telegram/config').send({ token: 'test-token', chatId: '12345678' });
+    const response = await request(app).put('/api/telegram/config').send({ token: '123456:test-token', chatId: '12345678' });
 
     expect(response.status).toBe(409);
     expect(response.body.code).toBe('TELEGRAM_METHOD_MISMATCH');
@@ -106,6 +106,31 @@ describe('Telegram forwarding catalog contract', () => {
 });
 
 describe('Telegram bot lifecycle, credentials, and test messaging', () => {
+  it.each(['98765', 'not-a-token', '123456:a/../b', '123456:ab cd', ':abc'])('refuses a malformed bot token with 400 and stores nothing (%j)', async (token) => {
+    getSettings.mockResolvedValue({ telegram: { method: 'manual' }, secrets: {} });
+
+    const response = await request(app).put('/api/telegram/config').send({ token, chatId: '123456' });
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).not.toContain(token);
+    expect(updateSettingsWith).not.toHaveBeenCalled();
+    expect(telegram.init).not.toHaveBeenCalled();
+  });
+
+  it('trims a padded bot token before storing it', async () => {
+    let settings = { telegram: { method: 'manual' }, secrets: {} };
+    getSettings.mockImplementation(async () => settings);
+    updateSettingsWith.mockImplementation(async (update) => {
+      settings = update(settings);
+      return settings;
+    });
+
+    const response = await request(app).put('/api/telegram/config').send({ token: '  123456:bot-token-3 ', chatId: '' });
+
+    expect(response.status).toBe(200);
+    expect(settings.secrets.telegram.token).toBe('123456:bot-token-3');
+  });
+
   // Catches regressions that clobber unrelated secrets or wipe an existing bot token/chatId on partial updates.
   it('stores token and chatId, preserves omitted credentials against the freshest snapshot, and passes hasChatId to init', async () => {
     let settings = {
@@ -118,27 +143,27 @@ describe('Telegram bot lifecycle, credentials, and test messaging', () => {
       return settings;
     });
 
-    const initial = await request(app).put('/api/telegram/config').send({ token: 'bot-token-1', chatId: '' });
+    const initial = await request(app).put('/api/telegram/config').send({ token: '123456:bot-token-1', chatId: '' });
     expect(initial.status).toBe(200);
     expect(initial.body).toMatchObject({ connected: true, hasToken: true, hasChatId: false });
-    expect(settings.secrets).toEqual({ unrelated: { key: 'keep-me' }, telegram: { token: 'bot-token-1' } });
+    expect(settings.secrets).toEqual({ unrelated: { key: 'keep-me' }, telegram: { token: '123456:bot-token-1' } });
     expect(telegram.init).toHaveBeenCalledWith(false);
 
     // Omitting token preserves the stored token; supplying chatId triggers init(true).
     const withChat = await request(app).put('/api/telegram/config').send({ chatId: '123456' });
     expect(withChat.status).toBe(200);
     expect(withChat.body).toMatchObject({ hasToken: true, hasChatId: true });
-    expect(settings.secrets.telegram.token).toBe('bot-token-1');
+    expect(settings.secrets.telegram.token).toBe('123456:bot-token-1');
     expect(settings.telegram.chatId).toBe('123456');
     expect(telegram.init).toHaveBeenLastCalledWith(true);
 
     // Concurrent chatId written before the queued update must survive an omitted chatId.
     const staleSnapshot = { ...settings, telegram: { method: 'manual', chatId: '' } };
     getSettings.mockResolvedValueOnce(staleSnapshot);
-    const keepChat = await request(app).put('/api/telegram/config').send({ token: 'bot-token-2' });
+    const keepChat = await request(app).put('/api/telegram/config').send({ token: '123456:bot-token-2' });
     expect(keepChat.status).toBe(200);
     expect(keepChat.body).toMatchObject({ hasToken: true, hasChatId: true });
-    expect(settings.secrets.telegram.token).toBe('bot-token-2');
+    expect(settings.secrets.telegram.token).toBe('123456:bot-token-2');
     expect(settings.telegram.chatId).toBe('123456');
   });
 
@@ -160,7 +185,7 @@ describe('Telegram bot lifecycle, credentials, and test messaging', () => {
   ])('cleans up the active $method service and clears telegram config without clobbering other secrets', async ({ method, activeCleanup, inactiveCleanup }) => {
     let settings = {
       telegram: { method, chatId: '42', forwardTypes: ['health_issue'] },
-      secrets: { telegram: { token: 'bot-token' }, other: { apiKey: 'keep' } }
+      secrets: { telegram: { token: '123456:bot-token' }, other: { apiKey: 'keep' } }
     };
     getSettings.mockImplementation(async () => settings);
     updateSettingsWith.mockImplementation(async (update) => {
@@ -182,7 +207,7 @@ describe('Telegram bot lifecycle, credentials, and test messaging', () => {
   it('stops the outgoing service, initializes the incoming service, and syncs forwardTypes on PUT /method', async () => {
     let settings = {
       telegram: { method: 'manual', chatId: '42', forwardTypes: ['health_issue'] },
-      secrets: { telegram: { token: 'bot-token' } }
+      secrets: { telegram: { token: '123456:bot-token' } }
     };
     getSettings.mockImplementation(async () => settings);
     updateSettingsWith.mockImplementation(async (update) => {

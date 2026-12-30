@@ -1,5 +1,5 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import vm from 'node:vm';
 
 const findOrOpenPage = vi.fn();
@@ -24,6 +24,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 const { getSelectors, updateSelectors, testSelectors, syncPlaywright, sendPlaywright, refreshMessageDetail } = await import('./messagePlaywrightSync.js');
 
 const OPEN_PAGE = { url: 'https://outlook.office.com/mail/', webSocketDebuggerUrl: 'ws://x' };
+const OPEN_PAGES = { outlook: OPEN_PAGE, teams: { url: 'https://teams.microsoft.com/', webSocketDebuggerUrl: 'ws://x' } };
 
 describe('testSelectors', () => {
   beforeEach(() => {
@@ -57,7 +58,7 @@ describe('testSelectors', () => {
     ['outlook', 'messageRow', "[role='listbox'] [role='option']"],
     ['teams', 'messageItem', "[role='listitem']"],
   ])('tests the built-in %s list selector when the selectors file is absent', async (provider, key, selector) => {
-    findOrOpenPage.mockResolvedValue(OPEN_PAGE);
+    findOrOpenPage.mockResolvedValue(OPEN_PAGES[provider]);
     const querySelectorAll = vi.fn((value) => value === selector ? [{}] : []);
     evaluateOnPage.mockImplementation((_, script) => vm.runInNewContext(script, { document: { querySelectorAll } }));
 
@@ -70,7 +71,7 @@ describe('testSelectors', () => {
   });
 
   it('tests the saved list override without looking for compose controls or patterns on the list page', async () => {
-    findOrOpenPage.mockResolvedValue(OPEN_PAGE);
+    findOrOpenPage.mockResolvedValue(OPEN_PAGES.teams);
     tryReadFile.mockResolvedValue(JSON.stringify({
       teams: { messageItem: '.chat-row', composeSend: '.send-button', sendAckPattern: 'sent', sendRefusalPattern: 'try again' },
     }));
@@ -80,7 +81,7 @@ describe('testSelectors', () => {
       status: 'ok',
       results: { messageItem: { selector: '.chat-row', matches: 3 } },
     });
-    expect(evaluateOnPage).toHaveBeenCalledExactlyOnceWith(OPEN_PAGE, 'document.querySelectorAll(".chat-row").length');
+    expect(evaluateOnPage).toHaveBeenCalledExactlyOnceWith(OPEN_PAGES.teams, 'document.querySelectorAll(".chat-row").length');
   });
 
   it('distinguishes a missing selectors file from an unreadable one for the editor', async () => {
@@ -359,6 +360,8 @@ describe('sendPlaywright', () => {
     listCdpPages.mockReset().mockResolvedValue([{ type: 'service_worker', url: 'https://outlook.office.com/mail/sw.js', webSocketDebuggerUrl: 'ws://sw' }, OUTLOOK_PAGE, TEAMS_PAGE]);
     scriptBrowser();
   });
+  // The tabs listed here must not reach the sync tests below.
+  afterEach(() => listCdpPages.mockReset());
 
   it('confirms an Outlook send only after one pass through probe, open, fill and a single submit', async () => {
     expect(await sendPlaywright(outlook, draft())).toEqual({ success: true, confirmed: true });
@@ -391,6 +394,16 @@ describe('sendPlaywright', () => {
     const openScript = evaluateOnPage.mock.calls.find(([, script]) => phaseOf(script) === 'open')[1];
     expect(openScript).toContain('"providerRowId":"row-1"');
     expect(openScript).toContain('"to":["bob@example.com"]');
+  });
+
+  it('sends on tabs the provider has moved to another of its hosts', async () => {
+    listCdpPages.mockResolvedValue([
+      { ...OUTLOOK_PAGE, url: 'https://outlook.cloud.microsoft/mail/' },
+      { ...TEAMS_PAGE, url: 'https://teams.cloud.microsoft/' }
+    ]);
+    expect(await sendPlaywright(outlook, draft())).toEqual({ success: true, confirmed: true });
+    scriptBrowser({ open: { ok: true, resolved: ['alice@example.com'] }, fill: { ok: true, bodyOk: true } });
+    expect(await sendPlaywright(teams, draft({ subject: '' }))).toEqual({ success: true, confirmed: true });
   });
 
   it('delivers a Teams chat to the resolved recipient on the Teams tab', async () => {

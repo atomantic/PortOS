@@ -6,7 +6,8 @@ import { ensureDir, PATHS, readJSONFileStrict, unreadableStoreError, atomicWrite
 import { isPlainObject } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { messageLogError } from '../lib/messageLogError.js';
-import { isCdpTab, matchesHttpsOriginHost, matchesTargetOrigin } from '../lib/cdpOriginMatch.js';
+import { isCdpTab } from '../lib/cdpOriginMatch.js';
+import { isProviderUrl } from '../lib/messageProviderHosts.js';
 import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS } from '../lib/messageSelectorDefaults.js';
 import {
   COMPOSE_PROVIDER_LABEL, SUBMIT_EVALUATE_TIMEOUT_MS, SUBMIT_OBSERVE_MS, buildComposePhaseScript, checkAccountIdentity, classifySendOutcome,
@@ -87,9 +88,11 @@ const PAGE_PROBE_TIMEOUT_MS = 3_000;
 // Only a sign-in page that stays means the person is signed out.
 const SIGN_IN_HOLD_MS = 2_000;
 
-// The tab PortOS opened for each provider: { id, url, listSeen }. A signed-out tab
+// The tab PortOS opened for each provider: { id, awayOrigin, listSeen }. A signed-out tab
 // leaves the provider's site, and Outlook and Teams share a sign-in site, so only
-// the id can find it again. Memory only: a restart costs one extra tab.
+// the id can find it again. `awayOrigin` is the site it settled on instead:
+// the tab is reused while it stays there and no script runs on it. Memory only: a
+// restart costs one extra tab.
 const openedPages = new Map();
 const pageLocks = { outlook: createMutex(), teams: createMutex(), gmail: createMutex() };
 
@@ -98,6 +101,8 @@ const LIST_SELECTORS = { outlook: outlookRowSelector, teams: teamsMessageSelecto
 // A tab that never reached the site shows Chrome's error page, or stays blank. Its address is not http(s).
 const PAGE_NOT_LOADED_ERROR = 'The page did not load in the browser. Check the connection and sync again.';
 const isLoadedPage = page => /^https?:/.test(page?.url || '');
+const originOf = url => (URL.canParse(url) ? new URL(url).origin : null);
+const OFF_SITE_ERROR = 'The browser tab is on another site. Open Outlook or Teams in it and sync again.';
 
 async function listSelectorFor(type) {
   const { [type]: selectors } = await getSelectors();
@@ -105,18 +110,19 @@ async function listSelectorFor(type) {
 }
 
 /**
- * Read a tab again by id until it has loaded or stays on a sign-in page, for at most
- * PAGE_WAIT_MS. With `listSelector`, loaded also means that the list is on the page:
+ * Read a tab again by id until it has loaded on the provider's site or stays on a sign-in
+ * page, for at most PAGE_WAIT_MS. A script runs only while the tab is on that site.
+ * With `listSelector`, loaded also means that the list is on the page:
  * Teams finishes loading before its script decides to redirect to sign-in.
  * Returns the fresh entry, or null when the tab was closed.
  */
-async function waitForProviderPage(page, listSelector) {
+async function waitForProviderPage(page, type, listSelector) {
   const probe = `(function() {
     let listed = true;
     const selector = ${JSON.stringify(listSelector)};
     // Test reports an invalid saved selector. It must not hold up every sync here.
     if (selector) try { listed = !!document.querySelector(selector); } catch {}
-    return { url: location.href, ready: listed && document.readyState === 'complete' && /^https?:/.test(location.href) };
+    return { url: location.href, ready: listed && document.readyState === 'complete' };
   })()`;
   const deadline = Date.now() + PAGE_WAIT_MS;
   let current = page;
@@ -126,7 +132,9 @@ async function waitForProviderPage(page, listSelector) {
     const entry = tabs?.find(tab => tab.id === page.id);
     if (tabs && !entry) return null;
     current = entry ?? current;
-    const state = await evaluateOnPage(current, probe, { timeout: PAGE_PROBE_TIMEOUT_MS }).catch(() => null);
+    const state = isProviderUrl(type, current.url)
+      ? await evaluateOnPage(current, probe, { timeout: PAGE_PROBE_TIMEOUT_MS }).catch(() => null)
+      : null;
     if (state?.url) current = { ...current, url: state.url };
     const now = Date.now();
     if (isAuthPage(current)) {
@@ -134,7 +142,7 @@ async function waitForProviderPage(page, listSelector) {
       if (now - signInSince >= SIGN_IN_HOLD_MS) return current;
     } else {
       signInSince = null;
-      if (state?.ready) return current;
+      if (state?.ready && isProviderUrl(type, current.url)) return current;
     }
     if (now >= deadline) return current;
     await sleep(PAGE_POLL_MS);
@@ -144,28 +152,31 @@ async function waitForProviderPage(page, listSelector) {
 /**
  * Find or open the provider's tab and return its entry once it has settled, so
  * `isAuthPage` sees where the tab ended up. Order: a tab on the provider's site,
- * the tab this function opened earlier, a new tab. Returns null when the browser
- * could not open one. `waitForList: false` skips the wait for the message list.
+ * the tab this function opened earlier, a new tab. The returned tab can be on another
+ * site, so check `isProviderUrl` before running a script on it. Returns null when the
+ * browser could not open one. `waitForList: false` skips the wait for the message list.
  */
 export async function openProviderPage(type, url, { waitForList = true } = {}) {
   return pageLocks[type](async () => {
     const tabs = (await listCdpPages({ strict: true })).filter(isCdpTab);
-    const onSite = tabs.some(tab => matchesTargetOrigin(tab.url, url));
+    // `findOrOpenPage` knows only the start URL's origin, so take a redirected tab here.
+    const siteTab = tabs.find(tab => isProviderUrl(type, tab.url));
     const opened = openedPages.get(type);
     // Leave the tab alone once the person has taken it to an unrelated site.
-    const reusable = !onSite && opened
-      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || tab.url?.startsWith('chrome-error:') || matchesTargetOrigin(tab.url, opened.url)));
-    const page = reusable || await findOrOpenPage(url);
+    const reusable = !siteTab && opened
+      && tabs.find(tab => tab.id === opened.id && (isAuthPage(tab) || tab.url?.startsWith('chrome-error:') || (opened.awayOrigin && originOf(tab.url) === opened.awayOrigin)));
+    const page = siteTab || reusable || await findOrOpenPage(url);
     if (!page?.id) return page;
 
     const isOpened = page.id === opened?.id;
-    const listSeen = isOpened ? opened.listSeen : onSite;
+    const listSeen = isOpened ? opened.listSeen : !!siteTab;
     const needsList = waitForList && !listSeen;
-    const settled = await waitForProviderPage(page, needsList ? await listSelectorFor(type) : null);
-    if (settled && (isOpened || !onSite)) {
+    const settled = await waitForProviderPage(page, type, needsList ? await listSelectorFor(type) : null);
+    if (settled && (isOpened || !siteTab)) {
       // An empty mailbox never shows the list, so a full wait counts as seen. A tab that did not load did not show it.
-      const loaded = isLoadedPage(settled);
-      openedPages.set(type, { id: page.id, url: loaded ? settled.url : url, listSeen: listSeen || (needsList && loaded && !isAuthPage(settled)) });
+      const arrived = isProviderUrl(type, settled.url);
+      const awayOrigin = !arrived && isLoadedPage(settled) ? originOf(settled.url) : null;
+      openedPages.set(type, { id: page.id, awayOrigin, listSeen: listSeen || (needsList && arrived && !isAuthPage(settled)) });
     }
     return settled;
   });
@@ -214,6 +225,11 @@ export async function syncPlaywright(account, cache, io, options = {}) {
   if (!isLoadedPage(page)) {
     console.log(`📧 ${account.type} page did not load — reading it would show an empty list`);
     return { messages: [], status: 'extraction-failed', error: PAGE_NOT_LOADED_ERROR };
+  }
+
+  if (!isProviderUrl(account.type, page.url)) {
+    console.log(`📧 ${account.type} tab is on another site — not reading it`);
+    return { messages: [], status: 'extraction-failed', error: OFF_SITE_ERROR };
   }
 
   // Load selectors for this provider
@@ -586,7 +602,7 @@ export async function refreshMessageDetail(account, message) {
 
   // Find existing Outlook tab — don't open a new one (it would need to load/auth)
   const pages = await getPages().catch(() => []);
-  const page = pages.find(p => isCdpTab(p) && matchesHttpsOriginHost(p.url, 'outlook.office.com', { pathPrefix: '/mail' }));
+  const page = pages.find(p => isCdpTab(p) && isProviderUrl('outlook', p.url, { pathPrefix: '/mail' }));
   if (!page) {
     console.log(`📧 Refresh: no Outlook tab open — launch Outlook first`);
     return { error: 'no-browser', message: 'No Outlook tab open. Open Outlook in the browser first.' };
@@ -611,10 +627,8 @@ export async function refreshMessageDetail(account, message) {
   return detail;
 }
 
-const SEND_PAGE_MATCH = {
-  outlook: { host: 'outlook.office.com', pathPrefix: '/mail' },
-  teams: { host: 'teams.microsoft.com' }
-};
+// Other Outlook apps on the same host (calendar, people) have no compose surface.
+const SEND_PATH_PREFIX = { outlook: '/mail' };
 
 // One browser tab per provider, so two sends to the same provider must not
 // interleave their compose steps. Claimed drafts of different providers still run in parallel.
@@ -623,10 +637,8 @@ const sendLocks = { outlook: createMutex(), teams: createMutex() };
 // A send never opens a tab: a freshly opened one cannot be signed in, and the
 // sign-in state the user already established is exactly what authorizes the send.
 async function findExistingProviderPage(provider) {
-  const match = SEND_PAGE_MATCH[provider];
-  if (!match) return null;
   const pages = await getPages().catch(() => []);
-  return pages.find(page => isCdpTab(page) && matchesHttpsOriginHost(page.url, match.host, { pathPrefix: match.pathPrefix })) ?? null;
+  return pages.find(page => isCdpTab(page) && isProviderUrl(provider, page.url, { pathPrefix: SEND_PATH_PREFIX[provider] })) ?? null;
 }
 
 const notSent = (status, code, error) => ({ success: false, status, code, error });
@@ -749,6 +761,11 @@ export async function testSelectors(provider) {
 
   if (!isLoadedPage(page)) {
     return { provider, results: {}, status: 'page-not-loaded', error: PAGE_NOT_LOADED_ERROR };
+  }
+
+  if (!isProviderUrl(provider, page.url)) {
+    console.log(`📧 ${provider} tab is on another site — not testing selectors on it`);
+    return { provider, results: {}, status: 'page-not-loaded', error: OFF_SITE_ERROR };
   }
 
   const allSelectors = await getSelectors({ strict: true });

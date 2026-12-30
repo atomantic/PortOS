@@ -95,7 +95,7 @@ describe('Google image connection check', () => {
     });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${GEMINI}`,
-      { headers: { 'x-goog-api-key': KEY }, signal: expect.any(AbortSignal) },
+      { headers: { 'x-goog-api-key': KEY }, redirect: 'error', signal: expect.any(AbortSignal) },
     );
   });
 

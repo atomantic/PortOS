@@ -147,3 +147,11 @@ describe('createGoogleOAuthClient', () => {
     expect(auth.credentials.refresh_token).toBe('durable-refresh');
   });
 });
+
+describe('redirect policy (#27868)', () => {
+  it('passes redirect: error on the token exchange so a 3xx never replays the client secret', async () => {
+    const fetchImplementation = vi.fn(async () => json(200, { access_token: 'fresh', expires_in: 3600, token_type: 'Bearer' }));
+    await client(fetchImplementation).getToken('code');
+    expect(fetchImplementation.mock.calls[0][1].redirect).toBe('error');
+  });
+});

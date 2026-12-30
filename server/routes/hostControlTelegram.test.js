@@ -79,7 +79,7 @@ describe('Telegram bot and bridge operator authority', () => {
   it('preserves local and delegated-agent Telegram operations', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['get', '/api/telegram/status', undefined, telegramEffects.getStatus, 200],
-      ['put', '/api/telegram/config', { token: 'new-token', chatId: '87654321' }, telegramEffects.init, 200],
+      ['put', '/api/telegram/config', { token: '123456:new-token', chatId: '87654321' }, telegramEffects.init, 200],
       ['post', '/api/telegram/test', { message: 'Hello from test' }, telegramEffects.sendMessage, 200],
       ['put', '/api/telegram/method', { method: 'mcp-bridge' }, bridgeEffects.init, 200],
       ['delete', '/api/telegram/config', {}, bridgeEffects.cleanup, 200],

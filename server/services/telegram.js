@@ -8,6 +8,7 @@
 import { noteReadinessChanged } from './readinessSignal.js';
 
 import { createTelegramBot } from '../lib/telegramClient.js';
+import { isValidTelegramBotToken } from '../lib/telegramTokenFormat.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { getSettings } from './settings.js';
 import { notificationEvents, getUnreadCount } from './notifications.js';
@@ -108,6 +109,12 @@ export async function init(sendTestMessage = false, { fromReconnect = false } = 
 
   if (!token) {
     console.log('📱 Telegram: no token configured — skipping');
+    return;
+  }
+  // Checked before the bot exists: a malformed token would otherwise fail every
+  // poll as a network error and reconnect forever.
+  if (!isValidTelegramBotToken(token)) {
+    console.error('📱 Telegram: stored bot token is malformed — re-enter it from BotFather in Settings');
     return;
   }
 

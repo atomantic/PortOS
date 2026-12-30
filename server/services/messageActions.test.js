@@ -70,8 +70,12 @@ beforeEach(() => {
   mocks.getPages.mockResolvedValue([]);
   mocks.isAuthPage.mockReturnValue(false);
 });
+const MAIL_URLS = { gmail: 'https://mail.google.com/mail/u/0/', outlook: 'https://outlook.office.com/mail/' };
 for (const provider of ['gmail', 'outlook']) describe(`${provider} browser identity`, () => {
-  beforeEach(() => mocks.account.mockResolvedValue({ type: provider }));
+  beforeEach(() => {
+    mocks.account.mockResolvedValue({ type: provider });
+    mocks.findOrOpenPage.mockResolvedValue({ url: MAIL_URLS[provider] });
+  });
   it('selects the stable ID despite duplicate blank subjects and removes only its cache record', async () => {
     mocks.message.mockResolvedValue({ ...message, subject: '', providerRowId: 'second' });
     const clicked = mailbox([{ ...message, subject: '', providerRowId: 'first' }, { ...message, subject: '', providerRowId: 'second' }]);
@@ -193,6 +197,35 @@ it('ensureProviderPage ignores spoofed tabs while polling after an auth redirect
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('provider tab on another site', () => {
+  beforeEach(() => mocks.account.mockResolvedValue({ type: 'outlook' }));
+
+  it.each(['https://example.com/', 'https://outlook.office.com.attacker.test/mail/', 'http://outlook.office.com/mail/'])(
+    'refuses %s without running a script', async url => {
+      mocks.findOrOpenPage.mockResolvedValue({ url });
+      await expect(executeAction(accountId, message.id, 'delete')).rejects.toMatchObject({ status: 503, code: 'BROWSER_TAB_UNAVAILABLE' });
+      expect(mocks.evaluate).not.toHaveBeenCalled();
+      expect(mocks.write).not.toHaveBeenCalled();
+    });
+
+  it('acts after sign-in lands on a redirected host', async () => {
+    vi.useFakeTimers();
+    try {
+      const signedIn = { id: 'moved', url: 'https://outlook.cloud.microsoft/mail/' };
+      mocks.findOrOpenPage.mockResolvedValue({ id: 'auth', url: 'https://login.microsoftonline.com/oauth2' });
+      mocks.isAuthPage.mockImplementation(page => page.id === 'auth');
+      mocks.getPages.mockResolvedValue([signedIn]);
+      mocks.evaluate.mockResolvedValue({ success: true, messageId: message.id });
+      const pending = executeAction(accountId, message.id, 'archive');
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await pending).toMatchObject({ success: true });
+      expect(mocks.evaluate).toHaveBeenCalledWith(signedIn, expect.any(String));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('message action availability errors', () => {

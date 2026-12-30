@@ -91,6 +91,7 @@ async function revokeToken(token) {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ token }).toString(),
+    redirect: 'error',
   }, REVOKE_TIMEOUT_MS).catch((err) => ({ ok: false, status: err?.name || 'error' }));
   console.log(res.ok
     ? '📅 Google OAuth token revoked upstream'

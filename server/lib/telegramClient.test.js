@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createTelegramBot } from './telegramClient.js';
+import { createTelegramBot, uploadMedia } from './telegramClient.js';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // Build a minimal fetch-Response stand-in that readResponseJson can consume
 // (it only calls .text()).
@@ -64,7 +67,7 @@ describe('createTelegramBot — async handler rejections', () => {
 
   it('does not leak an unhandled rejection when an onText handler rejects', async () => {
     vi.stubGlobal('fetch', makeFetchMock());
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     let called = false;
     bot.onText(/\/boom/, async () => {
@@ -85,7 +88,7 @@ describe('createTelegramBot — async handler rejections', () => {
 
   it("does not leak an unhandled rejection when an 'message' listener rejects", async () => {
     vi.stubGlobal('fetch', makeFetchMock());
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     let called = false;
     bot.on('message', async () => {
@@ -123,7 +126,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
 
   it('dispatches a getUpdates message to matching onText and message listeners', async () => {
     vi.stubGlobal('fetch', makeFetchMock());
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     let textMsg = null;
     let textMatch = null;
@@ -142,7 +145,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
 
   it('does not dispatch onText when the regex does not match', async () => {
     vi.stubGlobal('fetch', makeFetchMock());
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     let matched = false;
     let sawMessage = false;
@@ -169,7 +172,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
         });
       });
     }));
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     await waitFor(() => calls >= 2);
     await bot.stopPolling();
@@ -190,7 +193,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
         });
       });
     }));
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     await waitFor(() => capturedSignal !== null);
     expect(capturedSignal.aborted).toBe(false);
@@ -223,7 +226,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
         });
       });
     }));
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     // First fetch is initiated and immediately rejects with AbortError (timeout).
     await vi.advanceTimersByTimeAsync(0);
@@ -249,7 +252,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
         });
       });
     }));
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     await waitFor(() => capturedSignal !== null);
 
@@ -275,7 +278,7 @@ describe('createTelegramBot — poll loop dispatch', () => {
         });
       });
     }));
-    const bot = track(createTelegramBot('test-token', { polling: true }));
+    const bot = track(createTelegramBot('123456:test-token', { polling: true }));
 
     let matched = null;
     bot.onText(/\/boom/, (_msg, match) => { matched = match; });
@@ -312,7 +315,7 @@ describe('createTelegramBot — apiCall methods', () => {
       return jsonRes({ ok: true, result: { username: 'example_bot' } });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const bot = createTelegramBot('tok');
+    const bot = createTelegramBot('123456:tok');
 
     const me = await bot.getMe();
     expect(me.username).toBe('example_bot');
@@ -329,7 +332,7 @@ describe('createTelegramBot — apiCall methods', () => {
       return jsonRes({ ok: true, result: { message_id: 7 } });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const bot = createTelegramBot('tok');
+    const bot = createTelegramBot('123456:tok');
 
     const res = await bot.sendMessage(42, 'hi there');
     expect(res.message_id).toBe(7);
@@ -341,7 +344,7 @@ describe('createTelegramBot — apiCall methods', () => {
       sentBody = JSON.parse(opts.body);
       return jsonRes({ ok: true, result: {} });
     }));
-    const bot = createTelegramBot('tok');
+    const bot = createTelegramBot('123456:tok');
 
     await bot.sendMessage(42, 'hi', { reply_markup: JSON.stringify({ inline_keyboard: [] }) });
     expect(sentBody.reply_markup).toEqual({ inline_keyboard: [] });
@@ -349,14 +352,14 @@ describe('createTelegramBot — apiCall methods', () => {
 
   it('throws with the Telegram description when the response is not ok', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: false, description: 'Unauthorized: invalid token' })));
-    const bot = createTelegramBot('tok');
+    const bot = createTelegramBot('123456:tok');
 
     await expect(bot.getMe()).rejects.toThrow('Unauthorized: invalid token');
   });
 
   it('carries Telegram error_code on the thrown error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ ok: false, error_code: 401, description: 'Unauthorized' })));
-    const bot = createTelegramBot('tok');
+    const bot = createTelegramBot('123456:tok');
 
     let caught;
     try {
@@ -367,5 +370,57 @@ describe('createTelegramBot — apiCall methods', () => {
     expect(caught).toBeDefined();
     expect(caught.message).toBe('Unauthorized');
     expect(caught.error_code).toBe(401);
+  });
+});
+
+describe('bot token shape and redirect policy (#27868)', () => {
+  const TOKEN = '123456:test-token';
+  const MALFORMED = ['123456:test/../x', '123456:a?b', '123456:a#b', '123456:ab cd', '123456:', ':abc', 'abc:def', '123456'];
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(MALFORMED)('rejects %j before any fetch and keeps it out of the error', async (token) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const err = await createTelegramBot(token).getMe().catch((e) => e);
+    expect(err.message).toBe('Telegram bot token is malformed');
+    expect(err.message).not.toContain(token);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(MALFORMED)('uploadMedia checks %j before reading the file', async (token) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const err = await uploadMedia(token, 42, { path: join(tmpdir(), 'missing-27868.txt'), filename: 'a.txt', method: 'sendDocument', field: 'document' }).catch((e) => e);
+    expect(err.message).toBe('Telegram bot token is malformed');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('passes redirect: error on every Bot API call', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tg-client-27868-'));
+    const path = join(dir, 'doc.txt');
+    writeFileSync(path, 'hello');
+    const fetchMock = vi.fn(async () => jsonRes({ ok: true, result: { username: 'example_bot' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const bot = createTelegramBot(TOKEN);
+      await bot.getMe();
+      await bot.sendMessage(42, 'hi');
+      await bot.sendMedia(42, { path, filename: 'doc.txt', method: 'sendDocument', field: 'document' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(fetchMock.mock.calls.map(([, opts]) => opts.redirect)).toEqual(['error', 'error', 'error']);
+  });
+
+  it('passes redirect: error on the long-poll request', async () => {
+    const fetchMock = makeFetchMock();
+    vi.stubGlobal('fetch', fetchMock);
+    const bot = createTelegramBot(TOKEN, { polling: true });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(fetchMock.mock.calls[0][1].redirect).toBe('error');
+    await bot.stopPolling();
   });
 });

@@ -8,6 +8,7 @@ import { readResponseJson } from './readResponseJson.js';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { sleep } from './fileCore.js';
+import { isValidTelegramBotToken } from './telegramTokenFormat.js';
 
 const BASE_URL = 'https://api.telegram.org/bot';
 const POLL_TIMEOUT_SEC = 30;
@@ -17,7 +18,10 @@ const POLL_CLIENT_TIMEOUT_MS = (POLL_TIMEOUT_SEC + 15) * 1000; // client-side de
 const RETRY_DELAY_API_ERROR_MS = 5_000;
 const RETRY_DELAY_NETWORK_ERROR_MS = 2_000;
 
+// The token is a URL path segment: reject anything outside BotFather's shape before
+// it can alter the request path. The message never echoes the token.
 function buildUrl(token, method) {
+  if (!isValidTelegramBotToken(token)) throw new Error('Telegram bot token is malformed');
   return `${BASE_URL}${token}/${method}`;
 }
 
@@ -41,6 +45,7 @@ async function apiCall(token, method, body = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    redirect: 'error',
     signal: AbortSignal.timeout(API_TIMEOUT_MS)
   });
   return unwrapResult(await readResponseJson(res), method);
@@ -72,6 +77,7 @@ async function readAttachment(path) {
  * @param {{ path: string, filename: string, method: string, field: string, caption?: string|null }} attachment
  */
 export async function uploadMedia(token, chatId, attachment) {
+  const url = buildUrl(token, attachment.method); // validate before any file is read
   const bytes = await readAttachment(attachment.path);
   const form = new FormData();
   form.append('chat_id', String(chatId));
@@ -80,9 +86,10 @@ export async function uploadMedia(token, chatId, attachment) {
   if (attachment.caption) form.append('caption', attachment.caption);
   form.append(attachment.field, new Blob([bytes]), attachment.filename);
 
-  const res = await fetch(buildUrl(token, attachment.method), {
+  const res = await fetch(url, {
     method: 'POST',
     body: form,
+    redirect: 'error',
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS)
   });
   return unwrapResult(await readResponseJson(res), attachment.method);
@@ -119,6 +126,7 @@ export function createTelegramBot(token, opts = {}) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ offset, timeout: POLL_TIMEOUT_SEC, allowed_updates: ['message'] }),
+          redirect: 'error',
           signal: AbortSignal.any([activePollController.signal, AbortSignal.timeout(POLL_CLIENT_TIMEOUT_MS)])
         });
         const json = await readResponseJson(res);
