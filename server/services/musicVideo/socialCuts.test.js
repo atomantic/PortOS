@@ -114,6 +114,26 @@ describe('planned opening evidence', () => {
     }
   });
 
+  it('uses the canonical song shot number even when earlier shots have incomplete timing', () => {
+    const plan = {
+      audioAnalysis: { durationSec: 30 },
+      scenes: [
+        scene(0, 0),
+        scene(1, undefined),
+        scene(2, 30),
+        { ...scene(0, 30), sceneId: 'before-song', preMusic: { durationSec: 5 } },
+      ],
+      lyricCues: [line('Opening lyric', 2.25, 17)],
+    };
+    const options = { minSec: 10, maxSec: 20 };
+    const [cut] = suggestSocialCuts(plan, { ...options, includeOpeningEvidence: true });
+    expect(cut.openingShot).toEqual({ label: 'Shot 3', offsetSec: 0 });
+    const { openingShot: _openingShot, ...range } = cut;
+    expect(range).toEqual(suggestSocialCuts(plan, options)[0]);
+    const unnamed = { ...plan, scenes: plan.scenes.map(s => s.startSec === 2 ? { ...s, sceneId: undefined } : s) };
+    expect(suggestSocialCuts(unnamed, { ...options, includeOpeningEvidence: true })[0].openingShot.label).toBe('Unnamed shot');
+  });
+
   it('reports unknown for gaps or overlapping shots, and ignores stale cold-open spans', () => {
     const short = { audioAnalysis: { durationSec: 9 } };
     for (const scenes of [[scene(1, 9)], [scene(0, 4), scene(0, 9)], [{ ...scene(0, 9), preMusic: { durationSec: 4 } }]]) {

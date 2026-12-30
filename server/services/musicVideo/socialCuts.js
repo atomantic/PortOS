@@ -9,7 +9,7 @@
  */
 
 import { round3 } from '../../lib/primitives/roundNumber.js';
-import { timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { shotNumbers, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 
 // Use the same VBV cap for fitted and natively rendered social exports.
 export const SOCIAL_VIDEO_ARGS = Object.freeze([
@@ -100,12 +100,14 @@ export function suggestSocialCuts(project, { count = 3, minSec = 15, maxSec = 30
   const hi = Math.max(minSec, maxSec);
   // Song shots only: a shot moved before the song keeps a stale span that must not shape hook scoring.
   const scenes = timedSongScenes(project).filter((s) => s.endSec > s.startSec);
+  const numbers = includeOpeningEvidence ? shotNumbers(project) : null;
   const withOpeningEvidence = (cut) => {
     if (!includeOpeningEvidence) return cut;
     const matches = scenes.filter((scene) => scene.startSec <= cut.startSec && cut.startSec < scene.endSec);
     const shot = matches.length === 1 ? matches[0] : null;
+    const number = shot?.sceneId ? numbers.get(shot.sceneId) : null;
     return { ...cut, openingShot: shot ? {
-      label: typeof shot.label === 'string' && shot.label.trim() ? shot.label.trim() : `Shot ${scenes.indexOf(shot) + 1}`,
+      label: typeof shot.label === 'string' && shot.label.trim() ? shot.label.trim() : (number ? `Shot ${number}` : 'Unnamed shot'),
       offsetSec: round3(cut.startSec - shot.startSec),
     } : null };
   };
