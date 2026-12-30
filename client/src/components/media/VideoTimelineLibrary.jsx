@@ -21,8 +21,8 @@ const SHOW_MORE_BTN_CLASS = 'port-btn port-btn-secondary mt-2 min-h-[44px] w-ful
 
 
 // One clip or song of the library plays at a time, and never together with the cut: `playersRef` holds the stop
-// function of each side ({ stopCut, stopLibrary, stopSource }), so neither has to render the other. `monitor` is the
-// source monitor (`useSourceMonitor`) with what it needs to edit the cut.
+// function of each side ({ stopCut, stopLibrary, stopSource, stopFit }), so neither has to render the other. `stopFit` ends
+// the audition of a fitted score. `monitor` is the source monitor (`useSourceMonitor`) with what it needs to edit the cut.
 export default function VideoTimelineLibrary({ library, playheadRef, playersRef, total, monitor = {} }) {
   const tabPrefix = useId();
   const {
@@ -64,16 +64,21 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
     return () => { players.stopLibrary = null; };
   }, [playersRef, stopAudition]);
 
+  const stopOthers = useCallback(() => {
+    const { stopCut, stopSource, stopFit } = playersRef.current;
+    stopCut?.();
+    stopSource?.();
+    stopFit?.();
+  }, [playersRef]);
   const stopForSource = useCallback(() => {
-    playersRef.current.stopCut?.();
+    stopOthers();
     stopAudition();
-  }, [playersRef, stopAudition]);
+  }, [stopOthers, stopAudition]);
 
   const playClip = useCallback((clip) => {
-    playersRef.current.stopCut?.();
-    playersRef.current.stopSource?.();
+    stopOthers();
     setPlaying({ kind: 'clip', id: clip.id });
-  }, [playersRef]);
+  }, [stopOthers]);
   const reportClipError = useCallback(() => {
     stopAudition();
     toast.error('Could not play this video file.');
@@ -95,8 +100,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       audio.pause();
       audio.src = src;
     }
-    playersRef.current.stopCut?.();
-    playersRef.current.stopSource?.();
+    stopOthers();
     const request = audio.play();
     playRequestRef.current = request;
     setPlaying({ kind: 'song', id: track.filename });
@@ -105,7 +109,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       stopAudition();
       toast.error('Could not play this audio file.');
     });
-  }, [playing, playersRef, stopAudition]);
+  }, [playing, stopOthers, stopAudition]);
 
   const changeLibraryTab = (tab) => {
     if (tab !== libraryTab) stopAudition();

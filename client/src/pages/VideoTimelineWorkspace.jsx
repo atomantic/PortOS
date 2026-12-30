@@ -161,7 +161,7 @@ export default function VideoTimelineWorkspace({
   useEffect(() => {
     playersRef.current.stopCut = () => { if (playing) togglePlaying(); };
   }, [playing, togglePlaying, playersRef]);
-  useEffect(() => { if (playing) playersRef.current.stopLibrary?.(); }, [playing, playersRef]);
+  useEffect(() => { if (playing) { playersRef.current.stopLibrary?.(); playersRef.current.stopFit?.(); } }, [playing, playersRef]);
 
   useKeyCapture({
     enabled: visible,
