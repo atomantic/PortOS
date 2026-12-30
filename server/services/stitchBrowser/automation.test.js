@@ -4,10 +4,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStitchBrowserStore } from './store.js';
-import { createStitchBrowserAutomation } from './automation.js';
+import { createStitchBrowserAutomation as createAutomation, reserveStitchActivity } from './automation.js';
+import { createMaintenanceAdmission } from '../../lib/maintenanceAdmission.js';
+import { trackedRenderMap, listActiveRenders } from '../renderActivity.js';
+import { summarizeSystemActivity } from '../../lib/systemIdle.js';
 import { screenSelectedStitchPlans } from './selectedPlanScreening.js';
 import { stitchRiskAllowed } from '../../lib/stitchEvaluationPolicy.js';
 import { stitchBrowserConfigSchema } from '../../lib/stitchBrowserValidation.js';
+
+const createStitchBrowserAutomation = options => createAutomation({ beginOperation: () => async () => {}, ...options });
 
 const target = { appId: 'app-1', loopId: 'loop-1' };
 const base = stitchBrowserConfigSchema.parse({ workspaceId: 'workspace-1', workspaceSlug: 'owner-123', loopName: 'Improve quality' });
@@ -845,6 +850,94 @@ describe('app-wide scheduled evaluator', () => {
     });
     return { snapshot: await service.prepareEvaluation(target.appId), selected, sessions };
   };
+  function realActivityGate() {
+    const admission = createMaintenanceAdmission(dir);
+    const activity = trackedRenderMap('stitch-activity-test', { noun: 'Stitch operation', admission });
+    return { admission, beginOperation: () => reserveStitchActivity(activity) };
+  }
+
+  it('fences automatic update during post-model browser delivery, even with zero active CoS agents', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    await setupEvaluation(false, { beginOperation });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const gate = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    const actualBrowser = browser.getMockImplementation();
+    browser.mockImplementationOnce(async (...args) => {
+      entered.resolve();
+      await gate.promise;
+      return actualBrowser(...args);
+    });
+    const delivery = service.executeEvaluation(snapshot, payload);
+    await entered.promise;
+    expect(summarizeSystemActivity({ agents: { active: 0, queued: 0 }, renders: listActiveRenders() }).blockers)
+      .toContainEqual(expect.objectContaining({ kind: 'render:stitch-activity-test', label: '1 Stitch operation running' }));
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    gate.resolve();
+    expect(await delivery).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+    expect((await store.read()).evaluationApps[0].lastResult.outcome).toBe('completed');
+    expect(listActiveRenders().some(row => row.kind === 'stitch-activity-test')).toBe(false);
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    const calls = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId)).toMatchObject({ skip: { recordExecution: false } });
+    expect(readMetadata).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps the update fence through the full inter-loop quiet gap and final report', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    const { snapshot, selected } = await setupGroupedEvaluation({ beginOperation });
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    sleep.mockImplementation(async ms => {
+      if (ms === 60_000) {
+        entered.resolve();
+        await gate.promise;
+      }
+      now += ms;
+    });
+    const delivery = service.executeEvaluation(snapshot, selected);
+    await entered.promise;
+    expect(click.mock.calls).toEqual([['item-2'], ['item-5']]);
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    gate.resolve();
+    expect(await delivery).toBe(true);
+    expect(click.mock.calls).toEqual([['item-2'], ['item-5'], ['item-4']]);
+    expect((await store.read()).evaluationApps[0].lastResult.outcome).toBe('completed');
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+  });
+
+  it('holds completed model output without remote work if maintenance won before delivery admission', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    await setupEvaluation(false, { beginOperation });
+    const snapshot = await service.prepareEvaluation(target.appId);
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(false);
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(browser).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect((await store.read()).evaluationApps[0].lastResult).toMatchObject({
+      outcome: 'held', message: expect.stringMatching(/maintenance.*No Start was attempted/),
+    });
+  });
+
+  it('refuses new native or direct browser work after an update wins admission', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    service = setup({ beginOperation });
+    await configure({ enabled: true, dryRun: false });
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    await expect(service.queueRun(target, { dryRun: false })).rejects.toHaveProperty('code', 'MAINTENANCE_HELD');
+    await expect(service.switchNativeMode(target, { workspaceId: base.workspaceId })).rejects.toHaveProperty('code', 'MAINTENANCE_HELD');
+    expect(readMetadata).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    expect((await store.read()).entries[0].lastAttemptAt).toBeNull();
+  });
+
   it('groups exact same-loop Starts in one session at five seconds, keeps the long cross-loop gap, and preserves report order', async () => {
     const { snapshot, selected, sessions } = await setupGroupedEvaluation();
     const times = [];
@@ -1247,6 +1340,31 @@ describe('app-wide scheduled evaluator', () => {
     expect(readMetadata).not.toHaveBeenCalled();
     expect(browser).not.toHaveBeenCalled();
   });
+  it('holds maintenance admission until detached rank browser work has finished and revalidates before consuming', async () => {
+    const { admission, beginOperation } = realActivityGate();
+    const woke = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    const gate = Promise.withResolvers();
+    await setupEvaluation(false, { beginOperation, wakeEvaluation: woke.resolve });
+    readMetadata.mockImplementation(async (entry, options) => unrankedMetadata(entry, options));
+    browser.mockImplementation(async () => {
+      entered.resolve();
+      await gate.promise;
+      return observedRanks;
+    });
+    expect(await service.prepareEvaluation(target.appId, { deferRanks: true })).toMatchObject({ skip: { reason: 'stitch-evaluation-preparing' } });
+    await entered.promise;
+    const update = admission.deferredUpdate.request();
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(false);
+    gate.resolve();
+    await woke.promise;
+    expect(admission.deferredUpdate.acquire(update.id)).toBe(true);
+    const reads = readMetadata.mock.calls.length;
+    expect(await service.prepareEvaluation(target.appId, { deferRanks: true })).toMatchObject({ skip: { recordExecution: false } });
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(click).not.toHaveBeenCalled();
+  });
+
   it('holds a detached rank proof if CLI generation changed before its model is prepared', async () => {
     let done;
     const finished = new Promise(resolve => { done = resolve; });

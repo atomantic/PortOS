@@ -48,6 +48,14 @@ configuration change; it does not start recommendations or enable PortOS. Save
 local automation off or dry-run first if it was enabled in live mode. There is
 no automatic native mode change or retry after an uncertain result. To run live,
 explicitly enable the loop and turn off dry-run.
+An unattended PortOS update waits for active Stitch work, including detached
+rank preparation and server-side browser delivery after a CoS evaluator has
+already finished. The maintenance reservation remains held across the quiet
+gaps between Starts, receipt confirmation, browser close and report settlement.
+Once the updater takes its drain hold, new Stitch runs wait; it does not restart
+Chrome in the middle of a recommendation batch. A forced interruption or
+unexpected process crash still uses the existing receipt recovery path.
+
 A manual live run or scheduled run starts the currently verified pending
 recommended assessments sequentially. Each is revalidated with uncached official
 CLI reads immediately before clicking its own exact rank-A Start. New suggestions

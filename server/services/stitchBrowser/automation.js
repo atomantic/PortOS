@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { isMaintenanceHold } from '../../lib/maintenanceAdmission.js';
+import { admittedRenderMap } from '../renderActivity.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
@@ -96,6 +98,19 @@ const defaultNotify = () => import('../socketIo.js').then(({ emitToOperators }) 
 
 const ROSTER_REPO_CONCURRENCY = 4;
 
+// Stitch work persists beyond the evaluator's model process, including quiet
+// gaps between verified Starts and detached visible-rank preparation. Use the
+// same maintenance journal admission and activity inspector as detached renders.
+const stitchActivity = admittedRenderMap('stitch-browser', { noun: 'Stitch operation', link: () => '/apps/stitch' });
+export function reserveStitchActivity(activity = stitchActivity) {
+  const key = randomUUID();
+  activity.set(key, true);
+  return () => activity.release(key);
+}
+const noopRelease = async () => {};
+const maintenanceDetail = 'PortOS is draining for maintenance. Wait for the update to finish before running Stitch again.';
+
+
 async function resolveRepository(appId, preloadedApp, { getApp = getAppById, readOrigin = getOriginInfo } = {}) {
   const app = preloadedApp && typeof preloadedApp === 'object'
     && Object.hasOwn(preloadedApp, 'repoPath') && Object.hasOwn(preloadedApp, 'archived')
@@ -111,7 +126,7 @@ async function resolveRepository(appId, preloadedApp, { getApp = getAppById, rea
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, getApp = getAppById, readOrigin = getOriginInfo, repo = (appId, preloadedApp) => resolveRepository(appId, preloadedApp, { getApp, readOrigin }),
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true, repoConcurrency = ROSTER_REPO_CONCURRENCY } = {}) {
+  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId, screenSelectedPlans = screenSelectedStitchPlans, wakeEvaluation = () => cosEvents.emit('stitch:evaluation-prepared'), modelBusy = async () => false, manualPending = async () => true, repoConcurrency = ROSTER_REPO_CONCURRENCY, beginOperation = reserveStitchActivity } = {}) {
   let running = null;
   let evaluationActive = null;
   // The scheduler must not await the minute-spaced browser visits. Ready
@@ -639,6 +654,14 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (running || evaluationActive) return scheduled ? evaluationDeferred('stitch-evaluation-active') : { skip: { reason: 'stitch-evaluation-active', detail: 'Another Stitch check or app evaluation is running.' } };
       // Consume one snapshot. Before the model gets it, check the local grant
       // and exact raw cohort again, never reuse proof for a new generation.
+      let releaseOperation = noopRelease;
+      if (!ready.result.skip) {
+        try { releaseOperation = beginOperation(); }
+        catch (error) {
+          if (!isMaintenanceHold(error)) throw error;
+          return { skip: { reason: 'stitch-evaluation-maintenance', recordExecution: false, detail: maintenanceDetail } };
+        }
+      }
       readyPreparations.delete(appId);
       if (ready.result.skip) return ready.result;
       evaluationActive = grant;
@@ -647,7 +670,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         if (fresh.fingerprint !== (ready.result.rawFingerprint ?? ready.result.fingerprint)) throw problem('Stitch recommendations changed during rank preparation. Run a fresh app evaluation.');
         return ready.result;
       } catch (error) { return await preparationFailure(grant, error); }
-      finally { evaluationActive = null; await changed(); }
+      finally {
+        evaluationActive = null;
+        await releaseOperation();
+        await changed();
+      }
     }
     if (rankPreparation?.grant.appId === appId) {
       if (preflight) rankPreparation.manualOnly = true;
@@ -660,6 +687,12 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (scheduled && lastAt && lastAt + EVALUATION_COOLDOWN_MS > now()) return evaluationDeferred('stitch-evaluation-cooldown', lastAt + EVALUATION_COOLDOWN_MS);
     // Reserve synchronously before the first remote read; if a concurrent
     // manual request arrives, it must not consume or duplicate this read.
+    let releaseOperation;
+    try { releaseOperation = beginOperation(); }
+    catch (error) {
+      if (!isMaintenanceHold(error)) throw error;
+      return preflight ? preparingEvaluation() : { skip: { reason: 'stitch-evaluation-maintenance', recordExecution: false, detail: maintenanceDetail } };
+    }
     evaluationActive = grant;
     let detached = false;
     const stage = { grant, manualOnly: preflight };
@@ -682,6 +715,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             pruneRankPreparations();
             rankPreparation = null;
             evaluationActive = null;
+            await releaseOperation();
             await changed();
             wakeEvaluation();
           }
@@ -707,6 +741,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (!detached) {
         if (rankPreparation === stage) rankPreparation = null;
         evaluationActive = null;
+        await releaseOperation();
         await changed();
         if (stage.manualOnly && !preflight) wakeEvaluation();
       }
@@ -752,6 +787,13 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     const reportId = randomUUID();
     if (!validated || running || evaluationActive) {
       await recordEvaluation(grant, validated ? 'held' : 'invalid', validated ? 'Another Stitch operation was running; no Start was attempted.' : 'Invalid or incomplete decision; no Start was attempted.', [], undefined, reportId);
+      return false;
+    }
+    let releaseOperation;
+    try { releaseOperation = beginOperation(); }
+    catch (error) {
+      if (!isMaintenanceHold(error)) throw error;
+      await recordEvaluation(grant, 'held', maintenanceDetail + ' No Start was attempted.', [], undefined, reportId);
       return false;
     }
     evaluationActive = grant;
@@ -825,6 +867,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     } finally {
       try { await closeBrowserGroup(browserGroup); } finally {
         evaluationActive = null;
+        await releaseOperation();
         await changed();
         wakeEvaluation();
       }
@@ -913,6 +956,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
   }
   async function switchNativeMode(target, config) {
     if (running || evaluationActive) throw problem('Another Stitch operation is running.');
+    const releaseOperation = beginOperation();
     running = { ...target };
     switchingNative = { ...target, workspaceId: config.workspaceId };
     let dispatchAttempted = false;
@@ -958,11 +1002,16 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     } finally {
       switchingNative = null;
       running = null;
+      await releaseOperation();
       await changed();
     }
   }
-  async function run(target, { dryRun = true, scheduled = false, evaluation = null, selection = null, contextStillCurrent = async () => true, browserGroup = null } = {}) {
-    if (running || (evaluationActive && evaluationActive !== evaluation)) throw problem('Another Stitch loop check is running.');
+  async function run(target, { dryRun = true, scheduled = false, evaluation = null, selection = null, contextStillCurrent = async () => true, browserGroup = null } = {}, admittedRelease = null) {
+    if (running || (evaluationActive && evaluationActive !== evaluation)) {
+      if (admittedRelease) await admittedRelease();
+      throw problem('Another Stitch loop check is running.');
+    }
+    const releaseOperation = admittedRelease ?? (evaluation && evaluationActive === evaluation ? noopRelease : beginOperation());
     running = { appId: target.appId, loopId: target.loopId };
     await changed();
     let initial;
@@ -1114,6 +1163,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         if (!browserGroup) await closeBrowserGroup(group);
       } finally {
         running = null;
+        await releaseOperation();
         await changed();
         if (!evaluation) wakeEvaluation();
       }
@@ -1130,7 +1180,10 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     // The HTTP request admits the run, not the entire cohort. The owner can
     // disable or change the saved loop while checks are in progress; every
     // subsequent Start revalidates the revision and current feature grant.
-    run(target, options).catch(() => console.log('⚠️ Stitch browser operation ended; inspect recent activity.'));
+    // Reserve before replying that the detached run was accepted. Holding
+    // maintenance must be visible as a refusal, not a swallowed async failure.
+    const releaseOperation = beginOperation();
+    run(target, options, releaseOperation).catch(() => console.log('⚠️ Stitch browser operation ended; inspect recent activity.'));
     return status();
   }
   async function tick() {
