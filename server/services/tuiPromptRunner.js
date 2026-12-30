@@ -110,11 +110,19 @@ const ONE_SHOT_PROMPT_WORK_EVIDENCE_MS = 2500;
  */
 export async function executeTuiRun(options) {
   const permit = maintenance.admit('tui-run', options.runId, { continuation: true });
-  const lifecycle = { spawned: false, exited: false, cleaned: false,
-    settle() { if (this.cleaned && (!this.spawned || this.exited)) return permit.finish(); } };
+  const lifecycle = { spawned: false, exited: false, cleaned: false, removeImages: null,
+    // Runs when the run has settled and no child is left: Codex may read a staged image late.
+    settle() {
+      if (!this.cleaned || (this.spawned && !this.exited)) return;
+      const removed = this.removeImages?.().catch((err) => {
+        console.error(`❌ TUI run ${options.runId} could not remove its staged images: ${err.code || err.name}`);
+      });
+      return removed ? removed.then(() => permit.finish()) : permit.finish();
+    } };
   try { return await permit.run(() => executeAdmittedTuiRun(options, lifecycle)); }
   catch (err) {
-    if (err.code === 'EXECUTION_OPTIONS_UNSUPPORTED') {
+    // Nothing launched, so no terminal event will settle the run record.
+    if (err.code === 'EXECUTION_OPTIONS_UNSUPPORTED' || err.code === 'INVALID_IMAGE') {
       await finalizeRunRecord({ runId: options.runId, output: '', exitCode: 1, success: false, error: err.message, startTime: Date.now(), reportFailure: false });
     }
     if (lifecycle.spawned) permit.markUnsettled(); throw err; }
@@ -122,7 +130,7 @@ export async function executeTuiRun(options) {
 }
 
 async function executeAdmittedTuiRun(options, maintenanceLifecycle) {
-  const invocation = await prepareInvocation(options);
+  const invocation = await prepareInvocation(options, maintenanceLifecycle);
   if ('failure' in invocation) return invocation.failure;
   return runTuiSession(options, invocation, maintenanceLifecycle, watchTuiSession);
 }

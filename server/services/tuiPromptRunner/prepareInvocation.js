@@ -1,7 +1,7 @@
 /** Prepare the one-shot provider invocation, workspace and wrapped prompt. */
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import { access } from 'node:fs/promises';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { stageCleanImages } from '../../lib/image/imageStaging.js';
 import { runOwnership } from '../../lib/aiToolkit/internal/runOwnership.js';
 import { buildTuiInvocation, DEFAULT_TUI_PROMPT_DELAY_MS } from '../../lib/tuiHandshake.js';
 import { isCodexCommand } from '../../lib/codex.js';
@@ -26,7 +26,7 @@ function buildOneShotTuiArgs(command, args) {
 export async function prepareInvocation({
   runId, provider, prompt, screenshots = [], workspacePath,
   timeout, idleMs, onData, onComplete, reportFailure = true,
-}) {
+}, lifecycle) {
   if (!provider || typeof provider !== 'object') {
     throw new Error('executeTuiRun: provider is required');
   }
@@ -44,14 +44,19 @@ export async function prepareInvocation({
   const invocation = buildTuiInvocation(provider, provider.defaultModel);
   const { command } = invocation;
   const args = buildOneShotTuiArgs(command, invocation.args);
+  // Image paths stay out of the launch log below.
+  const loggedArgs = args.join(' ');
   if (screenshots.length > 0) {
     if (!isCodexCommand(command)) throw new Error('This TUI provider cannot receive image attachments');
-    for (const screenshot of screenshots) {
+    const imagePaths = screenshots.map((screenshot) => {
       if (typeof screenshot !== 'string' || !screenshot) throw new Error('Invalid screenshot path');
-      const imagePath = isAbsolute(screenshot) ? screenshot : resolve(PATHS.screenshots, basename(screenshot));
-      await access(imagePath);
-      args.push('--image', imagePath);
-    }
+      return isAbsolute(screenshot) ? screenshot : resolve(PATHS.screenshots, basename(screenshot));
+    });
+    // The harness gets metadata-free copies, never the originals. Codex reads `--image` itself, so a
+    // folder outside the workspace is fine. The lifecycle owns removal from here, whatever happens next.
+    const staged = await stageCleanImages(imagePaths);
+    lifecycle.removeImages = staged.remove;
+    for (const name of staged.names) args.push('--image', join(staged.dir, name));
   }
   // Keep the harness identity for readiness and recovery even when a separate credential wrapper launches it.
   const { command: spawnCommand, args: spawnArgs, wrapped } = applyCredentialBootstrap(provider, command, args);
@@ -90,7 +95,7 @@ Only the contents of that file will be used as your response, so do not print th
 
 ${prompt}`;
 
-  console.log(`📟 Executing TUI: ${command} ${args.join(' ')} (${wrappedPrompt.length} chars via paste, response→${responseFilePath})`);
+  console.log(`📟 Executing TUI: ${command} ${loggedArgs} (${wrappedPrompt.length} chars via paste, ${screenshots.length} images)`);
 
   return {
     provider, command, args, spawnCommand, spawnArgs, processGroup: needsProcessGroup(wrapped), workingDir,
