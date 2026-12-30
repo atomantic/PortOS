@@ -41,13 +41,11 @@ export const isReservedEvent = (name) => RESERVED_SET.has(name);
 export const DEFAULT_MAX_ATTACHMENTS = 10;
 
 const NodeBuffer = typeof globalThis.Buffer === 'function' ? globalThis.Buffer : null;
-const hasBlob = typeof Blob === 'function';
-const hasFile = typeof File === 'function';
 
 export const isBinary = (value) => value instanceof ArrayBuffer
   || ArrayBuffer.isView(value)
-  || (hasBlob && value instanceof Blob)
-  || (hasFile && value instanceof File);
+  || value instanceof Blob
+  || value instanceof File;
 
 const hasOwn = (object, key) => Object.hasOwn(object, key);
 
@@ -92,7 +90,7 @@ const decodeBase64 = (text) => {
 // Present received binary in the shape the receiving side asked for:
 // 'nodebuffer' (Node default), 'arraybuffer' (browser default) or 'blob'.
 export const mapBinary = (data, binaryType) => {
-  if (binaryType === 'blob') return hasBlob && data instanceof Blob ? data : new Blob([data]);
+  if (binaryType === 'blob') return data instanceof Blob ? data : new Blob([data]);
   if (binaryType === 'arraybuffer' || !NodeBuffer) {
     if (data instanceof ArrayBuffer) return data;
     const view = toUint8(data);
@@ -112,9 +110,9 @@ export const mapBinary = (data, binaryType) => {
 // carries binary frames, otherwise as `b` + base64. A Blob must already have
 // been read into an ArrayBuffer when `supportsBinary` is false.
 export const encodeEnginePacket = ({ type, data }, supportsBinary) => {
-  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data) || (hasBlob && data instanceof Blob)) {
+  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data) || data instanceof Blob) {
     if (supportsBinary) return data;
-    if (hasBlob && data instanceof Blob) throw new TypeError('Blob data must be read before base64 encoding');
+    if (data instanceof Blob) throw new TypeError('Blob data must be read before base64 encoding');
     return `b${encodeBase64(data)}`;
   }
   return ENGINE_TYPES[type] + (data || '');

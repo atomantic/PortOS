@@ -52,11 +52,8 @@ const readVarLen = (view, pos, end) => {
   return { value, next: p };
 };
 
-const textDecoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { fatal: false }) : null;
-const decodeText = (view, pos, len) => {
-  if (!textDecoder) return '';
-  return textDecoder.decode(new Uint8Array(view.buffer, view.byteOffset + pos, len)).trim();
-};
+const textDecoder = new TextDecoder('utf-8', { fatal: false });
+const decodeText = (view, pos, len) => textDecoder.decode(new Uint8Array(view.buffer, view.byteOffset + pos, len)).trim();
 
 /**
  * Parse one MTrk chunk body into raw tick-timed events.
@@ -294,9 +291,9 @@ const varLen = (value) => {
   return out;
 };
 
-const textEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+const textEncoder = new TextEncoder();
 const metaText = (type, text) => {
-  const bytes = textEncoder ? [...textEncoder.encode(String(text))].slice(0, 255) : [];
+  const bytes = [...textEncoder.encode(String(text))].slice(0, 255);
   return [0xff, type, ...varLen(bytes.length), ...bytes];
 };
 

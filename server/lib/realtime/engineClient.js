@@ -77,8 +77,6 @@ const utf8Length = (text) => {
 // Size estimate used to keep one polling POST under the server's maxPayload.
 const byteLength = (data) => (typeof data === 'string' ? utf8Length(data) : Math.ceil((data.byteLength || data.size) * 1.33));
 
-const hasBlob = typeof Blob === 'function';
-
 const createTransportError = (reason, description, context) => {
   const err = new Error(reason);
   err.type = 'TransportError';
@@ -138,7 +136,7 @@ const createTransportBase = (name, opts) => {
 
 // Replace Blobs with their bytes before a text (base64) encoding.
 const readBlobs = (packets) => {
-  if (!hasBlob || !packets.some((packet) => packet.data instanceof Blob)) return packets;
+  if (!packets.some((packet) => packet.data instanceof Blob)) return packets;
   return Promise.all(packets.map(async (packet) => (packet.data instanceof Blob
     ? { ...packet, data: await packet.data.arrayBuffer() }
     : packet)));

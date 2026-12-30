@@ -156,7 +156,7 @@ const BODY_CONSUMERS = ['json', 'text', 'arrayBuffer', 'blob', 'formData', 'byte
  */
 function isBodyless(response) {
   if (response.body != null) return false;
-  if (typeof Response !== 'undefined' && response instanceof Response) return true;
+  if (response instanceof Response) return true;
   return !BODY_CONSUMERS.some((name) => typeof response[name] === 'function');
 }
 
