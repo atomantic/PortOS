@@ -101,6 +101,7 @@ function ServiceCard({
 
   const summary = catalogSummary(service.catalog);
   const slug = serviceRef(service);
+  const panelId = `service-${service.id}-panel`;
   const definition = service.definition;
   const category = serviceCategoryById(classifyServiceCategory(service));
   const readinessCopy = category.id === 'local'
@@ -127,16 +128,20 @@ function ServiceCard({
       className={`min-w-0 bg-port-card border rounded-xl ${open ? 'border-port-accent ring-1 ring-port-accent/40' : 'border-port-border'}`}
     >
       <div className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between">
-        <button
-          type="button"
-          onClick={() => onSelect(open ? null : slug)}
-          aria-expanded={open}
-          className="min-w-0 flex-1 text-left"
-        >
-          <h2 id={`service-${service.id}-title`} className="text-base font-semibold text-white flex flex-wrap items-center gap-2">
-            <Plug className="w-4 h-4 text-port-accent shrink-0" aria-hidden="true" />
-            <span className="truncate">{serviceName(service)}</span>
-            <code className="text-xs font-mono text-gray-500">{slug}</code>
+        <div className="relative min-w-0 flex-1">
+          <h2 id={`service-${service.id}-title`} className="text-base font-semibold text-white">
+            {/* The stretched pseudo-element keeps the whole summary clickable while only phrasing content sits in the button. */}
+            <button
+              type="button"
+              onClick={() => onSelect(open ? null : slug)}
+              aria-expanded={open}
+              aria-controls={open ? panelId : undefined}
+              className="flex w-full flex-wrap items-center gap-2 text-left after:absolute after:inset-0"
+            >
+              <Plug className="w-4 h-4 text-port-accent shrink-0" aria-hidden="true" />
+              <span className="truncate">{serviceName(service)}</span>
+              <code className="text-xs font-mono text-gray-500">{slug}</code>
+            </button>
           </h2>
           <p className="mt-1 text-xs text-gray-400 flex flex-wrap items-center gap-2">
             <span>{definition?.label || service.kind}</span>
@@ -147,7 +152,7 @@ function ServiceCard({
             <Pill tone={readinessCopy.tone} size="xs">{readinessCopy.label}</Pill>
             <span className={CATALOG_TONE_CLASS[summary.tone]}>{summary.text}</span>
           </p>
-        </button>
+        </div>
         <div className="flex flex-col items-start gap-2 shrink-0 sm:items-end">
           <span className="flex items-center gap-2 text-sm text-gray-300">
             <ToggleSwitch
@@ -175,7 +180,7 @@ function ServiceCard({
       </div>
 
       {open && (
-        <div className="space-y-4 border-t border-port-border p-4">
+        <div id={panelId} className="space-y-4 border-t border-port-border p-4">
           {service.readiness === 'needs-trust' && (
             <Banner tone="warning" size="sm">
               Create preset is disabled until you trust this HTTPS origin below and click Save service.

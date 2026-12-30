@@ -87,7 +87,7 @@ export default function ProviderGenerationTab({ formData, setFormData, capabilit
       </FormField>
 
       <div className="border-t border-port-border pt-4 mt-4">
-        <h4 className="text-sm font-medium text-gray-300 mb-3">Context Window</h4>
+        <h3 className="text-sm font-medium text-gray-300 mb-3">Context Window</h3>
         <ClaudeAutoCompactWindow provider={capabilityProvider} formData={formData} setFormData={setFormData} />
         {harnessTarget && (
           <div className="mb-4">
@@ -165,7 +165,7 @@ export default function ProviderGenerationTab({ formData, setFormData, capabilit
 
       {generationControls && (
         <div className="border-t border-port-border pt-4 mt-4">
-          <h4 className="text-sm font-medium text-gray-300 mb-3">Generation Defaults</h4>
+          <h3 className="text-sm font-medium text-gray-300 mb-3">Generation Defaults</h3>
           <p className="text-xs text-gray-500 mb-3">
             Applied to every run this provider starts — HTTP, CLI, and TUI alike. OpenCode wrappers
             receive them as its <code className="text-gray-400">agent.build</code> options; a task can

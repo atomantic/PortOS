@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Grid3x3 } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
+import InfoTooltip from '../ui/InfoTooltip';
 import { serviceReadinessCopy } from '../../lib/providerManagement';
 import { pluralize } from '../../lib/textUtils';
 
@@ -17,8 +18,9 @@ import { pluralize } from '../../lib/textUtils';
  *   - **offered** — compatible, both sides on, service ready: a click opens
  *     the compose flow on that pair ("New preset", prefilled).
  *   - **blocked** — compatible, but a side is switched off or the service
- *     still needs a credential / endpoint. The reason is the cell's title and
- *     accessible name; nothing to click, the fix is on the other two views.
+ *     still needs a credential / endpoint. The reason is the cell's accessible
+ *     name and a tooltip opened by hover, focus or tap; the fix is on the other
+ *     two views.
  *   - **incompatible** — the harness cannot reach that service at all.
  */
 
@@ -38,6 +40,7 @@ const CELL_CLASS = {
   blocked: 'bg-port-warning/15 text-port-warning',
   incompatible: 'text-gray-600',
 };
+const CELL_SIZE = 'h-7 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const CELL_GLYPH = { offered: '●', blocked: '◐', incompatible: '—' };
 
 /**
@@ -101,10 +104,18 @@ export default function ProviderCompatibilityMatrix({ harnesses = [], services =
                             title={name}
                             aria-label={name}
                             onClick={() => onCompose({ harnessId: harness.id, method: harness.modes?.[0] || '', serviceSlug: service.slug })}
-                            className={`inline-flex h-7 w-7 items-center justify-center rounded ${CELL_CLASS.offered}`}
+                            className={`inline-flex ${CELL_SIZE} items-center justify-center rounded ${CELL_CLASS.offered}`}
                           >
                             {CELL_GLYPH.offered}
                           </button>
+                        ) : state === 'blocked' ? (
+                          <InfoTooltip
+                            label={name}
+                            trigger={CELL_GLYPH.blocked}
+                            triggerClassName={`${CELL_SIZE} ${CELL_CLASS.blocked}`}
+                          >
+                            {reason}
+                          </InfoTooltip>
                         ) : (
                           <span
                             role="img"
@@ -122,7 +133,7 @@ export default function ProviderCompatibilityMatrix({ harnesses = [], services =
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11px] text-gray-500">● offered — click for a new preset · ◐ compatible but blocked (hover for why) · — not reachable</p>
+          <p className="mt-2 text-[11px] text-gray-500">● offered — click for a new preset · ◐ compatible but blocked (select or focus for why) · — not reachable</p>
         </div>
       )}
     </CollapsibleSection>
