@@ -1,5 +1,7 @@
 /** Shared limits and render dependencies for a visual commission's optional cast, sets and props. */
 
+import { LOOM_LIMITS } from '../fableLoom/fableLoomLimits.js';
+
 // Queueable providers with a selectable catalog of renderer models.
 export const COMMISSION_IMAGE_MODEL_MODES = ['local', 'fal', 'runway', 'google', 'higgsfield'];
 export const COMMISSION_VIDEO_MODEL_MODES = [...COMMISSION_IMAGE_MODEL_MODES, 'vivix'];
@@ -42,6 +44,15 @@ export function productionIssue(production, { targetAbility, sketchSet, universe
 // The server expands counts before planning. Step ids refer to those stable slots, including on re-plan.
 export const sheetStepId = index => `sheet-${index + 1}`;
 
+// The image renderer picked for a step. Null follows the install's image defaults.
+export function imageStepPin(project, stepId) {
+  const production = project.commissionProduction;
+  const subject = production?.subjects.find((s, index) => s.sheet && stepId === sheetStepId(index));
+  if (!production || (!subject && stepId !== OPENING_FRAME)) return project.renderBackend?.image ?? null;
+  const pin = subject?.type === 'character' && production.castSheets ? production.castSheets : production.references;
+  return pin && pin.mode !== 'auto' ? pin : null;
+}
+
 export function productionReferenceIds(production) {
   if (!production) return [];
   const ids = production.subjects.flatMap((subject, index) => subject.sheet ? [sheetStepId(index)] : []);
@@ -51,15 +62,16 @@ export function productionReferenceIds(production) {
 
 // A project starts with one or more real renders. Every choice has a specific
 // native writer and route. No paths or action names come from model output.
+// `draftMax` is the size of the project field that stores the draft. A manuscript has none.
 export const COMMISSION_DESTINATIONS = Object.freeze({
   film: { label: 'Film project', ability: 'video', path: '/film/', draft: 'Write the opening shot as present-tense screenplay action. Omit headings and production markup.', outcome: 'A screenplay with the clip as its first take.' },
-  'music-video-project': { label: 'Music Video project', ability: 'video', path: '/music-video/', draft: 'Write a music video treatment connecting the visual motif, action and rhythm.', outcome: 'A treatment, cast and rendered media pool. Pick a saved track here or add the song in Music Video.' },
+  'music-video-project': { label: 'Music Video project', ability: 'video', path: '/music-video/', draftMax: 8000, draft: 'Write a music video treatment connecting the visual motif, action and rhythm.', outcome: 'A treatment, cast and rendered media pool. Pick a saved track here or add the song in Music Video.' },
   storyboard: { label: 'Storyboard', ability: 'image', path: '/storyboards/', outcome: 'Each finished image becomes a panel in order.' },
   'image-to-3d': { label: '3D model', ability: 'image', path: '/3d/', single: true, outcome: 'Render one isolated subject, then start local 3D generation from that image.' },
   'blender-model': { label: 'Blender model project', ability: 'image', path: '/3d/blender/', outcome: 'A Blender modeling brief with the generated images as references.' },
   'mood-board': { label: 'Mood board', ability: 'image', path: '/mood-boards/', outcome: 'A new board of rendered visual studies, separate from the source board.' },
   story: { label: 'Short story', ability: 'image', path: '/writers-room/works/', single: true, draft: 'Write the complete short story. Render its cover.', outcome: 'A first draft in Writers Room and a cover image.' },
-  loom: { label: 'FableLoom project', ability: 'image', path: '/fableloom/', single: true, draft: 'Write an interactive story premise, including the first consequential choice and its branches.', outcome: 'An interactive story premise and a visual study.' },
+  loom: { label: 'FableLoom project', ability: 'image', path: '/fableloom/', single: true, draftMax: LOOM_LIMITS.PREMISE_MAX, draft: 'Write an interactive story premise, including the first consequential choice and its branches.', outcome: 'An interactive story premise and a visual study.' },
   tarot: { label: 'Tarot deck', ability: 'image', path: '/decks/', outcome: 'A new tarot deck with art for the first cards.' },
   playing: { label: 'Playing cards', ability: 'image', path: '/decks/', outcome: 'A new playing deck with art for the first cards.' },
 });

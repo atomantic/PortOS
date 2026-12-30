@@ -63,7 +63,7 @@ export async function resolveCommissionProduction(commission, styleSource) {
     if (seen.has(ingredientId)) refuse('Two selections now refer to the same catalog entry. Remove one in the commission.');
     seen.add(ingredientId);
     return [{
-      ...subject, ingredientId, name: card.name, description: payloadSnippet(card.payload, card.type, 1200),
+      ...subject, ingredientId, name: card.name, description: payloadSnippet(card.payload, card.type, Infinity),
       thumbnail: card.thumbnailKey || null,
     }];
   });
