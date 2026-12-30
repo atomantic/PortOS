@@ -120,13 +120,24 @@ export async function enrichAppsWithQuality(apps, deps = {}) {
     collectAppsQualityBatch(apps, 30, deps).catch(() => null),
     Promise.all(apps.map(app => (deps.resolveApplicability ? deps.resolveApplicability(app).catch(() => ({})) : {}))),
   ]);
+  const rowsByApp = new Map();
+  if (result) {
+    for (const row of result.rows) {
+      let list = rowsByApp.get(row.app_id);
+      if (!list) {
+        list = [];
+        rowsByApp.set(row.app_id, list);
+      }
+      list.push(qualityRecord(row));
+    }
+  }
   const failedPeerPull = { records: [], federation: { failed: true } };
   return apps.map((app, index) => {
     const peerQuality = shared?.[index] || failedPeerPull;
     const inapplicable = applicability[index];
     return { ...app,
       quality: result ? { ...summarizeAppQuality(dailyQualityRecords([
-        ...result.rows.filter(row => row.app_id === app.id).map(qualityRecord),
+        ...(rowsByApp.get(app.id) || []),
         ...peerQuality.records, ...releases[index],
       ]), now, { inapplicable }), federation: peerQuality.federation }
         : { ...summarizeAppQuality(), unavailable: true },
