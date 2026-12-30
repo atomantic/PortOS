@@ -1,8 +1,9 @@
+import { performance } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
 import { analyzePcm } from './audioAnalysis.js';
 import { fitSchedule, joinGains } from './musicFitJoin.js';
 import { RATE, noise, score } from '../test/musicFitFixtures.js';
-import { planMusicFit } from './musicFitPlan.js';
+import { bestLag, planMusicFit } from './musicFitPlan.js';
 
 const plan = (samples, over = {}) => planMusicFit({
   samples, sampleRate: RATE, analysis: analyzePcm(samples, RATE), range: { startSec: 0, endSec: samples.length / RATE },
@@ -72,6 +73,95 @@ describe('planMusicFit', () => {
   it('refuses an analysis whose beat grid is not trusted', () => {
     const analysis = { ...analyzePcm(groove, RATE), gridDecision: 'ignore', gridReason: 'Tempo is not steady' };
     expect(plan(groove, { analysis }).refusal).toMatchObject({ code: 'MUSIC_FIT_NO_BEAT', message: expect.stringContaining('tempo is not steady') });
+  });
+
+  it('plans a 120-second score fixture in under 500 ms', () => {
+    const longScore = score({ sec: 120, rate: RATE });
+    const analysis = analyzePcm(longScore, RATE);
+    const request = {
+      samples: longScore, sampleRate: RATE, analysis,
+      range: { startSec: 0, endSec: longScore.length / RATE },
+      targetSec: 96, protect: { startSec: 4, endSec: 4 }, fadeSec: 0.06,
+    };
+    const start = performance.now();
+    const result = planMusicFit(request);
+    const elapsedMs = performance.now() - start;
+    expect(result.seams?.length).toBeGreaterThan(0);
+    expect(elapsedMs).toBeLessThan(500);
+  });
+});
+
+function referenceBestLag(samples, a, b, half, reach) {
+  let best = { lag: 0, correlation: -1 };
+  for (let lag = -reach; lag <= reach; lag++) {
+    let dot = 0;
+    let powerA = 0;
+    let powerB = 0;
+    for (let i = -half; i < half; i++) {
+      const x = samples[a + i] ?? 0;
+      const y = samples[b + lag + i] ?? 0;
+      dot += x * y;
+      powerA += x * x;
+      powerB += y * y;
+    }
+    const correlation = powerA && powerB ? dot / Math.sqrt(powerA * powerB) : 0;
+    if (correlation > best.correlation) best = { lag: lag || 0, correlation };
+  }
+  return best;
+}
+
+describe('bestLag', () => {
+  it('matches the brute-force reference on synthetic and noisy audio', () => {
+    const hiss = noise(42);
+    const noisy = groove.map((sample) => sample + hiss() * 0.12);
+    const half = 128;
+    const reach = 45;
+    const scratch = {};
+    const cases = [
+      [groove, Math.round(6 * RATE), Math.round(14 * RATE)],
+      [groove, Math.round(6 * RATE), Math.round(14 * RATE) + 17],
+      [groove, Math.round(8.5 * RATE), Math.round(16.5 * RATE) - 23],
+      [noisy, Math.round(6 * RATE), Math.round(14 * RATE) + 11],
+      [noisy, Math.round(10 * RATE), Math.round(18 * RATE) - 31],
+    ];
+    for (const [samples, a, b] of cases) {
+      const expected = referenceBestLag(samples, a, b, half, reach);
+      const actual = bestLag(samples, a, b, half, reach, scratch);
+      expect(actual.lag).toBe(expected.lag);
+      expect(Math.abs(actual.correlation - expected.correlation)).toBeLessThan(1e-12);
+    }
+  });
+
+  it('handles zero-energy windows, boundary-clipped indices, and reach = 0 identically to brute force', () => {
+    const hiss = noise(7);
+    const clip = Float32Array.from({ length: 400 }, () => hiss() * 0.5);
+    const silent = new Float32Array(400);
+    const halfSilent = Float32Array.from({ length: 400 }, (_, i) => (i < 160 ? hiss() * 0.5 : 0));
+
+    const edgeCases = [
+      // Zero-energy windows (both silent, silent reference, silent search, partially silent search)
+      [silent, 200, 200, 32, 12],
+      [halfSilent, 300, 60, 32, 12],
+      [halfSilent, 60, 300, 32, 12],
+      [halfSilent, 60, 160, 32, 40],
+      // Boundary-clipped near 0 and samples.length, plus completely out-of-bounds
+      [clip, 5, 10, 32, 20],
+      [clip, 0, 0, 32, 16],
+      [clip, clip.length - 4, clip.length - 8, 32, 20],
+      [clip, -100, 100, 16, 8],
+      [clip, 100, clip.length + 100, 16, 8],
+      // reach = 0
+      [clip, 120, 120, 32, 0],
+      [clip, 120, 180, 32, 0],
+      [silent, 120, 180, 32, 0],
+    ];
+    const scratch = {};
+    for (const [samples, a, b, half, reach] of edgeCases) {
+      const expected = referenceBestLag(samples, a, b, half, reach);
+      const actual = bestLag(samples, a, b, half, reach, scratch);
+      expect(actual.lag).toBe(expected.lag);
+      expect(Math.abs(actual.correlation - expected.correlation)).toBeLessThan(1e-12);
+    }
   });
 });
 

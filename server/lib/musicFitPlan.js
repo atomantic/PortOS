@@ -5,6 +5,7 @@
  * alike, and everything inside the protected start and end stays. Nothing is stretched, pitched or repeated. When no pair
  * of beats gives the asked length or none sounds alike, the answer is a refusal with its reason, never a poor fit.
  */
+import { fftInPlace, fftPlan } from './audioBeatDsp.js';
 import { visitPitches } from './audioChroma.js';
 import { MUSIC_FIT_EARLY_SEC, MUSIC_FIT_LATE_SEC } from './musicFitJoin.js';
 import { clamp, cosineSimilarity } from './vectorMath.js';
@@ -79,10 +80,99 @@ function correlationAt(samples, a, b, half) {
   return powerA && powerB ? dot / Math.sqrt(powerA * powerB) : 0;
 }
 
-function bestLag(samples, a, b, half, reach) {
+function ensureLagScratch(scratch, n) {
+  if (scratch && scratch.size === n) return scratch;
+  const buffers = {
+    size: n,
+    aReal: new Float64Array(n),
+    aImag: new Float64Array(n),
+    bReal: new Float64Array(n),
+    bImag: new Float64Array(n),
+    prefix: new Float64Array(n + 1),
+  };
+  if (scratch) Object.assign(scratch, buffers);
+  return buffers;
+}
+
+/** Best lag in `[-reach, +reach]` by normalized cross-correlation over `half` samples either side of `a` and `b + lag`. */
+export function bestLag(samples, a, b, half, reach, scratch = null) {
+  if (reach < 0) return { lag: 0, correlation: -1 };
+  if (half <= 0) return { lag: -reach, correlation: 0 };
+  if (reach === 0) {
+    const correlation = correlationAt(samples, a, b, half);
+    return correlation > -1 ? { lag: 0, correlation } : { lag: 0, correlation: -1 };
+  }
+
+  const w = 2 * half;
+  const m = w + 2 * reach;
+  const aStart = a - half;
+  const kStart = Math.max(0, -aStart);
+  const kEnd = Math.min(w, samples.length - aStart);
+  if (kStart >= kEnd) return { lag: -reach, correlation: 0 };
+
+  const bStart = b - half - reach;
+  const mStart = Math.max(0, -bStart);
+  const mEnd = Math.min(m, samples.length - bStart);
+  if (mStart >= mEnd) return { lag: -reach, correlation: 0 };
+
+  let n = 2;
+  const minLen = w + m - 1;
+  while (n < minLen) n *= 2;
+
+  const { aReal, aImag, bReal, bImag, prefix } = ensureLagScratch(scratch, n);
+
+  let powerA = 0;
+  if (kStart > 0) aReal.fill(0, 0, kStart);
+  for (let k = kStart; k < kEnd; k++) {
+    const x = samples[aStart + k];
+    aReal[k] = x;
+    powerA += x * x;
+  }
+  if (powerA === 0) return { lag: -reach, correlation: 0 };
+  if (kEnd < n) aReal.fill(0, kEnd, n);
+  aImag.fill(0, 0, n);
+
+  let sumSq = 0;
+  if (mStart > 0) {
+    bReal.fill(0, 0, mStart);
+    prefix.fill(0, 0, mStart + 1);
+  } else {
+    prefix[0] = 0;
+  }
+  for (let j = mStart; j < mEnd; j++) {
+    const y = samples[bStart + j];
+    bReal[j] = y;
+    sumSq += y * y;
+    prefix[j + 1] = sumSq;
+  }
+  if (sumSq === 0) return { lag: -reach, correlation: 0 };
+  if (mEnd < m) prefix.fill(sumSq, mEnd + 1, m + 1);
+  if (mEnd < n) bReal.fill(0, mEnd, n);
+  bImag.fill(0, 0, n);
+
+  const plan = fftPlan(n);
+  fftInPlace(aReal, aImag, plan);
+  fftInPlace(bReal, bImag, plan);
+
+  // Conjugated cross-power spectrum conj(Y_hat * conj(X_hat)) = X_hat * conj(Y_hat)
+  // so a forward FFT followed by 1 / n scaling yields the linear cross-correlation.
+  for (let i = 0; i < n; i++) {
+    const ar = aReal[i];
+    const ai = aImag[i];
+    const br = bReal[i];
+    const bi = bImag[i];
+    aReal[i] = ar * br + ai * bi;
+    aImag[i] = ai * br - ar * bi;
+  }
+  fftInPlace(aReal, aImag, plan);
+
+  const invN = 1 / n;
+  const sqrtPowerA = Math.sqrt(powerA);
   let best = { lag: 0, correlation: -1 };
   for (let lag = -reach; lag <= reach; lag++) {
-    const correlation = correlationAt(samples, a, b + lag, half);
+    const shift = lag + reach;
+    const powerB = prefix[shift + w] - prefix[shift];
+    const correlation = powerB > 0 ? (aReal[shift] * invN) / (sqrtPowerA * Math.sqrt(powerB)) : 0;
     if (correlation > best.correlation) best = { lag, correlation };
   }
   return best;
@@ -116,7 +206,7 @@ function checkRequest({ range, targetSec, protect, fadeSec }) {
 }
 
 /** Judge one pair on the audio. Null when it does not sound alike, or its exact length falls outside the tolerance. */
-function measureSeam(pair, { samples, sampleRate, range, targetSec, protect, fadeSec, barSec }) {
+function measureSeam(pair, { samples, sampleRate, range, targetSec, protect, fadeSec, barSec, lagScratch }) {
   const index = (sec) => Math.round(sec * sampleRate);
   const reach = Math.min(barSec, range.endSec - pair.b);
   const after = (sec) => [index(sec), Math.min(samples.length, index(sec + reach))];
@@ -127,7 +217,7 @@ function measureSeam(pair, { samples, sampleRate, range, targetSec, protect, fad
   const harmony = harmonyMatch(pitchClasses(samples, sampleRate, ...after(pair.a)), pitchClasses(samples, sampleRate, ...after(pair.b)));
   if (Math.abs(levelDb) > MAX_LEVEL_STEP_DB || (harmony != null && harmony < MIN_HARMONY_MATCH)) return null;
 
-  const { lag, correlation } = bestLag(samples, index(pair.a), index(pair.b), index(0.2), index(BEAT_SLACK_SEC));
+  const { lag, correlation } = bestLag(samples, index(pair.a), index(pair.b), index(0.2), index(BEAT_SLACK_SEC), lagScratch);
   const lead = fadeSec / 2 + BEFORE_BEAT_SEC;
   const outSec = snap(pair.a - lead);
   const inSec = snap(pair.b - lead + (correlation > SAME_RECORDING ? lag / sampleRate : 0));
@@ -188,7 +278,7 @@ export function planMusicFit({ samples, sampleRate, analysis, range: asked, targ
   }
 
   const barSec = clamp(240 / bpm, 1, 4);
-  const context = { samples, sampleRate, range, targetSec, protect, fadeSec, barSec };
+  const context = { samples, sampleRate, range, targetSec, protect, fadeSec, barSec, lagScratch: {} };
   const seams = pairs
     .map((pair) => ({ ...pair, envelope: envelopeMatch(features.envelopes, pair.a, pair.b, barSec, range) }))
     .filter((pair) => pair.envelope >= MIN_ENVELOPE_MATCH)
