@@ -563,15 +563,17 @@ export async function syncJiraXP() {
 
   const { saved, result } = await mutateCharacter((character) => {
     character.syncedJiraTickets ??= [];
+    const syncedTicketSet = new Set(character.syncedJiraTickets);
     let totalXP = 0;
     let ticketCount = 0;
     for (const ticket of doneTickets) {
-      if (character.syncedJiraTickets.includes(ticket.key)) continue;
+      if (syncedTicketSet.has(ticket.key)) continue;
 
       const xp = (ticket.storyPoints || 1) * 50;
       character.xp += xp;
       totalXP += xp;
       ticketCount++;
+      syncedTicketSet.add(ticket.key);
       character.syncedJiraTickets.push(ticket.key);
       character.events.push(createEvent('xp', `JIRA ${ticket.key}: ${ticket.summary} (${ticket.storyPoints || 0} pts)`, { xp }));
     }
@@ -589,15 +591,17 @@ export async function syncTaskXP() {
 
   const { saved, result } = await mutateCharacter((character) => {
     character.syncedTaskIds ??= [];
+    const syncedTaskIdSet = new Set(character.syncedTaskIds);
     let totalXP = 0;
     let taskCount = 0;
     for (const task of completed) {
-      if (character.syncedTaskIds.includes(task.id)) continue;
+      if (syncedTaskIdSet.has(task.id)) continue;
 
       const xp = 25;
       character.xp += xp;
       totalXP += xp;
       taskCount++;
+      syncedTaskIdSet.add(task.id);
       character.syncedTaskIds.push(task.id);
       character.events.push(createEvent('xp', `Task: ${task.title || task.description || task.id}`, { xp }));
     }

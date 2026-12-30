@@ -760,5 +760,83 @@ describe('Character mutation queue (#9817)', () => {
       expect(store.value.name).toBe('Edited');
       expect(store.value.syncedJiraTickets.sort()).toEqual(['PRJ-1', 'PRJ-2']);
     });
+
+    it('syncTaskXP deduplicates duplicate task IDs within a single batch', async () => {
+      store.tasks.completed = [
+        { source: 'user', id: 'dup-1', description: 'First copy' },
+        { source: 'user', id: 'dup-1', description: 'Second copy' },
+        { source: 'internal', id: 'dup-2', description: 'Unique task' },
+        { source: 'internal', id: 'dup-1', description: 'Third copy' },
+      ];
+      const eventsBefore = store.value.events.length;
+      const result = await characterService.syncTaskXP();
+
+      expect(result.synced).toBe(2);
+      expect(result.xpGained).toBe(50);
+      expect(store.value.syncedTaskIds).toEqual(['dup-1', 'dup-2']);
+      expect(store.value.events).toHaveLength(eventsBefore + 2);
+    });
+
+    it('syncJiraXP deduplicates duplicate ticket keys within a single batch', async () => {
+      store.jira = {
+        instances: { main: {} },
+        projects: [{ key: 'PRJ' }],
+        tickets: [
+          { key: 'PRJ-10', summary: 'First copy', status: 'Done', storyPoints: 2 },
+          { key: 'PRJ-10', summary: 'Duplicate copy', status: 'Done', storyPoints: 2 },
+          { key: 'PRJ-11', summary: 'Unique ticket', statusCategory: 'Done' },
+          { key: 'PRJ-10', summary: 'Third copy', statusCategory: 'Done', storyPoints: 2 },
+        ],
+        beforeTickets: null,
+      };
+      const eventsBefore = store.value.events.length;
+      const result = await characterService.syncJiraXP();
+
+      expect(result.synced).toBe(2);
+      expect(result.xpGained).toBe(150);
+      expect(store.value.syncedJiraTickets).toEqual(['PRJ-10', 'PRJ-11']);
+      expect(store.value.events).toHaveLength(eventsBefore + 2);
+    });
+
+    it('syncTaskXP and syncJiraXP initialize missing synced arrays on legacy records', async () => {
+      delete store.value.syncedTaskIds;
+      delete store.value.syncedJiraTickets;
+
+      store.tasks.completed = [{ source: 'user', id: 'legacy-t1', description: 'Legacy task' }];
+      const taskResult = await characterService.syncTaskXP();
+      expect(taskResult.synced).toBe(1);
+      expect(taskResult.xpGained).toBe(25);
+      expect(store.value.syncedTaskIds).toEqual(['legacy-t1']);
+
+      store.jira = {
+        instances: { main: {} },
+        projects: [{ key: 'LEG' }],
+        tickets: [{ key: 'LEG-1', summary: 'Legacy ticket', status: 'Done' }],
+        beforeTickets: null,
+      };
+      const jiraResult = await characterService.syncJiraXP();
+      expect(jiraResult.synced).toBe(1);
+      expect(jiraResult.xpGained).toBe(50);
+      expect(store.value.syncedJiraTickets).toEqual(['LEG-1']);
+    });
+
+    it('syncTaskXP handles steady-state sync with 10,000 already-synced tasks', async () => {
+      const count = 10_000;
+      const ids = Array.from({ length: count }, (_, i) => `task-${i}`);
+      store.value.syncedTaskIds = [...ids];
+      store.tasks.completed = ids.map((id) => ({ source: 'user', id, description: id }));
+
+      const steadyResult = await characterService.syncTaskXP();
+      expect(steadyResult.synced).toBe(0);
+      expect(steadyResult.xpGained).toBe(0);
+      expect(store.value.syncedTaskIds).toHaveLength(count);
+
+      store.tasks.completed.push({ source: 'user', id: 'task-new', description: 'New task' });
+      const incrementalResult = await characterService.syncTaskXP();
+      expect(incrementalResult.synced).toBe(1);
+      expect(incrementalResult.xpGained).toBe(25);
+      expect(store.value.syncedTaskIds).toHaveLength(count + 1);
+      expect(store.value.syncedTaskIds[count]).toBe('task-new');
+    });
   });
 });
