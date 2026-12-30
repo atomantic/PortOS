@@ -30,8 +30,8 @@ async function ensureProviderPage(accountType) {
   // If already on the mail page (not auth), we're good
   if (!isAuthPage(page)) {
     if (isProviderUrl(accountType, page.url)) return page;
-    console.log(`📧 ${accountType} tab is on another site — not acting on it`);
-    throw new ServerError(`The ${accountType} browser tab is on another site — open ${accountType} in the PortOS browser and retry`, {
+    console.log(`📧 ${accountType} tab is not showing ${accountType} — not acting on it`);
+    throw new ServerError(`The browser tab is not showing ${accountType} — open ${accountType} in the PortOS browser and retry`, {
       status: 503, code: 'BROWSER_TAB_UNAVAILABLE'
     });
   }
