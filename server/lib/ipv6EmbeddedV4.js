@@ -16,25 +16,63 @@ const EMBEDDED_V4_PREFIXES = new Set([
   '64:ff9b:0:0:0:0', // NAT64 well-known prefix (64:ff9b::/96)
 ]);
 
+const formatIPv4 = (a, b, c, d) => `${a}.${b}.${c}.${d}`;
+
 /**
- * Decode the IPv4 address carried by an IPv6 literal in one of the /96
- * embedded-IPv4 forms above, NAT64 local-use (`64:ff9b:1::/48`, last 32 bits),
- * or 6to4 (`2002::/16`, right after the prefix). Returns the dotted-decimal
- * IPv4 string, or `null` when `address` is not a matching IPv6 literal.
+ * Decode all candidate IPv4 addresses that an IPv6 literal could carry under
+ * IPv4-mapped (`::ffff:0:0/96`), IPv4-compatible (`::/96`), SIIT
+ * (`::ffff:0:0:0/96`), NAT64 well-known (`64:ff9b::/96`), NAT64 local-use
+ * (`64:ff9b:1::/48`, RFC 8215 / RFC 6052 §2.2), or 6to4 (`2002::/16`).
+ *
+ * Because `64:ff9b:1::/48` allows local networks to choose any RFC 6052 prefix
+ * length within `/48` (`/48`, `/56`, `/64`, or `/96`), callers cannot know the
+ * network's prefix length from the address alone; we conservatively return all
+ * valid RFC 6052 interpretations (checking the reserved zero `u` octet at byte
+ * 8 for `/48`, `/56`, and `/64`) so guards never misread a translated metadata
+ * or private address as a safe IP.
+ *
+ * Zone-qualified inputs (containing `%`) and non-IPv6 inputs fail closed and
+ * return `[]` without throwing.
  */
-export function embeddedIPv4(address) {
-  if (typeof address !== 'string' || isIP(address) !== 6) return null;
+export function embeddedIPv4Candidates(address) {
+  if (typeof address !== 'string' || address.includes('%') || isIP(address) !== 6) return [];
   // Normalize via WHATWG URL so dotted-decimal tails, uppercase hex, and
   // leading zeros become compressed lowercase hex hextets.
-  const canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
+  let canonical;
+  try {
+    canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
+  } catch {
+    return [];
+  }
   const [head, tail] = canonical.split('::').map((side) => (side ? side.split(':') : []));
   const words = tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
-  const is6to4 = words[0] === '2002';
-  const isNat64Local = words[0] === '64' && words[1] === 'ff9b' && words[2] === '1';
-  if (!is6to4 && !isNat64Local && !EMBEDDED_V4_PREFIXES.has(words.slice(0, 6).join(':'))) return null;
-  const at = is6to4 ? 1 : 6;
-  return words.slice(at, at + 2).flatMap((word) => {
+  const bytes = words.flatMap((word) => {
     const value = parseInt(word, 16);
     return [value >> 8, value & 255];
-  }).join('.');
+  });
+
+  if (words[0] === '2002') {
+    return [formatIPv4(bytes[2], bytes[3], bytes[4], bytes[5])];
+  }
+
+  if (EMBEDDED_V4_PREFIXES.has(words.slice(0, 6).join(':'))) {
+    return [formatIPv4(bytes[12], bytes[13], bytes[14], bytes[15])];
+  }
+
+  // RFC 8215 local-use NAT64 prefix (64:ff9b:1::/48): conservatively evaluate
+  // all RFC 6052 §2.2 prefix lengths valid within /48 (/96, and when the
+  // reserved `u` octet at byte 8 is zero, /64, /56, and /48).
+  if (words[0] === '64' && words[1] === 'ff9b' && words[2] === '1') {
+    const candidates = [formatIPv4(bytes[12], bytes[13], bytes[14], bytes[15])]; // /96
+    if (bytes[8] === 0) {
+      candidates.push(
+        formatIPv4(bytes[9], bytes[10], bytes[11], bytes[12]), // /64: prefix(64) | u(0) | v4(32) | suffix(24)
+        formatIPv4(bytes[7], bytes[9], bytes[10], bytes[11]), // /56: prefix(56) | v4[0] | u(0) | v4[1..3] | suffix(32)
+        formatIPv4(bytes[6], bytes[7], bytes[9], bytes[10]), // /48: prefix(48) | v4[0..1] | u(0) | v4[2..3] | suffix(40)
+      );
+    }
+    return Array.from(new Set(candidates));
+  }
+
+  return [];
 }

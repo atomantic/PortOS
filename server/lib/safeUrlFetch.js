@@ -27,7 +27,7 @@ import dns from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { ServerError } from './errorHandler.js';
 import { awaitWithAbort } from './abortTimeout.js';
-import { embeddedIPv4 } from './ipv6EmbeddedV4.js';
+import { embeddedIPv4Candidates } from './ipv6EmbeddedV4.js';
 import { pinnedHttpRequest } from './pinnedHttpRequest.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -49,7 +49,7 @@ function canonicalHost(host) {
 // (Alibaba 100.100.100.200, AWS IPv6 IMDS fd00:ec2::254 — see inline note),
 // and the unspecified address — in plain IPv4, IPv6, IPv4-mapped-IPv6
 // (`::ffff:127.0.0.1` → WHATWG-hex `::ffff:7f00:1`), AND the other forms
-// `embeddedIPv4` decodes, so the guard can't be bypassed by embedding a blocked
+// `embeddedIPv4Candidates` decodes, so the guard can't be bypassed by embedding a blocked
 // v4 address inside an IPv6 literal. A trailing
 // FQDN dot (`localhost.`, `127.0.0.1.`) is stripped first since resolvers treat
 // it as equivalent. NOTE: decimal / hex / octal / shorthand IPv4 (`2130706433`,
@@ -79,9 +79,9 @@ export const isBlockedIngestHost = (host) => {
   if (h.includes(':') && /^fe[89ab][0-9a-f]?:/i.test(h)) return true;
   const v4Blocked = (ip) => /^127\./.test(ip) || /^169\.254\./.test(ip) || ip === '0.0.0.0' || ip === '100.100.100.200';
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return v4Blocked(h);
-  // A blocked v4 address embedded in an IPv6 literal.
-  const embeddedV4 = embeddedIPv4(h);
-  if (embeddedV4) return v4Blocked(embeddedV4);
+  // A blocked v4 address embedded in an IPv6 literal (conservatively checking
+  // all RFC 6052 prefix-length candidates for local-use NAT64 64:ff9b:1::/48).
+  if (embeddedIPv4Candidates(h).some(v4Blocked)) return true;
   return false;
 };
 
@@ -111,8 +111,8 @@ export function isPrivateAddress(ip) {
   if (family === 6) {
     if (literal === '::1' || literal === '::') return true;
     // A private v4 embedded in an IPv6 literal can't slip past: decode and re-check as IPv4.
-    const embeddedV4 = embeddedIPv4(literal);
-    if (embeddedV4) return isPrivateAddress(embeddedV4);
+    const embeddedV4s = embeddedIPv4Candidates(literal);
+    if (embeddedV4s.length > 0) return embeddedV4s.some(isPrivateAddress);
     const firstWord = parseInt(literal.split(':')[0], 16); // NaN for a leading `::`
     return (firstWord & 0xfe00) === 0xfc00 // ULA fc00::/7
       || (firstWord & 0xffc0) === 0xfe80; // link-local fe80::/10
