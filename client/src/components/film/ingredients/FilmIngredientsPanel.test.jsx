@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { draft, open, pushSocket, pushWorkChanged, savedWork, settleFilm } from '../../../test/filmPageMocks.jsx';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { allDraftsLink, cabinLine, draft, open, pushSocket, pushWorkChanged, rehearseButton, savedWork, settleFilm, stepShot } from '../../../test/filmPageMocks.jsx';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from '../../../lib/router/index.js';
+import Film from '../../../pages/Film.jsx';
 import { getFilmIngredients, rateFilmIngredient } from '../../../services/apiFilm.js';
-import { saveWritersRoomDraft } from '../../../services/apiWritersRoom.js';
+import { getWritersRoomWork, saveWritersRoomDraft } from '../../../services/apiWritersRoom.js';
 
 vi.mock('../../../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: vi.fn() }));
 
@@ -22,6 +24,7 @@ const start = async (query = '') => {
 };
 const filter = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const press = name => fireEvent.click(screen.getByRole('button', { name }));
+const ingredientsPane = () => within(screen.getByRole('tabpanel', { name: 'Ingredients' }));
 const grid = () => within(screen.getByRole('list', { name: 'Film ingredients' }));
 const cards = () => grid().getAllByRole('button', { name: /^Preview / }).map(button => button.getAttribute('aria-label'));
 
@@ -187,7 +190,131 @@ describe('Film ingredients', () => {
       fireEvent.click(within(await screen.findByRole('dialog', { name: 'Night' })).getByRole('button', { name: 'Shot 2 · Used' }));
       await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
       expect(screen.queryByRole('dialog', { name: 'Night' })).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: /Ingredients/ }));
+      expect(await ingredientsPane().findByLabelText('Media type')).toHaveValue('clips');
+      expect(cards()).toEqual(['Preview Boat', 'Preview Night', 'Preview Tide']);
     } finally { width.mockRestore(); }
+  });
+
+  it('preserves Ingredients filters, search text, and router state across shot and script navigation', async () => {
+    open({
+      pathname: '/film/example/shot/pier',
+      search: '?panel=ingredients&kind=clips&usage=unused&tag=raw&q=tide',
+      state: { filmLibrary: '?status=draft' },
+    }, film);
+    await settleFilm();
+    await ingredientsPane().findByLabelText('Media type');
+    expect(cards()).toEqual(['Preview Tide']);
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+
+    stepShot('next');
+    await waitFor(() => expect(screen.getByRole('button', { name: /cabin ·/ })).toHaveAttribute('aria-current', 'true'));
+    expect(ingredientsPane().getByLabelText('Media type')).toHaveValue('clips');
+    expect(ingredientsPane().getByLabelText('Usage in open draft')).toHaveValue('unused');
+    expect(ingredientsPane().getByLabelText('Tag')).toHaveValue('raw');
+    expect(ingredientsPane().getByLabelText('Search ingredients')).toHaveValue('tide');
+    expect(cards()).toEqual(['Preview Tide']);
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read & edit script' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Script/ })).toHaveAttribute('aria-selected', 'true'));
+    fireEvent.click(rehearseButton());
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(cabinLine()).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: /Ingredients/ }));
+    expect(await ingredientsPane().findByLabelText('Media type')).toHaveValue('clips');
+    expect(ingredientsPane().getByLabelText('Usage in open draft')).toHaveValue('unused');
+    expect(ingredientsPane().getByLabelText('Tag')).toHaveValue('raw');
+    expect(ingredientsPane().getByLabelText('Search ingredients')).toHaveValue('tide');
+    expect(cards()).toEqual(['Preview Tide']);
+    expect(allDraftsLink()).toHaveAttribute('href', '/film?status=draft');
+  });
+
+  it('syncs search text to the URL with replace semantics and restores filtered views from a deep link', async () => {
+    let latestLocation = null;
+    let latestNavType = null;
+    function LocationProbe() {
+      latestLocation = useLocation();
+      latestNavType = useNavigationType();
+      return null;
+    }
+    getWritersRoomWork.mockResolvedValue(film);
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/film/example/shot/pier?panel=ingredients']}>
+        <LocationProbe />
+        <Routes>
+          <Route path="/film/:workId/shot/:shotId" element={<Film />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByLabelText('Media type');
+
+    filter('Search ingredients', 'boat');
+    expect(cards()).toEqual(['Preview Boat']);
+    expect(new URLSearchParams(latestLocation.search).get('q')).toBe('boat');
+    expect(latestNavType).toBe('REPLACE');
+
+    filter('Search ingredients', '');
+    expect(new URLSearchParams(latestLocation.search).has('q')).toBe(false);
+    expect(latestNavType).toBe('REPLACE');
+    unmount();
+
+    await start('&kind=clips&usage=unused&q=boat');
+    expect(screen.getByLabelText('Media type')).toHaveValue('clips');
+    expect(screen.getByLabelText('Usage in open draft')).toHaveValue('unused');
+    expect(screen.getByLabelText('Search ingredients')).toHaveValue('boat');
+    expect(cards()).toEqual(['Preview Boat']);
+  });
+
+  it('clears only the ingredient preview param when jumping to a shot from the lightbox', async () => {
+    let latestLocation = null;
+    function LocationProbe() {
+      latestLocation = useLocation();
+      return null;
+    }
+    getWritersRoomWork.mockResolvedValue(film);
+    render(
+      <MemoryRouter initialEntries={['/film/example/shot/pier?panel=ingredients&kind=clips&q=night&ingredient=video%3Anight.webm']}>
+        <LocationProbe />
+        <Routes>
+          <Route path="/film/:workId/shot/:shotId" element={<Film />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const viewer = within(await screen.findByRole('dialog', { name: 'Night' }));
+    fireEvent.click(viewer.getByRole('button', { name: 'Shot 2 · Used' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Night' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Stage/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(cabinLine()).toBeVisible();
+    expect(latestLocation.pathname).toBe('/film/example/shot/cabin');
+    const search = new URLSearchParams(latestLocation.search);
+    expect(search.has('ingredient')).toBe(false);
+    expect(search.get('kind')).toBe('clips');
+    expect(search.get('q')).toBe('night');
+    fireEvent.click(screen.getByRole('tab', { name: /Ingredients/ }));
+    expect(await ingredientsPane().findByLabelText('Media type')).toHaveValue('clips');
+    expect(ingredientsPane().getByLabelText('Search ingredients')).toHaveValue('night');
+    expect(cards()).toEqual(['Preview Night']);
+  });
+
+  it('shows Clear filters in zero-match empty states when filters are active and resets all of them', async () => {
+    await start('&kind=clips&usage=unused&format=16%3A9&tag=raw&group=good&q=missing');
+    expect(screen.getByText('No ingredients match this view.')).toBeVisible();
+    press('Clear filters');
+    expect(screen.getByLabelText('Media type')).toHaveValue('');
+    expect(screen.getByLabelText('Usage in open draft')).toHaveValue('');
+    expect(screen.getByLabelText('Format')).toHaveValue('');
+    expect(screen.getByLabelText('Tag')).toHaveValue('');
+    expect(screen.getByLabelText('Search ingredients')).toHaveValue('');
+    expect(cards()).toEqual(['Preview Wave', 'Preview Boat', 'Preview Night', 'Preview Tide']);
+  });
+
+  it('omits Clear filters in zero-match empty states when no filters or non-default group are active', async () => {
+    getFilmIngredients.mockResolvedValue({ ...pool, items: pool.items.map(item => ({ ...item, rating: 'bad' })) });
+    await start();
+    expect(screen.getByText('No ingredients match this view.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
   it('distinguishes a failed read from no ingredients and retains the previous rating on failed writes', async () => {

@@ -137,7 +137,7 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
     const next = new URLSearchParams(prev);
     if (id && next.get('panel') === 'ingredients') {
       next.set('panel', 'development');
-      for (const field of ['ingredient', 'kind', 'usage', 'group', 'tag', 'format']) next.delete(field);
+      for (const field of ['ingredient', 'kind', 'usage', 'group', 'tag', 'format', 'q']) next.delete(field);
     }
     if (id) next.set('dev', id); else next.delete('dev');
     if (version) next.set('v', String(version)); else next.delete('v');

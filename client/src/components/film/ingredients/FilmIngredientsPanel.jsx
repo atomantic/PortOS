@@ -116,7 +116,6 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
   const writing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState(null);
-  const [query, setQuery] = useState('');
   const [params, setParams] = useSearchParams();
   const selected = params.get('ingredient');
   // Restore focus after the viewer's own focus trap returns to the opening card.
@@ -138,9 +137,11 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
   const kind = params.get('kind') || '';
   const usage = scenes ? params.get('usage') || '' : '';
   const tag = params.get('tag') || '';
+  const query = params.get('q') || '';
   const projectAspect = normalizeFrame({ aspect: frameAspect }).aspect;
   const format = FORMATS.includes(params.get('format')) ? params.get('format') : '';
   const group = ingredientGroups.find(g => g.id === params.get('group')) ?? ingredientGroups[0];
+  const hasFilters = Boolean(kind || usage || format || tag || query || group.id !== ingredientGroups[0].id);
   const setView = changes => setParams(prev => {
     const next = new URLSearchParams(prev);
     next.set('panel', 'ingredients');
@@ -152,7 +153,9 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
     return next;
   }, { replace: true });
   const filter = changes => setView({ ...changes, ingredient: null });
+  const clearFilters = () => filter({ kind: null, usage: null, format: null, tag: null, q: null, group: null });
   const preview = item => setView({ ingredient: item?.key });
+  const jumpToShot = onShot ? shot => onShot(shot, { omitParams: ['ingredient'] }) : null;
   const tags = [...new Set(items.flatMap(item => item.tags ?? []))].sort();
   const matches = filterFilmIngredients(items, { kind, usage, query, tag, format: format === 'project' ? projectAspect : format });
   const groups = ingredientGroups.map(g => ({ ...g, count: matches.filter(g.matches).length }));
@@ -227,7 +230,7 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
         </>}
         <label className="sr-only" htmlFor={`${id}-query`}>Search ingredients</label>
         <input type="search" id={`${id}-query`} value={query} placeholder="Search by name, tag or shot"
-          className={`${FIELD} flex-1 basis-44`} onChange={event => setQuery(event.target.value)} />
+          className={`${FIELD} flex-1 basis-44`} onChange={event => filter({ q: event.target.value })} />
       </div>
       <TabPills size="xs" variant="filter" activeTab={group.id} tabs={groups} ariaLabel="Ingredient ratings"
         onChange={value => filter({ group: value })} />
@@ -235,7 +238,14 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
       {flagged > 0 && <p className="text-port-warning">{plural(flagged, 'item')} on the cutting room floor still in use.</p>}
       {selected && !picked && <p role="alert">Ingredient unavailable. <button type="button" className="port-btn port-btn-secondary" onClick={() => preview(null)}>Clear selection</button></p>}
       {!items.length && (data.pendingDrafts || data.missingVideos > 0) ? null : !items.length ? <p>No clips or frames yet. Add a take to a shot to start your collection.</p>
-        : !displayed.length ? <p>No ingredients match this view.</p> : (
+        : !displayed.length ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p>No ingredients match this view.</p>
+            {hasFilters && (
+              <button type="button" className="port-btn port-btn-secondary" onClick={clearFilters}>Clear filters</button>
+            )}
+          </div>
+        ) : (
           <div role="list" aria-label="Film ingredients">
             <MediaHistoryGrid items={displayed} reveal={reveal} gap={8} estimateExtra={0}
               gridClassName="grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]">
@@ -246,7 +256,7 @@ export default function FilmIngredientsPanel({ workId, scenes, onShot, frameAspe
       {picked && <MediaLightbox item={previewItem(picked)} onClose={closePreview} paneTitle="Film ingredient"
         hasPrevious={index > 0} onPrevious={() => preview(sequence[index - 1])}
         hasNext={index >= 0 && index + 1 < sequence.length} onNext={() => preview(sequence[index + 1])}
-        ratingControl={control(picked)} pageActions={<IngredientDetails item={picked} onShot={onShot} failure={ratingError(picked)} />} />}
+        ratingControl={control(picked)} pageActions={<IngredientDetails item={picked} onShot={jumpToShot} failure={ratingError(picked)} />} />}
     </div>
   );
 }
