@@ -419,10 +419,17 @@ export function parseRecommendedAudits(summary) {
 
 export const AUDIT_FRESHNESS_MS = 30 * 24 * 60 * 60 * 1000;
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const HISTORICAL_CATEGORY_RE = /^[a-z][a-z0-9-]{0,63}$/;
+
+function isFreshMs(assessedMs, now) {
+  const age = now - assessedMs;
+  return Number.isFinite(age) && age >= 0 && age <= AUDIT_FRESHNESS_MS;
+}
+
 /** Whether an assessment taken at `assessedAt` still counts at `now` (not future-dated, not older than the window). */
 export function isFreshAssessment(assessedAt, now = Date.now()) {
-  const age = now - Date.parse(assessedAt);
-  return Number.isFinite(age) && age >= 0 && age <= AUDIT_FRESHNESS_MS;
+  return isFreshMs(Date.parse(assessedAt), now);
 }
 
 /** A category's dashboard figure uses its newest qualifying run (no rolling average across older runs). */
@@ -439,15 +446,58 @@ function normalizeSliceText(value) {
   return segments.length ? [...new Set(segments)] : null;
 }
 
-/** Canonical slice segments in reported order, with the primary path first. */
-function normalizeSliceSegments(run) {
-  const raw = run?.record?.slice ?? (run?.report?.version === 2 ? run.report.slice : null);
-  return normalizeSliceText(raw) ?? (run?.report?.version === 2 ? normalizeSliceText(run.report.slice) : null);
+function normalizedSliceForRecord(record) {
+  const raw = record?.slice ?? (record?.report?.version === 2 ? record.report.slice : null);
+  return normalizeSliceText(raw) ?? (record?.report?.version === 2 ? normalizeSliceText(record.report.slice) : null);
 }
 
-function utcDay(assessedAt) {
-  const time = Date.parse(assessedAt);
-  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : String(assessedAt);
+function utcDayFromMs(assessedMs, assessedAt) {
+  return Number.isFinite(assessedMs) ? new Date(assessedMs).toISOString().slice(0, 10) : String(assessedAt);
+}
+
+/** Precompute sort/window metadata once per record; tieKey is computed lazily on exact timestamp ties. */
+function prepareQualityRecord(record) {
+  const assessedMs = Date.parse(record.assessedAt);
+  const imported = Boolean(record?.sourcePeerId || record?.sourcePeerName);
+  return {
+    record,
+    normalizedCategory: normalizeAuditTaskType(record.category),
+    assessedMs,
+    utcDay: utcDayFromMs(assessedMs, record.assessedAt),
+    isDateOnly: DATE_ONLY_RE.test(record.assessedAt),
+    normalizedSlice: normalizedSliceForRecord(record),
+    imported,
+    isRelease: !record?.sourcePeerId && Boolean(record?.sourcePeerName),
+    tieKey: null,
+  };
+}
+
+function getTieKey(meta) {
+  if (meta.tieKey === null) {
+    const value = meta.record.assessedAt;
+    const assessedAt = meta.isDateOnly || !Number.isFinite(meta.assessedMs)
+      ? value
+      : new Date(meta.assessedMs).toISOString();
+    meta.tieKey = createHash('sha256')
+      .update(JSON.stringify([assessedAt, ...numericReportFields(meta.record)]))
+      .digest('hex');
+  }
+  return meta.tieKey;
+}
+
+function comparePreparedRecords(a, b) {
+  if (a.utcDay !== b.utcDay) {
+    if (Number.isFinite(a.assessedMs) && Number.isFinite(b.assessedMs)) {
+      return a.utcDay < b.utcDay ? -1 : 1;
+    }
+    return a.utcDay.localeCompare(b.utcDay);
+  }
+  if (a.isDateOnly !== b.isDateOnly) return a.isDateOnly ? -1 : 1;
+  const timeDiff = a.assessedMs - b.assessedMs;
+  if (timeDiff) return timeDiff;
+  const tieDiff = getTieKey(a).localeCompare(getTieKey(b));
+  if (tieDiff) return tieDiff;
+  return Number(!a.imported) - Number(!b.imported);
 }
 
 function isQualifyingReport(report) {
@@ -456,25 +506,30 @@ function isQualifyingReport(report) {
 
 /** Whether one run's parsed report qualifies for the category score: fresh, broad signal scan, not hedged, scored. */
 function qualifiesForWindow(run, now) {
-  return run.valid && isFreshAssessment(run.record.assessedAt, now) && isQualifyingReport(run.report);
+  return run.isQualifying && isFreshMs(run.meta.assessedMs, now);
 }
 
 /**
- * Select the newest qualifying run (already sorted newest-first) for a category:
+ * Select the newest qualifying run from `qualifyingDesc` (already filtered to fresh qualifying runs,
+ * sorted newest-first) for a category:
  * - For a consolidated domain with >= 1 fresh qualifying domain-native run, drop pre-consolidation
  *   legacy member runs whose `assessedAt` is strictly earlier than the earliest domain-native run.
  * - Prefer a named local slice over same-day slice-less evidence unless an imported run is strictly newer.
  * - Never let an older imported row displace a newer qualifying local slice.
  */
-function selectCategoryWindow(id, runs, now) {
-  const qualifying = runs.filter(run => qualifiesForWindow(run, now));
-  let eligible = qualifying;
+function selectEligibleWinner(id, qualifyingDesc) {
+  if (!qualifyingDesc.length) return [];
+  let eligible = qualifyingDesc;
   if (Object.hasOwn(CONSOLIDATED_AUDIT_DOMAINS, id)) {
-    const domainNative = qualifying.filter(run => normalizeAuditTaskType(run.record.category) === id);
-    if (domainNative.length > 0) {
-      const earliestNativeMs = Math.min(...domainNative.map(run => Date.parse(run.record.assessedAt)));
-      eligible = qualifying.filter(run =>
-        normalizeAuditTaskType(run.record.category) === id || Date.parse(run.record.assessedAt) >= earliestNativeMs
+    let earliestNativeMs = Infinity;
+    for (const run of qualifyingDesc) {
+      if (run.meta.normalizedCategory === id && run.meta.assessedMs < earliestNativeMs) {
+        earliestNativeMs = run.meta.assessedMs;
+      }
+    }
+    if (earliestNativeMs !== Infinity) {
+      eligible = qualifyingDesc.filter(run =>
+        run.meta.normalizedCategory === id || run.meta.assessedMs >= earliestNativeMs
       );
     }
   }
@@ -483,19 +538,16 @@ function selectCategoryWindow(id, runs, now) {
   let newestLocalSliceMs = -Infinity;
   // Check retained slices first so equal timestamps prefer identified slices regardless of tie order.
   for (const run of eligible) {
-    const { assessedAt, category, sourcePeerId, sourcePeerName } = run.record;
-    const slice = normalizeSliceSegments(run);
-    const dayKey = `${normalizeAuditTaskType(category)}|${utcDay(assessedAt)}`;
-    const imported = Boolean(sourcePeerId || sourcePeerName);
+    const { assessedMs, normalizedCategory, utcDay: day, normalizedSlice: slice, imported } = run.meta;
+    const dayKey = `${normalizedCategory}|${day}`;
     if (slice !== null) {
-      if (!newestSliceByDay.has(dayKey)) newestSliceByDay.set(dayKey, Date.parse(assessedAt));
-      if (!imported) newestLocalSliceMs = Math.max(newestLocalSliceMs, Date.parse(assessedAt));
+      if (!newestSliceByDay.has(dayKey)) newestSliceByDay.set(dayKey, assessedMs);
+      if (!imported && assessedMs > newestLocalSliceMs) newestLocalSliceMs = assessedMs;
     }
-    candidates.push({ run, slice, dayKey, imported });
+    candidates.push({ run, slice, dayKey, imported, assessedMs });
   }
-  for (const { run, slice, dayKey, imported } of candidates) {
+  for (const { run, slice, dayKey, imported, assessedMs } of candidates) {
     if (slice === null) {
-      const assessedMs = Date.parse(run.record.assessedAt);
       const sameDaySlice = newestSliceByDay.get(dayKey);
       if (imported && assessedMs < newestLocalSliceMs) continue;
       if (sameDaySlice !== undefined && (!imported || assessedMs <= sameDaySlice)) continue;
@@ -503,6 +555,11 @@ function selectCategoryWindow(id, runs, now) {
     return [run];
   }
   return [];
+}
+
+function selectCategoryWindow(id, runs, now) {
+  const qualifying = runs.filter(run => qualifiesForWindow(run, now));
+  return selectEligibleWinner(id, qualifying);
 }
 
 /** Newest qualifying run's score; `null` when no qualifying run is present. */
@@ -536,12 +593,15 @@ function windowScore(window) {
  */
 export function summarizeAppQuality(records = [], now = Date.now(), { inapplicable = {}, includeHistoricalCategories = false } = {}) {
   const runsByCategory = new Map();
+  const reportSchema = includeHistoricalCategories ? historicalQualityReportSchema : auditQualityReportSchema;
   for (const record of records) {
-    const category = normalizeAuditTaskType(record.category);
-    const report = (includeHistoricalCategories ? historicalQualityReportSchema : auditQualityReportSchema).safeParse(record.report);
+    const meta = prepareQualityRecord(record);
+    const category = meta.normalizedCategory;
+    const report = reportSchema.safeParse(record.report);
     const valid = report.success && report.data.category === category;
+    const parsedReport = valid ? report.data : null;
     const domain = auditDomainFor(category);
-    const run = { record, valid, report: valid ? report.data : null };
+    const run = { record, meta, valid, report: parsedReport, isQualifying: valid && isQualifyingReport(parsedReport) };
     for (const id of includeHistoricalCategories && category !== domain ? [domain, category] : [domain]) {
       if (!runsByCategory.has(id)) runsByCategory.set(id, []);
       runsByCategory.get(id).push(run);
@@ -550,11 +610,13 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
   const definitions = Object.entries(AUDIT_DEFINITIONS);
   if (includeHistoricalCategories) {
     for (const id of runsByCategory.keys()) {
-      if (!Object.hasOwn(AUDIT_DEFINITIONS, id) && historicalCategorySchema.safeParse(id).success) definitions.push([id, { label: id }]);
+      if (!Object.hasOwn(AUDIT_DEFINITIONS, id) && typeof id === 'string' && HISTORICAL_CATEGORY_RE.test(id)) {
+        definitions.push([id, { label: id }]);
+      }
     }
   }
   const categories = definitions.map(([id, definition]) => {
-    const runs = (runsByCategory.get(id) || []).sort((a, b) => compareQualityRecords(b.record, a.record));
+    const runs = (runsByCategory.get(id) || []).sort((a, b) => comparePreparedRecords(b.meta, a.meta));
     const window = selectCategoryWindow(id, runs, now);
     const qualifyingReport = window[0]?.report;
     // When same-day evidence ties or a legacy slice-less run yields to a named
@@ -564,12 +626,12 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
     const record = latest?.record;
     const valid = Boolean(latest?.valid);
     const assessedAt = record?.assessedAt;
-    const stale = valid && !isFreshAssessment(assessedAt, now);
+    const stale = valid && !isFreshMs(latest.meta.assessedMs, now);
     const contributes = Object.hasOwn(AUDIT_DEFINITIONS, id) && window.length > 0;
     // Only this install's own ruling, as the dispatch gate reads it: a peer's
     // or a release snapshot's describes a different checkout of the repository.
-    const local = !record?.sourcePeerId && !record?.sourcePeerName;
-    const reportedNotApplicable = valid && !stale && local && normalizeAuditTaskType(record.category) === id && latest.report.coverage === 'not-applicable';
+    const local = latest ? !latest.meta.imported : true;
+    const reportedNotApplicable = valid && !stale && local && latest.meta.normalizedCategory === id && latest.report.coverage === 'not-applicable';
     const detectedReason = Object.hasOwn(inapplicable, id) ? inapplicable[id] : null;
     const applicable = contributes || !(reportedNotApplicable || detectedReason);
     const inapplicableReason = applicable ? null
@@ -611,19 +673,74 @@ export function summarizeAppQuality(records = [], now = Date.now(), { inapplicab
  */
 function domainMemberSeries(domainId, runs, now) {
   return [domainId, ...CONSOLIDATED_AUDIT_DOMAINS[domainId].members].map(seriesId => {
-    const latest = runs.find(run => run.valid && normalizeAuditTaskType(run.record.category) === seriesId);
+    const latest = runs.find(run => run.valid && run.meta.normalizedCategory === seriesId);
     return {
       id: seriesId,
       label: seriesId === domainId ? 'Combined audit' : HISTORICAL_SERIES_LABELS[seriesId] || seriesId,
       score: latest ? qualityRunScore(latest.report) : null,
       coverage: latest?.report.coverage ?? null,
       assessedAt: latest?.record.assessedAt ?? null,
-      stale: latest ? !isFreshAssessment(latest.record.assessedAt, now) : false,
+      stale: latest ? !isFreshMs(latest.meta.assessedMs, now) : false,
     };
   });
 }
 
 export const appQualityHistoryQuerySchema = z.object({ days: z.enum(['30', '90', '365']).default('90').transform(Number) });
+
+function createHistoryCategoryState(id, isActiveDefinition) {
+  return {
+    id,
+    isActiveDefinition,
+    newestFreshRun: null,
+    newestLatestRun: null,
+    newestExpired: false,
+    freshQualifying: [],
+    head: 0,
+    dirty: false,
+    point: { score: null, coverage: 'unavailable', confidence: null },
+    contributes: false,
+    contributedScore: null,
+  };
+}
+
+function recomputeHistoryCategoryState(state, asOf) {
+  const { id, isActiveDefinition, freshQualifying, head, newestFreshRun, newestLatestRun } = state;
+  const activeCount = freshQualifying.length - head;
+  let winner = null;
+  if (activeCount > 0) {
+    const qualifyingDesc = new Array(activeCount);
+    for (let i = 0; i < activeCount; i++) {
+      qualifyingDesc[i] = freshQualifying[freshQualifying.length - 1 - i];
+    }
+    const window = selectEligibleWinner(id, qualifyingDesc);
+    winner = window[0] || null;
+  }
+  const expired = Boolean(newestLatestRun) && !isFreshMs(newestLatestRun.meta.assessedMs, asOf);
+  state.newestExpired = expired;
+  if (winner) {
+    const score = qualityRunScore(winner.report);
+    state.point = {
+      score,
+      coverage: winner.report.coverage,
+      confidence: winner.report.confidence ?? null,
+    };
+    state.contributes = isActiveDefinition;
+    state.contributedScore = isActiveDefinition ? score : null;
+  } else {
+    const newestRun = expired ? newestLatestRun : newestFreshRun;
+    const valid = Boolean(newestRun?.valid);
+    const stale = valid && expired;
+    const runScore = valid ? qualityRunScore(newestRun.report) : null;
+    state.point = {
+      score: stale ? null : runScore,
+      coverage: valid ? newestRun.report.coverage : 'unavailable',
+      confidence: (valid ? newestRun.report.confidence : null) ?? null,
+    };
+    state.contributes = false;
+    state.contributedScore = null;
+  }
+  state.dirty = false;
+}
 
 /**
  * Daily UTC snapshots of evidence available then; never backfill past scores.
@@ -633,38 +750,131 @@ export const appQualityHistoryQuerySchema = z.object({ days: z.enum(['30', '90',
 export function buildAppQualityHistory(records, days, now = Date.now()) {
   const dayMs = 86400000;
   const today = Math.floor(now / dayMs) * dayMs;
-  const sorted = dailyQualityRecords(records.filter(r => Number.isFinite(Date.parse(r.assessedAt))));
-  const additionalCategories = [...new Set(sorted.map(record => record.category)
-    .filter(id => !Object.hasOwn(AUDIT_DEFINITIONS, id) && historicalCategorySchema.safeParse(id).success))]
-    .sort().map(id => ({ id, label: `Other / previous: ${id}` }));
-  const latest = new Map();
-  let known = [];
+  const sortedMetas = dailyPreparedQualityRecords(records, true);
+  const additionalSet = new Set();
+  for (const meta of sortedMetas) {
+    const id = meta.normalizedCategory;
+    if (!Object.hasOwn(AUDIT_DEFINITIONS, id) && typeof id === 'string' && HISTORICAL_CATEGORY_RE.test(id)) {
+      additionalSet.add(id);
+    }
+  }
+  const additionalCategories = [...additionalSet].sort().map(id => ({ id, label: `Other / previous: ${id}` }));
+
+  const firstDay = today - (days - 1) * dayMs;
+  const firstAsOf = Math.min(firstDay + dayMs - 1, now);
+  const earliestFreshCutoff = firstAsOf - AUDIT_FRESHNESS_MS;
+
+  // Identify records that can affect at least one chart day: any record within
+  // [earliestFreshCutoff, now], plus the latest pre-window record per target
+  // category (in case it is still the newest evidence row on the first day).
+  const latestPreWindowByTarget = new Map();
+  const activeMetas = [];
+  if (days > 0) {
+    for (const meta of sortedMetas) {
+      if (meta.assessedMs > now) continue;
+      const domain = auditDomainFor(meta.normalizedCategory);
+      const targets = [];
+      if (Object.hasOwn(AUDIT_DEFINITIONS, domain) || (typeof domain === 'string' && HISTORICAL_CATEGORY_RE.test(domain))) {
+        targets.push(domain);
+      }
+      if (meta.normalizedCategory !== domain
+        && (Object.hasOwn(AUDIT_DEFINITIONS, meta.normalizedCategory)
+          || (typeof meta.normalizedCategory === 'string' && HISTORICAL_CATEGORY_RE.test(meta.normalizedCategory)))) {
+        targets.push(meta.normalizedCategory);
+      }
+      if (!targets.length) continue;
+      if (meta.assessedMs < earliestFreshCutoff) {
+        for (const id of targets) latestPreWindowByTarget.set(id, { meta, targets });
+      } else {
+        activeMetas.push({ meta, targets });
+      }
+    }
+  }
+  const preWindowEntries = [];
+  const seenPreWindow = new Set();
+  for (const entry of latestPreWindowByTarget.values()) {
+    if (!seenPreWindow.has(entry.meta)) {
+      seenPreWindow.add(entry.meta);
+      preWindowEntries.push(entry);
+    }
+  }
+  preWindowEntries.sort((a, b) => comparePreparedRecords(a.meta, b.meta));
+  const relevantEntries = [...preWindowEntries, ...activeMetas];
+
+  // Pre-validate every relevant deduplicated record once before entering the daily loop.
+  const preparedRuns = relevantEntries.map(({ meta, targets }) => {
+    const parsed = historicalQualityReportSchema.safeParse(meta.record.report);
+    const valid = parsed.success && parsed.data.category === meta.normalizedCategory;
+    const report = valid ? parsed.data : null;
+    return { record: meta.record, meta, valid, report, isQualifying: valid && isQualifyingReport(report), targets };
+  });
+
+  const activeCategoryIds = Object.keys(AUDIT_DEFINITIONS);
+  const statesById = new Map();
+  const orderedStates = [];
+  for (const id of activeCategoryIds) {
+    const state = createHistoryCategoryState(id, true);
+    statesById.set(id, state);
+    orderedStates.push(state);
+  }
+
   let cursor = 0;
   const points = [];
   for (let day = today - (days - 1) * dayMs; day <= today; day += dayMs) {
     const asOf = Math.min(day + dayMs - 1, now);
-    while (cursor < sorted.length && Date.parse(sorted[cursor].assessedAt) <= asOf) {
-      const record = sorted[cursor++];
-      latest.set(record.category, record);
-      known.push(record);
-    }
-    // A run older than the freshness window can no longer feed any category's
-    // rolling figure; only the newest per category still matters, as its evidence row.
-    known = known.filter(record => Date.parse(record.assessedAt) >= asOf - AUDIT_FRESHNESS_MS || latest.get(record.category) === record);
-    const summary = summarizeAppQuality(known, asOf, { includeHistoricalCategories: true });
-    points.push({ date: new Date(day).toISOString().slice(0, 10), score: summary.score,
-      ratedCategories: summary.ratedCategories,
-      categories: Object.fromEntries(summary.categories.map(c => [c.id, {
-        score: c.stale ? null : c.score,
-        coverage: c.window.runs > 0 ? c.window.coverage : c.coverage,
-        confidence: (c.window.runs > 0 ? c.window.confidence : c.confidence) ?? null,
-      }])) });
-  }
-  return { days, totalCategories: Object.keys(AUDIT_DEFINITIONS).length, additionalCategories, points };
-}
+    const freshnessCutoff = asOf - AUDIT_FRESHNESS_MS;
 
-function isReleaseSnapshotRecord(record) {
-  return !record?.sourcePeerId && Boolean(record?.sourcePeerName);
+    while (cursor < preparedRuns.length && preparedRuns[cursor].meta.assessedMs <= asOf) {
+      const run = preparedRuns[cursor++];
+      for (const id of run.targets) {
+        let state = statesById.get(id);
+        if (!state) {
+          state = createHistoryCategoryState(id, Object.hasOwn(AUDIT_DEFINITIONS, id));
+          statesById.set(id, state);
+          orderedStates.push(state);
+        }
+        if (!state.newestLatestRun || comparePreparedRecords(state.newestLatestRun.meta, run.meta) < 0) {
+          state.newestFreshRun = run;
+          state.newestLatestRun = run;
+          state.newestExpired = false;
+        } else {
+          state.newestLatestRun = run;
+        }
+        if (run.isQualifying && run.meta.assessedMs >= freshnessCutoff) {
+          state.freshQualifying.push(run);
+        }
+        state.dirty = true;
+      }
+    }
+
+    let ratedCount = 0;
+    let ratedSum = 0;
+    const categories = {};
+    for (const state of orderedStates) {
+      const { freshQualifying } = state;
+      while (state.head < freshQualifying.length && freshQualifying[state.head].meta.assessedMs < freshnessCutoff) {
+        state.head++;
+        state.dirty = true;
+      }
+      if (!state.dirty && !state.newestExpired && state.newestLatestRun && state.newestLatestRun.meta.assessedMs < freshnessCutoff) {
+        state.dirty = true;
+      }
+      if (state.dirty) recomputeHistoryCategoryState(state, asOf);
+      if (state.contributes) {
+        ratedCount++;
+        ratedSum += state.contributedScore;
+      }
+      categories[state.id] = { ...state.point };
+    }
+
+    points.push({
+      date: new Date(day).toISOString().slice(0, 10),
+      score: ratedCount ? Math.round(ratedSum / ratedCount) : null,
+      ratedCategories: ratedCount,
+      categories,
+    });
+  }
+  return { days, totalCategories: activeCategoryIds.length, additionalCategories, points };
 }
 
 function isDayOnlyTimestamp(assessedAt) {
@@ -684,16 +894,49 @@ function numericReportFields(record) {
   ];
 }
 
-function releaseCoveredByDayRecords(release, dayRecords) {
-  if (!dayRecords.length) return false;
-  const tieKey = qualityTieKey(release);
-  if (dayRecords.some(other => qualityTieKey(other) === tieKey)) return true;
-  if (release.measurementId && dayRecords.some(other => other.measurementId === release.measurementId)) return true;
+function releaseCoveredByDayPrepared(releaseMeta, dayMetas) {
+  if (!dayMetas.length) return false;
+  const release = releaseMeta.record;
+  const tieKey = getTieKey(releaseMeta);
+  if (dayMetas.some(other => getTieKey(other) === tieKey)) return true;
+  if (release.measurementId && dayMetas.some(other => other.record.measurementId === release.measurementId)) return true;
   if (!isDayOnlyTimestamp(release.assessedAt)) return false;
   const reportKey = JSON.stringify(numericReportFields(release));
-  if (dayRecords.some(other => JSON.stringify(numericReportFields(other)) === reportKey)) return true;
-  if (isQualifyingReport(release.report)) return dayRecords.some(other => isQualifyingReport(other.report));
-  return dayRecords.some(other => other.report?.coverage === release.report?.coverage);
+  if (dayMetas.some(other => JSON.stringify(numericReportFields(other.record)) === reportKey)) return true;
+  if (isQualifyingReport(release.report)) return dayMetas.some(other => isQualifyingReport(other.record.report));
+  return dayMetas.some(other => other.record.report?.coverage === release.report?.coverage);
+}
+
+function dailyPreparedQualityRecords(records, finiteOnly = false) {
+  const prepared = [];
+  for (const record of records) {
+    const meta = prepareQualityRecord(record);
+    if (finiteOnly && !Number.isFinite(meta.assessedMs)) continue;
+    prepared.push(meta);
+  }
+  prepared.sort(comparePreparedRecords);
+  const nonReleaseByDay = new Map();
+  const releaseByDay = new Map();
+  for (const meta of prepared) {
+    meta.record = { ...meta.record, category: meta.normalizedCategory };
+    const key = `${meta.normalizedCategory}|${meta.utcDay}`;
+    if (meta.isRelease) {
+      releaseByDay.set(key, meta);
+    } else {
+      let list = nonReleaseByDay.get(key);
+      if (!list) {
+        list = [];
+        nonReleaseByDay.set(key, list);
+      }
+      list.push(meta);
+    }
+  }
+  const survivingReleases = new Set();
+  for (const [key, releaseMeta] of releaseByDay) {
+    const dayMetas = nonReleaseByDay.get(key) || [];
+    if (!releaseCoveredByDayPrepared(releaseMeta, dayMetas)) survivingReleases.add(releaseMeta);
+  }
+  return prepared.filter(meta => !meta.isRelease || survivingReleases.has(meta));
 }
 
 /**
@@ -704,34 +947,16 @@ function releaseCoveredByDayRecords(release, dayRecords) {
  * qualification and slice superseding across all of them.
  */
 export function dailyQualityRecords(records) {
-  const nonReleaseByDay = new Map();
-  const releaseByDay = new Map();
-  const kept = [];
-  for (const record of [...records].sort(compareQualityRecords)) {
-    const normalized = { ...record, category: normalizeAuditTaskType(record.category) };
-    const key = `${normalized.category}|${utcDay(normalized.assessedAt)}`;
-    if (isReleaseSnapshotRecord(normalized)) {
-      releaseByDay.set(key, normalized);
-    } else {
-      if (!nonReleaseByDay.has(key)) nonReleaseByDay.set(key, []);
-      nonReleaseByDay.get(key).push(normalized);
-      kept.push(normalized);
-    }
-  }
-  for (const [key, release] of releaseByDay) {
-    const dayRecords = nonReleaseByDay.get(key) || [];
-    if (!releaseCoveredByDayRecords(release, dayRecords)) kept.push(release);
-  }
-  return kept.sort(compareQualityRecords);
+  return dailyPreparedQualityRecords(records).map(meta => meta.record);
 }
 
 export function compareQualityRecords(a, b) {
-  const aDate = /^\d{4}-\d{2}-\d{2}$/.test(a.assessedAt);
-  const bDate = /^\d{4}-\d{2}-\d{2}$/.test(b.assessedAt);
+  const aDate = DATE_ONLY_RE.test(a.assessedAt);
+  const bDate = DATE_ONLY_RE.test(b.assessedAt);
   const timeA = Date.parse(a.assessedAt);
   const timeB = Date.parse(b.assessedAt);
-  const dayA = utcDay(a.assessedAt);
-  const dayB = utcDay(b.assessedAt);
+  const dayA = utcDayFromMs(timeA, a.assessedAt);
+  const dayB = utcDayFromMs(timeB, b.assessedAt);
   return dayA.localeCompare(dayB) || (aDate !== bDate ? (aDate ? -1 : 1) : 0)
     || timeA - timeB
     || qualityTieKey(a).localeCompare(qualityTieKey(b))
@@ -742,7 +967,7 @@ export function compareQualityRecords(a, b) {
 export function qualityTieKey(record) {
   const value = record.assessedAt;
   const time = Date.parse(value);
-  const assessedAt = /^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(time) ? value : new Date(time).toISOString();
+  const assessedAt = DATE_ONLY_RE.test(value) || !Number.isFinite(time) ? value : new Date(time).toISOString();
   return createHash('sha256').update(JSON.stringify([assessedAt, ...numericReportFields(record)])).digest('hex');
 }
 

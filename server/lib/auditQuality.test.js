@@ -1,9 +1,15 @@
 // The feature priority scope in the audit prompt (#18524): which lanes it narrows, which it must not, and that an
 // install with nothing to say gets the prompt it always got.
 import { describe, it, expect } from 'vitest';
-import { auditQualityInstructions } from './auditQuality.js';
+import {
+  AUDIT_FRESHNESS_MS,
+  auditQualityInstructions,
+  buildAppQualityHistory,
+  dailyQualityRecords,
+  summarizeAppQuality,
+} from './auditQuality.js';
 import { ACTIVE_AUDIT_DOMAIN_IDS, CONSOLIDATED_AUDIT_DOMAINS } from './auditDomains.js';
-import { AUDIT_TASK_TYPE_LIST } from './auditCatalog.js';
+import { AUDIT_DEFINITIONS, AUDIT_TASK_TYPE_LIST } from './auditCatalog.js';
 import { FEATURE_AREAS } from './featureAreas.js';
 
 const HEADING = '## Feature priority scope';
@@ -158,5 +164,207 @@ describe('feature priority scope in audit instructions', () => {
       expect(text).not.toMatch(/4242|2020-02-29|feature-off|dormant-area-id|7373|5151|6262|learned|pinned/);
       expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     }
+  });
+});
+
+function referenceBuildAppQualityHistory(records, days, now) {
+  const dayMs = 86400000;
+  const today = Math.floor(now / dayMs) * dayMs;
+  const sorted = dailyQualityRecords(records.filter(r => Number.isFinite(Date.parse(r.assessedAt))));
+  const additionalCategories = [...new Set(sorted.map(record => record.category)
+    .filter(id => !Object.hasOwn(AUDIT_DEFINITIONS, id) && /^[a-z][a-z0-9-]{0,63}$/.test(id)))]
+    .sort().map(id => ({ id, label: `Other / previous: ${id}` }));
+  const latest = new Map();
+  let known = [];
+  let cursor = 0;
+  const points = [];
+  for (let day = today - (days - 1) * dayMs; day <= today; day += dayMs) {
+    const asOf = Math.min(day + dayMs - 1, now);
+    while (cursor < sorted.length && Date.parse(sorted[cursor].assessedAt) <= asOf) {
+      const record = sorted[cursor++];
+      latest.set(record.category, record);
+      known.push(record);
+    }
+    known = known.filter(record => Date.parse(record.assessedAt) >= asOf - AUDIT_FRESHNESS_MS || latest.get(record.category) === record);
+    const summary = summarizeAppQuality(known, asOf, { includeHistoricalCategories: true });
+    points.push({
+      date: new Date(day).toISOString().slice(0, 10),
+      score: summary.score,
+      ratedCategories: summary.ratedCategories,
+      categories: Object.fromEntries(summary.categories.map(c => [c.id, {
+        score: c.stale ? null : c.score,
+        coverage: c.window.runs > 0 ? c.window.coverage : c.coverage,
+        confidence: (c.window.runs > 0 ? c.window.confidence : c.confidence) ?? null,
+      }])),
+    });
+  }
+  return { days, totalCategories: Object.keys(AUDIT_DEFINITIONS).length, additionalCategories, points };
+}
+
+describe('buildAppQualityHistory incremental sweep equivalence', () => {
+  it('matches reference daily-summary computation across domains, aliases, slices, peers, releases, and 30-day boundaries', () => {
+    const now = Date.parse('2026-09-10T16:00:00.000Z');
+    const v1 = (category, score, overrides = {}) => ({
+      version: 1, category, score, worstSeverity: 3, coverage: 'broad', confidence: 'high',
+      summary: `v1 ${category}`, scannedFiles: 100, totalFiles: 100, ...overrides,
+    });
+    const v2 = (category, slice, sliceScore, overrides = {}) => ({
+      version: 2, category, slice, sliceScore, worstSeverity: 2, coverage: 'broad', confidence: 'high',
+      summary: `v2 ${category} ${slice}`, scannedFiles: 100, totalFiles: 100, ...overrides,
+    });
+
+    const records = [
+      // Pre-window stale records (older than 90 + 30 days) for both active and historical series
+      { category: 'security', agentId: 'sec-old', assessedAt: '2026-04-01T10:00:00Z', report: v1('security', 40) },
+      { category: 'retired-audit', agentId: 'ret-old', assessedAt: '2026-04-15T10:00:00Z', report: v1('retired-audit', 55) },
+
+      // Legacy alias (react-lifecycle -> ui-lifecycle) feeding consolidated domain ui-runtime-bugs
+      { category: 'react-lifecycle', agentId: 'rl-1', assessedAt: '2026-07-05T08:00:00Z', slice: 'client/src/hooks',
+        report: v2('react-lifecycle', 'client/src/hooks', 62) },
+      { category: 'app-bugs', agentId: 'ab-1', assessedAt: '2026-07-10T08:00:00Z', slice: 'server/routes',
+        report: v2('app-bugs', 'server/routes', 74) },
+      // Consolidated domain-native run isolates older member runs once present
+      { category: 'ui-runtime-bugs', agentId: 'urb-1', assessedAt: '2026-07-15T09:00:00Z', slice: 'server/services',
+        report: v2('ui-runtime-bugs', 'server/services', 88) },
+      // Newer member run after domain-native run stays eligible
+      { category: 'app-bugs', agentId: 'ab-2', assessedAt: '2026-07-20T09:00:00Z', slice: 'server/services',
+        report: v2('app-bugs', 'server/services', 81) },
+
+      // Same-day local slice vs same-day slice-less evidence and imported peer runs
+      { category: 'security', agentId: 'sec-sliceless', assessedAt: '2026-08-01T12:00:00Z',
+        report: v1('security', 50) },
+      { category: 'security', agentId: 'sec-slice', assessedAt: '2026-08-01T10:00:00Z', slice: 'server/lib',
+        report: v2('security', 'server/lib', 91) },
+      // Imported peer earlier on same day should not displace local slice
+      { category: 'security', sourcePeerId: 'peer-a', assessedAt: '2026-08-01T09:00:00Z',
+        report: v1('security', 45) },
+      // Imported peer strictly newer on same day should lead
+      { category: 'security', sourcePeerId: 'peer-a', assessedAt: '2026-08-01T14:00:00Z',
+        report: v1('security', 77) },
+
+      // Release snapshot deduplication (covered day-only snapshot + standalone release snapshot)
+      { category: 'security', sourcePeerName: 'Release snapshot', assessedAt: '2026-08-01',
+        report: v1('security', 77) },
+      { category: 'privacy', sourcePeerName: 'Release snapshot', assessedAt: '2026-08-05',
+        report: v1('privacy', 84) },
+
+      // Exact 30-day freshness boundary + non-qualifying partial run becoming stale
+      { category: 'accessibility', agentId: 'a11y-partial', assessedAt: '2026-08-08T12:00:00Z',
+        report: v2('accessibility', 'client/src/pages', 66, { coverage: 'partial', scannedFiles: 20 }) },
+      { category: 'api-contract', agentId: 'api-exact', assessedAt: new Date(now - AUDIT_FRESHNESS_MS).toISOString(),
+        report: v2('api-contract', 'server/routes', 93) },
+      { category: 'api-contract', agentId: 'api-expired', assessedAt: new Date(now - AUDIT_FRESHNESS_MS - 1000).toISOString(),
+        report: v2('api-contract', 'server/routes', 42) },
+
+      // Newer partial run must not erase fresh qualifying score until qualifying run expires
+      { category: 'better-complexity', agentId: 'bc-qual', assessedAt: '2026-08-12T10:00:00Z',
+        report: v2('better-complexity', 'server/lib', 85) },
+      { category: 'better-complexity', agentId: 'bc-part', assessedAt: '2026-08-14T10:00:00Z',
+        report: v2('better-complexity', 'server/lib', 52, { coverage: 'partial', scannedFiles: 40 }) },
+
+      // Invalid report, invalid timestamp, and future-dated record
+      { category: 'security', agentId: 'sec-invalid', assessedAt: '2026-08-20T10:00:00Z',
+        report: { version: 1, category: 'security', score: 999 } },
+      { category: 'security', agentId: 'sec-bad-date', assessedAt: 'not-a-date', report: v1('security', 10) },
+      { category: 'security', agentId: 'sec-future', assessedAt: '2026-09-15T10:00:00Z', report: v1('security', 99) },
+    ];
+
+    for (const days of [30, 90, 365]) {
+      const actual = buildAppQualityHistory(records, days, now);
+      const expected = referenceBuildAppQualityHistory(records, days, now);
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it('preserves exact-tie semantics for valid/malformed records in both input orders across fresh, expiry, and pre-window days', () => {
+    const now = Date.parse('2026-09-10T16:00:00.000Z');
+    const makePartialPair = (category, assessedAt, score) => {
+      const baseReport = {
+        version: 1,
+        category,
+        score,
+        worstSeverity: 4,
+        coverage: 'partial',
+        confidence: 'medium',
+        scannedFiles: 25,
+        totalFiles: 100,
+      };
+      return {
+        valid: { category, agentId: `${category}-valid`, assessedAt, report: { ...baseReport, summary: 'Valid partial summary' } },
+        malformed: { category, agentId: `${category}-malformed`, assessedAt, report: { ...baseReport, summary: '   ' } },
+      };
+    };
+    const makeBroadPair = (category, assessedAt, score) => {
+      const baseReport = {
+        version: 1,
+        category,
+        score,
+        worstSeverity: 2,
+        coverage: 'broad',
+        confidence: 'high',
+        scannedFiles: 100,
+        totalFiles: 100,
+      };
+      return {
+        valid: { category, agentId: `${category}-valid`, assessedAt, report: { ...baseReport, summary: 'Valid broad summary' } },
+        malformed: { category, agentId: `${category}-malformed`, assessedAt, report: { ...baseReport, summary: '' } },
+      };
+    };
+
+    // Active window tied pair that expires mid-range (assessed 2026-08-05, expires on 2026-09-05)
+    const activeSecurity = makePartialPair('security', '2026-08-05T12:00:00Z', 62);
+    // Pre-window tied pair (older than 30d + 30d freshness window before 2026-09-10)
+    const preWindowPrivacy = makePartialPair('privacy', '2026-05-01T12:00:00Z', 58);
+    // Qualifying broad vs malformed exact tie that expires mid-range
+    const activeApi = makeBroadPair('api-contract', '2026-08-05T12:00:00Z', 84);
+
+    const validFirst = [
+      preWindowPrivacy.valid, preWindowPrivacy.malformed,
+      activeSecurity.valid, activeSecurity.malformed,
+      activeApi.valid, activeApi.malformed,
+    ];
+    const malformedFirst = [
+      preWindowPrivacy.malformed, preWindowPrivacy.valid,
+      activeSecurity.malformed, activeSecurity.valid,
+      activeApi.malformed, activeApi.valid,
+    ];
+
+    for (const ordered of [validFirst, malformedFirst]) {
+      for (const days of [30, 90]) {
+        const actual = buildAppQualityHistory(ordered, days, now);
+        const expected = referenceBuildAppQualityHistory(ordered, days, now);
+        expect(actual).toEqual(expected);
+      }
+    }
+
+    // Explicit assertions on the active/expiry/pre-window transitions for both input orders
+    const histValidFirst = buildAppQualityHistory(validFirst, 90, now);
+    const histMalformedFirst = buildAppQualityHistory(malformedFirst, 90, now);
+    const pointOn = (hist, date) => hist.points.find(p => p.date === date);
+
+    // While fresh (2026-08-10): stable newest-first picks the first exact tie
+    expect(pointOn(histValidFirst, '2026-08-10').categories.security).toEqual({
+      score: 62, coverage: 'partial', confidence: 'medium',
+    });
+    expect(pointOn(histMalformedFirst, '2026-08-10').categories.security).toEqual({
+      score: null, coverage: 'unavailable', confidence: null,
+    });
+
+    // After 30-day expiration (2026-09-06): latest-per-category retention keeps the last exact tie
+    expect(pointOn(histValidFirst, '2026-09-06').categories.security).toEqual({
+      score: null, coverage: 'unavailable', confidence: null,
+    });
+    expect(pointOn(histMalformedFirst, '2026-09-06').categories.security).toEqual({
+      score: null, coverage: 'partial', confidence: 'medium',
+    });
+
+    // Pre-window tied records on day 1 (2026-06-13): latest-per-category retention keeps the last exact tie
+    const firstDate = histValidFirst.points[0].date;
+    expect(pointOn(histValidFirst, firstDate).categories.privacy).toEqual({
+      score: null, coverage: 'unavailable', confidence: null,
+    });
+    expect(pointOn(histMalformedFirst, firstDate).categories.privacy).toEqual({
+      score: null, coverage: 'partial', confidence: 'medium',
+    });
   });
 });

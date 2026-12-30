@@ -748,6 +748,76 @@ describe('scheduled audit measurement workflow', () => {
     });
     expect(failed.quality.applicableCategories).toBe(Object.keys(AUDIT_DEFINITIONS).length);
   });
+
+  it('returns identical summaries for multi-app batches when grouping rows by app_id', async () => {
+    const now = Date.parse('2026-09-10T12:00:00Z');
+    const apps = [
+      { id: 'app-alpha', repoPath: '/repo/alpha' },
+      { id: 'app-beta', repoPath: '/repo/beta' },
+      { id: 'app-empty', repoPath: '/repo/empty' },
+    ];
+    const dbRows = [
+      { app_id: 'app-beta', category: 'privacy', agent_id: 'b-1', assessed_at: '2026-09-09T10:00:00Z',
+        slice: 'server/routes', report: sliceReport({ category: 'privacy', slice: 'server/routes', sliceScore: 72, worstSeverity: 4 }) },
+      { app_id: 'app-alpha', category: 'security', agent_id: 'a-1', assessed_at: '2026-09-08T10:00:00Z',
+        slice: 'server/services', report: sliceReport({ category: 'security', slice: 'server/services', sliceScore: 60, worstSeverity: 6 }) },
+      { app_id: 'app-alpha', category: 'security', agent_id: 'a-2', assessed_at: '2026-09-10T10:00:00Z',
+        slice: 'server/lib', report: sliceReport({ category: 'security', slice: 'server/lib', sliceScore: 90, worstSeverity: 1 }) },
+      { app_id: 'app-beta', category: 'security', agent_id: 'b-2', assessed_at: '2026-09-10T08:00:00Z',
+        slice: 'server/auth', report: sliceReport({ category: 'security', slice: 'server/auth', sliceScore: 84, worstSeverity: 2 }) },
+    ];
+    const deps = {
+      now,
+      query: vi.fn().mockResolvedValue({ rows: dbRows }),
+      getPeers: async () => [],
+      readFile: async () => null,
+    };
+
+    const batched = await enrichAppsWithQuality(apps, deps);
+    const individual = await Promise.all(apps.map(async app => {
+      const [single] = await enrichAppsWithQuality([app], {
+        ...deps,
+        query: vi.fn().mockResolvedValue({ rows: dbRows.filter(row => row.app_id === app.id) }),
+      });
+      return single;
+    }));
+
+    expect(batched).toEqual(individual);
+    expect(batched[0].quality).toMatchObject({ score: 90, ratedCategories: 1 });
+    expect(batched[1].quality).toMatchObject({ score: 78, ratedCategories: 2 });
+    expect(batched[2].quality).toMatchObject({ score: null, ratedCategories: 0 });
+  });
+
+  it('validates each record at most once with historicalQualityReportSchema.safeParse in buildAppQualityHistory', () => {
+    const now = Date.parse('2026-09-10T12:00:00Z');
+    const parseReads = new Map();
+    const trackedReport = (id, baseReport) => {
+      const { summary, ...rest } = baseReport;
+      parseReads.set(id, 0);
+      return Object.defineProperty({ ...rest }, 'summary', {
+        enumerable: true,
+        get() {
+          parseReads.set(id, parseReads.get(id) + 1);
+          return summary;
+        },
+      });
+    };
+    const records = [
+      { category: 'security', agentId: 'sec-1', assessedAt: '2026-07-01T10:00:00Z', report: trackedReport('sec-1', sliceReport({ category: 'security', sliceScore: 70 })) },
+      { category: 'security', agentId: 'sec-2', assessedAt: '2026-08-15T10:00:00Z', report: trackedReport('sec-2', sliceReport({ category: 'security', sliceScore: 82 })) },
+      { category: 'privacy', agentId: 'priv-1', assessedAt: '2026-08-20T10:00:00Z', report: trackedReport('priv-1', report({ category: 'privacy', score: 88 })) },
+      { category: 'better-complexity', agentId: 'bc-1', assessedAt: '2026-09-01T10:00:00Z', report: trackedReport('bc-1', sliceReport({ category: 'better-complexity', sliceScore: 76 })) },
+      { category: 'accessibility', agentId: 'a11y-1', assessedAt: '2026-09-09T10:00:00Z', report: trackedReport('a11y-1', sliceReport({ category: 'accessibility', sliceScore: 91 })) },
+    ];
+    const history = buildAppQualityHistory(records, 90, now);
+    expect(history.points).toHaveLength(90);
+    for (const [id, count] of parseReads) {
+      expect(count, `record ${id} should be validated at most once`).toBeLessThanOrEqual(1);
+    }
+    const totalReads = [...parseReads.values()].reduce((sum, n) => sum + n, 0);
+    expect(totalReads).toBeGreaterThan(0);
+    expect(totalReads).toBeLessThanOrEqual(records.length);
+  });
 });
 
 it('retains historical scores without hindsight, expires old evidence, and rolls each day the same way as the live summary', () => {
