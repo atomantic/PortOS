@@ -2,7 +2,6 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { performance } from 'node:perf_hooks';
 import { atomicWrite } from '../../fileCore.js';
 import {
   compareRunRecords,
@@ -100,24 +99,58 @@ describe('runStore — pre-parsed timestamps and bounded top-K selection', () =>
     const malformed = { startTimeMs: parseStartTimeMs('not-a-timestamp'), idStr: 'c-bad' };
     const emptyStr = { startTimeMs: parseStartTimeMs(''), idStr: 'd-empty' };
     const nanNum = { startTimeMs: parseStartTimeMs(Number.NaN), idStr: 'e-nan' };
+    const outOfRangePos = { startTimeMs: parseStartTimeMs(1e20), idStr: 'f-oor-pos' };
+    const outOfRangeNeg = { startTimeMs: parseStartTimeMs(-1e20), idStr: 'g-oor-neg' };
+    const justPastMax = { startTimeMs: parseStartTimeMs(8.64e15 + 1), idStr: 'h-past-max' };
+    const maxBoundary = { startTimeMs: parseStartTimeMs(8.64e15), idStr: 'z-max' };
+    const minBoundary = { startTimeMs: parseStartTimeMs(-8.64e15), idStr: 'a-min' };
 
     expect(missingUndef.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
     expect(missingNull.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
     expect(malformed.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
     expect(emptyStr.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
     expect(nanNum.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
+    expect(outOfRangePos.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
+    expect(outOfRangeNeg.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
+    expect(justPastMax.startTimeMs).toBe(Number.NEGATIVE_INFINITY);
+    expect(maxBoundary.startTimeMs).toBe(8.64e15);
+    expect(minBoundary.startTimeMs).toBe(-8.64e15);
 
-    const items = [nanNum, malformed, validOld, missingUndef, validNew, emptyStr, validPreEpoch, missingNull];
+    // Matches Date TimeClip truncation toward zero and -0 normalization.
+    expect(parseStartTimeMs(1700000000000.9)).toBe(1700000000000);
+    expect(parseStartTimeMs(-1000.9)).toBe(-1000);
+    expect(Object.is(parseStartTimeMs(-0.5), 0)).toBe(true);
+
+    const items = [
+      nanNum,
+      outOfRangePos,
+      malformed,
+      validOld,
+      missingUndef,
+      maxBoundary,
+      validNew,
+      emptyStr,
+      outOfRangeNeg,
+      validPreEpoch,
+      minBoundary,
+      justPastMax,
+      missingNull,
+    ];
     const sorted = [...items].sort(compareRunRecords);
     expect(sorted.map((r) => r.idStr)).toEqual([
+      'z-max',
       'z-new',
       'a-old',
       'm-pre-epoch',
+      'a-min',
       'a-null',
       'b-undef',
       'c-bad',
       'd-empty',
       'e-nan',
+      'f-oor-pos',
+      'g-oor-neg',
+      'h-past-max',
     ]);
 
     // Verify strict weak ordering transitivity across all triples.
@@ -266,30 +299,94 @@ describe('runStore — pre-parsed timestamps and bounded top-K selection', () =>
     expect(afterPatch.runs[0].id).toBe('run-00');
   });
 
-  it('beats baseline Date-parsing full sort by a wide margin at 2,000 runs', () => {
+  it('preserves scan-ordinal tie-breaking when duplicate metadata.id records share a timestamp', async () => {
+    const shared = '2026-06-01T10:00:00.000Z';
+    const makeRecord = (runId, id, startTime, marker) => {
+      const metadata = {
+        id,
+        source: 'devtools',
+        startTime,
+        endTime: startTime,
+        success: true,
+        marker,
+      };
+      return {
+        signature: `1:100:${runId}`,
+        runId,
+        metadata,
+        startTimeMs: parseStartTimeMs(startTime),
+        idStr: String(id),
+      };
+    };
+
+    const records = [
+      makeRecord('dir-a', 'dup-id', shared, 'first'),
+      makeRecord('dir-b', 'dup-id', shared, 'second'),
+      makeRecord('dir-c', 'run-newer', '2026-06-01T10:05:00.000Z', 'newer'),
+      makeRecord('dir-d', 'run-older', '2026-06-01T09:55:00.000Z', 'older'),
+    ];
+    const metadataList = records.map((r) => r.metadata);
+
+    // Bounded heap path (windowSize 2 < 4) must keep the first duplicate, matching stable full sort.
+    const boundedTop2 = selectRunPage(records, 2, 0);
+    const baselineTop2 = baselineListRuns(metadataList, 2, 0);
+    expect(boundedTop2.runs.map((r) => r.marker)).toEqual(['newer', 'first']);
+    expect(boundedTop2.runs.map((r) => r.marker)).toEqual(baselineTop2.runs.map((r) => r.marker));
+
+    // Bounded heap path covering both duplicates (windowSize 3 < 4) preserves first before second.
+    const boundedTop3 = selectRunPage(records, 3, 0);
+    const baselineTop3 = baselineListRuns(metadataList, 3, 0);
+    expect(boundedTop3.runs.map((r) => r.marker)).toEqual(['newer', 'first', 'second']);
+    expect(boundedTop3.runs.map((r) => r.marker)).toEqual(baselineTop3.runs.map((r) => r.marker));
+
+    // Full-sort fallback path agrees on the exact same order.
+    const full = selectRunPage(records, Number.MAX_SAFE_INTEGER, 0);
+    expect(full.runs.map((r) => r.marker)).toEqual(['newer', 'first', 'second', 'older']);
+
+    // Verify end-to-end through createRunStore when two directories hold duplicate metadata.id.
+    const { runsPath, store, seed } = await setupStore();
+    await seed('dir-1', { id: 'dup-id', startTime: shared, marker: 'dir-1' });
+    await seed('dir-2', { id: 'dup-id', startTime: shared, marker: 'dir-2' });
+    await seed('dir-3', { id: 'run-newer', startTime: '2026-06-01T10:05:00.000Z', marker: 'newer' });
+    await seed('dir-4', { id: 'run-older', startTime: '2026-06-01T09:55:00.000Z', marker: 'older' });
+    // Also verify out-of-range numeric startTime is treated as invalid (never newest).
+    await seed('dir-5', { id: 'run-oor', startTime: 1e20, marker: 'oor' });
+    expect(runsPath).toBeTruthy();
+
+    const storeBounded = await store.listRuns(2, 0);
+    const storeFull = await store.listRuns(Number.MAX_SAFE_INTEGER, 0);
+    expect(storeBounded.runs.map((r) => r.marker)).toEqual(storeFull.runs.slice(0, 2).map((r) => r.marker));
+    expect(storeFull.runs[0].marker).toBe('newer');
+    expect(storeFull.runs[storeFull.runs.length - 1].marker).toBe('oor');
+  });
+
+  it('matches baseline at 2,000 runs with zero Date allocations in selectRunPage', () => {
     const { metadataList, cachedRecords } = makeSyntheticRecords(2_000);
+    const baselineResult = baselineListRuns(metadataList, 50, 0);
 
-    // Warm JIT.
-    baselineListRuns(metadataList, 50, 0);
-    selectRunPage(cachedRecords, 50, 0);
-
-    const iterations = 5;
-    const t0 = performance.now();
-    let baselineResult;
-    for (let i = 0; i < iterations; i++) {
-      baselineResult = baselineListRuns(metadataList, 50, 0);
+    const RealDate = globalThis.Date;
+    let dateCtorCalls = 0;
+    const parseSpy = vi.spyOn(RealDate, 'parse');
+    function CountingDate(...args) {
+      dateCtorCalls++;
+      return new RealDate(...args);
     }
-    const baselineMs = (performance.now() - t0) / iterations;
+    CountingDate.parse = RealDate.parse.bind(RealDate);
+    CountingDate.now = RealDate.now.bind(RealDate);
+    CountingDate.UTC = RealDate.UTC.bind(RealDate);
+    CountingDate.prototype = RealDate.prototype;
+    vi.stubGlobal('Date', CountingDate);
 
-    const t1 = performance.now();
     let optimizedResult;
-    for (let i = 0; i < iterations; i++) {
+    try {
       optimizedResult = selectRunPage(cachedRecords, 50, 0);
+    } finally {
+      vi.unstubAllGlobals();
     }
-    const optimizedMs = (performance.now() - t1) / iterations;
 
     expect(optimizedResult.total).toBe(baselineResult.total);
     expect(optimizedResult.runs.map((r) => r.id)).toEqual(baselineResult.runs.map((r) => r.id));
-    expect(optimizedMs).toBeLessThan(baselineMs);
+    expect(dateCtorCalls).toBe(0);
+    expect(parseSpy).not.toHaveBeenCalled();
   });
 });

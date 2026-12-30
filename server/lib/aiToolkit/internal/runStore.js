@@ -55,10 +55,14 @@ export function safeJsonParse(str, fallback = {}) {
 }
 
 const INVALID_START_TIME_MS = Number.NEGATIVE_INFINITY;
+const MAX_DATE_MS = 8.64e15;
 
 export function parseStartTimeMs(startTime) {
   if (typeof startTime === 'number') {
-    return Number.isFinite(startTime) ? startTime : INVALID_START_TIME_MS;
+    if (!Number.isFinite(startTime) || Math.abs(startTime) > MAX_DATE_MS) {
+      return INVALID_START_TIME_MS;
+    }
+    return Math.trunc(startTime) || 0;
   }
   if (typeof startTime === 'string' && startTime.length > 0) {
     const ms = Date.parse(startTime);
@@ -74,14 +78,20 @@ export function compareRunRecords(a, b) {
   return a.idStr.localeCompare(b.idStr);
 }
 
-// Max-heap under compareRunRecords so heap[0] is always the worst entry kept
-// in the top-K window (oldest timestamp, or latest id on a tie).
+// Strict total order for bounded heap entries: matches stable sort by breaking
+// equal (startTimeMs, idStr) ties using ascending scan ordinal.
+function compareHeapEntry(a, b) {
+  return compareRunRecords(a.record, b.record) || (a.ordinal - b.ordinal);
+}
+
+// Max-heap under compareHeapEntry so heap[0] is always the worst entry kept
+// in the top-K window (oldest timestamp, latest id, or largest scan ordinal).
 function siftUpWorst(heap, index) {
   let i = index;
   const item = heap[i];
   while (i > 0) {
     const parent = (i - 1) >>> 1;
-    if (compareRunRecords(item, heap[parent]) <= 0) break;
+    if (compareHeapEntry(item, heap[parent]) <= 0) break;
     heap[i] = heap[parent];
     i = parent;
   }
@@ -96,10 +106,10 @@ function siftDownWorst(heap, index) {
   while (left < len) {
     const right = left + 1;
     let worst = left;
-    if (right < len && compareRunRecords(heap[right], heap[left]) > 0) {
+    if (right < len && compareHeapEntry(heap[right], heap[left]) > 0) {
       worst = right;
     }
-    if (compareRunRecords(heap[worst], item) <= 0) break;
+    if (compareHeapEntry(heap[worst], item) <= 0) break;
     heap[i] = heap[worst];
     i = worst;
     left = i * 2 + 1;
@@ -149,10 +159,13 @@ export function selectRunPage(records, limit = 50, offset = 0, source = 'all', s
     if (!useBoundedHeap) {
       selected.push(record);
     } else if (selected.length < windowSize) {
-      selected.push(record);
+      selected.push({ record, ordinal: i });
       siftUpWorst(selected, selected.length - 1);
-    } else if (compareRunRecords(record, selected[0]) < 0) {
-      selected[0] = record;
+    } else if (compareRunRecords(record, selected[0].record) < 0) {
+      // Since scan ordinal i is strictly greater than any ordinal already in
+      // the heap, a tie (=== 0) is strictly worse and cannot displace heap[0].
+      selected[0].record = record;
+      selected[0].ordinal = i;
       siftDownWorst(selected, 0);
     }
   }
@@ -161,13 +174,18 @@ export function selectRunPage(records, limit = 50, offset = 0, source = 'all', s
     return { total, runs: [] };
   }
 
-  selected.sort(compareRunRecords);
+  if (useBoundedHeap) {
+    selected.sort(compareHeapEntry);
+  } else {
+    selected.sort(compareRunRecords);
+  }
 
   // Copies, so a caller that decorates a page cannot edit the cached records.
   const end = Math.min(selected.length, safeOffset + safeLimit);
   const runs = new Array(end - safeOffset);
   for (let i = safeOffset; i < end; i++) {
-    runs[i - safeOffset] = structuredClone(selected[i].metadata);
+    const entry = useBoundedHeap ? selected[i].record : selected[i];
+    runs[i - safeOffset] = structuredClone(entry.metadata);
   }
   return { total, runs };
 }
