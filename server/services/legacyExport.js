@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { createZipAsync } from '../lib/zipWriter.js';
 import { wrapToWidth } from '../lib/pdfTextWrap.js';
-import { getCurrentVersion } from './updateChecker.js';
+import { getRunningVersion } from '../lib/runningVersion.js';
 import { exportDigitalTwin } from './digitalTwin/digital-twin-export.js';
 import { getStories } from './autobiography.js';
 import { getPersonas } from './digitalTwin/digital-twin-personas.js';
@@ -792,7 +792,7 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   emit(io, 'legacy-export:progress', { phase: 'gathered' });
 
   const { files, sections: sectionMeta } = buildBundleFiles(data, { sections });
-  const portosVersion = await getCurrentVersion().catch(() => '0.0.0');
+  const portosVersion = getRunningVersion();
   const generatedAt = new Date().toISOString();
 
   // README first, then content files. The optional rendered PDF is derived from

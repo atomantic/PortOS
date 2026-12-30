@@ -16,7 +16,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getSettings } from '../services/settings.js';
-import { getCurrentVersion } from '../services/updateChecker.js';
+import { getRunningVersion } from '../lib/runningVersion.js';
 import { buildApiCatalog } from '../lib/apiCatalog.js';
 import { buildAsyncApiSpec } from '../lib/asyncApiSpec.js';
 import { buildInternalOpenApiSpec, buildOpenApiSpec } from '../lib/openapiSpec.js';
@@ -36,14 +36,14 @@ const baseUrlFromReq = (req) => {
 
 // GET /api/api-docs/openapi.json — the OpenAPI 3.0.3 document for exposed APIs.
 router.get('/openapi.json', asyncHandler(async (req, res) => {
-  const [settings, version] = await Promise.all([getSettings(), getCurrentVersion()]);
-  res.json(buildOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version }));
+  const settings = await getSettings();
+  res.json(buildOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version: getRunningVersion() }));
 }));
 
 // GET /api/api-docs/internal/openapi.json — every mounted HTTP operation.
 router.get('/internal/openapi.json', asyncHandler(async (req, res) => {
-  const [settings, version] = await Promise.all([getSettings(), getCurrentVersion()]);
-  res.json(await buildInternalOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version }));
+  const settings = await getSettings();
+  res.json(await buildInternalOpenApiSpec(settings, { baseUrl: baseUrlFromReq(req), version: getRunningVersion() }));
 }));
 
 // GET /api/api-docs/catalog.json — compact searchable metadata for the UI.
@@ -58,13 +58,12 @@ router.get('/events.json', asyncHandler(async (_req, res) => {
 
 // GET /api/api-docs/asyncapi.json — AsyncAPI 3 for the Socket.IO transport.
 router.get('/asyncapi.json', asyncHandler(async (req, res) => {
-  const version = await getCurrentVersion();
-  res.json(await buildAsyncApiSpec({ baseUrl: baseUrlFromReq(req), version }));
+  res.json(await buildAsyncApiSpec({ baseUrl: baseUrlFromReq(req), version: getRunningVersion() }));
 }));
 
 // GET /api/api-docs/tools.min.json — the minimized semantic tool resource.
 router.get('/tools.min.json', asyncHandler(async (_req, res) => {
-  res.json(buildToolResource({ version: await getCurrentVersion() }));
+  res.json(buildToolResource({ version: getRunningVersion() }));
 }));
 
 export default router;

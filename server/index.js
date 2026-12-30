@@ -15,6 +15,8 @@ import { createTailscaleServers } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { getBuildId, getStampedIndexHtml } from './lib/buildId.js';
 import { getBuildIdentity } from './lib/buildIdentity.js';
+// Imported for its boot-time read: the routes that report it load lazily, possibly after a pull.
+import './lib/runningVersion.js';
 import { httpCompression } from './lib/httpCompression.js';
 import { PORTS } from './lib/ports.js';
 import { isSmokeBoot, usesInstallSidecars } from './lib/runtimeEnv.js';

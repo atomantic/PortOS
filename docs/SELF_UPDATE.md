@@ -73,7 +73,7 @@ The service entry points share `startPortosSelfUpdate()` and the detached launch
 
 The supervisor survives server restart and records ordered `STEP:` progress and terminal status. POSIX settlement also proves process-group completion. Windows uses a detached console-less supervisor and requires operation-specific terminal evidence. A console close or forced kill can leave a hold pending. A missing process or timeout alone cannot settle ownership. With the API offline, `node scripts/deferred-update.mjs --recover` reconciles update ownership. For workflow publication and inactive-reservation recovery, see [Storage](STORAGE.md#workflow-maintenance-journal).
 
-The managed app receives launch acceptance while the supervisor is still running. Its UI follows the progress and restart watcher. A raw socket disconnect and a successful spawn are insufficient to establish a restart.
+The managed app receives launch acceptance while the supervisor is still running. Its UI follows the progress and restart watcher. A raw socket disconnect and a successful spawn are insufficient to establish a restart. `/api/system/health` reports the version the running process booted with, so a finished pull does not read as one either.
 
 ## Post-update health verification
 
