@@ -154,6 +154,24 @@ describe('Film clips batch', () => {
     expect(state.submit.mock.calls[0][0]).toMatchObject({ sourceImageFile: 'lamp.png', width: 1920, height: 1080 });
   });
 
+  it('quotes the same capped request size and provider length that it submits for a short cut', async () => {
+    const { workId, snapshot } = await screenplay({
+      script: SCRIPT.replace('A1 4s', 'A1 1.25s'), frame: { aspect: '4:3', height: 2160, sourceAspect: '16:9', fit: 'crop' },
+    });
+    state.settings = { imageGen: { grok: { enabled: true } } };
+    const input = { ...snapshot, lane: 'grok', model: undefined, shotIds: ['A1'], startStill: 'lamp.png' };
+    const preview = await request(app).post(url(workId, '/preview')).send(input);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const quoted = preview.body.shots[0];
+    expect(quoted).toMatchObject({ still: 'lamp.png', seconds: 1.25, clipSec: 6, width: 2048, height: 1152 });
+    expect(state.submit).not.toHaveBeenCalled();
+    const queued = await request(app).post(url(workId)).send({ ...input, acceptUnpriced: true });
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    expect(state.submit.mock.calls[0][0]).toMatchObject({
+      sourceImageFile: quoted.still, width: quoted.width, height: quoted.height, grokDuration: quoted.clipSec,
+    });
+  });
+
   it('counts a still that is not approved only when asked, and honors the shot range and the batch cap', async () => {
     const script = ['INT. ROOM - DAY', ...Array.from({ length: 43 }, (_, index) => `[[SHOT S${index + 1} 2s]]\n[[TAKE s${index + 1}.png | still | ${index === 0 ? 'rejected' : 'approved'}]]\nAction ${index + 1}.`)].join('\n');
     const { workId, snapshot } = await screenplay({ script });
@@ -194,7 +212,7 @@ describe('Film clips batch', () => {
     const input = { ...snapshot, shotIds: ['A3'], lane: 'gemini', model: undefined, startStill: 'keeper.png', onlyApproved: false };
     const preview = await request(app).post(url(workId, '/preview')).send(input);
     expect(preview.body).toMatchObject({
-      lane: 'gemini', estimateUsd: null, unpriced: 1, shots: [{ shotId: 'A3', hasClip: true, still: 'keeper.png', clipSec: 10 }],
+      lane: 'gemini', estimateUsd: null, unpriced: 1, shots: [{ shotId: 'A3', hasClip: true, still: 'keeper.png', width: 1280, height: 720, clipSec: 10 }],
     });
     const planned = state.preview.mock.calls[0][0];
     expect(planned).toMatchObject({

@@ -341,7 +341,10 @@ const totalUsd = shots => (shots.some(shot => shot.costUsd === null) ? null : ro
 export async function previewFilmClips(workId, input) {
   const { plan, target } = await loadClipsInput(workId, input);
   const { previewVideoPrompt } = await import('../videoGen/promptPreview.js');
-  const shots = await mapWithConcurrency(plan.shots, 4, async ({ body, ...shot }) => ({ ...shot, ...(await previewVideoPrompt(body)) }));
+  // Show the dimensions of the actual request, including the source viewport and the edge limit.
+  const shots = await mapWithConcurrency(plan.shots, 4, async ({ body, ...shot }) => ({
+    ...shot, ...(await previewVideoPrompt(body)), width: body.width, height: body.height,
+  }));
   const unpriced = shots.filter(shot => shot.costUsd === null).length;
   return {
     draftId: plan.draftId, lane: target.lane, model: target.modelId, count: shots.length, skipped: plan.skipped,

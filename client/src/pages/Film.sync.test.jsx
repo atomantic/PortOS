@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   cancelQueued, changedElsewhere, clipSpinner, draft, editButton, editShot, findChangedElsewhere, keepEditing, kodakTile, muteScore, open, openFilm,
-  openPanel, openScript, openShotEditor, motionTake, panel, pushSocket, pushWorkChanged, queueStrip, retryFailed, savedStatus, saveScript, savedWork, shotList, shotText,
+  openPanel, openScript, openShotEditor, motionTake, panel, promptTools, pushSocket, pushWorkChanged, queueStrip, retryFailed, savedStatus, saveScript, savedWork, shotList, shotText,
   stillFailed, stillsBatch, stillsButton, stillSpinner,
 } from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork, saveWritersRoomDraft, listWritersRoomAnalyses, getWritersRoomAnalysis } from '../services/apiWritersRoom.js';
@@ -18,6 +18,39 @@ describe('Film changes made elsewhere', () => {
   const typeInShot = (text) => fireEvent.change(editShot(), { target: { value: text } });
   const SAVED = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
   const rendering = (overrides) => savedWork(SAVED, overrides);
+
+  it('queues the selected still directly from Takes & Prompt with the model and the requested shot dimensions', async () => {
+    const frame = { aspect: '4:3', height: 1080, sourceAspect: '16:9', fit: 'crop' };
+    const work = savedWork({ ...SAVED, finishing: { ...finishing('f1'), frame } }, {
+      activeDraftBody: draft.activeDraftBody.replace('pier 4s', 'pier 1.25s').replace('A boat drifts.', '[[TAKE detail.png | Detail]]\nA boat drifts.'),
+    });
+    previewFilmClips.mockResolvedValueOnce({ lane: 'fal', estimateUsd: 0.28, shots: [
+      { shotId: 'pier', still: 'detail.png', width: 1920, height: 1080, clipSec: 6, prompt: 'A boat drifts.', promptAdditions: [] },
+    ] });
+    queueFilmClips.mockResolvedValueOnce({ jobs: [{ jobId: 'new-take', shotId: 'pier' }] });
+    await openFilm(work, '/film/example/shot/pier');
+    const dock = panel('takes');
+    expect(dock.queryByLabelText('Render on')).toBeNull();
+    fireEvent.click(dock.getByRole('button', { name: /Detail/ }));
+    fireEvent.click(promptTools());
+    await dock.findByRole('option', { name: 'fal.ai' });
+    expect(dock.getByText('Advanced prompts and generators').closest('details').open).toBe(false);
+    fireEvent.change(dock.getByLabelText('Render on'), { target: { value: 'fal' } });
+    expect(dock.getByLabelText('Start frame')).toHaveValue('detail.png');
+    const model = 'fal-ai/minimax/hailuo-02/standard/image-to-video';
+    fireEvent.change(dock.getByLabelText('Model'), { target: { value: model } });
+    expect(await dock.findByText('1920×1080')).toBeVisible();
+    expect(dock.getByText('4:3 · 1.25 s')).toBeVisible();
+    expect(dock.getByText(/Queue 6 s clip/)).toBeVisible();
+    const input = { lane: 'fal', model, shotIds: ['pier'], startStill: 'detail.png', onlyApproved: false,
+      draftVersionId: SAVED.id, expectedContentHash: SAVED.contentHash, expectedFinishingRevision: 'f1' };
+    expect(previewFilmClips).toHaveBeenCalledWith('example', input, { silent: true });
+    expect(queueFilmClips).not.toHaveBeenCalled();
+    fireEvent.click(dock.getByRole('button', { name: 'Queue clip' }));
+    await waitFor(() => expect(queueFilmClips).toHaveBeenCalledExactlyOnceWith('example', input, { silent: true }));
+    expect(await dock.findByRole('button', { name: 'Clip rendering…' })).toBeDisabled();
+    expect(screen.queryByRole('dialog', { name: 'Shot editor' })).toBeNull();
+  });
 
   it('keeps the shot renderer and start frame through a rejection and save, then queues just the reviewed shot', async () => {
     const work = rendering();

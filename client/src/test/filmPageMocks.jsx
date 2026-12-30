@@ -308,7 +308,10 @@ export const removeFromShot = (scope = panel('takes')) => fireEvent.click(scope.
 export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Try frames or clips'), { target: { files: [file] } });
 export const keepTakeButton = () => panel('takes').queryByRole('button', { name: 'Keep this take' });
 export const promptTools = () => panel('takes').getByText('Prepare a frame or clip');
-export const openPromptTools = () => fireEvent.click(promptTools());
+export const openPromptTools = () => {
+  fireEvent.click(promptTools());
+  fireEvent.click(panel('takes').getByText('Advanced prompts and generators'));
+};
 export const visualPrompt = () => panel('takes').getByLabelText('Visual prompt for this shot');
 export const shotEditor = () => within(screen.getByRole('dialog', { name: 'Shot editor' }));
 export const openShotEditor = () => {

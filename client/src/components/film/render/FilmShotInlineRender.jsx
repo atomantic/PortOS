@@ -1,9 +1,11 @@
-// Inline single-shot still and clip rendering inside Film's Shot Studio drawer: previews renderer, prompt and cost before queueing.
+// Preview and queue a single still or clip from the Film inspector and shot editor.
 
 import { useEffect, useId, useMemo, useState } from 'react';
 import FilmClipRenderer, { useFilmClipRenderer } from './FilmClipRenderer.jsx';
 import { captureFrame } from '../study/studyFrames.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../../server/lib/film/shotEffectsValidation.js';
+import { normalizeFrame } from '../../../../../server/lib/film/filmFrame.js';
+import { round3 } from '../../../../../server/lib/primitives/roundNumber.js';
 import { suggestedMotionPrompt } from '../../../lib/filmShotPrompt.js';
 import { filmDefaultTake } from '../../../lib/filmScript.js';
 import { formatTimecode, formatUsd } from '../../../lib/formatters.js';
@@ -193,6 +195,12 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
             onClick={grabFrame}>{capturing ? 'Saving frame…' : 'Use current frame'}</button>
         )}
       </div>
+      {still && !editing && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-port-text-muted tabular-nums">
+          {item?.width && item?.height && <span>Request <strong className="text-port-text">{item.width}×{item.height}</strong></span>}
+          <span>In cut <strong className="text-port-text">{normalizeFrame(revision?.finishing?.frame).aspect} · {round3(shot.endSec - shot.startSec)} s</strong></span>
+        </div>
+      )}
       {!still && !capturing && <p className="text-port-text-muted">
         {take?.file && !take.video ? 'Keep this local frame or choose a saved frame.' : frames.length
           ? 'Choose an available frame to start this clip.' : 'Render or attach a still take for this shot first.'}
@@ -222,7 +230,7 @@ function InlineClipForm({ workId, shot, revision, target, take, videoRef, onKeep
       {input && !quote && <p role="status" className="text-port-text-muted">Preparing clip…</p>}
       {item && (
         <p role="status" className="text-xs text-port-text">
-          Queue {item.clipSec} s clip{item.lengthReason ? `, because ${item.lengthReason},` : ''} on {laneLabel}{modelLabel ? ` · ${modelLabel}` : ''}. {unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
+          Queue {round3(item.clipSec)} s clip{item.lengthReason ? `, because ${item.lengthReason},` : ''} on {laneLabel}{modelLabel ? ` · ${modelLabel}` : ''}. {unpriced ? 'Price unknown for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}
           {item.hasClip && <span className="ml-1.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">Another take</span>}
         </p>
       )}
