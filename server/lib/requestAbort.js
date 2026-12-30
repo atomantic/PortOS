@@ -2,12 +2,12 @@
 //
 // `isClientDisconnect(err, res)`: whether a failure is only that cancel, so the error boundary reports nothing.
 //
-// Plus `anyAbortSignal(signals)`: combine signals into one (native `AbortSignal.any` with a Node-18 fallback).
+// Plus `anyAbortSignal(signals)`: combine signals into one via native `AbortSignal.any`.
 //
 // Keyed off `res` `close`, NOT `req`'s: `req` can emit `close` once the body is consumed (before the handler runs after body parsing), aborting every normal request. `res` `close` fires when the response is done OR the connection drops; it's a cancel only when `writableEnded` is false.
 // The listener only calls `controller.abort()`, which can't throw, so it is safe outside the request lifecycle without try/catch.
 /**
- * Combine the supplied live signals into one that aborts when any input does: native `AbortSignal.any`, or a one-shot fan-in fallback (listeners remove themselves on first abort) for early Node 18.
+ * Combine the supplied live signals into one that aborts when any input does via native `AbortSignal.any`.
  *
  * @param {(AbortSignal | null | undefined)[]} signals Signals to combine.
  * @returns {AbortSignal | undefined} The sole signal unchanged, a combined signal,
@@ -17,18 +17,7 @@ export function anyAbortSignal(signals) {
   const live = signals.filter(Boolean);
   if (live.length === 0) return undefined;
   if (live.length === 1) return live[0];
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
-    return AbortSignal.any(live);
-  }
-  const controller = new AbortController();
-  for (const signal of live) {
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener('abort', () => controller.abort(), { once: true });
-  }
-  return controller.signal;
+  return AbortSignal.any(live);
 }
 
 /**
