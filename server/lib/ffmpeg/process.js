@@ -170,7 +170,7 @@ export function runFfmpegProcess({ bin, args, signal, timeoutMs, stderrTailBytes
 // `rename` was exactly the copy that never got fixed (#7237). `label` names
 // the operation for the failure message.
 //
-// Returns `{ ok: true, outPath }` or `{ ok: false, reason }`. A failed rollback
+// Returns `{ ok: true, outPath }` or `{ ok: false, reason, code }`; `reason` can hold a host path. A failed rollback
 // throws explicitly uncertain publication state and retains the original backup.
 export const installEncodedVideo = async (tmpPath, targetPath, label) => {
   let backupPath = null;
@@ -194,6 +194,6 @@ export const installEncodedVideo = async (tmpPath, targetPath, label) => {
       }
     }
     await unlink(tmpPath).catch(() => {});
-    return { ok: false, reason: `Failed to install ${label} video: ${err.message}` };
+    return { ok: false, reason: `Failed to install ${label} video: ${err.message}`, code: err.code };
   }
 };
