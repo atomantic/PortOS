@@ -20,7 +20,8 @@ const PROMPT_ERROR_RESPONSES = {
   PROMPT_VARIABLE_EXISTS: { status: 409, code: 'CONFLICT' },
   PROMPT_STAGE_EXISTS: { status: 409, code: 'CONFLICT' },
   PROMPT_STAGE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' },
-  PROMPT_TEMPLATE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' }
+  PROMPT_TEMPLATE_NOT_FOUND: { status: 404, code: 'NOT_FOUND' },
+  PROMPT_PARTIAL_INVALID: { status: 422, code: 'PROMPT_PARTIAL_INVALID' }
 };
 
 // The service re-checks inside its write queue, so a request that passed the

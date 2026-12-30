@@ -24,6 +24,9 @@ import { join } from 'node:path';
 const PARTIAL_RE = /\{\{>\s*([A-Za-z0-9_-]+)\s*\}\}/g;
 const MAX_DEPTH = 8;
 
+// A partial reference is template text, so a bad one is the editor's mistake to correct.
+const partialError = (message) => Object.assign(new Error(message), { code: 'PROMPT_PARTIAL_INVALID' });
+
 /**
  * Find every `{{> name }}` reference in a template and return the unique
  * partial names. Used to pre-load partials before `applyTemplate` (so the
@@ -47,7 +50,7 @@ export function expandPartialsWithResolver(template, resolve, depth = 0) {
   if (typeof template !== 'string') return '';
   if (!template.includes('{{>')) return template;
   if (depth >= MAX_DEPTH) {
-    throw new Error(`Prompt partial expansion exceeded MAX_DEPTH=${MAX_DEPTH} — likely a cyclic partial`);
+    throw partialError(`Prompt partial expansion exceeded MAX_DEPTH=${MAX_DEPTH} — likely a cyclic partial`);
   }
   let changed = false;
   const next = template.replace(PARTIAL_RE, (_match, name) => {
@@ -56,7 +59,7 @@ export function expandPartialsWithResolver(template, resolve, depth = 0) {
       // A missing partial should fail loudly, not silently render an empty
       // block — otherwise a typo in `{{> visual-grammr }}` evaporates the
       // entire intended instruction without any signal at preview time.
-      throw new Error(`Prompt partial not found: "${name}"`);
+      throw partialError(`Prompt partial not found: "${name}"`);
     }
     changed = true;
     return body;

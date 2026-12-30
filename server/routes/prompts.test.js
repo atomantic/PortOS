@@ -132,6 +132,15 @@ it('previews a stage with the same text a run sends', async () => {
   const creative = await preview('cd-example');
   expect(creative).toContain(CREATIVE_LATITUDE_HEADING);
   expect(creative).toBe(await buildPrompt('cd-example', testData));
+
+  // A template that names a missing partial, or one that includes itself, is an editing mistake.
+  await writeFile(join(partialsDir, 'loop.md'), '{{> loop }}');
+  for (const [name, message] of [['greting', 'Prompt partial not found: "greting"'], ['loop', 'cyclic partial']]) {
+    await service.updateStageTemplate('cos-example', `{{> ${name} }}`);
+    const refused = await request(app).post('/api/prompts/cos-example/preview').send({});
+    expect([refused.status, refused.body.code]).toEqual([422, 'PROMPT_PARTIAL_INVALID']);
+    expect(refused.body.error).toContain(message);
+  }
 });
 
 describe('prompts routes — system stages', () => {
