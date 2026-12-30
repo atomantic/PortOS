@@ -26,7 +26,7 @@ export default function RefineForm({
           placeholder="What to change, e.g. remove the hand"
           className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 py-1.5 text-base sm:text-sm" />
         <button type="submit" disabled={!instruction.trim() || disabled} className={submitClassName}
-          aria-label={`Render refined ${which} frame`}>
+          aria-label={`Render edited ${which} frame`}>
           <Wand2 size={14} /> Render
         </button>
       </div>

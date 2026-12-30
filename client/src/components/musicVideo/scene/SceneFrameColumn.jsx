@@ -126,7 +126,7 @@ function FrameRenderActions({
       {imageId && (
         <button type="button" onClick={() => openRefine(which, imageId)} disabled={refineBlocked}
           aria-expanded={refineImageId === imageId} className={SECONDARY_BUTTON} title="Edit this frame with a short instruction, keeping the rest">
-          <PencilLine size={14} /> Refine
+          <PencilLine size={14} /> Edit
         </button>
       )}
       {onSwap && (
@@ -286,7 +286,7 @@ export default function SceneFrameColumn({
         <SceneFrameRefineForm project={project} scene={scene} which={which} id={id} shown={shown} castMedia={castMedia} greybox={greybox}
           sourceImageId={refineImageId} imageTarget={imageTarget} refineBlocked={refineBlocked} greyboxBlocked={greyboxBlocked} onGenerate={onGenerate} refine={refine}>
           {refineImageId !== imageId && <FrameTile label="Refining this take" imageId={refineImageId}
-            onOpen={() => onOpenPreview?.(`image:${refineImageId}`)} openLabel="View refinement source full size" />}
+            onOpen={() => onOpenPreview?.(`image:${refineImageId}`)} openLabel="View the picture being edited full size" />}
         </SceneFrameRefineForm>
       )}
       <FrameSourceActions start={start} scene={scene} index={index} id={id} takes={takes} onEditLocal={onEditLocal} onSave={onSave} />

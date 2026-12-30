@@ -30,7 +30,7 @@ describe('FilmStillRefine', () => {
     expect(api.queueFilmStills).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText('Include shot reference images'));
     await waitFor(() => expect(api.previewFilmStills.mock.lastCall[1].refine.includeReferences).toBe(false));
-    const button = screen.getByRole('button', { name: 'Render refined still frame' });
+    const button = screen.getByRole('button', { name: 'Render edited still frame' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     await waitFor(() => expect(stillJobs.add).toHaveBeenCalledWith([{ jobId: 'job-1', shotId: 'door', addsTake: true }]));
@@ -40,10 +40,10 @@ describe('FilmStillRefine', () => {
     });
   });
 
-  it('says why a renderer cannot refine and queues nothing', async () => {
-    api.previewFilmStills.mockRejectedValue(new Error('This renderer takes no input image, so it cannot refine a still.'));
+  it('says why a renderer cannot edit and queues nothing', async () => {
+    api.previewFilmStills.mockRejectedValue(new Error('This renderer takes no input image, so it cannot edit a still.'));
     draw();
     expect(await screen.findByRole('alert')).toHaveTextContent('takes no input image');
-    expect(screen.getByRole('button', { name: 'Render refined still frame' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Render edited still frame' })).toBeDisabled();
   });
 });

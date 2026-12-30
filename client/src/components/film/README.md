@@ -12,7 +12,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
 | `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the Project menu's changes since the parent version, and the stretches Play changes runs. |
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
-| `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Refine clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |
+| `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Edit clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |
 | `FilmStillRefine.jsx` | Change one still in words and preview the exact request. The form is `shotStudio/RefineForm.jsx`, shared with Music Video. |
 | `FilmStillCheck.jsx` | Check one still against its prompt and references with the reviewer the director picks (`shotStudio/ReviewerPicker.jsx`). |
 | `FilmTakeNote.jsx` | A saved take's note for the next attempt (`shotStudio/TakeNote.jsx`), stored in its TAKE note. |

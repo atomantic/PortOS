@@ -262,9 +262,9 @@ When a take is right except for one fault, pin it in **Compare takes**. Later
 takes and prompt edits are compared with the pin until you move it. Pinning
 renders nothing.
 
-## Refine a clip
+## Edit a clip
 
-Refining asks a video model to edit a saved clip, for example to change the
+Edit clip asks a video model to change a saved clip, for example to change the
 lighting. The model receives the whole clip, including its sound. The result is a
 new take and the original stays. A model's instruction to keep the rest unchanged
 is a request, so compare the result.
@@ -279,7 +279,7 @@ A clip longer than 30 seconds is not measured.
 
 A house rule is one prompt line that holds for every video and film, such as
 "Nobody speaks. Mouths stay closed." Enabled rules are added after your own text
-for each new still and clip of a shot. Refining a take, a one-take prompt you
+for each new still and clip of a shot. Editing a take, a one-take prompt you
 typed yourself, Creative Director runs and the pictures on Cast & Sets are sent
 without them. The rules belong to you, not to a project, and sync between your
 machines.

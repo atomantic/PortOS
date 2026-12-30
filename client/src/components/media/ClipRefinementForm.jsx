@@ -1,5 +1,5 @@
 /**
- * Refine clip (#25120): the form Music Video and Film share for editing a saved video take. It previews first —
+ * Edit clip (#25120): the form Music Video and Film share for editing a saved video take. It previews first —
  * the server's dry run shows the source range, sound, attachments, exact sent prompt and price — and queues only
  * after that preview matches the form, sending the source revision it showed so a changed clip is refused.
  */
@@ -112,7 +112,7 @@ export default function ClipRefinementForm({ data, onPreview, onSubmit, onQueued
         </select>
       </label>
       {model?.note && <p className="text-xs text-port-text-muted">{model.note}</p>}
-      {!model?.enabled && <p className="text-port-warning">Sign in to Gemini in PortOS Browser or configure a fal.ai key in Settings to refine this clip.</p>}
+      {!model?.enabled && <p className="text-port-warning">Sign in to Gemini in PortOS Browser or configure a fal.ai key in Settings to edit this clip.</p>}
       <fieldset className="flex flex-wrap gap-4">
         <legend className="font-medium">Edit type</legend>
         {[['free', 'Free-form edit'], ['lighting', 'Lighting only']].map(([id, label]) => (
@@ -164,7 +164,7 @@ export default function ClipRefinementForm({ data, onPreview, onSubmit, onQueued
         <button type="button" className="port-btn port-btn-secondary" disabled={invalid || pending} onClick={runPreview}>
           {preview && !current ? 'Preview again' : 'Preview request'}
         </button>
-        <button type="submit" className="port-btn port-btn-primary" disabled={!canQueue}>{pending ? 'Working…' : 'Queue refinement'}</button>
+        <button type="submit" className="port-btn port-btn-primary" disabled={!canQueue}>{pending ? 'Working…' : 'Queue edit'}</button>
       </div>
     </form>
   );

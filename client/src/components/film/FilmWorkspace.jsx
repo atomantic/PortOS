@@ -142,7 +142,7 @@ export default function FilmWorkspace({
   const [creditEditor, setCreditEditor] = useState(null);
   // The version comparison the shot editor was opened for, if any (#25769).
   const [versionCompare, setVersionCompare] = useState(null);
-  // The saved clip take Refine clip is open for (#25120).
+  // The saved clip take Edit clip is open for (#25120).
   const [refining, setRefining] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
   const [loadedClip, setLoadedClip] = useState(null);
@@ -1284,7 +1284,7 @@ export default function FilmWorkspace({
       {refining && workId && (
         <Suspense fallback={null}>
           <FilmClipRefinement key={JSON.stringify([workId, refining.shotId, refining.source])} workId={workId}
-            shotId={refining.shotId} source={refining.source} onClose={() => setRefining(null)}
+            shotId={refining.shotId} source={refining.source} moodBoardId={moodBoardId} onClose={() => setRefining(null)}
             cut={{ shotId: refining.shotId, ...takeRepairNeighbors(filmProject.scenes, refining.shotId), settings: finishing.shots ?? {} }} />
         </Suspense>
       )}

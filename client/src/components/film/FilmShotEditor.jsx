@@ -137,7 +137,7 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       {take?.video && !take.file && take.filename && onRefine && (
         // The edit is checked against the saved script, so unsaved take edits must be saved first.
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
-          title={dirty ? 'Save the draft before refining a clip.' : undefined} onClick={() => onRefine(take)}>Refine clip</button>
+          title={dirty ? 'Save the draft before editing a clip.' : undefined} onClick={() => onRefine(take)}>Edit clip</button>
       )}
       {!take?.video && !take?.file && take?.filename && !rejected && onCheckStill && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
@@ -146,7 +146,7 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       {!take?.video && !take?.file && take?.filename && !rejected && onRefineStill && (
         // Like the clip edit, this reads the saved script.
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || dirty}
-          title={dirty ? 'Save the draft before refining a still.' : undefined} onClick={() => onRefineStill(take)}>Refine still</button>
+          title={dirty ? 'Save the draft before editing a still.' : undefined} onClick={() => onRefineStill(take)}>Edit still</button>
       )}
     </>
   );
@@ -337,6 +337,10 @@ export default function FilmShotEditor({
     setPanel({ kind, filename: take.filename });
   } : null);
   const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onDelete, workId, shotId: shot.sceneId, onRefine, onRefineStill: openPanel('refine'), onCheckStill: openPanel('check'), onNote, repair: repairOwner ? repair : null, version };
+  // A saved take of this shot can be edited; a rejected still can't, as in its own actions.
+  const editable = Boolean(preview?.filename) && !preview.file && !preview.previous;
+  const editPreview = !editable ? null : preview.video ? onRefine && (() => onRefine(preview))
+    : preview.review !== 'rejected' && actions.onRefineStill ? () => actions.onRefineStill(preview) : null;
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
   // Takes nobody has judged that the shot does not use: the take in the cut, its start still and its end frame stay.
   const inUse = [current, filmDefaultTake(shot, { kind: 'still' }), shotEndFrame(shot, savedFinishing)].map(item => item?.filename);
@@ -562,7 +566,11 @@ export default function FilmShotEditor({
               <section className="order-2 min-w-0 space-y-3">
                 <ShotRenderTools key={shot.sceneId} workId={workId} shot={shot} take={preview} inlineRender={inlineRender}
                   videoRef={playerVideoRef} onKeep={busy ? null : onKeep} onSave={dirty && !busy ? onSave : null}
+                  onEdit={busy ? null : editPreview} editBlocked={dirty ? 'Save the draft before editing a take.' : null}
                   promptContext={promptContext} onGenerate={onGenerate} generateBlocked={generateBlocked} />
+                {panelTake && inlineRender && panel.kind === 'refine' && (
+                  <FilmStillRefine key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
+                )}
                 <ShotTakeBin
                   takes={normalizedTakes}
                   group={group}
@@ -586,7 +594,8 @@ export default function FilmShotEditor({
                 {preview && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <p className="basis-full truncate text-xs font-medium" title={preview.name}>Take · {preview.name}</p>
-                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />
+                    {/* Edit sits with the render buttons above. */}
+                    <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} {...(inlineRender && workId ? { onRefine: null, onRefineStill: null } : {})} />
                     {preview.video && preview.filename && !preview.file && (
                       <VideoGifExport key={preview.filename} videoId={filmTakeAssetId(preview)} title="Export as GIF" compact initialDuration={shot.endSec - shot.startSec} />
                     )}
@@ -597,9 +606,9 @@ export default function FilmShotEditor({
                   </div>
                 )}
 
-                {panelTake && inlineRender && (panel.kind === 'refine'
-                  ? <FilmStillRefine key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
-                  : <FilmStillCheck key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />)}
+                {panelTake && inlineRender && panel.kind === 'check' && (
+                  <FilmStillCheck key={panelTake.filename} workId={workId} shot={shot} take={panelTake} render={inlineRender} onClose={() => setPanel(null)} />
+                )}
 
                 <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
                   <div className="flex flex-wrap items-center gap-1.5">

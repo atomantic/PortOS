@@ -11,13 +11,13 @@ const NOT_SENT = { missing: 'file missing', unsupported: 'not sent', 'stills-onl
  * `automatic` is what the preview sends then. `offers` is the film's cast library (`GET /works/:id/cast`), and `skipped`
  * the preview's list of pictures this renderer leaves behind. `onSave(list | null)` saves with the shot.
  */
-export default function FilmShotReferences({ label, picks = null, automatic = [], automaticText, resetLabel = 'Back to auto', offers = [], offersStatus = 'ready', skipped = [], unsentText = 'This renderer does not take every reference. Choose another to send them all.', moodBoardId = null, disabled = false, onSave }) {
+export default function FilmShotReferences({ label, picks = null, automatic = [], automaticText, resetLabel = 'Back to auto', offers = [], offersStatus = 'ready', skipped = [], unsentText = 'This renderer does not take every reference. Choose another to send them all.', moodBoardId = null, limit = FILM_SHOT_REFERENCE_LIMIT, disabled = false, onSave }) {
   const [open, setOpen] = useState(null);
   const auto = picks === null;
   const chosen = auto
     ? automatic.map((reference) => offers.find((offer) => offer.filename === reference.filename) ?? reference) : picks;
   const others = offers.filter((offer) => !chosen.some((reference) => reference.filename === offer.filename));
-  const full = chosen.length >= FILM_SHOT_REFERENCE_LIMIT;
+  const full = chosen.length >= limit;
   const save = (list) => onSave(list.map(({ filename, name, role }) => ({ filename, name, ...(role ? { role } : {}) })));
   const add = (reference) => { if (!chosen.some((item) => item.filename === reference.filename)) save([...chosen, reference]); };
   const reasons = new Map(skipped.map((reference) => [reference.filename, NOT_SENT[reference.reason]]));

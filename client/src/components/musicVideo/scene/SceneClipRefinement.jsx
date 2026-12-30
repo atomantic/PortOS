@@ -35,7 +35,7 @@ function RefinementReferences({ options, selected, limit, onChange, disabled }) 
           );
         })}
       </ol>
-      <ShotReferencePicker open={open} references={available} label="Refinement references to add"
+      <ShotReferencePicker open={open} references={available} label="References to add"
         hint="Only images you select here are sent." onClose={() => setAdding(false)}
         tileProps={(ref) => ({ onClick: () => { onChange([...selected, ref.id]); setAdding(false); } })} />
     </div>
@@ -49,11 +49,11 @@ function RefineForm({ data, projectId, sceneId, sourceId, onClose }) {
     <ClipRefinementForm data={data} sourceReady={!data.source.motionReference || confirmedGuide}
       onPreview={(body) => previewMusicVideoClipRefinement(projectId, sceneId, sourceId, body, { silent: true })}
       onSubmit={(body) => refineMusicVideoClip(projectId, sceneId, sourceId, body, { silent: true })}
-      onQueued={() => { toast.success('Clip refinement queued. The result will appear as a new take.'); onClose(); }}
+      onQueued={() => { toast.success('Clip edit queued. The result will appear as a new take.'); onClose(); }}
       renderReferences={(props) => <RefinementReferences options={data.references} {...props} />}>
       {data.source.motionReference && <label htmlFor={guideId} className="flex min-h-11 items-center gap-2">
         <input id={guideId} type="checkbox" checked={confirmedGuide} onChange={(event) => setConfirmedGuide(event.target.checked)} />
-        Use this motion guide as the source clip for refinement
+        Use this motion guide as the clip to edit
       </label>}
     </ClipRefinementForm>
   );

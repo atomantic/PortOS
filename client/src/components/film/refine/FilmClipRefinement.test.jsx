@@ -8,12 +8,12 @@ vi.mock('./FilmReferenceTake.jsx', () => ({ default: ({ source, cut }) => <p>Mot
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn() } }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-it('previews and queues the same edit of the take against the saved draft, sending only a ticked still', async () => {
+it('previews and queues the same edit of the take against the saved draft, sending only the pictures picked', async () => {
   const draft = { draftVersionId: 'wr-draft-0001', expectedContentHash: 'a'.repeat(64) };
   api.getFilmClipRefinementOptions.mockResolvedValue({
     source: { id: 'take-1', filename: 'take-1.mp4' }, revision: '0123456789abcdef', draft,
     models: [{ id: 'fal-kling-o3', label: 'Kling O3 Pro', enabled: true, limit: 4, outputAudio: 'optional' }],
-    references: [{ id: 'still.png', imageId: 'still.png', label: 'Approved still' }, { id: 'alt.png', imageId: 'alt.png', label: 'Alternate still' }],
+    references: [{ id: 'still.png', imageId: 'still.png', label: 'Approved still' }, { id: 'alt.png', imageId: 'alt.png', label: 'Alternate still' }, { id: 'lantern.png', imageId: 'lantern.png', label: 'Brass lantern', role: 'prop' }],
   });
   api.previewFilmClipRefinement.mockResolvedValue({
     intent: 'lighting', prompt: 'p', effectivePrompt: 'Lighting-only edit of @Video1.', blockers: [], outputAudio: 'The result keeps the source sound.',
@@ -27,13 +27,17 @@ it('previews and queues the same edit of the take against the saved draft, sendi
   expect(await screen.findByRole('radio', { name: 'Edit this clip' })).toBeChecked();
   fireEvent.click(screen.getByRole('radio', { name: 'Borrow its motion' }));
   expect(screen.getByText('Motion from take-1.mp4 beside K2')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Queue refinement' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Queue edit' })).toBeNull();
   fireEvent.click(screen.getByRole('radio', { name: 'Edit this clip' }));
   fireEvent.click(await screen.findByRole('radio', { name: 'Lighting only' }));
   fireEvent.change(screen.getByLabelText('What changes'), { target: { value: 'Warm the window light' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Alternate still' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Alternate still' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Brass lantern' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove reference Brass lantern' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Keep the source sound in the result' }));
-  const submit = screen.getByRole('button', { name: 'Queue refinement' });
+  const submit = screen.getByRole('button', { name: 'Queue edit' });
   fireEvent.click(screen.getByRole('button', { name: 'Preview request' }));
   expect(await screen.findByText('Lighting-only edit of @Video1.')).toBeInTheDocument();
   const body = {

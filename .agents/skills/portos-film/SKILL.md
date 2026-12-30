@@ -64,7 +64,7 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
 
    For another take, send `shotIds: [shotId]` and `startStill` (the filename of a frame on that shot) in both preview and queue. Set `onlyApproved: false` to allow an unrated frame. Rejected frames stay excluded. Use **Render on** in the shot editor or **Takes & Prompt → Prepare a frame or clip** in the inspector. Pick a saved frame or pause the video and use **Use current frame**. Save the draft before queueing. Check the requested pixel size and provider length against the shot's cut aspect and duration. **Advanced prompts and generators** opens the separate prompt tools. Gemini uses its own clip length and needs a 16:9 or 9:16 source, including widescreen capture for a cropped film.
 
-9. **Refine a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, the shot's stills and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
+9. **Edit a clip take.** `GET .../film/shots/:shotId/refine?source=<take file>` lists the models, `references` (the shot's stills, its saved picks and the film's cast, environment and object pictures) and `draft` (`draftVersionId`, `expectedContentHash`). Dry run first, then submit the same body only when the operator asks for the render:
 
    ```bash
    node scripts/portos-api.js post /api/writers-room/works/<id>/film/shots/<shotId>/refine/preview \
@@ -73,7 +73,7 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
      '{...same body...,"expectedSourceRevision":"<preview source.revision>"}'
    ```
 
-   The preview uploads and queues nothing; it returns `effectivePrompt`, `attachments` (the source clip only unless `referenceImages` names shot stills), `source.sentRange` (the whole file is always sent; a narrower `range` needs `acceptWholeFile:true`), `outputAudio`, `cost` and `blockers`. Seedance (`fal`) is unpriced and needs `acceptUnpriced:true`, from the operator. `includeAudio:true` keeps the source sound on Kling only. A free-form edit sends `"prompt"` instead of `intent`/`lighting`. The result is filed after the shot's takes and never becomes the default.
+   The preview uploads and queues nothing; it returns `effectivePrompt`, `attachments` (the source clip only unless `referenceImages` names pictures: listed `id`s or any other gallery image), `source.sentRange` (the whole file is always sent; a narrower `range` needs `acceptWholeFile:true`), `outputAudio`, `cost` and `blockers`. Seedance (`fal`) is unpriced and needs `acceptUnpriced:true`, from the operator. `includeAudio:true` keeps the source sound on Kling only. A free-form edit sends `"prompt"` instead of `intent`/`lighting`. The result is filed after the shot's takes and never becomes the default.
    **Borrow a take's motion instead** (Runway Creative) when a rehearsal has the right blocking and the wrong people. This makes a new clip; it does not edit the source. Under `.../film/shots/:shotId/refine/reference`:
    - `GET ?source=<take>.mp4` returns `draft`, `motionTakes`, `guides` (files with `role` and `name`), `facts`, `suggestedPrompt` and `runs`. `POST /models` lists the models that can take and quote a motion clip with images, with their limits; it is free.
    - `POST /preview` with `{...draft,"source","model","prompt","duration","ratio"?,"resolution"?,"audio"?,"images":[{"filename","role"?,"name"?}]}` uploads nothing. Read `attachments`, `facts`, `omissions`, `effectivePrompt`, `cost.credits` and `blockers`. Give `role` (`cast`, `set`, `still`, `continuity`) and `name` for an image that is not a listed guide.
@@ -119,7 +119,7 @@ Three frames can show a wrong hand, not smooth motion or timing. Watch the clip 
 
 ### Checking blocking against the cut
 
-Use this for a take made from a rehearsal, and for any shot with several people or a reverse. **Refine clip › Borrow its motion › Compare with the rehearsal** lines up the same frames. At the start, action and end, compare the rehearsal, the take, the previous shot's last frame and the next shot's first frame:
+Use this for a take made from a rehearsal, and for any shot with several people or a reverse. **Edit clip › Borrow its motion › Compare with the rehearsal** lines up the same frames. At the start, action and end, compare the rehearsal, the take, the previous shot's last frame and the next shot's first frame:
 
 1. **Count the people**, including those partly hidden. Name an extra, missing or duplicated person.
 2. **Check every mark.** For rows of seats, list who sits where, row by row. An empty seat in the rehearsal stays empty.

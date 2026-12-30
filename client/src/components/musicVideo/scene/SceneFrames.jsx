@@ -76,7 +76,7 @@ export default function SceneFrames({
     setInstruction('');
     setIncludeReferences(true);
   };
-  // Refine take sits in the take strip below the form, so opening it brings the instruction box into view and focus.
+  // Edit take sits in the take strip below the form, so opening it brings the instruction box into view and focus.
   const refineInputRef = useRef(null);
   useEffect(() => {
     const input = refineInputRef.current;

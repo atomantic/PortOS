@@ -298,9 +298,9 @@ describe('MusicVideo visual spec, takes and handoff (#8965)', () => {
     addButton.click(refs);
     fireEvent.click(screen.getByRole('button', { name: /Pier/ }));
     expect(updateMusicVideoScene).toHaveBeenLastCalledWith('mv-spec', 's1', { frameReferenceIds: ['r2'] }, expect.anything());
-    fireEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(whatToChangeInTheStartField.get(), { target: { value: 'remove the hand' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Render refined start frame' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render edited start frame' }));
     await waitFor(() => expect(renderMusicVideoSceneFrame).toHaveBeenCalledWith(
       'mv-spec', 's1', { slot: 'start', refine: 'remove the hand', referenceImageId: 'start.png' }, { silent: true },
     ));
@@ -316,9 +316,9 @@ describe('MusicVideo visual spec, takes and handoff (#8965)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'How references are sent' }));
     expect(screen.getByRole('tooltip').textContent).toContain('A refine or end frame counts its frame first');
     fireEvent.click(screen.getByRole('button', { name: 'How references are sent' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(whatToChangeInTheStartField.get(), { target: { value: 'remove the hand' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Render refined start frame' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render edited start frame' }));
     await waitFor(() => expect(renderMusicVideoSceneFrame).toHaveBeenCalledWith(
       'mv-spec', 's1', { slot: 'start', refine: 'remove the hand', referenceImageId: 'start.png' }, { silent: true },
     ));

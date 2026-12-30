@@ -24,7 +24,7 @@ it('previews the request, then sends the chosen model, verbatim prompt, only the
   api.refineMusicVideoClip.mockResolvedValue({ job: { jobId: 'fake-job' } });
   const close = vi.fn();
   render(<SceneClipRefinement projectId="test-project" sceneId="test-shot" sourceId="test-clip" onClose={close} />);
-  const submit = await screen.findByRole('button', { name: 'Queue refinement' });
+  const submit = await screen.findByRole('button', { name: 'Queue edit' });
   expect(submit).toBeDisabled();
   expect(screen.getByLabelText('Source clip')).toHaveAttribute('src', '/data/videos/test.mp4');
   fireEvent.change(screen.getByLabelText('Video edit model'), { target: { value: 'fal' } });
@@ -62,7 +62,7 @@ it('sends lighting fields, waits for a fresh preview after an edit and needs a t
   fireEvent.change(screen.getByLabelText('What changes'), { target: { value: 'Warm the far wall' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview request' }));
   expect(await screen.findByText(/Try Film Look/)).toBeInTheDocument();
-  const submit = screen.getByRole('button', { name: 'Queue refinement' });
+  const submit = screen.getByRole('button', { name: 'Queue edit' });
   expect(submit).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox', { name: 'I accept an unpriced render' }));
   fireEvent.change(screen.getByLabelText('Where'), { target: { value: 'far wall' } });
@@ -90,8 +90,8 @@ it('requires an explicit motion-guide source confirmation before previewing', as
   const previewButton = await screen.findByRole('button', { name: 'Preview request' });
   fireEvent.change(screen.getByLabelText('Edit prompt'), { target: { value: 'Follow the motion.' } });
   expect(previewButton).toBeDisabled();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Use this motion guide as the source clip for refinement' }));
-  const submit = screen.getByRole('button', { name: 'Queue refinement' });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Use this motion guide as the clip to edit' }));
+  const submit = screen.getByRole('button', { name: 'Queue edit' });
   fireEvent.click(previewButton);
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);

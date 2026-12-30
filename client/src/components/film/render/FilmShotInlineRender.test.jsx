@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import FilmShotInlineRender from './FilmShotInlineRender.jsx';
 import { FFMPEG_MISSING_MESSAGE } from '../../../../../server/lib/ffmpeg/missing.js';
@@ -393,6 +393,19 @@ describe('A shot\'s own references, end frame and loop', () => {
     rerender(<FilmShotInlineRender {...props} revision={saved(2)} />);
     await waitFor(() => expect(mocks.previewFilmStills.mock.calls.length).toBeGreaterThan(before));
     expect(mocks.previewFilmStills).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ mode: 'fal', model: 'flux-pro' }), { silent: true });
+  });
+
+  it('edits the take on screen beside the render buttons, once the draft is saved', async () => {
+    const onEdit = vi.fn();
+    await show({ take: { filename: 'door.mp4', video: true }, onEdit });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit this clip' }));
+    expect(onEdit).toHaveBeenCalledOnce();
+    cleanup();
+    await show({ take: { filename: 'open.png' }, onEdit, editBlocked: 'Save the draft before editing a take.' });
+    expect(screen.getByRole('button', { name: 'Edit this still' })).toBeDisabled();
+    cleanup();
+    await show({ take: { filename: 'open.png' } });
+    expect(screen.queryByRole('button', { name: /^Edit this/ })).toBeNull();
   });
 
   it('sets the clip\'s end frame and references, and says what the renderer leaves out', async () => {

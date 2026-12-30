@@ -49,7 +49,7 @@ const toggled = (list, id) => (list.includes(id) ? list.filter((item) => item !=
 
 // Keep the same form in both surfaces. The dock can stay mounted during playback, so it
 // waits for the director to open the tools before reading the available video models.
-export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, onKeep, onSave, promptContext, onGenerate, generateBlocked, docked = false }) {
+export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, onKeep, onSave, onEdit = null, editBlocked = null, promptContext, onGenerate, generateBlocked, docked = false }) {
   const [opened, setOpened] = useState(false);
   const canRender = Boolean(workId && inlineRender);
   const advanced = onGenerate && promptContext && (
@@ -61,7 +61,7 @@ export function ShotRenderTools({ workId, shot, take, videoRef, inlineRender, on
     <div className="min-w-0 space-y-1.5">
       {(!docked || opened) && (
         <FilmShotInlineRender {...inlineRender} workId={workId} shot={shot} take={take} videoRef={videoRef}
-          onKeep={onKeep} onSave={onSave} savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
+          onKeep={onKeep} onSave={onSave} onEdit={onEdit} editBlocked={editBlocked} savedMotion={promptContext?.savedMotion} onSaveMotion={promptContext?.onSaveMotion} />
       )}
       {advanced}
     </div>

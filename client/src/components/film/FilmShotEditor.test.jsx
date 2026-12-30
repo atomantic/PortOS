@@ -127,18 +127,18 @@ it('opens the shot\'s continuity ledger on the saved draft and holds binding whi
   expect(getContinuityLedger).toHaveBeenCalledWith({ kind: 'film', id: 'work-1', draftId: 'draft-1' }, { silent: true });
 });
 
-// #25120: Refine clip edits a saved clip take; the request is checked against the saved script.
-it('offers Refine clip on a saved clip take only, and waits for unsaved script edits', () => {
+// #25120: Edit clip edits a saved clip take; the request is checked against the saved script.
+it('offers Edit clip on a saved clip take only, and waits for unsaved script edits', () => {
   const onRefine = vi.fn();
   const { unmount } = renderEditor([clip, saved(null)], { onRefine });
-  fireEvent.click(screen.getByRole('button', { name: 'Refine clip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit clip' }));
   expect(onRefine).toHaveBeenCalledWith(clip);
   unmount();
   renderEditor([saved(null)], { onRefine });
-  expect(screen.queryByRole('button', { name: 'Refine clip' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit clip' })).not.toBeInTheDocument();
   renderEditor([clip], { onRefine, dirty: true });
-  expect(screen.getByRole('button', { name: 'Refine clip' })).toHaveAttribute('title', 'Save the draft before refining a clip.');
-  expect(screen.getByRole('button', { name: 'Refine clip' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit clip' })).toHaveAttribute('title', 'Save the draft before editing a clip.');
+  expect(screen.getByRole('button', { name: 'Edit clip' })).toBeDisabled();
 });
 
 const priorClip = { ...clip, name: 'Prior motion', filename: 'prior.mp4', src: '/data/videos/prior.mp4' };
