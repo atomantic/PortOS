@@ -23,7 +23,7 @@ vi.mock('../videoGen/history.js', () => ({
 }));
 
 const { resolveTimeline, buildFfmpegArgs } = await import('./local.js');
-const { findFfmpeg, vfrSyncArgs } = await import('../../lib/ffmpeg.js');
+const { bt709TagFilter, findFfmpeg, vfrSyncArgs } = await import('../../lib/ffmpeg.js');
 const ffmpeg = await findFfmpeg();
 const decodeSync = ffmpeg ? await vfrSyncArgs(ffmpeg) : [];
 
@@ -33,8 +33,8 @@ describe.skipIf(!ffmpeg)('cut edit edge pictures against the rendered cut', () =
   const videos = join(tempRoot, 'videos');
   beforeAll(() => {
     mkdirSync(videos, { recursive: true });
-    // Each 8-pixel column is one bit of the frame number, bright or dark. FFmpeg 8.0.1 darkens a render with colour
-    // tags by about 2 levels, so a number told by brightness alone would read as another frame.
+    // Each 8-pixel column is one bit of the frame number, bright or dark, so a small change of level in the encode
+    // or in a colour conversion cannot read as another frame.
     execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=${FPS}:d=4,format=yuv420p,geq=lum='if(mod(floor(N/pow(2,floor(X/8))),2),200,40)':cb=128:cr=128`,
       '-c:v', 'libx264', '-qp', '0', '-y', join(videos, 'ramp.mp4')]);
   });
@@ -51,7 +51,7 @@ describe.skipIf(!ffmpeg)('cut edit edge pictures against the rendered cut', () =
       segments: trims.map((trim) => ({ type: 'clip', clipId: CLIP, fadeInSec: 0, fadeOutSec: 0, volume: 1, ...trim })),
     });
     const out = join(tempRoot, 'out.mp4');
-    const { args } = buildFfmpegArgs(timeline, out);
+    const { args } = buildFfmpegArgs(timeline, out, { colorTagFilter: await bt709TagFilter() });
     execFileSync(ffmpeg, ['-v', 'error', '-nostdin', ...args.filter((arg) => arg !== '-progress' && arg !== 'pipe:2')], { timeout: 60_000 });
     const raw = execFileSync(ffmpeg, ['-v', 'error', '-i', out, ...decodeSync, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 64 * 1024 * 1024 });
     const sourceFrameAt = (frame) => Array.from({ length: W / 8 }, (_, bit) => (
