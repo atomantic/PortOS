@@ -189,6 +189,15 @@ describe('stageRunner — context windows', () => {
     )).toBe(CODEX_CONTEXT_WINDOW);
   });
 
+  it('budgets a non-subscription Codex route from its own numbers, not the Codex window', () => {
+    const lmStudio = { id: 'codex-lmstudio', type: 'cli', command: 'codex', lmstudioBacked: true, numCtx: 32_768 };
+    expect(effectiveContextWindow(lmStudio, 'qwen3-32b')).toBe(32_768);
+    const apiBilled = { id: 'codex', type: 'cli', command: 'codex', codexAuthMode: 'api' };
+    expect(effectiveContextWindow(apiBilled, 'codex-configured-default')).toBe(DEFAULT_LARGE_CONTEXT_WINDOW);
+    // OpenAI's own model ids keep their documented window through the model table.
+    expect(effectiveContextWindow(apiBilled, 'gpt-5.5')).toBe(CODEX_CONTEXT_WINDOW);
+  });
+
   it('falls back to numCtx, large-provider default, or null', () => {
     expect(effectiveContextWindow(
       { type: 'api', endpoint: 'http://localhost:11434/v1', numCtx: 32_768 },

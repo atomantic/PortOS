@@ -67,7 +67,7 @@ import {
   modelOptionLabel,
 } from './providerContextWindows.js';
 import { isKimiProvider } from './providerTypes.js';
-import { supportsModelRefresh } from './providerReadiness.js';
+import { supportsModelRefresh, credentialSource, providerCardState, PROVIDER_CARD_STATE } from './providerReadiness.js';
 // Use the server decorator to test the shipped catalog's actual refresh derivation.
 import { withRefreshCapabilityList } from '../../../../server/lib/aiToolkit/internal/modelFetchers.js';
 import * as serverProviderModels from '../../../../server/lib/provider/providerModels.js';
@@ -980,6 +980,30 @@ describe('knownProviderContextWindow', () => {
 
   it('returns null for non-process providers', () => {
     expect(knownProviderContextWindow({ id: 'codex', type: 'api', command: 'codex' })).toBeNull();
+  });
+});
+
+describe('a Codex preset on a third-party service or API-key billing', () => {
+  // The shape `GET /api/providers` publishes: secrets masked, markers kept.
+  const thirdParty = {
+    id: 'codex.cli@nvidia-nim', type: 'cli', command: 'codex', enabled: true, serviceId: 'nvidia-nim', gatewayBacked: 'nvidia-nim',
+    envVars: { OPENAI_BASE_URL: 'https://models.example.com/v1', OPENAI_API_KEY: '' }, secretEnvVars: ['OPENAI_API_KEY'],
+    models: ['vendor/model-a'], codexModelCatalog: { models: [{ id: 'gpt-5.4' }], error: null }, missingPrerequisites: [],
+  };
+
+  it("keeps the service's own models and key check", () => {
+    expect(resolveProviderModelOptions(thirdParty, '').models).toEqual(['vendor/model-a']);
+    expect(credentialSource(thirdParty)).toEqual({ kind: 'env', ref: 'OPENAI_API_KEY' });
+    const card = providerCardState(thirdParty, { codexAccount: { status: 'signed-out' } });
+    expect(card.state).toBe(PROVIDER_CARD_STATE.BLOCKED);
+    expect(card.missing.map((entry) => entry.code)).not.toContain('codexAccount');
+  });
+
+  it('claims no Codex window, leaving a local preset on its numCtx', () => {
+    const lmStudio = { id: 'codex-lmstudio', type: 'cli', command: 'codex', lmstudioBacked: true, numCtx: 32768 };
+    expect(resolveModelContextWindow(lmStudio, 'qwen3-32b').tokens).toBe(32768);
+    expect(knownProviderContextWindow(thirdParty)).toBeNull();
+    expect(knownProviderContextWindow({ type: 'cli', command: 'codex', codexAuthMode: 'api' })).toBeNull();
   });
 });
 

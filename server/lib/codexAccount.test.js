@@ -12,6 +12,7 @@ import {
   redactCodexMessage,
   redactCodexPayload,
 } from './codexAccount.js';
+import { materializeRoute } from './provider/providerRouteRecipes.js';
 
 describe('isCodexSubscriptionProvider', () => {
   it('claims CLI and TUI providers whose command is the codex binary, whatever the id', () => {
@@ -27,6 +28,32 @@ describe('isCodexSubscriptionProvider', () => {
     expect(isCodexSubscriptionProvider({ id: 'openai', type: 'api', endpoint: 'https://api.example.com/v1' })).toBe(false);
     expect(isCodexSubscriptionProvider({ id: 'claude-code', type: 'cli', command: 'claude' })).toBe(false);
     expect(isCodexSubscriptionProvider({ id: 'codex', type: 'cli' })).toBe(false);
+  });
+});
+
+describe('isCodexSubscriptionProvider — routes billed elsewhere', () => {
+  const compose = (serviceInstance, method = 'cli') => materializeRoute({ harness: 'codex', method, serviceInstance });
+  const keyed = (definitionId, extra = {}) => ({ definitionId, credentials: { apiKey: 'test-key' }, ...extra });
+
+  it.each([
+    ['nvidia-nim', compose(keyed('nvidia-nim'))],
+    ['openrouter', compose(keyed('openrouter'), 'tui')],
+    ['openai', compose(keyed('openai'))],
+    ['openai-compatible', compose(keyed('openai-compatible', { transports: { openai: { baseUrl: 'https://models.example.com/v1' } }, trustedEndpointOrigin: 'https://models.example.com' }))],
+    ['api-key billing', { id: 'codex', type: 'cli', command: 'codex', codexAuthMode: 'api' }],
+    ['gateway marker', { type: 'cli', command: 'codex', gatewayBacked: 'openrouter' }],
+    ['custom backend marker', { type: 'cli', command: 'codex', customOpenaiBacked: true }],
+    ['foreign service', { type: 'cli', command: 'codex', serviceId: 'openrouter' }],
+    ['base URL override', { type: 'cli', command: 'codex', envVars: { OPENAI_BASE_URL: 'https://models.example.com/v1' } }],
+  ])('rejects %s', (_label, provider) => {
+    expect(isCodexSubscriptionProvider(provider)).toBe(false);
+  });
+
+  it('keeps subscription composites, whatever slug the user gave the instance', () => {
+    expect(compose('codex-subscription').serviceId).toBe('codex-subscription');
+    expect(isCodexSubscriptionProvider(compose('codex-subscription'))).toBe(true);
+    expect(isCodexSubscriptionProvider(compose({ definitionId: 'codex-subscription', slug: 'codex-subscription-2' }, 'tui'))).toBe(true);
+    expect(isCodexSubscriptionProvider({ type: 'cli', command: 'codex', codexAuthMode: 'chatgpt', envVars: { OPENAI_BASE_URL: ' ' } })).toBe(true);
   });
 });
 
