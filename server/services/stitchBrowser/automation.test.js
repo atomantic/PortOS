@@ -9,11 +9,11 @@ import { stitchBrowserConfigSchema } from '../../lib/stitchBrowserValidation.js'
 const target = { appId: 'app-1', loopId: 'loop-1' };
 const base = stitchBrowserConfigSchema.parse({ workspaceId: 'workspace-1', workspaceSlug: 'owner-123', loopName: 'Improve quality' });
 const item = n => ({ itemId: `item-${n}`, insightId: `insight-${n}`, insightTitle: `Insight ${n}`, solutionTitle: `Solution ${n}`, active: true, taskCreated: false });
-let dir, store, service, feature, readMetadata, browser, now, candidates, click, confirm, mode;
+let dir, store, service, feature, readMetadata, browser, now, candidates, click, confirm, mode, sleep, createBrowserSession, session;
 const identity = { repository: 'example/example-repo', repoSlug: 'example-repo' };
 const repo = vi.fn(async () => identity);
 const setup = () => createStitchBrowserAutomation({ store, feature, repo, readMetadata, readAttempt: async entry => candidates.some(i => i.itemId === entry.lastStart.itemId && i.insightId === entry.lastStart.insightId && i.taskCreated), browser, health: async () => ({ connected: true }), cliAuth: async () => 'cli',
-  runtimeReady: async () => true, instanceId: async () => 'fixture-install', notify: async () => {}, now: () => now, discover: async () => ({ workspaces: [] }) });
+  runtimeReady: async () => true, instanceId: async () => 'fixture-install', notify: async () => {}, now: () => now, sleep, createBrowserSession, discover: async () => ({ workspaces: [] }) });
 const configure = (patch = {}) => service.save(target, { ...base, ...patch });
 
 beforeEach(async () => {
@@ -26,6 +26,9 @@ beforeEach(async () => {
   repo.mockResolvedValue(identity);
   readMetadata = vi.fn(async () => ({ mode, workspaceLabel: 'Example repo', recommendations: structuredClone(candidates), pending: candidates.filter(i => !i.taskCreated).map(i => ({ ...i })), candidate: candidates.find(i => !i.taskCreated) ?? null }));
   click = vi.fn();
+  sleep = vi.fn(async ms => { now += ms; });
+  session = { close: vi.fn(async () => {}) };
+  createBrowserSession = vi.fn(() => session);
   confirm = true;
   browser = vi.fn(async (_entry, metadata, fn) => fn({ start: admit => admit({ verify: async () => {}, click: async onDispatch => {
     onDispatch();
@@ -188,11 +191,13 @@ describe('Stitch browser automation', () => {
     expect(readMetadata).not.toHaveBeenCalled();
     expect(browser).not.toHaveBeenCalled();
   });
-  it('observes every current rank-one item in dry-run, never clicking', async () => {
+  it('observes only the first current rank-one item in dry-run, never clicking', async () => {
     await configure();
     const status = await service.run(target);
-    expect(status.entries[0].history.map(e => e.outcome)).toEqual(['dry-run', 'dry-run']);
-    expect(browser).toHaveBeenCalledTimes(2);
+    expect(status.entries[0].history).toEqual([expect.objectContaining({ outcome: 'dry-run', itemId: 'item-1', message: expect.stringContaining('1 of 2') })]);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(readMetadata).toHaveBeenCalledTimes(1);
+    expect(session.close).toHaveBeenCalledTimes(1);
     expect(click).not.toHaveBeenCalled();
     expect(status.entries[0].startedIds).toEqual([]);
   });
@@ -200,6 +205,12 @@ describe('Stitch browser automation', () => {
     await configure({ enabled: true, dryRun: false });
     const status = await service.run(target, { dryRun: false });
     expect(click.mock.calls).toEqual([['item-1'], ['item-2']]);
+    expect(createBrowserSession).toHaveBeenCalledTimes(1);
+    expect(browser.mock.calls.map(call => call[3].session)).toEqual([session, session]);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
+    expect(Date.parse(status.entries[0].history[0].at) - Date.parse(status.entries[0].history[1].at)).toBeGreaterThanOrEqual(60_000);
+    expect(session.close).toHaveBeenCalledTimes(1);
     expect(status.entries[0]).toMatchObject({ startedIds: ['item-1', 'item-2'], lastStart: { itemId: 'item-2', state: 'confirmed' }, history: [{ outcome: 'started', itemId: 'item-2' }, { outcome: 'started', itemId: 'item-1' }] });
     service.stop(); service = setup();
     await service.run(target, { dryRun: false });
@@ -328,17 +339,78 @@ describe('Stitch browser automation', () => {
   it('honors interval and stops when disabled, even on a configured schedule', async () => {
     await configure({ enabled: true });
     await service.tick();
-    expect(browser).toHaveBeenCalledTimes(2);
+    expect(browser).toHaveBeenCalledTimes(1);
+    now += 60 * 60 * 1000;
+    await service.tick();
+    expect(browser).toHaveBeenCalledTimes(1);
     now += 60 * 60 * 1000;
     await service.tick();
     expect(browser).toHaveBeenCalledTimes(2);
-    now += 60 * 60 * 1000;
-    await service.tick();
-    expect(browser).toHaveBeenCalledTimes(4);
     await configure({ enabled: false });
     now += 3 * 60 * 60 * 1000;
     await service.tick();
-    expect(browser).toHaveBeenCalledTimes(4);
+    expect(browser).toHaveBeenCalledTimes(2);
+  });
+  it('keeps an empty loop CLI-only and does not create a browser session', async () => {
+    candidates = [];
+    await configure({ enabled: true, dryRun: false });
+    const status = await service.run(target, { dryRun: false });
+    expect(status.entries[0].lastResult.outcome).toBe('no-candidate');
+    expect(readMetadata).toHaveBeenCalledTimes(1);
+    expect(createBrowserSession).not.toHaveBeenCalled();
+    expect(browser).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
+  });
+  it('paces consecutive loops as well as members of the same live cohort', async () => {
+    await configure({ enabled: true });
+    await service.tick();
+    const other = { ...target, loopId: 'loop-2' };
+    await service.save(other, { ...base, loopName: 'Other loop', enabled: true });
+    await service.tick();
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledWith(60_000, expect.any(AbortSignal));
+    expect(browser.mock.calls.map(call => call[0].loopId)).toEqual([target.loopId, other.loopId]);
+    expect(click).not.toHaveBeenCalled();
+  });
+  it.each(['saved-disable', 'feature-disable'])('interrupts the quiet interval on %s without a second browser visit or CLI read', async invalidation => {
+    await configure({ enabled: true, dryRun: false });
+    const waitEntered = Promise.withResolvers();
+    sleep.mockImplementationOnce((_ms, signal) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      waitEntered.resolve();
+    }));
+    const run = service.run(target, { dryRun: false });
+    // Attach before changing the feature; disabling the global feature
+    // rejects the run, rather than writing another held outcome.
+    const result = run.then(value => ({ value }), error => ({ error }));
+    await waitEntered.promise;
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(browser).toHaveBeenCalledTimes(1);
+    const reads = readMetadata.mock.calls.length;
+    if (invalidation === 'saved-disable') await configure({ enabled: false, dryRun: true });
+    else {
+      feature.mockResolvedValue(false);
+      await service.reconcile();
+    }
+    const settled = await result;
+    if (invalidation === 'saved-disable') expect(settled.value.entries[0].lastResult.outcome).toBe('held');
+    else expect(settled.error).toBeDefined();
+    expect(readMetadata).toHaveBeenCalledTimes(reads);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(session.close).toHaveBeenCalledTimes(1);
+  });
+  it('freshly checks native mode after the quiet interval and never dispatches the stale second recommendation', async () => {
+    await configure({ enabled: true, dryRun: false });
+    sleep.mockImplementationOnce(async ms => {
+      now += ms;
+      mode = 'CREATE_ASSETS';
+    });
+    const status = await service.run(target, { dryRun: false });
+    expect(status.entries[0].lastResult.outcome).toBe('held');
+    expect(click.mock.calls).toEqual([['item-1']]);
+    expect(browser).toHaveBeenCalledTimes(2);
+    expect(session.close).toHaveBeenCalledTimes(1);
   });
   it('waits the full interval after the final outcome of a long live cohort', async () => {
     await configure({ enabled: true, dryRun: false });

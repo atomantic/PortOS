@@ -1,4 +1,5 @@
 /** Opt-in scheduled and manual Stitch browser Starts, with exact identity/mode checks and a durable single-attempt fence. */
+import { setTimeout as delay } from 'node:timers/promises';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
@@ -12,9 +13,11 @@ import { resolveStitchAuth, STITCH_FEATURE_ID } from '../portosMetrics/stitchRep
 import { getHealthStatus } from '../browserService.js';
 import { createStitchBrowserStore } from './store.js';
 import { discoverStitchLoops, discoverStitchRoster, isStitchRuntimeReady, readStitchAttempt, readStitchMetadata, switchStitchNativeToSuggestions } from './cli.js';
-import { withStitchBrowser, findStitchWorkspaceUrl, parseStitchOverviewUrl } from './browser.js';
+import { withStitchBrowser, createStitchBrowserSession, findStitchWorkspaceUrl, parseStitchOverviewUrl } from './browser.js';
 
 const CHECK_MS = 60_000;
+const BROWSER_VISIT_GAP_MS = 60_000;
+const waitForBrowserGap = (ms, signal) => delay(ms, undefined, { signal });
 const HISTORY_LIMIT = 24;
 const matches = (entry, { appId, loopId }) => entry.appId === appId && entry.loopId === loopId;
 const sameRepo = (a, b) => a.repository.toLowerCase() === b.repository.toLowerCase();
@@ -64,12 +67,14 @@ async function resolveRepository(appId) {
 // using the operator's browser, CLI sign-in, or managed checkout.
 export function createStitchBrowserAutomation({ store = createStitchBrowserStore(), feature = getFeature, repo = resolveRepository,
   readMetadata = readStitchMetadata, readAttempt = readStitchAttempt, browser = withStitchBrowser, health = getHealthStatus, cliAuth = async () => (await resolveStitchAuth()).source,
-  notify = defaultNotify, now = Date.now, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId } = {}) {
+  notify = defaultNotify, now = Date.now, sleep = waitForBrowserGap, createBrowserSession = createStitchBrowserSession, runtimeReady = isStitchRuntimeReady, discover = discoverStitchLoops, discoverRoster = discoverStitchRoster, resolveWorkspaceUrl = findStitchWorkspaceUrl, switchNative = switchStitchNativeToSuggestions, nativeDispatch = dispatchWithSettingsSnapshot, activeApps = getActiveApps, instanceId = getInstanceId } = {}) {
   let running = null;
   let switchingNative = null;
   let timer = null;
   let checking = false;
   let rosterRead = null;
+  let nextBrowserVisitAt = 0;
+  let pacing = null;
   // Ephemeral one-time discovery evidence, bounded and scoped to the exact
   // current workspace, repository, path and verified loop roster. No disk state
   // or new authority is created until an operator explicitly saves settings.
@@ -142,6 +147,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         ...target, ...identity, ...savedConfig, repoSlug: prior?.repoSlug ?? browserRepoSlug ?? identity.repoSlug, ownerInstanceId, revision: (prior?.revision ?? 0) + 1 };
       return { ...state, entries: [...state.entries.filter(entry => !matches(entry, target)), next] };
     }));
+    if (pacing && matches(pacing.target, target)) pacing.controller.abort();
     await changed();
     await reconcile();
     return status();
@@ -159,6 +165,23 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     if (!await feature() || !current || current.revision !== initial.revision || !identity || !sameRepo(identity, initial)
       || (!dryRun && (!current.enabled || current.dryRun))) throw problem('Feature, app identity or saved loop settings changed; Start was refused.');
     return current;
+  }
+  // Across loops as well as within a cohort, leave a quiet interval after the
+  // previous browser visit. No browser queue or remote reads during the wait.
+  async function paceBrowser(initial, dryRun) {
+    while (now() < nextBrowserVisitAt) {
+      const controller = new AbortController();
+      pacing = { target: initial, controller };
+      try {
+        await sleep(nextBrowserVisitAt - now(), controller.signal);
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        if (pacing?.controller === controller) pacing = null;
+      }
+      await checkAuthority(initial, dryRun);
+    }
+    await checkAuthority(initial, dryRun);
   }
   async function confirmAttempt(target, recordReconciliation = false) {
     const current = await getEntry(target);
@@ -311,6 +334,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     let candidate;
     let mode;
     let reserved = false;
+    let session;
     try {
       initial = await getEntry(target);
       if (!initial) throw problem('Save this Stitch loop first.', 'STITCH_BROWSER_NOT_FOUND', 404);
@@ -328,9 +352,11 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       } else if (!candidate) {
         await note(target, 'no-candidate', 'No current active rank-one pending recommendation found.', undefined, mode);
       } else {
-        // Process each member of the initially observed cohort at most once.
+        // A dry check proves the first pending visible control, not every
+        // recommendation. Live runs process the initial cohort at most once.
         // Newly appearing recommendations wait for the next scheduled check.
-        const cohort = [...metadata.pending];
+        const cohort = dryRun ? metadata.pending.slice(0, 1) : [...metadata.pending];
+        session = createBrowserSession(initial);
         for (const item of cohort) {
           candidate = item;
           reserved = false;
@@ -340,9 +366,10 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             await note(target, 'held', 'A previous Start is awaiting confirmation or this recommendation was already attempted.', candidate.itemId, mode);
             break;
           }
+          await paceBrowser(initial, dryRun);
           const outcome = await browser(initial, { ...metadata, candidate }, async control => {
             if (dryRun) {
-              await note(target, 'dry-run', 'Verified the exact recommended Start control. No Start was clicked.', candidate.itemId, mode);
+              await note(target, 'dry-run', `Verified the first pending recommended Start control (1 of ${metadata.pending.length}). No Start was clicked.`, candidate.itemId, mode);
               return 'dry-run';
             }
             await control.start(async ({ verify, click }) => {
@@ -377,7 +404,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
             const confirmed = await confirmAttempt(target);
             await note(target, confirmed ? 'started' : 'uncertain', confirmed ? 'Stitch confirmed the task was created.' : 'Start was clicked, but task creation is not yet confirmed. No additional Start will run for this repository.', candidate.itemId, mode);
             return confirmed ? 'started' : 'uncertain';
-          }, { beforeOpen: () => checkAuthority(initial, dryRun) });
+          }, { session, beforeOpen: () => checkAuthority(initial, dryRun) }).finally(() => {
+            nextBrowserVisitAt = now() + BROWSER_VISIT_GAP_MS;
+          });
           if (outcome === 'uncertain') break;
         }
       }
@@ -387,8 +416,12 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
         : reasons[error?.stitchReason] || (error instanceof ServerError ? error.message : 'Stitch check failed. Verify the browser and CLI sign-ins and try again.');
       await note(target, reserved ? 'uncertain' : ['cli-network-error', 'cli-rate-limited', 'cli-unavailable'].includes(error?.stitchReason) ? 'error' : 'held', message, candidate?.itemId, mode);
     } finally {
-      running = null;
-      await changed();
+      try {
+        await session?.close();
+      } finally {
+        running = null;
+        await changed();
+      }
     }
     return status();
   }
@@ -418,7 +451,9 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     } finally { checking = false; }
   }
   async function reconcile() {
-    const enabled = await feature() && (await store.read()).entries.some(entry => entry.enabled);
+    const featureEnabled = await feature();
+    if (!featureEnabled) pacing?.controller.abort();
+    const enabled = featureEnabled && (await store.read()).entries.some(entry => entry.enabled);
     if (enabled && !timer) {
       timer = setInterval(() => tick().catch(() => console.log('⚠️ Stitch browser check deferred; inspect Stitch configuration.')), CHECK_MS);
       timer.unref?.();

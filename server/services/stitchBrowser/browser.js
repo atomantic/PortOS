@@ -96,18 +96,36 @@ const isRecommendedLabel = card => card.evaluate(node => {
   return bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible' && style.display !== 'none';
 });
 
-/** Fresh scratch page in the managed signed-in browser. Never reuses, navigates,
- * or closes an existing user tab; never reads cookies, scripts or hidden state. */
-export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortosBrowser, timeout = TIMEOUT, beforeOpen = async () => {}, serialize = serializeBrowserOperation } = {}) => serialize(async () => {
-  await beforeOpen();
+/** A private scratch tab for one cohort. Navigation/dispatch and cleanup use
+ * the shared browser queue; deliberate pauses between visits do not hold it.
+ * Each visit starts from the exact verified prior insight (or initial overview)
+ * and rechecks workspace, alias, loop, insight and recommended Start afresh.
+ * Never reuses, navigates or closes an existing user tab. */
+export function createStitchBrowserSession(entry, { connect = connectPortosBrowser, timeout = TIMEOUT, serialize = serializeBrowserOperation } = {}) {
   let browser;
   let page;
-  try {
-    const connected = await connect({ launch: false });
-    browser = connected.browser;
-    page = await connected.context.newPage();
+  let previousInsight;
+  let closed = false;
+  const visit = (metadata, fn, { beforeOpen = async () => {} } = {}) => serialize(async () => {
+    if (closed) throw problem('browser-layout-unverified');
+    await beforeOpen();
+    if (!page) {
+      const connected = await connect({ launch: false });
+      browser = connected.browser;
+      page = await connected.context.newPage();
+    }
     const overview = pathFor(entry);
-    await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+    if (!previousInsight) {
+      await page.goto(`${ORIGIN}${overview}`, { waitUntil: 'domcontentloaded', timeout: TIMEOUT });
+    } else {
+      // Only the last verified insight is a valid starting point. A redirect
+      // or unexpected dialog after Start is not permission to navigate again.
+      const previousFrame = await getStitchFrame(page, previousInsight, metadata.workspaceLabel, overview, timeout);
+      if (await previousFrame.getByRole('dialog').count() || await page.getByRole('dialog').count()) throw problem('browser-confirmation-unverified');
+      const navigation = await soleVisible(previousFrame.getByRole('navigation', { name: 'Navigation', exact: true }), 'browser-workspace-unverified', timeout);
+      const back = await soleVisible(navigation.getByRole('link', { name: 'Loops', exact: true }), 'browser-workspace-unverified', timeout);
+      await followLink(page, back, new URL(`${ORIGIN}${overview}`));
+    }
     let overviewFrame = await getStitchFrame(page, overview, metadata.workspaceLabel, overview, timeout);
     if (entry.repository && entry.repoSlug.toLowerCase() !== entry.repository.split('/')[1].toLowerCase()) {
       // An alias is never authority by itself. Recheck its actual connected
@@ -146,6 +164,7 @@ export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortos
       return { start, frame, heading, card };
     };
     await verifiedAction();
+    previousInsight = insight.pathname;
     return await fn({ start: async admit => {
       const { start, frame, heading, card } = await verifiedAction();
       // This is only a capability to reverify and dispatch the already-scoped
@@ -165,11 +184,29 @@ export const withStitchBrowser = (entry, metadata, fn, { connect = connectPortos
         },
       });
     } });
+  }, { label: 'Stitch', status: 'checking recommendation' });
+
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    if (!page && !browser) return;
+    await serialize(async () => {
+      await page?.close().catch(() => {});
+      await browser?.close().catch(() => {});
+    }, { label: 'Stitch', status: 'closing check tab' });
+  };
+  return { visit, close };
+}
+
+/** Compatibility entry point for one check, or a supplied cohort session. */
+export async function withStitchBrowser(entry, metadata, fn, { session, beforeOpen, ...options } = {}) {
+  const active = session ?? createStitchBrowserSession(entry, options);
+  try {
+    return await active.visit(metadata, fn, { beforeOpen });
   } finally {
-    await page?.close().catch(() => {});
-    await browser?.close().catch(() => {});
+    if (!session) await active.close();
   }
-}, { label: 'Stitch', status: 'checking recommendation' });
+}
 
 async function verifyVisibleRepository(page, overviewFrame, overview, workspaceLabel, repository, timeout) {
   const contextPath = overview.replace(/\/loops$/, '/context');
