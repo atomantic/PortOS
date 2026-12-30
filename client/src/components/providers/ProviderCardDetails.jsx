@@ -23,6 +23,7 @@ const SHARED_CONFIG_TITLE = 'CLI and TUI share one provider configuration, inclu
 
 export default function ProviderCardDetails({
   provider,
+  displayName,
   providersById,
   daemonReadiness,
   runtime,
@@ -110,6 +111,7 @@ export default function ProviderCardDetails({
             type="button"
             onClick={() => onRecover(provider.id)}
             disabled={recovering}
+            aria-label={`${recovering ? 'Clearing…' : 'Recover now'} ${displayName}`}
             className="mt-1 px-2 py-0.5 rounded bg-port-error/20 hover:bg-port-error/30 disabled:opacity-50 text-port-error"
           >
             {recovering ? 'Clearing…' : 'Recover now'}
@@ -125,6 +127,7 @@ export default function ProviderCardDetails({
 
       <ProviderConfiguration
         provider={provider}
+        displayName={displayName}
         providersById={providersById}
         optional={optional}
         gateway={gateway}
@@ -153,7 +156,7 @@ export default function ProviderCardDetails({
   );
 }
 
-function ProviderConfiguration({ provider, providersById, optional, gateway, fleetHostLabel, daemonReadiness, runtimeBadge }) {
+function ProviderConfiguration({ provider, displayName, providersById, optional, gateway, fleetHostLabel, daemonReadiness, runtimeBadge }) {
   const compatibleModels = displayProviderModels(provider, filterHardwareCompatibleProviderModels(provider.models, provider));
   return (
     <div className="text-sm text-gray-400 space-y-1">
@@ -195,6 +198,7 @@ function ProviderConfiguration({ provider, providersById, optional, gateway, fle
         <ProviderEnvVars
           envVars={provider.envVars}
           secretEnvVars={provider.secretEnvVars}
+          contextLabel={displayName}
           className="mt-1"
         />
       )}
@@ -258,9 +262,9 @@ function ProviderTierLine({ provider }) {
   return (
     <p className="text-xs flex flex-wrap gap-x-1">
       Tiers:
-      {provider.lightModel && <span className="text-port-success break-all">{provider.lightModel}</span>}
-      {provider.mediumModel && <span className="text-port-warning break-all">{provider.mediumModel}</span>}
-      {provider.heavyModel && <span className="text-port-error break-all">{provider.heavyModel}</span>}
+      {provider.lightModel && <span className="text-port-success break-all">Light: {provider.lightModel}</span>}
+      {provider.mediumModel && <span className="text-port-warning break-all">Medium: {provider.mediumModel}</span>}
+      {provider.heavyModel && <span className="text-port-error break-all">Heavy: {provider.heavyModel}</span>}
       {provider.ultraModel && <span className="text-purple-400 break-all">Ultra: {provider.ultraModel}</span>}
     </p>
   );

@@ -27,6 +27,14 @@ import MoaPresetsSection from './MoaPresetsSection';
 import ProviderEnvVars from './ProviderEnvVars';
 import RetiredModelPinsPanel from './RetiredModelPinsPanel';
 
+const RUN_STATUS_TEXT = {
+  starting: 'Starting run…',
+  running: 'Running…',
+  finished: 'Run finished.',
+  failed: 'Run failed.',
+  stopped: 'Run stopped.',
+};
+
 const PRESET_STATUS_FILTERS = [
   { id: 'enabled', label: 'Enabled' },
   { id: 'disabled', label: 'Disabled' },
@@ -47,7 +55,7 @@ export default function ProviderPresetsTab({
   } = samples;
   const {
     showRunPanel, apps, appsState, appsError, retryApps, selectedWorkspace, setSelectedWorkspace,
-    runPrompt, setRunPrompt, activeRun, runOutput, runProviderIsTui, onExecuteRun, startingRun, onStopRun,
+    runPrompt, setRunPrompt, activeRun, runOutput, runStatus, runProviderIsTui, onExecuteRun, startingRun, onStopRun,
     runProviderId, setRunProviderId,
   } = quickRun;
   const {
@@ -109,11 +117,11 @@ export default function ProviderPresetsTab({
           </div>
 
           {loadingSamples ? (
-            <div className="text-center py-6 text-gray-400">Loading sample providers...</div>
+            <div role="status" className="text-center py-6 text-gray-400">Loading sample providers...</div>
           ) : samplesState === 'error' ? (
             <ListLoadError what="sample providers" error={samplesError} onRetry={retrySamples} />
           ) : addableSamples.length === 0 ? (
-            <div className="text-center py-6 text-gray-500">
+            <div role="status" className="text-center py-6 text-gray-500">
               {sampleProviders.length === 0
                 ? 'All sample providers are already in your configuration.'
                 : 'The remaining sample providers cannot run on this machine’s hardware.'}
@@ -166,6 +174,7 @@ export default function ProviderPresetsTab({
                         <ProviderEnvVars
                           envVars={provider.envVars}
                           secretEnvVars={provider.secretEnvVars}
+                          contextLabel={provider.name}
                           className="mt-0.5"
                         />
                       )}
@@ -174,6 +183,7 @@ export default function ProviderPresetsTab({
                   <button
                     onClick={() => onAddSample(provider)}
                     disabled={Boolean(addingSample[provider.id])}
+                    aria-label={`${addingSample[provider.id] ? 'Adding...' : 'Add'} ${provider.name}`}
                     className="px-4 py-1.5 text-sm bg-port-success/20 text-port-success hover:bg-port-success/30 rounded transition-colors disabled:opacity-50 shrink-0"
                   >
                     {addingSample[provider.id] ? 'Adding...' : 'Add'}
@@ -254,6 +264,12 @@ export default function ProviderPresetsTab({
             </div>
           )}
 
+          {/* The status region stays mounted so each change is announced; the streamed output is not. */}
+          <p role="status" className="text-xs text-gray-400 empty:hidden">
+            {runStatus && runStatus !== 'failed' ? RUN_STATUS_TEXT[runStatus] : ''}
+          </p>
+          {runStatus === 'failed' && <p role="alert" className="text-xs text-port-error">{RUN_STATUS_TEXT.failed}</p>}
+
           {runOutput && (
             <div className="bg-port-bg border border-port-border rounded-lg p-3 max-h-64 overflow-auto">
               <pre className="text-sm text-gray-300 font-mono whitespace-pre-wrap break-all">{runOutput}</pre>
@@ -324,7 +340,7 @@ export default function ProviderPresetsTab({
                     </span>
                   )}
                   headerActions={section.link ? (
-                    <Link to={section.link} className="text-xs text-port-accent hover:underline">
+                    <Link to={section.link} aria-label={`harness → ${section.title}`} className="text-xs text-port-accent hover:underline">
                       harness →
                     </Link>
                   ) : null}

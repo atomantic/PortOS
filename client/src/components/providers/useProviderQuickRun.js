@@ -24,6 +24,8 @@ export default function useProviderQuickRun(providers, activeProviderId) {
   const { items: apps, state: appsState, error: appsError, retry: retryApps } = appsResource;
   const [activeRun, setActiveRun] = useState(null);
   const [runOutput, setRunOutput] = useState('');
+  // Short state for the panel's live status line; the streamed output stays in runOutput.
+  const [runStatus, setRunStatus] = useState(null);
 
   useEffect(() => {
     if (!activeRun) return;
@@ -32,8 +34,9 @@ export default function useProviderQuickRun(providers, activeProviderId) {
       setRunOutput(prev => prev + data);
     };
 
-    const handleComplete = (_metadata) => {
+    const handleComplete = (metadata) => {
       setActiveRun(null);
+      setRunStatus(metadata?.success === false ? 'failed' : 'finished');
     };
 
     const stopActiveRunData = subscribeSocketEvent(`run:${activeRun}:data`, handleData);
@@ -49,6 +52,7 @@ export default function useProviderQuickRun(providers, activeProviderId) {
     if (!runPrompt.trim() || !runProviderId) return;
 
     setRunOutput('');
+    setRunStatus('starting');
     const workspace = apps.find(a => a.id === selectedWorkspace);
 
     const result = await createRun({
@@ -60,9 +64,11 @@ export default function useProviderQuickRun(providers, activeProviderId) {
 
     if (result.error) {
       setRunOutput(`Error: ${result.error}`);
+      setRunStatus('failed');
       return;
     }
 
+    setRunStatus('running');
     setActiveRun(result.runId);
   });
 
@@ -70,12 +76,13 @@ export default function useProviderQuickRun(providers, activeProviderId) {
     if (activeRun) {
       await stopRun(activeRun);
       setActiveRun(null);
+      setRunStatus('stopped');
     }
   };
 
   return {
     showRunPanel, setShowRunPanel, apps, appsState, appsError, retryApps, selectedWorkspace, setSelectedWorkspace,
-    runPrompt, setRunPrompt, activeRun, runOutput, runProviderIsTui: isTuiProvider(runProvider),
+    runPrompt, setRunPrompt, activeRun, runOutput, runStatus, runProviderIsTui: isTuiProvider(runProvider),
     runProviderId, setRunProviderId: setPickedProviderId,
     onExecuteRun: handleExecuteRun, startingRun, onStopRun: handleStopRun,
   };

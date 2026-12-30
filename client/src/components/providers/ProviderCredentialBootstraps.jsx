@@ -263,6 +263,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
                       setDraft({ ...draftFromApp(slug, app), editing: true });
                     }}
                     onKeyDown={preventAccidentalEnter}
+                    aria-label={`Edit ${app.label}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-port-border text-gray-300 hover:text-white"
                   >
                     <Pencil className="w-3 h-3" aria-hidden="true" /> Edit
@@ -272,6 +273,7 @@ export default function ProviderCredentialBootstraps({ harnesses = [], presets =
                       ref={removeSlug === slug ? removeRef : undefined}
                       type="button"
                       onClick={() => { setRemoveSlug(slug); requestDelete(slug); }}
+                      aria-label={`Remove ${app.label}`}
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded border border-port-error/50 text-port-error hover:bg-port-error/10"
                     >
                       <Trash2 className="w-3 h-3" aria-hidden="true" /> Remove

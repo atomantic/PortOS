@@ -91,17 +91,17 @@ function PoolEntry({ entry, index, count, busy, onMove, onToggle, onRebind, onRe
           </span>
         )}
         {entry.withheld === 'origin-mismatch' && entry.source === 'stored' && (
-          <button type="button" disabled={busy} onClick={() => onRebind(entry)} className="px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-200 hover:text-white disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => onRebind(entry)} aria-label={`Re-bind to current endpoint ${entryName(entry)}`} className="px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-200 hover:text-white disabled:opacity-50">
             Re-bind to current endpoint
           </button>
         )}
         {coolingAnything && (
-          <button type="button" disabled={busy} onClick={() => onReset(entry)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-200 hover:text-white disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => onReset(entry)} aria-label={`Reset cooldown ${entryName(entry)}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-200 hover:text-white disabled:opacity-50">
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Reset cooldown
           </button>
         )}
         {removable && !confirming && (
-          <button ref={removeRef} type="button" disabled={busy} onClick={() => setConfirming(true)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-error/50 text-port-error hover:bg-port-error/10 disabled:opacity-50">
+          <button ref={removeRef} type="button" disabled={busy} onClick={() => setConfirming(true)} aria-label={`Remove ${entryName(entry)}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-port-error/50 text-port-error hover:bg-port-error/10 disabled:opacity-50">
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Remove
           </button>
         )}

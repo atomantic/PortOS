@@ -43,7 +43,7 @@ describe('RetiredModelPinsPanel', () => {
     expect(screen.getByText('gemini-3.5-flash-low')).toBeTruthy();
     expect(screen.getByText(/Media Gen Settings/)).toBeTruthy();
     expect(screen.getByText(/Now offered: gemini-3.6-flash/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open setting' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open setting Gemini via Agy image model' })).toHaveAttribute(
       'href', '/media/image?settings=1',
     );
   });
@@ -89,7 +89,7 @@ describe('RetiredModelPinsPanel', () => {
 
     expect(await screen.findByText('Example Universe · universe render model:')).toBeTruthy();
     expect(screen.getByText(/Universes → Render/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open setting' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open setting Example Universe · universe render model' })).toHaveAttribute(
       'href', '/universes/u-1?tab=render',
     );
   });
@@ -115,7 +115,7 @@ describe('RetiredModelPinsPanel', () => {
     clearModelPin.mockResolvedValue({ cleared: true, id: 'settings:imageGen.agy.model' });
     renderPanel();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear pin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear pin Gemini via Agy image model' }));
 
     await waitFor(() => expect(clearModelPin).toHaveBeenCalledWith('settings:imageGen.agy.model'));
     // Exactly one write, naming the pin — no substitute model id anywhere in it.
@@ -130,7 +130,7 @@ describe('RetiredModelPinsPanel', () => {
     clearModelPin.mockRejectedValue(new Error('write failed'));
     renderPanel();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear pin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear pin Gemini via Agy image model' }));
 
     await waitFor(() => expect(clearModelPin).toHaveBeenCalled());
     expect(await screen.findByText('Gemini via Agy image model:')).toBeTruthy();
