@@ -276,9 +276,6 @@ export function createService({
  */
 export async function updateService(ref, input) {
   await updateConnectionSettings({ connectionId: ref, ...input });
-  await import('../compositeProviders.js')
-    .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
-    .catch(() => {});
   return getService(ref);
 }
 
@@ -437,9 +434,6 @@ export function syncSplashServiceInstances(
       const updated = { ...next, revision: revision ?? existingBySlug.revision };
       const idx = graph.connections.findIndex((row) => row.id === updated.id);
       if (idx >= 0) graph.connections[idx] = updated;
-      await import('../compositeProviders.js')
-        .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
-        .catch(() => {});
       await rematerializeDerivedPresets(updated);
       changedSlugs.push(slug);
       console.log(`🔗 Synced Splash service instance ${slug} (${target.model})`);
@@ -508,11 +502,6 @@ export function syncSplashServiceInstances(
       }
     }
 
-    if (changedSlugs.length > 0 || migratedPresetIds.length > 0) {
-      await import('../compositeProviders.js')
-        .then(({ invalidateCompositeCache }) => invalidateCompositeCache())
-        .catch(() => {});
-    }
     if (typeof onPresetMigration === 'function') {
       const uniqueMigrated = [...new Set(migratedPresetIds)];
       const uniqueSkipped = [...new Set(skippedPresetIds)];

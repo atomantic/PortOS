@@ -38,7 +38,7 @@ const settingsMock = vi.hoisted(() => {
 });
 vi.mock('./settings.js', () => settingsMock);
 const store = vi.hoisted(() => ({ readGraph: vi.fn(async () => structuredClone(graphState.current)) }));
-vi.mock('./provider/providerGraphStore.js', () => store);
+vi.mock('./provider/providerGraphStore.js', async () => (await import('../test/helpers/providerGraphStoreDouble.js')).withGraphReadCache(store));
 vi.mock('./provider/providerGraph.js', async (importOriginal) => ({
   ...(await importOriginal()),
   providerGraphEnabled: () => graphState.enabled,
@@ -53,6 +53,7 @@ vi.mock('./provider/providerServices.js', async (importOriginal) => ({
 }));
 
 const composite = await import('./compositeProviders.js');
+const { invalidateGraphCache } = await import('./provider/providerGraphStore.js');
 const { instanceForConnection } = await import('../lib/provider/providerServiceInstances.js');
 const { buildCliArgs } = await import('../lib/cliProviderArgs.js');
 const { buildTuiInvocation } = await import('../lib/tuiHandshake.js');
@@ -279,9 +280,8 @@ describe('describeCompositeProvider / resolveCompositeProvider over the live sto
     settingsState.current = { credentialBootstraps: BOOTSTRAPS };
     runtimeState.current = RUNTIMES;
     store.readGraph.mockClear();
-    composite.invalidateCompositeCache();
+    invalidateGraphCache();
   });
-  afterEach(() => composite.invalidateCompositeCache());
 
   it('resolves through the store, reuses the graph snapshot within its TTL, and re-derives when settings move', async () => {
     const first = await composite.resolveCompositeProvider('pi.tui@nvidia-nim');
