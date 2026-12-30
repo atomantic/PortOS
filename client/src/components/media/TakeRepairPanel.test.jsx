@@ -63,21 +63,21 @@ describe('take repair pin in the Film shot editor (#25126)', () => {
     renderFilm();
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
     const left = screen.getByRole('region', { name: 'Left take' });
-    await waitFor(() => expect(within(left).getByRole('button', { name: 'Keep from this take' })).toBeEnabled());
-    await act(async () => { fireEvent.click(within(left).getByRole('button', { name: 'Keep from this take' })); });
+    await waitFor(() => expect(within(left).getByRole('button', { name: 'Use as baseline' })).toBeEnabled());
+    await act(async () => { fireEvent.click(within(left).getByRole('button', { name: 'Use as baseline' })); });
     expect(store.calls.find(([kind]) => kind === 'write')[3]).toMatchObject({
       baseRevision: null, pin: { media: { kind: 'still', id: 'take-2.png', label: 'Take 2' }, version: 'wr-draft-1', request: {} },
     });
-    const panel = screen.getByRole('region', { name: 'Repair baseline' });
-    expect(within(panel).getByText(/Repair baseline · Take 2/)).toBeInTheDocument();
+    const panel = screen.getByRole('region', { name: 'Baseline' });
+    expect(within(panel).getByText(/Baseline · Take 2/)).toBeInTheDocument();
     // Film takes record no request, so the baseline prompt stays unknown rather than "changed".
     expect(within(panel).getByText('Prompt').parentElement).toHaveTextContent('Unknown (not recorded)');
     expect(within(panel).getByText('Sequence start · no previous cut · Next cut: hall')).toBeInTheDocument();
 
-    const keep = within(panel).getByLabelText(/Keep from this take/);
+    const keep = within(panel).getByLabelText(/What new takes must keep/);
     fireEvent.change(keep, { target: { value: 'her expression' } });
     fireEvent.change(within(panel).getByLabelText('The one fault to change'), { target: { value: 'The cup should be blue' } });
-    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Save pin notes' })); });
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Save baseline notes' })); });
 
     const form = screen.getByRole('form', { name: 'Check Take 3 against the baseline' });
     fireEvent.change(within(form).getByLabelText('her expression'), { target: { value: 'kept' } });
@@ -85,14 +85,14 @@ describe('take repair pin in the Film shot editor (#25126)', () => {
     fireEvent.change(within(form).getByLabelText(/Full image/), { target: { value: 'problem' } });
     await act(async () => { fireEvent.click(within(form).getByRole('button', { name: 'Record check' })); });
     expect(store.calls.at(-1)[3].check).toMatchObject({ candidateId: 'take-3.png', details: { 'her expression': 'kept' }, fault: 'fixed', fullImage: 'problem' });
-    expect(within(screen.getByRole('region', { name: 'Repair baseline' })).getByText(/Regression in Take 3: no protected detail lost; new problem in the full image · fault fixed/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Baseline' })).getByText(/Regression in Take 3: no protected detail lost; new problem in the full image · fault fixed/)).toBeInTheDocument();
   });
 
   it('reloads the pin instead of overwriting a newer one, and a missing pinned file is named, not replaced', async () => {
     store.pins = { kitchen: { media: { kind: 'still', id: 'gone.png', label: 'Take 1' }, preserve: [], fault: '', request: {}, checks: [], revision: 'r0', pinnedAt: '2026-01-01T00:00:00.000Z', version: null, range: null, promotedFrom: null } };
     renderFilm();
     fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
-    const panel = await screen.findByRole('region', { name: 'Repair baseline' });
+    const panel = await screen.findByRole('region', { name: 'Baseline' });
     expect(within(panel).getByRole('alert')).toHaveTextContent("The pinned still (gone.png) is no longer one of this shot's takes");
     store.conflictNext = true;
     const reads = store.calls.filter(([kind]) => kind === 'read').length;
@@ -114,14 +114,14 @@ describe('take repair pin in Music Video Compare takes (#25126)', () => {
     // A is the active take (1), B the newest challenger (4); pick take 2 for A and pin it.
     fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'clip-2.mp4' } });
     const paneA = screen.getByRole('region', { name: 'Take A' });
-    await waitFor(() => expect(within(paneA).getByRole('button', { name: 'Keep from this take' })).toBeEnabled());
-    await act(async () => { fireEvent.click(within(paneA).getByRole('button', { name: 'Keep from this take' })); });
+    await waitFor(() => expect(within(paneA).getByRole('button', { name: 'Use as baseline' })).toBeEnabled());
+    await act(async () => { fireEvent.click(within(paneA).getByRole('button', { name: 'Use as baseline' })); });
     expect(store.calls.find(([kind]) => kind === 'write').slice(1, 3)).toEqual(['musicVideo', 's-1']);
     expect(store.pins['s-1'].request).toMatchObject({ prompt: 'The girl laughs. The red cup sits on the table.', model: null });
 
-    const panel = screen.getByRole('region', { name: 'Repair baseline' });
-    expect(within(panel).getByText(/Repair baseline · Take 2/)).toBeInTheDocument();
-    expect(within(paneA).getByText('Repair baseline')).toBeInTheDocument();
+    const panel = screen.getByRole('region', { name: 'Baseline' });
+    expect(within(panel).getByText(/Baseline · Take 2/)).toBeInTheDocument();
+    expect(within(paneA).getByText('Baseline')).toBeInTheDocument();
     // The take recorded its prompt but not its additions: the additions stay unknown, the dropped sentences show.
     expect(within(panel).getByText('Prompt additions').parentElement).toHaveTextContent('Unknown');
     expect(within(panel).getByText(/Removed: The girl laughs\./)).toBeInTheDocument();
@@ -135,7 +135,7 @@ describe('take repair pin in Music Video Compare takes (#25126)', () => {
     const scene = { sceneId: 's-1', startSec: 0, endSec: 4, videoHistoryId: 'clip-1.mp4', takes };
     render(<SceneTakeCompareModal project={{ id: 'mv-1', scenes: [scene], videoSettings: {} }} scene={scene} videoTakes={takes} songUrl={null}
       preMusic={false} aspect="16:9" onClose={vi.fn()} onSelect={null} busy={false} />);
-    const keep = (slot) => within(screen.getByRole('region', { name: `Take ${slot}` })).getByRole('button', { name: 'Keep from this take' });
+    const keep = (slot) => within(screen.getByRole('region', { name: `Take ${slot}` })).getByRole('button', { name: 'Use as baseline' });
     await waitFor(() => expect(keep('B')).toBeEnabled());
     await act(async () => { fireEvent.click(keep('B')); });
     expect(store.pins['s-1']).toMatchObject({ media: { id: 'clip-2.mp4' }, request: { promptOmitted: true } });

@@ -72,6 +72,28 @@ same amount. Undo reverses it, and **Save draft** keeps it.
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
 the clip timing makes the shot as long as the clip, with the same choice.
 
+### Frames, loops and date stamps
+
+In the shot editor, **Frames** sorts a shot's stills into **Start**, **End** and
+**Unused**. Clips open on the start frame and move to the end frame. Tap a still,
+then choose **Use as start frame** or **Use as end frame**. When the cut plays a
+still, that still is the start frame.
+
+**Make GIF loop** plays pictures over and over as a silent clip for the whole
+shot, made on this machine at no charge. Start with the shot's stills and add any
+saved picture. Set how long each one stays up. **Overlap** keeps a picture beneath
+the next, and **Photo stack layout** spreads them like prints on a table.
+
+**Date stamp** puts a camera date or a photofinisher's stamp on a still. It adds
+a new take and leaves the original as it is.
+
+**Add take note** says what to change about one take. Editing that take starts
+from it. **Shot notes** are about the whole shot. Both stay in the script.
+
+To fix one fault without losing the rest, open **Compare** and choose **Use as
+baseline** on the take that is nearly right. List what must stay and the fault to
+fix, then check each new take against it. The cut doesn't change.
+
 ### Set the project frame
 
 Save the script, then select the aspect ratio in the Film header or open

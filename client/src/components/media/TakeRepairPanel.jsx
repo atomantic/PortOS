@@ -81,7 +81,7 @@ function PinNotes({ pin, busy, onSave }) {
   const valid = details.length <= TAKE_REPAIR_PRESERVE_MAX && unique && rangeOk;
   return (
     <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); if (valid) onSave({ preserve: details, fault: fault.trim(), range }); }}>
-      <label htmlFor={`${ids}-keep`} className="block text-xs font-medium">Keep from this take (one per line, up to {TAKE_REPAIR_PRESERVE_MAX})</label>
+      <label htmlFor={`${ids}-keep`} className="block text-xs font-medium">What new takes must keep (one per line, up to {TAKE_REPAIR_PRESERVE_MAX})</label>
       <textarea id={`${ids}-keep`} className={`${FIELD} min-h-16 py-1`} value={preserve} onChange={(event) => setPreserve(event.currentTarget.value)} />
       <label htmlFor={`${ids}-fault`} className="block text-xs font-medium">The one fault to change</label>
       <input id={`${ids}-fault`} className={FIELD} value={fault} maxLength={500} onChange={(event) => setFault(event.currentTarget.value)} />
@@ -96,7 +96,7 @@ function PinNotes({ pin, busy, onSave }) {
         </div>
       )}
       {!valid && <p className="text-xs text-port-warning">{!rangeOk ? 'The usable range must end after it starts.' : 'List each detail once, up to the limit.'}</p>}
-      <button type="submit" className="port-btn port-btn-secondary" disabled={busy || !valid}>Save pin notes</button>
+      <button type="submit" className="port-btn port-btn-secondary" disabled={busy || !valid}>Save baseline notes</button>
     </form>
   );
 }
@@ -152,16 +152,16 @@ export default function TakeRepairPanel({
   repair, candidate = null, proposed = null, mediaStatus = 'available', baselineSec = null, candidateSec = null, onSeek = null, neighbors = null, seekLimits = null,
 }) {
   const { status, pin, busy } = repair;
-  if (status === 'loading') return <p role="status" className="text-sm text-port-text-muted">Loading repair pin…</p>;
+  if (status === 'loading') return <p role="status" className="text-sm text-port-text-muted">Loading the baseline…</p>;
   if (status === 'error') {
     return (
       <p role="alert" className="text-sm text-port-warning">
-        Could not read the repair pin. <button type="button" className="underline" onClick={repair.reload}>Retry</button>
+        Could not read the baseline. <button type="button" className="underline" onClick={repair.reload}>Retry</button>
       </p>
     );
   }
   if (!pin) {
-    return <p className="text-sm text-port-text-muted">No repair baseline. Use <strong>Keep from this take</strong> on a take to pin it; later takes are then compared with it.</p>;
+    return <p className="text-sm text-port-text-muted">No baseline. Choose <strong>Use as baseline</strong> on a take, then list what new takes must keep and the one fault to fix. The cut stays the same.</p>;
   }
   const comparing = candidate && candidate.id !== pin.media.id ? candidate : null;
   const summary = comparing ? summarizeTakeRepairCheck(pin, latestTakeRepairCheck(pin, comparing.id)) : null;
@@ -170,10 +170,10 @@ export default function TakeRepairPanel({
   const repairs = (pin.checks ?? []).map((check) => check.candidateLabel);
 
   return (
-    <section aria-label="Repair baseline" className="space-y-3 rounded-lg border border-port-border p-3">
+    <section aria-label="Baseline" className="space-y-3 rounded-lg border border-port-border p-3">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold">Repair baseline · {pin.media.label}</h3>
+          <h3 className="text-sm font-semibold">Baseline · {pin.media.label}</h3>
           <p className="text-xs text-port-text-muted">
             {pin.media.kind === 'still' ? 'Still' : 'Clip'} · pinned {formatDateTime(pin.pinnedAt)}
             {pin.version ? ` · from version ${pin.version}` : ''}
@@ -188,12 +188,12 @@ export default function TakeRepairPanel({
               Make {comparing.label} the baseline
             </button>
           )}
-          <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={repair.clear}>Clear pin</button>
+          <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={repair.clear}>Clear baseline</button>
         </div>
       </header>
       {mediaStatus === 'missing' && (
         <p role="alert" className="text-sm text-port-warning">
-          The pinned {pin.media.kind} ({pin.media.id}) is no longer one of this shot&apos;s takes. Nothing replaces it: pin another take or clear the pin.
+          The pinned {pin.media.kind} ({pin.media.id}) is no longer one of this shot&apos;s takes. Nothing replaces it: choose another baseline or clear it.
         </p>
       )}
       {summary && recorded && (

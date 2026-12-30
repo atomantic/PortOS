@@ -26,8 +26,8 @@ function EditReferences({ options, selected, limit, onChange, disabled, moodBoar
 
 const USES = [['edit', 'Edit this clip'], ['motion', 'Borrow its motion']];
 
-/** `cut` names the adjoining shots for the motion check: `{ shotId, previous, next, settings }`. */
-export default function FilmClipRefinement({ workId, shotId, source, cut, moodBoardId = null, onClose }) {
+/** `note` is the take's own note, where the edit starts. `cut` names the adjoining shots for the motion check: `{ shotId, previous, next, settings }`. */
+export default function FilmClipRefinement({ workId, shotId, source, note = '', cut, moodBoardId = null, onClose }) {
   const fieldId = useId();
   const [use, setUse] = useState('edit');
   return (
@@ -47,7 +47,7 @@ export default function FilmClipRefinement({ workId, shotId, source, cut, moodBo
               ))}
             </fieldset>
             {use === 'motion' ? <FilmReferenceTake workId={workId} shotId={shotId} source={source} cut={cut} /> : (
-              <ClipRefinementForm data={data}
+              <ClipRefinementForm data={data} initialPrompt={note}
                 onPreview={(body) => previewFilmClipRefinement(workId, shotId, withTake(body), { silent: true })}
                 onSubmit={(body) => queueFilmClipRefinement(workId, shotId, withTake(body), { silent: true })}
                 onQueued={() => { toast.success('Clip edit queued. The result will be added to this shot as a new take.'); onClose(); }}

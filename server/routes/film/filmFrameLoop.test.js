@@ -39,8 +39,8 @@ describe.skipIf(!ffmpeg)('Film frame loop', () => {
     await mkdir(PATHS.videos, { recursive: true });
     await mkdir(PATHS.images, { recursive: true });
     // Different sizes: every still is fitted to the film's frame.
-    for (const [color, size] of [['red', '320x180'], ['green', '200x300'], ['blue', '320x180']]) {
-      await run(['-f', 'lavfi', '-i', `color=c=${color}:size=${size}`, '-frames:v', '1', join(PATHS.images, `${color}.png`)]);
+    for (const [color, size, name = color] of [['red', '320x180'], ['green', '200x300'], ['blue', '320x180'], ['green', '320x180', 'other']]) {
+      await run(['-f', 'lavfi', '-i', `color=c=${color}:size=${size}`, '-frames:v', '1', join(PATHS.images, `${name}.png`)]);
     }
   });
 
@@ -54,9 +54,9 @@ describe.skipIf(!ffmpeg)('Film frame loop', () => {
   }
 
   // The strongest channel of each frame of a clip, one letter per frame.
-  async function colors(path) {
+  async function colors(path, crop = '') {
     const chunks = [];
-    await run(['-i', path, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], (chunk) => chunks.push(chunk));
+    await run(['-i', path, '-vf', `${crop}scale=1:1`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], (chunk) => chunks.push(chunk));
     const raw = Buffer.concat(chunks);
     return Array.from({ length: raw.length / 3 }, (_, index) => (raw[index * 3] > raw[index * 3 + 1] ? 'r' : 'g')).join('');
   }
@@ -81,12 +81,23 @@ describe.skipIf(!ffmpeg)('Film frame loop', () => {
     expect(res.body.seconds).toBe(3);
   });
 
-  it('refuses a rejected, foreign or missing still, one still alone and a stale script, and encodes nothing', async () => {
+  it('takes a saved picture that is not a take of the shot, and keeps an overlapping one beneath the next', async () => {
+    const { loop } = await film();
+    const res = await loop({ frames: ['red.png', 'other.png'], overlapFrames: 6, layouts: [null, { x: 0, y: 0, scale: 0.5, rotation: 0, opacity: 1 }] });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const path = join(PATHS.videos, res.body.filename);
+    expect(await probeVideoGeometry(path)).toMatchObject({ width: 1920, height: 1080, fps: 24 });
+    // The corner lies outside the half-size picture on top, so the red one beneath shows there throughout.
+    expect(await colors(path, 'crop=100:100:0:0,')).toBe('r'.repeat(48));
+    expect(await colors(path, 'crop=100:100:910:490,')).toBe('rrrrrrgggggg'.repeat(4));
+  });
+
+  it('refuses a rejected or missing still, one still alone and a stale script, and encodes nothing', async () => {
     const { loop } = await film();
     const before = (await readdir(PATHS.videos)).length;
     const code = async (over, shotId) => { const res = await loop(over, shotId); return [res.status, res.body.code]; };
     expect(await code({ frames: ['red.png', 'blue.png'] })).toEqual([400, 'FILM_LOOP_NOT_A_STILL']);
-    expect(await code({ frames: ['red.png', 'other.png'] })).toEqual([400, 'FILM_LOOP_NOT_A_STILL']);
+    expect((await loop({ layouts: [null, null, null] })).status).toBe(400);
     expect(await code({ frames: ['red.png', 'gone.png'] })).toEqual([409, 'FILM_LOOP_STILL_MISSING']);
     expect((await loop({ frames: ['red.png'] })).status).toBe(400);
     expect((await loop({ expectedContentHash: 'a'.repeat(64) })).status).toBe(409);

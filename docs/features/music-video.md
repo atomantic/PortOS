@@ -258,9 +258,9 @@ up here.
 
 ### Repair baseline
 
-When a take is right except for one fault, pin it in **Compare takes**. Later
-takes and prompt edits are compared with the pin until you move it. Pinning
-renders nothing.
+When a take is right except for one fault, choose
+**Use as baseline** in **Compare takes**. Later takes and prompt edits are
+compared with it until you choose another. It renders nothing.
 
 ## Edit a clip
 

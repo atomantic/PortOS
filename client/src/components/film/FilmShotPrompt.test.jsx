@@ -154,7 +154,7 @@ describe('Shot notes (#24996)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done: redo the hands' }));
     expect(onDoneNote).toHaveBeenCalledWith(shot.notes[0]);
     fireEvent.change(screen.getByLabelText('Note for this shot'), { target: { value: 'warmer light' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add shot note' }));
     expect(onAddNote).toHaveBeenCalledWith('warmer light');
   });
 });

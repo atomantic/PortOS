@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn().mockResolvedValue([]),
@@ -263,7 +263,7 @@ it('maps repair check source times to the shared film time and seeks both clips'
   openCompare();
   const left = loadClip('Motion', 6);
   const right = loadClip('Alternate motion', 6);
-  const panel = within(await screen.findByRole('region', { name: 'Repair baseline' }));
+  const panel = within(await screen.findByRole('region', { name: 'Baseline' }));
   for (const [label, source] of [['In edge', 1], ['Middle', 2.5], ['Out edge', 4 - 1 / 24]]) {
     fireEvent.click(panel.getByRole('button', { name: new RegExp(label) }));
     expect(Number(screen.getByLabelText('Film time').value)).toBeCloseTo(4 + source - 1);
@@ -339,7 +339,7 @@ it('inspects the exact pinned source frame outside the cut and returns to film t
   openCompare();
   const left = loadClip('Motion', 6);
   const right = loadClip('Alternate motion', 6);
-  const panel = within(await screen.findByRole('region', { name: 'Repair baseline' }));
+  const panel = within(await screen.findByRole('region', { name: 'Baseline' }));
   fireEvent.click(panel.getByRole('button', { name: /In edge.*outside cut/ }));
   expect(left.currentTime).toBe(0);
   expect(right.currentTime).toBe(0);
@@ -409,7 +409,7 @@ it('saves a take note on leaving the field and rejects only the takes the shot d
   render(<FilmShotEditor shot={{ ...shot, takes }} scenes={[shot]} choices={takes} shortfalls={new Map()} onNote={onNote} onRejectUnused={onRejectUnused}
     onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add take note' }));
   const field = screen.getByRole('textbox', { name: 'Take note' });
   fireEvent.change(field, { target: { value: 'Warmer light' } });
   fireEvent.blur(field, { relatedTarget: null });
@@ -439,4 +439,41 @@ it('edits the take on screen from one button, and opens on the still it was aske
   renderEditor([clip, saved(null)], { ...props, editStill: 'door.png' });
   expect(await screen.findByRole('button', { name: /^Render edited/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Edit this still' })).toBeInTheDocument();
+});
+
+it('makes the still on screen the start or the end frame, and keeps the baseline button for Compare', async () => {
+  const takes = [
+    { filename: 'walk.mp4', src: '/data/videos/walk.mp4', name: 'Clip 1', video: true },
+    { filename: 'one.png', src: '/data/images/one.png', name: 'Still 1' },
+    { filename: 'two.png', src: '/data/images/two.png', name: 'Still 2' },
+  ];
+  const onStartFrame = vi.fn();
+  const onEndFrame = vi.fn();
+  const editor = (finishingShots, listed = takes) => (
+    <FilmShotEditor shot={{ ...shot, takes }} scenes={[shot]} choices={listed} shortfalls={new Map()} finishingShots={finishingShots}
+      repairOwner={{ workId: 'w1', version: 'v1', proposed: {} }} onStartFrame={onStartFrame} onEndFrame={onEndFrame}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+  const { rerender } = render(editor({}));
+  await act(async () => {});
+  expect(screen.queryByRole('button', { name: /start frame|end frame/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Frames · 2/ }));
+  expect(screen.queryByRole('button', { name: 'Use as start frame' })).toBeNull();
+  fireEvent.click(within(screen.getByRole('region', { name: 'Unused frames' })).getByRole('button', { name: /Still 2/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use as start frame' }));
+  expect(onStartFrame).toHaveBeenCalledWith(takes[2]);
+  fireEvent.click(screen.getByRole('button', { name: 'Use as end frame' }));
+  expect(onEndFrame).toHaveBeenLastCalledWith('two.png');
+  rerender(editor({ [shot.sceneId]: { endFrame: 'two.png' } }));
+  expect(within(screen.getByRole('region', { name: 'End frames' })).getByRole('button', { name: /Still 2/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear end frame' }));
+  expect(onEndFrame).toHaveBeenLastCalledWith(null);
+  expect(screen.queryByRole('button', { name: 'Use as baseline' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  expect(screen.getAllByRole('button', { name: 'Use as baseline' })).toHaveLength(2);
+  // A shot's only take has no Compare yet, so the baseline is chosen beside it.
+  cleanup();
+  render(editor({}, takes.slice(0, 1)));
+  await act(async () => {});
+  expect(screen.getByRole('button', { name: 'Use as baseline' })).toBeEnabled();
 });
