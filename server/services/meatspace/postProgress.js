@@ -63,6 +63,26 @@ function sessionTimestampMs(session) {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function parseTimestampMs(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || !value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Exposure boundary timestamp: anchor to stable `startedAt` first (matching
+// `recordDayKey`'s `INSTANT_FIELDS` contract in `postStreak.js`) because
+// `completedAt` moves on idempotent session resubmits and can cross midnight.
+// Falls back to `completedAt` and `timestamp` when `startedAt` is absent/invalid.
+function exposureTimestampMs(record) {
+  if (!record || typeof record !== 'object') return null;
+  for (const field of ['startedAt', 'completedAt', 'timestamp']) {
+    const ms = parseTimestampMs(record[field]);
+    if (ms != null) return ms;
+  }
+  return null;
+}
+
 function buildPreparedHistoryIndex(history, timezone) {
   const rawSessions = Array.isArray(history?.sessions) ? history.sessions : [];
   const rawTraining = Array.isArray(history?.training) ? history.training : [];
@@ -74,30 +94,22 @@ function buildPreparedHistoryIndex(history, timezone) {
 
   const annotated = new Array(evidenceSessions.length);
   const sessionDayKeys = new Array(scoredSessions.length);
-  const sessionTimestamps = new Array(scoredSessions.length);
   const trainingDayKeys = new Array(training.length);
-  const trainingTimestamps = new Array(training.length);
   const trainingTasks = new Array(training.length);
 
   for (let i = 0; i < evidenceSessions.length; i += 1) {
     const session = evidenceSessions[i];
     const dayKey = recordDayKey(session, timezone);
-    const ts = sessionTimestampMs(session);
     if (i < scoredSessions.length) {
       sessionDayKeys[i] = dayKey;
-      sessionTimestamps[i] = ts;
     } else {
       const trainingIndex = i - scoredSessions.length;
       const entry = training[trainingIndex];
-      // Preserve exact recordDayKey/timestamp semantics if a synthetic training entry
+      // Preserve exact recordDayKey semantics if a synthetic training entry
       // carries `startedAt`/`completedAt` in addition to `timestamp`.
-      const hasSyntheticSessionTs = entry?.startedAt != null || entry?.completedAt != null;
-      trainingDayKeys[trainingIndex] = hasSyntheticSessionTs
+      trainingDayKeys[trainingIndex] = (entry?.startedAt != null || entry?.completedAt != null)
         ? recordDayKey(entry, timezone)
         : dayKey;
-      trainingTimestamps[trainingIndex] = hasSyntheticSessionTs
-        ? sessionTimestampMs(entry)
-        : ts;
       trainingTasks[trainingIndex] = session.tasks?.[0];
     }
     annotated[i] = {
@@ -105,7 +117,7 @@ function buildPreparedHistoryIndex(history, timezone) {
       index: i,
       dayKey,
       day: dayKey || '',
-      ts,
+      ts: sessionTimestampMs(session),
     };
   }
 
@@ -141,9 +153,7 @@ function buildPreparedHistoryIndex(history, timezone) {
     scoredSessions,
     training,
     sessionDayKeys,
-    sessionTimestamps,
     trainingDayKeys,
-    trainingTimestamps,
     trainingTasks,
     tasksByType,
   };
@@ -681,9 +691,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     scoredSessions: allSessions,
     training: allTraining,
     sessionDayKeys,
-    sessionTimestamps,
     trainingDayKeys,
-    trainingTimestamps,
     trainingTasks,
   } = getPreparedHistoryIndex(postHistory, timezone);
 
@@ -732,7 +740,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   // a retired version) so the UI can say so rather than silently under-counting.
   const benchmarkMap = new Map();
   const benchmarkDomainMap = new Map();
-  const benchmarkDayBounds = new Map(); // date -> { minTs, maxTs }
+  const benchmarkDayBounds = new Map(); // date -> { minTs, maxTs, hasMissingTs }
   let benchmarkExcludedCount = 0;
 
   for (let i = 0; i < allSessions.length; i += 1) {
@@ -743,15 +751,17 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     if (compat === 'compatible') {
       pushMetricSeries(benchmarkMap, 'benchmark', date, s.score, null, null);
       if (typeof s.score === 'number' && !Number.isNaN(s.score)) {
-        const ts = sessionTimestamps[i];
-        if (ts != null) {
-          const bounds = benchmarkDayBounds.get(date);
-          if (!bounds) {
-            benchmarkDayBounds.set(date, { minTs: ts, maxTs: ts });
-          } else {
-            if (ts < bounds.minTs) bounds.minTs = ts;
-            if (ts > bounds.maxTs) bounds.maxTs = ts;
-          }
+        const ts = exposureTimestampMs(s);
+        let bounds = benchmarkDayBounds.get(date);
+        if (!bounds) {
+          bounds = { minTs: null, maxTs: null, hasMissingTs: false };
+          benchmarkDayBounds.set(date, bounds);
+        }
+        if (ts == null) {
+          bounds.hasMissingTs = true;
+        } else {
+          if (bounds.minTs == null || ts < bounds.minTs) bounds.minTs = ts;
+          if (bounds.maxTs == null || ts > bounds.maxTs) bounds.maxTs = ts;
         }
       }
       // Aggregate each protocol domain once per compatible session using uniform
@@ -865,12 +875,23 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
   if (scoredBenchmarkDays.length >= 2) {
     const fromDate = scoredBenchmarkDays[0].date;
     const toDate = scoredBenchmarkDays[scoredBenchmarkDays.length - 1].date;
-    const fromTs = benchmarkDayBounds.get(fromDate)?.minTs ?? null;
-    const toTs = benchmarkDayBounds.get(toDate)?.maxTs ?? null;
-    const isWithinExposureBounds = (date, recordTs) => {
+    const fromBounds = benchmarkDayBounds.get(fromDate);
+    const toBounds = benchmarkDayBounds.get(toDate);
+    // Preserve per-side inclusive calendar-day fallback if ANY compatible scored
+    // benchmark on that boundary day lacks a valid timestamp, because the daily
+    // benchmark score averages unknown-time samples too.
+    const fromTs = fromBounds && !fromBounds.hasMissingTs ? fromBounds.minTs : null;
+    const toTs = toBounds && !toBounds.hasMissingTs ? toBounds.maxTs : null;
+    const isWithinExposureBounds = (date, record) => {
       if (!isCausalPostDate(date, todayStr) || date < fromDate || date > toDate) return false;
-      if (date === fromDate && fromTs != null && recordTs != null && recordTs <= fromTs) return false;
-      if (date === toDate && toTs != null && recordTs != null && recordTs >= toTs) return false;
+      if (date === fromDate && fromTs != null) {
+        const recordTs = exposureTimestampMs(record);
+        if (recordTs != null && recordTs <= fromTs) return false;
+      }
+      if (date === toDate && toTs != null) {
+        const recordTs = exposureTimestampMs(record);
+        if (recordTs != null && recordTs >= toTs) return false;
+      }
       return true;
     };
     const exposureByDomain = {};
@@ -881,7 +902,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
     for (let i = 0; i < allSessions.length; i += 1) {
       const s = allSessions[i];
       if (benchmarkCompatibility(s) !== null) continue;
-      if (!isWithinExposureBounds(sessionDayKeys[i], sessionTimestamps[i])) continue;
+      if (!isWithinExposureBounds(sessionDayKeys[i], s)) continue;
       const sessionDomains = new Set();
       for (const task of s.tasks || []) {
         if (typeof task?.module === 'string' && task.module) sessionDomains.add(task.module);
@@ -889,7 +910,7 @@ export async function getPostProgress({ days = 90, history, now, postConfig, use
       for (const domain of sessionDomains) recordExposure(domain);
     }
     for (let i = 0; i < allTraining.length; i += 1) {
-      if (!isWithinExposureBounds(trainingDayKeys[i], trainingTimestamps[i])) continue;
+      if (!isWithinExposureBounds(trainingDayKeys[i], allTraining[i])) continue;
       const task = trainingTasks[i];
       if (typeof task?.module === 'string' && task.module) recordExposure(task.module);
     }
