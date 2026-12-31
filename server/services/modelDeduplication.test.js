@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pinPlatform } from '../lib/testHelper.js';
 import { HUB_MIN_BYTES, scanModelDuplicates, rectifyModelDuplicates } from './modelDeduplication.js';
 
 const spawnState = vi.hoisted(() => ({ failCp: false, missingCompiler: null, fakeClone: false, extents: null }));
@@ -348,12 +349,12 @@ const noClones = process.platform === 'win32';
 const hubScan = async (hub) => (await scanModelDuplicates({ roots: null, hubRoot: hub, minHubBytes: 1024 })).hub;
 
 it.skipIf(noClones)('hashes only the hub sets whose extents do not already settle the answer', async () => {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  // A fresh module, so an extent helper path cached by an earlier test is not reused.
+  vi.resetModules();
+  const { scanModelDuplicates: scan } = await import('./modelDeduplication.js');
   // The mocked extent helper is only consulted on darwin.
-  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  const restore = pinPlatform('darwin');
   try {
-    vi.resetModules();
-    const { scanModelDuplicates: scan } = await import('./modelDeduplication.js');
     const hub = join(root, 'extent-hub');
     const data = Buffer.alloc(4096, 3);
     const add = async (digit) => [
@@ -391,7 +392,7 @@ it.skipIf(noClones)('hashes only the hub sets whose extents do not already settl
     expect(informational.groups.map((group) => group.blobName[0])).toEqual(['1', '2', '3', '4', '5']);
     expect(hashState.paths.sort()).toEqual([...family, linked[1]].sort());
   } finally {
-    Object.defineProperty(process, 'platform', platform);
+    restore();
   }
 });
 
