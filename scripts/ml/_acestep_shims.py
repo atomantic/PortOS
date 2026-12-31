@@ -11,7 +11,7 @@ that surface when bumping the pin.
 The stand-ins are handed only to `acestep.*` modules and never enter
 `sys.modules`, so the availability probes in transformers, diffusers and
 accelerate keep reporting these packages as not installed. A package that is
-installed (the CUDA locks retain torchaudio) is never replaced.
+already installed is never replaced.
 
 Stdlib-only at import time.
 """
