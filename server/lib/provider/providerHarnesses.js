@@ -63,31 +63,6 @@ const API_ONLY_MODES = Object.freeze(['api']);
 const CLI_ONLY_MODES = Object.freeze(['cli']);
 
 /**
- * Why a harness cannot be minted from a bare CONNECTION (an arbitrary
- * endpoint), as the `connectionBlocker` on the row.
- *
- *
- * Kilo and OpenChamber have no recipe and no `bindings`. The others carry a
- * recipe and compose onto the services their bindings name through
- * `materializeRoute`; they just cannot be pointed at an arbitrary endpoint.
- */
-const CONNECTION_BLOCKER = Object.freeze({
-  /** The backend lives in a config file PortOS does not write (Kilo). */
-  UNWRITTEN_CONFIG: 'resolves its backend from its own config file, which PortOS does not write',
-  /** The backend belongs to a separate runtime the user configures (OpenChamber). */
-  EXTERNAL_RUNTIME: 'runs against a workspace runtime you sign in to separately',
-  /** A subscription program: it signs into its own vendor service and nothing else. */
-  VENDOR_SERVICE: 'reaches only its own vendor service',
-  /**
-   * Pi reaches a backend by `--provider <name>` / `--model provider/id` plus that
-   * provider's env key; a CUSTOM endpoint only through `~/.pi/agent/models.json`,
-   * a user-owned file PortOS does not write. So a Pi route materializes only for
-   * services Pi ships a provider name for (`piProvider` on the definition).
-   */
-  PI_BUILTIN_PROVIDERS: 'reaches only the services Pi ships a provider name for (a custom endpoint lives in Pi\'s own models.json, which PortOS does not write)',
-});
-
-/**
  * The COMMAND RECIPE half of a harness row: **how do you spawn a fresh
  * provider?**, which minting a new executable route needs.
  *
@@ -99,17 +74,9 @@ const CONNECTION_BLOCKER = Object.freeze({
  *   - `command` / `modes[mode]` — the binary and its per-mode argv. `cli`
  *     carries `headlessArgs`, `tui` carries `tuiPromptDelayMs`; neither is
  *     meaningful for the other mode, so neither is declared for it.
- *   - `baseUrl` — where a connection's endpoint lands on the record:
- *     `{ via: 'env', name }` an environment variable, `{ via: 'field' }` the
- *     record's own `endpoint`, or `{ via: 'opencodeConfig' }` the inline
- *     provider JSON OpenCode reads.
- *   - `credential` — the key the connection must carry for this program, and
- *     whether it REFUSES to start without one (Claude Code does, even against a
- *     local daemon), so the create endpoint refuses rather than mint a dead route.
  *
- * A harness with **no** recipe has no backend PortOS can point at from a
- * connection; its row says WHICH {@link CONNECTION_BLOCKER} applies. Adding one
- * of those stays `/ai/new`.
+ * A harness with **no** recipe has no spawnable backend PortOS composes onto
+ * (Kilo and OpenChamber have no bindings; `direct` is PortOS's own HTTP client).
  */
 
 /** Claude Code's headless argv, shared by every Claude recipe mode. */
@@ -122,17 +89,13 @@ const TUI_PROMPT_DELAY_MS = 2500;
 const HARNESS_TIMEOUT_MS = 600000;
 
 /**
- * One recipe shape for every program: the binary, its per-mode argv (lifted
- * from the shipped samples), and — for a program the legacy connection path
- * can point at an endpoint — where that endpoint and its credential land.
- * A subscription program or Pi has no such columns (`baseUrl`/`credential`
- * stay `null`); their bindings say how they reach a service.
+ * One recipe shape for every program: the binary and its per-mode argv (lifted
+ * from the shipped samples). How a harness reaches a service lives on its
+ * `bindings` below.
  */
-const recipe = ({ command, cli, tui, headlessArgs = [], tuiPromptDelayMs = TUI_PROMPT_DELAY_MS, baseUrl = null, credential = null }) => Object.freeze({
+const recipe = ({ command, cli, tui, headlessArgs = [], tuiPromptDelayMs = TUI_PROMPT_DELAY_MS }) => Object.freeze({
   command,
   timeout: HARNESS_TIMEOUT_MS,
-  baseUrl,
-  credential,
   modes: {
     cli: { args: cli, headlessArgs },
     // Pi's shipped TUI sample declares no prompt delay; `null` keeps it that way.
@@ -168,8 +131,8 @@ const recipe = ({ command, cli, tui, headlessArgs = [], tuiPromptDelayMs = TUI_P
  * Codex's local-runtime binding writes nothing Codex-specific (`--oss
  * --local-provider <x>` comes from `buildCodexOssArgs`); it only constrains WHICH runtimes.
  *
- * A row with NO bindings is exactly a row nothing composes onto, and it says
- * why in `connectionBlocker`. `providerHarnesses.test.js` pins that.
+ * A row with NO bindings is exactly a row nothing composes onto, and carries
+ * no recipe either. `providerHarnesses.test.js` pins that.
  */
 
 /** The credential Claude Code sends: required even to a daemon that ignores it. */
@@ -189,10 +152,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
       cli: ['--print'],
       headlessArgs: CLAUDE_HEADLESS_ARGS,
       tui: ['--dangerously-skip-permissions'],
-      baseUrl: { via: 'env', name: 'ANTHROPIC_BASE_URL' },
-      // Claude Code will not start without a token, even against a local daemon
-      // that ignores it — so a backend carrying none cannot mint a Claude route.
-      credential: CLAUDE_AUTH_TOKEN,
     }),
     bindings: Object.freeze([
       Object.freeze({ service: 'claude-subscription' }),
@@ -214,10 +173,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
       command: 'opencode',
       cli: ['run'],
       tui: [],
-      // OpenCode reads its backend out of an inline provider JSON rather than an
-      // environment variable, which is also why that string stays route-owned.
-      baseUrl: { via: 'opencodeConfig' },
-      credential: { via: 'field', required: false },
     }),
     bindings: Object.freeze([
       // OpenCode's own hosted service is a provider it ships; only permissions
@@ -245,7 +200,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
     // would point at nothing while reporting a backend, so Kilo stays
     // classifiable and installable but not creatable from a connection.
     recipe: null,
-    connectionBlocker: CONNECTION_BLOCKER.UNWRITTEN_CONFIG,
     bindings: Object.freeze([]),
     matches: isKiloProvider,
   }),
@@ -258,7 +212,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
     // configures (its providers are signed in through its own web UI), so there
     // is no PortOS-supplied backend for a minted route to carry.
     recipe: null,
-    connectionBlocker: CONNECTION_BLOCKER.EXTERNAL_RUNTIME,
     bindings: Object.freeze([]),
     matches: isOpenchamberProvider,
   }),
@@ -271,8 +224,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
       command: 'codex',
       cli: [],
       tui: [],
-      baseUrl: { via: 'field' },
-      credential: { via: 'field', required: false },
     }),
     bindings: Object.freeze([
       Object.freeze({ service: 'codex-subscription' }),
@@ -294,7 +245,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
     modes: CLI_TUI_MODES,
     protocol: 'native',
     recipe: recipe({ command: 'agy', cli: ['--print', '--dangerously-skip-permissions'], tui: ['--dangerously-skip-permissions'] }),
-    connectionBlocker: CONNECTION_BLOCKER.VENDOR_SERVICE,
     bindings: Object.freeze([Object.freeze({ service: 'antigravity' })]),
     matches: isAntigravityProvider,
   }),
@@ -304,7 +254,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
     modes: CLI_TUI_MODES,
     protocol: 'native',
     recipe: recipe({ command: 'cursor-agent', cli: ['--print', '--force'], tui: ['--force'] }),
-    connectionBlocker: CONNECTION_BLOCKER.VENDOR_SERVICE,
     bindings: Object.freeze([Object.freeze({ service: 'cursor' })]),
     matches: isCursorProvider,
   }),
@@ -314,7 +263,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
     modes: CLI_TUI_MODES,
     protocol: 'native',
     recipe: recipe({ command: 'grok', cli: [], tui: [] }),
-    connectionBlocker: CONNECTION_BLOCKER.VENDOR_SERVICE,
     bindings: Object.freeze([Object.freeze({ service: 'grok-build' })]),
     matches: isGrokProvider,
   }),
@@ -324,7 +272,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
     modes: CLI_TUI_MODES,
     protocol: 'native',
     recipe: recipe({ command: 'kimi', cli: [], tui: ['--yolo'] }),
-    connectionBlocker: CONNECTION_BLOCKER.VENDOR_SERVICE,
     bindings: Object.freeze([Object.freeze({ service: 'kimi' })]),
     matches: isKimiProvider,
   }),
@@ -336,11 +283,10 @@ export const PROVIDER_HARNESSES = Object.freeze([
     // the binding below is what says which one a given service gets.
     protocol: 'openai',
     recipe: recipe({ command: 'pi', cli: ['--print', '--approve'], tui: ['--approve'], tuiPromptDelayMs: null }),
-    connectionBlocker: CONNECTION_BLOCKER.PI_BUILTIN_PROVIDERS,
     bindings: Object.freeze([
-      // Pi selects its backend by provider NAME, not by URL — see
-      // CONNECTION_BLOCKER.PI_BUILTIN_PROVIDERS. The flag pair is appended to
-      // the mode argv, so the shipped sample argv stays the prefix.
+      // Pi selects its backend by provider NAME, not by URL (custom endpoints
+      // live in Pi's own models.json, which PortOS does not write). The flag
+      // pair is appended to the mode argv, so the shipped sample argv stays the prefix.
       Object.freeze({
         piProvider: true,
         baseUrl: Object.freeze({ via: 'piProvider', flag: '--provider' }),
@@ -362,8 +308,6 @@ export const PROVIDER_HARNESSES = Object.freeze([
       command: 'hermes',
       cli: ['chat', '--oneshot', '--quiet', '--yolo'],
       tui: ['--tui', '--yolo'],
-      baseUrl: { via: 'env', name: 'OPENAI_BASE_URL' },
-      credential: { via: 'env', name: 'OPENAI_API_KEY', required: false },
     }),
     bindings: Object.freeze([
       // Hermes documents `OPENAI_BASE_URL` + `OPENAI_API_KEY` as its custom
@@ -378,8 +322,7 @@ export const PROVIDER_HARNESSES = Object.freeze([
     label: 'Direct API',
     modes: API_ONLY_MODES,
     protocol: 'openai',
-    // Not a program: nothing to spawn, so no command recipe — and no
-    // `connectionBlocker` either, because it CAN be pointed at a service.
+    // Not a program: nothing to spawn, so no command recipe, yet it CAN be pointed at a service.
     recipe: null,
     bindings: Object.freeze([
       Object.freeze({ protocol: 'openai', baseUrl: Object.freeze({ via: 'field' }), credential: Object.freeze({ via: 'field', required: false }) }),
@@ -405,9 +348,6 @@ export const PROVIDER_HARNESS_IDS = Object.freeze(PROVIDER_HARNESSES.map((h) => 
 
 /** The registry row for a harness id, or `null` for anything else. */
 export const harnessById = (id) => PROVIDER_HARNESSES.find((h) => h.id === id) || null;
-
-/** The command recipe for a harness id, or `null` when it has none. */
-export const harnessRecipe = (id) => harnessById(id)?.recipe || null;
 
 /**
  * The harness a provider record is driven by, or `null` for an UNKNOWN one.

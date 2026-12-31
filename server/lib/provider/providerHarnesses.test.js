@@ -32,22 +32,11 @@ const VENDOR_WITHOUT_HARNESS = 'gemini-legacy';
 
 const spawnableVendors = PROVIDER_VENDORS.filter((vendor) => vendor.id !== VENDOR_WITHOUT_HARNESS);
 
-describe('harness rows say why they cannot be minted from a connection', () => {
-  it('gives every non-creatable program a reason, and every creatable one none', () => {
-    const creatableIds = PROVIDER_HARNESSES
-      .filter((row) => row.recipe && !row.connectionBlocker)
-      .map((row) => row.id);
-    for (const harness of PROVIDER_HARNESSES.filter((row) => row.id !== 'direct')) {
-      expect(Boolean(harness.connectionBlocker), `${harness.id}`).toBe(!creatableIds.includes(harness.id));
-    }
-    expect(creatableIds).toEqual(['claude', 'opencode', 'codex', 'hermes']);
-  });
-
+describe('harness rows keep recipes and bindings aligned', () => {
   // Since #7562 a row with no bindings is exactly a row nothing can be
   // composed onto — it has no recipe either. `direct` has no recipe (it is not
-  // a program) yet binds, so it carries no reason. A subscription program (or
-  // Pi) HAS a recipe — `<harness>.cli@<service>` materializes — while still
-  // refusing an arbitrary connection.
+  // a program) yet binds. A subscription program (or Pi) HAS a recipe and
+  // bindings — `<harness>.cli@<service>` materializes.
   it('leaves a row with no bindings recipe-less, and every program with bindings a recipe', () => {
     for (const harness of PROVIDER_HARNESSES.filter((row) => row.id !== 'direct')) {
       expect(harness.recipe === null, `${harness.id}`).toBe(harness.bindings.length === 0);

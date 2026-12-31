@@ -6,7 +6,7 @@
  * file-writing harness, the autofixer a headless CLI, a tool-free public-review stage a
  * direct API provider. Narrow on purpose (mode + required model capability); not
  * re-answered here: benched status (`providerStatus`), prerequisites (needs I/O) and
- * harness/consent (`routeModeEligibility` in `providerGraphPreview.js`). That keeps it
+ * harness/consent checks. That keeps it
  * pure enough for the out-of-process autofixer to import.
  *
  * **Unknown never becomes true.** A `type` naming no mode, or a required capability
