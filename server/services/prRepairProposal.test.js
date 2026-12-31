@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { gitBlobOid } from './prRepairPublication.js';
 import { needsPrRepair, isPrRepairProposalEligible, proposePrRepair } from './prRepairProposal.js';
 
 const head = 'a'.repeat(40);
@@ -15,6 +16,16 @@ const row = {
 const app = { id: 'widget', repoPath: '/fixture', forgeAccount: 'maintainer' };
 const result = { forge: 'github', fullName: 'acme/widget' };
 const opts = { app, result, pullRequest: row, expectedHeadSha: head, provider: 'safe', model: 'model', effort: 'high' };
+function fileEvidence(args, path = 'test/example.js', file = 'old', mode = '100644') {
+  const sha = gitBlobOid(Buffer.from(file));
+  const root = 'b'.repeat(40);
+  const subtree = 'c'.repeat(40);
+  const endpoint = args[3] || '';
+  if (endpoint.endsWith(`/git/commits/${head}`)) return { sha: head, tree: { sha: root } };
+  if (endpoint.endsWith(`/git/trees/${root}`)) return { sha: root, truncated: false, tree: [{ path: 'test', type: 'tree', mode: '040000', sha: subtree }] };
+  if (endpoint.endsWith(`/git/trees/${subtree}`)) return { sha: subtree, truncated: false, tree: [{ path: path.split('/').at(-1), type: 'blob', mode, sha }] };
+  return { type: 'file', encoding: 'base64', path, sha, size: Buffer.byteLength(file), content: Buffer.from(file).toString('base64') };
+}
 const fixture = () => {
   const list = vi.fn().mockResolvedValue({ ok: true, hostname: 'github.com', repoFullName: 'acme/widget',
     prs: [{ number: 7, headRefOid: head, url: row.url }] });
@@ -29,7 +40,7 @@ const fixture = () => {
   const execGh = vi.fn(async args => {
     if (args[0] === 'run' && args[1] === 'list') return JSON.stringify([{ databaseId: 100, headSha: head, conclusion: 'failure' }]);
     if (args[0] === 'run' && args[1] === 'view') return 'assertion failed';
-    if (args[0] === 'api') return JSON.stringify({ type: 'file', encoding: 'base64', path: 'test/example.js', size: 3, content: 'b2xk' });
+    if (args[0] === 'api') return JSON.stringify(fileEvidence(args));
     throw new Error('Unexpected forge call');
   });
   const deps = {
@@ -59,7 +70,7 @@ describe('outside repair proposal', () => {
     expect(f.completion).toHaveBeenCalledWith(expect.objectContaining({
       backend: 'provider:safe', isolateFromCheckout: true, allowUnconfined: false, model: 'model', effort: 'high',
     }));
-    expect(f.execGh.mock.calls.at(-1)[0]).toEqual(['api', '--hostname', 'github.com', `repos/contributor/widget/contents/test/example.js?ref=${head}`]);
+    expect(f.execGh.mock.calls.some(([args]) => JSON.stringify(args) === JSON.stringify(['api', '--hostname', 'github.com', `repos/contributor/widget/contents/test/example.js?ref=${head}`]))).toBe(true);
     expect(f.read).toHaveBeenCalledTimes(2);
   });
   it.each([
@@ -72,7 +83,7 @@ describe('outside repair proposal', () => {
     f.execGh.mockImplementation(async args => {
       if (args[0] === 'run' && args[1] === 'list') return JSON.stringify([{ databaseId: 100, headSha: head, conclusion: 'failure' }]);
       if (args[0] === 'run' && args[1] === 'view') return 'assertion failed';
-      return JSON.stringify({ path, type: 'file', encoding: 'base64', size: Buffer.byteLength(file), content: Buffer.from(file).toString('base64') });
+      return JSON.stringify(fileEvidence(args, path, file));
     });
     f.completion.mockResolvedValue({ ok: true, content: JSON.stringify({
       diagnosis: 'Synthetic fixture', edits: [{ path, before, after }], verification: 'Re-run CI',
@@ -107,8 +118,25 @@ describe('outside repair proposal', () => {
       diagnosis: 'Uncertain', edits: [{ path: '../escape', before: 'old', after: 'new' }, { path: 'test/example.js', before: 'wrong', after: 'new' }], verification: 'Inspect CI',
     }) });
     expect(await proposePrRepair(opts, f.deps)).toMatchObject({ edits: [], rejected: ['../escape', 'test/example.js'] });
-    expect(f.execGh.mock.calls.filter(([args]) => args[0] === 'api')).toHaveLength(1);
+    expect(f.execGh.mock.calls.filter(([args]) => args[0] === 'api' && args[3]?.includes('/contents/'))).toHaveLength(1);
   });
+  it.each(['120000', '160000'])('does not read a dereferenced symlink or gitlink as a patchable file (%s)', async mode => {
+    const f = fixture();
+    f.execGh.mockImplementation(async args => {
+      if (args[0] === 'run' && args[1] === 'list') return JSON.stringify([{ databaseId: 100, headSha: head, conclusion: 'failure' }]);
+      if (args[0] === 'run' && args[1] === 'view') return 'assertion failed';
+      return JSON.stringify(fileEvidence(args, 'test/example.js', 'old', mode));
+    });
+    expect(await proposePrRepair(opts, f.deps)).toMatchObject({ edits: [], patch: '' });
+    expect(f.execGh.mock.calls.some(([args]) => args[3]?.includes('/contents/'))).toBe(false);
+  });
+
+  it('withholds a proposal when the same-head CI blockers disappear during analysis', async () => {
+    const f = fixture();
+    f.read.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, checks: [{ status: 'SUCCESS' }] });
+    await expect(proposePrRepair(opts, f.deps)).rejects.toMatchObject({ code: 'PR_REPAIR_EVIDENCE_CHANGED' });
+  });
+
   it('never sends logs from another commit or enters a provider fallback', async () => {
     const f = fixture();
     f.execGh.mockResolvedValue(JSON.stringify([{ databaseId: 100, headSha: 'b'.repeat(40), conclusion: 'failure' }]));

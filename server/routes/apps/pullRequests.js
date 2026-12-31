@@ -34,7 +34,7 @@
 import { Router } from '../../lib/http/index.js';
 import { pullRequestParamsSchema, pullRequestMergeSchema } from '../../lib/appValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
-import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema, pullRequestRepairProposalSchema } from '../../lib/cos/cosValidation.js';
+import { pullRequestProviderOverrideSchema, pullRequestRunSettingsSchema, pullRequestRepairProposalSchema, pullRequestRepairApplySchema } from '../../lib/cos/cosValidation.js';
 import { reviewerConfigMetadata } from '../../lib/cos/cosTaskMetadata.js';
 import { claimSafeReviewers, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -69,6 +69,7 @@ import {
   reviewActionFor,
 } from '../../services/prReviewerTargetedRun.js';
 import { loadApp } from './shared.js';
+import { applyPrRepairProposal } from '../../services/prRepairPublication.js';
 import { isPrRepairProposalEligible, proposePrRepair } from '../../services/prRepairProposal.js';
 
 const router = Router();
@@ -422,6 +423,13 @@ router.post('/:id/pull-requests/:number/repair-proposal', loadApp, asyncHandler(
     throw new ServerError('A screened repair proposal is available for an outside GitHub contribution with failing checks, requested changes or a branch conflict.', { status: 409, code: 'PR_REPAIR_UNAVAILABLE' });
   }
   res.json(await proposePrRepair({ app, result, pullRequest, expectedHeadSha, provider, model, effort }));
+}));
+
+// Explicit confirmation publishes only the server-held verified proposal.
+router.post('/:id/pull-requests/:number/apply-repair', loadApp, asyncHandler(async (req, res) => {
+  const { number } = validateRequest(pullRequestParamsSchema, req.params);
+  const settings = validateRequest(pullRequestRepairApplySchema, req.body || {});
+  res.json(await applyPrRepairProposal({ app: req.loadedApp, number, ...settings }));
 }));
 
 // POST /api/apps/:id/pull-requests/:number/merge — merge one open request NOW,

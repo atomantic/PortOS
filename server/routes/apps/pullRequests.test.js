@@ -48,6 +48,8 @@ import { listExternalOpenPullRequests, resolvePrReviewerTargetScope } from '../.
 import { getOnDemandRequests, triggerOnDemandTask } from '../../services/taskSchedule.js';
 import { spawnPrDoReviewTask } from '../../services/prDoReviewTask.js';
 import { proposePrRepair } from '../../services/prRepairProposal.js';
+import { applyPrRepairProposal } from '../../services/prRepairPublication.js';
+vi.mock('../../services/prRepairPublication.js', async importOriginal => ({ ...(await importOriginal()), applyPrRepairProposal: vi.fn() }));
 vi.mock('../../services/prRepairProposal.js', async importOriginal => ({ ...(await importOriginal()), proposePrRepair: vi.fn() }));
 import { resetPrReviewerTargetScopeCache } from '../../services/prReviewer/scopeCache.js';
 
@@ -161,6 +163,19 @@ describe('app pull-request routes', () => {
     const stale = await request(app).post('/api/apps/app-001/pull-requests/17/repair-proposal').send({ expectedHeadSha: 'b'.repeat(40) });
     expect(stale.status).toBe(409);
     expect(proposePrRepair).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts only a server-held proposal confirmation, never client-supplied patch bytes', async () => {
+    const body = { proposalId: '815cee71-7e46-4c20-a3ff-fb1fe7333d41', digest: 'e'.repeat(64), expectedHeadSha: PULL_REQUEST.headSha };
+    applyPrRepairProposal.mockResolvedValue({ applied: true, commit: 'b'.repeat(40), pullRequestCurrent: true });
+    const route = '/api/apps/app-001/pull-requests/17/apply-repair';
+    const attacker = await request(app).post(route).send({ ...body, patch: 'arbitrary patch' });
+    expect(attacker.status).toBe(400);
+    expect(applyPrRepairProposal).not.toHaveBeenCalled();
+    const response = await request(app).post(route).send(body);
+    expect(response.status).toBe(200);
+    expect(applyPrRepairProposal).toHaveBeenCalledExactlyOnceWith({ app: APP, number: 17, ...body });
+    expect(mergeAppPullRequest).not.toHaveBeenCalled();
   });
 
   it('preserves the transient forge sentinel', async () => {
