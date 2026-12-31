@@ -378,6 +378,162 @@ describe('content safety policy configuration', () => {
       sources: { email: {} },
     }));
   });
+
+  it('clears a single screening limit by blanking or clicking Reset while preserving sibling overrides', async () => {
+    getSettings.mockResolvedValueOnce({ untrustedContent: {
+      defaults: { classifierMode: 'required', minBenignScore: 0.95, maxInputChars: 120000 },
+      sources: {
+        'github-pr': {
+          classifierMode: 'optional',
+          minBenignScore: 0.98,
+          maxInputChars: 50000,
+        },
+      },
+    } });
+    render(<UntrustedContentPolicyPanel />);
+    fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'github-pr' } });
+    await openDisclosure('Advanced screening limits');
+
+    const scoreInput = screen.getByLabelText('Minimum benign score');
+    const inputLimit = screen.getByLabelText('Input limit (characters)');
+    const outputLimit = screen.getByLabelText('Output limit (characters)');
+    expect(scoreInput).toHaveAttribute('placeholder', '0.95');
+    expect(inputLimit).toHaveAttribute('placeholder', '120000');
+    expect(outputLimit).toHaveAttribute('placeholder', '32000');
+    expect(scoreInput).not.toBeRequired();
+    expect(inputLimit).not.toBeRequired();
+    expect(outputLimit).not.toBeRequired();
+
+    // Only overridden limits show an inline Reset button.
+    expect(screen.getByRole('button', { name: 'Reset minimum benign score' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset input limit (characters)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset output limit (characters)' })).not.toBeInTheDocument();
+
+    // Clicking Reset drops only that key and restores the inherited default immediately.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset minimum benign score' }));
+    expect(scoreInput).toHaveValue(0.95);
+    expect(screen.queryByRole('button', { name: 'Reset minimum benign score' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset input limit (characters)' })).toBeInTheDocument();
+
+    // Clearing the box and saving before blur deletes the key without HTML5 valueMissing blocking submit.
+    fireEvent.change(inputLimit, { target: { value: '' } });
+    expect(inputLimit).toHaveValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
+      defaults: { classifierMode: 'required', minBenignScore: 0.95, maxInputChars: 120000 },
+      sources: { 'github-pr': { classifierMode: 'optional' } },
+    }));
+
+    // Blurring the blank input restores the inherited default visually.
+    fireEvent.blur(inputLimit);
+    expect(inputLimit).toHaveValue(120000);
+  });
+
+  it('does not mark the form dirty when clearing an already inherited screening limit', async () => {
+    render(<UntrustedContentPolicyPanel />);
+    fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'email' } });
+    await openDisclosure('Advanced screening limits');
+
+    const scoreInput = screen.getByLabelText('Minimum benign score');
+    expect(scoreInput).toHaveValue(0.95);
+    expect(screen.queryByRole('button', { name: 'Reset minimum benign score' })).not.toBeInTheDocument();
+
+    fireEvent.change(scoreInput, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Save content policies' })).toBeDisabled();
+    expect(screen.queryByText('Unsaved')).not.toBeInTheDocument();
+
+    fireEvent.blur(scoreInput);
+    expect(scoreInput).toHaveValue(0.95);
+  });
+
+  it('clears a shared-defaults screening limit back to the built-in fallback and opens disclosure on invalid input', async () => {
+    render(<UntrustedContentPolicyPanel />);
+    await screen.findByLabelText('Source');
+    await openDisclosure('Advanced screening limits');
+
+    const scoreInput = screen.getByLabelText('Minimum benign score');
+    expect(scoreInput).toHaveValue(0.95);
+    expect(scoreInput).toHaveAttribute('placeholder', '0.9');
+    expect(screen.queryByRole('button', { name: 'Reset minimum benign score' })).not.toBeInTheDocument();
+
+    // Out-of-range values still fire onInvalid and reopen a closed disclosure.
+    fireEvent.change(scoreInput, { target: { value: '0.5' } });
+    const details = scoreInput.closest('details');
+    details.open = false;
+    fireEvent.invalid(scoreInput);
+    expect(details).toHaveAttribute('open');
+
+    // Clearing removes the key from config.defaults and restores the built-in 0.9 fallback on blur.
+    fireEvent.change(scoreInput, { target: { value: '' } });
+    fireEvent.blur(scoreInput);
+    expect(scoreInput).toHaveValue(0.9);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
+      defaults: { classifierMode: 'required' },
+      sources: { 'github-pr': { maxInputChars: 50000 } },
+    }));
+  });
+
+  it('preserves a screening limit override on malformed native input while still allowing true deletion and Reset', async () => {
+    getSettings.mockResolvedValueOnce({ untrustedContent: {
+      defaults: { classifierMode: 'required' },
+      sources: {
+        'github-pr': {
+          minBenignScore: 0.98,
+          maxInputChars: 50000,
+        },
+      },
+    } });
+    render(<UntrustedContentPolicyPanel />);
+    fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'github-pr' } });
+    await openDisclosure('Advanced screening limits');
+
+    const scoreInput = screen.getByLabelText('Minimum benign score');
+    expect(scoreInput).toHaveValue(0.98);
+
+    // Simulates typing "e" after "0.98": native number input reports value="" with validity.badInput=true.
+    const badInput = vi.spyOn(scoreInput.validity, 'badInput', 'get').mockReturnValue(true);
+    fireEvent.input(scoreInput, { target: { value: '' } });
+    fireEvent.change(scoreInput, { target: { value: '' } });
+    badInput.mockRestore();
+
+    // Override must remain intact and form must not become dirty from malformed input.
+    expect(screen.getByRole('button', { name: 'Reset minimum benign score' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save content policies' })).toBeDisabled();
+
+    // Blurring restores the preserved 0.98 override instead of falling back to inherited 0.9.
+    fireEvent.blur(scoreInput);
+    expect(scoreInput).toHaveValue(0.98);
+
+    // Saving an unrelated setting preserves minBenignScore: 0.98.
+    fireEvent.change(screen.getByLabelText('Classifier requirement'), { target: { value: 'optional' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
+      defaults: { classifierMode: 'required' },
+      sources: {
+        'github-pr': {
+          classifierMode: 'optional',
+          minBenignScore: 0.98,
+          maxInputChars: 50000,
+        },
+      },
+    }));
+
+    // Genuine deletion (badInput=false) clears only minBenignScore while keeping sibling overrides.
+    fireEvent.change(scoreInput, { target: { value: '' } });
+    expect(screen.queryByRole('button', { name: 'Reset minimum benign score' })).not.toBeInTheDocument();
+    fireEvent.blur(scoreInput);
+    expect(scoreInput).toHaveValue(0.9);
+
+    // Clicking Reset on another overridden limit still clears that override cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset input limit (characters)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenLastCalledWith('untrustedContent', {
+      defaults: { classifierMode: 'required' },
+      sources: { 'github-pr': { classifierMode: 'optional' } },
+    }));
+  });
 });
 
 it('asks before unsaved policies are left behind, but not when only the source changes', async () => {

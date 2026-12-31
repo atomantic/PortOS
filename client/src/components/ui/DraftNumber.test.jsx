@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import DraftNumber from './DraftNumber';
 
@@ -34,5 +34,32 @@ it('keeps the value while the box is cleared, unless blank is a value', () => {
 
   render(<Host start={30} min={10} blankable />);
   type('');
+  expect(committed()).toBe('undefined');
+});
+
+it('preserves the previous value on malformed native number input and still commits genuine deletion', () => {
+  render(<Host start={0.98} min={0.9} max={1} blankable />);
+  const input = box();
+
+  // Native <input type="number"> reports value="" with validity.badInput=true on malformed text like "0.98e".
+  const badInput = vi.spyOn(input.validity, 'badInput', 'get').mockReturnValue(true);
+  fireEvent.input(input, { target: { value: '' } });
+  fireEvent.change(input, { target: { value: '' } });
+  expect(committed()).toBe('0.98');
+  badInput.mockRestore();
+
+  // Blurring malformed input restores the preserved committed value instead of clearing it.
+  fireEvent.blur(input);
+  expect(input).toHaveValue(0.98);
+  expect(committed()).toBe('0.98');
+
+  // Clearing malformed text directly to an empty valid input (value stays "", badInput becomes false) still commits undefined.
+  const badInputAgain = vi.spyOn(input.validity, 'badInput', 'get').mockReturnValue(true);
+  fireEvent.input(input, { target: { value: '' } });
+  fireEvent.change(input, { target: { value: '' } });
+  expect(committed()).toBe('0.98');
+  badInputAgain.mockRestore();
+
+  fireEvent.input(input, { target: { value: '' } });
   expect(committed()).toBe('undefined');
 });
