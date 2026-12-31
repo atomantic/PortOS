@@ -126,6 +126,13 @@ export function useOnDemandTaskToast() {
       const task = data?.taskType || 'task';
       const scope = data?.appName ? ` for ${data.appName}` : '';
 
+      if (data?.reason === 'contribution-mode') {
+        toast(`${task}${scope}: Upstream contribution mode holds ordinary repository maintenance. Switch to Own repository in Workflow settings to run this task.`, {
+          duration: 10000, icon: '⚠️',
+        });
+        return;
+      }
+
       if (task === 'stitch-evaluation') {
         const reason = data.note || STITCH_EVALUATION_REASON_LABELS[data.reason] || 'The evaluation did not pass preparation.';
         toast(`Stitch recommendation evaluation${scope}: ${reason} No agent started. See the app Stitch tab for details.`, {

@@ -15,7 +15,7 @@
  * Each caller projects the fields it needs.
  */
 
-import { resolveAppForgeTarget } from '../../lib/workTracker.js';
+import { resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import { getActiveApps } from '../apps.js';
 import { loadState } from '../cos/cosState.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
@@ -30,6 +30,8 @@ const FORGE_TRACKERS = new Set(['github', 'gitlab']);
 const resolveCache = new Map();
 
 const cachedResolve = (app) => {
+  // A grant to file upstream is only valid against the current verified topology.
+  if (app.contributionMode === 'upstream') return resolveAppForgeTarget(app, { purpose: 'issue' }).catch(() => ({ tracker: null, target: null }));
   const key = `${app.id}\0${app.repoPath}\0${app.workTracker || 'auto'}`;
   const cached = resolveCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
@@ -78,6 +80,7 @@ export async function readPersistentMindManagedApps({ allowedAppIds, includeIssu
       name: String(app.name || app.id).slice(0, 100),
       repoPath: app.repoPath,
       workTracker: app.workTracker,
+      ...(app.contributionMode === 'upstream' ? { contributionMode: 'upstream', forgeAccount: app.forgeAccount, contributionTargetAtQueue: target?.contributionTargetAtQueue } : {}),
       planOnly: onForge,
       forge: filable ? tracker : null,
       fullName: filable ? target.fullName || null : null,

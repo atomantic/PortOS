@@ -120,6 +120,9 @@ function enqueue(repoPath, task) {
  */
 export async function publishAppQualitySnapshot(app, deps = {}) {
   if (!app?.repoPath) return skipped(app, 'no-repo-path');
+  // This publisher deliberately merges its PR. An upstream contribution must
+  // never enter that flow, even with an older saved publish preference.
+  if (app.contributionMode != null && app.contributionMode !== 'origin') return skipped(app, 'contribution-mode');
   return enqueue(app.repoPath, () => publishNow(app, deps));
 }
 
@@ -130,6 +133,7 @@ export async function publishAppQualitySnapshot(app, deps = {}) {
  */
 export async function migrateAppQualitySnapshot(app, deps = {}) {
   if (!app?.repoPath) return skipped(app, 'no-repo-path');
+  if (app.contributionMode != null && app.contributionMode !== 'origin') return skipped(app, 'contribution-mode');
   return enqueue(app.repoPath, () => migrateNow(app, deps));
 }
 

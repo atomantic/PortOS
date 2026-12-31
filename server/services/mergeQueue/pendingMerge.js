@@ -78,7 +78,8 @@ async function mutatePendingMergePrs(appId, mutate, afterWrite) {
   return queuePendingMergeWrite(async () => {
     const app = await getAppById(appId);
     if (!app) return null;
-    const next = mutate(readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean));
+    const next = mutate(readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean), app);
+    if (next === null) return null;
     const updated = await updateApp(appId, { pendingMergePrs: next });
     if (afterWrite && updated) await afterWrite(updated);
     return updated;
@@ -113,7 +114,8 @@ export async function queuePendingMerge(appId, pending) {
   const normalized = normalizePendingMerge(pending);
   if (!appId || !normalized) return false;
 
-  const result = await mutatePendingMergePrs(appId, (existing) => {
+  const result = await mutatePendingMergePrs(appId, (existing, app) => {
+    if (app.contributionMode != null && app.contributionMode !== 'origin') return null;
     const key = pendingMergeKey(normalized);
     const index = existing.findIndex((entry) => pendingMergeKey(entry) === key);
     if (index === -1) return [...existing, normalized];
@@ -472,6 +474,10 @@ async function mergeAssessedHead(entry, binding, { app, origin, repoSpec, forgeE
   // ignore a later manual hold or a changed review requirement.
   const ownerPolicy = await currentHandoffOwnerPolicy(binding);
   if (ownerPolicy) return { merge: ownerPolicy, assessed };
+  const currentApp = await getAppById(app.id).catch(() => null);
+  if (!currentApp || (currentApp.contributionMode != null && currentApp.contributionMode !== 'origin')) {
+    return { merge: { success: false, ownerDeferred: true }, assessed };
+  }
   const merge = assessment.ok
     ? await mergePR(app.repoPath, entry.prNumber, {
       forgeAccount: app?.forgeAccount || null, expectedHeadSha,
@@ -582,6 +588,11 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   const pending = readPendingMergePrs(freshApp).map(normalizePendingMerge).filter(Boolean)
     .filter(entry => receipts === null || (entry.handoff?.receiptId && receipts.includes(entry.handoff.receiptId)));
   if (pending.length === 0) return { ok: true, checked: 0, merged: 0, escalated: 0, timedOut: 0 };
+  if (freshApp.contributionMode != null && freshApp.contributionMode !== 'origin') {
+    // Keep existing pre-switch receipts intact, without spending their wait
+    // budget or attempting a merge in the newly selected contribution mode.
+    return { ok: true, checked: 0, merged: 0, escalated: 0, timedOut: 0, reason: 'contribution-mode' };
+  }
 
   const origin = await getOriginInfo(freshApp?.repoPath).catch(() => null);
   const repoSpec = githubRepoSpec(origin);

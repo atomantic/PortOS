@@ -22,10 +22,14 @@ import { claimContinuationAdmission, claimContinuationWorkspace } from '../../li
  * outcome must stand even if the write fails.
  */
 export async function blockTask(task, reason, blockedCategory, extraMetadata = {}) {
+  // A prepared contribution pin is not an admitted execution until the spawn
+  // CAS succeeds. The store retains any older durable pin without letting a
+  // preflight refusal synthesize a new one.
+  const { contributionExecution: _preparedContribution, ...metadata } = task.metadata || {};
   await updateTask(task.id, {
     status: 'blocked',
     metadata: {
-      ...task.metadata,
+      ...metadata,
       blockedReason: reason,
       blockedCategory,
       blockedAt: new Date().toISOString(),
@@ -51,6 +55,7 @@ export const WORKTREE_BUSY_MAX_ATTEMPTS = 5;
  * PR's own tests, so it may only attach at the head PortOS screened.
  */
 export function resolveTaskPinnedHead(metadata) {
+  if (metadata?.contributionFollowUp) return metadata.contributionFollowUp.headSha || '';
   if (!isTruthyMeta(metadata?.prRemediationFollowUp)) return null;
   return typeof metadata.prRemediationHeadSha === 'string' ? metadata.prRemediationHeadSha.trim() : '';
 }
@@ -63,6 +68,7 @@ export function resolveTaskPinnedHead(metadata) {
 export async function refusePinnedAttach(task, workspacePath, reason) {
   emitLog('warn', `🌳 ${reason}`, { taskId: task.id });
   await blockTask(task, reason, 'pr-head-moved');
+  if (task.metadata?.contributionFollowUp) return { outcome: 'blocked', reason };
   const { handBackPrRemediation } = await import('../prRemediationFollowUp.js');
   await handBackPrRemediation({ task, workspacePath }).catch(err => {
     emitLog('warn', `Could not hand back the PR for task ${task.id}: ${err.message}`, { taskId: task.id });

@@ -861,7 +861,7 @@ function removalGate({ sourceWorkspace, branchName, tree, detached, ownershipHol
       const hold = await readBranchCompletionHold({ repoPath: sourceWorkspace, branch: branchName, retirement: true });
       // A known PR policy still protects the branch. This release changes only
       // its clean checkout, so the handoff can continue under that policy.
-      if (publishedPrHead && ['pr-completion-human-handoff', 'pr-completion-review-required'].includes(hold)) return null;
+      if (publishedPrHead && ['pr-completion-human-handoff', 'pr-completion-review-required', 'upstream-contribution-handoff'].includes(hold)) return null;
       return hold;
     },
     receipt: () => tree.head === publishedPrHead,

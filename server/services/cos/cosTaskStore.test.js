@@ -940,3 +940,16 @@ describe('cosTaskStore.addTask', () => {
     expect(created.metadata.updatedAt).toBe(new Date(NOW).toISOString());
   });
 });
+
+describe('contribution queue authority', () => {
+  it('retains pins across legitimate updates and rejects app or target changes', async () => {
+    const created = await addTask({ description: 'Contribute to verified fork', app: 'fork', metadata: {
+      contributionModeAtQueue: 'upstream', contributionFollowUp: { number: 42, headSha: 'a'.repeat(40) },
+    } }, 'user');
+    expect(created.metadata.contributionModeAtQueue).toBe('upstream');
+    expect((await updateTask(created.id, { app: 'different' }, 'user')).code).toBe('TASK_UPDATE_REFUSED');
+    expect((await updateTask(created.id, { metadata: { contributionModeAtQueue: 'origin' } }, 'user')).code).toBe('TASK_UPDATE_REFUSED');
+    expect((await updateTask(created.id, { metadata: { contributionFollowUp: { number: 43 } } }, 'user')).code).toBe('TASK_UPDATE_REFUSED');
+    expect((await updateTask(created.id, { description: 'Correct title' }, 'user')).metadata.contributionFollowUp.number).toBe(42);
+  });
+});

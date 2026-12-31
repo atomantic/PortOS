@@ -29,7 +29,8 @@ import { execGh, ensureForgeReachable } from './github/github.js';
 import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
-import { resolveAppForgeTarget } from '../lib/workTracker.js';
+import { repoIssueUrlBase } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { matchesNotificationIssueRepository } from '../lib/githubNotificationIssue.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
@@ -276,7 +277,7 @@ export async function listAppIssues(app, { interactive = false } = {}) {
   const base = { forge: null, tracker: null, fullName: null, apiHost: null, issues: [], transient: false, headline: null, remedy: null };
   if (!app?.repoPath) return { ...base, reason: 'no-repo-path' };
 
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
 
   // PLAN.md / JIRA apps have no forge issue list — and, more importantly, no
   // claim this tab could honestly offer.
@@ -297,6 +298,7 @@ export async function listAppIssues(app, { interactive = false } = {}) {
     tracker,
     fullName: target.fullName,
     apiHost: target.apiHost,
+    ...(target.contributionMode === 'upstream' ? { contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
     issues: result.issues,
     enumeration: result.enumeration || null,
     reason: result.reason,
@@ -388,10 +390,16 @@ async function probeIssueLinkedWork({ tracker, target, issueNumber, repoPath, cw
  * the authoritative `issueContext`, `issueAuthor`, `forgeContext`, `commentsClear`,
  * `linkedWorkClear`, and `linkedItems` so the agent can start implementing on Turn 1.
  */
-export async function prepareAppIssueClaim(app, issueNumber, tracker, { includePreflight = false, expectedGithubIssue, readOnly = false, inboxEnv } = {}) {
-  const { tracker: resolvedTracker, target } = await resolveAppForgeTarget(app);
+export async function prepareAppIssueClaim(app, issueNumber, tracker, { includePreflight = false, expectedGithubIssue, expectedIssueUrl, expectedContributionTarget, readOnly = false, inboxEnv } = {}) {
+  const { tracker: resolvedTracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!target || resolvedTracker !== tracker || target.forge !== tracker) {
     throw new ServerError('Could not resolve the issue tracker for this claim', { status: 400, code: 'CLAIM_TRACKER_MISMATCH' });
+  }
+  if (target.contributionMode === 'upstream' && (
+    (expectedIssueUrl && expectedIssueUrl !== `${repoIssueUrlBase(target)}/${issueNumber}`)
+    || (expectedContributionTarget && JSON.stringify(expectedContributionTarget) !== JSON.stringify(target.contributionTargetAtQueue))
+  )) {
+    throw new ServerError('The selected upstream issue repository changed. Refresh the issue list before claiming.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
   }
   if (expectedGithubIssue && !matchesNotificationIssueRepository(target, expectedGithubIssue)) {
     throw new ServerError('The managed app no longer points to this GitHub repository', { status: 409, code: 'CLAIM_TRACKER_MISMATCH' });
@@ -478,7 +486,7 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   // Launch admission reuses exactly the same evidence, but never edits labels
   // or imports the issue description into the already-pinned task.
   if (readOnly) return { epic };
-  if (labels.length) {
+  if (labels.length && target.contributionMode !== 'upstream') {
     if (tracker === 'github') {
       await execGh(['issue', 'edit', issueNumber, '--repo', target.repoSpec,
         ...labels.flatMap(label => ['--remove-label', label])], undefined, { cwd, env });
@@ -512,6 +520,7 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
     repo: target.fullName,
     host: target.apiHost || null,
     me: account || null,
+    ...(target.contributionMode === 'upstream' ? { contributionMode: 'upstream', repoSpec: target.repoSpec, branch: target.branch, contributionTargetAtQueue: target.contributionTargetAtQueue } : {}),
   };
 
   return {
@@ -532,7 +541,8 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
  * volunteer handoff) or already closed.
  */
 export async function releaseAppIssueClaim(app, issueNumber, { inboxIssue, inboxLogin, inboxEnv } = {}) {
-  const { tracker, target } = await resolveAppForgeTarget(app).catch(() => ({ tracker: null, target: null }));
+  if (app?.contributionMode === 'upstream') return { released: false, reason: 'local-only-upstream-claim' };
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' }).catch(() => ({ tracker: null, target: null }));
   if (!target || target.forge !== tracker || !['github', 'gitlab'].includes(tracker)) {
     return { released: false, reason: 'tracker-unresolved' };
   }
@@ -596,13 +606,14 @@ export async function releaseAppIssueClaim(app, issueNumber, { inboxIssue, inbox
  * and the prompt tells the agent to set any marker it finds absent.
  */
 export async function markAppIssueClaimed(app, issueNumber, { inboxIssue, inboxEnv } = {}) {
-  const { tracker, target } = await resolveAppForgeTarget(app);
+  const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!target || target.forge !== tracker || !['github', 'gitlab'].includes(tracker)) {
     throw new Error('the issue tracker could not be resolved');
   }
   if (inboxIssue && (!inboxEnv || String(inboxIssue.number) !== issueNumber || !matchesNotificationIssueRepository(target, inboxIssue))) {
     throw new Error('the GitHub inbox issue no longer matches this claim');
   }
+  if (target.contributionMode === 'upstream') return { localOnly: true };
   const cli = tracker === 'github' ? 'gh' : 'glab';
   const spec = dispatchLabelSpec(IN_PROGRESS_LABEL, { cli });
   let run;

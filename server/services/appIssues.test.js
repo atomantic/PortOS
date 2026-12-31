@@ -22,9 +22,13 @@ vi.mock('../lib/fileUtils.js', () => ({
   safeJSONParse: (raw, fallback) => { try { return JSON.parse(raw); } catch { return fallback; } },
 }));
 
+const resolveContribution = vi.hoisted(() => vi.fn());
+vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: resolveContribution }));
+
 import { homedir } from 'node:os';
 import { fileForgeIssue, listAppIssues, markAppIssueClaimed, prepareAppIssueClaim, probeForgeReachability, releaseAppIssueClaim, scrubForgeIssueText } from './appIssues.js';
 import { execGh } from './github/github.js';
+import { resolveAppForgeTarget, resolveAppWorkTracker, resolveTrackerFilingBlock } from './managedAppWorkTracker.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 
@@ -1069,6 +1073,54 @@ describe('markAppIssueClaimed', () => {
     const calls = execGlab.mock.calls.map(([args]) => args);
     expect(calls).toContainEqual(['issue', 'update', '42', '--assignee', 'alice']);
     expect(calls).toContainEqual(['issue', 'update', '42', '--label', 'in-progress']);
+    expect(execGh).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('verified upstream contribution issues', () => {
+  const fork = { ...APP, contributionMode: 'upstream' };
+  const upstream = { role: 'upstream', forge: 'github', fullName: 'friend/widget', owner: 'friend', repo: 'widget', repoSpec: 'github.com/friend/widget', apiHost: 'github.com', host: 'github.com', webHost: 'github.com', branch: 'main' };
+  beforeEach(() => resolveContribution.mockResolvedValue({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } }));
+  it('lists and checks the upstream only, and never marks or releases upstream issues', async () => {
+    const listing = await listAppIssues(fork);
+    expect(listing.fullName).toBe('friend/widget');
+    expect(execGh.mock.calls[0][0]).toContain(upstream.repoSpec);
+    execGh.mockClear();
+    execGh.mockResolvedValueOnce(JSON.stringify({ title: 'Fix', labels: [{ name: 'good first issue' }], state: 'OPEN', assignees: [] }));
+    execGh.mockResolvedValueOnce(JSON.stringify([{ data: { repository: { defaultBranchRef: { name: 'main', target: { oid: 'a'.repeat(40) } }, pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } }]));
+    expect(await prepareAppIssueClaim(fork, '42', 'github')).toEqual({ epic: false });
+    expect(execGh.mock.calls[0][0]).toContain(upstream.repoSpec);
+    expect(await markAppIssueClaimed(fork, '42')).toEqual({ localOnly: true });
+    expect(await releaseAppIssueClaim(fork, '42')).toEqual({ released: false, reason: 'local-only-upstream-claim' });
+    expect(execGh).toHaveBeenCalledTimes(2);
+    expect(execGh.mock.calls.flatMap(([args]) => args)).not.toContain('github.com/acme/widget');
+  });
+  it('refuses a stale selected issue URL or a changed detector pin before reading the issue', async () => {
+    await expect(prepareAppIssueClaim(fork, '42', 'github', {
+      expectedIssueUrl: 'https://github.com/other/widget/issues/42',
+    })).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_CHANGED' });
+    await expect(prepareAppIssueClaim(fork, '42', 'github', {
+      expectedContributionTarget: { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 3, baseBranch: 'main' },
+    })).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_CHANGED' });
+    expect(execGh).not.toHaveBeenCalled();
+  });
+  it('keeps origin operations separate from verified issue and filing operations through the service facade', async () => {
+    expect(await resolveAppForgeTarget(fork)).toMatchObject({ target: { repoSpec: 'github.com/acme/widget' } });
+    expect(resolveContribution).not.toHaveBeenCalled();
+    expect(await resolveAppWorkTracker(fork)).toMatchObject({ resolved: 'github' });
+    expect(await resolveTrackerFilingBlock(fork, 'repo-study')).toMatchObject({
+      workTracker: 'github',
+      contributionTargetAtQueue: { originId: 1, upstreamId: 2, baseBranch: 'main' },
+      trackerInstructions: expect.stringContaining('--repo github.com/friend/widget'),
+    });
+    expect(resolveContribution).toHaveBeenCalledTimes(2);
+    resolveContribution.mockRejectedValueOnce(new Error('No verified upstream'));
+    await expect(resolveTrackerFilingBlock(fork, 'repo-study')).rejects.toThrow('No verified upstream');
+  });
+  it('does not fall back to origin if topology cannot be verified', async () => {
+    resolveContribution.mockRejectedValueOnce(new Error('No verified upstream'));
+    await expect(listAppIssues(fork)).rejects.toThrow('No verified upstream');
     expect(execGh).not.toHaveBeenCalled();
   });
 });

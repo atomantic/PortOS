@@ -3,7 +3,7 @@
 import { FORGE_MAINTENANCE_VERSION } from '../../lib/forgeMaintenanceTasks.js';
 import { emitLog } from './cosEvents.js';
 import { getActiveApps } from '../apps.js';
-import { resolveAppWorkTracker } from '../../lib/workTracker.js';
+import { resolveAppWorkTracker } from '../managedAppWorkTracker.js';
 import { resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
 
 // Preflight services import CoS orchestration. Load them at the point of use to avoid cycles.
@@ -126,6 +126,10 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   });
   // null = unsupported remote OR transient failure → skip WITHOUT parking.
   if (!result) return { skip: true };
+  if (app.contributionMode === 'upstream') {
+    emitLog('info', `issue-reconcile ${app.name}: read-only upstream scan; ${result.zombies.length} zombie, ${result.abandoned.length} abandoned, ${result.stalled.length} stalled; no upstream changes made`, { appId: app.id });
+    return { skip: true };
+  }
   // An abandoned volunteer claim needs no model to resolve — release it here and
   // now, before the zombie gate, so the `in-progress` marker the claim prompt
   // stamps always has a releaser (issue #6112). Failures are

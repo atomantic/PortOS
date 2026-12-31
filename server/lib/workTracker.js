@@ -456,7 +456,7 @@ ${jiraLabelContract}
  * (referenceRepos.js), and the one-off `repo-study` (repoIntake.js).
  */
 export async function resolveTrackerFilingBlock(app, taskType, options = {}) {
-  const { fileIssues = false, ...wordingOverrides } = options;
+  const { fileIssues = false, resolveContributionIssueTarget, ...wordingOverrides } = options;
   // Always-filing types (reference-watch, repo-study) keep filing unless they
   // are ALSO an audit type that opted into do-work (`fileIssues === false`).
   // Audit types (security, ux, data-safety, …) file only when fileIssues is on.
@@ -465,6 +465,16 @@ export async function resolveTrackerFilingBlock(app, taskType, options = {}) {
   const shouldFile = isAuditTaskType(taskType) ? fileIssues === true : Boolean(alwaysPreset);
   const preset = alwaysPreset || auditPreset;
   if (!shouldFile || !preset) return { trackerInstructions: '', workTracker: null };
+  if (app?.contributionMode === 'upstream') {
+    const { target } = await resolveAppForgeTarget(app, { purpose: 'issue', resolveContributionIssueTarget });
+    return {
+      trackerInstructions: `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh issue list/view/create with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Check existing open issues before creating a new one. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not create labels, assign, edit or close existing issues; a fork contributor may lack those permissions. If filing is unavailable, report the failure without falling back to the fork.`,
+      workTracker: 'github',
+      worktreeChangesExpected: false,
+      contributionModeAtQueue: 'upstream',
+      contributionTargetAtQueue: target.contributionTargetAtQueue,
+    };
+  }
   // Never throws — degrades to the PLAN.md block, which `isFileTracker` then
   // agrees with, so the flag and the instructions stay consistent.
   const workTracker = await resolveAppWorkTracker(app).catch(() => ({ resolved: 'plan' }));
@@ -649,8 +659,12 @@ export function hostFromOriginUrl(url) {
  * Never throws — missing repo/origin data, config errors, and unknown hosts
  * degrade to PLAN.md.
  */
-export async function resolveAppWorkTracker(app, { origin } = {}) {
+export async function resolveAppWorkTracker(app, { origin, resolveContributionIssueTarget } = {}) {
   const configured = app?.workTracker;
+  if (app?.contributionMode === 'upstream') {
+    const { target } = await resolveAppForgeTarget(app, { purpose: 'issue', resolveContributionIssueTarget });
+    return { ...resolveWorkTracker({ configured: 'github', host: target.apiHost }), host: target.apiHost, forge: forgeCliForTracker('github') };
+  }
   let host = null;
   if (origin !== undefined) {
     host = origin?.host || hostFromOriginUrl(origin?.originUrl) || null;
@@ -822,12 +836,16 @@ export function repoIssueUrlBase(target) {
  *   the override supplies the checkout).
  * @returns {Promise<{tracker:string, target:object|null}>}
  */
-export async function resolveAppForgeTarget(app, { repoPath = null } = {}) {
+export async function resolveAppForgeTarget(app, { repoPath = null, purpose = 'origin', resolveContributionIssueTarget } = {}) {
+  if (purpose === 'issue' && app?.contributionMode === 'upstream') {
+    if (!resolveContributionIssueTarget) throw new Error('Verified upstream contribution resolver is required.');
+    return resolveContributionIssueTarget(app, { repoPath: repoPath || app.repoPath });
+  }
   const targetRepoPath = repoPath || app?.repoPath || null;
   const sameRepo = typeof app?.repoPath === 'string' && app.repoPath.length > 0
     && (!repoPath || (typeof repoPath === 'string' && path.resolve(repoPath) === path.resolve(app.repoPath)));
   const sharedOrigin = sameRepo ? await getOriginInfo(app.repoPath).catch(() => null) : undefined;
-  const { resolved: tracker } = await resolveAppWorkTracker(app, { origin: sharedOrigin }).catch(() => ({ resolved: 'plan' }));
+  const { resolved: tracker } = await resolveAppWorkTracker(app?.contributionMode === 'upstream' ? { ...app, contributionMode: undefined } : app, { origin: sharedOrigin }).catch(() => ({ resolved: 'plan' }));
   const preferredForge = (tracker === 'github' || tracker === 'gitlab') ? tracker : null;
   const target = await resolveRepoForgeTarget(targetRepoPath, { preferredForge, origin: sharedOrigin });
   return { tracker, target };

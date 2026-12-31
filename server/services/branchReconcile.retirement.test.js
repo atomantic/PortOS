@@ -6,6 +6,7 @@ import {
   execGh,
   execGit,
   getOriginInfo,
+  getAppByIdMock,
   git,
   gitFixtureResult,
   hasCompletedCheckoutEvidence,
@@ -26,6 +27,14 @@ import {
   upstreamBranchName,
   wt,
 } from './fixtures/branchReconcile.testFixtures.js';
+
+it('holds reconciliation for upstream contribution mode before inspecting or changing checkout branches', async () => {
+  getAppByIdMock.mockResolvedValue({ id: 'app-1', contributionMode: 'upstream' });
+  await expect(reconcile('/repo', { appId: 'app-1' })).rejects.toThrow('Branch reconciliation is held for upstream contributions');
+  expect(getAppByIdMock).toHaveBeenCalledWith('app-1');
+  expect(git.getBranches).not.toHaveBeenCalled();
+  expect(wt.forceRemoveWorktreeDir).not.toHaveBeenCalled();
+});
 
 const mockOwnedClaim = () => execGh.mockImplementation(async (args) => {
   if (args[0] === 'api') return 'example-owner';

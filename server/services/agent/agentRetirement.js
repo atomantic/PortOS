@@ -111,11 +111,12 @@ async function prepareRetiredAgent({ agent, task, success, exitCode, errorMessag
   const refused = ['content-refusal', 'content-filtered'].includes(interruption?.category);
   const executionSuccess = success && exitCode === 0;
   const recoveryEligible = executionSuccess && !isPrivateSecurity && !interruption;
-  const claimEligible = recoveryEligible && agent.result?.validationPassed !== false;
+  const contribution = agent.metadata?.contributionExecution || task?.metadata?.contributionExecution;
+  const claimEligible = !contribution && recoveryEligible && agent.result?.validationPassed !== false;
   const forge = await reconcileForgeReportedOutcome({
     agentId: agent.id, task, agent, workspacePath: agent.metadata?.workspacePath, existingRecord: agent,
     summarize: !isPrivateSecurity && !refused,
-    reviewEligible: recoveryEligible, claimEligible, handoffEligible: claimEligible,
+    reviewEligible: !contribution && recoveryEligible, claimEligible, handoffEligible: claimEligible,
   });
   // Only its checkout was left: the run delivered, and worktree cleanup owns the
   // rest. A run that did not earn that recovers as ordinary unfinished work.
@@ -145,6 +146,11 @@ async function settleRetiredDelivery(state) {
     agentId: agent.id, task, success: effectiveSuccess, workspacePath: agent.metadata?.workspacePath || null,
   });
   if (stitchEvaluation) effectiveSuccess = false;
+  if (agent.metadata?.contributionExecution && !agent.metadata?.contributionPullRequest) {
+    // An interrupted worker cannot confer merge/publication authority from its
+    // final text. Preserve checkout for operator recovery, rather than claim success.
+    effectiveSuccess = false;
+  }
   if (Number(task?.metadata?.auditDispositionVersion) === 1 && recoveredHook?.auditDisposition?.status !== 'complete') effectiveSuccess = false;
   const retirementCompletion = isCleanupOnlyRecovery(task) ? await verifyCleanupCompletion(task) : null;
   const validationPassed = resolveRecoveredValidation({ task, agent, effectiveSuccess, recoveredHook,

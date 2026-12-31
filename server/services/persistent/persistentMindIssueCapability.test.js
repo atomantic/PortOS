@@ -466,3 +466,31 @@ describe('persistent mind issue capability', () => {
     expect(mocks.execGh).not.toHaveBeenCalled();
   });
 });
+
+
+describe('upstream mind issue filing', () => {
+  const pin = { originRepo: 'github.com/example/demo', upstreamRepo: 'github.com/friend/demo', originId: 1, upstreamId: 2, baseBranch: 'main' };
+  const target = { ...githubTarget, repoSpec: pin.upstreamRepo, fullName: 'friend/demo', contributionMode: 'upstream', contributionTargetAtQueue: pin };
+  const listing = { ...okList([]), fullName: 'friend/demo', contributionTargetAtQueue: pin };
+  beforeEach(() => {
+    mocks.apps = [{ ...GITHUB_APP, contributionMode: 'upstream', forgeAccount: 'contributor' }];
+    mocks.resolveAppForgeTarget.mockResolvedValue({ tracker: 'github', target });
+    mocks.resolveForgeForRepo.mockResolvedValue({ cli: 'gh', env: { GH_TOKEN: 'fixture-token' }, account: 'contributor' });
+    mocks.listAppIssues.mockResolvedValue(listing);
+  });
+  it('refuses publication after capped enumeration or stale repository identity', async () => {
+    mocks.listAppIssues.mockResolvedValueOnce({ ...listing, enumeration: { capped: true } });
+    expect(await filePersistentMindIssue(fileRequest())).toMatchObject({ ok: false });
+    mocks.listAppIssues.mockResolvedValueOnce({ ...listing, contributionTargetAtQueue: { ...pin, upstreamId: 3 } });
+    expect(await filePersistentMindIssue(fileRequest())).toMatchObject({ ok: false });
+    expect(ghArgsFor('issue')).toHaveLength(0);
+  });
+  it('uses pinned credentials and exact repo without creating labels', async () => {
+    expect(await filePersistentMindIssue(fileRequest())).toMatchObject({ ok: true, labels: [] });
+    expect(mocks.resolveForgeForRepo).toHaveBeenCalledWith(GITHUB_APP.repoPath, { forgeAccount: 'contributor' });
+    expect(mocks.ensureForgeReachable.mock.calls[0][1].env.GH_TOKEN).toBe('fixture-token');
+    expect(ghArgsFor('label')).toHaveLength(0);
+    expect(ghArgsFor('issue')[0]).toContain(pin.upstreamRepo);
+    expect(mocks.execGh.mock.calls.find(([args]) => args[0] === 'issue')[2].env.GH_TOKEN).toBe('fixture-token');
+  });
+});

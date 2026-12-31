@@ -291,7 +291,7 @@ function resolveSettledTaskOutcome({
     success: verdict.success,
     validationPassed,
     branchProvenEmpty,
-    noChangeAllowed: permitsNoChangeCompletion(task),
+    noChangeAllowed: permitsNoChangeCompletion(task) || Boolean(task.metadata?.contributionExecution && branchProvenEmpty),
     noCommitDeclared: declaresNoCommitCriterion(task),
     acceptNoChangeReport,
   });
@@ -382,7 +382,9 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   // An investigation reporting completed work still owes delivery evidence when
   // the auxiliary check for a permitted no-change outcome was inconclusive.
   const reportedInvestigationFix = reportedTaskOutcome?.status === 'completed' && isTruthyMeta(task.metadata?.isInvestigation);
-  const criterion = await evaluateCriterion({
+  const criterion = task.metadata?.contributionExecution
+    ? (verdict.success && (prEvidence.claimObservation?.contribution === true || branchProvenEmpty))
+    : await evaluateCriterion({
     agentId,
     task,
     terminatedByUser,

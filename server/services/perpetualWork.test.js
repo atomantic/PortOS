@@ -22,6 +22,8 @@ vi.mock('./cos/cosState.js', () => ({
   readAgentsStateForSafetyCheck: async () => (cosAgents ? { trusted: true, agents: cosAgents } : { trusted: false, agents: null })
 }));
 
+const resolveContribution = vi.hoisted(() => vi.fn());
+vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: resolveContribution }));
 import { spawn } from '../lib/childProcess.js';
 vi.mock('../lib/windowsGitProcess.js', async importOriginal => ({
   ...await importOriginal(), startGit: (args, options, wire) => wire(spawn('git', args, { ...options, cwd: options.cwd })),
@@ -1458,5 +1460,33 @@ describe('perpetualWork', () => {
       expect(listCall[1]).toContain('--author');
       expect(listCall[1]).toContain('alice');
     });
+  });
+});
+
+
+describe('verified upstream claim detection', () => {
+  const app = { repoPath: '/repo', contributionMode: 'upstream' };
+  const upstream = { role: 'upstream', forge: 'github', owner: 'friend', repo: 'widget', fullName: 'friend/widget', repoSpec: 'github.com/friend/widget', host: 'github.com', apiHost: 'github.com', branch: 'main' };
+  beforeEach(() => { spawn.mockReset(); cosAgents = {}; });
+  it('reads verified upstream and ignores origin-prefetched issues and upstream epics', async () => {
+    resolveContribution.mockResolvedValueOnce({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } });
+    routeSpawn({
+      'gh issue': { stdout: JSON.stringify([{ number: 9, title: 'Upstream fix', labels: [], assignees: [] }, { number: 10, title: 'Umbrella', labels: [{ name: 'epic' }], assignees: [] }]) },
+      'gh pr': { stdout: '[]' },
+      'git branch': { stdout: '' }
+    });
+    const result = await detectGithubIssues(app, { issueAuthorFilter: 'any', prefetchedIssues: { ok: true, issues: [{ number: 99, title: 'Wrong fork', labels: [] }] } });
+    expect(result.candidates.map(c => c.number)).toEqual([9]);
+    const issueCall = spawn.mock.calls.find(([cmd, args]) => cmd === 'gh' && args[0] === 'issue');
+    expect(issueCall[1]).toContain(upstream.repoSpec);
+    expect(issueCall[2].env.GH_REPO).toBe(upstream.repoSpec);
+    const prCall = spawn.mock.calls.find(([cmd, args]) => cmd === 'gh' && args.includes('graphql'));
+    expect(prCall[1].join(' ')).toContain('friend');
+    expect(prCall[1].join(' ')).toContain('widget');
+  });
+  it('returns a transient hold without querying either repository if upstream verification fails', async () => {
+    resolveContribution.mockRejectedValueOnce(new Error('unverified'));
+    expect(await detectGithubIssues(app, { issueAuthorFilter: 'any' })).toMatchObject({ actionable: false, transient: true, reason: 'contribution-target-unverified' });
+    expect(spawn).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,8 @@ vi.mock('../branchCompletionPolicy.js', async () => ({
   readBranchCompletionHold: vi.fn(async () => null),
 }));
 vi.mock('../heldCheckoutRecovery.js', () => ({}));
+const getAppByIdMock = vi.hoisted(() => vi.fn(async () => null));
+vi.mock('../apps.js', () => ({ getAppById: getAppByIdMock }));
 import { beforeEach, vi } from 'vitest';
 import { join } from 'node:path';
 import { dashboardEvents } from '../dashboardEvents.js';
@@ -175,6 +177,7 @@ async function cleanupMerged(repo, target, branches, options) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getAppByIdMock.mockReset().mockResolvedValue(null);
   isMergedPrHeadMock.mockReset().mockResolvedValue(false);
   git.readBranchLineage.mockReset().mockResolvedValue('patch');
   git.readBranchPublished.mockReset().mockResolvedValue(false);
@@ -224,6 +227,7 @@ export {
   gatherDivergence,
   getIssueDispatchHintMock,
   getOriginInfo,
+  getAppByIdMock,
   git,
   gitFixtureResult,
   hasCompletedCheckoutEvidence,
