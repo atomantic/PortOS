@@ -54,7 +54,7 @@ export const AUTO_SKIN_DEFAULTS = Object.freeze({
  * `describeAutoSkinFailure` below so it can name the measured numbers — a generic
  * "rigging failed" is exactly the outcome this feature exists to avoid.
  */
-export const AUTO_SKIN_FAILURE_REASONS = Object.freeze({
+const AUTO_SKIN_FAILURE_REASONS = Object.freeze({
   'report-malformed': 'The rigging worker did not report usable measurements',
   'thresholds-mismatch': 'The rigging worker used different thresholds than requested',
   'empty-mesh': 'The mesh had no vertices left to rig',

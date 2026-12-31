@@ -51,7 +51,7 @@ import { executeStagedWorkerRun, publishRigArtifacts, runModelRiggingLane } from
 import { buildHumanoidArmatureSpec } from '../../lib/rigging/skeletonMapping.js';
 
 /** Per-record directory holding every rig run's published pair. */
-export const RIG_DIR_NAME = 'rig';
+const RIG_DIR_NAME = 'rig';
 /** Scratch root inside `rig/`. Excluded from backups — see `services/backup.js`. */
 export const RIG_STAGING_DIR_NAME = '.staging';
 export const RIGGED_GLB_NAME = 'character.rigged.glb';
@@ -84,7 +84,7 @@ export function rigRunPaths({ recordDir, rigId }) {
 }
 
 /** The served URL for a published rig (static-mounted under `/data`). */
-export const riggedAssetUrl = (modelId, rigId) => `/data/image-to-3d/${modelId}/${RIG_DIR_NAME}/${rigId}/${RIGGED_GLB_NAME}`;
+const riggedAssetUrl = (modelId, rigId) => `/data/image-to-3d/${modelId}/${RIG_DIR_NAME}/${rigId}/${RIGGED_GLB_NAME}`;
 
 export { publishRigArtifacts };
 

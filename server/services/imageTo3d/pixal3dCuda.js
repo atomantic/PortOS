@@ -91,7 +91,7 @@ export function installPixal3dCuda({ base, onEvent, env, spawnImpl = spawn } = {
 export const PIXAL3D_STANDARD_MODE_MIN_VRAM_GB = 36;
 export const PIXAL3D_HIGH_RES_MIN_VRAM_GB = 24;
 /** Upstream's two supported pipeline resolutions, low to high. */
-export const PIXAL3D_RESOLUTIONS = [1024, 1536];
+const PIXAL3D_RESOLUTIONS = [1024, 1536];
 const [PIXAL3D_RES_FLOOR, PIXAL3D_RES_FULL] = PIXAL3D_RESOLUTIONS;
 
 /**
@@ -228,10 +228,10 @@ export function parsePixal3dProgress(line) {
  * subprocess gets from its `cwd` and this probe does not, so it would always read as
  * missing.
  */
-export const PIXAL3D_REQUIRED_MODULES = ['o_voxel', 'flex_gemm'];
+const PIXAL3D_REQUIRED_MODULES = ['o_voxel', 'flex_gemm'];
 
 /** NATTEN backs the NAF upsampler. Absent ⇒ renders take upstream's fallback path. */
-export const PIXAL3D_NAF_MODULES = ['natten'];
+const PIXAL3D_NAF_MODULES = ['natten'];
 
 /**
  * Explain the effect of a missing required extension. The adapter names the

@@ -20,7 +20,7 @@ import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 
 /** A rig is minutes of CPU, not hours; past this the worker is wedged, not working. */
-export const RIGGING_WORKER_TIMEOUT_MS = 20 * 60 * 1000;
+const RIGGING_WORKER_TIMEOUT_MS = 20 * 60 * 1000;
 
 /** How much worker output is kept for the failure message. */
 const TAIL_LIMIT = 4000;
