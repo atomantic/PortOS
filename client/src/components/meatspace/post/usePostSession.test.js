@@ -3274,4 +3274,132 @@ describe('usePostSession — Train-mode math answered-only accuracy metrics', ()
       totalCount: 2,
     });
   });
+
+  const mathDrillFixtures = [
+    {
+      type: 'doubling-chain',
+      config: { startValue: 3, steps: 1 },
+      questions: [{ prompt: '3 x 2', expected: 6 }],
+      correctAnswer: '6',
+      wrongAnswer: '99',
+    },
+    {
+      type: 'serial-subtraction',
+      config: { startValue: 100, subtrahend: 7, steps: 1 },
+      questions: [{ prompt: '100 - 7', expected: 93 }],
+      correctAnswer: '93',
+      wrongAnswer: '1',
+    },
+    {
+      type: 'multiplication',
+      config: { count: 1, maxDigits: 2 },
+      questions: [{ prompt: '12 x 4', expected: 48 }],
+      correctAnswer: '48',
+      wrongAnswer: '1',
+    },
+    {
+      type: 'powers',
+      config: { count: 1, bases: [2], maxExponent: 5 },
+      questions: [{ prompt: '2^5', expected: 32 }],
+      correctAnswer: '32',
+      wrongAnswer: '1',
+    },
+    {
+      type: 'estimation',
+      config: { count: 1, tolerancePct: 10 },
+      questions: [{ prompt: '500 + 300', expected: 800 }],
+      correctAnswer: '820',
+      wrongAnswer: '100',
+    },
+    {
+      type: 'applied-numeracy',
+      config: { seed: 4443, difficulty: 1, family: 'unit', count: 1 },
+      questions: [{
+        prompt: 'Convert 1500 m to km.',
+        expected: 1.5,
+        answerDisplay: '1.5 km',
+        unit: 'km',
+        unitOptions: { m: 1, km: 1000 },
+        unitAliases: { kilometer: 'km', kilometers: 'km' },
+      }],
+      correctAnswer: '1.5 km',
+      wrongAnswer: '999 km',
+    },
+  ];
+
+  it.each(mathDrillFixtures)('scores untimed Train $type by pure accuracy (100 slow accurate, 0 fast wrong)', async (fixture) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-30T12:00:00.000Z'));
+
+      // Slow 100% accurate Train run -> score 100 (no speed penalty)
+      generatePostDrill.mockResolvedValueOnce({
+        type: fixture.type,
+        config: fixture.config,
+        questions: fixture.questions,
+      });
+      const slowHook = renderHook(() => usePostSession());
+      await act(async () => {
+        await slowHook.result.current.startSession({
+          drills: [{ type: fixture.type, config: fixture.config, timeLimitSec: 60 }],
+          training: true,
+        });
+      });
+      vi.advanceTimersByTime(120000);
+      act(() => { slowHook.result.current.submitAnswer(fixture.correctAnswer); });
+      act(() => { slowHook.result.current.acknowledgeAnswer(); });
+
+      expect(slowHook.result.current.drillResults[0].score).toBe(100);
+      expect(slowHook.result.current.sessionScore).toBe(100);
+      slowHook.unmount();
+      localStorage.clear();
+
+      // Fast 0% accurate Train run -> score 0 (no speed bonus)
+      generatePostDrill.mockResolvedValueOnce({
+        type: fixture.type,
+        config: fixture.config,
+        questions: fixture.questions,
+      });
+      const fastHook = renderHook(() => usePostSession());
+      await act(async () => {
+        await fastHook.result.current.startSession({
+          drills: [{ type: fixture.type, config: fixture.config, timeLimitSec: 60 }],
+          training: true,
+        });
+      });
+      vi.advanceTimersByTime(50);
+      act(() => { fastHook.result.current.submitAnswer(fixture.wrongAnswer); });
+      act(() => { fastHook.result.current.acknowledgeAnswer(); });
+
+      expect(fastHook.result.current.drillResults[0].score).toBe(0);
+      expect(fastHook.result.current.sessionScore).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps timed 80/20 speed-blended scoring for non-training math sessions', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-30T12:00:00.000Z'));
+      generatePostDrill.mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1, maxDigits: 2 },
+        questions: [{ prompt: '12 x 4', expected: 48 }],
+      });
+      const slowTimed = renderHook(() => usePostSession());
+      await act(async () => {
+        await slowTimed.result.current.startSession({
+          drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }],
+          training: false,
+        });
+      });
+      vi.advanceTimersByTime(60000);
+      act(() => { slowTimed.result.current.submitAnswer('48'); });
+
+      expect(slowTimed.result.current.drillResults[0].score).toBe(80);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

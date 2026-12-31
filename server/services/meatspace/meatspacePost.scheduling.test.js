@@ -221,6 +221,22 @@ describe('scoreDrill', () => {
     expect(recomputed[1].answered).toBe(null);
     expect(recomputed[1].correct).toBe(false);
   });
+
+  it('scores pure accuracy when selfPaced is enabled without altering timed speed-blended scoring', () => {
+    const slowCorrect = [
+      { prompt: '5 x 3', answered: 15, responseMs: 60000 },
+      { prompt: '7 x 4', answered: 28, responseMs: 60000 },
+    ];
+    const fastWrong = [
+      { prompt: '5 x 3', answered: 99, responseMs: 100 },
+      { prompt: '7 x 4', answered: 99, responseMs: 100 },
+    ];
+
+    expect(scoreDrill('multiplication', slowCorrect, 60000, {}, { selfPaced: true }).score).toBe(100);
+    expect(scoreDrill('multiplication', fastWrong, 60000, {}, { selfPaced: true }).score).toBe(0);
+    expect(scoreDrill('multiplication', slowCorrect, 60000).score).toBe(80);
+    expect(scoreDrill('multiplication', fastWrong, 60000).score).toBeGreaterThan(0);
+  });
 });
 
 // =============================================================================

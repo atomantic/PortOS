@@ -261,7 +261,7 @@ function correctAppliedAnswer(question, raw) {
   return { parsed, correct: difference <= permitted + EPSILON };
 }
 
-function scoreBundle(questions, timeLimitMs) {
+function scoreBundle(questions, timeLimitMs, { selfPaced = false } = {}) {
   const answered = questions.filter(question => question.answered != null);
   const answeredCount = answered.length;
   const totalCount = questions.length;
@@ -270,8 +270,11 @@ function scoreBundle(questions, timeLimitMs) {
   const totalResponseMs = answered.reduce((sum, question) => sum + Math.min(Math.max(question.responseMs || 0, 0), timeLimitMs), 0);
   const avgForBonus = answeredCount ? totalResponseMs / answeredCount : timeLimitMs;
   const speedBonus = Math.max(0, 1 - avgForBonus / timeLimitMs);
+  const rawScore = selfPaced
+    ? Math.round(correctRatio * 100)
+    : Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100);
   return {
-    score: Math.min(100, Math.max(0, Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100))),
+    score: Math.min(100, Math.max(0, rawScore)),
     questions,
     accuracy: answeredCount ? correctCount / answeredCount : null,
     completion: totalCount ? answeredCount / totalCount : null,
@@ -282,7 +285,7 @@ function scoreBundle(questions, timeLimitMs) {
 }
 
 /** Rebuild the pack from its seed and score only its server-derived answer keys. */
-export function scoreAppliedNumeracyDrill(submittedQuestions = [], timeLimitMs = 120000, config = {}) {
+export function scoreAppliedNumeracyDrill(submittedQuestions = [], timeLimitMs = 120000, config = {}, { selfPaced = false } = {}) {
   const generated = generateAppliedNumeracyDrill(config);
   const source = Array.isArray(submittedQuestions) ? submittedQuestions : [];
   const questions = generated.questions.map((question, index) => {
@@ -298,5 +301,5 @@ export function scoreAppliedNumeracyDrill(submittedQuestions = [], timeLimitMs =
       responseMs: Number.isFinite(submitted.responseMs) ? submitted.responseMs : 0,
     };
   });
-  return scoreBundle(questions, Math.max(1, timeLimitMs));
+  return scoreBundle(questions, Math.max(1, timeLimitMs), { selfPaced });
 }

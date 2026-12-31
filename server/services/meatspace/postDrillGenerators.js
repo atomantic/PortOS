@@ -211,9 +211,9 @@ export function computeExpectedFromPrompt(prompt) {
   }
 }
 
-export function scoreDrill(type, questions, timeLimitMs, config = {}) {
+export function scoreDrill(type, questions, timeLimitMs, config = {}, { selfPaced = false } = {}) {
   if (type === APPLIED_NUMERACY_DRILL_TYPE) {
-    return scoreAppliedNumeracyDrill(questions, timeLimitMs, config);
+    return scoreAppliedNumeracyDrill(questions, timeLimitMs, config, { selfPaced });
   }
   if (!questions?.length) {
     return { score: 0, questions, accuracy: null, completion: null, avgResponseMs: null, answeredCount: 0, totalCount: 0 };
@@ -261,7 +261,9 @@ export function scoreDrill(type, questions, timeLimitMs, config = {}) {
   const avgForBonus = answeredCount > 0 ? totalResponseMs / answeredCount : timeLimitMs;
 
   const speedBonus = Math.max(0, 1 - avgForBonus / timeLimitMs);
-  const score = Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100);
+  const score = selfPaced
+    ? Math.round(correctRatio * 100)
+    : Math.round((correctRatio * 0.8 + speedBonus * 0.2) * 100);
   return {
     score: Math.min(100, Math.max(0, score)),
     questions: recomputed,

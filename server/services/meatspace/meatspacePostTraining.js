@@ -10,6 +10,7 @@ import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { filterPostEvidenceRecords, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
+import { MATH_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
@@ -17,10 +18,35 @@ import { saveStoredTrainingRun } from '../postRunStore.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { applySessionToLearnCards, scoreLearnTasks } from './meatspacePostLearn.js';
 import { applySessionToMemoryItems } from './meatspacePostMemory.js';
+import { scoreDrill } from './postDrillGenerators.js';
 import { syncReviewScheduleForSession } from './postProgress.js';
 import { deriveTaskCompletion, trainingEntryTask } from './postSkillEvidence.js';
 
 export { getAllTrainingEntries };
+
+function rescoreMathTrainingAttempt(attempt) {
+  const mathConfig = attempt.difficulty && typeof attempt.difficulty === 'object'
+    ? attempt.difficulty
+    : (attempt.config && typeof attempt.config === 'object' ? attempt.config : {});
+  const mathTimeLimitMs = (mathConfig.timeLimitSec ?? 120) * 1000;
+  const sanitizedQuestions = attempt.questions.map((question) => {
+    const { correct: _qCorrect, ...qRest } = question || {};
+    return qRest;
+  });
+  const scored = scoreDrill(attempt.drillType, sanitizedQuestions, mathTimeLimitMs, mathConfig, { selfPaced: true });
+  const declaredCount = Number.isInteger(attempt.questionCount) && attempt.questionCount > 0
+    ? attempt.questionCount
+    : 0;
+  const plannedTotal = Math.max(scored.totalCount, declaredCount);
+  if (plannedTotal <= scored.totalCount) return scored;
+  const correctCount = scored.questions.filter((question) => question?.correct === true).length;
+  return {
+    ...scored,
+    totalCount: plannedTotal,
+    completion: plannedTotal > 0 ? scored.answeredCount / plannedTotal : null,
+    score: plannedTotal > 0 ? Math.round((correctCount / plannedTotal) * 100) : 0,
+  };
+}
 
 function trainingAttempt(runId, attempt, position, localDay, startedAt, status = 'completed') {
   // Training uses the same server-authoritative deterministic scorer as scored
@@ -28,6 +54,7 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
   // but its correctness, score, error counts, and cost metrics are advisory.
   const hasAnswerKey = attempt.drillData?.type === attempt.drillType;
   const isSequence = attempt.drillType === 'memory-sequence' && Array.isArray(attempt.questions) && attempt.questions.length > 0;
+  const isMath = MATH_DRILL_TYPES.includes(attempt.drillType) && Array.isArray(attempt.questions) && attempt.questions.length > 0;
   const sequenceTimeLimitMs = (attempt.difficulty?.timeLimitSec ?? attempt.config?.timeLimitSec ?? 120) * 1000;
   const scored = COGNITIVE_DRILL_TYPES.includes(attempt.drillType) && hasAnswerKey
     ? scoreCognitiveDrill(attempt.drillType, attempt.drillData, attempt.questions || [])
@@ -35,9 +62,13 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
       ? scoreMemorySequenceDrill(attempt.questions, sequenceTimeLimitMs, {
         selfPaced: isMemorySequenceSelfPaced(attempt),
       })
-      : null;
+      : isMath
+        ? rescoreMathTrainingAttempt(attempt)
+        : null;
   const normalized = scored ? { ...attempt, ...scored, scorerProvenance: 'server-deterministic' } : attempt;
-  const questionCount = scored ? scored.questions.length : normalized.questionCount ?? normalized.questions?.length ?? 0;
+  const questionCount = scored
+    ? (scored.totalCount ?? scored.questions.length)
+    : normalized.questionCount ?? normalized.questions?.length ?? 0;
   const correctCount = scored
     ? scored.questions.filter((question) => question?.correct === true).length
     : normalized.correctCount

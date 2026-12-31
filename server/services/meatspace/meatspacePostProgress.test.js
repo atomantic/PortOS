@@ -2408,4 +2408,70 @@ describe('trainingEntryTask — answered-only accuracy derivation vs legacy summ
     expect(evidence.evidenceByDrillAccuracy['mental-math:multiplication']).toBe(1);
     expect(evidence.evidenceByDrillCompletion['mental-math:multiplication']).toBe(0.5);
   });
+
+  it('normalizes legacy post-client mental-math training scores to verified accuracy in progress series', async () => {
+    const daySlowPerfect = daysAgo(2);
+    const dayFastWrong = daysAgo(1);
+    const dayServerScored = todayStr();
+
+    state.training = [
+      {
+        id: 'legacy-slow-100',
+        date: daySlowPerfect,
+        module: 'mental-math',
+        drillType: 'applied-numeracy',
+        questionCount: 5,
+        correctCount: 5,
+        totalMs: 600000,
+        score: 80,
+        scorerProvenance: 'post-client',
+        questions: Array.from({ length: 5 }, (_, index) => ({
+          prompt: `Q${index + 1}`,
+          answered: '10',
+          correct: true,
+          responseMs: 120000,
+        })),
+      },
+      {
+        id: 'legacy-fast-0',
+        date: dayFastWrong,
+        module: 'mental-math',
+        drillType: 'applied-numeracy',
+        questionCount: 5,
+        correctCount: 0,
+        totalMs: 500,
+        score: 20,
+        scorerProvenance: 'client-deterministic',
+        questions: Array.from({ length: 5 }, (_, index) => ({
+          prompt: `Q${index + 1}`,
+          answered: '999',
+          correct: false,
+          responseMs: 100,
+        })),
+      },
+      {
+        id: 'server-rescored-80',
+        date: dayServerScored,
+        module: 'mental-math',
+        drillType: 'applied-numeracy',
+        questionCount: 5,
+        correctCount: 4,
+        totalMs: 300000,
+        score: 80,
+        scorerProvenance: 'server-deterministic',
+      },
+    ];
+
+    const progress = await getPostProgress({ days: 30 });
+    expect(progress.series.byDomain['mental-math']).toEqual([
+      expect.objectContaining({ date: daySlowPerfect, score: 100, accuracy: 1 }),
+      expect.objectContaining({ date: dayFastWrong, score: 0, accuracy: 0 }),
+      expect.objectContaining({ date: dayServerScored, score: 80, accuracy: 0.8 }),
+    ]);
+    expect(progress.series.byDrill['applied-numeracy']).toEqual([
+      expect.objectContaining({ date: daySlowPerfect, score: 100, accuracy: 1 }),
+      expect.objectContaining({ date: dayFastWrong, score: 0, accuracy: 0 }),
+      expect.objectContaining({ date: dayServerScored, score: 80, accuracy: 0.8 }),
+    ]);
+  });
 });
