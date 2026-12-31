@@ -6,8 +6,8 @@ import { touchesClientLintConfig, touchesLintConfig } from '../run-ci-lint.js';
 import { collectPlanInputs } from './ciPlanInputs.js';
 import { FULL_TRIGGER_RULES } from './ciPlanRiskRules.js';
 import {
-  EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH, getAlwaysRunTests,
-  isLintConfig, isLintSurface, isSharedClientDependency, sourceReferencePattern,
+  EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH, fullTriggerFor,
+  getAlwaysRunTests, isLintConfig, isLintSurface, isSharedClientDependency, sourceReferencePattern,
 } from './ciPlanRules.js';
 import { pythonLintSelected, shellLintSelected, workflowLintSelected } from './pregateStages.js';
 import { touchesRuffConfig } from './ruff.js';
@@ -120,6 +120,8 @@ describe('changes that run whole suites', () => {
     ['.github/actions/test-memo/action.yml', BOTH],
     ['package.json', BOTH],
     ['.npmrc', BOTH],
+    ['scripts/trusted-rebuilds.js', BOTH],
+    ['scripts/trusted-rebuild-stamp.js', BOTH],
     ['scripts/vitestCiPool.js', BOTH],
     ['biome.jsonc', BOTH],
     ['biome.rules.jsonc', BOTH],
@@ -152,6 +154,76 @@ describe('changes that run whole suites', () => {
 
   it.each(['client/src/sample.grit', 'client/biome.json', 'clientx/biome.jsonc'])('%s is no lint configuration', (path) => {
     expect(planFor([path]).lint.mode).not.toBe('full');
+  });
+
+  it.each([
+    'scripts/trusted-rebuilds.js',
+    'scripts/trusted-rebuild-stamp.js',
+  ])('%s runs full server and client suites, build, and smoke boot with browser suites skipped on PRs', (path) => {
+    const plan = planFor([path]);
+    expect(plan).toMatchObject({
+      full: true,
+      server: { mode: 'full', files: [] },
+      client: { mode: 'full', files: [] },
+      lint: { mode: 'full', files: [] },
+      build: true,
+      smoke: true,
+      skipClientBrowser: true,
+    });
+  });
+
+  it.each([
+    'scripts/trusted-rebuilds.test.js',
+    'scripts/trusted-rebuild-stamp.test.js',
+  ])('%s does not trigger whole suites', (path) => {
+    expect(existsSync(join(REPO_ROOT, path))).toBe(true);
+    expect(fullTriggerFor([path])).toBeNull();
+    expect(planFor([path])).toMatchObject({
+      full: false,
+      server: { mode: 'files', files: [path] },
+      client: { mode: 'skip', files: [] },
+      build: false,
+      smoke: false,
+    });
+  });
+
+  it('keeps every setup-server and setup-client install input covered by FULL_TRIGGER_RULES', () => {
+    const actions = [
+      '.github/actions/setup-server/action.yml',
+      '.github/actions/setup-client/action.yml',
+    ];
+    const inputs = new Set();
+    for (const actionPath of actions) {
+      const yaml = readFileSync(join(REPO_ROOT, actionPath), 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*#/.test(line))
+        .join('\n');
+      for (const [, args] of yaml.matchAll(/hashFiles\(([^)]+)\)/g)) {
+        for (const [, filePath] of args.matchAll(/['"]([^'"]+)['"]/g)) {
+          inputs.add(filePath);
+        }
+      }
+      for (const [, scriptPath] of yaml.matchAll(/\bnode\s+(scripts\/[^\s'"]+)/g)) {
+        inputs.add(scriptPath);
+      }
+    }
+
+    const found = [...inputs].sort();
+    expect(found).toEqual(expect.arrayContaining([
+      'client/.npmrc',
+      'client/package-lock.json',
+      'client/package.json',
+      'scripts/trusted-rebuild-stamp.js',
+      'scripts/trusted-rebuilds.js',
+      'server/.npmrc',
+      'server/package-lock.json',
+      'server/package.json',
+    ]));
+
+    for (const path of found) {
+      expect(existsSync(join(REPO_ROOT, path)), path).toBe(true);
+      expect(fullTriggerFor([path]), path).not.toBeNull();
+    }
   });
 });
 
