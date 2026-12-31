@@ -1089,6 +1089,7 @@ describe('strudelFrame controller', () => {
   });
 
   it('saves an accepted song from the parent player and skips a broken edit', async () => {
+    previewMusicCode.mockClear();
     const source = 'const kick = sound("bd"); export default song({ bpm: 120, bars: 4 }, { kick });';
     renderTrackCode.mockResolvedValue({ track: { id: 'track-1' }, filename: 'music-x.wav', durationSec: 4 });
     renderPanel();
@@ -1150,6 +1151,15 @@ describe('strudelFrame controller', () => {
     expect(scoreHarness.session.record).not.toHaveBeenCalled();
     expect(renderTrackCode).not.toHaveBeenCalled();
 
+    expect(screen.getByText('New song input')).toBeTruthy();
+    expect(screen.getByText('Revision input')).toBeTruthy();
+    await waitFor(() => expect(previewMusicCode).toHaveBeenCalledWith(expect.objectContaining({
+      language: 'synth', current: 'broken', compileError: 'Line 1: not a song',
+    }), expect.anything()));
+    const previews = previewMusicCode.mock.calls.map(([body]) => body).filter(({ language }) => language === 'synth');
+    expect(previews.some((body) => !body.current && !body.compileError)).toBe(true);
+    expect(previews.every((body) => !body.compileError || body.current)).toBe(true);
+
     writeMusicCode.mockClear();
     writeMusicCode.mockResolvedValue({ code: source });
     fireEvent.click(screen.getByRole('button', { name: /Revise code/ }));
@@ -1159,7 +1169,6 @@ describe('strudelFrame controller', () => {
       current: 'broken',
       compileError: 'Line 1: not a song',
     });
-    await waitFor(() => expect(previewMusicCode.mock.calls.some((call) => call[0]?.compileError === 'Line 1: not a song')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: /Write from scratch/ }));
     await waitFor(() => expect(writeMusicCode).toHaveBeenCalledTimes(2));
     expect(writeMusicCode.mock.calls[1][0].compileError).toBeUndefined();

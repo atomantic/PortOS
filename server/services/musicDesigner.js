@@ -54,6 +54,8 @@ export const DEFAULT_DESCRIBE_TEMPLATE = [
   'Describe approximate tempo, meter or time signature, rhythmic subdivision, and groove when they matter. Use an exact BPM, key, scale, or time signature only when the user supplied it or clearly wants that precision; otherwise use a range or qualitative musical language.',
   'State the vocal plan explicitly. For instrumental music, say that it is instrumental, rule out vocals, and name the instrument or texture carrying the lead melodic role. For vocal music, describe lead configuration, timbre, register, delivery, harmonies, and restrained vocal effects.',
   'Treat the arrangement as a continuous section-by-section timeline: explain what enters, exits, changes, strips back, or intensifies, and keep transitions and instrument lifecycles musically plausible.',
+  'Within that timeline, describe one musical idea a listener could recognize after one hearing. Give its rhythm, pitch contour or sound, a defining accent or pause, and the part that carries it. For vocals, account for natural stress and breathing.',
+  'Where the form invites repetition, describe what stays familiar, what answers the idea and how a later return changes its meaning. For music that unfolds without repeating, trace a change in pulse, harmony, texture or space instead. Connect the ending or loop point to that development.',
   'Keep lyric words and lyrical subject matter out of the caption; the separate lyrics input owns them. Prefer concrete musical changes over decorative prose.',
 ].join(' ');
 
