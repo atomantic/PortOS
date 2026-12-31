@@ -15,7 +15,7 @@
 import { StringDecoder } from 'node:string_decoder';
 
 /** The ACP protocol major version this adapter speaks. */
-export const ACP_PROTOCOL_VERSION = 1;
+const ACP_PROTOCOL_VERSION = 1;
 
 /** JSON-RPC 2.0 error codes, plus the two ACP reserves (`-32000` auth, `-32002` missing resource). */
 export const JSON_RPC_ERRORS = Object.freeze({
@@ -34,7 +34,7 @@ export const JSON_RPC_ERRORS = Object.freeze({
  * Persistent Mind turn queue, whose capability grants stay exactly as the user
  * configured them in PortOS.
  */
-export const ACP_SESSION_MODES = Object.freeze([
+const ACP_SESSION_MODES = Object.freeze([
   Object.freeze({
     id: 'ask',
     name: 'Ask Yourself',
@@ -51,12 +51,12 @@ export const ACP_MODE_IDS = Object.freeze(ACP_SESSION_MODES.map((mode) => mode.i
 export const DEFAULT_ACP_MODE = 'ask';
 
 /** One JSON-RPC message per line; a longer line (in UTF-16 code units) is refused instead of buffered without bound. */
-export const MAX_ACP_LINE_CHARS = 8 * 1024 * 1024;
+const MAX_ACP_LINE_CHARS = 8 * 1024 * 1024;
 /** Session records the adapter keeps on disk; the oldest fall off first. */
-export const MAX_ACP_SESSION_RECORDS = 200;
+const MAX_ACP_SESSION_RECORDS = 200;
 /** Mind message ids remembered per session, enough to replay its recent exchange on `session/load`. */
 export const MAX_ACP_SESSION_MESSAGE_IDS = 200;
-export const ACP_SESSION_LIST_PAGE_SIZE = 50;
+const ACP_SESSION_LIST_PAGE_SIZE = 50;
 const TITLE_CHARS = 80;
 const TOOL_SOURCE_TITLES = 20;
 
@@ -77,7 +77,7 @@ export const rpcError = (id, code, message, data) => ({
   error: { code, message, ...(data === undefined ? {} : { data }) },
 });
 
-export const rpcNotification = (method, params) => ({ jsonrpc: '2.0', method, params });
+const rpcNotification = (method, params) => ({ jsonrpc: '2.0', method, params });
 
 /** A `session/update` notification carrying one update. */
 export const sessionUpdate = (sessionId, update) => rpcNotification('session/update', { sessionId, update });
@@ -237,7 +237,7 @@ export const buildInitializeResult = ({ version }) => ({
   agentInfo: { name: 'portos', title: 'PortOS', version },
 });
 
-export const buildModeState = (currentModeId) => ({
+const buildModeState = (currentModeId) => ({
   currentModeId,
   availableModes: ACP_SESSION_MODES.map(({ id, name, description }) => ({ id, name, description })),
 });
@@ -287,9 +287,9 @@ export const promptToText = (prompt) => {
 
 const textContent = (text) => ({ type: 'text', text });
 
-export const agentMessageChunk = (text) => ({ sessionUpdate: 'agent_message_chunk', content: textContent(text) });
+const agentMessageChunk = (text) => ({ sessionUpdate: 'agent_message_chunk', content: textContent(text) });
 export const agentThoughtChunk = (text) => ({ sessionUpdate: 'agent_thought_chunk', content: textContent(text) });
-export const userMessageChunk = (text) => ({ sessionUpdate: 'user_message_chunk', content: textContent(text) });
+const userMessageChunk = (text) => ({ sessionUpdate: 'user_message_chunk', content: textContent(text) });
 
 // ---------------------------------------------------------------------------
 // Ask Yourself SSE → ACP

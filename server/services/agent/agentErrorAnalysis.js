@@ -40,7 +40,7 @@ function snippetAround(text, index) {
 
 // Analysis-window bounds. The line cap is the primary "only look at the tail"
 // rule; the char cap is the backstop that makes it hold for PTY transcripts.
-export const FAILURE_WINDOW_MAX_LINES = 200;
+const FAILURE_WINDOW_MAX_LINES = 200;
 export const FAILURE_WINDOW_MAX_CHARS = 16000;
 
 // Claude Code's EMPTY-composer placeholder — `❯ Try "fix lint errors"`. It is
@@ -339,7 +339,7 @@ export const COMPLETION_REASON_ANALYSES = {
 // Each marker must be chrome no narrative prose would produce — a bare
 // `to navigate` matches an agent describing a button it just added, so the
 // navigate hint keeps its arrow glyphs.
-export const AWAITING_INPUT_MARKERS = [
+const AWAITING_INPUT_MARKERS = [
   /Enter to select/i,
   /↑\/↓ to navigate/,
   /❯\s*1\./,

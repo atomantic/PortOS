@@ -67,7 +67,7 @@ const ROOT_DIR = PATHS.root;
  * Every independent step runs. The runner propagates its first failure only
  * after recording the other stages; in-process spawners log and return.
  */
-export const STEP_ERROR_POLICY = Object.freeze({
+const STEP_ERROR_POLICY = Object.freeze({
   PROPAGATE: 'propagate',
   LOG_AND_CONTINUE: 'log-and-continue',
 });

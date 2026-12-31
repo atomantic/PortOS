@@ -1,7 +1,7 @@
 import { z } from '../../lib/schema/index.js';
 import { createAgentContextContract } from './agentContextMcp.js';
 
-export const AGENT_CONTEXT_EVAL_REPORT_VERSION = 1;
+const AGENT_CONTEXT_EVAL_REPORT_VERSION = 1;
 
 const fixtureSchema = z.object({
   navigation: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -55,7 +55,7 @@ const caseSchema = z.object({
   path: ['tool'],
 });
 
-export const agentContextEvalSuiteSchema = z.object({
+const agentContextEvalSuiteSchema = z.object({
   name: z.string().min(1).max(120),
   version: z.number().int().positive(),
   fixtures: z.record(z.string(), fixtureSchema),
