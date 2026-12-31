@@ -17,6 +17,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { execFile, spawn } from '../../lib/childProcess.js';
+import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { appendMissingModules, describeDegradedInstall } from './degradedInstall.js';
 import { rewriteGlbMaterialsOpaque } from './glbMaterials.js';
 import {
@@ -204,7 +205,7 @@ export function installPixal3dMps({
   probeModules = probePixal3dMpsModules,
 } = {}) {
   const installEnv = {
-    ...(env ?? process.env),
+    ...(env ?? withoutServerSecretsEnv()),
     PIP_NO_BUILD_ISOLATION: '1',
   };
   return runInstallSteps({
@@ -369,7 +370,7 @@ export function runPixal3dMpsGenerate({
   // the first several minutes of progress, leaving the shared render card looking
   // idle while MPS is actively sampling.
   const renderEnv = {
-    ...(env ?? process.env),
+    ...(env ?? withoutServerSecretsEnv()),
     PYTHONUNBUFFERED: '1',
     FLEX_GEMM_AUTOTUNE_CACHE_PATH: resolve(pixal3dMpsRoot(base), 'autotune_cache.json'),
   };

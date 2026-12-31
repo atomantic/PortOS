@@ -3,7 +3,7 @@ import { mkdtemp, rm, access, constants } from 'node:fs/promises';
 import { tmpdir, constants as osConstants } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
-import { safeChildProcessOptions } from '../../lib/processEnv.js';
+import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { browserExecutablePath, DISPOSABLE_CHROME_KEYCHAIN_FLAG, testChromeRenderArgs } from '../../lib/browserConfig.js';
 import { isVitestRunner } from '../../lib/runtimeEnv.js';
@@ -343,7 +343,7 @@ export async function launchCompositionBrowser({
       : safeChildProcessOptions({
         stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
         detached: ownsProcessGroup,
-        ...(browserTemp ? { env: applyOwnedTemp(process.env, browserTemp) } : {}),
+        ...(browserTemp ? { env: applyOwnedTemp(withoutServerSecretsEnv(), browserTemp) } : {}),
       }));
     proc.once('spawn', () => { spawned = true; observed.spawnMs = observedMs(); });
     proc.once('exit', onExit);

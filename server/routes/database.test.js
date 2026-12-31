@@ -5,7 +5,7 @@
  * we can control every shell invocation without touching the real filesystem
  * or running actual Docker/psql commands.
  */
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { homedir } from 'node:os';
 import { request } from '../lib/testHelper.js';
@@ -91,6 +91,15 @@ import { cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { hostControlRouteGate } from '../services/authGate.js';
 
 afterAll(cleanupTempDataRoots);
+
+// A managed PortOS process exports its configured backend ports; tests assert
+// the defaults unless they stub an override.
+const inheritedPorts = ['PORTOS_NATIVE_PGPORT', 'PGPORT_DOCKER']
+  .map(key => [key, process.env[key]]);
+beforeAll(() => { for (const [key] of inheritedPorts) delete process.env[key]; });
+afterAll(() => {
+  for (const [key, value] of inheritedPorts) if (value !== undefined) process.env[key] = value;
+});
 import { importDumpFile, _importReplayFile } from '../services/dbAdmin.js';
 
 // Helper: make execFile call the callback with controlled output
@@ -176,6 +185,132 @@ describe('GET /api/database/status', () => {
       docker: { installed, responding, daemonRunning, containerRunning: false },
       native: { installed: true, running: false },
     });
+  });
+});
+
+describe('configured backend ports', () => {
+  // Exports create their dump directory under the fake, unwritable root.
+  const fsSpies = [];
+  beforeEach(async () => {
+    const fsMod = await import('node:fs');
+    for (const name of ['mkdirSync', 'chmodSync']) {
+      fsSpies.push(vi.spyOn(fsMod, name).mockImplementation(() => undefined));
+    }
+  });
+  afterEach(() => {
+    for (const spy of fsSpies.splice(0)) spy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  const argPort = (args) => args[args.indexOf('-p') + 1];
+  const statusOutput = (nativeLine) => [
+    'Current mode: docker', 'Container portos-db is not running',
+    nativeLine, 'PortOS database exists',
+  ].join('\n');
+
+  it.each([
+    ['the port db.sh reports', 'System PostgreSQL is running on port 6544', '6543', '6544'],
+    ['the configured port when db.sh names none', 'System PostgreSQL is running', '6543', '6543'],
+    ['the default when the configured port is invalid', 'System PostgreSQL is running', '5432abc', '5432'],
+  ])('sizes the native database on %s, not the active Docker port', async (_case, line, configured, expected) => {
+    vi.stubEnv('PGPORT', '5561');
+    vi.stubEnv('PORTOS_NATIVE_PGPORT', configured);
+    vi.clearAllMocks();
+    execFile.mockImplementation((cmd, args, _opts, callback) => {
+      callback(null, args.includes('status') ? statusOutput(line) : cmd === 'psql' ? '12 MB' : '', '');
+    });
+
+    const res = await request(makeApp()).get('/api/database/status');
+
+    expect(res.status).toBe(200);
+    expect(res.body.native.diskUsage).toBe('12 MB');
+    const psql = execFile.mock.calls.find(([cmd]) => cmd === 'psql');
+    expect(argPort(psql[1])).toBe(expected);
+    expect(psql[2].env.PGPORT).toBe(expected);
+  });
+
+  it.each(['start', 'stop'])('binds native %s to PORTOS_NATIVE_PGPORT', async (action) => {
+    vi.stubEnv('PORTOS_NATIVE_PGPORT', '6543');
+    vi.clearAllMocks();
+    mockExecFile([]);
+
+    const res = await request(makeApp()).post(`/api/database/${action}`).send({ backend: 'native' });
+
+    expect(res.status).toBe(200);
+    expect(execFile.mock.calls[0][2].env.PGPORT).toBe('6543');
+  });
+
+  it.each(['', 'abc', '5432abc', '0', '65536', '6543.5'])(
+    'falls back to the default native port for %j', async (value) => {
+      vi.stubEnv('PORTOS_NATIVE_PGPORT', value);
+      vi.clearAllMocks();
+      mockExecFile([]);
+
+      const res = await request(makeApp()).post('/api/database/start').send({ backend: 'native' });
+
+      expect(res.status).toBe(200);
+      expect(execFile.mock.calls[0][2].env.PGPORT).toBe('5432');
+    });
+
+  it.each([['native', '6543'], ['docker', '6561']])('exports %s from its configured port', async (backend, port) => {
+    vi.stubEnv('PORTOS_NATIVE_PGPORT', '6543');
+    vi.stubEnv('PGPORT_DOCKER', '6561');
+    vi.clearAllMocks();
+    mockExecFile([{ exitCode: 0 }, { exitCode: 0, stdout: '170004' }, { exitCode: 1, stderr: 'stop here' }]);
+
+    await request(makeApp()).post('/api/database/export').send({ backend });
+
+    expect(execFile.mock.calls.map(([, args]) => argPort(args))).toEqual([port, port, port]);
+  });
+
+  it('drops the native database on PORTOS_NATIVE_PGPORT', async () => {
+    vi.stubEnv('PGHOST', 'localhost');
+    vi.stubEnv('PGPORT', '6561');
+    vi.stubEnv('PORTOS_NATIVE_PGPORT', '6543');
+    vi.clearAllMocks();
+    mockExecFile([{ exitCode: 0, stdout: 'Current mode: docker' }]);
+
+    const res = await request(makeApp()).post('/api/database/destroy').send({ backend: 'native' });
+
+    expect(res.status).toBe(200);
+    expect(argPort(execFile.mock.calls[1][1])).toBe('6543');
+  });
+
+  it('refuses to destroy Docker data when PGPORT_DOCKER aliases the active endpoint', async () => {
+    vi.stubEnv('PGHOST', 'localhost');
+    vi.stubEnv('PGPORT', '6543');
+    vi.stubEnv('PGPORT_DOCKER', '6543');
+    vi.clearAllMocks();
+    mockExecFile([{ exitCode: 0, stdout: 'Current mode: native' }]);
+
+    const res = await request(makeApp()).post('/api/database/destroy').send({ backend: 'docker' });
+
+    expect(res.status).toBe(400);
+    expect(execFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncs between the configured endpoints', async () => {
+    vi.stubEnv('PORTOS_NATIVE_PGPORT', '6543');
+    vi.stubEnv('PGPORT_DOCKER', '6561');
+    vi.clearAllMocks();
+    const original = { host: POOL_CONFIG.host, port: POOL_CONFIG.port };
+    Object.assign(POOL_CONFIG, { host: 'localhost', port: 6561 });
+    mockExecFile([
+      { exitCode: 0, stdout: 'Current mode: docker' },
+      { exitCode: 0 }, { exitCode: 0, stdout: '170004' }, // source ready, version
+      { exitCode: 0 }, // pg_dump
+      { exitCode: 1 }, // target not ready: stop before any write
+    ]);
+    try {
+      const res = await request(makeApp()).post('/api/database/sync').send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/native database not running on port 6543/);
+      expect(execFile.mock.calls.slice(1).map(([, args]) => argPort(args)))
+        .toEqual(['6561', '6561', '6561', '6543']);
+    } finally {
+      Object.assign(POOL_CONFIG, original);
+    }
   });
 });
 

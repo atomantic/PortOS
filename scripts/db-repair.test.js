@@ -73,7 +73,11 @@ case "$1 \${2:-}" in
   'compose exec')
     if [ "$5" = pg_isready ]; then
       [ -f "$STUB_ROOT/removed" ] && [ "\${STUB_NEVER_READY:-0}" = 0 ] || exit 1
-    else echo 1; fi ;;
+    else
+      # The TCP schema probe authenticates only when PGPASSWORD is forwarded by
+      # name and psql is told not to prompt.
+      case " $* " in *' -e PGPASSWORD '*' -w '*) [ -n "\${PGPASSWORD:-}" ] || exit 1; echo 1 ;; *) exit 1 ;; esac
+    fi ;;
   'logs portos-db') echo 'bogus data in lock file' ;;
   *) echo 'Unexpected Docker call' >&2; exit 99 ;;
 esac
@@ -170,6 +174,16 @@ esac
     expect(result.stdout).toContain('PostgreSQL ready');
     expect(log().match(/^docker run /gm)).toHaveLength(1);
     expect(log().match(/^docker compose up /gm)).toHaveLength(2);
+  });
+
+  it('forwards PGPASSWORD by name to the TCP schema probe without leaking its value', () => {
+    const secret = 'fixture-pgpassword-7f3c9a';
+    const result = run({ PGPASSWORD: secret }, 'start');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('PostgreSQL ready');
+    expect(log()).toMatch(/^docker compose exec -T -e PGPASSWORD db psql -X -w -h 127.0.0.1 /m);
+    expect(log()).not.toContain(secret);
+    expect(result.stdout + result.stderr).not.toContain(secret);
   });
 
   it('does not restart after failed automatic repair or repair again after a failed retry', () => {

@@ -11,6 +11,7 @@ import { stripAnsi } from '../lib/ansiStrip.js';
 import { resolvePgDumpBinary, resolvePsqlBinary, scrubPgToolOutput } from '../lib/pgTools.js';
 import { resolveBashBinary, toBashPath } from '../lib/bashResolver.js';
 import { resolvePostgresPort } from '../lib/ports.js';
+import { parsePort } from '../../scripts/lib/databaseSettings.cjs';
 import { assertDatabaseAdmission, createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 
 import { withDatabaseImport } from './databaseImport.js';
@@ -246,8 +247,7 @@ async function getNativeStats() {
 /**
  * Get native PostgreSQL database size via SQL query.
  */
-async function getNativeDiskUsage() {
-  const nativePort = process.env.PGPORT || '5432';
+async function getNativeDiskUsage(nativePort) {
   const result = await runCmd(await resolvePsqlBinary(null), [
     '-h', 'localhost', '-p', nativePort, '-U', pgUser, '-d', pgDb,
     '-tAc', 'SELECT pg_size_pretty(pg_database_size(current_database()))'
@@ -294,13 +294,18 @@ export async function getStatus() {
   const rowMatch = stdout.match(/Memories table has (\d+|N\/A) rows/);
   const memoryCount = rowMatch?.[1] === 'N/A' ? null : parseInt(rowMatch?.[1] || '0', 10);
   const connected = /Database is accepting connections/.test(stdout);
+  // The port db.sh found the system server on outranks the configured one.
+  const nativePort = String(parsePort(
+    stdout.match(/System PostgreSQL is running on port (\d+)/)?.[1],
+    backendPort('native'),
+  ));
 
   // Fetch resource stats for running backends (in parallel)
   const [dockerStats, dockerDisk, nativeStats, nativeDisk] = await Promise.all([
     dockerRunning ? getDockerStats() : Promise.resolve(null),
     dockerRunning ? getDockerDiskUsage() : Promise.resolve(null),
     nativeRunning ? getNativeStats() : Promise.resolve(null),
-    nativeConfigured ? getNativeDiskUsage() : Promise.resolve(null)
+    nativeConfigured ? getNativeDiskUsage(nativePort) : Promise.resolve(null)
   ]);
 
   return {
@@ -339,10 +344,12 @@ const pgQuoteIdentifier = (name) => `"${String(name).replace(/"/g, '""')}"`;
 const pgEscapeString = (val) => String(val).replace(/'/g, "''");
 
 // Native and Docker use different ports, so both can run simultaneously. Resolve
-// them through the canonical port map rather than inheriting PGPORT, which names
-// whichever backend this server process is actively connected to.
-const NATIVE_PORT = String(resolvePostgresPort('native'));
-const DOCKER_PORT = String(resolvePostgresPort('docker'));
+// each backend's configured port, else the canonical default. Never inherit
+// PGPORT, which names whichever backend this process is actively connected to.
+const backendPort = (mode) => String(parsePort(
+  process.env[mode === 'native' ? 'PORTOS_NATIVE_PGPORT' : 'PGPORT_DOCKER'],
+  resolvePostgresPort(mode),
+));
 
 const normalizePgHost = (host) => {
   const value = String(host || 'localhost').trim().toLowerCase();
@@ -570,7 +577,7 @@ export function _importReplayFile(dumpFile, port, env, timeout = 120_000, psqlBi
 
 /**
  * Read a specific backend's PostgreSQL major version by probing it on its own
- * port (native 5432 / Docker 5561 can run different majors, so the connection
+ * port (native and Docker can run different majors, so the connection
  * pool's version isn't authoritative for the export target). `server_version_num`
  * is an integer like 170010 → major = floor(n / 10000). Returns null when the
  * probe fails — the shared resolver then falls back to bare `pg_dump`.
@@ -587,7 +594,7 @@ async function probeServerMajor(port, env) {
 
 /**
  * Copy data from the active backend to the inactive backend.
- * Native (5432) and Docker (5561) can run simultaneously, so the active
+ * Native and Docker listen on separate ports, so the active
  * backend remains running throughout the operation.
  */
 async function syncDatabaseImpl(io) {
@@ -598,12 +605,12 @@ async function syncDatabaseImpl(io) {
     throw new ServerError('Cannot verify the active database backend. Reconcile database settings and restart before syncing.', { status: 409 });
   }
   const targetMode = currentMode === 'docker' ? 'native' : 'docker';
-  const sourcePort = currentMode === 'docker' ? DOCKER_PORT : NATIVE_PORT;
-  const targetPort = targetMode === 'docker' ? DOCKER_PORT : NATIVE_PORT;
+  const sourcePort = backendPort(currentMode);
+  const targetPort = backendPort(targetMode);
 
   // POOL_CONFIG is the connection captured when the running pool was created.
   // Saved mode and mutable environment values cannot establish its identity.
-  // Only canonical local endpoints can participate in native/Docker transfer.
+  // Only configured local endpoints can participate in native/Docker transfer.
   if (!endpointsAlias('localhost', sourcePort, POOL_CONFIG.host, POOL_CONFIG.port)
       || endpointsAlias('localhost', targetPort, POOL_CONFIG.host, POOL_CONFIG.port)) {
     throw new ServerError('Database settings do not match the running connection. Reconcile database settings and restart before syncing.', { status: 409 });
@@ -690,16 +697,15 @@ async function syncDatabaseImpl(io) {
  * both normally describe the ACTIVE backend (inherited from this process or the
  * saved .env), so a native request under Docker would otherwise start/stop Docker.
  * The override is child-only: saved configuration and the running pool are
- * untouched. Refuses to run when the canonical native endpoint is unusable or
+ * untouched. Refuses to run when the configured native endpoint is unusable or
  * collides with the Docker endpoint, before any lifecycle effect.
  */
 function nativeLifecycleEnv() {
-  const port = Number(NATIVE_PORT);
-  if (!Number.isInteger(port) || port < 1 || port > 65535
-      || endpointsAlias('localhost', NATIVE_PORT, 'localhost', DOCKER_PORT)) {
+  const nativePort = backendPort('native');
+  if (endpointsAlias('localhost', nativePort, 'localhost', backendPort('docker'))) {
     throw new ServerError('Cannot resolve a distinct native database endpoint. Nothing was started or stopped.', { status: 500 });
   }
-  return { ...pgEnv(NATIVE_PORT), PGMODE: 'native' };
+  return { ...pgEnv(nativePort), PGMODE: 'native' };
 }
 
 /** Start a specific database backend. */
@@ -790,8 +796,8 @@ async function destroyDatabaseImpl(backend) {
   // The requested backend owns the destructive target. PGPORT/PGHOST describe
   // the active pool and must never redirect an inactive-backend deletion. Refuse
   // the operation if the independently-resolved target still aliases that pool.
-  const targetPort = backend === 'native' ? NATIVE_PORT : DOCKER_PORT;
-  const activePort = process.env.PGPORT || String(resolvePostgresPort(currentMode));
+  const targetPort = backendPort(backend);
+  const activePort = process.env.PGPORT || backendPort(currentMode);
   const activeHost = process.env.PGHOST || 'localhost';
   if (endpointsAlias('localhost', targetPort, activeHost, activePort)) {
     throw new ServerError('Cannot destroy a database endpoint used by the active backend.', { status: 400 });
@@ -816,7 +822,7 @@ async function destroyDatabaseImpl(backend) {
   // Native: drop the portos database (system pg stays running)
   const sysUser = getSysUser('postgres');
   const result = await runCmd(await resolvePsqlBinary(null), [
-    '-h', 'localhost', '-p', NATIVE_PORT, '-U', sysUser, '-d', 'postgres',
+    '-h', 'localhost', '-p', targetPort, '-U', sysUser, '-d', 'postgres',
     '-c', `DROP DATABASE IF EXISTS ${pgQuoteIdentifier(pgDb)}`
   ], 15_000);
   return { success: true, output: requireCommandSuccess(result, 'Failed to delete native database').stdout };
@@ -845,7 +851,7 @@ async function exportDatabaseImpl(backend, { internal = false } = {}) {
 
   if (backend) {
     // Export from a specific backend by connecting directly to its port
-    const port = backend === 'docker' ? DOCKER_PORT : NATIVE_PORT;
+    const port = backendPort(backend);
     const env = pgEnv(port);
     const readyResult = await runCmd(await resolvePgIsReady(), [
       '-h', 'localhost', '-p', port, '-U', pgUser
@@ -868,7 +874,7 @@ async function exportDatabaseImpl(backend, { internal = false } = {}) {
     const dumpFile = join(dumpDir, `portos-${backend}-${label}.sql`);
     // Use -f flag to write output directly — no shell redirect needed, avoids shell injection.
     // Resolve a pg_dump whose major is >= the TARGET backend's server (probed
-    // against this port, not the pool's 5432) via the shared resolver, which
+    // against this port, not the pool's) via the shared resolver, which
     // also honors PORTOS_PGDUMP. Falls back to bare `pg_dump` when the probe
     // can't determine the version. (Shared with backup.js — server/lib/pgTools.js.)
     const targetMajor = await probeServerMajor(port, env);

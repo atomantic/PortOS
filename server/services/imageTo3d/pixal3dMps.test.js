@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  installPixal3dMps,
   PIXAL3D_MPS_DEFAULT_PIPELINE_TYPE,
   PIXAL3D_MPS_PYTHON_VERSION,
   PIXAL3D_MPS_PIPELINE_TYPES,
@@ -44,7 +45,25 @@ const makeChild = () => {
   return child;
 };
 
+afterEach(() => { vi.unstubAllEnvs(); });
+
 describe('pixal3dMps path and install plan', () => {
+  it('keeps server secrets out of the install steps when no env is supplied', async () => {
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'fake-vault-key');
+    vi.stubEnv('PGPASSWORD', 'fake-pg-password');
+    vi.stubEnv('PORTOS_API_TOKEN', 'fake-api-token');
+    const spawnImpl = vi.fn(() => makeChild());
+    const install = installPixal3dMps({ base: BASE, exists: () => false, spawnImpl, sleep: async () => {}, onEvent: () => {} });
+    await vi.waitFor(() => expect(spawnImpl).toHaveBeenCalled());
+    const { env } = spawnImpl.mock.calls[0][2];
+    expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+    expect(env).not.toHaveProperty('PGPASSWORD');
+    expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+    expect(env.PATH).toBe(process.env.PATH);
+    install.promise?.catch(() => {});
+    install.kill?.();
+  });
+
   it('keeps the adapter and hashed installer on a patched Torch runtime', () => {
     const read = name => readFileSync(new URL(`../../../scripts/${name}`, import.meta.url), 'utf8');
     const lock = read('ml/requirements/requirements-pixal3d-mps.lock.txt');
@@ -222,6 +241,30 @@ describe('pixal3dMps progress and error classification', () => {
 });
 
 describe('runPixal3dMpsGenerate', () => {
+  it('keeps server secrets out of the render subprocess and forwards an explicit caller env', async () => {
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'fake-vault-key');
+    vi.stubEnv('PGPASSWORD', 'fake-pg-password');
+    vi.stubEnv('PORTOS_API_TOKEN', 'fake-api-token');
+    const spawnImpl = vi.fn(() => makeChild());
+    const run = (env) => runPixal3dMpsGenerate({
+      base: BASE,
+      imagePath: '/tmp/source.png',
+      outputPath: '/tmp/model.glb',
+      exists: existsFor(VENV, SCRIPT),
+      env,
+      spawnImpl,
+      postprocessGlb: vi.fn(),
+    });
+    run(undefined);
+    const { env } = spawnImpl.mock.calls[0][2];
+    expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+    expect(env).not.toHaveProperty('PGPASSWORD');
+    expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+    expect(env.PATH).toBe(process.env.PATH);
+    run({ HF_TOKEN: 'fake-hf-token' });
+    expect(spawnImpl.mock.calls[1][2].env).toEqual(expect.objectContaining({ HF_TOKEN: 'fake-hf-token', PYTHONUNBUFFERED: '1' }));
+  });
+
   it('refuses to spawn when the isolated runtime is absent', async () => {
     const spawnImpl = vi.fn();
     const result = runPixal3dMpsGenerate({

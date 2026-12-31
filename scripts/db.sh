@@ -357,8 +357,10 @@ start_docker() {
     # -h 127.0.0.1 forces TCP: during first-time init the entrypoint runs a
     # socket-only temp server, so a default (socket) probe passes too early.
     # Also require the base schema (01-init.sql) so dependents don't race it.
+    # The TCP probe authenticates with PGPASSWORD; -e forwards the variable by
+    # name only, and -w fails fast instead of prompting when it is missing.
     if docker compose exec -T db pg_isready -h 127.0.0.1 -U "$PGUSER" >/dev/null 2>&1 &&
-       [ "$(docker compose exec -T db psql -X -h 127.0.0.1 -U "$PGUSER" -d "$PGDATABASE" -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'memories' LIMIT 1" 2>/dev/null | tr -d '[:space:]')" = "1" ]; then
+       [ "$(docker compose exec -T -e PGPASSWORD db psql -X -w -h 127.0.0.1 -U "$PGUSER" -d "$PGDATABASE" -tAc "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'memories' LIMIT 1" 2>/dev/null | tr -d '[:space:]')" = "1" ]; then
       log "PostgreSQL ready on port $PGPORT"
       return
     fi
