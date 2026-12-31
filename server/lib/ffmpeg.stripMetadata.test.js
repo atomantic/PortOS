@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BT709_CONTAINER_ARGS, findFfmpeg, findFfprobe, STRIP_METADATA_ARGS, stripMediaContainerMetadata, withoutLocationTag } from './ffmpeg.js';
+import { BT709_CONTAINER_ARGS, findFfmpeg, findFfprobe, mediaNamesLocation, STRIP_METADATA_ARGS, stripMediaContainerMetadata, withoutLocationTag, withoutStoredLocation } from './ffmpeg.js';
 
 const ffmpeg = await findFfmpeg();
 const ffprobe = await findFfprobe();
@@ -231,5 +231,68 @@ describe.skipIf(!ffmpeg || !ffprobe)('withoutLocationTag', () => {
     const broken = join(dir, 'broken.mp4');
     await writeFile(broken, 'not a video');
     await expect(withoutLocationTag(broken, join(dir, 'broken-shared.mp4'))).rejects.toMatchObject({ code: 'MEDIA_METADATA_STRIP_FAILED' });
+  });
+});
+
+describe.skipIf(!ffmpeg || !ffprobe)('attached cover pictures and location', () => {
+  const EXIF_MARKER = 'CoverCamera';
+  const VIDEO = ['-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=0.3:r=10'];
+  const AUDIO = ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.3'];
+  const encode = (args, out) => execFileSync(ffmpeg, ['-v', 'error', ...args, '-y', out]);
+  const streamsOf = (file) => JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', file], { encoding: 'utf8' })).streams;
+  const isCover = (stream) => stream.disposition.attached_pic === 1;
+  let cover;
+
+  beforeAll(async () => {
+    cover = join(dir, 'cover-exif.jpg');
+    await writeFile(cover, await sharp({ create: { width: 16, height: 16, channels: 3, background: '#224466' } })
+      .withExif({ IFD0: { Make: EXIF_MARKER }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 46/1 30/1' } }).jpeg().toBuffer());
+  });
+
+  // Both helpers must hand over a copy that kept the picture and sound and lost only the cover.
+  const expectCoverStripped = async (src, kind) => {
+    const kept = streamsOf(src).filter((stream) => !isCover(stream)).map((stream) => stream.codec_name);
+    expect(streamsOf(src).some(isCover)).toBe(true);
+    expect(await mediaNamesLocation(src)).toBe(true);
+
+    const shared = src.replace('cover-', 'shared-'), stored = src.replace('cover-', 'stored-');
+    expect(await withoutLocationTag(src, shared, { kind })).toBe(shared);
+    expect(await withoutStoredLocation(src, stored, { kind })).toEqual({ path: stored, checked: true });
+    for (const out of [shared, stored]) {
+      expect((await readFile(out)).includes(EXIF_MARKER)).toBe(false);
+      expect(streamsOf(out).map((stream) => stream.codec_name)).toEqual(kept);
+      expect(await mediaNamesLocation(out)).toBe(false);
+    }
+  };
+
+  it.each([
+    ['mp4', 'video', VIDEO, ['-c:v:0', 'libx264', '-pix_fmt:v:0', 'yuv420p', '-c:v:1', 'copy', '-disposition:v:1', 'attached_pic']],
+    ['m4a', 'audio', AUDIO, ['-c:a', 'aac', '-c:v', 'copy', '-disposition:v', 'attached_pic']],
+    ['mp3', 'audio', AUDIO, ['-c:a', 'libmp3lame', '-c:v', 'copy', '-disposition:v', 'attached_pic']],
+    ['flac', 'audio', AUDIO, ['-c:a', 'flac', '-c:v', 'copy', '-disposition:v', 'attached_pic']],
+  ])('strips a cover with EXIF from an %s file without a location tag', async (ext, kind, input, codecs) => {
+    const src = join(dir, `cover-song.${ext}`);
+    encode([...input, '-i', cover, '-map', '0', '-map', '1', ...codecs], src);
+    expect((await readFile(src)).includes(EXIF_MARKER)).toBe(true);
+    await expectCoverStripped(src, kind);
+  });
+
+  it('strips a cover that an ogg file holds as a base64 picture tag', async () => {
+    const u32 = (value) => { const bytes = Buffer.alloc(4); bytes.writeUInt32BE(value); return bytes; };
+    const mime = Buffer.from('image/jpeg'), jpeg = await readFile(cover);
+    // FLAC picture block: front cover, type, no description, 16x16 at 24 bits, no palette, data.
+    const picture = Buffer.concat([u32(3), u32(mime.length), mime, u32(0), u32(16), u32(16), u32(24), u32(0), u32(jpeg.length), jpeg]);
+    const src = join(dir, 'cover-song.ogg');
+    encode([...AUDIO, '-c:a', 'libopus', '-metadata', `METADATA_BLOCK_PICTURE=${picture.toString('base64')}`], src);
+    await expectCoverStripped(src, 'audio');
+    expect((await readFile(src.replace('cover-', 'stored-'))).includes('METADATA_BLOCK_PICTURE')).toBe(false);
+  });
+
+  it.each([['mp4', 'video', VIDEO], ['mp3', 'audio', AUDIO]])('returns a plain %s file as it is', async (ext, kind, input) => {
+    const src = join(dir, `plain-song.${ext}`), unused = join(dir, `unused-song.${ext}`);
+    encode(input, src);
+    expect(await mediaNamesLocation(src)).toBe(false);
+    expect(await withoutLocationTag(src, unused, { kind })).toBe(src);
+    expect(await withoutStoredLocation(src, unused, { kind })).toEqual({ path: src, checked: true });
   });
 });

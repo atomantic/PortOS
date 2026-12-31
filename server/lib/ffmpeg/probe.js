@@ -424,12 +424,13 @@ async function riffNamesPlace(path) {
 export async function mediaNamesLocation(mediaPath) {
   const stdout = await runFfprobe([
     // Without -export_xmp a GPS position in a clip's XMP packet stays unseen, and the clip counts as clean.
-    '-v', 'error', '-export_xmp', '1', '-show_entries', 'format=format_name:format_tags:stream_tags:stream=codec_type,codec_tag_string', '-of', 'json', mediaPath,
+    '-v', 'error', '-export_xmp', '1', '-show_entries', 'format=format_name:format_tags:stream_tags:stream=codec_type,codec_tag_string:stream_disposition=attached_pic', '-of', 'json', mediaPath,
   ]);
   let probed;
   try { probed = JSON.parse(stdout); } catch { return null; }
   const streams = probed.streams || [];
   return [probed.format, ...streams].some(part => Object.entries(part?.tags || {}).some(([tag, value]) => (/xmp$/i.test(tag) ? PLACE_TEXT.test(value) : LOCATION_TAG.test(tag))))
-    || streams.some(stream => !['video', 'audio'].includes(stream.codec_type) && stream.codec_tag_string !== 'tmcd')
+    // An attached cover picture keeps its own EXIF, which can hold a GPS position that ffprobe does not show.
+    || streams.some(stream => (!['video', 'audio'].includes(stream.codec_type) && stream.codec_tag_string !== 'tmcd') || stream.disposition?.attached_pic === 1)
     || (['wav', 'avi'].includes(probed.format?.format_name) && riffNamesPlace(mediaPath));
 }
