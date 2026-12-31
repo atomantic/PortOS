@@ -11,6 +11,7 @@ import {
 } from './providerHarnesses.js';
 import { LOCAL_RUNTIME_MARKERS, LOCAL_RUNTIME_MARKER_KEYS } from '../aiToolkit/internal/localRuntimeMarkers.js';
 import { CUSTOM_OPENAI_NAMESPACE, customOpenAiOrigin, resolveServiceInstance, serviceError } from '../serviceDefinitions.js';
+import { SPLASH_FOLLOW_RUNTIME_HARNESSES, splashClaudeEnvVars } from '../splashRuntime.js';
 
 /**
  * Every record key a backend marker can sit under: the local-runtime booleans,
@@ -286,6 +287,10 @@ export function materializeRouteOutcome({
     secretEnvVars.push(credential.envName);
   }
   Object.assign(envVars, binding.env || {});
+  const splashModel = selection.model ?? (Array.isArray(overrides.models) && overrides.models.length === 1 ? overrides.models[0] : null);
+  if (definition.id === 'splash' && harness.id === 'claude' && splashModel) {
+    Object.assign(envVars, splashClaudeEnvVars(splashModel));
+  }
 
   // --- assembly --------------------------------------------------------------
   const tiers = selection.tiers && typeof selection.tiers === 'object' ? selection.tiers : {};
@@ -304,6 +309,9 @@ export function materializeRouteOutcome({
     ...executableRecordTail({ recipe, mode: method, args, enabled: true, envVars, secretEnvVars }),
     defaultModel: selection.model ?? null,
     ...(selection.effort ? { effort: selection.effort } : {}),
+    ...(definition.id === 'splash' && SPLASH_FOLLOW_RUNTIME_HARNESSES.includes(harness.id)
+      ? { harnessContext: { followRuntime: true } }
+      : {}),
     ...tiers,
     ...overrides,
   };

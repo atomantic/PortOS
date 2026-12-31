@@ -156,11 +156,6 @@ async function buildSplashPresetVerdict(target, { harnessId, method, model }) {
     delete record.harnessId;
     delete record.method;
   }
-  if (harnessId === 'claude' || harnessId === 'opencode') record.harnessContext = { followRuntime: true };
-  if (harnessId === 'claude') Object.assign(record.envVars, {
-    ANTHROPIC_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-  });
   return { eligible: true, record, parts: { harnessId, method, serviceSlug } };
 }
 

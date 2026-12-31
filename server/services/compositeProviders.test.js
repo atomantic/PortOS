@@ -98,6 +98,9 @@ const GRAPH = {
     // which is what the per-model effort ladders are derived from.
     connection(7, { kind: 'subscription', label: 'Antigravity', slug: 'antigravity', definitionId: 'antigravity', plan: 'subscription',
       credentials: {}, catalog: { state: 'known', models: ['gemini-3.8-flash-low', 'gemini-3.8-flash-high', 'gemini-3.1-pro-high'] } }),
+    connection(8, { kind: 'splash', label: 'Splash (slot)', slug: 'splash-8010', definitionId: 'splash', plan: 'local',
+      transports: { openai: { baseUrl: 'http://127.0.0.1:8010/v1' }, anthropic: { baseUrl: 'http://127.0.0.1:8010' } },
+      credentials: { ANTHROPIC_AUTH_TOKEN: 'splash' }, catalog: { state: 'known', models: ['qwen4-35b-a3b'] } }),
   ],
 };
 const BOOTSTRAPS = { 'corp-auth': { label: 'Corp auth', command: 'corp-auth', args: ['run'], argsSeparator: '--', harnessNames: { claude: 'claude-code' } } };
@@ -188,6 +191,37 @@ describe('materializeComposite — the run paths', () => {
     expect(provider.envVars).toMatchObject({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:11434', ANTHROPIC_AUTH_TOKEN: 'ollama' });
     expect(provider.secretEnvVars).toContain('ANTHROPIC_AUTH_TOKEN');
     expect(buildCliArgs(provider)).toEqual(expect.arrayContaining(['--print', '--model', 'example-llama']));
+  });
+
+  it('claude.cli@splash-8010 and opencode.cli@splash-8010: Splash composites carry the same env defaults and harnessContext as saved Splash presets', () => {
+    const claude = record('claude.cli@splash-8010');
+    expect(claude).toMatchObject({
+      command: 'claude',
+      splashBacked: true,
+      harnessId: 'claude',
+      defaultModel: 'qwen4-35b-a3b',
+      harnessContext: { followRuntime: true },
+    });
+    expect(claude.envVars).toMatchObject({
+      ANTHROPIC_BASE_URL: 'http://127.0.0.1:8010',
+      ANTHROPIC_AUTH_TOKEN: 'splash',
+      ANTHROPIC_MODEL: 'qwen4-35b-a3b',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'qwen4-35b-a3b',
+      ANTHROPIC_DEFAULT_SONNET_MODEL: 'qwen4-35b-a3b',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'qwen4-35b-a3b',
+      ANTHROPIC_SMALL_FAST_MODEL: 'qwen4-35b-a3b',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    });
+
+    const opencode = record('opencode.cli@splash-8010');
+    expect(opencode).toMatchObject({
+      command: 'opencode',
+      splashBacked: true,
+      harnessId: 'opencode',
+      defaultModel: 'qwen4-35b-a3b',
+      harnessContext: { followRuntime: true },
+    });
+    expect(opencode.envVars).not.toHaveProperty('ANTHROPIC_MODEL');
   });
 
   it('codex.cli@lmstudio: Codex reaches the daemon through its native --oss --local-provider flag', () => {

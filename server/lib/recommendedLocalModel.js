@@ -17,7 +17,7 @@ import { isLoopbackEndpoint, isPrivateNetworkEndpoint } from './localEndpoint.js
 import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from './modelPinMembership.js';
 import { opencodeLocalBaseUrl } from './opencodeLocalProviders.js';
 import { PORTS } from './ports.js';
-import { recommendedSplashContext, SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
+import { recommendedSplashContext, SPLASH_MODEL, SPLASH_ORIGIN, splashClaudeEnvVars } from './splashRuntime.js';
 
 /** Flagship local model PortOS currently recommends on capable hardware. */
 export const LATEST_RECOMMENDED_LOCAL_MODEL = Object.freeze({
@@ -637,11 +637,7 @@ export function buildRecommendedProviderRecord(recommendation, harnessId, { exis
     if (option.id === 'claude' && existingProvider.envVars?.ANTHROPIC_MODEL) {
       patch.envVars = {
         ...existingProvider.envVars,
-        ANTHROPIC_MODEL: modelId,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: modelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: modelId,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: modelId,
-        ANTHROPIC_SMALL_FAST_MODEL: modelId,
+        ...splashClaudeEnvVars(modelId),
       };
     }
     return { mode: 'update', id: existingProvider.id, payload: patch };
@@ -702,12 +698,7 @@ export function buildRecommendedProviderRecord(recommendation, harnessId, { exis
           envVars: {
             ANTHROPIC_BASE_URL: SPLASH_ORIGIN,
             ANTHROPIC_AUTH_TOKEN: 'splash',
-            ANTHROPIC_MODEL: modelId,
-            ANTHROPIC_DEFAULT_OPUS_MODEL: modelId,
-            ANTHROPIC_DEFAULT_SONNET_MODEL: modelId,
-            ANTHROPIC_DEFAULT_HAIKU_MODEL: modelId,
-            ANTHROPIC_SMALL_FAST_MODEL: modelId,
-            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+            ...splashClaudeEnvVars(modelId),
           },
           secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
           headlessArgs: ['--no-session-persistence', '--disable-slash-commands', '--tools', ''],
