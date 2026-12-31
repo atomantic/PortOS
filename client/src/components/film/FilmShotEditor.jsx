@@ -674,7 +674,7 @@ export default function FilmShotEditor({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
                       onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
-                      Try frames or clips
+                      Upload frames or clips
                     </FilePickerButton>
                     <button type="button" className="port-studio-btn" onClick={onEditScript} disabled={busy}>Edit script</button>
                     {onOpenText && <button type="button" className="port-studio-btn" onClick={onOpenText}>{savedFinishing?.textEffect ? 'Edit text on shot' : 'Add text to shot'}</button>}
@@ -683,11 +683,11 @@ export default function FilmShotEditor({
                         {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
                       </button>
                     )}
-                    {workId && onStoryboardTake && <FilmStoryboardPicks key={shot.sceneId} workId={workId} onPick={onStoryboardTake} />}
+                    {workId && onStoryboardTake && <FilmStoryboardPicks key={`${workId}:${shot.sceneId}`} workId={workId} onPick={onStoryboardTake} />}
                     {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
                   </div>
                   {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
-                  {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
+                  <p className="text-xs text-port-text-muted">Choose local files to preview. Keep a take to upload it to the gallery.</p>
                 </div>
 
                 {(shot.notes?.length > 0 || onAddNote) && (

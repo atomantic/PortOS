@@ -16,6 +16,17 @@ function renderPanel(props) {
     promptContext={{ title: 'T', worldStyle: '', cast: { characters: [], places: [] }, savedPrompt: null, onSavePrompt: vi.fn(), ...props.promptContext }} />);
 }
 
+it('names the local upload picker clearly and omits importing storyboard pictures without a work', () => {
+  const onTryFiles = vi.fn();
+  render(<FilmTakesPromptPanel shot={shot} take={null} choices={[]} shortfalls={new Map()}
+    changeTakes={vi.fn()} onTryFiles={onTryFiles} onStoryboardTake={vi.fn()} />);
+  const file = new File(['frame'], 'frame.png', { type: 'image/png' });
+  fireEvent.change(screen.getByLabelText('Upload frames or clips'), { target: { files: [file] } });
+  expect(onTryFiles).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Choose local files to preview. Keep a take to upload it to the gallery.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'From storyboard' })).toBeNull();
+});
+
 describe('Prompt additions and clip sound (#24926)', () => {
   it('keeps a long addition chip inside the dock pane', () => {
     renderPanel({ promptContext: { worldStyle: 'Long style words '.repeat(12) } });

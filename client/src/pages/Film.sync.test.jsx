@@ -423,6 +423,41 @@ describe('Film changes made elsewhere', () => {
     expect(savedBody).not.toContain('harbour.png');
   });
 
+  it('offers storyboard setup and refresh instead of an unavailable import when the film has no adapted scenes', async () => {
+    listWritersRoomAnalyses.mockResolvedValue([]);
+    open('/film/example/shot/cabin', rendering());
+    await waitFor(() => openPanel('takes'));
+    fireEvent.click(await screen.findByRole('button', { name: 'From storyboard' }));
+    const pictures = within(await screen.findByRole('region', { name: 'Storyboard pictures' }));
+    expect(await pictures.findByText(/No storyboard scenes are available yet. Run Adapt/)).toBeInTheDocument();
+    expect(pictures.getByRole('link', { name: 'Open Writers Room Storyboard' })).toHaveAttribute('href', '/writers-room/works/example?storyboard=boards');
+    expect(pictures.queryByRole('alert')).toBeNull();
+    expect(pictures.queryByRole('button', { name: /Use.*as a take/ })).toBeNull();
+
+    listWritersRoomAnalyses.mockResolvedValue([{ id: 'ready', kind: 'script', status: 'succeeded' }]);
+    getWritersRoomAnalysis.mockResolvedValue({ result: { scenes: [{ id: 'sc-1', heading: 'INT. CABIN' }] }, sceneImages: {} });
+    fireEvent.click(pictures.getByRole('button', { name: 'Refresh pictures' }));
+    expect(await pictures.findByText(/No storyboard pictures have been rendered yet/)).toBeInTheDocument();
+
+    getWritersRoomAnalysis.mockResolvedValue({ result: { scenes: [{ id: 'sc-1', heading: 'INT. CABIN' }] }, sceneImages: { 'sc-1': { filename: 'new-board.png' } } });
+    fireEvent.click(pictures.getByRole('button', { name: 'Refresh pictures' }));
+    expect(await pictures.findByRole('button', { name: 'Use INT. CABIN as a take' })).toBeInTheDocument();
+  });
+
+  it('keeps a failed storyboard request distinct from an empty storyboard', async () => {
+    listWritersRoomAnalyses.mockRejectedValueOnce(new Error('Storyboard could not be loaded'));
+    open('/film/example/shot/cabin', rendering());
+    await waitFor(() => openPanel('takes'));
+    fireEvent.click(await screen.findByRole('button', { name: 'From storyboard' }));
+    const pictures = within(await screen.findByRole('region', { name: 'Storyboard pictures' }));
+    expect(await pictures.findByRole('alert')).toHaveTextContent('Storyboard could not be loaded');
+    expect(pictures.queryByText(/No storyboard/)).toBeNull();
+    listWritersRoomAnalyses.mockResolvedValueOnce([]);
+    fireEvent.click(pictures.getByRole('button', { name: 'Retry' }));
+    expect(await pictures.findByText(/No storyboard scenes are available yet/)).toBeInTheDocument();
+    expect(pictures.getByRole('link', { name: 'Open Writers Room Storyboard' })).toBeInTheDocument();
+  });
+
   it('asks for a saved script before rendering stills', async () => {
     open('/film/example/script/pier', { ...draft, activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', contentHash: 'a'.repeat(64) }] });
     await waitFor(editButton);

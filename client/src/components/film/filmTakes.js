@@ -24,7 +24,7 @@ export function hasUnsavedDefaultTake(scenes, takes) {
   });
 }
 
-// Each shot's rail poster: the shown still for the open shot, else the shot's picture (`shotPicture`).
+// Each shot's rail poster follows the open preview or the saved take in the cut.
 export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
   const map = new Map();
   for (const scene of scenes) {
@@ -33,7 +33,8 @@ export function shotPosters(scenes, shot, take, src, clipStarts = {}) {
       map.set(scene.sceneId, src);
       continue;
     }
-    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: shown?.video && !shown.file ? shown : null });
+    const preferred = shown?.video && !shown.file ? shown : filmDefaultTake(scene);
+    const picture = shotPicture(scene, { clipStartSec: clipStarts[scene.sceneId], shownClip: preferred?.video ? preferred : null });
     if (picture) map.set(scene.sceneId, picture);
   }
   return map;
@@ -62,24 +63,30 @@ export const filmTakeAssetId = (take) => (take.video ? take.filename.replace(/\.
 const filmClipPosterSrc = (take) => `/data/video-thumbnails/${encodeURIComponent(filmTakeAssetId(take))}.jpg`;
 
 /**
- * A shot's picture: its default still, else the poster of its first clip that is not rejected (and
- * not in `failed`, the poster or still URLs that did not load). Null when neither exists.
+ * A shot's picture: the explicitly shown clip (at its trim start), otherwise
+ * its default still or first usable clip. The library intentionally calls this
+ * without a shown clip to keep its still-first cover.
  */
 export function shotPicture(shot, { failed = [], clipStartSec = 0, shownClip = null } = {}) {
   const takes = (shot?.takes ?? []).filter(take => take.review !== 'rejected' && !failed.includes(take.src));
-  const still = takes.find(take => !take.video);
-  if (still) return still.src;
   const timed = Number.isFinite(clipStartSec) && clipStartSec > 0;
-  const clips = timed && shownClip ? [shownClip, ...takes] : takes;
-  for (const clip of clips) {
-    if (!clip.video || failed.includes(clip.src)) continue;
+  const clipPicture = (clip) => {
+    if (!clip?.video || clip.file || clip.review === 'rejected' || failed.includes(clip.src)) return null;
     if (timed) {
       const id = encodeURIComponent(filmTakeAssetId(clip));
       const frame = `/data/video-poster-thumbnails/${id}.at-${Math.round(clipStartSec * 10)}.webp`;
       if (!failed.includes(frame)) return frame;
     }
     const poster = filmClipPosterSrc(clip);
-    if (!failed.includes(poster)) return poster;
+    return failed.includes(poster) ? null : poster;
+  };
+  const preferred = clipPicture(shownClip);
+  if (preferred) return preferred;
+  const still = takes.find(take => !take.video);
+  if (still) return still.src;
+  for (const clip of takes) {
+    const picture = clipPicture(clip);
+    if (picture) return picture;
   }
   return null;
 }

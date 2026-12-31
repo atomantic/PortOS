@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { filmSrt } from '../../lib/filmScript.js';
+import { approveFilmTake, filmScript, filmSrt } from '../../lib/filmScript.js';
+import { shotPosters } from './filmTakes.js';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 
@@ -24,6 +25,30 @@ function renderRail(posters, extra = {}) {
 }
 
 describe('FilmShotsPanel rail', () => {
+  it('refreshes the same row to the selected in-cut clip without rejecting its source still', () => {
+    const body = ['EXT. ENTRY', '[[SHOT door 4s]]', '[[TAKE source.png]]',
+      '[[TAKE selected.mp4 | Video Gen clip]]', 'Enter.'].join('\n');
+    const previous = filmScript(body).scenes[0];
+    const approved = approveFilmTake(body, previous, previous.takes[1]);
+    const current = filmScript(approved).scenes[0];
+    const props = { plan: { sections: [], duration: 4 }, position: { t: 0 }, select: vi.fn(),
+      lines: [], blockedShots: new Set(), onEdit: vi.fn(), onOpenEditor: vi.fn() };
+    const rail = (shot) => <FilmShotsPanel {...props} scenes={[shot]} shot={shot}
+      posters={shotPosters([shot], shot, shot.takes[0], shot.takes[0].src)} />;
+    const { rerender } = render(rail(previous));
+    const row = screen.getAllByRole('listitem')[0];
+    expect(row.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/source.webp');
+    fireEvent.error(row.querySelector('img'));
+    fireEvent.error(row.querySelector('img'));
+    expect(row.querySelector('img')).toBeNull();
+    rerender(rail(current));
+    expect(row.querySelector('img')).toHaveAttribute('src', '/data/video-poster-thumbnails/selected.webp');
+    fireEvent.error(row.querySelector('img'));
+    expect(row.querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/selected.jpg');
+    rerender(rail(previous));
+    expect(row.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/source.webp');
+  });
+
   it('loads the 512px WebP derivative for a shot still and falls back to the original on error', () => {
     const posters = new Map([['door', '/data/images/door.png']]);
     renderRail(posters);
