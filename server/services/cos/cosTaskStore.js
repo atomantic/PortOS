@@ -620,6 +620,20 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
     return refuseUpdate('Runtime verification prerequisite must be released by its server coordinator');
   }
   const updatedMetadata = mergeUpdateMetadata(current.metadata, updates);
+  const pinnedContribution = current.metadata?.contributionModeAtQueue || current.metadata?.contributionFollowUp || current.metadata?.contributionExecution;
+  if (pinnedContribution && updatedMetadata.app !== current.metadata?.app) {
+    return refuseUpdate('Managed repository is pinned for this queued contribution; create a new task to change it.');
+  }
+  for (const key of ['contributionModeAtQueue', 'contributionTargetAtQueue', 'contributionFollowUp', 'contributionAuthorityConflict']) {
+    if (!isDeepStrictEqual(updatedMetadata[key], current.metadata?.[key])) return refuseUpdate('Contribution queue authority is server-owned and immutable');
+  }
+  if (!isDeepStrictEqual(updatedMetadata.contributionExecution, current.metadata?.contributionExecution)) {
+    // Only the checked spawn's exact compare-and-set may establish the run pin.
+    if (current.metadata?.contributionExecution || !updatedMetadata.contributionExecution
+      || updatedMetadata.contributionModeAtQueue === 'origin' || updates.status !== 'in_progress'
+      || !expectedTask || !expectedStatus) return refuseUpdate('Contribution execution authority is server-owned and immutable');
+  }
+
 
   applySpawnAccounting({ current, updatedMetadata, reset: spawnBudgetOperation?.kind === 'reset' });
 

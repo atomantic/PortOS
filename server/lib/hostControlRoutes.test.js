@@ -274,6 +274,7 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/browser/logs',
       '/api/apps/app-001/logs',
       '/api/apps/app-001/repository-sources',
+      '/api/apps/app-001/upstream-contributions',
       '/api/apps/app-001/removal-preview',
       '/api/apps/app-001/quality-schedule',
       '/api/update/software/homebrew',

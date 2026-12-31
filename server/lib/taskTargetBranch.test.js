@@ -47,3 +47,10 @@ it('keeps fork PR identity stable through retry pointers and terminal stripping'
   expect(resolveTaskTargetBranch(retry)).toBe('fork/contributor/main');
   expect(resolveTaskRemoteBranch(retry)).toBe('main');
 });
+
+it('always uses the verified upstream contribution head, not a stale retry branch', () => {
+  const metadata = { contributionFollowUp: { headBranch: 'claim/issue-42' },
+    existingBranch: 'other-branch', resumedFromAgentId: 'agent-previous' };
+  expect(resolveTaskTargetBranch(metadata)).toBe('claim/issue-42');
+  expect(resolveTaskRemoteBranch(metadata)).toBe('claim/issue-42');
+});

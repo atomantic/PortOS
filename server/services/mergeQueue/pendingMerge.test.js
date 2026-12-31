@@ -204,6 +204,16 @@ describe('merge-only PR queue', () => {
     expect(readPendingMergePrs(mockApps.get('app1'))[0].ticks).toBe(4);
   });
 
+  it('holds existing pending merges and refuses new receipts during contribution mode', async () => {
+    const previous = pendingMerge({ ticks: 4 });
+    const app = { ...pendingApp([previous]), contributionMode: 'upstream' };
+    mockApps.set(app.id, app);
+    expect(await queuePendingMerge(app.id, pendingMerge({ prNumber: 99 }))).toBe(false);
+    expect(await processPendingMergePrs(app)).toMatchObject({ checked: 0, merged: 0, reason: 'contribution-mode' });
+    expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([previous]);
+    expect(execGhMock).not.toHaveBeenCalled();
+  });
+
   it('recognizes only a clean OPEN PR with completed green checks as merge-ready', () => {
     expect(isPendingMergeReady({
       state: 'OPEN', mergeStateStatus: 'CLEAN', statusCheckRollup: [{ conclusion: 'SUCCESS' }]
@@ -232,6 +242,20 @@ describe('merge-only PR queue', () => {
       'pr', 'view', '88', '--repo', 'github.com/o/r',
       '--json', 'number,title,body,commits,headRefOid,author,state,isDraft,baseRefName,baseRefOid,mergeable,mergeStateStatus,statusCheckRollup'
     ], undefined, { cwd: '/repos/app1', env: PINNED_ENV, backoffKey: 'github.com/o/r' });
+  });
+
+  it('rechecks app mode after security assessment and holds the existing receipt without spending a tick', async () => {
+    const previous = pendingMerge({ ticks: 4 });
+    const app = pendingApp([previous]);
+    mockApps.set(app.id, app);
+    installPendingEvidence();
+    screenMock.mockImplementationOnce(async () => {
+      mockApps.set(app.id, { ...mockApps.get(app.id), contributionMode: 'upstream' });
+      return { ok: true, screening: { safe: true } };
+    });
+    expect(await processPendingMergePrs(app)).toMatchObject({ merged: 0, escalated: 0 });
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([previous]);
   });
 
   it.each([

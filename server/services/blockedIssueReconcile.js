@@ -28,7 +28,8 @@ import { createGithubActorTrust } from './forgeActorTrust.js';
 import { forgeExecOptionsOrSkip } from './forgeExecOptions.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { withGlabJson } from '../lib/glabArgs.js';
-import { resolveAppForgeTarget, resolveRepoForgeTarget } from '../lib/workTracker.js';
+import { resolveRepoForgeTarget } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { normalizeIssueState } from '../lib/forgeIssueState.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
@@ -267,7 +268,7 @@ export function classifyBlockedIssues(blocked, stateByNumber) {
  */
 export async function gatherBlockedIssueState(repoPath, { app = null } = {}) {
   const target = app
-    ? (await resolveAppForgeTarget(app, { repoPath })).target
+    ? (await resolveAppForgeTarget(app, { repoPath, purpose: 'issue' })).target
     : await resolveRepoForgeTarget(repoPath);
   if (!target) return null;
 

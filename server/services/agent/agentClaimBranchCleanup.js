@@ -186,3 +186,24 @@ async function retainedClaimRemoteBranch(repo, branch, opts = {}) {
   if (remote.state === 'absent') return null;
   return remote.state === 'present' ? 'remote branch retained' : REMOTE_STATE_UNAVAILABLE;
 }
+
+/** A verified OPEN upstream PR permits retiring only its exact clean claim
+ * checkout, never merging, deleting its branch, or releasing remote markers. */
+export async function cleanupPublishedContributionClaim({ agentId, sourceWorkspace, workspacePath, branch, head },
+  { git = execGit, readOwners = readClaimOwnershipStateAgents, lock = withClaimOwnershipLock,
+    readTrees = async cwd => (await import('../worktreeManager.js')).listWorktrees(cwd) } = {}) {
+  if (!sourceWorkspace || !workspacePath || canonicalizePath(workspacePath) === canonicalizePath(sourceWorkspace)
+    || !branch || !/^[a-f0-9]{40}$/i.test(head || '')) return false;
+  return lock(async () => {
+    const [agents, trees] = await Promise.all([readOwners(), readTrees(sourceWorkspace)]);
+    if (!Array.isArray(trees)) return false;
+    if (claimCheckoutOwnerReason({ branchName: branch, holderPath: workspacePath, sourceWorkspace, agents, ignoreIds: [agentId] })) return false;
+    const holder = trees.find(tree => canonicalizePath(tree.path) === canonicalizePath(workspacePath));
+    if (!holder || holder.locked || holder.prunable || holder.branch !== 'refs/heads/' + branch || holder.head !== head) return false;
+    const checked = await Promise.all([git(['rev-parse', '--verify', 'HEAD^{commit}'], workspacePath),
+      git(['status', '--porcelain=v1', '--untracked-files=all'], workspacePath)]);
+    if (checked[0].stdout.trim() !== head || checked[1].stdout.trim()) return false;
+    await git(['worktree', 'remove', workspacePath], sourceWorkspace);
+    return true;
+  }).catch(() => false);
+}

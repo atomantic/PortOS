@@ -9,7 +9,8 @@ import { redactStoredPrivacyPrompt } from '../../lib/privacyPrompt.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { ensureDir, PATHS, writeFileGuarded } from '../../lib/fileUtils.js';
-import { repoIssueUrlBase, resolveAppForgeTarget, resolveRepoForgeTarget } from '../../lib/workTracker.js';
+import { repoIssueUrlBase, resolveRepoForgeTarget } from '../../lib/workTracker.js';
+import { resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import { captureAuditSourceEvidence } from '../../lib/auditSourceEvidence.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { resolveTaskHookType } from '../taskTypeHooks.js';
@@ -232,7 +233,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     ? await import('../privateSecurityAssessment.js').then(({ preparePrivateSecurityAssessment }) => preparePrivateSecurityAssessment(task, provider, selectedModel))
     : null;
   const promptTrace = {};
-  const promptTask = notificationBrief?.promptTask || task;
+  const promptTask = notificationBrief?.promptTask && !task.metadata?.contributionExecution ? notificationBrief.promptTask : task;
   let stitchPrompt = null;
   if (stitchEvaluation) {
     try {
@@ -362,7 +363,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
   const claimFlowTask = isClaimFlowTask(task);
   const [forgeTarget, primaryCheckoutBaseline, auditSourceEvidence] = await Promise.all([
     resolvedApp
-      ? resolveAppForgeTarget(resolvedApp, { repoPath: workspacePath }).then(r => r.target)
+      ? resolveAppForgeTarget(resolvedApp, { repoPath: workspacePath, ...(claimFlowTask && resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }).then(r => r.target)
       : resolveRepoForgeTarget(workspacePath),
     sourceWorkspace ? capturePrimaryCheckoutState(sourceWorkspace) : null,
     isAuditTaskType(resolveTaskHookType(task)) ? captureAuditSourceEvidence(workspacePath) : null,
@@ -459,7 +460,9 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
     const markers = inboxIssue
       ? markAppIssueClaimed(resolvedApp, issueNumber, { inboxIssue, inboxEnv: d.notificationAuth.env })
       : markAppIssueClaimed(resolvedApp, issueNumber);
-    await markers.catch(error => {
+    await markers.then(result => {
+      if (result?.localOnly) emitLog('info', `Claim for upstream issue ${issueNumber} is local only; no upstream markers written.`, { agentId, taskId: task.id });
+    }).catch(error => {
       emitLog('warn', `⚠️ Claim markers for issue ${issueNumber} were not set: ${error.message}`, { agentId, taskId: task.id });
     });
   }

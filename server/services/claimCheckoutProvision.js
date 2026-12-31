@@ -189,19 +189,19 @@ async function planTakeover({ sourceWorkspace, branch, worktreePath, worktreesRo
  *
  * @returns {Promise<{ claimCheckout: { repoPath: string, worktreePath: string, branchName: string, baseBranch: string, takeover?: object } }|{ refused: string, transient?: boolean, inUse?: boolean, retryAt?: string }>}
  */
-export async function provisionClaimCheckout({ app, sourceWorkspace, branch, takeOver = false, worktreesRoot = PATHS.worktrees, takeoverDeps = {} }) {
+export async function provisionClaimCheckout({ app, sourceWorkspace, branch, takeOver = false, worktreesRoot = PATHS.worktrees, takeoverDeps = {}, contributionBase = null }) {
   const [{ getDefaultBranch }, { addWorktreeWithRetry, linkWorktreeDependencies }, { removeUnregisteredWorktreeResidue }] = await Promise.all([
     import('./git/status.js'), import('./worktreeManager.js'), import('./worktree/remove.js'),
   ]);
   const issueNumber = branch.replace(/^claim\/issue-/, '');
   let worktreePath = claimCheckoutPath(app, issueNumber, worktreesRoot);
-  const baseBranch = await getDefaultBranch(sourceWorkspace, { strict: true }).catch(() => null);
+  const baseBranch = contributionBase?.baseBranch || await getDefaultBranch(sourceWorkspace, { strict: true }).catch(() => null);
   if (!baseBranch) return { refused: 'the default branch could not be resolved' };
   // The shared fetch helper retries lock collisions and accepts a concurrent
   // fetch that already wrote this ref: claims for one repository often start
   // in the same second, and a bare fetch lost that race.
   const { fetchOrigin } = await import('./git/fetch.js');
-  const fetchError = await fetchOrigin(sourceWorkspace, { branch: baseBranch }).then(() => null, error => error);
+  const fetchError = contributionBase ? null : await fetchOrigin(sourceWorkspace, { branch: baseBranch }).then(() => null, error => error);
   if (fetchError) return { refused: `fetching origin/${baseBranch} failed (${firstLine(fetchError.message)})`, transient: true };
 
   const targetNum = Number(issueNumber);
@@ -226,7 +226,7 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, tak
     .map(name => ({ name, local: localClaims.includes(name), remote: remoteClaims.includes(name) }));
   const plan = refs.length
     ? await planTakeover({ sourceWorkspace, branch, worktreePath, worktreesRoot, refs, deps: takeoverDeps })
-    : { addArgs: ['worktree', 'add', '--no-track', '-b', branch, worktreePath, `origin/${baseBranch}`], createdBranch: true };
+    : { addArgs: ['worktree', 'add', '--no-track', '-b', branch, worktreePath, contributionBase?.baseSha || `origin/${baseBranch}`], createdBranch: true };
   if (plan.refused) return plan;
   if (plan.reuse) worktreePath = plan.reuse;
 

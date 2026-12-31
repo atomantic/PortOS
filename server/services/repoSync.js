@@ -756,11 +756,7 @@ export function describeStep(step) {
  * Branches the app's merge queue owns (undefined without an app; null when
  * the record is unreadable, which holds every branch in reconcile).
  */
-async function readAppPendingMergeBranches(appId) {
-  if (!appId) return undefined;
-  const [{ getAppById }, { readPendingMergeBranches }] = await Promise.all([import('./apps.js'), import('./reconcileOwnership.js')]);
-  return readPendingMergeBranches(await getAppById(appId).catch(() => null));
-}
+
 
 /**
  * Sync ONE repo: snapshot → plan → execute → hand back what still needs a human
@@ -774,6 +770,15 @@ async function readAppPendingMergeBranches(appId) {
 export async function syncRepo(repo, { activeAgentIds = new Set() } = {}) {
   const { repoPath, appId = null, name = repoPath, actions = {}, forgeAccount = null } = repo;
   const base = { appId, name, repoPath, performed: [], escalations: [] };
+  let managedApp;
+  if (appId) {
+    const { getAppById } = await import('./apps.js');
+    managedApp = await Promise.resolve().then(() => getAppById(appId)).catch(() => null);
+    const app = managedApp;
+    if (app?.contributionMode === 'upstream') return {
+      ...base, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: 'Automatic repository sync is held for upstream contribution mode; the fork runtime checkout is left unchanged.' }],
+    };
+  }
 
   if (!repoPath || !existsSync(repoPath)) {
     return { ...base, missing: true, escalations: [{ kind: ESCALATION_KINDS.SCAN_FAILED, detail: `repo path does not exist: ${repoPath || '(unset)'}` }] };
@@ -860,7 +865,9 @@ export async function syncRepo(repo, { activeAgentIds = new Set() } = {}) {
     && !state.fetchError;
   if (actionOn(actions, 'cleanupMerged') && reconcileSafe) {
     const { reconcile } = await import('./branchReconcile.js');
-    const pendingMergeBranches = await readAppPendingMergeBranches(appId);
+    const pendingMergeBranches = appId
+      ? (managedApp === undefined ? undefined : await (await import('./reconcileOwnership.js')).readPendingMergeBranches(managedApp))
+      : undefined;
     const result = await reconcile(repoPath, {
       cleanup: true,
       reapRemotes: actions.reapRemotes === true,
@@ -977,6 +984,7 @@ export function formatRepoSyncReport(results, { verifyReason = '' } = {}) {
   const summary = summarizeSync(list);
   const lines = [
     '## Programmatic sync pass — already applied',
+    'Only the repository paths explicitly listed in this report are in scope. Upstream contribution checkouts are excluded; do not discover or operate on other checkouts.',
     '',
     `Swept ${summary.repos} repo(s): ${summary.actionCount} action(s) applied, ${summary.escalationCount} item(s) left for you.`,
   ];
@@ -1014,6 +1022,7 @@ export function formatRepoSyncReport(results, { verifyReason = '' } = {}) {
 export function formatWithheldSweepReport(targets) {
   return [
     '## Programmatic sync pass — WITHHELD (this task requires approval)',
+    'Only the repository paths explicitly listed below are in scope. Upstream contribution checkouts are excluded; do not discover or operate on other checkouts.',
     '',
     'No automatic pass ran: it mutates checkouts, and this task is configured to',
     'require approval before that happens. **You are doing the whole sync yourself**,',
@@ -1036,7 +1045,8 @@ export function formatWithheldSweepReport(targets) {
  *
  * OPT-OUT, not opt-in: the whole point of this task is "every managed app", so
  * an app is included unless it explicitly carries
- * `taskTypeOverrides['repo-sync'].taskMetadata.skipRepoSync === true`.
+ * `taskTypeOverrides['repo-sync'].taskMetadata.skipRepoSync === true` or is
+ * configured for an upstream contribution workflow.
  *
  * Deliberately NOT the neighbouring `enabled` flag, and not
  * `isTaskTypeEnabledForApp`: both express the opt-IN convention the per-app
@@ -1055,6 +1065,13 @@ export function formatWithheldSweepReport(targets) {
 export function resolveSyncTargets(apps, actions = {}) {
   const seen = new Set();
   const targets = [];
+  // A contribution checkout has a distinct runtime branch and can track the
+  // upstream remote. The generic all-branches push/default-reset/cleanup
+  // sweep has no way to distinguish those branches. Dedicated app update
+  // and fork-sync operations stay available; don't sweep via another alias.
+  const contributionPaths = new Set((apps || [])
+    .filter(app => app?.repoPath && app.contributionMode != null && app.contributionMode !== 'origin')
+    .map(app => resolve(app.repoPath)));
   for (const app of apps || []) {
     const repoPath = app?.repoPath;
     if (!repoPath) continue;
@@ -1067,7 +1084,7 @@ export function resolveSyncTargets(apps, actions = {}) {
     ) || {};
     if (override.skipRepoSync === true) continue;
     const key = resolve(repoPath);
-    if (seen.has(key)) continue;
+    if (seen.has(key) || contributionPaths.has(key)) continue;
     seen.add(key);
     targets.push({
       repoPath,

@@ -263,6 +263,16 @@ describe('portless / desktop apps (#2991)', () => {
     expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].featureOverrides).toEqual(featureOverrides);
   });
 
+  it('preserves explicit contribution mode and leaves ordinary defaults absent', async () => {
+    readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
+    const created = await createApp({ name: 'Fork', repoPath: '/example/fork', contributionMode: 'upstream' });
+    expect(atomicWrite.mock.calls.at(-1)[1].apps[created.id].contributionMode).toBe('upstream');
+    const ordinary = await createApp({ name: 'Ordinary', repoPath: '/example/ordinary' });
+    expect(ordinary).not.toHaveProperty('contributionMode');
+    expect((await updateApp(created.id, { name: 'Renamed' })).contributionMode).toBe('upstream');
+    expect((await updateApp(created.id, { contributionMode: 'origin' })).contributionMode).toBe('origin');
+  });
+
   it('createApp persists featurePriorities when sent and leaves the field absent otherwise', async () => {
     readJSONFile.mockResolvedValue({ apps: { [PORTOS_APP_ID]: { name: 'PortOS' } } });
     const featurePriorities = [{ id: 'legacy', label: 'Legacy', paths: ['legacy/**'], priority: 'P3' }];

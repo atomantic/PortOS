@@ -243,8 +243,8 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
 
   const inboxIssue = task.metadata?.githubIssueClaim;
   if (inboxIssue) {
-    const { resolveAppForgeTarget } = await import('../../lib/workTracker.js');
-    const { tracker, target } = resolvedApp ? await resolveAppForgeTarget(resolvedApp, { repoPath: sourceWorkspace }) : {};
+    const { resolveAppForgeTarget } = await import('../managedAppWorkTracker.js');
+    const { tracker, target } = resolvedApp ? await resolveAppForgeTarget(resolvedApp, { repoPath: sourceWorkspace, ...(resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }) : {};
     if (tracker !== 'github' || !matchesNotificationIssueRepository(target, inboxIssue)
       || String(task.metadata.claimTarget) !== String(inboxIssue.number)) {
       const reason = 'The managed app no longer points to the GitHub issue requested in the inbox. Restore the repository and tracker or queue the claim again.';
@@ -253,6 +253,40 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
     }
   }
 
+  if (task.metadata?.contributionAuthorityConflict) {
+    const reason = 'Federated task copies disagree about the contribution target. Requeue a fresh task for the intended repository.';
+    await blockTask(task, reason, 'worktree-failed');
+    return { outcome: 'blocked', reason };
+  }
+  const queuedMode = task.metadata?.contributionModeAtQueue;
+  if (queuedMode && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)
+    && queuedMode !== (resolvedApp?.contributionMode === 'upstream' ? 'upstream' : 'origin')) {
+    const reason = 'Managed app contribution mode changed after queueing. Requeue the task for the intended repository.';
+    await blockTask(task, reason, 'worktree-failed');
+    return { outcome: 'blocked', reason };
+  }
+  let contribution = null;
+  if (task.metadata?.contributionModeAtQueue === 'upstream' || task.metadata?.contributionExecution || task.metadata?.contributionFollowUp || resolvedApp?.contributionMode === 'upstream') {
+    try {
+      if (resolvedApp?.contributionMode === 'upstream' && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)) {
+        if (task.metadata?.jiraTicketId || task.metadata?.reviewLoopFollowUp || task.metadata?.prRemediationFollowUp || task.metadata?.featureAgentRun) {
+          throw new Error('This workflow is not supported in upstream contribution mode. Queue a new contribution or exact PR follow-up.');
+        }
+        const { prepareContributionTask } = await import('./upstreamContributionDelivery.js');
+        contribution = await prepareContributionTask({ app: resolvedApp, task, sourceWorkspace });
+      } else if (resolvedApp?.contributionMode === 'upstream' && !task.metadata?.contributionExecution && !task.metadata?.contributionFollowUp) {
+        // A read-only/plan task still reads the originally authorized repository,
+        // not the stale issue numbers of a previous fork after reconfiguration.
+        const { verifyQueuedContributionTarget } = await import('./upstreamContributionDelivery.js');
+        await verifyQueuedContributionTarget(resolvedApp, task.metadata, sourceWorkspace);
+      } else if (task.metadata?.contributionExecution || task.metadata?.contributionFollowUp || (task.metadata?.contributionModeAtQueue === 'upstream' && resolvedApp?.contributionMode !== 'upstream')) {
+        throw new Error('Contribution authority changed; original work is preserved.');
+      }
+    } catch (error) {
+      await blockTask(task, error.message, 'worktree-failed');
+      return { outcome: 'blocked', reason: error.message };
+    }
+  }
   const remediationPin = resolveTaskPinnedHead(task.metadata);
   const explicitWorktree = isTruthyMeta(task.metadata?.useWorktree) || isTruthyMeta(task.metadata?.openPR) || remediationPin !== null;
   // A task pointed at an existing branch must run in a worktree whatever isolated
@@ -270,12 +304,13 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
     // names the directory the agent actually runs in rather than the repo it was
     // cut from (#3180).
     emitLog('info', `📂 Agent workspace: ${workspacePath}`, { taskId: task.id, workspace: workspacePath });
+    if (contribution) task.metadata.contributionExecution = { ...contribution, assignedBranch: claimCheckout?.branchName || worktreeInfo?.branchName };
     return { outcome: 'ready', workspacePath, resolvedApp, resolvedAppName, worktreeInfo, jiraTicket, jiraBranchName, explicitWorktree, claimCheckout };
   };
 
   // A checked-out claim branch skips every later provisioner so it cannot fall
   // through to the shared checkout. A remediation follow-up never continues one.
-  const claim = remediationPin === null ? await admitClaimWorkspace({ task, agentId, workspacePath: sourceWorkspace }) : null;
+  const claim = !contribution && remediationPin === null ? await admitClaimWorkspace({ task, agentId, workspacePath: sourceWorkspace }) : null;
   if (claim?.outcome) return claim;
   if (claim) return ready(claim);
 
@@ -307,7 +342,8 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
       app: resolvedApp, sourceWorkspace, branch: serverClaimBranch,
       // A person picked this issue, so an earlier run's leftovers are the work to
       // finish. Scheduled claims leave them to branch-reconcile.
-      takeOver: task.taskType === 'user',
+      takeOver: !contribution && task.taskType === 'user',
+      ...(contribution ? { contributionBase: contribution } : {}),
     });
     if (provisioned.refused) {
       const detail = `PortOS could not create the claim checkout for ${serverClaimBranch}: ${provisioned.refused}. Nothing was claimed.`;
@@ -341,7 +377,7 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
 
   let jira = { jiraTicket: null, jiraBranchName: null };
   let featureCheckout = null;
-  if (!isReadOnly) {
+  if (!isReadOnly && !contribution) {
     const deferred = await pullSharedCheckout({ task, workspacePath: sourceWorkspace, resolvedAppName, wantsWorktree });
     if (deferred) return deferred;
     jira = await prepareJiraBranch({ task, workspacePath: sourceWorkspace });

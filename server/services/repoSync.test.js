@@ -812,6 +812,16 @@ describe('resolveSyncTargets', () => {
     expect(targets.map((t) => t.appId)).toEqual(['b', 'c']);
   });
 
+  it('leaves contribution checkouts and duplicate registrations out of ordinary all-branch sync', () => {
+    const targets = resolveSyncTargets([
+      { id: 'alias', repoPath: '/repos/fork/' },
+      { id: 'fork', repoPath: '/repos/fork', contributionMode: 'upstream' },
+      { id: 'restored', repoPath: '/repos/ordinary', contributionMode: 'origin' },
+      { id: 'invalid', repoPath: '/repos/invalid', contributionMode: 'unknown' },
+    ]);
+    expect(targets.map(t => t.appId)).toEqual(['restored']);
+  });
+
   it('does not read the seeded per-app enabled flag as an opt-out', () => {
     // createApp seeds `{ enabled: false }` for EVERY task type, so honouring it
     // here would make the install-wide sweep visit nothing on a fresh install.

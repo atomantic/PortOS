@@ -38,8 +38,9 @@ async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
   if (finding.disposition.kind !== 'issue') return false;
   const { getAppById } = await import('./apps.js');
   const app = await getAppById(task.metadata?.app);
-  const { resolveAppForgeTarget, repoIssueUrlBase } = await import('../lib/workTracker.js');
-  const { target } = app ? await resolveAppForgeTarget(app) : { target: null };
+  const { repoIssueUrlBase } = await import('../lib/workTracker.js');
+  const { resolveAppForgeTarget } = await import('./managedAppWorkTracker.js');
+  const { target } = app ? await resolveAppForgeTarget(app, { purpose: 'issue' }) : { target: null };
   const base = repoIssueUrlBase(target);
   const url = finding.disposition.url;
   if (!base || !url.startsWith(`${base}/`)) return false;

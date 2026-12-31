@@ -54,6 +54,13 @@ describe('useOnDemandTaskToast — idle outcome', () => {
     expect(toastSpy).not.toHaveBeenCalled();
   });
 
+  it.each(['do-release', 'pr-reviewer', 'do-replan', 'repo-sync'])('reports why %s is held on an upstream contribution', taskType => {
+    renderHook(() => useOnDemandTaskToast());
+    fire({ taskType, appName: 'Fork', outcome: 'idle', reason: 'contribution-mode' });
+    expect(toastSpy.mock.calls[0][0]).toMatch(/Upstream contribution mode.*Switch to Own repository/);
+    expect(toastSpy.mock.calls[0][0]).not.toMatch(/nothing to do/);
+  });
+
   it('falls back to the generic idle toast for an idle result with no reason', () => {
     renderHook(() => useOnDemandTaskToast());
     fire({ taskType: 'feature-ideas', appName: 'App One', outcome: 'idle', reason: null });

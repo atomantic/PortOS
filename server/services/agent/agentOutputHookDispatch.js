@@ -272,7 +272,7 @@ async function publishAppSnapshotFileAfterAudit(appId) {
   try {
     const { getAppById } = await import('../apps.js');
     const app = await getAppById(appId);
-    if (app?.publishQualitySnapshot !== true) return;
+    if (app?.publishQualitySnapshot !== true || (app.contributionMode != null && app.contributionMode !== 'origin')) return;
     const { publishAppQualitySnapshot, AUDIT_SNAPSHOT_MIN_INTERVAL_MS } = await import('../appQualitySnapshotFile.js');
     await publishAppQualitySnapshot(app, { minIntervalMs: AUDIT_SNAPSHOT_MIN_INTERVAL_MS });
   } catch (err) {

@@ -44,7 +44,8 @@ import {
 } from './apps.js';
 import { DEFAULT_REVIEWER } from '../lib/reviewerConfig.js';
 import { clampText, fenceBlock, UNTRUSTED_CONTENT_NOTICE } from '../lib/promptFencing.js';
-import { resolveAppWorkTracker, isFileTracker, formatTrackerInstructions } from '../lib/workTracker.js';
+import { isFileTracker, formatTrackerInstructions } from '../lib/workTracker.js';
+import { resolveAppWorkTracker, resolveTrackerFilingBlock } from './managedAppWorkTracker.js';
 import { FILE_ISSUES_DELIVERY_SETTINGS } from '../lib/auditCatalog.js';
 
 const REFERENCE_REPOS_ROOT = join(PATHS.data, 'cos', 'reference-repos');
@@ -822,8 +823,9 @@ export async function triggerReferenceAnalysis(app, ref, snapshot) {
   // Resolve where THIS app records autonomous work (PLAN.md / GitHub / GitLab /
   // JIRA) so the agent files proposals into the configured tracker instead of
   // always appending to PLAN.md. Never throws — degrades to the PLAN.md block.
-  const workTracker = await resolveAppWorkTracker(app).catch(() => ({ resolved: 'plan' }));
-  const trackerInstructionsBlock = formatTrackerInstructions(workTracker.resolved);
+  const filing = app.contributionMode === 'upstream' ? await resolveTrackerFilingBlock(app, 'reference-watch') : null;
+  const workTracker = filing ? { resolved: filing.workTracker } : await resolveAppWorkTracker(app).catch(() => ({ resolved: 'plan' }));
+  const trackerInstructionsBlock = filing?.trackerInstructions || formatTrackerInstructions(workTracker.resolved);
   const promptTemplate = await getTaskPrompt('reference-watch');
   // Use arrow replacers to avoid $& / $1 interpretation in replacement strings.
   // {trackerInstructions} is substituted FIRST so the {appName}/{repoPath}
@@ -852,6 +854,7 @@ export async function triggerReferenceAnalysis(app, ref, snapshot) {
       // Resolved work tracker the prompt told the agent to file proposals into
       // (PLAN.md / GitHub / GitLab / JIRA) — recorded for traceability.
       workTracker: workTracker.resolved,
+      ...(filing?.contributionTargetAtQueue ? { contributionTargetAtQueue: filing.contributionTargetAtQueue, contributionModeAtQueue: filing.contributionModeAtQueue } : {}),
       // The reference-watch prompt v4 instructs the agent to record proposals in
       // the resolved tracker: PLAN.md commits checklist items; GitHub/GitLab
       // use plain issue titles and the shared `gh`/`glab` filing instructions.

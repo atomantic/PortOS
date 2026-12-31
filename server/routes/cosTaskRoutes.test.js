@@ -73,7 +73,7 @@ vi.mock('../services/cos/cosTaskClaimWork.js', () => ({
 vi.mock('../services/apps.js', () => ({ getAppById: vi.fn(), getAppWorkTracker: vi.fn(), PORTOS_APP_ID: 'portos-default' }));
 vi.mock('../services/appProcessTypes.js', () => ({ NON_PM2_TYPES: new Set() }));
 vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }));
-vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn() }));
+vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn(), resolveAppContributionTarget: vi.fn() }));
 
 import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, queueChallengeInvestigation, updateTask } from '../services/cos/cosTaskStore.js';
 import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
@@ -82,7 +82,7 @@ import { forceSpawnTask } from '../services/cos/cos.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAssignableInstances } from '../services/instances.js';
 import { getAppById, getAppWorkTracker } from '../services/apps.js';
-import { resolveManagedAppIssueTarget } from '../services/managedAppRepositories.js';
+import { resolveManagedAppIssueTarget, resolveAppContributionTarget } from '../services/managedAppRepositories.js';
 import cosTaskRoutes from './cosTaskRoutes.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { listUserActions } from '../services/userActions.js';
@@ -966,7 +966,7 @@ describe('POST /api/cos/tasks/slashdo — push forwards caller guidance (#17930)
 
     const [taskData] = addTask.mock.calls.at(-1);
     expect(taskData.prompt).toBeUndefined();
-    expect(taskData).not.toHaveProperty('metadata');
+    expect(taskData.metadata).toEqual({ contributionModeAtQueue: 'origin' });
   });
 });
 
@@ -1111,5 +1111,16 @@ describe('CoS task challenge routes', () => {
     const res = await request(buildApp()).post(resolvePath).send({ recheck });
     expect(res.status).toBe(502);
     expect(res.body.code).toBe('RECHECK_FAILED');
+  });
+});
+
+describe('managed-app contribution queue pin', () => {
+  it('captures upstream even when the user omits worktree and PR defaults', async () => {
+    getAppById.mockResolvedValue({ id: 'fixture-app', name: 'Fixture', repoPath: '/fixture/app', contributionMode: 'upstream' });
+    resolveAppContributionTarget.mockResolvedValue({ origin: { repoSpec: 'github.com/fork/repo', repositoryId: 1 }, upstream: { repoSpec: 'github.com/upstream/repo', repositoryId: 2, branch: 'main' } });
+    const res = await request(buildApp()).post('/api/cos/tasks').send({ description: 'Fix a bug', app: 'fixture-app' });
+    expect(res.status).toBe(200);
+    const [task] = addTask.mock.calls.at(-1);
+    expect(task.metadata).toMatchObject({ contributionModeAtQueue: 'upstream', contributionTargetAtQueue: { originRepo: 'github.com/fork/repo', upstreamRepo: 'github.com/upstream/repo', originId: 1, upstreamId: 2, baseBranch: 'main' } });
   });
 });

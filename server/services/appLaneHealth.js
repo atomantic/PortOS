@@ -6,7 +6,7 @@ import { withGlabJson } from '../lib/glabArgs.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { auditLanes, computeLaneHealth, extractProblemFileReferences, extractAuditKeys, revertsFor, HISTORICAL_LANE_LABELS, LANE_HEALTH_WINDOW_DAYS, LANE_REFILE_WINDOW_DAYS } from '../lib/laneHealth.js';
-import { resolveAppWorkTracker } from '../lib/workTracker.js';
+import { resolveAppWorkTracker } from './managedAppWorkTracker.js';
 import { resolveForgeTokenEnv } from './forgeAuth.js';
 import { describeForgeReadFailure, resolveForgeContext, runForgeCli } from './taskDataInputs.js';
 

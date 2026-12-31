@@ -41,6 +41,7 @@ const PAYLOAD_FIELDS = [
   } : null)],
   ['editorCommand', ['editorCommand'], f => trim(f.editorCommand)],
   ['workTracker', ['workTracker'], f => f.workTracker || 'auto'],
+  ['contributionMode', ['contributionMode'], f => f.contributionMode],
   ['forgeAccount', ['forgeAccount'], f => trim(f.forgeAccount)],
   ['defaultPrCompletion', ['defaultPrCompletion'], f => f.defaultPrCompletion],
   ['useAutoMerge', ['useAutoMerge'], f => f.useAutoMerge],

@@ -361,3 +361,11 @@ describe('archived completion policy reads', () => {
     expect(await snapshotHold(agents)).toBe('pr-completion-review-required');
   });
 });
+
+it('retains upstream contribution branches even after later ordinary origin merge policy and mismatched PR', async () => {
+  register('contribution', 'leave-open', '2026-01-01T00:00:00Z', { contributionExecution: { assignedBranch: branch } });
+  await recordBranchCompletionPolicy({ agentId: 'contribution', task: task('leave-open'), repoPath, branch, prUrl: 'https://github.com/upstream/repo/pull/12' });
+  register('later', 'merge-on-green', '2026-01-02T00:00:00Z');
+  runtime.prState = 'MERGED';
+  expect(await readBranchCompletionHold({ repoPath, branch, prUrl, tip: runtime.tip, agents: Object.values(runtime.agents), retirement: true })).toBe('upstream-contribution-handoff');
+});

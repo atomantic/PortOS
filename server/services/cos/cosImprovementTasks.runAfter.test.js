@@ -71,13 +71,14 @@ const at = time => vi.setSystemTime(new Date(`2026-06-${time}:00Z`));
 const daily = hour => ({ type: 'cron', cronExpression: `0 ${hour} * * *`, enabled: true });
 
 /** Every other shipped task type stays disabled, so a tick reads only these. */
-function install(tasks, executions = {}, appTypes = Object.keys(tasks)) {
+function install(tasks, executions = {}, appTypes = Object.keys(tasks), appFields = {}) {
   const disabled = Object.fromEntries(Object.keys(taskSchedule.DEFAULT_TASK_INTERVALS).map(type => [type, { enabled: false }]));
   mkdirSync(dataPath('cos'), { recursive: true });
   writeFileSync(schedulePath(), JSON.stringify({ version: 2, executions, tasks: { ...disabled, ...tasks } }));
   writeFileSync(dataPath('apps.json'), JSON.stringify({ apps: { [APP]: {
     name: 'Example App', repoPath: '/tmp/example-app',
     taskTypeOverrides: Object.fromEntries(appTypes.map(type => [type, { enabled: true }])),
+    ...appFields,
   } } }));
   invalidateCache();
 }
@@ -693,6 +694,65 @@ describe('shared schedule snapshot across a multi-app tick', () => {
 
     const scheduleReads = readJSONFile.mock.calls.filter(([filePath]) => String(filePath).endsWith('task-schedule.json'));
     expect(scheduleReads).toHaveLength(1);
+  });
+});
+
+describe('clocked upstream contributions use single pinned claims', () => {
+  const settings = { parallelClaimBatches: true, swarmCount: 6 };
+  const appFields = {
+    contributionMode: 'upstream',
+    taskTypeOverrides: { 'claim-issue': { enabled: true, taskMetadata: { swarmCount: 4 } } },
+  };
+  const pin = { originId: 10, upstreamId: 20, originRepo: 'github.com/fork/repo', upstreamRepo: 'github.com/upstream/repo', baseBranch: 'main' };
+  const installClaim = () => install({ 'claim-issue': { ...daily(7), taskMetadata: settings } }, {}, ['claim-issue'], appFields);
+  const preparePinned = () => vi.fn(async (taskType, app) => ({ task: {
+    description: 'Claim verified upstream issue 17', metadata: {
+      app: app.id, analysisType: taskType, claimFlow: true, claimTarget: '17',
+      contributionModeAtQueue: 'upstream', contributionTargetAtQueue: pin,
+    },
+  }, pendingPerpetualDispatch: null, skip: null }));
+
+  it('queues one ordinary pinned claim on its cron slot despite stored swarm preferences, without probing the batch lane', async () => {
+    installClaim();
+    const prep = preparePinned();
+    f.prepare = prep;
+    const cpu = vi.spyOn(await import('../../lib/cos/scheduledClaimCpuAdmission.js'), 'scheduledClaimCpuHoldReason').mockReturnValue(null);
+    const tracker = vi.spyOn(await import('../../lib/workTracker.js'), 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github' });
+    const forge = vi.spyOn(await import('../forgeExecOptions.js'), 'resolveForgeExecOptions').mockResolvedValue({ env: {} });
+    const work = vi.spyOn(await import('../perpetualWork.js'), 'detectActionableWork').mockResolvedValue({ actionable: true, candidates: [{ number: 17 }] });
+    try {
+      await tick('01T07:00');
+      expect(prep).toHaveBeenCalledOnce();
+      expect(f.tasks).toEqual([expect.objectContaining({
+        metadata: expect.objectContaining({
+          app: APP, claimTarget: '17', contributionModeAtQueue: 'upstream', contributionTargetAtQueue: pin,
+          scheduledClaimCronAt: '2026-06-01T07:00:00.000Z',
+        }),
+      })]);
+      expect(f.tasks[0].metadata).not.toHaveProperty('swarmCount');
+      expect(f.tasks[0].metadata).not.toHaveProperty('scheduledClaimBatchAt');
+      expect(tracker).not.toHaveBeenCalled();
+      expect(work).not.toHaveBeenCalled();
+      await tick('01T07:10');
+      expect(f.tasks).toHaveLength(1);
+      expect(record('claim-issue')).toMatchObject({ count: 1 });
+      expect(JSON.parse(readFileSync(schedulePath(), 'utf8')).tasks['claim-issue'].taskMetadata).toMatchObject(settings);
+      expect(JSON.parse(readFileSync(dataPath('apps.json'), 'utf8')).apps[APP].taskTypeOverrides['claim-issue'].taskMetadata.swarmCount).toBe(4);
+    } finally {
+      for (const mock of [cpu, tracker, forge, work]) mock.mockRestore();
+    }
+  });
+
+  it('allows idle review to prepare the due upstream single claim instead of deferring to the batch lane', async () => {
+    installClaim();
+    const prep = preparePinned();
+    f.prepare = prep;
+    at('01T07:00');
+    await (await import('../appActivity.js')).updateAppActivity(APP, { activeAgentId: null, lastReviewedAt: null });
+    const result = await generateIdleReviewTask(f.state, { isAppEligible: app => app.id === APP });
+    expect(result.task?.metadata).toMatchObject({ claimTarget: '17', contributionTargetAtQueue: pin });
+    expect(result.task.metadata).not.toHaveProperty('swarmCount');
+    expect(prep).toHaveBeenCalledOnce();
   });
 });
 

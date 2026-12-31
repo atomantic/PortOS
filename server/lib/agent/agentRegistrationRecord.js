@@ -47,6 +47,7 @@ function worktreeProvenance({
     // the completion summary. Stamped, not resolved at render: it is immutable run provenance (re-pointing an app later
     // must not relabel finished runs). Older records carry null, rendered as plain text.
     repoIssueUrl,
+    ...(task.metadata?.contributionExecution ? { contributionExecution: structuredClone(task.metadata.contributionExecution) } : {}),
     worktreeBranch: worktreeInfo?.branchName || null,
     worktreeBaseBranch: worktreeInfo?.baseBranch || null,
     // Keep explicit handoffs after task archival; omitted policy is not a grant.

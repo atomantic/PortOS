@@ -176,6 +176,7 @@ const buildReconcileAssignment = (app, origin, actionable, actions) => {
  */
 export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule, { onlyChanged = false } = {}) {
   if (taskType !== 'branch-reconcile') return { skip: false, block: '' };
+  if (app.contributionMode === 'upstream') return { skip: true, block: '' };
   const { reconcile, filterActionable, limitBranchesForAgent, formatInFlightForPrompt, actionableSignature, describeIdleReconcilePark } = await import('../branchReconcile.js');
   const { formatSupersededForPrompt } = await import('../supersededLedger.js');
   const { recordBranchReconcileOutcome } = await import('../branchReconcileOutcome.js');
