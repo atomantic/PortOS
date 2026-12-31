@@ -1,6 +1,6 @@
-import { stat } from 'node:fs/promises';
+import { lstat, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { execGit } from '../../lib/execGit.js';
 import { isClosedClaimComparisonCurrent, readClosedClaimReplacement } from './forgeShipment.js';
@@ -65,14 +65,35 @@ function externalDetachedRoots(home = homedir()) {
 const isExternalDetached = (path, roots) => !roots.some(root => isPathInsideDir(root.path, path))
   && externalDetachedRoots().some(root => isPathInsideDir(root.path, path));
 
-// Git's non-force removal still deletes ignored files. Permit only conventional
-// regenerable dependency/build caches; never erase ignored data, credentials or
-// arbitrary artifacts outside PortOS's own worktree roots. NUL output preserves
-// unusual filenames and any non-ignored status entry (even a lockfile) holds.
-export function externalDetachedHasWork(status) {
+// Do not confer authority on an arbitrary location via a symlink in a harness
+// path. The physical checkout must be under the home-relative harness root.
+async function externalDetachedLocationSafe(path) {
+  const [home, checkout] = await Promise.all([realpath(homedir()), realpath(path)]).catch(() => []);
+  return Boolean(home && checkout && externalDetachedRoots(home).some(root => isPathInsideDir(root.path, checkout)));
+}
+
+// Non-force Git removal also deletes ignored files, including entire ignored
+// directories. The only ignored entries accepted in an external checkout are
+// dependency symlinks to the corresponding primary checkout's node_modules.
+// Keep real caches, build folders, credentials and every authored change. NUL
+// porcelain prevents unusual filenames from being interpreted as separate rows.
+export async function externalDetachedHasWork(status, repoPath, treePath) {
   if (status === null) return null;
-  return status.split('\0').filter(Boolean).some(entry => !entry.startsWith('!! ')
-    || !/(?:^|\/)(?:node_modules|dist|\.cache|__pycache__)\/?$/.test(entry.slice(3)));
+  for (const entry of status.split('\0').filter(Boolean)) {
+    if (!entry.startsWith('!! ')) return true;
+    const path = entry.slice(3);
+    const parts = path.split('/');
+    if (parts.at(-1) !== 'node_modules' || parts.some(part => !part || part === '.' || part === '..' || part.includes('\\'))) return true;
+    const link = join(treePath, path);
+    const info = await lstat(link).catch(() => null);
+    if (!info?.isSymbolicLink()) return true;
+    const [checkout, parent, target, shared] = await Promise.all([
+      realpath(treePath), realpath(dirname(link)), realpath(link), realpath(join(repoPath, path)),
+    ]).catch(() => []);
+    // No intervening symlink: deleting the entry must not touch another tree.
+    if (!checkout || parent !== dirname(join(checkout, path)) || !target || target !== shared) return true;
+  }
+  return false;
 }
 
 /**
@@ -653,7 +674,7 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
   const skipped = [];
   const held = [];
   const roots = reconcileWorktreeRoots(repoPath);
-  const probe = createProcessCwdProbe();
+  const probe = createProcessCwdProbe({ requireComplete: true });
   const hold = (tree, reason, retryAt) => {
     const managed = reason !== 'worktree-unmanaged-location';
     held.push({ path: tree.path, head: tree.head, reason, managed, ...(retryAt ? { retryAt } : {}) });
@@ -662,6 +683,10 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
   };
   for (const tree of detached) {
     const external = isExternalDetached(tree.path, roots);
+    if (external && !await externalDetachedLocationSafe(tree.path)) {
+      hold(tree, 'worktree-unmanaged-location');
+      continue;
+    }
     const admittedRoots = external ? [...roots, ...externalDetachedRoots()] : roots;
     const decide = (holder, freshProbe) => decideWith(facts => decideDetachedRetirement({
       ownersReadable: claimOwners === undefined || Array.isArray(claimOwners?.agents),
@@ -671,7 +696,7 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
       dirty: () => isWorktreeDirty(tree.path),
       checkoutProcess: () => freshProbe(tree.path),
       idleMs: () => checkoutIdleMs(tree.path),
-      externalDirty: async () => externalDetachedHasWork(await readWorktreeStatus(tree.path, { includeIgnored: true })),
+      externalDirty: async () => externalDetachedHasWork(await readWorktreeStatus(tree.path, { includeIgnored: true }), repoPath, tree.path),
     });
     const step = await decide(tree, probe);
     if (step.hold) {
@@ -685,9 +710,10 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
     const verifyRemoval = async (current, holder) => {
       if (!holder || holder.head !== current.head || holder.branch || holder.locked) return 'worktree-holder-changed';
       if (external) {
+        if (!await externalDetachedLocationSafe(tree.path)) return 'worktree-unmanaged-location';
         // Check again in the claim-ownership section and immediately before
         // Git mutates registration: a foreign session may have resumed.
-        const activity = await decide(holder, probeProcessCwdInside);
+        const activity = await decide(holder, path => probeProcessCwdInside(path, { requireComplete: true }));
         if (activity.hold) return activity.hold.reason;
       }
       return (await decideWith(facts => decideCheckoutRemoval({

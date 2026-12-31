@@ -518,12 +518,13 @@ describe('reconcile — detached-HEAD worktrees (#10825)', () => {
     expect(wt.forceRemoveWorktreeDir).not.toHaveBeenCalled();
   });
 
-  it('preserves ignored data and every non-ignored edit in foreign trees', () => {
-    expect(externalDetachedHasWork(null)).toBeNull();
-    expect(externalDetachedHasWork('!! node_modules\0!! admin/dist/\0')).toBe(false);
-    expect(externalDetachedHasWork('!! config/.env\0')).toBe(true);
-    expect(externalDetachedHasWork(' M package-lock.json\0')).toBe(true);
-    expect(externalDetachedHasWork('?? node_modules\0')).toBe(true);
+  it('preserves ignored data and every non-ignored edit in foreign trees', async () => {
+    expect(await externalDetachedHasWork(null)).toBeNull();
+    expect(await externalDetachedHasWork('')).toBe(false);
+    expect(await externalDetachedHasWork('!! node_modules/\0!! admin/dist/\0')).toBe(true);
+    expect(await externalDetachedHasWork('!! config/.env\0')).toBe(true);
+    expect(await externalDetachedHasWork(' M package-lock.json\0')).toBe(true);
+    expect(await externalDetachedHasWork('?? node_modules\0')).toBe(true);
   });
 
   it('does not remove a tree whose HEAD moved onto a branch after the gather', async () => {

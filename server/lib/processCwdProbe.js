@@ -21,11 +21,11 @@ function parseLsofCwds(stdout) {
 }
 
 /** Every process's working directory, or null when the listing cannot be trusted. */
-async function listProcessCwds({ platform = process.platform, run = promisify(execFile) } = {}) {
+async function listProcessCwds({ platform = process.platform, run = promisify(execFile), requireComplete = false } = {}) {
   if (platform !== 'darwin' && platform !== 'linux') return null;
   // lsof exits non-zero when it merely couldn't read another user's process while still printing what it saw; the listing is judged on content below.
   const out = await run('lsof', ['-a', '-d', 'cwd', '-Fn'], { timeout: LSOF_TIMEOUT_MS, maxBuffer: LSOF_MAX_BUFFER })
-    .then(r => r.stdout, err => err?.stdout ?? null);
+    .then(r => r.stdout, err => (requireComplete || err?.killed || err?.signal || err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') ? null : err?.stdout ?? null);
   const cwds = out == null ? [] : parseLsofCwds(out);
   // This very process always has a cwd, so an empty listing means lsof failed.
   return cwds.length ? cwds : null;
@@ -33,7 +33,7 @@ async function listProcessCwds({ platform = process.platform, run = promisify(ex
 
 /**
  * `probeProcessCwdInside` for a pass that asks about many directories: one process listing, read at the first question, answers them all.
- * @param {{ platform?: string, run?: (file: string, args: string[], opts: object) => Promise<{ stdout: string }> }} [options] test seams
+ * @param {{ platform?: string, requireComplete?: boolean, run?: (file: string, args: string[], opts: object) => Promise<{ stdout: string }> }} [options] test seams
  * @returns {(dir: string) => Promise<boolean|null>}
  */
 export function createProcessCwdProbe(options) {

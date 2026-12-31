@@ -85,6 +85,7 @@ vi.mock('../worktreeManager.js', async () => {
 let worktreeMtimeMs = 0;
 const setWorktreeMtime = (mtimeMs) => { worktreeMtimeMs = mtimeMs; };
 vi.mock('node:fs/promises', () => ({
+  realpath: vi.fn(async path => path),
   lstat: vi.fn(async () => ({ isFile: () => true, dev: 1n, ino: 2n, birthtimeNs: 3n })),
   stat: vi.fn(async () => ({ mtimeMs: worktreeMtimeMs })),
 }));
