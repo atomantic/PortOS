@@ -45,6 +45,12 @@ content. A failed canary blocks the scan and restarts the cooldown. Status
 reads remain observational. If recovery keeps failing, run the existing
 `--install` command to repair and verify the runtime.
 
+A PortOS restart or update signals every child process, including a running
+Prompt Guard helper. A screen cut short that way fails closed with
+`security-guard-interrupted`. It clears no content, does not mark the classifier
+unhealthy and opens no investigation. The next scheduled PR review screens the
+request again; start a review that you ran by hand again.
+
 A previous runner passed the short install canary but failed long PRs with
 `security-guard-process-failed`: the installed tokenizer returned only a prefix
 of the requested overflow windows. The runner now explicitly disables
@@ -52,7 +58,7 @@ truncation while encoding the complete input and slices overlapping windows
 from those tokens, preserving full coverage and the pinned special tokens.
 
 
-For pull request review, PortOS retries a timed-out or failed Prompt Guard worker once per attempt with the same screening scope. A completed low-confidence verdict is not retried automatically. When the author is on the app’s repository-scoped PR Reviewer list, Review Hub shows the held commit and lowest benign score. The list does not waive screening or grant GitHub permissions. Use the pull request’s existing **Review** action to request a fresh screen, or inspect the exact revision independently.
+For pull request review, PortOS retries a timed-out or failed Prompt Guard worker once per attempt with the same screening scope. After a failed worker, that retry runs the recovery canary at once instead of waiting out the cooldown; if the canary fails, the retry is refused. A completed low-confidence verdict is not retried automatically. When the author is on the app’s repository-scoped PR Reviewer list, Review Hub shows the held commit and lowest benign score. The list does not waive screening or grant GitHub permissions. Use the pull request’s existing **Review** action to request a fresh screen, or inspect the exact revision independently.
 ## Deterministic checks
 
 Every screen runs fixed, content-only checks before Prompt Guard

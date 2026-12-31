@@ -83,6 +83,12 @@ describe('review infrastructure diagnosis', () => {
     expect(await getNotifications()).toEqual([]);
   });
 
+  it('opens no investigation for a screen that a PortOS restart cut short', async () => {
+    expect(await reportReviewInfrastructureFailure({ code: 'security-guard-interrupted', task: { metadata: { app: 'app-1' } } })).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(await getNotifications()).toEqual([]);
+  });
+
   it('surfaces a queue failure without claiming an investigation was created', async () => {
     mocks.create.mockRejectedValue(new Error('private diagnostics'));
     await reportReviewInfrastructureFailure({ code: 'public-review-provider-pin-unavailable' });

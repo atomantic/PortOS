@@ -199,7 +199,8 @@ export async function handlePreflightDisposition({
     // for a request it could not read, never contribution content.
     const detail = typeof scan.message === 'string' ? scan.message.replace(/[\r\n]+/g, ' ').trim().slice(0, 400) : '';
     const hint = detail ? ` — ${detail}` : '';
-    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}${hint}`, { appId: app.id, analysisType: 'pr-reviewer' });
+    // A restart is not a fault: the next run screens the request again.
+    emitLog(reason === 'security-guard-interrupted' ? 'info' : 'warn', `Skipping pr-reviewer for ${app.name}: ${reason}${hint}`, { appId: app.id, analysisType: 'pr-reviewer' });
     return { skipped: true, reason, ...(detail ? { detail } : {}) };
   }
 

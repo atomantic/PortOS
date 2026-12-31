@@ -32,6 +32,7 @@ import {
   isTaskOutputPayload as isReviewPayload,
   processTaskOutput as processReviewOutput,
 } from './prReviewer/processOutput.js';
+import { recoverModelAbuseGuard } from './modelAbuseGuard.js';
 import { persistState, readState } from './prReviewer/state.js';
 import { handlePreflightDisposition, HEAD_SHA_RE, notePassedPullRequest, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
 export { buildSecurityScanPipelineOutput } from './prReviewer/scanDisposition.js';
@@ -322,6 +323,8 @@ async function runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFe
   // has to satisfy the same guard and downstream evidence checks.
   if (!scan.ok && RETRYABLE_GUARD_FAILURES.has(scan.code)) {
     await step('security-scan', { detail: 'Abuse Guard did not complete; retrying once' });
+    // A crashed worker closes the guard for a cooldown this retry cannot outlast.
+    await recoverModelAbuseGuard();
     scan = await security.runPrReviewerSecurityScan(scanOptions);
   }
   return scan;

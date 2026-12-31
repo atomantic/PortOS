@@ -179,6 +179,77 @@ describe('Prompt Guard runtime lifecycle', () => {
     await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: true, selfTestFailed: false });
   });
 
+  /** The next classifier child is healthy except for how it ends. */
+  const nextClassifierEnds = (end) => {
+    const healthySpawn = mock.spawn.getMockImplementation();
+    mock.spawn.mockImplementationOnce(() => {
+      const child = healthySpawn();
+      child.stdin.end = () => queueMicrotask(() => end(child));
+      return child;
+    });
+  };
+
+  it('lets a caller that retries once run the recovery canary without waiting out the cooldown', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { runModelAbuseScan, recoverModelAbuseGuard, getModelAbuseGuardStatus } = await import('./modelAbuseGuard.js');
+    const content = 'Update the dialog.';
+    await recoverModelAbuseGuard();
+    expect(mock.spawn).not.toHaveBeenCalled();
+
+    nextClassifierEnds((child) => child.emit('close', 1));
+    await expect(runModelAbuseScan({ content })).resolves.toMatchObject({ ok: false, code: 'security-guard-process-failed' });
+    mock.verdict.complete = false;
+    await recoverModelAbuseGuard();
+    await expect(runModelAbuseScan({ content })).resolves.toMatchObject({ ok: false, passed: false, code: 'security-guard-not-ready' });
+    expect(mock.spawn).toHaveBeenCalledTimes(2);
+
+    mock.verdict.complete = true;
+    await recoverModelAbuseGuard();
+    await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: true, selfTestFailed: false });
+    await expect(runModelAbuseScan({ content })).resolves.toMatchObject({ ok: true, safe: true });
+    expect(mock.spawn).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ['its classifier is signalled', () => nextClassifierEnds((child) => child.emit('close', null, 'SIGINT'))],
+    ['its input pipe breaks', () => nextClassifierEnds((child) => child.stdin.emit('error', new Error('broken pipe')))],
+    ['its package check is signalled', () => {
+      const healthyExecFile = mock.execFile.getMockImplementation();
+      mock.execFile.mockImplementation((...args) => {
+        if (args[1][1].startsWith('import sys;')) return healthyExecFile(...args);
+        args.at(-1)(Object.assign(new Error('Command failed'), { signal: 'SIGINT' }));
+      });
+      return () => mock.execFile.mockImplementation(healthyExecFile);
+    }],
+  ])('fails a scan closed without blaming the runtime when PortOS stops and %s', async (_case, interrupt) => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    errors.mockClear();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { markHostShuttingDown, resetHostShutdownFlagForTests } = await import('../lib/hostShutdown.js');
+    const { runModelAbuseScan, getModelAbuseGuardStatus } = await import('./modelAbuseGuard.js');
+    const restore = interrupt();
+    markHostShuttingDown();
+    await expect(runModelAbuseScan({ content: 'Update the dialog.' })).resolves.toMatchObject({
+      ok: false, passed: false, safe: false, code: 'security-guard-interrupted', message: expect.stringContaining('restart'),
+    });
+    expect(errors).not.toHaveBeenCalled();
+    resetHostShutdownFlagForTests();
+    restore?.();
+    await expect(getModelAbuseGuardStatus()).resolves.toMatchObject({ ready: true, selfTestFailed: false });
+  });
+
+  it('starts no recovery canary while PortOS stops', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { markHostShuttingDown } = await import('../lib/hostShutdown.js');
+    const { runModelAbuseScan, recoverModelAbuseGuard } = await import('./modelAbuseGuard.js');
+    nextClassifierEnds((child) => child.emit('close', null, 'SIGINT'));
+    await expect(runModelAbuseScan({ content: 'Update the dialog.' })).resolves.toMatchObject({ code: 'security-guard-process-failed' });
+    markHostShuttingDown();
+    await recoverModelAbuseGuard();
+    await expect(runModelAbuseScan({ content: 'Update the dialog.' })).resolves.toMatchObject({ ok: false, code: 'security-guard-interrupted' });
+    expect(mock.spawn).toHaveBeenCalledOnce();
+  });
+
   it('rejects a canary that only verifies one window', async () => {
     mock.verdict = { schemaVersion: 1, complete: true, tokenCount: 4, chunks: [{ index: 0, label: 'BENIGN', score: 0.99, tokenStart: 0, tokenEnd: 4 }] };
     const { installModelAbuseGuard } = await import('./modelAbuseGuard.js');

@@ -27,6 +27,7 @@ const securityMock = vi.hoisted(() => ({
 }));
 const guardMock = vi.hoisted(() => ({
   writePublicReviewInputSnapshot: vi.fn(),
+  recoverModelAbuseGuard: vi.fn(async () => {}),
 }));
 const taskStoreMock = vi.hoisted(() => ({
   getCosTasks: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('./cos/cosTaskStore.js', () => taskStoreMock);
 vi.mock('./cos/cosEvents.js', async (importActual) => ({ ...(await importActual()), emitLog: vi.fn() }));
 
 import { PR_ELIGIBILITY_EXAMPLE } from '../lib/prReviewReport.js';
+import { emitLog } from './cos/cosEvents.js';
 import { prompts } from './taskPromptDefaults/catalog/reviews.js';
 import {
   buildSecurityScanPipelineOutput,
@@ -529,6 +531,8 @@ describe('runPrReviewerSecurityPreflight', () => {
     securityMock.runPrReviewerSecurityScan.mockReset();
     securityMock.securityScanFingerprint.mockReset().mockReturnValue('scan-key-1');
     guardMock.writePublicReviewInputSnapshot.mockReset().mockResolvedValue(true);
+    guardMock.recoverModelAbuseGuard.mockClear();
+    emitLog.mockClear();
     taskStoreMock.getCosTasks.mockReset().mockResolvedValue({ tasks: [] });
   });
 
@@ -1062,7 +1066,24 @@ describe('runPrReviewerSecurityPreflight', () => {
       .resolves.toMatchObject({ skipped: false });
     expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(2);
     expect(securityMock.runPrReviewerSecurityScan.mock.calls[0]).toEqual(securityMock.runPrReviewerSecurityScan.mock.calls[1]);
+    // A crashed worker leaves the guard in its cooldown, where a second scan can only be refused.
+    const [firstScan, secondScan] = securityMock.runPrReviewerSecurityScan.mock.invocationCallOrder;
+    const [recovery] = guardMock.recoverModelAbuseGuard.mock.invocationCallOrder;
+    expect(recovery).toBeGreaterThan(firstScan);
+    expect(recovery).toBeLessThan(secondScan);
     expect(reportInfrastructureFailure).not.toHaveBeenCalled();
+  });
+
+  it('skips a screen that a PortOS restart cut short without a retry or a warning', async () => {
+    listed(externalPr(12, HEAD_12));
+    const message = 'PortOS stopped for a restart before this screening finished. Start it again.';
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue({ ok: false, code: 'security-guard-interrupted', message });
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule()))
+      .resolves.toEqual({ skipped: true, reason: 'security-guard-interrupted', detail: message });
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledOnce();
+    expect(guardMock.recoverModelAbuseGuard).not.toHaveBeenCalled();
+    expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('security-guard-interrupted'), expect.anything());
+    expect(emitLog).not.toHaveBeenCalledWith('warn', expect.anything(), expect.anything());
   });
 
   it('stops after one retry and keeps the infrastructure investigation', async () => {
