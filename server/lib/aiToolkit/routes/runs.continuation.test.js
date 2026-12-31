@@ -4,6 +4,7 @@ import { toolkitRouteOptions } from '../../../test/helpers/testRouteOptions.js';
 import { request } from '../../testHelper.js';
 import { errorMiddleware } from '../../errorHandler.js';
 import { createRunsRoutes } from './runs.js';
+import { resolve } from 'node:path';
 
 // Resume/continue on the Code Runner (#22995): the client sends the run id and
 // its new instructions; the server builds the prompt once, for the preview and
@@ -38,7 +39,7 @@ function makeApp({ providers = {}, activeProvider = null } = {}) {
   };
   const app = express();
   app.use(express.json());
-  app.use('/api/runs', createRunsRoutes(runnerService, { ...toolkitRouteOptions, providerService }));
+  app.use('/api/runs', createRunsRoutes(runnerService, { ...toolkitRouteOptions, providerService, screenshotsDir: '/srv/shots' }));
   app.use(errorMiddleware);
   return { app, runnerService };
 }
@@ -65,6 +66,22 @@ describe('Code Runner continuation (#22995)', () => {
       .send({ prompt: 'Try again with the tool installed', providerId: 'p-cli', model: 'model-a', continueFromRunId: 'run-failed' });
     expect(run.status).toBe(202);
     expect(runnerService.createRun.mock.calls[0][0].prompt).toBe(preview.body.prompt);
+    expect(runnerService.executeCliRun.mock.calls[0][0].prompt).toBe(preview.body.prompt);
+  });
+
+  it('previews, counts and sends the screenshots block with a continuation', async () => {
+    const { app, runnerService } = makeApp({ providers: { 'p-cli': { id: 'p-cli', type: 'cli', defaultModel: 'model-a' } } });
+    // The real createRun applies the finalizer; this stand-in does the same.
+    runnerService.createRun.mockImplementation(async ({ prompt, finalizePrompt }) => {
+      const provider = { id: 'p-cli', type: 'cli', defaultModel: 'model-a' };
+      return { runId: 'run-new', provider, prompt: finalizePrompt(provider, 'model-a'), metadata: {}, timeout: 60_000 };
+    });
+    const body = { prompt: 'Look again', providerId: 'p-cli', screenshots: ['grab.png'] };
+    const preview = await request(app).post('/api/runs/run-failed/continuation-preview').send(body);
+    expect(preview.body.parts.at(-1)).toMatchObject({ id: 'screenshots' });
+    expect(preview.body.prompt).toContain(resolve('/srv/shots', 'grab.png'));
+    expect(preview.body.chars).toBe(preview.body.prompt.length);
+    await request(app).post('/api/runs').send({ ...body, continueFromRunId: 'run-failed' });
     expect(runnerService.executeCliRun.mock.calls[0][0].prompt).toBe(preview.body.prompt);
   });
 

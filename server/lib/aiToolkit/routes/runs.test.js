@@ -1,8 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../../http/index.js';
 import { toolkitRouteOptions } from '../../../test/helpers/testRouteOptions.js';
 import { request } from '../../testHelper.js';
 import { createRunsRoutes } from './runs.js';
+import { createRunnerService } from '../runner.js';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { errorMiddleware } from '../../errorHandler.js';
 import { buildCliArgs } from '../../cliProviderArgs.js';
 
@@ -329,5 +333,147 @@ describe('POST /api/runs — selected-app-without-a-path guard (#3180)', () => {
     });
     expect(res.status).toBeLessThan(400);
     expect(runnerService.createRun).toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/runs — screenshots reach the provider that runs (#28076)', () => {
+  // The real createRun over a temp runs dir, so "stored equals sent" is read
+  // from disk rather than asserted against a mock.
+  const PROVIDERS = {
+    'p-cli': { id: 'p-cli', name: 'CLI', type: 'cli', enabled: true, defaultModel: 'm' },
+    'p-tui': { id: 'p-tui', name: 'TUI', type: 'tui', enabled: true, defaultModel: 'm' },
+    'p-api': { id: 'p-api', name: 'API', type: 'api', enabled: true, defaultModel: 'm' },
+  };
+  // A relative directory, to prove the listed path is made absolute.
+  const screenshotsDir = './data/screenshots';
+  const block = `Screenshots (image files that are part of this request):\n- \`${resolve(screenshotsDir, 'grab.png')}\``;
+  let dataDir;
+
+  beforeEach(async () => { dataDir = await mkdtemp(join(tmpdir(), 'runs-screenshots-')); });
+  afterEach(async () => { await rm(dataDir, { recursive: true, force: true }); });
+
+  function makeRealApp({ fallback = null, dir = screenshotsDir } = {}) {
+    const providerService = {
+      getProviderById: async id => PROVIDERS[id] ?? null,
+      getActiveProvider: async () => PROVIDERS['p-cli'],
+      getAllProviders: async () => ({ providers: Object.values(PROVIDERS), activeProvider: 'p-cli' }),
+    };
+    const providerStatusService = fallback && {
+      isAvailable: id => id !== fallback.from,
+      getStatus: () => ({ reason: 'usage-limit' }),
+      getTimeUntilRecovery: () => null,
+      getFallbackProvider: () => ({ provider: PROVIDERS[fallback.to], source: 'test' }),
+    };
+    const runner = createRunnerService({ dataDir, providerService, providerStatusService, hooks: {} });
+    Object.assign(runner, { executeApiRun: vi.fn(), executeCliRun: vi.fn(), executeTuiRun: vi.fn() });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/runs', createRunsRoutes(runner, { ...toolkitRouteOptions, providerService, screenshotsDir: dir }));
+    app.use(errorMiddleware);
+    return { app, runner };
+  }
+
+  const send = (app, overrides = {}) => request(app).post('/api/runs').send({
+    providerId: 'p-cli', prompt: 'What is in the picture?', screenshots: ['/api/screenshots/grab.png'],
+    workspaceName: 'ws', workspacePath: '/srv/repos/ws', ...overrides,
+  });
+  const stored = async (runId) => ({
+    prompt: await readFile(join(dataDir, 'runs', runId, 'prompt.txt'), 'utf8'),
+    metadata: JSON.parse(await readFile(join(dataDir, 'runs', runId, 'metadata.json'), 'utf8')),
+  });
+
+  it.each([['cli', 'executeCliRun'], ['tui', 'executeTuiRun']])('names the stored file for a %s run, in the chosen workspace', async (type, execute) => {
+    const { app, runner } = makeRealApp();
+    const res = await send(app, { providerId: `p-${type}` });
+    expect(res.status).toBe(202);
+    const sent = runner[execute].mock.calls[0][0];
+    expect(sent.prompt).toBe(`What is in the picture?\n\n${block}`);
+    expect(sent.workspacePath).toBe('/srv/repos/ws');
+    // Passing the images themselves would leave the workspace (vision path).
+    expect(sent).not.toHaveProperty('screenshots');
+    const record = await stored(res.body.runId);
+    expect(record.prompt).toBe(sent.prompt);
+    expect(record.metadata.promptLength).toBe(sent.prompt.length);
+  });
+
+  it('sends an API run the image and leaves its prompt alone', async () => {
+    const { app, runner } = makeRealApp();
+    const res = await send(app, { providerId: 'p-api' });
+    const sent = runner.executeApiRun.mock.calls[0][0];
+    expect(sent.screenshots).toEqual(['grab.png']);
+    expect(sent.prompt).toBe('What is in the picture?');
+    expect((await stored(res.body.runId)).prompt).toBe(sent.prompt);
+  });
+
+  it('sends exactly the typed text when there are no screenshots', async () => {
+    const { app, runner } = makeRealApp();
+    const res = await send(app, { screenshots: [] });
+    expect(runner.executeCliRun.mock.calls[0][0].prompt).toBe('What is in the picture?');
+    expect((await stored(res.body.runId)).prompt).toBe('What is in the picture?');
+  });
+
+  it('lists the file when a benched API provider falls back to a CLI one', async () => {
+    const { app, runner } = makeRealApp({ fallback: { from: 'p-api', to: 'p-cli' } });
+    const res = await send(app, { providerId: 'p-api' });
+    expect(runner.executeApiRun).not.toHaveBeenCalled();
+    const sent = runner.executeCliRun.mock.calls[0][0].prompt;
+    expect(sent).toContain(block);
+    expect((await stored(res.body.runId)).prompt).toBe(sent);
+  });
+
+  it('adds no path when a benched CLI provider falls back to an API one', async () => {
+    const { app, runner } = makeRealApp({ fallback: { from: 'p-cli', to: 'p-api' } });
+    const res = await send(app);
+    expect(runner.executeCliRun).not.toHaveBeenCalled();
+    const sent = runner.executeApiRun.mock.calls[0][0];
+    expect(sent.prompt).toBe('What is in the picture?');
+    expect(sent.screenshots).toEqual(['grab.png']);
+    expect((await stored(res.body.runId)).prompt).toBe(sent.prompt);
+  });
+
+  it('previews exactly the prompt the run sends, and nothing extra for an API provider', async () => {
+    const { app, runner } = makeRealApp();
+    const body = { prompt: 'What is in the picture?', screenshots: ['grab.png'] };
+    const preview = await request(app).post('/api/runs/prompt-preview').send(body);
+    expect(preview.status).toBe(200);
+    expect(preview.body.parts.map(p => p.id)).toEqual(['instructions', 'screenshots']);
+    expect(preview.body.chars).toBe(preview.body.prompt.length);
+    await send(app, { providerId: undefined });
+    expect(runner.executeCliRun.mock.calls[0][0].prompt).toBe(preview.body.prompt);
+
+    const api = await request(app).post('/api/runs/prompt-preview').send({ ...body, providerId: 'p-api' });
+    expect(api.body.prompt).toBe('What is in the picture?');
+    expect(api.body.parts.map(p => p.id)).toEqual(['instructions']);
+  });
+
+  it.each(['/api/runs', '/api/runs/prompt-preview'])('refuses a non-image entry on %s', async (path) => {
+    const { app, runner } = makeRealApp();
+    const res = await request(app).post(path).send({ prompt: 'x', screenshots: ['../../../etc/passwd'] });
+    expect(res.status).toBe(400);
+    expect(runner.executeCliRun).not.toHaveBeenCalled();
+  });
+
+  it('refuses, rather than dropping the screenshots, when no directory is injected', async () => {
+    const { app, runner } = makeRealApp({ dir: null });
+    const res = await send(app);
+    expect(res.status).toBe(500);
+    expect(res.body.code).toBe('SCREENSHOTS_DIR_UNCONFIGURED');
+    expect(runner.executeCliRun).not.toHaveBeenCalled();
+  });
+
+  it('counts the added block against the model limit and creates no run over it', async () => {
+    PROVIDERS['p-small'] = { id: 'p-small', name: 'Small', type: 'cli', enabled: true, defaultModel: 'small', contextWindow: 1_000 };
+    const { app, runner } = makeRealApp();
+    const probe = await request(app).post('/api/runs/prompt-preview').send({ prompt: 'x', providerId: 'p-small', screenshots: ['grab.png'] });
+    // The typed text fits on its own; the block pushes it over.
+    const prompt = 'x'.repeat(probe.body.limit.maxChars);
+    const preview = await request(app).post('/api/runs/prompt-preview').send({ prompt, providerId: 'p-small', screenshots: ['grab.png'] });
+    expect(preview.body.overLimit).toBe(true);
+    const res = await send(app, { providerId: 'p-small', prompt });
+    expect(res.status).toBe(422);
+    expect(runner.executeCliRun).not.toHaveBeenCalled();
+    // Refused before anything was written: not even the runs directory exists.
+    await expect(readdir(join(dataDir, 'runs'))).rejects.toMatchObject({ code: 'ENOENT' });
+    delete PROVIDERS['p-small'];
   });
 });

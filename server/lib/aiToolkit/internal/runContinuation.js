@@ -1,7 +1,4 @@
-/** Build the prompt that continues or resumes a stored run, split into labelled parts with counts and the model's limit. */
-
-import { assertContentFitsWindow, manuscriptContentBudgetChars } from '../../contextBudget.js';
-import { knownContextWindow } from '../providerStatus.js';
+/** Build the prompt that continues or resumes a stored run, split into labelled parts with counts. */
 
 // One builder serves both the preview route and the run it previews, so the
 // text shown is the text sent. Parts keep their order; the prompt is their join.
@@ -42,30 +39,4 @@ export async function loadContinuation(runnerService, runId, instructions, { Ser
   const previousOutput = await Promise.resolve(runnerService.getRunOutput(runId))
     .catch(err => { if (err?.code === 'ENOENT') return ''; throw err; });
   return buildContinuationPrompt({ run, previousPrompt, previousOutput: previousOutput ?? '', instructions });
-}
-
-/**
- * The character budget the selected provider/model allows for one prompt, or
- * null when its context window is unknown (unknown is unconstrained). A blank
- * provider resolves to the active provider, as run creation does.
- */
-export async function continuationLimit(providerService, { providerId, model }) {
-  if (!providerService) return null;
-  const provider = providerId ? await providerService.getProviderById(providerId) : await providerService.getActiveProvider();
-  if (!provider) return null;
-  const effectiveModel = model || provider.defaultModel || null;
-  const contextWindow = knownContextWindow(provider, effectiveModel);
-  if (!contextWindow) return null;
-  return {
-    maxChars: manuscriptContentBudgetChars({ contextWindow }),
-    contextWindow,
-    providerId: provider.id,
-    model: effectiveModel,
-  };
-}
-
-/** Refuse a continuation over the limit with its count; nothing is cut. */
-export function assertContinuationFits(built, limit) {
-  if (!limit) return;
-  assertContentFitsWindow(built.prompt, { contentMax: limit.maxChars, model: limit.model, label: 'The continuation prompt' });
 }

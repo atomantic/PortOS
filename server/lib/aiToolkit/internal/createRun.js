@@ -40,6 +40,10 @@ export function createRunFactory({
       executionOptions,
       requestCapabilities = null,
       screenshots = [],
+      // Pure `(provider, model) => sentPrompt` for additions that depend on
+      // the provider that actually runs, after any fallback swap. The result is
+      // what gets stored and returned as `prompt`; a throw creates no run.
+      finalizePrompt = null,
       allowFallback = true,
       // The exact record a routing-free caller will execute. The run is
       // recorded against it as given: no store lookup, no availability swap
@@ -140,14 +144,6 @@ export function createRunFactory({
       throw new Error('Provider is disabled');
     }
 
-    await ensureRunsDir();
-
-    const redactContent = persistContent === false;
-    const writeOpts = redactContent ? { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE } : undefined;
-    const runId = randomUUID();
-    const runDir = join(runsPath, runId);
-    await mkdir(runDir, redactContent ? { mode: PRIVATE_RUN_DIR_MODE } : undefined);
-
     // On fallback, the requested `model` was resolved against the PRIMARY
     // provider and almost never exists on the fallback — use the configured
     // fallback model (or the fallback provider's own default) instead of
@@ -156,7 +152,17 @@ export function createRunFactory({
       ? (fallbackModelHint || provider.defaultModel || null)
       : (model || provider.defaultModel || null);
 
-    const storedPrompt = redactContent ? REDACTED_RUN_CONTENT : redactStoredPrompt(prompt);
+    const sentPrompt = finalizePrompt ? finalizePrompt(provider, recordModel) : prompt;
+
+    await ensureRunsDir();
+
+    const redactContent = persistContent === false;
+    const writeOpts = redactContent ? { mode: PRIVATE_RUN_FILE_MODE, dirMode: PRIVATE_RUN_DIR_MODE } : undefined;
+    const runId = randomUUID();
+    const runDir = join(runsPath, runId);
+    await mkdir(runDir, redactContent ? { mode: PRIVATE_RUN_DIR_MODE } : undefined);
+
+    const storedPrompt = redactContent ? REDACTED_RUN_CONTENT : redactStoredPrompt(sentPrompt);
     const metadata = {
       id: runId,
       type: 'ai',
@@ -175,7 +181,7 @@ export function createRunFactory({
       prompt: storedPrompt.substring(0, 500),
       // Full prompt size (chars) — `prompt` above is truncated for display.
       // Hosts use this to estimate input-token usage on completion.
-      promptLength: prompt.length,
+      promptLength: sentPrompt.length,
       startTime: new Date().toISOString(),
       endTime: null,
       duration: null,
@@ -207,6 +213,6 @@ export function createRunFactory({
 
     // Dispatchers use the selected fallback step's model and effort above
     // the fallback provider's own defaults.
-    return { runId, runDir, provider, metadata, timeout: effectiveTimeout, usedFallback, fallbackModel: fallbackModelHint, fallbackEffort };
+    return { runId, runDir, prompt: sentPrompt, provider, metadata, timeout: effectiveTimeout, usedFallback, fallbackModel: fallbackModelHint, fallbackEffort };
   };
 }
