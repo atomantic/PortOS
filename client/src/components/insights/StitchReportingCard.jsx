@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
   getStitchReporting, getStitchWorkspaces, saveCredential, saveStitchWorkspace, saveStitchReportingEnabled, sendStitchReport, startStitchLogin,
 } from '../../services/apiSystem.js';
 import { timeAgo } from '../../lib/formatters';
+import useListResource from '../../hooks/useListResource.js';
+import ListLoadError from '../ui/ListLoadError.jsx';
 
 const AUTH_LABEL = {
   cli: 'Signed in to Stitch with Google.',
@@ -14,23 +16,43 @@ const AUTH_LABEL = {
 
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text';
 
+// Stable fetcher for useListResource — the hook re-runs on identity change.
+const fetchStitchWorkspaces = () => getStitchWorkspaces({ silent: true })
+  .then(({ workspaces: list } = {}) => {
+    if (!Array.isArray(list)) throw new Error('Stitch returned an incomplete workspace list. Try again.');
+    return list;
+  });
+
 // Optional outbound reporting: sign-in, workspace and sending in one place.
 // Shown only as a pointer while the instance feature is off.
 export default function StitchReportingCard() {
   const [status, setStatus] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
   const [reportConfigOpen, setReportConfigOpen] = useState(false);
   const [connectionCheck, setConnectionCheck] = useState(null);
-  const [workspaces, setWorkspaces] = useState(null);
   const [manualId, setManualId] = useState('');
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
 
   const signedIn = (status?.auth?.source || 'none') !== 'none';
+  const showReportConfig = reportConfigOpen || Boolean(status?.workspaceId);
 
-  const refresh = useCallback(() => getStitchReporting({ silent: true })
-    .then((next) => setStatus(next))
-    .catch(() => setStatus((current) => current || { enabled: false, unreadable: true })), []);
+  const refresh = useCallback(() => {
+    if (refreshingRef.current) return Promise.resolve();
+    refreshingRef.current = true;
+    setRefreshing(true);
+    return getStitchReporting({ silent: true })
+      .then((next) => setStatus(next))
+      .catch((err) => setStatus((current) => (current && !current.unreadable
+        ? current
+        : { enabled: false, unreadable: true, error: err instanceof Error ? err : null })))
+      .finally(() => {
+        refreshingRef.current = false;
+        setRefreshing(false);
+      });
+  }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -42,25 +64,38 @@ export default function StitchReportingCard() {
     return () => window.removeEventListener('focus', onFocus);
   }, [status?.enabled, signedIn, refresh]);
 
-  // Once signed in, list the workspaces. A lone workspace is only preselected:
-  // where this install's metrics go is the owner's explicit choice.
-  useEffect(() => {
-    if (!status?.enabled || !signedIn || (!reportConfigOpen && !status?.workspaceId)) return undefined;
-    let live = true;
-    getStitchWorkspaces({ silent: true })
-      .then(({ workspaces: list }) => {
-        if (!live) return;
-        setWorkspaces(list);
-      })
-      .catch((err) => { if (live) { setWorkspaces([]); setError(err?.message || 'Could not list Stitch workspaces'); } });
-    return () => { live = false; };
-  }, [status?.enabled, signedIn, reportConfigOpen, status?.workspaceId]);
+  // Once signed in and reporting configuration is open, list the workspaces.
+  // A lone workspace is only preselected: where this install's metrics go is the owner's explicit choice.
+  const {
+    items: listed,
+    state: workspacesState,
+    error: workspacesError,
+    retry: retryWorkspaces,
+    setItems: setWorkspaces,
+  } = useListResource(fetchStitchWorkspaces, {
+    enabled: Boolean(status?.enabled && signedIn && showReportConfig),
+  });
 
   if (!status) return null;
+  if (status.unreadable) {
+    return (
+      <div className="space-y-1.5">
+        <ListLoadError
+          what="Stitch status"
+          error={status.error}
+          onRetry={refresh}
+          retrying={refreshing}
+        />
+        <p className="text-xs text-port-text-muted">
+          <Link to="/settings/features" className="text-port-accent hover:underline">Features</Link>
+        </p>
+      </div>
+    );
+  }
   if (!status.enabled) {
     return (
       <p className="text-xs text-port-text-muted">
-        {status.unreadable ? 'Stitch status could not be read.' : 'Stitch is off on this install.'}{' '}
+        Stitch is off on this install.{' '}
         <Link to="/settings/features" className="text-port-accent hover:underline">Features</Link>
       </p>
     );
@@ -70,8 +105,14 @@ export default function StitchReportingCard() {
     setBusy(label);
     setError(null);
     return action()
-      .then((next) => { if (next) setStatus((current) => ({ ...current, ...next })); })
-      .catch((err) => setError(err?.message || 'Request failed'))
+      .then((next) => {
+        if (next) setStatus((current) => ({ ...current, ...next }));
+        return true;
+      })
+      .catch((err) => {
+        setError(err?.message || 'Request failed');
+        return false;
+      })
       .finally(() => setBusy(null));
   };
 
@@ -92,6 +133,7 @@ export default function StitchReportingCard() {
     setConnectionCheck(null);
     return run('connection', () => getStitchWorkspaces({ silent: true }).then(({ workspaces: list, complete }) => {
       if (!Array.isArray(list)) throw new Error('Stitch returned an incomplete workspace list. Try again.');
+      if (showReportConfig) setWorkspaces(list);
       setConnectionCheck({ authSource: status.auth.source, complete: complete === true });
       return null;
     }).catch(err => {
@@ -106,13 +148,11 @@ export default function StitchReportingCard() {
   };
 
   const chooseWorkspace = (id) => run('workspace', () => saveStitchWorkspace(id || null, { silent: true }));
-  const listed = workspaces || [];
   const savedListed = listed.some((item) => item.id === status.workspaceId);
   const preselected = !status.workspaceId && listed.length === 1 ? listed[0].id : '';
   const picked = choice || status.workspaceId || preselected;
   const unsavedChoice = Boolean(picked) && picked !== status.workspaceId;
-  const showReportConfig = reportConfigOpen || Boolean(status.workspaceId);
-  const showManual = signedIn && workspaces !== null && listed.length === 0;
+  const showManual = signedIn && workspacesState === 'ready' && listed.length === 0;
 
   return (
     <div className="space-y-2 rounded-lg border border-port-border bg-port-card p-3">
@@ -152,8 +192,16 @@ export default function StitchReportingCard() {
         <h3 className="text-sm font-semibold text-port-text">Daily PortOS Metrics reporting (optional)</h3>
         <p className="text-xs text-port-text-muted">Send aggregate PortOS Metrics, including Brain Training activity, counts and score trends, to a chosen Stitch workspace. Off by default; not required for Stitch automation. Changing the destination turns reporting off until enabled again.</p>
         {!showReportConfig && <button type="button" className="port-btn port-btn-secondary" onClick={() => setReportConfigOpen(true)}>Configure metrics reporting</button>}
-      {showReportConfig && signedIn && workspaces === null && <p className="text-xs text-port-text-muted">Finding your Stitch workspaces…</p>}
-      {showReportConfig && signedIn && listed.length > 0 && (
+      {showReportConfig && signedIn && workspacesState === 'loading' && <p className="text-xs text-port-text-muted">Finding your Stitch workspaces…</p>}
+      {showReportConfig && signedIn && workspacesState === 'error' && (
+        <ListLoadError
+          what="Stitch workspaces"
+          error={workspacesError}
+          onRetry={retryWorkspaces}
+          retrying={workspacesState === 'loading'}
+        />
+      )}
+      {showReportConfig && signedIn && workspacesState === 'ready' && listed.length > 0 && (
         <div>
           <label htmlFor="stitch-workspace" className="block text-xs text-port-text-muted">Stitch Loop workspace</label>
           <div className="flex flex-wrap items-center gap-2">
@@ -164,7 +212,7 @@ export default function StitchReportingCard() {
               {status.workspaceId && !savedListed && <option value={status.workspaceId}>{status.workspaceId}</option>}
             </select>
             <button type="button" className="port-btn port-btn-secondary" disabled={!picked || picked === status.workspaceId || busy !== null}
-              onClick={() => chooseWorkspace(picked).then(() => setChoice(''))}>
+              onClick={() => chooseWorkspace(picked).then((ok) => { if (ok) setChoice(''); })}>
               Save reporting workspace
             </button>
           </div>
@@ -178,13 +226,18 @@ export default function StitchReportingCard() {
               className={fieldClass} autoComplete="off" spellCheck={false} />
           </div>
           <button type="button" className="port-btn port-btn-secondary" disabled={!manualId.trim() || busy !== null}
-            onClick={() => chooseWorkspace(manualId.trim()).then(() => setManualId(''))}>
+            onClick={() => chooseWorkspace(manualId.trim()).then((ok) => { if (ok) setManualId(''); })}>
             Save
           </button>
         </div>
       )}
 
       {showReportConfig && <>
+      {!signedIn && (
+        <p className="text-xs text-port-text-muted">
+          Sign in to Stitch above to choose a workspace, enable daily reporting, or send a report.
+        </p>
+      )}
       <label className="flex items-center gap-2 text-sm text-port-text">
         <input type="checkbox" checked={status.reportingEnabled === true} disabled={busy !== null || (!status.reportingEnabled && (!status.workspaceId || !signedIn || unsavedChoice))}
           onChange={event => run('reporting', () => saveStitchReportingEnabled(event.target.checked, status.workspaceId, { silent: true }))} /> Enable daily metrics reporting

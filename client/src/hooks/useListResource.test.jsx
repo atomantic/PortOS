@@ -62,4 +62,22 @@ describe('useListResource', () => {
     rerender({ enabled: true });
     await waitFor(() => expect(result.current).toMatchObject({ state: 'ready', items: [1] }));
   });
+
+  it('recovers from error state and supersedes an in-flight load when setItems replaces the list', async () => {
+    const answers = [];
+    const fetcher = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((resolve, reject) => answers.push({ resolve, reject })));
+    const { result } = renderHook(() => useListResource(fetcher));
+    await waitFor(() => expect(result.current.state).toBe('error'));
+
+    act(() => { result.current.setItems([{ id: 'hydrated' }]); });
+    expect(result.current).toMatchObject({ state: 'ready', error: null, items: [{ id: 'hydrated' }] });
+
+    act(() => { result.current.retry(); });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    act(() => { result.current.setItems([{ id: 'fresh' }]); });
+    await act(async () => { answers[0].reject(new Error('late failure')); });
+    expect(result.current).toMatchObject({ state: 'ready', error: null, items: [{ id: 'fresh' }] });
+  });
 });

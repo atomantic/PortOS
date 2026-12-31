@@ -66,15 +66,18 @@ export default function useListResource(fetcher, { enabled = true, retainOnRetry
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   // A local mutation landing while a retained reload is in flight would otherwise be
   // overwritten by that reload's older answer: drop it and read again from the mutation.
+  // A direct array replacement (hydrating from another fetch) marks the resource ready
+  // and supersedes any in-flight load.
   const setItems = useCallback((update) => {
+    const isReplacement = typeof update !== 'function';
     const reloading = retainOnRetry && resourceRef.current.state === 'loading';
-    if (reloading) generation.current += 1;
+    if (reloading || (isReplacement && resourceRef.current.state === 'loading')) generation.current += 1;
     setResource((prev) => ({
       ...prev,
-      ...(reloading ? { state: 'ready', error: null } : {}),
-      items: typeof update === 'function' ? update(prev.items) : update,
+      ...(reloading || isReplacement ? { state: 'ready', error: null } : {}),
+      items: isReplacement ? (Array.isArray(update) ? update : []) : update(prev.items),
     }));
-    if (reloading) setAttempt((n) => n + 1);
+    if (reloading && !isReplacement) setAttempt((n) => n + 1);
   }, [retainOnRetry]);
 
   return { ...resource, retry, setItems };

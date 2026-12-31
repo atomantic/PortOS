@@ -165,3 +165,123 @@ it('shows connection errors and permits retry without changing reporting or cred
   expect(saveStitchReportingEnabled).not.toHaveBeenCalled();
   expect(sendStitchReport).not.toHaveBeenCalled();
 });
+
+it('retains the selected dropdown workspace when saving fails so the user can retry immediately', async () => {
+  getStitchReporting.mockResolvedValue(status());
+  getStitchWorkspaces.mockResolvedValue({ workspaces: [{ id: 'ws-1', label: 'PortOS' }, { id: 'ws-2', label: 'Other' }] });
+  saveStitchWorkspace
+    .mockRejectedValueOnce(new Error('Temporary save failure'))
+    .mockResolvedValueOnce(status({ workspaceId: 'ws-2' }));
+  renderCard();
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure metrics reporting' }));
+  const picker = await screen.findByLabelText('Stitch Loop workspace');
+  fireEvent.change(picker, { target: { value: 'ws-2' } });
+  const saveButton = screen.getByRole('button', { name: 'Save reporting workspace' });
+  fireEvent.click(saveButton);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Temporary save failure');
+  expect(picker).toHaveValue('ws-2');
+  expect(saveButton).not.toBeDisabled();
+
+  fireEvent.click(saveButton);
+  await waitFor(() => expect(saveStitchWorkspace).toHaveBeenCalledTimes(2));
+  expect(saveStitchWorkspace).toHaveBeenLastCalledWith('ws-2', { silent: true });
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(screen.getByRole('checkbox', { name: 'Enable daily metrics reporting' })).not.toBeDisabled();
+});
+
+it('retains the manually typed workspace id when saving fails and clears it after retry succeeds', async () => {
+  getStitchReporting.mockResolvedValue(status());
+  getStitchWorkspaces.mockResolvedValue({ workspaces: [] });
+  saveStitchWorkspace
+    .mockRejectedValueOnce(new Error('Could not save workspace id'))
+    .mockResolvedValueOnce(status({ workspaceId: 'typed-99' }));
+  renderCard();
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure metrics reporting' }));
+  const field = await screen.findByLabelText('Stitch Loop workspace id');
+  fireEvent.change(field, { target: { value: ' typed-99 ' } });
+  const saveButton = screen.getByRole('button', { name: 'Save' });
+  fireEvent.click(saveButton);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save workspace id');
+  expect(field).toHaveValue(' typed-99 ');
+  expect(saveButton).not.toBeDisabled();
+
+  fireEvent.click(saveButton);
+  await waitFor(() => expect(saveStitchWorkspace).toHaveBeenCalledTimes(2));
+  expect(saveStitchWorkspace).toHaveBeenLastCalledWith('typed-99', { silent: true });
+  await waitFor(() => expect(field).toHaveValue(''));
+});
+
+it('renders a retryable ListLoadError and Features link when status cannot be read, ignoring duplicate retry clicks', async () => {
+  let resolveRetry;
+  getStitchReporting
+    .mockRejectedValueOnce(new Error('Backend unavailable'))
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+  renderCard();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load Stitch status — Backend unavailable');
+  expect(screen.getByRole('link', { name: 'Features' }).getAttribute('href')).toBe('/settings/features');
+
+  const retryButton = screen.getByRole('button', { name: 'Retry' });
+  fireEvent.click(retryButton);
+  expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Retrying…' })).toHaveAttribute('aria-busy', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Retrying…' }));
+  expect(getStitchReporting).toHaveBeenCalledTimes(2);
+
+  resolveRetry(status());
+  expect(await screen.findByText('Signed in to Stitch with Google.')).toBeInTheDocument();
+});
+
+it('renders ListLoadError when workspace fetch fails and recovers via Retry without showing the empty-list fallback', async () => {
+  getStitchReporting.mockResolvedValue(status());
+  getStitchWorkspaces
+    .mockRejectedValueOnce(new Error('Workspace service timed out'))
+    .mockResolvedValueOnce({ workspaces: [{ id: 'ws-1', label: 'PortOS' }] });
+  renderCard();
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure metrics reporting' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Stitch workspaces — Workspace service timed out');
+  expect(screen.queryByLabelText('Stitch Loop workspace id')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  const picker = await screen.findByLabelText('Stitch Loop workspace');
+  expect(picker).toHaveValue('ws-1');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(saveStitchWorkspace).not.toHaveBeenCalled();
+});
+
+it('recovers from an earlier workspace fetch failure when Prepare / check Stitch connection succeeds', async () => {
+  getStitchReporting.mockResolvedValue(status());
+  getStitchWorkspaces
+    .mockRejectedValueOnce(new Error('Initial workspace fetch failed'))
+    .mockResolvedValueOnce({ workspaces: [{ id: 'ws-1', label: 'PortOS' }], complete: true });
+  renderCard();
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure metrics reporting' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Stitch workspaces — Initial workspace fetch failed');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare / check Stitch connection' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Workspace request succeeded');
+  expect(await screen.findByLabelText('Stitch Loop workspace')).toHaveValue('ws-1');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('explains sign-in is required when configuring reporting while signed out, while still allowing disabling enabled reporting', async () => {
+  getStitchReporting.mockResolvedValue(status({ auth: { source: 'none' } }));
+  const { unmount } = renderCard();
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure metrics reporting' }));
+  expect(screen.getByText(/Sign in to Stitch above to choose a workspace, enable daily reporting, or send a report/)).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Enable daily metrics reporting' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
+  expect(getStitchWorkspaces).not.toHaveBeenCalled();
+  unmount();
+
+  getStitchReporting.mockResolvedValue(status({ auth: { source: 'none' }, workspaceId: 'ws-1', reportingEnabled: true }));
+  saveStitchReportingEnabled.mockResolvedValue(status({ auth: { source: 'none' }, workspaceId: 'ws-1', reportingEnabled: false }));
+  renderCard();
+  const toggle = await screen.findByRole('checkbox', { name: 'Enable daily metrics reporting' });
+  expect(screen.getByText(/Sign in to Stitch above to choose a workspace, enable daily reporting, or send a report/)).toBeInTheDocument();
+  expect(toggle).not.toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Send now' })).toBeDisabled();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(saveStitchReportingEnabled).toHaveBeenCalledWith(false, 'ws-1', { silent: true }));
+  await waitFor(() => expect(toggle).not.toBeChecked());
+});
