@@ -158,9 +158,10 @@ export const removeBodyEntry = (id, options = {}) => request(`/meatspace/body/${
   ...options
 });
 export const getBloodPressure = (options = {}) => request('/meatspace/blood-pressure', options);
-export const addBloodPressure = (data) => request('/meatspace/blood-pressure', {
+export const addBloodPressure = (data, options = {}) => request('/meatspace/blood-pressure', {
   method: 'POST',
-  body: JSON.stringify(data)
+  body: JSON.stringify(data),
+  ...options
 });
 export const removeBloodPressure = (date, options = {}) => request(`/meatspace/blood-pressure/${encodeURIComponent(date)}`, {
   method: 'DELETE',

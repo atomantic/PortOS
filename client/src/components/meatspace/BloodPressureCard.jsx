@@ -2,18 +2,19 @@ import { useState } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine
 } from '../ui/charts';
-import { HeartPulse, Plus, X, Check, TrendingUp, TrendingDown, Trash2 } from '../icons';
+import { HeartPulse, Plus, X, Check, TrendingUp, TrendingDown } from '../icons';
 import { getBloodPressure, addBloodPressure, removeBloodPressure } from '../../services/apiMeatspace.js';
 import BrailleSpinner from '../BrailleSpinner';
 import LoadFailureNotice, { RefreshFailureNotice } from './LoadFailureNotice';
 import { useMeatspaceResource } from './useMeatspaceResource';
-import ConfirmButtonPair from '../ui/ConfirmButtonPair';
-import CollapsibleListItem from '../ui/CollapsibleListItem';
+import DeletableHealthRow from './DeletableHealthRow';
+import { useHealthEntryForm } from './useHealthEntryForm.js';
+import { parseOptionalNumber } from './mapHealthValidationErrors.js';
+import { FormField } from '../ui/FormField';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useChartColors from '../../hooks/useChartColors.js';
-import { formatMonthDay, localDateKey } from '../../lib/formatters.js';
+import { formatMonthDay } from '../../lib/formatters.js';
 import { classifyBP, bpLongevityImpact, BP_CATEGORIES } from './bpClassification';
-import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Stage 1 hypertension reference line sits between the warning (elevated) and
 // error (stage 2) tokens — an intentional 3-tier severity escalation with no
@@ -22,12 +23,6 @@ import useSwapFocus from '../../hooks/useSwapFocus.js';
 const BP_STAGE_1_COLOR = '#f97316';
 
 const EMPTY_FORM = { date: '', systolic: '', diastolic: '' };
-
-function parseNum(v) {
-  if (v === '' || v == null) return null;
-  const n = parseFloat(v);
-  return Number.isFinite(n) ? n : null;
-}
 
 const NO_READINGS = [];
 const fetchBloodPressure = () => getBloodPressure({ silent: true });
@@ -40,34 +35,30 @@ export default function BloodPressureCard() {
     ...prev,
     readings: update(Array.isArray(prev?.readings) ? prev.readings : NO_READINGS)
   }));
-  const [showForm, setShowForm] = useState(false);
-  const addRef = useSwapFocus(showForm);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
   const [removingDate, setRemovingDate] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const openForm = () => {
-    setForm({ ...EMPTY_FORM, date: localDateKey() });
-    setShowForm(true);
-  };
-
-  const handleSave = async () => {
-    const sys = parseNum(form.systolic);
-    const dia = parseNum(form.diastolic);
-    if (sys == null || dia == null || !form.date) return;
-    setSaving(true);
-    const reading = await addBloodPressure({ date: form.date, systolic: sys, diastolic: dia })
-      .catch(() => null);
-    setSaving(false);
-    if (!reading) return;
-    setReadings(prev => {
-      const others = prev.filter(r => r.date !== reading.date);
-      return [...others, reading].sort((a, b) => a.date.localeCompare(b.date));
-    });
-    setForm(EMPTY_FORM);
-    setShowForm(false);
-  };
+  const {
+    showForm, focusRef, form, setForm, saving, fieldErrors, formError,
+    openForm, closeForm, handleSave,
+  } = useHealthEntryForm({
+    initialForm: EMPTY_FORM,
+    fallbackError: 'Failed to save reading',
+    onSave: (draft) => {
+      const payload = {};
+      if (draft.date) payload.date = draft.date;
+      const systolic = parseOptionalNumber(draft.systolic);
+      const diastolic = parseOptionalNumber(draft.diastolic);
+      if (systolic !== undefined) payload.systolic = systolic;
+      if (diastolic !== undefined) payload.diastolic = diastolic;
+      return addBloodPressure(payload, { silent: true });
+    },
+    onSuccess: (reading) => {
+      setReadings(prev => {
+        const others = prev.filter(r => r.date !== reading.date);
+        return [...others, reading].sort((a, b) => a.date.localeCompare(b.date));
+      });
+    },
+  });
 
   const chartData = readings.map(r => ({
     date: r.date,
@@ -105,7 +96,8 @@ export default function BloodPressureCard() {
         </div>
         {!showForm && (
           <button
-            ref={addRef}
+            ref={focusRef}
+            type="button"
             onClick={openForm}
             className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
           >
@@ -115,52 +107,59 @@ export default function BloodPressureCard() {
       </div>
 
       {showForm && (
-        <div className="bg-port-bg border border-port-border rounded-lg p-4 mb-4">
+        <form onSubmit={handleSave} noValidate className="bg-port-bg border border-port-border rounded-lg p-4 mb-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
-            <div>
-              <label htmlFor="bp-date" className="text-xs text-gray-500">Date</label>
+            <FormField label="Date" labelClassName="text-xs text-gray-500" error={fieldErrors.date} errorClassName="text-xs text-port-error mt-1">
               <input
-                ref={addRef}
-                id="bp-date" type="date" value={form.date}
+                ref={focusRef}
+                id="bp-date"
+                type="date"
+                value={form.date}
                 onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
                 className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
               />
-            </div>
-            <div>
-              <label htmlFor="bp-sys" className="text-xs text-gray-500">Systolic</label>
+            </FormField>
+            <FormField label="Systolic" labelClassName="text-xs text-gray-500" error={fieldErrors.systolic} errorClassName="text-xs text-port-error mt-1">
               <input
-                id="bp-sys" type="number" inputMode="numeric" placeholder="120"
+                id="bp-sys"
+                type="number"
+                inputMode="numeric"
+                placeholder="120"
                 value={form.systolic}
                 onChange={e => setForm(f => ({ ...f, systolic: e.target.value }))}
                 className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
               />
-            </div>
-            <div>
-              <label htmlFor="bp-dia" className="text-xs text-gray-500">Diastolic</label>
+            </FormField>
+            <FormField label="Diastolic" labelClassName="text-xs text-gray-500" error={fieldErrors.diastolic} errorClassName="text-xs text-port-error mt-1">
               <input
-                id="bp-dia" type="number" inputMode="numeric" placeholder="80"
+                id="bp-dia"
+                type="number"
+                inputMode="numeric"
+                placeholder="80"
                 value={form.diastolic}
                 onChange={e => setForm(f => ({ ...f, diastolic: e.target.value }))}
                 className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
               />
-            </div>
+            </FormField>
           </div>
-          <div className="flex gap-2">
+          {formError && <p role="alert" className="text-xs text-port-error mb-3">{formError}</p>}
+          <div className="flex flex-wrap gap-2">
             <button
-              onClick={handleSave}
-              disabled={saving || !form.date || parseNum(form.systolic) == null || parseNum(form.diastolic) == null}
-              className="port-studio-btn port-btn-tint flex items-center gap-1 px-3 py-1 rounded text-sm disabled:opacity-40"
+              type="submit"
+              disabled={saving}
+              className="port-studio-btn port-btn-tint flex items-center gap-1 px-3 py-1 rounded text-sm disabled:opacity-40 pointer-coarse:min-h-11"
             >
               <Check size={14} /> {saving ? 'Saving…' : 'Save Reading'}
             </button>
             <button
-              onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
-              className="flex items-center gap-1 px-3 py-1 text-gray-400 hover:text-gray-200 text-sm"
+              type="button"
+              onClick={closeForm}
+              className="flex items-center gap-1 px-3 py-1 text-gray-400 hover:text-gray-200 text-sm pointer-coarse:min-h-11"
             >
               <X size={14} /> Cancel
             </button>
           </div>
-        </div>
+        </form>
       )}
 
       <RefreshFailureNotice what="blood pressure" show={refreshFailed} onRetry={refetch} />
@@ -227,43 +226,27 @@ export default function BloodPressureCard() {
           {readings.length > 0 && (
             <div className="mt-4">
               {[...readings].reverse().map(reading => (
-                <CollapsibleListItem
+                <DeletableHealthRow
                   key={reading.date}
-                  spacing="0.25rem"
                   removing={removingDate === reading.date}
                   onExited={() => {
                     setReadings(prev => prev.filter(row => row.date !== reading.date));
                     setRemovingDate(null);
                   }}
+                  confirming={isConfirming(reading.date)}
+                  deleteLabel={`blood pressure ${reading.date}`}
+                  onRequestDelete={() => requestDelete(reading.date)}
+                  onCancelDelete={cancelDelete}
+                  onConfirmDelete={() => confirmDelete(async () => {
+                    const removed = await removeBloodPressure(reading.date).catch(() => null);
+                    if (removed) setRemovingDate(reading.date);
+                  })}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-mono text-gray-400">{reading.date}</span>
-                    <span className="text-sm font-mono text-gray-300">
-                      {Math.round(reading.systolic)}/{Math.round(reading.diastolic)}
-                    </span>
-                    {isConfirming(reading.date) ? (
-                      <ConfirmButtonPair
-                        prompt="Delete?"
-                        confirmIcon={Trash2}
-                        ariaLabel={`Confirm delete blood pressure ${reading.date}`}
-                        onConfirm={() => confirmDelete(async () => {
-                          const removed = await removeBloodPressure(reading.date).catch(() => null);
-                          if (removed) setRemovingDate(reading.date);
-                        })}
-                        onCancel={cancelDelete}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => requestDelete(reading.date)}
-                        className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-error transition-colors"
-                        aria-label={`Delete blood pressure ${reading.date}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </CollapsibleListItem>
+                  <span className="text-sm font-mono text-gray-400">{reading.date}</span>
+                  <span className="text-sm font-mono text-gray-300">
+                    {Math.round(reading.systolic)}/{Math.round(reading.diastolic)}
+                  </span>
+                </DeletableHealthRow>
               ))}
             </div>
           )}

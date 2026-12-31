@@ -88,4 +88,41 @@ describe('BodyCompChart inline add', () => {
     resolveAdd({ id: 'b1', date: '2026-05-01', weightLbs: 176 });
     expect(await screen.findByText('2026-05-01')).toBeTruthy();
   });
+
+  it('moves keyboard focus to #body-date on open and returns it to Add Entry on close and save', async () => {
+    getBodyHistory.mockResolvedValueOnce([{ id: 'b0', date: '2026-04-01', weightLbs: 180 }]);
+    addBodyEntry.mockResolvedValueOnce({ id: 'b1', date: '2026-05-01', weightLbs: 174 });
+    renderChart();
+
+    expect(await screen.findByText('2026-04-01')).toBeTruthy();
+    const addBtn = screen.getByRole('button', { name: /Add Entry/i });
+    addBtn.focus();
+    fireEvent.keyDown(addBtn, { key: 'Enter' });
+    fireEvent.click(addBtn, { detail: 0 });
+
+    const dateInput = screen.getByLabelText('Date');
+    expect(dateInput.id).toBe('body-date');
+    expect(document.activeElement).toBe(dateInput);
+
+    const cancelBtn = screen.getByRole('button', { name: /Cancel/i });
+    cancelBtn.focus();
+    fireEvent.keyDown(cancelBtn, { key: 'Enter' });
+    fireEvent.click(cancelBtn, { detail: 0 });
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Add Entry/i }));
+
+    const reopenedAddBtn = screen.getByRole('button', { name: /Add Entry/i });
+    fireEvent.keyDown(reopenedAddBtn, { key: 'Enter' });
+    fireEvent.click(reopenedAddBtn, { detail: 0 });
+    expect(document.activeElement).toBe(screen.getByLabelText('Date'));
+
+    fireEvent.change(screen.getByLabelText('Weight (lbs)'), { target: { value: '174' } });
+    const saveBtn = screen.getByRole('button', { name: /Save Entry/i });
+    saveBtn.focus();
+    fireEvent.keyDown(saveBtn, { key: 'Enter' });
+    fireEvent.click(saveBtn, { detail: 0 });
+
+    expect(await screen.findByText('2026-05-01')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Add Entry/i }));
+  });
 });
