@@ -1975,9 +1975,179 @@ describe('app-wide scheduled evaluator', () => {
     }));
     await expect(service.remove(target)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/rate-limit cooldown/i) });
 
-    // Once the cooldown expires, removal succeeds.
+    // Once the cooldown expires, removal succeeds and retains a durable receipt tombstone.
     now += 61 * 60_000;
     const removed = await service.remove(target);
     expect(removed.entries).toEqual([]);
+    expect((await store.read()).receipts).toEqual([
+      expect.objectContaining({
+        appId: target.appId,
+        loopId: target.loopId,
+        workspaceId: base.workspaceId,
+        repository: identity.repository,
+        lastStart: expect.objectContaining({ itemId: 'item-1', insightId: 'insight-1', state: 'confirmed' }),
+      }),
+    ]);
+  });
+
+  it('preserves Start receipts, audit history, and identity fencing across delete and re-register', async () => {
+    candidates = [item(1)];
+    await configure({ enabled: true, dryRun: false });
+    await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    const beforeDelete = (await store.read()).entries[0];
+    expect(beforeDelete.lastStart).toMatchObject({ itemId: 'item-1', insightId: 'insight-1', state: 'confirmed' });
+    expect(beforeDelete.startedIds).toEqual(['item-1']);
+    expect(beforeDelete.startedInsightIds).toEqual(['insight-1']);
+    expect(beforeDelete.history.length).toBeGreaterThan(0);
+
+    // Deleting revokes visible registration while preserving durable receipts and history.
+    const afterDelete = await service.remove(target);
+    expect(afterDelete.entries).toEqual([]);
+    const storedAfterDelete = await store.read();
+    expect(storedAfterDelete.entries).toEqual([]);
+    expect(storedAfterDelete.receipts).toHaveLength(1);
+    expect(storedAfterDelete.receipts[0]).toMatchObject({
+      appId: target.appId,
+      loopId: target.loopId,
+      workspaceId: base.workspaceId,
+      repository: identity.repository,
+      lastStart: beforeDelete.lastStart,
+      startedIds: ['item-1'],
+      startedInsightIds: ['insight-1'],
+      history: beforeDelete.history,
+    });
+
+    // Identity fencing remains enforced while deleted.
+    await expect(configure({ workspaceId: 'other-workspace' })).rejects.toThrow(/retained for Start deduplication/);
+    await expect(configure({ workspaceSlug: 'other-slug' })).rejects.toThrow(/retained for Start deduplication/);
+    await expect(service.save({ appId: 'other-app', loopId: target.loopId }, base)).rejects.toThrow(/already configured on another app/);
+
+    // Re-registering with the verified identity restores receipts, history, and monotonic revision.
+    await configure({ enabled: true, dryRun: false });
+    const storedAfterReregister = await store.read();
+    expect(storedAfterReregister.receipts).toEqual([]);
+    expect(storedAfterReregister.entries[0]).toMatchObject({
+      revision: beforeDelete.revision + 1,
+      lastStart: beforeDelete.lastStart,
+      startedIds: ['item-1'],
+      startedInsightIds: ['insight-1'],
+      history: beforeDelete.history,
+    });
+
+    // If the previously started insight (or an alternative for it) reappears, live run refuses to dispatch again.
+    const alternative = { itemId: 'item-alt', insightId: 'insight-1', insightTitle: 'Insight 1', solutionTitle: 'Alternative' };
+    readMetadata.mockResolvedValue({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo', recommendations: [alternative], pending: [alternative], candidate: alternative });
+    await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((await store.read()).entries[0].lastResult).toMatchObject({ outcome: 'held', message: expect.stringMatching(/already attempted/i) });
+  });
+
+  it('preserves Start dedup, evaluation reports, and audit history across delete, prepareEvaluation, and ensureEvaluationEntry auto-recreate', async () => {
+    await setupEvaluation(false);
+    const snapshot = await service.prepareEvaluation(target.appId);
+    expect(await service.executeEvaluation(snapshot, payload)).toBe(true);
+    expect(click).toHaveBeenCalledExactlyOnceWith('item-2');
+
+    const beforeDelete = await store.read();
+    expect(beforeDelete.entries).toHaveLength(1);
+    const originalEntry = beforeDelete.entries[0];
+    const originalReports = beforeDelete.evaluationApps[0].reports;
+    expect(originalEntry.startedIds).toEqual(['item-2']);
+    expect(originalEntry.startedInsightIds).toEqual(['insight-1']);
+    expect(originalEntry.history.length).toBeGreaterThan(0);
+
+    // Delete the evaluator-created loop entry; visible registration is revoked, reports and receipts remain.
+    const afterDelete = await service.remove(target);
+    expect(afterDelete.entries).toEqual([]);
+    const storedAfterDelete = await store.read();
+    expect(storedAfterDelete.entries).toEqual([]);
+    expect(storedAfterDelete.evaluationApps[0].reports).toEqual(originalReports);
+    expect(storedAfterDelete.receipts).toHaveLength(1);
+    expect(storedAfterDelete.receipts[0]).toMatchObject({
+      loopId: target.loopId,
+      startedIds: ['item-2'],
+      startedInsightIds: ['insight-1'],
+      lastStart: originalEntry.lastStart,
+      history: originalEntry.history,
+    });
+
+    // prepareEvaluation still fences the previously started insight and its alternative while deleted.
+    const fencedSnapshot = await service.prepareEvaluation(target.appId);
+    expect(fencedSnapshot.cohort[0].assessments.every(item => !item.selectable)).toBe(true);
+    expect(fencedSnapshot.cohort[0].unavailableReason).toMatch(/already exists or a Start was attempted/i);
+    expect(await service.executeEvaluation(fencedSnapshot, payload)).toBe(false);
+    expect(click).toHaveBeenCalledTimes(1);
+
+    // Auto-recreating the loop via ensureEvaluationEntry for a new insight restores prior receipts and history.
+    const extra = {
+      workspaceId: binding.workspaceId,
+      loopId: target.loopId,
+      loopName: base.loopName,
+      insightId: 'insight-3',
+      insightTitle: 'New insight on recreated loop',
+      assessments: [
+        { itemId: 'item-5', rank: 1, solutionTitle: 'New Fix', axes: { risk: { level: 'LOW' } }, selectable: true, specSha256: hash(plan('item-5')) },
+      ],
+    };
+    candidates.push({ ...item(5), insightId: extra.insightId });
+    readMetadata.mockImplementation(async (entry, options) => {
+      const result = metadataFor(entry, options);
+      if (entry.loopId !== target.loopId) return result;
+      return {
+        ...result,
+        cohort: [...result.cohort, extra],
+        ...(options?.fullSpecIds ? {
+          fullSpecs: [...result.fullSpecs, ...(options.fullSpecIds.includes('item-5') ? [{ itemId: 'item-5', insightId: extra.insightId, specMarkdown: plan('item-5') }] : [])],
+        } : {}),
+      };
+    });
+    const nextSnapshot = await service.prepareEvaluation(target.appId);
+    expect(nextSnapshot.cohort.find(item => item.insightId === 'insight-1').assessments.every(item => !item.selectable)).toBe(true);
+    expect(nextSnapshot.cohort.find(item => item.insightId === 'insight-3').assessments[0].selectable).toBe(true);
+    const nextPayload = {
+      decisions: [
+        { workspaceId: binding.workspaceId, insightId: 'insight-1', assessmentId: null, rationale: 'Already attempted previously' },
+        { workspaceId: binding.workspaceId, insightId: 'insight-2', assessmentId: null, rationale: 'Skip second loop insight' },
+        { workspaceId: binding.workspaceId, insightId: 'insight-3', assessmentId: 'item-5', rationale: 'Start new verified low-risk insight' },
+      ],
+    };
+    expect(await service.executeEvaluation(nextSnapshot, nextPayload)).toBe(true);
+    expect(click).toHaveBeenCalledTimes(2);
+    expect(click).toHaveBeenLastCalledWith('item-5');
+
+    const restoredState = await store.read();
+    expect(restoredState.receipts).toEqual([]);
+    const recreated = restoredState.entries.find(entry => entry.loopId === target.loopId);
+    expect(recreated.revision).toBe(originalEntry.revision + 1);
+    expect(recreated.startedIds).toEqual(['item-2', 'item-5']);
+    expect(recreated.startedInsightIds).toEqual(['insight-1', 'insight-3']);
+    expect(recreated.history.length).toBeGreaterThan(originalEntry.history.length);
+    expect(recreated.history.slice(-originalEntry.history.length)).toEqual(originalEntry.history);
+  });
+
+  it('enforces rate-limit and cross-loop dedup fencing from durable receipts independently of registration', async () => {
+    candidates = [item(1)];
+    await configure({ enabled: true, dryRun: false });
+    await service.run(target, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    await service.remove(target);
+
+    // Another loop on the same repository cannot dispatch an alternative for the deleted loop's started insight.
+    const secondTarget = { appId: target.appId, loopId: 'loop-2' };
+    await service.save(secondTarget, { ...base, loopName: 'Second Loop', enabled: true, dryRun: false });
+    const alternative = { itemId: 'item-alt', insightId: 'insight-1', insightTitle: 'Insight 1', solutionTitle: 'Alternative' };
+    readMetadata.mockResolvedValue({ mode: 'CREATE_SUGGESTIONS', workspaceLabel: 'Example repo', recommendations: [alternative], pending: [alternative], candidate: alternative });
+    await service.run(secondTarget, { dryRun: false });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((await store.read()).entries.find(e => e.loopId === 'loop-2').lastResult).toMatchObject({ outcome: 'held' });
+
+    // A persisted rate-limit hold on a tombstone receipt still gates automatic checks independently of entries.
+    const holdUntil = new Date(now + 45 * 60_000).toISOString();
+    await store.update(state => ({
+      ...state,
+      receipts: state.receipts.map(receipt => ({ ...receipt, rateLimitUntil: holdUntil })),
+    }));
+    expect((await service.status()).automaticRateLimitUntil).toBe(holdUntil);
   });
 });

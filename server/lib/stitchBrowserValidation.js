@@ -82,8 +82,16 @@ export const stitchBrowserEntrySchema = stitchBrowserConfigSchema.omit({ browser
   startedInsightIds: z.array(safeId).optional(),
   history: z.array(outcomeSchema).max(24),
 }).strict();
+export const stitchBrowserReceiptSchema = stitchBrowserEntrySchema.omit({
+  enabled: true,
+  dryRun: true,
+  intervalMinutes: true,
+}).extend({
+  removedAt: timestamp,
+}).strict();
 export const stitchBrowserStoreSchema = z.object({
   version: z.literal(1),
   entries: z.array(stitchBrowserEntrySchema),
   evaluationApps: z.array(evaluationAppSchema).default([]),
+  receipts: z.array(stitchBrowserReceiptSchema).default([]),
 }).strict();

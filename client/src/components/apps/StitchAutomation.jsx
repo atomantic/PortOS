@@ -336,7 +336,7 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
               <InlineConfirmRow
                 tone="error"
                 question={`Remove saved loop ${remoteLoop?.loopName ?? entry.loopName}?`}
-                description="Removes PortOS settings and local history for this loop. It does not delete the loop in Google Stitch."
+                description="Removes this loop from PortOS saved settings while keeping Start receipts and audit history to prevent duplicate Starts. It does not delete the loop in Google Stitch."
                 confirmText={isDeleting ? <InlineStatus iconSize={12}>Removing…</InlineStatus> : 'Remove loop'}
                 confirmDisabled={deleteBlocked}
                 cancelDisabled={isDeleting}
