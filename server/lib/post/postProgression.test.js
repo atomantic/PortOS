@@ -340,6 +340,25 @@ describe('createProgression — accuracy-only ladder', () => {
       exitAccuracy: 0.85,
       failedReprobes: 0,
     });
+
+    // Persistently stalled history exceeding requiredSamples preserves total completedSamples
+    // while reporting sample-weighted accuracy over only the trailing requiredSamples window.
+    const longStalledL1 = [
+      ...Array.from({ length: 20 }, (_, i) => ({ order: 3 + i, samples: 1, accuracy: 0.2 })),
+      { order: 23, samples: 2, accuracy: 0.8 },
+      { order: 24, samples: 1, accuracy: 0.5 },
+    ];
+    const longBlocked = p.resolveLevel(mkStats(longStalledL1, failL2), {}, 2);
+    expect(longBlocked.level).toBe(1);
+    expect(longBlocked.recovery.active).toBe(true);
+    expect(longBlocked.recovery.progress).toEqual({
+      completedSamples: 23,
+      requiredSamples: 3,
+      remainingSamples: 0,
+      accuracy: expect.closeTo((2 * 0.8 + 1 * 0.5) / 3, 6),
+      exitAccuracy: 0.85,
+      failedReprobes: 0,
+    });
   });
 });
 

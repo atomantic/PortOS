@@ -85,10 +85,18 @@ function summarizeRecoveryRuns(runs, requiredSamples) {
 }
 
 function hasClearedRecovery(runs, requiredSamples, exitAccuracy) {
-  const summary = summarizeRecoveryRuns(runs, requiredSamples);
-  return summary.completedSamples >= requiredSamples
-    && summary.accuracy != null
-    && summary.accuracy >= exitAccuracy;
+  let samples = 0;
+  let weightedAccuracy = 0;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i];
+    if (!Number.isFinite(run?.samples) || run.samples <= 0 || !Number.isFinite(run?.accuracy)) continue;
+    samples += run.samples;
+    weightedAccuracy += run.samples * run.accuracy;
+    if (samples >= requiredSamples) {
+      return (weightedAccuracy / samples) >= exitAccuracy;
+    }
+  }
+  return false;
 }
 
 function resolveRecoveryState({ mainLevel, mainRung, mainStat, recoveryStat, options, recoveryAccuracy }) {
