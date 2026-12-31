@@ -101,7 +101,7 @@ const completePlan = (reason, trackedSet) => ({
  * the last green run is then its first parent (`predecessorGreenSha`, from scripts/ci-base-sha.js) and the two-tree
  * diff against that run lists nothing else. The diff follows no rename, so moving the snapshot lists its new path too.
  */
-function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedFiles = null }) {
+function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedFiles = null, vitestHarness = null }) {
   if (gatedBaseSha && gatedBaseSha === predecessorGreenSha && gatedChangedFiles?.length > 0 && gatedChangedFiles.every(isGeneratedData)) {
     const changedFiles = uniqueSorted(gatedChangedFiles);
     return {
@@ -109,7 +109,7 @@ function pushPlan(trackedSet, { gatedBaseSha, predecessorGreenSha, gatedChangedF
       reason: `generated snapshot push: only ${changedFiles.join(', ')} changed since the green first parent ${gatedBaseSha.slice(0, 9)}`,
     };
   }
-  return { ...everySuite('full CI requested'), ...databaseJob(gatedChangedFiles, trackedSet) };
+  return { ...everySuite('full CI requested'), ...databaseJob(gatedChangedFiles, trackedSet, vitestHarness) };
 }
 
 /**
