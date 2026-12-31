@@ -77,21 +77,37 @@ const touchesWorkflowFiles = (diff) => typeof diff !== 'string' || diff.split('\
   return !paths || WORKFLOW_PATH_RE.test(paths.oldPath) || WORKFLOW_PATH_RE.test(paths.newPath);
 });
 
-async function approveHeldWorkflowRuns(ctx, pr, diff, authorize = async () => true) {
-  if (touchesWorkflowFiles(diff)) return 0;
+// A held run is CI that has not finished, but the check rollup does not list it:
+// the PR reads as having no checks, or as green when only another check passed.
+const HELD_RUNS = Object.freeze({ NONE: 'none', FOUND: 'found', UNREADABLE: 'unreadable' });
+
+const HELD_RUN_HOLD_REASONS = {
+  [HELD_RUNS.FOUND]: 'a workflow run that needs approval has not finished',
+  [HELD_RUNS.UNREADABLE]: 'its workflow runs could not be read from GitHub',
+};
+
+/**
+ * Approve the PR's held runs and report whether it had any (`HELD_RUNS`), or
+ * null when `authorize` refused. A run approved here still counts as found: its
+ * checks attach later, so the rollup this pass read cannot include them.
+ */
+async function approveHeldWorkflowRuns(ctx, pr, diff, authorize) {
   const runs = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/actions/runs?head_sha=${pr.headRefOid}&status=action_required&per_page=20`), ctx);
-  const held = Array.isArray(runs?.workflow_runs) ? runs.workflow_runs : [];
+  if (!Array.isArray(runs?.workflow_runs)) return HELD_RUNS.UNREADABLE;
+  const held = runs.workflow_runs;
+  if (held.length === 0) return HELD_RUNS.NONE;
+  if (touchesWorkflowFiles(diff)) return HELD_RUNS.FOUND;
   let approved = 0;
   for (const run of held) {
     if (!Number.isInteger(run?.id)) continue;
-    if (!await authorize()) return false;
+    if (!await authorize()) return null;
     const ok = await runGh(apiArgs(ctx, `repos/${ctx.repoFullName}/actions/runs/${run.id}/approve`, { method: 'POST' }), ctx)
       .then(() => true)
       .catch(() => false);
     if (ok) approved += 1;
   }
   if (approved > 0) console.log(`✅ pr-reviewer: approved ${approved} held workflow run(s) for PR #${pr.number}`);
-  return approved;
+  return HELD_RUNS.FOUND;
 }
 
 function sameNumberList(left, right) {
@@ -372,7 +388,7 @@ export async function notifyPendingApproval(app, approval, description) {
  * a policy change, not a refactor.
  *
  * - `releaseHeldRuns`: a fresh approval releases held fork CI right after its
- *   own APPROVE; a queued one only while its rollup is still empty.
+ *   own APPROVE; a queued one only when its rollup would otherwise let it merge.
  * - `dropStale`: a fresh approval that fails its pre-mutation recheck is
  *   abandoned (and rechecked again before it may enter the ledger at all); a
  *   queued one waits another tick, which re-verifies it from scratch.
@@ -386,7 +402,7 @@ const APPROVAL_LANDING = {
     ciFailedNotice: 'CI reported a failing status, so PortOS did not merge this approved PR.',
   },
   queued: {
-    releaseHeldRuns: 'on-empty-rollup',
+    releaseHeldRuns: 'before-merge',
     dropStale: false,
     ciHoldPatch: {},
     ciFailedNotice: 'CI reported a failing status, so PortOS stopped automatic merge polling.',
@@ -427,10 +443,14 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, diff, approval,
   }
   const listedAuthor = approval.eligibilityFacts?.operatorListedAuthor === true;
   const releaseHeldRuns = async () => {
-    if (!await verifyAuthority() || (listedAuthor && !await recheck())) return false;
-    return await approveHeldWorkflowRuns(ctx, pr, diff, verifyAuthority) !== false;
+    if (!await verifyAuthority() || (listedAuthor && !await recheck())) return null;
+    return approveHeldWorkflowRuns(ctx, pr, diff, verifyAuthority);
   };
-  if (policy.releaseHeldRuns === 'after-approve' && !await releaseHeldRuns()) return DROPPED;
+  let heldRuns = null;
+  if (policy.releaseHeldRuns === 'after-approve') {
+    heldRuns = await releaseHeldRuns();
+    if (!heldRuns) return DROPPED;
+  }
   const mutationKey = repoMutationKey(app, ctx);
   const serializeRepoMutation = (fn) => (mutationKey ? queueRepoMutation(mutationKey, fn) : fn());
   if (approval.rebaseRequired) {
@@ -459,16 +479,6 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, diff, approval,
     });
     return { kind: 'handed-back', handedBack: handback !== PR_HANDBACK.NONE };
   }
-  // A run GitHub is still holding for approval also shows up as no checks;
-  // this PR already carries the coordinator's APPROVE, so release it.
-  if (policy.releaseHeldRuns === 'on-empty-rollup' && checkRollup.length === 0 && !await releaseHeldRuns()) return DROPPED;
-  // An empty rollup is ambiguous immediately after review: CI may simply not
-  // have attached yet. A low-risk PR may skip CI only after two consecutive
-  // scheduled observations see no checks. Active checks are never waived.
-  const maySkipEmptyChecks = !listedAuthor && approval.ciPolicy === 'skippable'
-    && checkRollup.length === 0
-    && approval.noChecksObserved === true;
-  const ciHold = { ...policy.ciHoldPatch, noChecksObserved: approval.noChecksObserved === true || checkRollup.length === 0 };
   if (repairingHead && checks === 'green') {
     const counts = repairCheckNameCounts(checkRollup.map(check => check.name || check.context));
     // Never collapse outcomes by name: two workflows can share a job label.
@@ -476,9 +486,28 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, diff, approval,
     if (pr.isDraft !== false || !['CLEAN', 'BEHIND'].includes(pr.mergeStateStatus) || ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision)
       || checkRollup.some(check => !(check.name || check.context) || String(check.conclusion || check.state || '').toUpperCase() !== 'SUCCESS')
       || [...repairCheckNameCounts(repair.expectedChecks)].some(([name, expected]) => (counts.get(name) || 0) < expected)) {
-      return hold('the repaired PR still has unresolved review/merge gates or missing/non-success hosted checks', ciHold);
+      return hold('the repaired PR still has unresolved review/merge gates or missing/non-success hosted checks', policy.ciHoldPatch);
     }
   }
+  // This PR already carries the coordinator's APPROVE, so release any run
+  // GitHub still holds before trusting an empty or green rollup.
+  if (policy.releaseHeldRuns === 'before-merge' && (checkRollup.length === 0 || checks === 'green')) {
+    heldRuns = await releaseHeldRuns();
+    if (!heldRuns) return refused('its approval could not be confirmed as current');
+  }
+  // An empty rollup is ambiguous immediately after review: CI may simply not
+  // have attached yet. A low-risk PR may skip CI only after two consecutive
+  // scheduled observations see no checks. Active checks are never waived.
+  const maySkipEmptyChecks = !listedAuthor && approval.ciPolicy === 'skippable'
+    && checkRollup.length === 0
+    && approval.noChecksObserved === true;
+  // A held run proves CI exists, so it also cancels an earlier such observation.
+  const ciHold = {
+    ...policy.ciHoldPatch,
+    noChecksObserved: (approval.noChecksObserved === true && heldRuns !== HELD_RUNS.FOUND)
+      || (checkRollup.length === 0 && heldRuns === HELD_RUNS.NONE),
+  };
+  if (HELD_RUN_HOLD_REASONS[heldRuns]) return hold(HELD_RUN_HOLD_REASONS[heldRuns], ciHold);
   if ((checks === 'green' || maySkipEmptyChecks) && pr.mergeable === 'MERGEABLE') {
     const mergeOutcome = await serializeRepoMutation(async () => {
       if (!await recheck()) return refused('CI or mergeability did not settle', ciHold);

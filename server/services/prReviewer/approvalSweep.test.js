@@ -539,6 +539,7 @@ describe('approvalSweep bounded concurrency', () => {
     execGhMock.mockImplementation(async (args) => {
       if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(allPrs.get(Number(args[2])));
       if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
+      if (args.some((arg) => String(arg).includes('/actions/runs?'))) return JSON.stringify({ workflow_runs: [] });
       return '{}';
     });
 
@@ -596,6 +597,7 @@ describe('approvalSweep bounded concurrency', () => {
     execGhMock.mockImplementation(async (args) => {
       if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(allPrs.get(Number(args[2])));
       if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
+      if (args.some((arg) => String(arg).includes('/actions/runs?'))) return JSON.stringify({ workflow_runs: [] });
       return '{}';
     });
 
