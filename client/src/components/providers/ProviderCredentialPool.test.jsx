@@ -192,4 +192,43 @@ describe('ProviderCredentialPool', () => {
 
     expect(document.activeElement).toBe(backupRow().getByRole('button', { name: 'Remove Backup key ••••5678' }));
   });
+
+  it('shows an error banner with Retry when loading fails and loads the pool on Retry', async () => {
+    getServiceCredentialPool
+      .mockRejectedValueOnce(new Error('Pool unavailable'))
+      .mockResolvedValueOnce(pool());
+
+    render(<ProviderCredentialPool service={SERVICE} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('Pool unavailable')).toBeVisible();
+    const retry = within(alert).getByRole('button', { name: 'Retry' });
+
+    fireEvent.click(retry);
+
+    expect(await screen.findByRole('region', { name: 'Credential pool (2 keys)' })).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getServiceCredentialPool).toHaveBeenCalledTimes(2);
+    expect(getServiceCredentialPool).toHaveBeenNthCalledWith(2, SERVICE.slug, { silent: true });
+  });
+
+  it('ignores stale responses when the service changes while a load is in flight', async () => {
+    let resolveFirst;
+    const firstRequest = new Promise((resolve) => { resolveFirst = resolve; });
+    const otherService = { id: 'other-id', slug: 'other-service', definition: { envVars: [] } };
+    const otherKey = { ...PRIMARY, label: 'Other key', fingerprint: '••••0000' };
+    getServiceCredentialPool
+      .mockReturnValueOnce(firstRequest)
+      .mockResolvedValueOnce(pool([otherKey]));
+
+    const { rerender } = render(<ProviderCredentialPool service={SERVICE} />);
+    expect(screen.getByText('Loading credential pool…')).toBeVisible();
+
+    rerender(<ProviderCredentialPool service={otherService} />);
+    expect(await screen.findByText('Other key')).toBeVisible();
+
+    await act(async () => { resolveFirst(pool([PRIMARY, BACKUP])); });
+    expect(screen.getByText('Other key')).toBeVisible();
+    expect(screen.queryByText('Primary key')).not.toBeInTheDocument();
+  });
 });
