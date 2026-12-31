@@ -148,3 +148,90 @@ describe('ProviderModelAccess catalog list', () => {
     expect(plainRow).not.toHaveTextContent('matched by a pattern');
   });
 });
+
+describe('ProviderModelAccess patterns textarea', () => {
+  it('preserves saved patterns and checked catalog models on untouched focus and blur', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Stateful initial={{ mode: 'allow', patterns: ['alpha/one', 'meta/*'] }} onChange={onChange} />);
+
+    const textarea = screen.getByLabelText('Patterns');
+    expect(textarea).toHaveValue('alpha/one\nmeta/*');
+
+    await user.click(textarea);
+    expect(textarea).toHaveFocus();
+
+    await user.tab();
+    expect(textarea).not.toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue('alpha/one\nmeta/*');
+
+    const exactRow = rows().find(row => row.dataset.model === 'alpha/one');
+    expect(exactRow).toHaveAttribute('aria-pressed', 'true');
+    const globRow = rows().find(row => row.dataset.model === 'meta/four');
+    expect(globRow).toHaveTextContent('(matched by a pattern)');
+  });
+
+  it('preserves saved patterns when tabbing from Model Access through Patterns to the catalog list', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Stateful initial={{ mode: 'allow', patterns: ['alpha/one', 'meta/*'] }} onChange={onChange} />);
+
+    const modeSelect = screen.getByLabelText('Model Access');
+    const textarea = screen.getByLabelText('Patterns');
+    act(() => modeSelect.focus());
+    expect(modeSelect).toHaveFocus();
+
+    await user.tab();
+    expect(textarea).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Select all' })).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Clear' })).toHaveFocus();
+
+    await user.tab();
+    expect(document.activeElement).toBe(rows()[0]);
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(textarea).toHaveValue('alpha/one\nmeta/*');
+    expect(rows().find(row => row.dataset.model === 'alpha/one')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('commits an empty list when the user deliberately clears the Patterns textarea', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Stateful initial={{ mode: 'allow', patterns: ['alpha/one', 'meta/*'] }} onChange={onChange} />);
+
+    const textarea = screen.getByLabelText('Patterns');
+    await user.clear(textarea);
+    await user.tab();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith({ mode: 'allow', patterns: [] });
+    expect(textarea).toHaveValue('');
+    expect(rows().find(row => row.dataset.model === 'alpha/one')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('No patterns yet');
+  });
+
+  it('commits edited patterns on blur and ignores a subsequent untouched blur', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Stateful initial={{ mode: 'allow', patterns: [] }} onChange={onChange} />);
+
+    const textarea = screen.getByLabelText('Patterns');
+    await user.type(textarea, 'alpha/one, meta/*');
+    await user.tab();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith({ mode: 'allow', patterns: ['alpha/one', 'meta/*'] });
+    expect(textarea).toHaveValue('alpha/one\nmeta/*');
+    expect(rows().find(row => row.dataset.model === 'alpha/one')).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(textarea);
+    await user.tab();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(textarea).toHaveValue('alpha/one\nmeta/*');
+  });
+});

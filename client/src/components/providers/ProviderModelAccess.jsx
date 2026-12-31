@@ -103,7 +103,8 @@ export default function ProviderModelAccess({ catalog, value, onChange, configur
               value={patternDraft ?? patterns.join('\n')}
               onChange={(e) => setPatternDraft(e.target.value)}
               onBlur={() => {
-                setPatterns((patternDraft ?? '').split(/[\n,]/).map(p => p.trim()).filter(Boolean));
+                if (patternDraft === null) return;
+                setPatterns(patternDraft.split(/[\n,]/).map(p => p.trim()).filter(Boolean));
                 setPatternDraft(null);
               }}
               placeholder={'meta/*\nnvidia/llama-3.1-nemotron-70b-instruct\n*:free'}
