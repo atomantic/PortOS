@@ -474,6 +474,66 @@ describe('content safety policy configuration', () => {
       sources: { 'github-pr': { maxInputChars: 50000 } },
     }));
   });
+
+  it('preserves a screening limit override on malformed native input while still allowing true deletion and Reset', async () => {
+    getSettings.mockResolvedValueOnce({ untrustedContent: {
+      defaults: { classifierMode: 'required' },
+      sources: {
+        'github-pr': {
+          minBenignScore: 0.98,
+          maxInputChars: 50000,
+        },
+      },
+    } });
+    render(<UntrustedContentPolicyPanel />);
+    fireEvent.change(await screen.findByLabelText('Source'), { target: { value: 'github-pr' } });
+    await openDisclosure('Advanced screening limits');
+
+    const scoreInput = screen.getByLabelText('Minimum benign score');
+    expect(scoreInput).toHaveValue(0.98);
+
+    // Simulates typing "e" after "0.98": native number input reports value="" with validity.badInput=true.
+    const badInput = vi.spyOn(scoreInput.validity, 'badInput', 'get').mockReturnValue(true);
+    fireEvent.input(scoreInput, { target: { value: '' } });
+    fireEvent.change(scoreInput, { target: { value: '' } });
+    badInput.mockRestore();
+
+    // Override must remain intact and form must not become dirty from malformed input.
+    expect(screen.getByRole('button', { name: 'Reset minimum benign score' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save content policies' })).toBeDisabled();
+
+    // Blurring restores the preserved 0.98 override instead of falling back to inherited 0.9.
+    fireEvent.blur(scoreInput);
+    expect(scoreInput).toHaveValue(0.98);
+
+    // Saving an unrelated setting preserves minBenignScore: 0.98.
+    fireEvent.change(screen.getByLabelText('Classifier requirement'), { target: { value: 'optional' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
+      defaults: { classifierMode: 'required' },
+      sources: {
+        'github-pr': {
+          classifierMode: 'optional',
+          minBenignScore: 0.98,
+          maxInputChars: 50000,
+        },
+      },
+    }));
+
+    // Genuine deletion (badInput=false) clears only minBenignScore while keeping sibling overrides.
+    fireEvent.change(scoreInput, { target: { value: '' } });
+    expect(screen.queryByRole('button', { name: 'Reset minimum benign score' })).not.toBeInTheDocument();
+    fireEvent.blur(scoreInput);
+    expect(scoreInput).toHaveValue(0.9);
+
+    // Clicking Reset on another overridden limit still clears that override cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset input limit (characters)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenLastCalledWith('untrustedContent', {
+      defaults: { classifierMode: 'required' },
+      sources: { 'github-pr': { classifierMode: 'optional' } },
+    }));
+  });
 });
 
 it('asks before unsaved policies are left behind, but not when only the source changes', async () => {
