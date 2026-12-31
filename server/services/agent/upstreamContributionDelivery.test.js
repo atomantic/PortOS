@@ -25,6 +25,22 @@ describe('upstream contribution checkout', () => {
     ]);
     expect(task.metadata).toMatchObject({ useWorktree: true, openPR: true, autoApprovePR: false, prCompletion: 'leave-open' });
   });
+  it('retries an exactly proven pristine startup checkout without rewriting the immutable execution pin', async () => {
+    const task = { id: 'task-1', ...taskFor() };
+    const prior = { upstreamRepo: upstream.repoSpec, originRepo: origin.repoSpec, baseBranch: 'main', baseSha: base,
+      sourceWorkspace: '/runtime', originId: 10, upstreamId: 20, assignedBranch };
+    task.metadata.contributionExecution = prior;
+    const git = vi.fn(async args => result(args[0] === 'symbolic-ref' ? 'portos' : ''));
+    const verifyStartupRetry = vi.fn(async () => ({ branch: assignedBranch, baseSha: base, agentId: 'agent-1', worktreePath: '/old-tree' }));
+    const prepared = await prepareContributionTask({ task, app, sourceWorkspace: '/runtime', git, resolve: async () => target,
+      checkFeature: async () => true, verifyStartupRetry });
+    expect(prepared).toEqual(prior);
+    expect(task.metadata).toMatchObject({ contributionExecution: prior, existingBranch: assignedBranch, resumeWorktreePath: '/old-tree', resumedFromAgentId: 'agent-1' });
+    expect(git.mock.calls.some(([args]) => args[0] === 'fetch')).toBe(false);
+    verifyStartupRetry.mockResolvedValue(null);
+    await expect(prepareContributionTask({ task, app, sourceWorkspace: '/runtime', git, resolve: async () => target,
+      checkFeature: async () => true, verifyStartupRetry })).rejects.toThrow('Old contribution work is preserved');
+  });
   it('rejects target changes or missing verified queue authority before any Git write', async () => {
     const task = taskFor();
     const git = vi.fn();

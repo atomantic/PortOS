@@ -1744,6 +1744,26 @@ describe('adoptWorktree — resuming an interrupted run in its own worktree', ()
     expect(execGitMock).not.toHaveBeenCalledWith(['checkout', '--', 'package-lock.json'], expect.anything());
   });
 
+  it.each([false, true])('pristine adoption preserves lockfile dirt even when it appears after the queued check (afterMove=%s)', async afterMove => {
+    const branch = 'cos/task-1/agent-dead';
+    const head = 'a'.repeat(40);
+    rm.mockClear();
+    execGitMock.mockImplementation(async (args, cwd) => {
+      let stdout = '';
+      if (args[0] === 'symbolic-ref') stdout = 'refs/heads/' + branch;
+      if (args[0] === 'rev-parse' && args.includes('HEAD^{commit}')) stdout = head;
+      if (args[0] === 'worktree' && args[1] === 'list') stdout = 'worktree ' + DEAD_TREE + '\nHEAD ' + head + '\nbranch refs/heads/' + branch + '\n';
+      if (args[0] === 'status' && (afterMove ? cwd === NEW_TREE : args.includes('--untracked-files=all'))) stdout = '?? package-lock.json';
+      return { stdout, stderr: '', exitCode: 0 };
+    });
+    const result = await adoptWorktree('agent-new', '/repo', DEAD_TREE, branch, { pristineHead: head, preserveLockfiles: true });
+    if (afterMove) expect(result).toMatchObject({ adopted: true, worktreePath: NEW_TREE });
+    else expect(result).toMatchObject({ refused: expect.stringMatching(/changed/) });
+    expect(execGitMock.mock.calls.some(([a]) => a[0] === 'worktree' && a[1] === 'move')).toBe(afterMove);
+    expect(rm).not.toHaveBeenCalled();
+    expect(execGitMock.mock.calls.some(([a]) => a[0] === 'checkout' || a[0] === 'restore')).toBe(false);
+  });
+
   it('is a no-op when the tree already sits at the destination', async () => {
     scriptPaths({ source: true, target: true });
 

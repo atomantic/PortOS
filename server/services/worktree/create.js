@@ -737,12 +737,31 @@ async function adoptWorktreeUnlocked(agentId, sourceWorkspace, existingWorktreeP
     return null;
   }
 
+  // A never-started contribution has no permission to transfer existing
+  // changes. Revalidate under the same repository mutation queue as the move;
+  // even lockfile-only edits are user work on this path.
+  if (options.pristineHead) {
+    const checked = await Promise.all([
+      execGit(['symbolic-ref', '--quiet', 'HEAD'], existingWorktreePath),
+      execGit(['rev-parse', '--verify', 'HEAD^{commit}'], existingWorktreePath),
+      execGit(['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none'], existingWorktreePath),
+      listWorktrees(sourceWorkspace),
+    ]).catch(() => null);
+    const holders = checked?.[3]?.filter(row => row.branch === 'refs/heads/' + branchName);
+    if (!checked || checked[0].stdout.trim() !== 'refs/heads/' + branchName
+      || checked[1].stdout.trim() !== options.pristineHead || checked[2].stdout.trim()
+      || holders?.length !== 1 || !pathsEqual(holders[0].path, existingWorktreePath)
+      || holders[0].head !== options.pristineHead || holders[0].locked || holders[0].prunable) {
+      return { refused: 'Pristine startup retry checkout changed before queued adoption.' };
+    }
+  }
+
   // Re-entered prep still needs the damage check before resuming in place.
   if (pathsEqual(existingWorktreePath, targetPath)) return adopted;
 
   await ensureDir(WORKTREES_DIR);
 
-  if (options.deepResume) {
+  if (options.deepResume && !options.pristineHead) {
     try {
       const entries = (await execGit(['ls-files', '--stage'], existingWorktreePath)).stdout;
       if (/^160000 /m.test(entries)) {
@@ -799,7 +818,7 @@ async function adoptWorktreeUnlocked(agentId, sourceWorkspace, existingWorktreeP
   const porcelain = await execGit(['status', '--porcelain'], targetPath)
     .then(r => r.stdout.trim())
     .catch(() => '');
-  const dirt = classifyWorktreeDirt(porcelain, { preserveLockfiles: options.preserveLockfiles === true });
+  const dirt = classifyWorktreeDirt(porcelain, { preserveLockfiles: options.preserveLockfiles === true || Boolean(options.pristineHead) });
   if (dirt.lockfileOnly) {
     console.log(`🧹 Discarding ${dirt.lockfilePaths.length} auto-generated lockfile change(s) in adopted worktree ${agentId}`);
     await discardLockfileChanges(targetPath, dirt).catch(err => {

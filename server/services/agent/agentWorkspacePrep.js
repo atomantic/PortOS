@@ -265,6 +265,7 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
     await blockTask(task, reason, 'worktree-failed');
     return { outcome: 'blocked', reason };
   }
+  const priorContribution = task.metadata?.contributionExecution;
   let contribution = null;
   if (task.metadata?.contributionModeAtQueue === 'upstream' || task.metadata?.contributionExecution || task.metadata?.contributionFollowUp || resolvedApp?.contributionMode === 'upstream') {
     try {
@@ -402,6 +403,8 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
       // here rather than inside the worktree layer, which has no forge client.
       forkHead: resolveTaskForkHead(task.metadata),
       allowSharedWorkspaceFallback: !isReadOnly && !explicitWorktree,
+      contributionStartupRetry: priorContribution && contribution && !task.metadata.contributionFollowUp
+        ? { branch: priorContribution.assignedBranch, baseSha: priorContribution.baseSha, worktreePath: task.metadata.resumeWorktreePath } : null,
     });
     if (worktreeOutcome.outcome !== 'ready') return worktreeOutcome;
     return ready({ ...current, workspacePath: worktreeOutcome.workspacePath, worktreeInfo: worktreeOutcome.worktreeInfo });
