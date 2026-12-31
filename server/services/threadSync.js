@@ -27,7 +27,7 @@ function probeFailure() {
 
 async function runSync({ appId, pinned }) {
   const { getAppById } = await import('./apps.js');
-  const { resolveAppForgeTarget } = await import('../lib/workTracker.js');
+  const { resolveAppForgeTarget } = await import('./managedAppWorkTracker.js');
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const { execGh, ensureForgeReachable } = await import('./github/github.js');
   const app = await getAppById(appId);

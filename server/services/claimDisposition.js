@@ -5,7 +5,7 @@ import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 import { liveClaimBranches } from '../lib/claimContinuation.js';
 import { claimIssueNumber } from '../lib/issueClaimEvidence.js';
 import { expandHome, safeJSONParse } from '../lib/fileUtils.js';
-import { resolveAppForgeTarget } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { getAppDataForTask } from './agent/agentAppWorkspace.js';
 import { listWorktrees } from './worktreeManager.js';

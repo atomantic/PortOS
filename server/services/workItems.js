@@ -17,7 +17,8 @@
  * reach the tracker" instead of "no work available".
  */
 
-import { resolveAppWorkTracker, trackerToClaimTaskType } from '../lib/workTracker.js';
+import { trackerToClaimTaskType } from '../lib/workTracker.js';
+import { resolveAppWorkTracker } from './managedAppWorkTracker.js';
 import { detectActionableWork, WORK_ITEM_LIMIT } from './perpetualWork.js';
 import { fetchMyCurrentSprintTickets } from './jira.js';
 

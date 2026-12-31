@@ -43,7 +43,8 @@ import {
   resolveIssueMinAgeRuleBlock,
   resolveSwarmBlock,
 } from './cosTaskPreStepBlocks.js';
-import { resolveAppWorkTracker, trackerToClaimTaskType, resolveAppForgeTarget, forgeCliForTracker, repoIssueUrlBase, workTrackerLabel as trackerLabel } from '../../lib/workTracker.js';
+import { trackerToClaimTaskType, forgeCliForTracker, repoIssueUrlBase, workTrackerLabel as trackerLabel } from '../../lib/workTracker.js';
+import { resolveAppWorkTracker, resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import { listProviders } from '../provider/providers.js';
 
 // `normalizeClaimReviewers` moved to server/lib/reviewerConfig.js (#4770, #5702): the

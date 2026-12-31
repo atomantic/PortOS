@@ -44,7 +44,8 @@ import {
 } from './apps.js';
 import { DEFAULT_REVIEWER } from '../lib/reviewerConfig.js';
 import { clampText, fenceBlock, UNTRUSTED_CONTENT_NOTICE } from '../lib/promptFencing.js';
-import { resolveAppWorkTracker, isFileTracker, formatTrackerInstructions, resolveTrackerFilingBlock } from '../lib/workTracker.js';
+import { isFileTracker, formatTrackerInstructions } from '../lib/workTracker.js';
+import { resolveAppWorkTracker, resolveTrackerFilingBlock } from './managedAppWorkTracker.js';
 import { FILE_ISSUES_DELIVERY_SETTINGS } from '../lib/auditCatalog.js';
 
 const REFERENCE_REPOS_ROOT = join(PATHS.data, 'cos', 'reference-repos');

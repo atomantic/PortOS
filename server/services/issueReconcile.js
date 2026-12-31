@@ -50,7 +50,8 @@ import { formatUntrustedContent } from '../lib/untrustedContent.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { fetchMyCurrentSprintTickets } from './jira.js';
 import { IN_PROGRESS_LABEL } from '../lib/dispatchLabels.js';
-import { resolveAppForgeTarget, resolveRepoForgeTarget } from '../lib/workTracker.js';
+import { resolveRepoForgeTarget } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 

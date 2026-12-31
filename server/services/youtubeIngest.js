@@ -99,7 +99,7 @@ import { trackedRenderMap } from './renderActivity.js';
 // behind a brain-side service. The `tasks:changed` event addTask emits is what
 // cos.js listens on to spawn, so queueing behaves identically either way.
 import { addTask } from './cos/cosTaskStore.js';
-import { resolveTrackerFilingBlock } from '../lib/workTracker.js';
+import { resolveTrackerFilingBlock } from './managedAppWorkTracker.js';
 import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 // The accept rule and its validator are canonical in `lib/youtubeUrl.js` (#6014);

@@ -51,7 +51,7 @@ export async function recordClaimSelection({ agentId, issueNumber }) {
   const [{ getTaskById }, { getAppDataForTask }, { resolveAppForgeTarget }, { getInstanceId }] = await Promise.all([
     import('./cosTaskStore.js'),
     import('../agent/agentAppWorkspace.js'),
-    import('../../lib/workTracker.js'),
+    import('../managedAppWorkTracker.js'),
     import('../instanceIdentity.js'),
   ]);
   const task = await getTaskById(taskId);

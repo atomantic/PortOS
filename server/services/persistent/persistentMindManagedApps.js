@@ -15,7 +15,7 @@
  * Each caller projects the fields it needs.
  */
 
-import { resolveAppForgeTarget } from '../../lib/workTracker.js';
+import { resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import { getActiveApps } from '../apps.js';
 import { loadState } from '../cos/cosState.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';

@@ -28,6 +28,7 @@ vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: re
 import { homedir } from 'node:os';
 import { fileForgeIssue, listAppIssues, markAppIssueClaimed, prepareAppIssueClaim, probeForgeReachability, releaseAppIssueClaim, scrubForgeIssueText } from './appIssues.js';
 import { execGh } from './github/github.js';
+import { resolveAppForgeTarget, resolveAppWorkTracker, resolveTrackerFilingBlock } from './managedAppWorkTracker.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 
@@ -1103,6 +1104,19 @@ describe('verified upstream contribution issues', () => {
       expectedContributionTarget: { originRepo: 'github.com/acme/widget', upstreamRepo: 'github.com/friend/widget', originId: 1, upstreamId: 3, baseBranch: 'main' },
     })).rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_CHANGED' });
     expect(execGh).not.toHaveBeenCalled();
+  });
+  it('keeps origin operations separate from verified issue and filing operations through the service facade', async () => {
+    expect(await resolveAppForgeTarget(fork)).toMatchObject({ target: { repoSpec: 'github.com/acme/widget' } });
+    expect(resolveContribution).not.toHaveBeenCalled();
+    expect(await resolveAppWorkTracker(fork)).toMatchObject({ resolved: 'github' });
+    expect(await resolveTrackerFilingBlock(fork, 'repo-study')).toMatchObject({
+      workTracker: 'github',
+      contributionTargetAtQueue: { originId: 1, upstreamId: 2, baseBranch: 'main' },
+      trackerInstructions: expect.stringContaining('--repo github.com/friend/widget'),
+    });
+    expect(resolveContribution).toHaveBeenCalledTimes(2);
+    resolveContribution.mockRejectedValueOnce(new Error('No verified upstream'));
+    await expect(resolveTrackerFilingBlock(fork, 'repo-study')).rejects.toThrow('No verified upstream');
   });
   it('does not fall back to origin if topology cannot be verified', async () => {
     resolveContribution.mockRejectedValueOnce(new Error('No verified upstream'));

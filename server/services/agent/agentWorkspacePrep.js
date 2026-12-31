@@ -243,7 +243,7 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
 
   const inboxIssue = task.metadata?.githubIssueClaim;
   if (inboxIssue) {
-    const { resolveAppForgeTarget } = await import('../../lib/workTracker.js');
+    const { resolveAppForgeTarget } = await import('../managedAppWorkTracker.js');
     const { tracker, target } = resolvedApp ? await resolveAppForgeTarget(resolvedApp, { repoPath: sourceWorkspace, ...(resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }) : {};
     if (tracker !== 'github' || !matchesNotificationIssueRepository(target, inboxIssue)
       || String(task.metadata.claimTarget) !== String(inboxIssue.number)) {

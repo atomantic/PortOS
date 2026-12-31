@@ -1,7 +1,8 @@
 /** Bind a blocked claim to its issues and check for closure with the app's forge account. */
 
 import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
-import { repoIssueUrlBase, resolveAppForgeTarget } from '../lib/workTracker.js';
+import { repoIssueUrlBase } from '../lib/workTracker.js';
+import { resolveAppForgeTarget } from './managedAppWorkTracker.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { expandHome } from '../lib/paths.js';

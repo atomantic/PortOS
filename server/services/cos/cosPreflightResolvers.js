@@ -3,7 +3,7 @@
 import { FORGE_MAINTENANCE_VERSION } from '../../lib/forgeMaintenanceTasks.js';
 import { emitLog } from './cosEvents.js';
 import { getActiveApps } from '../apps.js';
-import { resolveAppWorkTracker } from '../../lib/workTracker.js';
+import { resolveAppWorkTracker } from '../managedAppWorkTracker.js';
 import { resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
 
 // Preflight services import CoS orchestration. Load them at the point of use to avoid cycles.

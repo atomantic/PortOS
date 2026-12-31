@@ -26,7 +26,7 @@ import { posix } from 'node:path';
 import { addTask } from './cos/cosTaskStore.js';
 import { getAppById, PORTOS_APP_ID } from './apps.js';
 import { prepareScanReportDirectory, reportPathForId } from './malwareScanReports.js';
-import { resolveTrackerFilingBlock } from '../lib/workTracker.js';
+import { resolveTrackerFilingBlock } from './managedAppWorkTracker.js';
 import { GENERIC_REPO_STUDY_LABEL_CONTRACT } from '../lib/dispatchLabels.js';
 import { normalizeRepoIntake } from '../lib/repoIntakeActions.js';
 import { isDerivedClonePath, pullRepo } from './repoCloner.js';

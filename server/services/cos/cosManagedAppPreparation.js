@@ -15,7 +15,8 @@ import { resolveAuditPriorityScope } from '../featurePriorities.js';
 import { getAppTaskTypeOverrides } from '../apps.js';
 import { resolveAgentProviderPin } from '../appTaskProviderPin.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
-import { resolveTrackerFilingBlock, resolveAppWorkTracker, resolveAppForgeTarget, trackerToClaimTaskType } from '../../lib/workTracker.js';
+import { trackerToClaimTaskType } from '../../lib/workTracker.js';
+import { resolveTrackerFilingBlock, resolveAppWorkTracker, resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import {
   isAuditTaskType,
   isFileIssuesMode,
