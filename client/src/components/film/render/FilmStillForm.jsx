@@ -38,6 +38,7 @@ export default function FilmStillForm({ workId, shot, revision, blocked, entry, 
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
+  const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
   const input = useMemo(() => (!blocked && !unprompted && revision?.id && revision.contentHash ? {
@@ -59,7 +60,7 @@ export default function FilmStillForm({ workId, shot, revision, blocked, entry, 
       .then((data) => { if (current) setPreview({ status: 'ready', input, data, error: null }); })
       .catch((error) => { if (current) setPreview((prev) => ({ status: 'error', data: prev.data, error: error.message || 'Could not prepare still render' })); });
     return () => { current = false; };
-  }, [workId, input, rulesRevision]);
+  }, [workId, input, rulesRevision, attempt]);
 
   // Only the request on screen can be queued, never one whose settings changed since.
   const data = preview.status === 'ready' && preview.input === input ? preview.data : null;
@@ -108,6 +109,7 @@ export default function FilmStillForm({ workId, shot, revision, blocked, entry, 
         prompt: item?.prompt, preview: { preview: item, error: item ? null : preview.error },
         busy: preview.status === 'loading' ? 'Preparing still prompt…' : null,
         houseRules: { on: rulesOn, onChange: setRulesOn, disabled: submitting },
+        onRetry: () => setAttempt((n) => n + 1),
         notices: [
           end && { id: 'start-first', text: 'The start frame is sent as the first reference, so the place, people and light carry over.' },
           blocked ? { id: 'blocked', text: blocked } : unprompted && { id: 'unprompted', text: 'Describe the end frame to preview it.' },

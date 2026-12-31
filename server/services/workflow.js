@@ -166,6 +166,7 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
       spawnsAgents: true,
       stage: stageId,
       label: taskType,
+      displayName: info.displayName || null,
       enabled: !!info.enabled,
       schedule: {
         type: info.type,

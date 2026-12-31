@@ -185,12 +185,20 @@ function changedSinceGreenRun(gatedBaseSha, cwd) {
 /**
  * What the plan of one tier reads from the checkout. A pull request (`pr`): its diff against `baseSha`, the shell
  * scripts in it and the tests that name a changed file. The other tiers run whole suites; a push to `main` also
- * gets `gatedChangedFiles`, its diff against the last green run, null without one.
+ * gets `gatedChangedFiles`, its diff against the last green run, null without one, plus `vitestHarness` when that
+ * diff is known so database harness helpers stay gated consistently with pull requests.
  */
 export function collectPlanInputs({ ciTier, baseSha, gatedBaseSha, cwd = process.cwd() }) {
   const trackedFiles = gitPaths(['ls-files', '-z'], cwd);
   if (ciTier !== 'pr') {
-    return { changedFiles: [], trackedFiles, gatedChangedFiles: gatedBaseSha ? changedSinceGreenRun(gatedBaseSha, cwd) : null };
+    const gatedChangedFiles = gatedBaseSha ? changedSinceGreenRun(gatedBaseSha, cwd) : null;
+    return {
+      changedFiles: [],
+      trackedFiles,
+      gatedChangedFiles,
+      // Push runs gate the database job on `gatedChangedFiles`, so resolve DB harness closures when that diff is known.
+      ...(ciTier === 'push' && gatedChangedFiles !== null ? { vitestHarness: resolveVitestHarnessClosures(trackedFiles, { cwd }) } : {}),
+    };
   }
   const changedFiles = gitPaths(['diff', '-z', '--name-only', '--diff-filter=ACMRD', `${baseSha}...HEAD`], cwd);
   const present = new Set(trackedFiles);

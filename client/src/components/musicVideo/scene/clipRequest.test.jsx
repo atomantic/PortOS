@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ShotRequest from '../../shotStudio/ShotRequest.jsx';
 import { clipRequest, shotCardRenderRequest, shotCardRequestProblem } from './clipRequest.js';
-import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
+import { useFrameRequest } from './useFrameRequest.js';
+import { previewImagePrompt, previewVideoPrompt } from '../../../services/apiImageVideo.js';
 import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
 
-vi.mock('../../../services/apiImageVideo.js', () => ({ previewVideoPrompt: vi.fn() }));
+vi.mock('../../../services/apiImageVideo.js', () => ({ previewImagePrompt: vi.fn(), previewVideoPrompt: vi.fn() }));
+vi.mock('../../../services/apiProductionRules', () => ({ getProductionRules: vi.fn(async () => ({ rules: [] })) }));
 
 // The shot card owns the preview hook (it also gates Render on the sent length); this stands in for it.
 function Inputs(props) {
@@ -210,5 +212,57 @@ describe('clip request', () => {
     const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'runway', runwayModelId: 'seedance2_5' } });
     render(<Inputs id="card" request={request} onChange={vi.fn()} />);
     expect(screen.getByText('She shakes her head')).toBeTruthy();
+  });
+
+  it('offers Retry preview when the server clip preview fails and re-fetches on click', async () => {
+    let resolveRetry;
+    previewVideoPrompt
+      .mockRejectedValueOnce(new Error('Preview server unavailable'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+    const request = shotCardRenderRequest({ scene: scene({ prompt: 'A person waves' }), settings: { backend: 'grok' } });
+    const previewBody = { backend: 'grok', prompt: request.authored, sourceImageFile: 'still.png',
+      musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true } };
+    render(<Inputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
+
+    expect(await screen.findByText('Preview server unavailable')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+
+    await waitFor(() => expect(previewVideoPrompt).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: 'Retry preview' })).toBeNull();
+
+    await act(async () => {
+      resolveRetry({
+        backend: 'grok',
+        sentPrompt: 'Animate the still. A person waves.',
+        promptAdditions: [{ id: 'agent-instructions', label: 'Grok video tool instructions', text: 'Use the cast reference.' }],
+      });
+    });
+    expect(await screen.findByRole('button', { name: '+ Grok video tool instructions' })).toBeTruthy();
+  });
+
+  it('wires Retry preview through useFrameRequest into ShotRequest', async () => {
+    let resolveRetry;
+    previewImagePrompt
+      .mockRejectedValueOnce(new Error('Image preview unavailable'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+    function FrameInputs() {
+      const request = useFrameRequest({ project: { id: 'mv-1' }, scene: scene({ prompt: 'A person waves' }), slot: 'start' });
+      return <ShotRequest request={request} />;
+    }
+    render(<FrameInputs />);
+
+    expect(await screen.findByText('Image preview unavailable')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+
+    await waitFor(() => expect(previewImagePrompt).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: 'Retry preview' })).toBeNull();
+
+    await act(async () => {
+      resolveRetry({
+        sentPrompt: 'A person waves in warm studio light.',
+        promptAdditions: [{ id: 'style', label: 'Style addition', text: 'warm studio light' }],
+      });
+    });
+    expect(await screen.findByRole('button', { name: '+ Style addition' })).toBeTruthy();
   });
 });

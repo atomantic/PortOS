@@ -1,8 +1,26 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
+import { EventEmitter } from 'node:events';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
+
+const auth = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-video-timeline-host-') }));
+vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-video-timeline-host-') }));
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  isAuthEnabled: vi.fn(async () => auth.enabled),
+}));
+vi.mock('../services/settings.js', () => ({
+  settingsEvents: new EventEmitter(),
+  getSettings: vi.fn(async () => ({})),
+}));
+afterAll(cleanupTempDataRoots);
 
 vi.mock('../services/videoTimeline/local.js', () => ({
   listProjects: vi.fn(),
@@ -268,6 +286,45 @@ describe('videoTimeline routes', () => {
       const r = await request(app).get(`/api/video-timeline/waveform?${query}`);
       expect(r.status).toBe(400);
       expect(readWaveform).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /waveform host-control authorization', () => {
+    const mounts = [['/api/video-timeline', videoTimelineRoutes]];
+    const waveformPath = '/api/video-timeline/waveform?kind=music&ref=example.wav&window=0';
+
+    beforeEach(() => {
+      auth.enabled = false;
+    });
+
+    it('refuses remote password-free GET and HEAD requests without invoking readWaveform', async () => {
+      await expectRemoteRefusal(mounts, ['get', waveformPath, undefined, readWaveform]);
+      await expectRemoteRefusal(mounts, ['get', '/api/video-timeline/waveform/?kind=music&ref=example.wav&window=0', undefined, readWaveform]);
+
+      const head = await callRoute(await hostControlApp(REMOTE_ADDRESS, mounts), ['head', waveformPath]);
+      expect(head.status).toBe(403);
+      expect(readWaveform).not.toHaveBeenCalled();
+    });
+
+    it('allows local loopback operators, signed-in operator sessions, and delegated agent sessions', async () => {
+      await expectAuthorizedWorkflows({
+        auth,
+        mounts,
+        workflows: [['get', waveformPath, undefined, readWaveform, 200]],
+      });
+
+      const { createSession } = await import('../services/auth.js');
+      auth.enabled = true;
+      const operator = await createSession();
+      const before = readWaveform.mock.calls.length;
+      const response = await callRoute(
+        await hostControlApp(REMOTE_ADDRESS, mounts),
+        ['get', waveformPath],
+        { Authorization: `Bearer ${operator.token}` },
+      );
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ status: 'no-audio' });
+      expect(readWaveform).toHaveBeenCalledTimes(before + 1);
     });
   });
 });

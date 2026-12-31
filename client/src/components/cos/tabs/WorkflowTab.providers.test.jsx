@@ -112,4 +112,18 @@ describe('WorkflowTab per-app override rows', () => {
       'app-1', 'ux', { providerId: null, model: null }, { silent: true }
     );
   });
+
+  it('forwards node.displayName into per-app override ARIA labels and bulk toggle title', async () => {
+    api.getCosWorkflow.mockResolvedValue({
+      ...GRAPH,
+      nodes: [{ ...GRAPH.nodes[0], displayName: 'UX Review' }],
+    });
+    await renderTab(PROVIDERS);
+    expect(screen.getByRole('switch', { name: 'UX Review enabled for Acme: on' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'UX Review settings for Acme' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Turn off for all' })).toHaveAttribute(
+      'title',
+      'Stop running UX Review for every active app',
+    );
+  });
 });

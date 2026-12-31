@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { TASK_READINESS_REASONS } from '../../../../../../server/lib/taskReadinessReasons.js';
 import { describe, it, expect, vi } from 'vitest';
-import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, setMetadataField, fileIssuesEffective, managedAgentOptionsFor, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder } from './scheduleConstants';
+import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, setMetadataField, fileIssuesEffective, managedAgentOptionsFor, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder, taskDisplayLabel } from './scheduleConstants';
 
 describe('pr-reviewer pipeline helpers', () => {
   it('recognizes semantic roles and legacy prompt-key stages', () => {
@@ -471,5 +471,24 @@ describe('isManualOnlyCadence', () => {
   it('answers for a missing or empty cadence without throwing', () => {
     expect(isManualOnlyCadence()).toBe(false);
     expect(isManualOnlyCadence({})).toBe(false);
+  });
+});
+
+describe('taskDisplayLabel', () => {
+  it('prefers a trimmed displayName when it differs from the raw slug', () => {
+    expect(taskDisplayLabel('music-video-autopilot', { displayName: '  Autonomous run  ' })).toBe('Autonomous run');
+    expect(taskDisplayLabel('repo-maintenance', { displayName: 'Repo Maintenance' })).toBe('Repo Maintenance');
+  });
+
+  it('converts kebab-case slugs to sentence case when displayName is absent, blank, or echoes the slug', () => {
+    expect(taskDisplayLabel('feature-ideas')).toBe('Feature ideas');
+    expect(taskDisplayLabel('feature-ideas', { displayName: '   ' })).toBe('Feature ideas');
+    expect(taskDisplayLabel('feature-ideas', { displayName: 'feature-ideas' })).toBe('Feature ideas');
+    expect(taskDisplayLabel('private-security-assessment', {})).toBe('Private security assessment');
+  });
+
+  it('falls back to Task when taskType is missing', () => {
+    expect(taskDisplayLabel('', {})).toBe('Task');
+    expect(taskDisplayLabel(undefined, {})).toBe('Task');
   });
 });

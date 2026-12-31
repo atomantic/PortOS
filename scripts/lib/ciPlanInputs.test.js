@@ -100,9 +100,48 @@ it('compares a push with the last green tree, listing a renamed file under both 
   git('mv', 'server/lib/old.js', 'server/lib/new.js');
   commit({});
   const trackedFiles = ['server/lib/new.js'];
-  expect(collectPlanInputs({ ciTier: 'push', gatedBaseSha: green, cwd: root }))
-    .toEqual({ changedFiles: [], trackedFiles, gatedChangedFiles: ['server/lib/new.js', 'server/lib/old.js'] });
+  expect(collectPlanInputs({ ciTier: 'push', gatedBaseSha: green, cwd: root })).toEqual({
+    changedFiles: [],
+    trackedFiles,
+    gatedChangedFiles: ['server/lib/new.js', 'server/lib/old.js'],
+    vitestHarness: { server: new Set(), client: new Set(), db: new Set(), incomplete: new Set() },
+  });
   expect(collectPlanInputs({ ciTier: 'push', cwd: root })).toEqual({ changedFiles: [], trackedFiles, gatedChangedFiles: null });
+});
+
+it('resolves vitestHarness on push when gatedChangedFiles is non-null and skips it for null diffs or full tier', () => {
+  const { root, commit } = createRepo();
+  const green = commit({
+    'server/vitest.config.db.js': "export default { test: { setupFiles: ['vitest.setup.js'] } };\n",
+    'server/vitest.setup.js': "import './test/dbHarnessHelper.js';\n",
+    'server/test/dbHarnessHelper.js': 'export const helper = 1;\n',
+  });
+  commit({ 'server/test/dbHarnessHelper.js': 'export const helper = 2;\n' });
+
+  const pushWithBase = collectPlanInputs({ ciTier: 'push', gatedBaseSha: green, cwd: root });
+  expect(pushWithBase.gatedChangedFiles).toEqual(['server/test/dbHarnessHelper.js']);
+  expect(pushWithBase.vitestHarness?.db).toEqual(new Set([
+    'server/vitest.config.db.js',
+    'server/vitest.setup.js',
+    'server/test/dbHarnessHelper.js',
+  ]));
+  expect(pushWithBase.vitestHarness?.incomplete).toEqual(new Set());
+
+  const pushWithoutBase = collectPlanInputs({ ciTier: 'push', cwd: root });
+  expect(pushWithoutBase.gatedChangedFiles).toBeNull();
+  expect(pushWithoutBase).not.toHaveProperty('vitestHarness');
+
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const pushUnreadableBase = collectPlanInputs({ ciTier: 'push', gatedBaseSha: '0'.repeat(40), cwd: root });
+    expect(pushUnreadableBase.gatedChangedFiles).toBeNull();
+    expect(pushUnreadableBase).not.toHaveProperty('vitestHarness');
+  } finally {
+    warn.mockRestore();
+  }
+
+  const fullWithBase = collectPlanInputs({ ciTier: 'full', gatedBaseSha: green, cwd: root });
+  expect(fullWithBase).not.toHaveProperty('vitestHarness');
 });
 
 it('prefilters local testFiles via git grep above TEST_REFERENCE_GREP_MIN while keeping dirty and untracked contracts', () => {

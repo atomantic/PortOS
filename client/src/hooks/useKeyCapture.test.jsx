@@ -154,11 +154,21 @@ describe('useKeyCapture', () => {
     });
   });
 
-  it('still claims a non-Space key pressed on a focused button', () => {
+  it('never claims Enter on a focused button, so the browser still activates it', () => {
     const claimed = vi.fn(() => true);
     const { getByRole } = render(<Probe onKeyDown={claimed} />);
     withGlobalHotkey((global) => {
       fireEvent.keyDown(getByRole('button', { name: 'act' }), { code: 'Enter', key: 'Enter' });
+      expect(claimed).not.toHaveBeenCalled();
+      expect(global).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('still claims a non-activation key pressed on a focused button', () => {
+    const claimed = vi.fn(() => true);
+    const { getByRole } = render(<Probe onKeyDown={claimed} />);
+    withGlobalHotkey((global) => {
+      fireEvent.keyDown(getByRole('button', { name: 'act' }), { code: 'KeyK', key: 'k' });
       expect(claimed).toHaveBeenCalledTimes(1);
       expect(global).not.toHaveBeenCalled();
     });

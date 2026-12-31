@@ -53,6 +53,9 @@ vi.mock('../../../services/apiMediaJobs.js', () => ({ collectPaidMediaJob }));
 vi.mock('../../../services/apiImageVideo', () => ({
   getVideoGenModelContext: mocks.getVideoGenModelContext,
 }));
+vi.mock('../../../services/apiProductionRules', () => ({
+  getProductionRules: vi.fn(async () => ({ rules: [] })),
+}));
 vi.mock('../../../hooks/useFalImageCatalog.js', () => ({
   useFalImageCatalog: () => ({ models: [], bundled: true, stale: true, truncated: false, refresh: () => Promise.resolve() }),
 }));
@@ -133,6 +136,44 @@ describe('FilmShotInlineRender', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Queue still' }));
     await waitFor(() => expect(mocks.queueFilmStills).toHaveBeenCalledTimes(1));
     expect(addStill).toHaveBeenCalledWith([{ jobId: 'still-1', shotId: 'shot-18' }]);
+  });
+
+  it('retries a failed still preview in place and re-enables Queue still on success', async () => {
+    let resolveRetry;
+    mocks.previewFilmStills
+      .mockRejectedValueOnce(new Error('Still preview service unavailable'))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+    render(
+      <FilmShotInlineRender
+        workId="wr-1"
+        shot={SHOT}
+        revision={REVISION}
+        stable
+        stillJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+        clipJobs={{ rendering: new Set(), failed: new Map(), add: vi.fn() }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Render new still' }));
+    expect(await screen.findByText('Still preview service unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Queue still' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+    await waitFor(() => expect(mocks.previewFilmStills).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: 'Retry preview' })).toBeNull();
+    expect(screen.getByText(/Preparing still prompt…/)).toBeInTheDocument();
+
+    await act(async () => {
+      resolveRetry({
+        mode: 'fal',
+        model: 'flux-pro',
+        estimateUsd: 0.04,
+        shots: [{ shotId: 'shot-18', hasTake: true, prompt: 'Wide frame', sentPrompt: 'Wide frame', promptAdditions: [] }],
+        skipped: [],
+      });
+    });
+    expect(await screen.findByText(/About \$0\.04/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Queue still' })).toBeEnabled();
   });
 
   it('previews and queues another clip take inline once renderer and model are chosen', async () => {

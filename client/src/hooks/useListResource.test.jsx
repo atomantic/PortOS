@@ -62,4 +62,45 @@ describe('useListResource', () => {
     rerender({ enabled: true });
     await waitFor(() => expect(result.current).toMatchObject({ state: 'ready', items: [1] }));
   });
+
+  it('recovers from error state and supersedes an in-flight load without rereading when hydrate is called', async () => {
+    const answers = [];
+    const fetcher = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((resolve, reject) => answers.push({ resolve, reject })));
+    const { result } = renderHook(() => useListResource(fetcher));
+    await waitFor(() => expect(result.current.state).toBe('error'));
+
+    act(() => { result.current.hydrate([{ id: 'hydrated' }]); });
+    expect(result.current).toMatchObject({ state: 'ready', error: null, items: [{ id: 'hydrated' }] });
+
+    act(() => { result.current.retry(); });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    act(() => { result.current.hydrate([{ id: 'fresh' }]); });
+    await act(async () => { answers[0].reject(new Error('late failure')); });
+    expect(result.current).toMatchObject({ state: 'ready', error: null, items: [{ id: 'fresh' }] });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconciles with a reread when setItems receives a rollback array snapshot during a retained reload', async () => {
+    const answers = [];
+    const fetcher = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+    const { result } = renderHook(() => useListResource(fetcher, { retainOnRetry: true }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    const initial = [{ id: 'a' }, { id: 'b' }];
+    await act(async () => { answers[0](initial); });
+
+    // Start a retained reload, then simulate an optimistic-delete rollback passing a captured snapshot array.
+    act(() => { result.current.retry(); });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    act(() => { result.current.setItems(initial); });
+    expect(result.current.items).toEqual(initial);
+
+    // The superseded reload's late answer is dropped and a reread reconciles authoritative server state.
+    await act(async () => { answers[1]([{ id: 'stale' }]); });
+    expect(result.current.items).toEqual(initial);
+    await waitFor(() => expect(answers).toHaveLength(3));
+    await act(async () => { answers[2]([{ id: 'a' }, { id: 'b' }, { id: 'c' }]); });
+    expect(result.current).toMatchObject({ state: 'ready', error: null, items: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+  });
 });

@@ -39,6 +39,8 @@ const { errorMiddleware } = await import('../../lib/errorHandler.js');
 const { default: routes } = await import('../../routes/meatspacePostRoutes.js');
 const { getPortosMetricsReport } = await import('../portosMetrics/report.js');
 const { getProductEngagement, toProductMetricsAggregate } = await import('../portosProductMetrics.js');
+const { readPostFunnel } = await import('./meatspacePostFunnel.js');
+const postConfigModule = await import('./postConfig.js');
 
 const app = express();
 app.use(express.json());
@@ -163,5 +165,59 @@ describe('POST prompt funnel', () => {
     getInstanceFeatureStatus.mockResolvedValue('disabled');
     expect((await getPortosMetricsReport()).post).toEqual({ status: 'disabled' });
     expect(toProductMetricsAggregate(await getProductEngagement()).post).toBeUndefined();
+  });
+
+  it('derives reminder status from an explicit postConfig option without reading post-config.json and shares one read per report', async () => {
+    mkdirSync(join(tempRoot, 'meatspace'), { recursive: true });
+    // Corrupt file on disk proves readPostFunnel uses the passed postConfig instead of reading disk.
+    writeFileSync(join(tempRoot, 'meatspace', 'post-config.json'), '{not json');
+
+    const enabledFunnel = await readPostFunnel('2026-07-10', {
+      postConfig: { reminder: { enabled: true } },
+    });
+    expect(enabledFunnel.surfaces.reminder.status).toBe('ok');
+
+    const disabledFunnel = await readPostFunnel('2026-07-10', {
+      postConfig: { reminder: { enabled: false } },
+    });
+    expect(disabledFunnel.surfaces.reminder).toEqual({ status: 'disabled' });
+
+    const unavailableFunnel = await readPostFunnel('2026-07-10', {
+      postConfig: { status: 'unavailable', reason: 'post-config-read-failed' },
+    });
+    expect(unavailableFunnel.surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+
+    const nullConfigFunnel = await readPostFunnel('2026-07-10', { postConfig: null });
+    expect(nullConfigFunnel.surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+
+    // Backward-compatible call without postConfig falls back to reading post-config.json.
+    const fallbackFunnel = await readPostFunnel('2026-07-10', { activeDates: [] });
+    expect(fallbackFunnel.surfaces.reminder).toEqual({
+      status: 'unavailable',
+      reason: 'reminder-config-read-failed',
+    });
+
+    // Full report reads postConfig once so funnel.surfaces.reminder.status and learning.configStatus match.
+    const configSpy = vi.spyOn(postConfigModule, 'getPostConfig');
+    try {
+      const report = await getPortosMetricsReport();
+      expect(configSpy).toHaveBeenCalledTimes(1);
+      expect(report.post.learning.configStatus).toEqual({
+        status: 'unavailable',
+        reason: 'post-config-read-failed',
+      });
+      expect(report.post.funnel.surfaces.reminder).toEqual({
+        status: 'unavailable',
+        reason: 'reminder-config-read-failed',
+      });
+    } finally {
+      configSpy.mockRestore();
+    }
   });
 });

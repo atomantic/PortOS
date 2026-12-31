@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LoomExportModal from './LoomExportModal.jsx';
 import * as api from '../../services/apiFableLoom.js';
@@ -24,7 +24,9 @@ describe('story export interaction', () => {
   it('shows server refusal, explicit draft/character consent and ordered selections before building', async () => {
     api.preflightLoomExport.mockImplementation(async (_id, options) => ({ canBuild: options.allowDraft, findings: options.allowDraft ? [] : [{ gate: 'approval', severity: 'error', message: 'Draft source' }] }));
     render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
-    await screen.findByText('error: Draft source');
+    await screen.findByText('Draft source');
+    expect(screen.queryByText(/^error:/)).toBeNull();
+    expect(screen.getByText('Approval: Blocked')).toBeInTheDocument();
     expect(screen.getByText('Build ZIP')).toBeDisabled();
     expect(screen.getByLabelText('Approved voice references')).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Character inputs'));
@@ -34,6 +36,24 @@ describe('story export interaction', () => {
     await waitFor(() => expect(screen.getByText('Build ZIP')).toBeEnabled());
     fireEvent.click(screen.getByText('Build ZIP'));
     await waitFor(() => expect(api.startLoomExport).toHaveBeenCalledWith('loom', expect.objectContaining({ episodeIds: ['two', 'one'], includeCharacters: true, includeVoice: true, allowDraft: true }), { silent: true }));
+  });
+
+  it('styles all modal buttons with type="button" and port-btn classes', async () => {
+    api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'completed', 4) });
+    api.getLoomExport.mockResolvedValue(snapshot('selected', 'completed', 4));
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Download ZIP' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Build ZIP' })).toBeEnabled());
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button).toHaveAttribute('type', 'button');
+      expect(button).toHaveClass('port-btn');
+    }
+    expect(screen.getByRole('button', { name: 'Build ZIP' })).toHaveClass('port-btn-primary');
+    expect(screen.getByRole('button', { name: 'Download ZIP' })).toHaveClass('port-btn-tint');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('port-btn-secondary');
   });
 
   it.each([false, true])('prunes deleted episodes on reopen (deletion observed while closed: %s)', async observedWhileClosed => {
@@ -68,17 +88,94 @@ describe('story export interaction', () => {
     render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Build ZIP')).toBeEnabled());
     fireEvent.click(screen.getByText('Build ZIP'));
-    await screen.findByText(/selected: packing/);
+    await screen.findByText('Packing ZIP archive');
+    expect(screen.queryByText(/Job selected:/)).toBeNull();
     await emit(snapshot('foreign', 'completed', 10));
-    expect(screen.queryByText('Download selected ZIP')).toBeNull();
+    expect(screen.queryByText('Download ZIP')).toBeNull();
     await emit({ ...snapshot('selected', 'failed', 2), error: { message: 'Source missing' } });
     expect(screen.getByRole('alert')).toHaveTextContent('Source missing');
     await emit(snapshot('selected', 'packing', 1));
     expect(screen.getByRole('alert')).toHaveTextContent('Source missing');
     await emit({ ...snapshot('selected', 'completed', 3), sizeReport: { archiveBytes: 1024 } });
-    fireEvent.click(screen.getByText('Download selected ZIP'));
+    fireEvent.click(screen.getByText('Download ZIP'));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
     expect(api.downloadLoomExport).toHaveBeenCalledWith('loom', 'selected', { silent: true });
+  });
+
+  it('clears stale download errors when retrying a ZIP download', async () => {
+    api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'completed', 4) });
+    api.getLoomExport.mockResolvedValue(snapshot('selected', 'completed', 4));
+    api.downloadLoomExport
+      .mockRejectedValueOnce(new Error('Temporary download failure'))
+      .mockResolvedValueOnce(new Blob(['zip']));
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download ZIP' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporary download failure');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download ZIP' }));
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('consolidates export error sources into one alert banner while keeping preflight recovery accessible', async () => {
+    api.preflightLoomExport.mockRejectedValue(new Error('Preflight service offline'));
+    api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'failed', 2) });
+    api.getLoomExport.mockResolvedValue({ ...snapshot('selected', 'failed', 2), error: { message: 'Archive build failed' } });
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Retry preflight' })).toBeEnabled();
+    expect(screen.getByText('Preflight service offline')).toBeInTheDocument();
+    expect(screen.getByText('Archive build failed')).toBeInTheDocument();
+  });
+
+  it('falls back to formatted labels for unknown gate keys and job statuses', async () => {
+    api.preflightLoomExport.mockResolvedValue({
+      canBuild: false,
+      findings: [{ gate: 'audio_mix', severity: 'warning', message: 'Check loudness' }],
+    });
+    api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'post_processing', 2) });
+    api.getLoomExport.mockResolvedValue(snapshot('selected', 'post_processing', 2));
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+    expect(await screen.findByText('Audio mix: Warning')).toBeInTheDocument();
+    expect(await screen.findByText('Post processing')).toBeInTheDocument();
+  });
+
+  it('renders accessible per-finding severity labels for both preflight and selected-job findings', async () => {
+    api.preflightLoomExport.mockResolvedValue({
+      canBuild: false,
+      findings: [
+        { gate: 'media', severity: 'error', message: 'Missing hero video' },
+        { gate: 'approval', severity: 'warning', message: 'Draft asset included' },
+      ],
+    });
+    const jobWithFindings = {
+      ...snapshot('selected', 'failed', 2),
+      findings: [
+        { gate: 'media', severity: 'error', message: 'Audio file vanished during pack' },
+        { gate: 'cast', severity: 'warning', message: 'Voice reference uses draft take' },
+      ],
+    };
+    api.getLatestLoomExport.mockResolvedValue({ job: jobWithFindings });
+    api.getLoomExport.mockResolvedValue(jobWithFindings);
+
+    render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
+
+    const preflightList = await screen.findByRole('list', { name: 'Preflight findings' });
+    const preflightItems = within(preflightList).getAllByRole('listitem');
+    expect(preflightItems).toHaveLength(2);
+    expect(within(preflightItems[0]).getByText('Error')).toBeInTheDocument();
+    expect(within(preflightItems[0]).getByText('Missing hero video')).toBeInTheDocument();
+    expect(within(preflightItems[1]).getByText('Warning')).toBeInTheDocument();
+    expect(within(preflightItems[1]).getByText('Draft asset included')).toBeInTheDocument();
+
+    const jobList = await screen.findByRole('list', { name: 'Export issues' });
+    const jobItems = within(jobList).getAllByRole('listitem');
+    expect(jobItems).toHaveLength(2);
+    expect(within(jobItems[0]).getByText('Error')).toBeInTheDocument();
+    expect(within(jobItems[0]).getByText('Audio file vanished during pack')).toBeInTheDocument();
+    expect(within(jobItems[1]).getByText('Warning')).toBeInTheDocument();
+    expect(within(jobItems[1]).getByText('Voice reference uses draft take')).toBeInTheDocument();
   });
 
   it('drops superseded preflight and loom responses', async () => {
@@ -88,7 +185,7 @@ describe('story export interaction', () => {
     rerender(<LoomExportModal key="other" loom={{ ...loom, id: 'other' }} onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Build ZIP')).toBeEnabled());
     await act(async () => resolveOld({ canBuild: false, findings: [{ gate: 'graph', severity: 'error', message: 'Old loom' }] }));
-    expect(screen.queryByText('error: Old loom')).toBeNull();
+    expect(screen.queryByText('Old loom')).toBeNull();
     expect(screen.getByText('Build ZIP')).toBeEnabled();
   });
 
@@ -106,12 +203,12 @@ describe('story export interaction', () => {
     await act(async () => resolveStart({ jobId: 'selected' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     rerender(<LoomExportModal loom={changed} open onClose={close} />);
-    await screen.findByText(/selected: packing/);
+    await screen.findByText('Packing ZIP archive');
     expect(api.startLoomExport).toHaveBeenCalledTimes(1);
     rerender(<LoomExportModal loom={changed} open={false} onClose={close} />);
     await emit(snapshot('selected', 'completed', 2));
     rerender(<LoomExportModal loom={changed} open onClose={close} />);
-    expect(screen.getByText('Download selected ZIP')).toBeEnabled();
+    expect(screen.getByText('Download ZIP')).toBeEnabled();
     await act(async () => {});
   });
 
@@ -124,10 +221,10 @@ describe('story export interaction', () => {
     await waitFor(() => expect(screen.getByText('Build ZIP')).toBeEnabled());
     fireEvent.click(screen.getByText('Build ZIP'));
     await screen.findByText('Status connection failed');
-    expect(screen.getByText('Refresh selected job')).toBeEnabled();
+    expect(screen.getByText('Refresh export status')).toBeEnabled();
     rerender(<LoomExportModal loom={loom} open={false} onClose={close} />);
     rerender(<LoomExportModal loom={loom} open onClose={close} />);
-    await screen.findByText('Download selected ZIP');
+    await screen.findByText('Download ZIP');
     expect(api.getLoomExport).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('Status connection failed')).toBeNull();
     expect(api.startLoomExport).toHaveBeenCalledTimes(1);
@@ -146,9 +243,9 @@ describe('story export interaction', () => {
       expect(screen.getByText('Build ZIP')).toBeEnabled();
       expect(screen.getByLabelText('Media profile')).toBeEnabled();
       expect(screen.queryByText('Cancel export')).toBeNull();
-      expect(screen.queryByText('Refresh selected job')).toBeNull();
-      expect(screen.queryByText('Download selected ZIP')).toBeNull();
-      expect(screen.queryByText(/Job selected:/)).toBeNull();
+      expect(screen.queryByText('Refresh export status')).toBeNull();
+      expect(screen.queryByText('Download ZIP')).toBeNull();
+      expect(screen.queryByText('Packing ZIP archive')).toBeNull();
       expect(api.getLatestLoomExport).toHaveBeenCalledTimes(1);
     };
 
@@ -164,7 +261,7 @@ describe('story export interaction', () => {
       api.getLoomExport.mockResolvedValue(snapshot('selected', 'completed'));
       const props = { loom, onClose: vi.fn() };
       const { rerender } = render(<LoomExportModal {...props} />);
-      expect(await screen.findByText('Download selected ZIP')).toBeEnabled();
+      expect(await screen.findByText('Download ZIP')).toBeEnabled();
       rerender(<LoomExportModal {...props} open={false} />);
       api.getLoomExport.mockRejectedValueOnce(unavailable);
       rerender(<LoomExportModal {...props} open />);
@@ -175,7 +272,7 @@ describe('story export interaction', () => {
       api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'packing') });
       api.cancelLoomExport.mockRejectedValueOnce(unavailable);
       render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
-      await screen.findByText(/selected: packing/);
+      await screen.findByText('Packing ZIP archive');
       fireEvent.click(screen.getByText('Cancel export'));
       await expectSelectionCleared();
     });
@@ -187,17 +284,18 @@ describe('story export interaction', () => {
     await act(async () => {});
     expect(api.getLatestLoomExport).not.toHaveBeenCalled();
     rerender(<LoomExportModal loom={loom} open onClose={vi.fn()} />);
-    await screen.findByText(/selected: packing/);
+    await screen.findByText('Packing ZIP archive');
     expect(api.getLatestLoomExport).toHaveBeenCalledWith('loom', { silent: true });
     expect(api.getLoomExport).toHaveBeenCalledWith('loom', 'selected', { silent: true });
     expect(screen.getByText('Cancel export')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel export' })).toHaveClass('port-btn', 'port-btn-danger');
   });
 
   it('shows a reattached completed job with its download button', async () => {
     api.getLatestLoomExport.mockResolvedValue({ job: snapshot('selected', 'completed', 4) });
     api.getLoomExport.mockResolvedValue(snapshot('selected', 'completed', 4));
     render(<LoomExportModal loom={loom} onClose={vi.fn()} />);
-    expect(await screen.findByText('Download selected ZIP')).toBeEnabled();
+    expect(await screen.findByText('Download ZIP')).toBeEnabled();
     expect(screen.queryByText('Cancel export')).toBeNull();
   });
 
@@ -211,22 +309,23 @@ describe('story export interaction', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Preflight service offline');
-    expect(screen.queryByText('Checking server gates…')).toBeNull();
-    for (const gate of ['graph', 'outline', 'production', 'media', 'approval', 'cast']) {
-      expect(screen.getByText(`${gate}: unavailable`)).toBeInTheDocument();
+    expect(screen.queryByText('Checking export readiness…')).toBeNull();
+    const expectedLabels = ['Story graph', 'Episode outline', 'Production', 'Media files', 'Approval', 'Cast & voices'];
+    for (const label of expectedLabels) {
+      expect(screen.getByText(`${label}: Unavailable`)).toBeInTheDocument();
     }
     expect(screen.getByText('Build ZIP')).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry preflight' }));
     expect(api.preflightLoomExport).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Checking server gates…')).toBeInTheDocument();
+    expect(screen.getByText('Checking export readiness…')).toBeInTheDocument();
     expect(screen.getByText('Build ZIP')).toBeDisabled();
 
     await act(async () => retryPending.resolve({ canBuild: true, findings: [] }));
     expect(screen.getByText('Build ZIP')).toBeEnabled();
     expect(screen.queryByRole('alert')).toBeNull();
-    for (const gate of ['graph', 'outline', 'production', 'media', 'approval', 'cast']) {
-      expect(screen.getByText(`${gate}: passed`)).toBeInTheDocument();
+    for (const label of expectedLabels) {
+      expect(screen.getByText(`${label}: Ready`)).toBeInTheDocument();
     }
   });
 
