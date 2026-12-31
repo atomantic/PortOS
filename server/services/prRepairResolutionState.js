@@ -11,3 +11,16 @@ export function publicRepairResolution(app, number) {
   const { id, head, status, attempts, message, updatedAt, disposition, evidence } = row;
   return { id, head, status, attempts, message, updatedAt, ...(disposition ? { disposition, evidence } : {}), active: ACTIVE_REPAIR_STATUSES.has(status) };
 }
+
+/** Check names can repeat across workflows. Preserve the highest observed
+ * multiplicity rather than allowing one green job to stand in for two. */
+export function repairCheckNameCounts(names) {
+  const counts = new Map();
+  for (const name of names || []) if (typeof name === 'string' && name) counts.set(name, (counts.get(name) || 0) + 1);
+  return counts;
+}
+export function combineRepairCheckNames(before, after) {
+  const counts = repairCheckNameCounts(before);
+  for (const [name, count] of repairCheckNameCounts(after)) counts.set(name, Math.max(count, counts.get(name) || 0));
+  return [...counts].flatMap(([name, count]) => Array(count).fill(name));
+}

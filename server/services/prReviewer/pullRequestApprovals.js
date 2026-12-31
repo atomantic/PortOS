@@ -3,7 +3,7 @@ import { getInstanceId } from '../instanceIdentity.js';
 import { collectRepairFeedback } from '../prRepairEvidence.js';
 import { mergeGithubPullRequest } from '../appPullRequestMerge.js';
 import { execGh } from '../github/github.js';
-import { repairResolutionFor, ACTIVE_REPAIR_STATUSES, REPAIR_MAX_AGE_MS } from '../prRepairResolutionState.js';
+import { repairResolutionFor, ACTIVE_REPAIR_STATUSES, REPAIR_MAX_AGE_MS, repairCheckNameCounts } from '../prRepairResolutionState.js';
 import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -415,11 +415,12 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
     && approval.noChecksObserved === true;
   const ciHold = { ...policy.ciHoldPatch, noChecksObserved: approval.noChecksObserved === true || checkRollup.length === 0 };
   if (repairingHead && checks === 'green') {
-    const byName = new Map(checkRollup.map(check => [check.name || check.context, String(check.conclusion || check.state || '').toUpperCase()]));
-    // An explicit repair cannot waive a prior check or infer skipped/neutral
-    // means intentional. Hold until all observed expected checks report success.
-    if (pr.isDraft !== false || pr.mergeStateStatus !== 'CLEAN' || ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision)
-      || [...byName.values()].some(status => status !== 'SUCCESS') || (repair.expectedChecks || []).some(name => byName.get(name) !== 'SUCCESS')) {
+    const counts = repairCheckNameCounts(checkRollup.map(check => check.name || check.context));
+    // Never collapse outcomes by name: two workflows can share a job label.
+    // Every actual entry must succeed, and prior multiplicities must be met.
+    if (pr.isDraft !== false || !['CLEAN', 'BEHIND'].includes(pr.mergeStateStatus) || ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(pr.reviewDecision)
+      || checkRollup.some(check => !(check.name || check.context) || String(check.conclusion || check.state || '').toUpperCase() !== 'SUCCESS')
+      || [...repairCheckNameCounts(repair.expectedChecks)].some(([name, expected]) => (counts.get(name) || 0) < expected)) {
       return hold('the repaired PR still has unresolved review/merge gates or missing/non-success hosted checks', ciHold);
     }
   }
@@ -439,7 +440,7 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
         }
         const latest = await readPullRequestGuarded(ctx, pr.number);
         if (!latest || latest.headRefOid !== pr.headRefOid || latest.baseRefOid !== pr.baseRefOid || latest.state !== 'OPEN'
-          || latest.isDraft !== false || latest.mergeable !== 'MERGEABLE' || latest.mergeStateStatus !== 'CLEAN'
+          || latest.isDraft !== false || latest.mergeable !== 'MERGEABLE' || !['CLEAN', 'BEHIND'].includes(latest.mergeStateStatus)
           || ['CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(latest.reviewDecision)
           || JSON.stringify(latest.statusCheckRollup) !== JSON.stringify(pr.statusCheckRollup)) {
           return held('the exact repair merge evidence changed', ciHold);
@@ -450,6 +451,8 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
         const encodeBranch = branch => branch.split('/').map(encodeURIComponent).join('/');
         const repoInfo = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}`), ctx);
         if (repoInfo?.default_branch !== latest.baseRefName) return held('the default branch could not be verified', ciHold);
+        const behindBy = await readBehindBy(ctx, latest);
+        if (!Number.isSafeInteger(behindBy) || behindBy < 0) return held('the exact current base-to-head ancestry could not be verified', ciHold);
         const ref = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/git/ref/heads/${encodeBranch(latest.baseRefName)}`), ctx);
         if (ref?.ref !== `refs/heads/${latest.baseRefName}` || ref.object?.type !== 'commit' || ref.object.sha !== latest.baseRefOid) return held('the actual default branch advanced; recheck the repaired PR', ciHold);
         const latestApp = await getAppById(app.id);
@@ -458,6 +461,21 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
           || Date.now() - Date.parse(authorization.createdAt) > REPAIR_MAX_AGE_MS || latestApp.repoPath !== app.repoPath || latestApp.forgeAccount !== app.forgeAccount) {
           return held('the repair authorization changed before merge', ciHold);
         }
+        if (behindBy > 0) {
+          // CLEAN does not prove that CI ran against today's default branch.
+          // Transfer ownership to the durable resolver: it verifies both refs,
+          // publishes only a screened fast-forward two-parent merge, then
+          // queues a new pinned-head review and CI. Never land the old head.
+          let queued = false;
+          await persistState(app.id, state => ({ repairResolutions: (state.repairResolutions || []).map(entry => {
+            if (entry.id !== repair.id || entry.head !== latest.headRefOid || entry.status !== 'awaiting-review') return entry;
+            queued = true;
+            return { ...entry, status: 'queued', refreshBaseSha: latest.baseRefOid, updatedAt: new Date().toISOString(),
+              message: 'The contributor branch is behind the current default branch. Refreshing its exact base before fresh CI and review.' };
+          }) })).catch(() => { queued = false; });
+          return queued ? { kind: 'repair-refresh' } : held('the safe base refresh could not be queued', ciHold);
+        }
+        if (latest.mergeStateStatus !== 'CLEAN') return held('the current merge readiness has not settled', ciHold);
         await mergeGithubPullRequest({ number: pr.number, headSha: pr.headRefOid }, { repoSpec: ctx.repoSpec, cwd: ctx.cwd, env: ctx.env, method: 'merge', deleteBranch: false }).catch(() => null);
         const receipt = await readPullRequestGuarded(ctx, pr.number);
         if (receipt?.state === 'MERGED' && receipt.headRefOid === pr.headRefOid) return { kind: 'merged' };

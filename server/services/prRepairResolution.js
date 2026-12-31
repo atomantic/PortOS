@@ -7,7 +7,7 @@ import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { getInstanceId } from './instanceIdentity.js';
 import { getAppById, getActiveApps } from './apps.js';
 import { readState, persistState, approvalEntries } from './prReviewer/state.js';
-import { repairResolutionEntries as entries, repairResolutionFor, ACTIVE_REPAIR_STATUSES as ACTIVE, REPAIR_MAX_AGE_MS } from './prRepairResolutionState.js';
+import { repairResolutionEntries as entries, repairResolutionFor, ACTIVE_REPAIR_STATUSES as ACTIVE, REPAIR_MAX_AGE_MS, combineRepairCheckNames } from './prRepairResolutionState.js';
 export { publicRepairResolution } from './prRepairResolutionState.js';
 import { needsPrRepair, repairBlockerFingerprint, applyPrRepairProposal } from './prRepairPublication.js';
 import { proposePrRepair } from './prRepairProposal.js';
@@ -27,7 +27,7 @@ const defaults = { getAppById, getInstanceId, persistState, proposePrRepair, app
 const scope = app => JSON.stringify([app.repoPath, app.forgeAccount ?? null, app.contributionMode ?? 'origin']);
 const requestIdentity = row => JSON.stringify([row.url, row.headBranch, row.baseBranch, row.isCrossRepository, row.forkHead?.remoteUrl ?? null, row.forkHead?.ownerLogin ?? null]);
 const keyOf = (appId, number) => `${appId}:${number}`;
-const checkNames = row => [...new Set((row.checks || []).map(check => check.name).filter(name => typeof name === 'string' && name))];
+const checkNames = row => (row.checks || []).map(check => check.name).filter(name => typeof name === 'string' && name);
 const now = () => new Date().toISOString();
 
 async function update(d, appId, record, patch) {
@@ -115,6 +115,9 @@ export async function advancePrRepairResolution(appId, number, deps = {}) {
     if (row.state === 'merged' || row.state === 'closed') return await save({ status: row.state, message: `GitHub confirms the PR is ${row.state}.` });
     if (row.state !== 'open' || row.isDraft) return await hold('The PR is no longer open and ready for review.');
 
+    // The approval sweep must revoke a previously armed forge auto-merge
+    // before this new run changes the branch; do not discard its receipt.
+    if (approvalEntries(readState(app)).some(entry => entry.number === number && entry.autoMergeEnabled === true)) return;
     const result = { forge: 'github', fullName: record.repo };
     if (record.status === 'review-pending') {
       const queued = await d.queueTargetedPrReview(app, number, { expectedHeadSha: record.head, provider: record.provider, model: record.model, effort: record.effort });
@@ -127,19 +130,20 @@ export async function advancePrRepairResolution(appId, number, deps = {}) {
       const action = reviewActionFor({ number }, tasks, requests, appId);
       if (ACTIVE_TASK_STATUSES.has(action?.status)) return;
       if (Date.now() - Date.parse(record.reviewAt) < REVIEW_GRACE_MS) return;
-      if (approvalEntries(readState(app)).some(entry => entry.number === number && entry.headSha === record.head)) return;
+      if (approvalEntries(readState(app)).some(entry => entry.number === number && entry.headSha === record.head
+        && entry.repairRunId === record.id && Number.isFinite(Date.parse(entry.reviewedAt)) && Date.parse(entry.reviewedAt) >= Date.parse(record.createdAt))) return;
       if (['failed', 'withheld', 'feedback'].includes(action?.status)) return await hold('The fresh untrusted review was withheld or could not finish. Inspect its task before retrying.');
       if (!needsPrRepair(row)) return await hold('Fresh review did not produce a merge-ready approval. Check the review task and hosted CI.');
       if (record.lastBlockers === repairBlockerFingerprint(row) && record.lastHead === row.headSha) return await hold('The same repair blockers remain after review; no duplicate edit was attempted.');
     }
-    if (!needsPrRepair(row)) return await save({ status: 'review-pending', message: 'Repair blockers cleared; queueing a fresh untrusted review.' });
+    if (!needsPrRepair(row) && !record.refreshBaseSha) return await save({ status: 'review-pending', message: 'Repair blockers cleared; queueing a fresh untrusted review.' });
     if (record.attempts >= MAX_ATTEMPTS) return await hold('The bounded repair attempts are exhausted. Inspect the latest CI and review findings.');
     await save({ status: 'planning', attempts: record.attempts + 1, lastHead: row.headSha,
-      lastBlockers: repairBlockerFingerprint(row), expectedChecks: [...new Set([...(record.expectedChecks || []), ...checkNames(row)])], message: 'Reading exact-head checks and review evidence, and screening the contribution.' });
+      lastBlockers: repairBlockerFingerprint(row), expectedChecks: combineRepairCheckNames(record.expectedChecks, checkNames(row)), message: 'Reading exact-head checks and review evidence, and screening the contribution.' });
     const args = { app, result, pullRequest: row, expectedHeadSha: record.head, provider: record.provider, model: record.model, effort: record.effort };
     let applied;
-    if (CONFLICT.has(row.mergeStateStatus?.toUpperCase()) || CONFLICT.has(row.mergeable?.toUpperCase())) {
-      await save({ status: 'publishing', message: 'Verifying a conflict-specific disposition against the exact head and base.' });
+    if (record.refreshBaseSha || CONFLICT.has(row.mergeStateStatus?.toUpperCase()) || CONFLICT.has(row.mergeable?.toUpperCase())) {
+      await save({ status: 'publishing', message: record.refreshBaseSha ? 'Refreshing the contributor branch against the exact current target before fresh CI and review.' : 'Verifying a conflict-specific disposition against the exact head and base.' });
       const outcome = await d.resolveConflict({ ...args, allowSupersededClosure: true });
       if (outcome.status === 'closed') return await save({ status: 'closed', message: outcome.diagnosis || 'The verified superseded contribution was closed with a reason.' });
       if (outcome.status !== 'published') {
@@ -159,7 +163,7 @@ export async function advancePrRepairResolution(appId, number, deps = {}) {
     if (applied?.applied !== true || applied.pullRequestCurrent !== true || !/^[a-f0-9]{40}$/.test(applied.commit || '') || applied.commit === record.head) {
       return await hold('The forge did not confirm the exact updated PR head. Refresh before taking further action.');
     }
-    await save({ head: applied.commit, status: 'review-pending', message: 'Published a verified patch. Queueing fresh security and quality review on its new commit.' });
+    await save({ head: applied.commit, refreshBaseSha: null, status: 'review-pending', message: 'Published a verified patch. Queueing fresh security and quality review on its new commit.' });
   } catch (error) {
     if (record && ACTIVE.has(record.status)) await hold(safeError(error)).catch(() => {});
   } finally { running.delete(key); }

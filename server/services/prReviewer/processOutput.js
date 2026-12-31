@@ -280,7 +280,7 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
     recheck: eligibilityStillCurrent,
   });
   if (landing.kind === 'hold') approvalChanges.set(pr.number, landing.approval);
-  if (landing.kind === 'merged' || landing.kind === 'handed-back') approvalChanges.set(pr.number, null);
+  if (landing.kind === 'merged' || landing.kind === 'handed-back' || landing.kind === 'repair-refresh') approvalChanges.set(pr.number, null);
   return { reviewed: true, handedBack: false, landing };
 }
 

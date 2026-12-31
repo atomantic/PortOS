@@ -59,6 +59,29 @@ describe('durable exact-head repair resolution', () => {
     await f.advance(); expect(f.status()).toMatchObject({ status: 'held', message: 'No verified writable branch' });
     expect(f.deps.applyPrRepairProposal).not.toHaveBeenCalled();
   });
+  it('refreshes a CLEAN but behind branch through screened two-parent publication and queues new-head review', async () => {
+    const f = fixture(); await f.start();
+    f.app.issueWatcherState.repairResolutions[0].refreshBaseSha = 'c'.repeat(40);
+    f.deps.readGithubPullRequest.mockResolvedValue({ ...row, mergeStateStatus: 'CLEAN', mergeable: 'MERGEABLE', checks: [{ name: 'CI', status: 'SUCCESS' }] });
+    f.deps.resolveConflict.mockResolvedValue({ status: 'published', commit: next, pullRequestCurrent: true });
+    await f.advance();
+    expect(f.deps.resolveConflict).toHaveBeenCalledWith(expect.objectContaining({ expectedHeadSha: head, allowSupersededClosure: true }));
+    expect(f.deps.proposePrRepair).not.toHaveBeenCalled();
+    expect(f.status()).toMatchObject({ status: 'review-pending', head: next });
+    expect(f.app.issueWatcherState.repairResolutions[0].refreshBaseSha).toBeNull();
+    f.deps.readGithubPullRequest.mockResolvedValue({ ...row, headSha: next, checks: [] });
+    await f.advance();
+    expect(f.deps.queueTargetedPrReview).toHaveBeenCalledWith(f.app, 7, expect.objectContaining({ expectedHeadSha: next }));
+  });
+  it('waits on old armed auto-merge receipts instead of discarding them or publishing', async () => {
+    const f = fixture();
+    f.app.issueWatcherState.approvedPullRequests = [{ number: 7, headSha: head, autoMergeEnabled: true }];
+    await f.start(); await f.advance();
+    expect(f.status().status).toBe('queued');
+    expect(f.app.issueWatcherState.approvedPullRequests).toHaveLength(1);
+    expect(f.deps.proposePrRepair).not.toHaveBeenCalled();
+    expect(f.deps.applyPrRepairProposal).not.toHaveBeenCalled();
+  });
   it('invokes genuine conflict handling instead of pretending a single-parent patch resolves a conflict', async () => {
     const f = fixture(); await f.start();
     f.deps.readGithubPullRequest.mockResolvedValue({ ...row, mergeable: 'CONFLICTING' });

@@ -263,14 +263,21 @@ describe('explicit outside repair merge gate', () => {
     expect((await advance()).kind).toBe('hold');
     expect(execGhMock).not.toHaveBeenCalled();
   });
-  it.each([{ statusCheckRollup: [{ name: 'other', conclusion: 'SUCCESS' }] }, { statusCheckRollup: [{ name: 'CI', conclusion: 'SKIPPED' }] }])('does not treat missing expected or skipped checks as passing (%j)', async ({ statusCheckRollup }) => {
+  it.each([{ statusCheckRollup: [{ name: 'other', conclusion: 'SUCCESS' }] }, { statusCheckRollup: [{ name: 'CI', conclusion: 'SKIPPED' }] },
+    { statusCheckRollup: [{ name: 'CI', conclusion: 'SKIPPED' }, { name: 'CI', conclusion: 'SUCCESS' }] }])('does not treat missing expected or skipped checks as passing (%j)', async ({ statusCheckRollup }) => {
     execGhMock.mockClear();
     const { advance } = setup({}, {}, { statusCheckRollup });
     expect((await advance()).kind).toBe('hold');
     expect(execGhMock).not.toHaveBeenCalled();
   });
-  it.each(['thread', 'advanced-base', 'merge'])('requires unresolved threads clear and actual default ref current before standard remote merge (%s)', async mode => {
-    const { advance, pr } = setup();
+  it('requires the observed multiplicity of same-named checks', async () => {
+    execGhMock.mockClear();
+    const { advance } = setup({ expectedChecks: ['CI', 'CI'] });
+    expect((await advance()).kind).toBe('hold');
+    expect(execGhMock).not.toHaveBeenCalled();
+  });
+  it.each(['thread', 'advanced-base', 'behind-clean', 'behind-strict', 'unknown-ancestry', 'merge'])('requires unresolved threads clear, base ancestry and actual default ref current before standard remote merge (%s)', async mode => {
+    const { advance, pr, app } = setup({}, {}, mode === 'behind-strict' ? { mergeStateStatus: 'BEHIND' } : {});
     let merged = false;
     execGhMock.mockClear();
     execGhMock.mockImplementation(async args => {
@@ -281,11 +288,13 @@ describe('explicit outside repair merge gate', () => {
       if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ ...pr, state: merged ? 'MERGED' : 'OPEN' });
       if (args.includes('repos/o/r')) return JSON.stringify({ default_branch: 'main' });
       if (args.some(arg => arg.includes('/git/ref/heads/main'))) return JSON.stringify({ ref: 'refs/heads/main', object: { type: 'commit', sha: mode === 'advanced-base' ? 'c'.repeat(40) : base } });
+      if (args.some(arg => arg.includes(`/compare/${base}...${head}`))) return JSON.stringify(mode === 'unknown-ancestry' ? {} : { behind_by: mode.startsWith('behind-') ? 1 : 0 });
       if (args[0] === 'pr' && args[1] === 'merge') { merged = true; return ''; }
       throw new Error('Unexpected mocked forge operation');
     });
     const result = await advance();
-    expect(result.kind).toBe(mode === 'merge' ? 'merged' : 'hold');
+    expect(result.kind).toBe(mode === 'merge' ? 'merged' : mode.startsWith('behind-') ? 'repair-refresh' : 'hold');
+    if (mode.startsWith('behind-')) expect(apps.get(app.id).issueWatcherState.repairResolutions[0]).toMatchObject({ status: 'queued', head, refreshBaseSha: base });
     const merge = execGhMock.mock.calls.find(([args]) => args[0] === 'pr' && args[1] === 'merge');
     if (mode === 'merge') expect(merge[0]).toEqual(['pr', 'merge', '7', '--repo', 'github.com/o/r', '--merge', '--match-head-commit', head]);
     else expect(merge).toBeUndefined();
