@@ -30,6 +30,7 @@ import { getAppById, getAppWorkTracker, PORTOS_APP_ID } from '../services/apps.j
 import { buildManualClaimTask } from '../services/cos/manualClaimTask.js';
 import { getAssignableInstances } from '../services/instances.js';
 import { resolveManagedAppIssueTarget } from '../services/managedAppRepositories.js';
+import { contributionTargetPin } from '../lib/contributionTargetPin.js';
 import { resolveAppPrCompletion } from '../lib/prDisposition.js';
 import { workTrackerLabel } from '../lib/workTracker.js';
 import { runningAgentsByTaskId, settleTaskSourceSpawnWindow } from '../lib/cos/cosSpawnWindow.js';
@@ -113,6 +114,16 @@ async function assertWorktreeCapableApp(taskData) {
   return app;
 }
 
+async function queueContributionMetadata(app, verifiedPin = null) {
+  if (!app) return {};
+  if (app.contributionMode !== 'upstream') return { contributionModeAtQueue: 'origin' };
+  const { resolveAppContributionTarget } = await import('../services/managedAppRepositories.js');
+  return {
+    contributionModeAtQueue: 'upstream',
+    contributionTargetAtQueue: verifiedPin || contributionTargetPin(await resolveAppContributionTarget(app)),
+  };
+}
+
 const ISSUE_TRACKERS = new Set(['github', 'gitlab']);
 
 function issueTargetInstructions(target, tracker) {
@@ -144,16 +155,19 @@ async function preparePlanOnlyTask(taskData, knownApp = null) {
   }
   if (!app || !trackerInfo) return taskData;
   let target;
+  let queuePin;
   if (app.contributionMode === 'upstream') {
     const { resolveAppContributionTarget } = await import('../services/managedAppRepositories.js');
     const verified = await resolveAppContributionTarget(app);
     target = taskData.issueTarget === 'origin' ? verified.origin : verified.upstream;
+    queuePin = contributionTargetPin(verified);
   } else {
     target = await resolveManagedAppIssueTarget(app, taskData.issueTarget || 'upstream').catch(() => null);
   }
   const targetPrompt = issueTargetInstructions(target, target?.forge || trackerInfo.resolved)
     + (app.contributionMode === 'upstream' && target.role === 'upstream' ? '\n\nDo not create or change labels, assign or edit existing issues, or close upstream issues. File only the authorized new issue; if insufficient permissions, report the failure without falling back to origin.' : '');
-  return { ...taskData, prompt: [taskData.prompt, targetPrompt].filter(Boolean).join('\n\n') };
+  return { ...taskData, prompt: [taskData.prompt, targetPrompt].filter(Boolean).join('\n\n'),
+    metadata: { ...taskData.metadata, ...await queueContributionMetadata(app, queuePin) } };
 }
 
 const router = Router();
@@ -402,6 +416,11 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     ? await preparePlanOnlyTask({ app, slashdoCommand: command, issueTarget, prompt: shape.prompt }, appObj)
     : null;
   const prompt = planTask ? planTask.prompt : shape.prompt;
+  const priorPin = planTask?.metadata?.contributionTargetAtQueue || shape.taskMetadata?.contributionTargetAtQueue;
+  if (appObj.contributionMode === 'upstream' && ['next', 'replan', 'plan-task'].includes(command) && !priorPin) {
+    throw new ServerError('The issue target could not be pinned to the queued contribution. Refresh and retry.', { status: 409, code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+  }
+  const queueMetadata = await queueContributionMetadata(appObj, priorPin);
 
   // `reviewLoop` stays off for every slashdo task: each `/do:*` body owns its own
   // review/PR sequence, so a CoS-managed loop on top would double-review.
@@ -411,7 +430,7 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     prompt,
     // Preserve the assembled claim body in the explicit durable slot too.
     // This keeps issue-page guidance attached if intake mapping changes.
-    metadata: { ...(prompt ? { prompt } : {}), contributionModeAtQueue: appObj.contributionMode === 'upstream' ? 'upstream' : 'origin' },
+    metadata: { ...(prompt ? { prompt } : {}), ...queueMetadata },
     slashdoCommand: shape.slashdoCommand,
     ...shape.taskMetadata,
     provider, model, effort,
@@ -439,6 +458,9 @@ router.post('/tasks/jira-ticket', asyncHandler(async (req, res) => {
   const appObj = await getAppById(app);
   if (!appObj) {
     throw new ServerError(`App not found: ${app}`, { status: 404, code: 'APP_NOT_FOUND' });
+  }
+  if (appObj.contributionMode === 'upstream') {
+    throw new ServerError('Switch to Own repository before queueing a JIRA claim; upstream contributions use the verified GitHub tracker.', { status: 409, code: 'UPSTREAM_JIRA_UNSUPPORTED' });
   }
   if (!appObj.jira?.enabled) {
     throw new ServerError(`JIRA is not enabled for ${appObj.name}`, { status: 400, code: 'JIRA_NOT_ENABLED' });
@@ -482,7 +504,7 @@ router.post('/tasks', asyncHandler(async (req, res) => {
     taskData.prCompletion = resolveAppPrCompletion(app, taskData);
   }
   const preparedTask = await preparePlanOnlyTask(taskData);
-  if (app) preparedTask.metadata = { ...preparedTask.metadata, contributionModeAtQueue: app.contributionMode === 'upstream' ? 'upstream' : 'origin' };
+  if (app) preparedTask.metadata = { ...preparedTask.metadata, ...await queueContributionMetadata(app, preparedTask.metadata?.contributionTargetAtQueue) };
   // A UI-queued investigation (#6043) goes through the SAME producer as an
   // auto-filed one, so it lands with the markers the shared machinery reads —
   // `metadata.isInvestigation` (recognized by `isInvestigationTask`, which is

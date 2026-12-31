@@ -116,7 +116,10 @@ export async function queueContributionFollowUp(app, number, selection) {
     description: `Follow up on upstream contribution PR #${number}`,
     prompt: contributionFollowUpPrompt(number),
     priority: 'HIGH',
-    metadata: { contributionFollowUp: binding, contributionModeAtQueue: 'upstream' },
+    metadata: { contributionFollowUp: binding, contributionModeAtQueue: 'upstream', contributionTargetAtQueue: {
+      originRepo: binding.originRepo, upstreamRepo: binding.upstreamRepo, originId: binding.headRepositoryId,
+      upstreamId: binding.baseRepositoryId, baseBranch: binding.baseBranch,
+    } },
     useWorktree: true,
     openPR: true,
     prCompletion: PR_COMPLETIONS.LEAVE_OPEN,
