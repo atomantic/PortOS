@@ -769,7 +769,7 @@ describe('getPostProgress bucketing', () => {
     expect(stampedDoubling.stats[2].samples).toBe(2);
   });
 
-  it('emits config.difficulty for mastered Applied Numeracy rungs in getMasteredSkills', async () => {
+  it('gates Applied Numeracy rungs in getMasteredSkills through isRungEligibleForReview', async () => {
     const numeracyTask = (difficulty, accuracy = 0.9) => ({
       module: 'mental-math',
       type: 'applied-numeracy',
@@ -778,44 +778,141 @@ describe('getPostProgress bucketing', () => {
       accuracy,
       completion: 1,
     });
+    const expectedDescriptor = (difficulty) => ({
+      skillId: `applied-numeracy:D${difficulty}`,
+      kind: 'applied-numeracy',
+      label: `Applied Numeracy level ${difficulty}`,
+      drillType: 'applied-numeracy',
+      module: 'mental-math',
+      config: { difficulty },
+    });
+
+    // 1. Un-unlocked higher rungs: difficulty 1 unmastered (only 2 samples) -> level stays 0,
+    //    so manual runs mastering difficulty 2 and 3 must NOT enroll prematurely.
     state.sessions = [{
       date: todayStr(),
       durationMs: 60000,
       score: 90,
       tasks: [
-        // Level 1 unmastered (only 2 samples) -> excluded
         numeracyTask(1, 0.9),
         numeracyTask(1, 0.9),
-        // Level 2 mastered (3 samples >= 0.8 accuracy) -> included with config: { difficulty: 2 }
         numeracyTask(2, 0.9),
         numeracyTask(2, 0.85),
         numeracyTask(2, 0.95),
-        // Level 3 mastered (3 samples >= 0.8 accuracy) -> included with config: { difficulty: 3 }
         numeracyTask(3, 0.85),
         numeracyTask(3, 0.9),
         numeracyTask(3, 0.9),
       ],
     }];
+    expect((await getMasteredSkills()).filter(s => s.kind === 'applied-numeracy')).toEqual([]);
 
-    const skills = await getMasteredSkills();
-    const numeracySkills = skills.filter(s => s.kind === 'applied-numeracy');
-    expect(numeracySkills).toEqual([
-      {
-        skillId: 'applied-numeracy:D2',
-        kind: 'applied-numeracy',
-        label: 'Applied Numeracy level 2',
-        drillType: 'applied-numeracy',
-        module: 'mental-math',
-        config: { difficulty: 2 },
-      },
-      {
-        skillId: 'applied-numeracy:D3',
-        kind: 'applied-numeracy',
-        label: 'Applied Numeracy level 3',
-        drillType: 'applied-numeracy',
-        module: 'mental-math',
-        config: { difficulty: 3 },
-      },
+    // 2. Unlocked lower rung: difficulty 1 mastered -> level advances to 1 (difficulty 2).
+    //    D1 is strictly below current level and enrolls with config.difficulty,
+    //    while un-unlocked higher rung D3 remains excluded.
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.85),
+        numeracyTask(1, 0.95),
+        numeracyTask(2, 0.9),
+        numeracyTask(3, 0.85),
+        numeracyTask(3, 0.9),
+        numeracyTask(3, 0.9),
+      ],
+    }];
+    expect((await getMasteredSkills()).filter(s => s.kind === 'applied-numeracy')).toEqual([
+      expectedDescriptor(1),
+    ]);
+
+    // 3. Active soft recovery:
+    //    (a) floorLevel = 1, sustained low accuracy at difficulty 2 eases level down to 0 ->
+    //        D1 is the active recovery rung and must not duplicate into maintenance reviews.
+    state.sessions = [{
+      date: daysAgo(2),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.9),
+      ],
+    }, {
+      date: todayStr(),
+      durationMs: 60000,
+      score: 40,
+      tasks: [
+        numeracyTask(2, 0.4),
+        numeracyTask(2, 0.5),
+        numeracyTask(2, 0.4),
+      ],
+    }];
+    const recoveryToD1 = await getAppliedNumeracyProgress();
+    expect(recoveryToD1.floorLevel).toBe(1);
+    expect(recoveryToD1.level).toBe(0);
+    expect(recoveryToD1.recovery.active).toBe(true);
+    expect((await getMasteredSkills()).filter(s => s.kind === 'applied-numeracy')).toEqual([]);
+
+    //    (b) floorLevel = 2, sustained low accuracy at difficulty 3 eases level down to 1 ->
+    //        D1 (strictly below recovery level 1) stays eligible, while D2 (active recovery rung) is excluded.
+    state.sessions = [{
+      date: daysAgo(2),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.9),
+        numeracyTask(2, 0.9),
+        numeracyTask(2, 0.85),
+        numeracyTask(2, 0.95),
+      ],
+    }, {
+      date: todayStr(),
+      durationMs: 60000,
+      score: 40,
+      tasks: [
+        numeracyTask(3, 0.4),
+        numeracyTask(3, 0.5),
+        numeracyTask(3, 0.4),
+      ],
+    }];
+    const recoveryToD2 = await getAppliedNumeracyProgress();
+    expect(recoveryToD2.floorLevel).toBe(2);
+    expect(recoveryToD2.level).toBe(1);
+    expect(recoveryToD2.recovery.active).toBe(true);
+    expect((await getMasteredSkills()).filter(s => s.kind === 'applied-numeracy')).toEqual([
+      expectedDescriptor(1),
+    ]);
+
+    // 4. Mastered peak rung (difficulty 3): all 3 difficulties mastered ->
+    //    atHardest && currentMastered enrolls D3 alongside lower rungs D1 and D2.
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [
+        numeracyTask(1, 0.9),
+        numeracyTask(1, 0.85),
+        numeracyTask(1, 0.95),
+        numeracyTask(2, 0.9),
+        numeracyTask(2, 0.85),
+        numeracyTask(2, 0.95),
+        numeracyTask(3, 0.85),
+        numeracyTask(3, 0.9),
+        numeracyTask(3, 0.9),
+      ],
+    }];
+    const peakProgress = await getAppliedNumeracyProgress();
+    expect(peakProgress.level).toBe(2);
+    expect(peakProgress.atHardest).toBe(true);
+    expect(peakProgress.currentMastered).toBe(true);
+    expect((await getMasteredSkills()).filter(s => s.kind === 'applied-numeracy')).toEqual([
+      expectedDescriptor(1),
+      expectedDescriptor(2),
+      expectedDescriptor(3),
     ]);
   });
 
