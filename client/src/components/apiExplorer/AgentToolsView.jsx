@@ -96,8 +96,8 @@ export default function AgentToolsView() {
       <div className="rounded-xl border border-port-border bg-port-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="flex items-center gap-2 text-white"><Bot size={18} /><h2 className="font-semibold">Semantic tool catalog</h2></div>
-            <p className="mt-1 text-sm text-gray-500">{catalog.stats.total} governed actions adapt PortOS services without exposing a raw HTTP proxy.</p>
+            <div className="flex items-center gap-2 text-port-text"><Bot size={18} /><h2 className="font-semibold">Semantic tool catalog</h2></div>
+            <p className="mt-1 text-sm text-port-text-muted">{catalog.stats.total} governed actions adapt PortOS services without exposing a raw HTTP proxy.</p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
             {['portos', 'openai', 'anthropic', 'mcp'].map((format) => (
@@ -110,16 +110,16 @@ export default function AgentToolsView() {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="rounded-xl border border-port-border bg-port-card p-4">
-          <h3 className="text-sm font-medium text-white">Persistent Mind adapter</h3>
-          <p className="mt-1 text-xs text-gray-500">Process-local multi-round tool loop. {catalog.stats.granted} of {catalog.stats.total} actions granted.</p>
+          <h3 className="text-sm font-medium text-port-text">Persistent Mind adapter</h3>
+          <p className="mt-1 text-xs text-port-text-muted">Process-local multi-round tool loop. {catalog.stats.granted} of {catalog.stats.total} actions granted.</p>
           <Link to="/cos/mind?panel=tools" className="mt-2 inline-flex items-center gap-1 text-xs text-port-accent hover:underline">Configure Mind grants <ExternalLink size={11} /></Link>
         </div>
         <div className="rounded-xl border border-port-border bg-port-card p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-medium text-white">Agent Tools (MCP)</h3>
-            <span className={`rounded px-1.5 py-0.5 text-[10px] ${agentContext.enabled ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-gray-500'}`}>{agentContext.enabled ? 'enabled' : 'disabled'}</span>
+            <h3 className="text-sm font-medium text-port-text">Agent Tools (MCP)</h3>
+            <span className={`rounded px-1.5 py-0.5 text-[10px] ${agentContext.enabled ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-port-text-muted'}`}>{agentContext.enabled ? 'enabled' : 'disabled'}</span>
           </div>
-          <p className="mt-1 text-xs text-gray-500">Loopback-only Streamable HTTP. {agentCatalog.stats.granted} of {agentCatalog.stats.total} semantic actions granted, plus bounded context tools.</p>
+          <p className="mt-1 text-xs text-port-text-muted">Loopback-only Streamable HTTP. {agentCatalog.stats.granted} of {agentCatalog.stats.total} semantic actions granted, plus bounded context tools.</p>
           <div className="mt-2 flex flex-wrap gap-3 text-xs">
             <Link to="/settings/api-access" className="text-port-accent hover:underline">Configure MCP grants</Link>
             <a href="/api/agent-context/manifest" target="_blank" rel="noreferrer" className="text-port-accent hover:underline">Open manifest</a>
@@ -146,20 +146,20 @@ export default function AgentToolsView() {
           <div key={tool.name} className="rounded-xl border border-port-border bg-port-card p-4 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <code className="text-port-accent">{tool.name}</code>
-              <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs ${tool.granted ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-gray-500'}`}>
+              <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs ${tool.granted ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-port-text-muted'}`}>
                 {tool.granted && <CheckCircle2 size={11} />}Mind: {tool.granted ? 'granted' : 'disabled'}
               </span>
               {agentToolsByName.has(tool.name) ? (
-                <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs ${agentToolsByName.get(tool.name).granted ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-gray-500'}`}>
+                <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs ${agentToolsByName.get(tool.name).granted ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-port-text-muted'}`}>
                   {agentToolsByName.get(tool.name).granted && <CheckCircle2 size={11} />}Agent Tools: {agentToolsByName.get(tool.name).granted ? 'granted' : 'disabled'}
                 </span>
-              ) : <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-gray-500">Mind-only</span>}
-              <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-gray-500">{tool.policy.sideEffect}</span>
-              <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-gray-500">{tool.providerName}</span>
+              ) : <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-port-text-muted">Mind-only</span>}
+              <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-port-text-muted">{tool.policy.sideEffect}</span>
+              <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-port-text-muted">{tool.providerName}</span>
             </div>
-            <p className="text-sm text-gray-400">{tool.description}</p>
+            <p className="text-sm text-port-text-muted">{tool.description}</p>
             {tool.recipe && (
-              <div className="rounded border border-port-border bg-port-bg p-2 text-xs text-gray-400">
+              <div className="rounded border border-port-border bg-port-bg p-2 text-xs text-port-text-muted">
                 <p>Saved recipe · Persistent Mind library · revision {tool.recipe.revision}</p>
                 <p className="mt-1">Read actions: {tool.recipe.underlyingTools?.join(', ') || 'unavailable'}</p>
                 {!tool.granted && tool.recipe.disabledReason && <p className="mt-1 text-port-warning">Mind: {tool.recipe.disabledReason}</p>}
@@ -168,9 +168,9 @@ export default function AgentToolsView() {
                 )}
               </div>
             )}
-            <details className="text-xs text-gray-500">
+            <details className="text-xs text-port-text-muted">
               <summary className="cursor-pointer">Input contract</summary>
-              <pre className="mt-2 overflow-x-auto rounded border border-port-border bg-port-bg p-3 text-[11px] text-gray-300">{JSON.stringify(tool.input_schema, null, 2)}</pre>
+              <pre className="mt-2 overflow-x-auto rounded border border-port-border bg-port-bg p-3 text-[11px] text-port-text">{JSON.stringify(tool.input_schema, null, 2)}</pre>
             </details>
           </div>
         ))}
@@ -178,7 +178,7 @@ export default function AgentToolsView() {
 
       <div className="rounded-xl border border-port-warning/30 bg-port-warning/5 p-4">
         <h3 className="text-sm font-medium text-port-warning">Hard boundaries</h3>
-        <ul className="mt-2 list-disc pl-5 text-xs text-gray-400 space-y-1">
+        <ul className="mt-2 list-disc pl-5 text-xs text-port-text-muted space-y-1">
           {authority.boundaries.map((boundary) => <li key={boundary}>{boundary}</li>)}
         </ul>
       </div>

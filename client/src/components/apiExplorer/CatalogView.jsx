@@ -111,11 +111,11 @@ export default function CatalogView({ catalog, error, onRetry, retrying }) {
             path={operation.path}
             badges={(
               <>
-                <span className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-gray-400">{operation.domainLabel}</span>
+                <span className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-port-text-muted">{operation.domainLabel}</span>
                 <span className={`rounded px-1.5 py-0.5 text-[10px] ${operation.contractStatus === 'modeled' ? 'bg-port-success/10 text-port-success' : 'bg-port-warning/10 text-port-warning'}`}>
                   {operation.contractStatus}
                 </span>
-                <span className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-gray-400">{operation.sideEffect}</span>
+                <span className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-port-text-muted">{operation.sideEffect}</span>
               </>
             )}
             summary={operation.summary}

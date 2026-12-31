@@ -122,19 +122,19 @@ export default function EventCatalogView() {
               <RadioTower size={15} className="mt-1 shrink-0 text-port-accent" />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <code className="text-sm text-white break-all">{event.event}</code>
-                  {event.directions.map((value) => <span key={value} className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-gray-400">{value === 'client-to-server' ? 'client → server' : 'server → client'}</span>)}
+                  <code className="text-sm text-port-text break-all">{event.event}</code>
+                  {event.directions.map((value) => <span key={value} className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-port-text-muted">{value === 'client-to-server' ? 'client → server' : 'server → client'}</span>)}
                   <span className={`rounded px-1.5 py-0.5 text-[10px] ${event.contractStatus === 'modeled' ? 'bg-port-success/10 text-port-success' : 'bg-port-warning/10 text-port-warning'}`}>{event.contractStatus}</span>
                 </div>
-                <p className="mt-1 text-xs text-gray-500">{event.summary} · {event.domainLabel}</p>
+                <p className="mt-1 text-xs text-port-text-muted">{event.summary} · {event.domainLabel}</p>
                 {Object.keys(event.payloadSchemas).length > 0 && (
-                  <details className="mt-2 text-xs text-gray-500">
+                  <details className="mt-2 text-xs text-port-text-muted">
                     <summary className="cursor-pointer">Payload schema</summary>
-                    <pre className="mt-2 overflow-x-auto rounded border border-port-border bg-port-bg p-3 text-[11px] text-gray-300">{JSON.stringify(event.payloadSchemas, null, 2)}</pre>
+                    <pre className="mt-2 overflow-x-auto rounded border border-port-border bg-port-bg p-3 text-[11px] text-port-text">{JSON.stringify(event.payloadSchemas, null, 2)}</pre>
                   </details>
                 )}
               </div>
-              <button type="button" onClick={() => copyToClipboard(event.event, 'Event copied')} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-500 hover:text-white" aria-label={`Copy ${event.event}`}><Copy size={13} /></button>
+              <button type="button" onClick={() => copyToClipboard(event.event, 'Event copied')} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-port-text-muted hover:text-port-text" aria-label={`Copy ${event.event}`}><Copy size={13} /></button>
             </div>
           </div>
         ))}

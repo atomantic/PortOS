@@ -67,12 +67,12 @@ export default function RestReferenceView({ catalog, catalogError, onRetryCatalo
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-port-border bg-port-card px-3 py-2">
         <div>
-          <div className="text-sm font-medium text-white">{isInternal ? 'Complete internal surface' : 'Currently exposed public surface'}</div>
-          <div className="text-xs text-gray-500">Read-only OpenAPI inventory; request execution stays off this tab.</div>
+          <div className="text-sm font-medium text-port-text">{isInternal ? 'Complete internal surface' : 'Currently exposed public surface'}</div>
+          <div className="text-xs text-port-text-muted">Read-only OpenAPI inventory; request execution stays off this tab.</div>
         </div>
         <div role="group" aria-label="REST API surface" className="flex rounded-lg border border-port-border p-0.5">
           {['internal', 'public'].map((value) => (
-            <button key={value} type="button" aria-pressed={surface === value} onClick={() => setSurface(value)} className={`rounded-md px-3 py-1.5 text-xs ${surface === value ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white'}`}>
+            <button key={value} type="button" aria-pressed={surface === value} onClick={() => setSurface(value)} className={`rounded-md px-3 py-1.5 text-xs ${surface === value ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted hover:text-port-text'}`}>
               {value === 'internal' ? 'Internal' : 'Exposed'}
             </button>
           ))}
@@ -130,7 +130,7 @@ export default function RestReferenceView({ catalog, catalogError, onRetryCatalo
                   method={operation.method}
                   path={operation.path}
                   badges={operation.tags.map((tag) => (
-                    <span key={tag} className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-gray-400">{tag}</span>
+                    <span key={tag} className="rounded bg-port-bg px-1.5 py-0.5 text-[10px] text-port-text-muted">{tag}</span>
                   ))}
                   summary={operation.summary}
                 />

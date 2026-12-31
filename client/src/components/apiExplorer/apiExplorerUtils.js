@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD', 'TRACE'];
-export const HTTP_METHOD_SET = new Set(HTTP_METHODS);
+const HTTP_METHOD_SET = new Set(HTTP_METHODS);
 export const PAGE_SIZE = 100;
 
 export const METHOD_STYLE = {
