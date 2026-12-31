@@ -176,6 +176,52 @@ describe('submitTrainingEntry', () => {
     expect(evidencedRun.activityEvidence).toBe(true);
     expect(evidencedRun.attempts[0].activityEvidence).toBe(true);
   });
+
+  it('persists activityEvidence:true and counts streak for compact wrong-answer standalone Morse copy/send entries', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation(async () => stored);
+    atomicWrite.mockImplementation(async (path, value) => {
+      if (String(path).includes('post-training-log')) stored = value;
+    });
+
+    const { trainingEntrySchema } = await import('../../lib/post/postValidation.js');
+    const { computeUnifiedStreak, hasPostActivityOnDay } = await import('../../lib/post/postStreak.js');
+
+    const copyPayload = trainingEntrySchema.parse({
+      module: 'morse',
+      drillType: 'morse-copy',
+      questionCount: 1,
+      correctCount: 0,
+      totalMs: 1000,
+    });
+    const sendPayload = trainingEntrySchema.parse({
+      module: 'morse',
+      drillType: 'morse-send',
+      questionCount: 1,
+      correctCount: 0,
+      totalMs: 1000,
+    });
+
+    const copyEntry = await submitTrainingEntry(copyPayload);
+    const sendEntry = await submitTrainingEntry(sendPayload);
+
+    expect(copyEntry.activityEvidence).toBe(true);
+    expect(sendEntry.activityEvidence).toBe(true);
+    expect(hasPostActivityOnDay([], [copyEntry], copyEntry.date, 'UTC')).toBe(true);
+    expect(hasPostActivityOnDay([], [sendEntry], sendEntry.date, 'UTC')).toBe(true);
+    expect(computeUnifiedStreak([], [copyEntry], copyEntry.date, 'UTC')).toEqual({
+      current: 1,
+      longest: 1,
+      lastActiveDate: copyEntry.date,
+      completedToday: true,
+    });
+    expect(computeUnifiedStreak([], [sendEntry], sendEntry.date, 'UTC')).toEqual({
+      current: 1,
+      longest: 1,
+      lastActiveDate: sendEntry.date,
+      completedToday: true,
+    });
+  });
 });
 
 describe('submitTrainingRun (#4441)', () => {

@@ -3088,6 +3088,57 @@ describe('usePostSession — lapsed status persistence and evidence detection', 
     expect(readCachedPostStatus()).toBeNull();
   });
 
+  it('treats server-returned activityEvidence:false as authoritative instead of writing optimistic completedToday', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 1 },
+      questions: [{ prompt: '6 × 7', expected: 42 }],
+    });
+    submitPostSession.mockResolvedValueOnce({
+      id: 'server-no-evidence-scored',
+      score: 0,
+      activityEvidence: false,
+      tasks: [],
+    });
+
+    const scored = renderHook(() => usePostSession());
+    await act(async () => {
+      await scored.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+      });
+    });
+    act(() => { scored.result.current.submitAnswer('42'); });
+    expect(hasRecordedEvidence(scored.result.current.drillResults)).toBe(true);
+
+    await act(async () => { await scored.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
+
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: { count: 1 },
+      questions: [{ prompt: '3 × 4', expected: 12 }],
+    });
+    submitTrainingRun.mockResolvedValueOnce({
+      id: 'server-no-evidence-training',
+      activityEvidence: false,
+      attempts: [],
+    });
+
+    const training = renderHook(() => usePostSession());
+    await act(async () => {
+      await training.result.current.startSession({
+        drills: [{ type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 }],
+        training: true,
+      });
+    });
+    act(() => { training.result.current.submitAnswer('12'); });
+    act(() => { training.result.current.acknowledgeAnswer(); });
+    expect(hasRecordedEvidence(training.result.current.drillResults)).toBe(true);
+
+    await act(async () => { await training.result.current.saveSession({}); });
+    expect(readCachedPostStatus()).toBeNull();
+  });
+
   it('persists status: lapsed on submitPostSession when a scored session lapses', async () => {
     generatePostDrill.mockResolvedValueOnce({
       type: 'multiplication',

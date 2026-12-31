@@ -103,7 +103,19 @@ export function hasTaskRecordedEvidence(task) {
   }
 
   // Compact/summary records without per-item questions[] or responses[]
-  // (e.g. standalone trainer entries or legacy summary stubs).
+  // (e.g. standalone Morse copy/send trainer entries `{ questionCount, correctCount, totalMs }`).
+  // Do not conflate accuracy (`correctCount === 0`, `score === 0`) with participation:
+  // a submitted compact attempt with `questionCount > 0` and non-zero completion is
+  // real user practice evidence even when every answer was wrong.
+  if (
+    !Array.isArray(task.questions)
+    && !Array.isArray(task.responses)
+    && typeof task.questionCount === 'number'
+    && task.questionCount > 0
+    && task.completion !== 0
+  ) {
+    return true;
+  }
   if (typeof task.correctCount === 'number' && task.correctCount > 0) return true;
   if (typeof task.avgResponseMs === 'number' && task.avgResponseMs > 0) return true;
   if (typeof task.score === 'number' && task.score > 0) return true;

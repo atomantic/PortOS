@@ -225,5 +225,45 @@ describe('hasPostRecordEvidence', () => {
         totalMs: 1200,
       }],
     })).toBe(true);
+
+    // Compact standalone Morse copy/send wrong-answer submissions have real participation evidence
+    // even when accuracy is 0% (correctCount === 0, score === 0).
+    expect(hasStrictPostRecordEvidence({
+      module: 'morse',
+      drillType: 'morse-copy',
+      questionCount: 1,
+      correctCount: 0,
+      score: 0,
+      completion: 1,
+      totalMs: 1000,
+    })).toBe(true);
+    expect(hasStrictPostRecordEvidence({
+      module: 'morse',
+      drillType: 'morse-send',
+      questionCount: 1,
+      correctCount: 0,
+      score: 0,
+      completion: 1,
+      totalMs: 1000,
+    })).toBe(true);
+    // Explicit empty questions[] or completion:0 still indicate zero evidence.
+    expect(hasStrictPostRecordEvidence({
+      module: 'morse',
+      drillType: 'morse-copy',
+      questionCount: 1,
+      correctCount: 0,
+      score: 0,
+      completion: 0,
+      totalMs: 1000,
+    })).toBe(false);
+    expect(hasStrictPostRecordEvidence({
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      questionCount: 1,
+      correctCount: 0,
+      questions: [],
+      score: 0,
+      totalMs: 60000,
+    })).toBe(false);
   });
 });

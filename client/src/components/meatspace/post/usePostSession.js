@@ -1006,7 +1006,9 @@ export function usePostSession() {
       markPostCompletedTodayIfCompleted({
         requestedStatus: lapsed ? 'lapsed' : undefined,
         resultStatus: training.status,
-        hasEvidence: hasRecordedEvidence(drillResults),
+        hasEvidence: typeof training.activityEvidence === 'boolean'
+          ? training.activityEvidence
+          : hasRecordedEvidence(drillResults),
       });
       setSavedSession(training);
       toast.success('Training session logged');
@@ -1040,7 +1042,9 @@ export function usePostSession() {
     markPostCompletedTodayIfCompleted({
       requestedStatus: lapsed ? 'lapsed' : undefined,
       resultStatus: session.status,
-      hasEvidence: hasRecordedEvidence(drillResults),
+      hasEvidence: typeof session.activityEvidence === 'boolean'
+        ? session.activityEvidence
+        : hasRecordedEvidence(drillResults),
     });
     setSavedSession(session);
     // Replace the pre-save estimate (computeSessionScoreFromResults, a plain
