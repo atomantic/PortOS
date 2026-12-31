@@ -298,12 +298,13 @@ function generateSequenceRecall(item, count, now = new Date()) {
   const orderedChunks = getChunkMasteryOrder(item);
   const chunkHintLevel = new Map(orderedChunks.map(chunk => [chunk.id, chunk.hintLevel]));
 
-  // Group valid start indices by chunk in ascending line order so questions
-  // progress sequentially through each verse/chunk before moving to the next.
+  // Group valid start indices by target chunk in ascending line order so
+  // questions progress sequentially through each verse/chunk before moving to
+  // the next (matching expected/elements attribution on lines[idx + 1]).
   const startsByChunk = new Map();
   const unchunkedStarts = [];
   for (const idx of starts) {
-    const chunkId = findChunkForLine(item, idx);
+    const chunkId = findChunkForLine(item, idx + 1);
     if (chunkId && chunkHintLevel.has(chunkId)) {
       const bucket = startsByChunk.get(chunkId) || [];
       bucket.push(idx);
@@ -345,7 +346,7 @@ function generateSequenceRecall(item, count, now = new Date()) {
   ];
 
   const questions = selected.map((idx) => {
-    const chunkId = findChunkForLine(item, idx);
+    const chunkId = findChunkForLine(item, idx + 1);
     const targetElements = Array.isArray(lines[idx + 1]?.elements) && lines[idx + 1].elements.length > 0
       ? [...lines[idx + 1].elements]
       : null;
