@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { Trash2, Plus, X, Check } from '../../icons';
+import { Plus, X, Check } from '../../icons';
 import { getAvailableHealthMetrics, getAppleHealthCorrelation } from '../../../services/apiHealth.js';
 import { getWorkouts, addWorkout, removeWorkout } from '../../../services/apiMeatspace.js';
 import { METRIC_CATEGORIES } from '../healthMetrics';
@@ -10,12 +10,12 @@ import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
 import { SkeletonLines, SkeletonRegion } from '../../ui/Skeleton';
 import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useMeatspaceResource } from '../useMeatspaceResource';
-import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
-import CollapsibleListItem from '../../ui/CollapsibleListItem';
+import DeletableHealthRow from '../DeletableHealthRow';
+import { useHealthEntryForm } from '../useHealthEntryForm.js';
+import { parseOptionalNumber } from '../mapHealthValidationErrors.js';
 import { FormField } from '../../ui/FormField';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { localDateKey, shiftISODate } from '../../../lib/formatters';
-import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const RANGES = [
   { id: '7d', label: '7d', days: 7 },
@@ -36,29 +36,6 @@ const EMPTY_WORKOUT_FORM = {
   notes: ''
 };
 
-const WORKOUT_FIELDS = new Set(Object.keys(EMPTY_WORKOUT_FORM));
-
-function mapWorkoutErrors(err) {
-  const fieldErrors = {};
-  const details = err?.context?.details;
-  let formError = null;
-  if (Array.isArray(details) && details.length > 0) {
-    for (const detail of details) {
-      const key = detail?.path;
-      const msg = detail?.message;
-      if (!msg) continue;
-      if (key && WORKOUT_FIELDS.has(key)) {
-        if (!fieldErrors[key]) fieldErrors[key] = msg;
-      } else if (!formError) {
-        formError = msg;
-      }
-    }
-  } else {
-    formError = err?.message || 'Failed to save workout';
-  }
-  return { fieldErrors, formError };
-}
-
 function getFromDate(days) {
   // Calendar-key shift, not toISOString: day files are named from the export's
   // local timestamp prefix, and a UTC day drops or adds a file near midnight.
@@ -76,12 +53,6 @@ export default function HealthTab() {
   const [expandedSections, setExpandedSections] = useState(new Set());
   const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
   const [removingWorkoutId, setRemovingWorkoutId] = useState(null);
-  const [showWorkoutForm, setShowWorkoutForm] = useState(false);
-  const workoutRef = useSwapFocus(showWorkoutForm);
-  const [workoutForm, setWorkoutForm] = useState(EMPTY_WORKOUT_FORM);
-  const [savingWorkout, setSavingWorkout] = useState(false);
-  const [workoutFieldErrors, setWorkoutFieldErrors] = useState({});
-  const [workoutFormError, setWorkoutFormError] = useState(null);
   const [initialized, setInitialized] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const sectionRefs = useRef({});
@@ -152,49 +123,34 @@ export default function HealthTab() {
     updateWorkoutData(prev => ({ ...prev, workouts: update(prev?.workouts || []) }));
   };
 
-  const openWorkoutForm = () => {
-    setWorkoutForm({ ...EMPTY_WORKOUT_FORM, date: localDateKey() });
-    setWorkoutFieldErrors({});
-    setWorkoutFormError(null);
-    setShowWorkoutForm(true);
-  };
-
-  const closeWorkoutForm = () => {
-    setShowWorkoutForm(false);
-    setWorkoutForm(EMPTY_WORKOUT_FORM);
-    setWorkoutFieldErrors({});
-    setWorkoutFormError(null);
-  };
-
-  const handleSaveWorkout = async (e) => {
-    e.preventDefault();
-    if (savingWorkout) return;
-    setWorkoutFieldErrors({});
-    setWorkoutFormError(null);
-    const payload = { type: workoutForm.type };
-    if (workoutForm.date) payload.date = workoutForm.date;
-    if (workoutForm.durationMinutes !== '') {
-      const n = Number(workoutForm.durationMinutes);
-      payload.durationMinutes = Number.isFinite(n) ? n : workoutForm.durationMinutes;
-    }
-    if (workoutForm.intensity !== '') payload.intensity = workoutForm.intensity;
-    if (workoutForm.notes !== '') payload.notes = workoutForm.notes;
-    setSavingWorkout(true);
-    try {
-      const created = await addWorkout(payload, { silent: true });
-      if (created) {
-        // The invalidation may already have loaded this row.
-        applyWorkouts(rows => [...rows.filter(row => row.id !== created.id), created]);
-        closeWorkoutForm();
-      }
-    } catch (err) {
-      const mapped = mapWorkoutErrors(err);
-      setWorkoutFieldErrors(mapped.fieldErrors);
-      setWorkoutFormError(mapped.formError);
-    } finally {
-      setSavingWorkout(false);
-    }
-  };
+  const {
+    showForm: showWorkoutForm,
+    focusRef: workoutRef,
+    form: workoutForm,
+    setForm: setWorkoutForm,
+    saving: savingWorkout,
+    fieldErrors: workoutFieldErrors,
+    formError: workoutFormError,
+    openForm: openWorkoutForm,
+    closeForm: closeWorkoutForm,
+    handleSave: handleSaveWorkout,
+  } = useHealthEntryForm({
+    initialForm: EMPTY_WORKOUT_FORM,
+    fallbackError: 'Failed to save workout',
+    onSave: (draft) => {
+      const payload = { type: draft.type };
+      if (draft.date) payload.date = draft.date;
+      const durationMinutes = parseOptionalNumber(draft.durationMinutes);
+      if (durationMinutes !== undefined) payload.durationMinutes = durationMinutes;
+      if (draft.intensity !== '') payload.intensity = draft.intensity;
+      if (draft.notes !== '') payload.notes = draft.notes;
+      return addWorkout(payload, { silent: true });
+    },
+    onSuccess: (created) => {
+      // The invalidation may already have loaded this row.
+      applyWorkouts(rows => [...rows.filter(row => row.id !== created.id), created]);
+    },
+  });
 
   const setRange = useCallback((newRange) => {
     const params = new URLSearchParams(searchParams);
@@ -350,7 +306,7 @@ export default function HealthTab() {
             {workouts.slice(0, visibleWorkouts).map((workout, index) => {
               const id = workout.id || `${workout.date}-${index}`;
               return (
-                <CollapsibleListItem
+                <DeletableHealthRow
                   key={id}
                   spacing="0"
                   removing={removingWorkoutId === id}
@@ -358,44 +314,35 @@ export default function HealthTab() {
                     applyWorkouts(rows => rows.filter(row => row.id !== workout.id));
                     setRemovingWorkoutId(null);
                   }}
+                  canDelete={Boolean(workout.id)}
+                  confirming={Boolean(workout.id) && isConfirming(workout.id)}
+                  deleteLabel={`workout ${workout.date}`}
+                  onRequestDelete={() => requestDelete(workout.id)}
+                  onCancelDelete={cancelDelete}
+                  onConfirmDelete={() => confirmDelete(async () => {
+                    const removed = await removeWorkout(workout.id).catch(() => null);
+                    if (removed) setRemovingWorkoutId(workout.id);
+                  })}
                 >
-                  <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-port-border/70">
-                    <div className="min-w-0">
-                      <p className="text-sm text-white truncate">{workout.type}</p>
-                      {workout.notes && <p className="text-xs text-gray-500 truncate">{workout.notes}</p>}
-                    </div>
-                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                      <div className="text-right text-xs text-gray-400">
-                        <div>{workout.date}</div>
-                        <div>
-                          {workout.durationMinutes != null ? `${workout.durationMinutes} min` : 'Duration n/a'}
-                          {workout.intensity ? ` · ${workout.intensity}` : ''}
-                        </div>
+                  {(deleteControl) => (
+                    <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-port-border/70">
+                      <div className="min-w-0">
+                        <p className="text-sm text-white truncate">{workout.type}</p>
+                        {workout.notes && <p className="text-xs text-gray-500 truncate">{workout.notes}</p>}
                       </div>
-                      {workout.id && (isConfirming(workout.id) ? (
-                        <ConfirmButtonPair
-                          prompt="Delete?"
-                          confirmIcon={Trash2}
-                          ariaLabel={`Confirm delete workout ${workout.date}`}
-                          onConfirm={() => confirmDelete(async () => {
-                            const removed = await removeWorkout(workout.id).catch(() => null);
-                            if (removed) setRemovingWorkoutId(workout.id);
-                          })}
-                          onCancel={cancelDelete}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => requestDelete(workout.id)}
-                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-error transition-colors"
-                          aria-label={`Delete workout ${workout.date}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      ))}
+                      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                        <div className="text-right text-xs text-gray-400">
+                          <div>{workout.date}</div>
+                          <div>
+                            {workout.durationMinutes != null ? `${workout.durationMinutes} min` : 'Duration n/a'}
+                            {workout.intensity ? ` · ${workout.intensity}` : ''}
+                          </div>
+                        </div>
+                        {deleteControl}
+                      </div>
                     </div>
-                  </div>
-                </CollapsibleListItem>
+                  )}
+                </DeletableHealthRow>
               );
             })}
             {workouts.length > visibleWorkouts && (

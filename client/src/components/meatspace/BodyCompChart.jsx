@@ -3,18 +3,18 @@ import { Link } from '../../lib/router/index.js';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from '../ui/charts';
-import { Trash2, Plus, X, Check } from '../icons';
+import { Plus, X, Check } from '../icons';
 import { getBodyHistory, addBodyEntry, removeBodyEntry } from '../../services/apiMeatspace.js';
 import { SkeletonCard, SkeletonRegion } from '../ui/Skeleton';
 import LoadFailureNotice, { RefreshFailureNotice } from './LoadFailureNotice';
 import { useMeatspaceResource } from './useMeatspaceResource';
-import ConfirmButtonPair from '../ui/ConfirmButtonPair';
-import CollapsibleListItem from '../ui/CollapsibleListItem';
+import DeletableHealthRow from './DeletableHealthRow';
+import { useHealthEntryForm } from './useHealthEntryForm.js';
+import { parseOptionalNumber } from './mapHealthValidationErrors.js';
 import { FormField } from '../ui/FormField';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useChartColors from '../../hooks/useChartColors.js';
-import useSwapFocus from '../../hooks/useSwapFocus.js';
-import { formatMonthDay, formatPercent, formatWeight, localDateKey } from '../../lib/formatters.js';
+import { formatMonthDay, formatPercent, formatWeight } from '../../lib/formatters.js';
 
 const EMPTY_FORM = {
   date: '',
@@ -26,35 +26,6 @@ const EMPTY_FORM = {
   temperature: ''
 };
 
-const BODY_FIELDS = new Set(Object.keys(EMPTY_FORM));
-
-function parseOptionalNumber(v) {
-  if (v === '' || v == null) return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : v;
-}
-
-function mapValidationErrors(err) {
-  const fieldErrors = {};
-  const details = err?.context?.details;
-  let formError = null;
-  if (Array.isArray(details) && details.length > 0) {
-    for (const detail of details) {
-      const key = detail?.path;
-      const msg = detail?.message;
-      if (!msg) continue;
-      if (key && BODY_FIELDS.has(key)) {
-        if (!fieldErrors[key]) fieldErrors[key] = msg;
-      } else if (!formError) {
-        formError = msg;
-      }
-    }
-  } else {
-    formError = err?.message || 'Failed to save entry';
-  }
-  return { fieldErrors, formError };
-}
-
 const NO_ENTRIES = [];
 const fetchBodyHistory = () => getBodyHistory({ silent: true });
 const BODY_RESOURCES = ['body', 'healthBody'];
@@ -64,59 +35,31 @@ export default function BodyCompChart() {
   const { data: history, loading, failed, refreshFailed, refetch, updateData } = useMeatspaceResource(BODY_RESOURCES, fetchBodyHistory);
   const entries = Array.isArray(history) ? history : NO_ENTRIES;
   const setEntries = (update) => updateData(prev => update(Array.isArray(prev) ? prev : NO_ENTRIES));
-  const [showForm, setShowForm] = useState(false);
-  const addRef = useSwapFocus(showForm);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState({});
-  const [formError, setFormError] = useState(null);
   const [removingId, setRemovingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const openForm = () => {
-    setForm({ ...EMPTY_FORM, date: localDateKey() });
-    setFieldErrors({});
-    setFormError(null);
-    setShowForm(true);
-  };
-
-  const closeForm = () => {
-    setShowForm(false);
-    setForm(EMPTY_FORM);
-    setFieldErrors({});
-    setFormError(null);
-  };
-
-  const handleSave = async (e) => {
-    e.preventDefault();
-    if (saving) return;
-    setFieldErrors({});
-    setFormError(null);
-    const payload = {};
-    if (form.date) payload.date = form.date;
-    for (const key of ['weightLbs', 'weightKg', 'fatPct', 'musclePct', 'boneMass', 'temperature']) {
-      const parsed = parseOptionalNumber(form[key]);
-      if (parsed !== undefined) payload[key] = parsed;
-    }
-    setSaving(true);
-    try {
-      const entry = await addBodyEntry(payload, { silent: true });
-      if (entry) {
-        setEntries(prev => {
-          const entryId = entry.id || entry.date;
-          const others = prev.filter(row => (row.id || row.date) !== entryId);
-          return [...others, entry].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-        });
-        closeForm();
+  const {
+    showForm, focusRef, form, setForm, saving, fieldErrors, formError,
+    openForm, closeForm, handleSave,
+  } = useHealthEntryForm({
+    initialForm: EMPTY_FORM,
+    fallbackError: 'Failed to save entry',
+    onSave: (draft) => {
+      const payload = {};
+      if (draft.date) payload.date = draft.date;
+      for (const key of ['weightLbs', 'weightKg', 'fatPct', 'musclePct', 'boneMass', 'temperature']) {
+        const parsed = parseOptionalNumber(draft[key]);
+        if (parsed !== undefined) payload[key] = parsed;
       }
-    } catch (err) {
-      const mapped = mapValidationErrors(err);
-      setFieldErrors(mapped.fieldErrors);
-      setFormError(mapped.formError);
-    } finally {
-      setSaving(false);
-    }
-  };
+      return addBodyEntry(payload, { silent: true });
+    },
+    onSuccess: (entry) => {
+      setEntries(prev => {
+        const entryId = entry.id || entry.date;
+        const others = prev.filter(row => (row.id || row.date) !== entryId);
+        return [...others, entry].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      });
+    },
+  });
 
   if (loading) {
     return (
@@ -143,6 +86,7 @@ export default function BodyCompChart() {
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-3">
         <FormField label="Date" labelClassName="text-xs text-gray-500" error={fieldErrors.date} errorClassName="text-xs text-port-error mt-1">
           <input
+            ref={focusRef}
             id="body-date"
             type="date"
             value={form.date}
@@ -252,7 +196,7 @@ export default function BodyCompChart() {
           <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Body Composition</h3>
           {!showForm && (
             <button
-              ref={addRef}
+              ref={focusRef}
               type="button"
               onClick={openForm}
               className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
@@ -294,7 +238,7 @@ export default function BodyCompChart() {
         </h3>
         {!showForm && (
           <button
-            ref={addRef}
+            ref={focusRef}
             type="button"
             onClick={openForm}
             className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
@@ -357,41 +301,25 @@ export default function BodyCompChart() {
           const id = entry.id || entry.date;
           const weightLabel = formatWeight(entry.weightLbs, { fallback: 'Logged' });
           return (
-            <CollapsibleListItem
+            <DeletableHealthRow
               key={id}
-              spacing="0.25rem"
               removing={removingId === id}
               onExited={() => {
                 setEntries(prev => prev.filter(row => (row.id || row.date) !== id));
                 setRemovingId(null);
               }}
+              confirming={isConfirming(id)}
+              deleteLabel={`body entry ${entry.date}`}
+              onRequestDelete={() => requestDelete(id)}
+              onCancelDelete={cancelDelete}
+              onConfirmDelete={() => confirmDelete(async () => {
+                const removed = await removeBodyEntry(id).catch(() => null);
+                if (removed) setRemovingId(id);
+              })}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-mono text-gray-400">{entry.date}</span>
-                <span className="text-sm text-gray-300">{weightLabel}</span>
-                {isConfirming(id) ? (
-                  <ConfirmButtonPair
-                    prompt="Delete?"
-                    confirmIcon={Trash2}
-                    ariaLabel={`Confirm delete body entry ${entry.date}`}
-                    onConfirm={() => confirmDelete(async () => {
-                      const removed = await removeBodyEntry(id).catch(() => null);
-                      if (removed) setRemovingId(id);
-                    })}
-                    onCancel={cancelDelete}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => requestDelete(id)}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-error transition-colors"
-                    aria-label={`Delete body entry ${entry.date}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            </CollapsibleListItem>
+              <span className="text-sm font-mono text-gray-400">{entry.date}</span>
+              <span className="text-sm text-gray-300">{weightLabel}</span>
+            </DeletableHealthRow>
           );
         })}
       </div>

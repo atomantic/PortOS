@@ -67,7 +67,10 @@ describe('BodyTab measurement dates', () => {
     changeField('Systolic', '120');
     changeField('Diastolic', '80');
     await click('Save Reading');
-    expect(addBloodPressure).toHaveBeenCalledWith({ date: '2026-03-14', systolic: 120, diastolic: 80 });
+    expect(addBloodPressure).toHaveBeenCalledWith(
+      { date: '2026-03-14', systolic: 120, diastolic: 80 },
+      { silent: true }
+    );
 
     await click('Add Exam');
     expect(screen.getByLabelText('Date')).toHaveValue('2026-03-14');
@@ -105,7 +108,10 @@ describe('BodyTab measurement dates', () => {
     changeField('Systolic', '118');
     changeField('Diastolic', '78');
     await click('Save Reading');
-    expect(addBloodPressure).toHaveBeenCalledWith({ date: '2026-03-01', systolic: 118, diastolic: 78 });
+    expect(addBloodPressure).toHaveBeenCalledWith(
+      { date: '2026-03-01', systolic: 118, diastolic: 78 },
+      { silent: true }
+    );
 
     await click('Add Exam');
     changeField('Date', '2026-03-02');
