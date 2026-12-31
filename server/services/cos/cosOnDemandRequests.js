@@ -192,7 +192,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
       outcome: 'failed',
       reason,
       note: `PR review stopped before an agent started (${reason}). No PR actions were taken. `
-        + (reason.startsWith('security-guard-')
+        + (reason.startsWith('security-guard-') && reason !== 'security-guard-interrupted'
           ? `Open ${ABUSE_GUARD_PAGE_BREADCRUMB}, check its setup and repair it if needed, then retry PR review. The classifier did not return a usable safety verdict; this is not a finding against the PR.`
           : skip.detail || (reason.startsWith('untrusted-content-')
             ? `Check the selected security text provider in ${ABUSE_GUARD_PAGE_BREADCRUMB}, then retry. No safety verdict was established.`

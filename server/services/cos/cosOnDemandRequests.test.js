@@ -359,6 +359,25 @@ describe('emitOnDemandEmpty', () => {
     }
   });
 
+  it('tells the user to start a restarted screening again instead of repairing the guard', async () => {
+    const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
+    try {
+      const detail = 'PortOS stopped for a restart before this screening finished. Start it again.';
+      await emitOnDemandEmpty({
+        taskScheduleMod: stubMod,
+        request: { id: 'req-interrupted', taskType: 'pr-reviewer', targetPullRequest: 42 },
+        targetApp: { id: 'app-1', name: 'Example App' },
+        skip: { gate: 'security-preflight', reason: 'security-guard-interrupted', detail },
+      });
+      const { metadata } = persist.mock.calls[0][0];
+      expect(metadata).toMatchObject({ targetPullRequest: 42, preflightFailure: 'security-guard-interrupted' });
+      expect(metadata.note).toContain(detail);
+      expect(metadata.note).not.toContain('repair');
+    } finally {
+      persist.mockRestore();
+    }
+  });
+
   it.each(['untrusted-content-reasoner-failed', 'untrusted-content-context-too-small'])('records a failed security assessment (%s) for the targeted PR', async reason => {
     const persist = vi.spyOn(taskStore, 'addTask').mockResolvedValue({ id: 'diagnostic' });
     try {

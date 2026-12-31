@@ -39,6 +39,7 @@ import {
 } from '../lib/modelAbuseGuard.js';
 import { guardCandidateMarkerPath } from '../lib/modelAbuseGuardCandidatePaths.js';
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
+import { isHostShuttingDown } from '../lib/hostShutdown.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { buildOfflinePythonEnv } from '../lib/setupScript/offlinePythonRuntime.js';
@@ -68,6 +69,11 @@ let scanRecovery = null;
 let recoveryProbe = null;
 
 const failure = (code, extra = {}) => ({ ok: false, passed: false, safe: false, code, ...extra });
+// A restart signals every child of the server, so a package check or classifier
+// that dies now is no evidence about the runtime. The screen still fails closed.
+const scanFailure = (code, extra) => (isHostShuttingDown()
+  ? failure('security-guard-interrupted', { message: 'PortOS stopped for a restart before this screening finished. Start it again.' })
+  : failure(code, extra));
 // What a report names as its guard model when only the deterministic layer ran.
 export const DETERMINISTIC_ONLY_GUARD_MODEL = 'Deterministic hidden-content checks (classifier not installed)';
 const publicReviewModelFailure = (code) => ({ ok: false, code });
@@ -329,9 +335,10 @@ function markScanProcessFailure() {
   scanRecovery = { retryAt: Date.now() + SCAN_RECOVERY_COOLDOWN_MS };
 }
 
-async function recoverScanRuntime(pythonPath, modelDir) {
+async function recoverScanRuntime(pythonPath, modelDir, { skipCooldown }) {
   const recovery = scanRecovery;
-  if (!recovery || runtime.isInstallInFlight() || installSelfTestFailed || Date.now() < recovery.retryAt) return;
+  if (!recovery || runtime.isInstallInFlight() || installSelfTestFailed || isHostShuttingDown()
+    || (!skipCooldown && Date.now() < recovery.retryAt)) return;
   recoveryProbe ??= canaryPasses(pythonPath, modelDir)
     .then((passed) => {
       if (scanRecovery !== recovery) return;
@@ -354,7 +361,16 @@ export function getModelAbuseGuardStatus({ reuseProbe = false } = {}) {
   return readGuardStatus({ reuseProbe });
 }
 
-async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
+/**
+ * Run the recovery canary for a crashed classifier now. Only for a caller that
+ * retries its scan once: every other scan waits out the cooldown. A failed
+ * canary restarts the cooldown, so the retried scan is refused.
+ */
+export async function recoverModelAbuseGuard() {
+  if (scanRecovery) await readGuardStatus({ recover: true, skipCooldown: true });
+}
+
+async function readGuardStatus({ reuseProbe = false, recover = false, skipCooldown = false } = {}) {
   const [files, pythonPath, huggingfaceTokenPresent] = await Promise.all([
     findCachedRepoFiles(MODEL_ABUSE_GUARD.repository, MODEL_ABUSE_GUARD_REQUIRED_FILES, {
       revision: MODEL_ABUSE_GUARD.revision,
@@ -375,7 +391,7 @@ async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
   });
   // Only a requested scan runs the recovery canary. Status reads remain
   // observational, including while a scan is testing the runtime.
-  if (recover && prerequisitesReady && files[0]) await recoverScanRuntime(pythonPath, dirname(files[0]));
+  if (recover && prerequisitesReady && files[0]) await recoverScanRuntime(pythonPath, dirname(files[0]), { skipCooldown });
   const selfTestFailed = installSelfTestFailed || Boolean(scanRecovery);
   const ready = prerequisitesReady && !selfTestFailed;
   const installationPresent = selfTestFailed || modelCached || venvReady || existsSync(runtime.paths.venvDir)
@@ -465,7 +481,8 @@ function runClassifier({ pythonPath, modelDir, content, timeoutMs }) {
       clearTimeout(escalationTimer);
       if (settled) return;
       if (code !== 0) {
-        console.error(`❌ Prompt Guard helper exited with code ${code}`);
+        if (isHostShuttingDown()) console.log('⏭️ Prompt Guard helper stopped with PortOS');
+        else console.error(`❌ Prompt Guard helper exited with code ${code}`);
         finish({ ok: false, code: 'security-guard-process-failed' });
         return;
       }
@@ -555,7 +572,7 @@ export async function runModelAbuseScan({
   const status = await readGuardStatus({ recover: true });
   if (!status.ready) {
     if (classifierMode === 'optional' && status.setupState === 'not-installed') return deterministicVerdict([], 'not-installed');
-    return failure('security-guard-not-ready', {
+    return scanFailure('security-guard-not-ready', {
       layers: { deterministic: 'passed', classifier: status.setupState, verdict: 'blocked' },
     });
   }
@@ -574,8 +591,8 @@ export async function runModelAbuseScan({
   const processResult = await runClassifier({ pythonPath, modelDir, content, timeoutMs: boundedTimeout })
     .catch(() => ({ ok: false, code: 'security-guard-process-failed' }));
   if (!processResult.ok) {
-    if (processResult.code === 'security-guard-process-failed') markScanProcessFailure();
-    return failure(processResult.code || 'security-guard-process-failed', {
+    if (processResult.code === 'security-guard-process-failed' && !isHostShuttingDown()) markScanProcessFailure();
+    return scanFailure(processResult.code || 'security-guard-process-failed', {
       guardId: MODEL_ABUSE_GUARD_ID,
       model: MODEL_ABUSE_GUARD.name,
       revision: MODEL_ABUSE_GUARD.revision,
