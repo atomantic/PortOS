@@ -1,8 +1,8 @@
 // Sizes an overlay to the film frame inside its parent, the way the contained picture beneath it is fitted.
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 export default function useFittedFrame(ref, ratio) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return undefined;
     const fit = () => {

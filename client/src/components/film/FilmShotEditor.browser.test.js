@@ -32,6 +32,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
               import React from 'react';
               import { createRoot } from 'react-dom/client';
               import FilmShotEditor from '/src/components/film/FilmShotEditor.jsx';
+              import FilmShotTextOverlay from '/src/components/film/stage/FilmShotTextOverlay.jsx';
               import { ShotRenderTools } from '/src/components/film/FilmShotPrompt.jsx';
               import src from '/src/test/fixtures/lightbox-controls.webm?url';
               import '/src/index.css';
@@ -40,6 +41,16 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
               const takes = [clip, { ...clip, filename: 'two.webm', name: 'Alternate motion', src: src + '#t=0.2' }];
               const shot = { sceneId: 'opening', startSec: 0, endSec: 1, takes,
                 glitches: [{ atSec: 0, style: 'signal-tune', wholeShot: true }] };
+              function TitlePreview() {
+                const [active, select] = React.useState('2');
+                const versions = ['1', '2'].map(id => ({ id, code: 'function render(ctx) { ctx.fillRect(0, 0, 100, ' + id + '); }' }));
+                return React.createElement('div', { style: { position: 'relative', height: '480px' } },
+                  versions.map(({ id }) => React.createElement('button', { key: id, onClick: () => select(id) }, 'Version ' + id)),
+                  React.createElement(FilmShotTextOverlay, {
+                    effect: { text: 'Credits', design: { active, versions } }, aspect: '4:3',
+                    startSec: 0, endSec: 4, clock: { playing: false }, time: 2,
+                  }));
+              }
               function Editor() {
                 const [still, setStill] = React.useState(null);
                 const [dirty, setDirty] = React.useState(false);
@@ -75,7 +86,7 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
                   continuity: { stable: true }, onClose: noop, lastEdit: { label: 'Reject take', undo: noop },
                 });
               }
-              createRoot(document.getElementById('root')).render(React.createElement(Editor));
+              createRoot(document.getElementById('root')).render(React.createElement(location.search === '?title' ? TitlePreview : Editor));
             `;
           },
           configureServer(server) {
@@ -89,6 +100,24 @@ describe.skipIf(!chrome)('Film shot editor layout', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(async () => { await fixture?.close(); });
+
+  it('fits the designed title after switching versions and resizing the preview', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 800, height: 600 } });
+    try {
+      await page.goto(`${fixture.origin}shot-test?title`);
+      const frame = page.getByTitle('Designed title: Credits');
+      const size = () => frame.evaluate(node => [node.clientWidth, node.clientHeight]);
+      await expect.poll(size).toEqual([640, 480]);
+      for (const version of ['1', '2']) {
+        await page.getByRole('button', { name: 'Version ' + version }).click();
+        await expect.poll(size).toEqual([640, 480]);
+      }
+      await page.setViewportSize({ width: 384, height: 600 });
+      await expect.poll(size).toEqual([384, 288]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
   it('keeps the provider, model, dimensions and submit action inside a narrow inspector', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 304, height: 650 }, hasTouch: true });

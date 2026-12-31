@@ -242,9 +242,11 @@ in an isolated browser before it is saved. It always runs in a worker that has
 no page, no network and no files. **Change this version** revises the design in
 words. A design that finishes after its text or shot was removed is dropped. Up to six versions stay, and tapping one shows it. The words
 and the timing stay editable without another request. **Design placement**
-moves the whole design by a percentage of the frame width or height and scales
-it about the center. The adjustment applies across versions. **Reset placement**
-restores the original framing.
+lets you drag the sliders or type exact offsets in output pixels. Positive **X**
+moves right and positive **Y** moves down. **Size** scales the whole design
+around the frame center. Adjustments apply across versions and stay proportional
+when the output resolution changes. **Reset placement** restores the selected
+design's original layout.
 
 **Simple style** has a font, look, size, color, nine places, an arrival (fade,
 rise, slide, type on or at once) and an exit. Switching between the two keeps
