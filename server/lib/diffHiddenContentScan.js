@@ -11,6 +11,7 @@
  * and `portos-allow-hidden-content` on the line itself opts out of the added-line rules. Driven by
  * `scripts/scan-diff-hidden-content.js`, which CI runs on every pull request before any reviewer reads
  * the diff (`core.quotepath=false` so a stealth filename is not octal-escaped past the detector).
+ * `parseGitDiffHeader(line)` reads both paths of a `diff --git` line for this scan and the PR reviewer.
  * Pure.
  *
  * The model-abuse boundary (`modelAbuseGuard.js`) screens EXTERNAL pull
@@ -79,12 +80,18 @@ const MARKUP_PATH_RE = /\.(?:svg|html?|xhtml|xml)$/i;
 const INLINE_SCRIPT_RE = /<script[\s>]|[\s"'=]javascript:/i;
 const SENSITIVE_SYMLINK_RE = /(?:^|\/)(?:\.env(?:\..*)?|\.git(?:\/|$)|id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.pypirc|credentials|\.aws|\.ssh)(?:\/|$)/i;
 
-function parseGitDiffHeader(line) {
-  if (!line.startsWith('diff --git ')) return null;
-  const quoted = line.match(/^diff --git "a\/((?:\\.|[^"\\])*)" "b\/((?:\\.|[^"\\])*)"$/);
-  if (quoted) return quoted[2].replace(/\\(.)/g, '$1');
-  const plain = line.match(/^diff --git a\/(.+) b\/(.+)$/);
-  return plain ? plain[2] : null;
+// Git quotes each side on its own, so a rename can pair a plain path with a quoted one.
+const GIT_DIFF_HEADER_RE = /^diff --git (?:"a\/((?:\\.|[^"\\])*)"|a\/(.+)) (?:"b\/((?:\\.|[^"\\])*)"|b\/(.+))$/;
+const unescapeQuotedPath = (path) => path?.replace(/\\(.)/g, '$1');
+
+/** Both paths of a `diff --git` line, or null when the line is not a header that can be read. */
+export function parseGitDiffHeader(line) {
+  const match = line.match(GIT_DIFF_HEADER_RE);
+  if (!match) return null;
+  return {
+    oldPath: unescapeQuotedPath(match[1]) ?? match[2],
+    newPath: unescapeQuotedPath(match[3]) ?? match[4],
+  };
 }
 
 /**
@@ -182,7 +189,7 @@ export function scanDiffForHiddenContent(diff) {
 
   let afterOldFileHeader = false;
   for (const raw of diff.split('\n')) {
-    const gitPath = parseGitDiffHeader(raw);
+    const gitPath = parseGitDiffHeader(raw)?.newPath;
     if (gitPath) {
       if (path && !pathScanned) scanPathForHiddenUnicode(findings, path);
       path = gitPath;
