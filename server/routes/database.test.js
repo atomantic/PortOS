@@ -314,8 +314,6 @@ describe('configured backend ports', () => {
   });
 });
 
-// Regression: raw shell admin operations bypass the pooled DB write fence.
-// Exercise the real durable journal through HTTP, without a live database.
 describe('database child environments', () => {
   const secrets = ['PRIVACY_VAULT_KEY', 'PORTOS_API_TOKEN', 'OPENAI_API_KEY'];
   const routing = ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS'];
@@ -351,6 +349,18 @@ describe('database child environments', () => {
     expectScrubbed();
   });
 
+  // db.sh runs pg_ctl against an explicit PGDATA where no service manager owns the cluster.
+  it.each(['start', 'stop'])('keeps PGDATA for native %s', async (action) => {
+    vi.stubEnv('PGDATA', '/example/pgdata');
+    mockExecFile([]);
+
+    const res = await request(makeApp()).post(`/api/database/${action}`).send({ backend: 'native' });
+
+    expect(res.status).toBe(200);
+    expect(childEnvs()[0].env).toMatchObject({ PGDATA: '/example/pgdata', PGMODE: 'native', PGPORT: '5432', PGSSLMODE: 'require' });
+    expectScrubbed();
+  });
+
   it('gives every Compose call the interpolated database settings and nothing secret', async () => {
     mockExecFile(dockerDestroyResponses('native', {
       1: { exitCode: 0, stdout: '' },
@@ -373,6 +383,8 @@ describe('database child environments', () => {
   });
 });
 
+// Regression: raw shell admin operations bypass the pooled DB write fence.
+// Exercise the real durable journal through HTTP, without a live database.
 describe('database admin maintenance admission', () => {
   it('refuses every admin operation while fenced and resumes after source-only cancellation', async () => {
     vi.clearAllMocks();

@@ -46,8 +46,9 @@ const LIBPQ_TLS_AUTH_ENV = [
 ];
 // Read by docker-compose.yml interpolation; PGPORT_DOCKER is never scrubbed.
 const COMPOSE_DB_ENV = ['PGUSER', 'PGDATABASE', 'PGPASSWORD'];
-// db.sh resolves these from the environment ahead of .env (readDbCliConfig.cjs).
-const DB_SCRIPT_ENV = [...LIBPQ_TLS_AUTH_ENV, ...COMPOSE_DB_ENV, 'PGMODE', 'PGHOST', 'PGPORT'];
+// db.sh resolves these from the environment ahead of .env (readDbCliConfig.cjs),
+// and runs pg_ctl against PGDATA where no service manager owns the cluster.
+const DB_SCRIPT_ENV = [...LIBPQ_TLS_AUTH_ENV, ...COMPOSE_DB_ENV, 'PGMODE', 'PGHOST', 'PGPORT', 'PGDATA'];
 const dbScriptEnv = () => withoutServerSecretsEnv(process.env, { keep: DB_SCRIPT_ENV });
 
 // One host can receive overlapping admin requests. Reject competing mutations
@@ -722,7 +723,7 @@ function nativeLifecycleEnv() {
   if (endpointsAlias('localhost', nativePort, 'localhost', backendPort('docker'))) {
     throw new ServerError('Cannot resolve a distinct native database endpoint. Nothing was started or stopped.', { status: 500 });
   }
-  return { ...pgEnv(nativePort), PGMODE: 'native' };
+  return { ...dbScriptEnv(), ...pgEnv(nativePort), PGMODE: 'native' };
 }
 
 /** Start a specific database backend. */
