@@ -60,7 +60,7 @@ const writeJsonAtomic = async (abs, value) => {
 
 /**
  * Fold every app's `taskTypeOverrides['quota-burn'].taskMetadata.families` into
- * one plan. Pure — exported for the test.
+ * one plan. Pure.
  *
  * @param {Array<{id: string, name?: string, taskTypeOverrides?: object}>} apps
  * @returns {{ config: object|null, touchedAppIds: string[] }} `config` is null

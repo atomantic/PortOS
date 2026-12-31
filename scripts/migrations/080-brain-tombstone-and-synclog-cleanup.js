@@ -74,7 +74,7 @@ function replayTerminal(entries) {
 }
 
 /**
- * Core transform, exported for unit tests. Pure over its inputs:
+ * Core transform. Pure over its inputs:
  *   - logEntries: array of parsed sync-log entries (in seq order).
  *   - stores: { [type]: { records: { [id]: record } } } loaded entity stores.
  * Returns { stores, compactedLines, ghostsTombstoned } with mutated stores and

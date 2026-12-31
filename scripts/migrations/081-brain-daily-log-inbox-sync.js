@@ -96,7 +96,7 @@ function normalizeRecord(record, { instanceId, seedTime, nowIso }) {
 }
 
 /**
- * Pure transform over parsed inputs, exported for unit tests.
+ * Pure transform over parsed inputs.
  *   - journalsStore: parsed journals.json (or null if absent).
  *   - inboxRows: array of parsed inbox_log.jsonl rows (empty if absent).
  *   - bridgeMap: parsed memory-bridge-map.json (or null if absent).
