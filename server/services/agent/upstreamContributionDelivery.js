@@ -7,6 +7,7 @@ import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { execGh } from '../github/ghCli.js';
 import { getAppById } from '../apps.js';
 import { verifyContributionStartupRetry } from './contributionStartupRetry.js';
+import { readContributionSummary } from './upstreamContributionSummary.js';
 
 const SHA = /^[a-f0-9]{40}$/i;
 const REPO = /^[a-z0-9.-]+\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/i;
@@ -167,13 +168,17 @@ export async function publishContribution({ task, pin, workspacePath, agentId, g
       && (!expectedRemote || remoteOutput !== expectedRemote + '\t' + remoteRef)) throw new Error('Fork branch changed; refusing publication.');
     if (expectedRemote && !remoteOutput) throw new Error('Fork follow-up branch disappeared.');
   }
+  // Build the message from exact committed objects before publishing any ref.
+  // Follow-ups and recovered PRs keep the maintainer's existing title/body.
+  const issue = /^\d+$/.test(String(task.metadata.claimTarget || '')) ? String(task.metadata.claimTarget) : null;
+  const summary = pin.followUp ? null : await readContributionSummary({
+    git, workspacePath, baseSha: pin.baseSha, headSha: head, gitOptions: gitOptions(), issue,
+  });
   assertTargets(await resolve(app, workspacePath), pin);
   await git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', head + ':' + remoteRef], workspacePath, { ...gitOptions(), timeout: 240000, processGroup: true })
     .catch(() => { throw new Error('Push to the verified fork failed; work preserved.'); });
   if (pin.followUp) return { branch, ...(await verify(app, pin.followUp.number, verifyOptions)) };
-  const title = String(task.description || 'PortOS contribution').split('\n')[0].trim().slice(0, 150) || 'PortOS contribution';
-  const issue = /^\d+$/.test(String(task.metadata.claimTarget || '')) ? String(task.metadata.claimTarget) : null;
-  const body = 'Proposed contribution for maintainer review.\n\n' + (issue ? 'Refs #' + issue + '\n\n' : '') + 'This PR is intentionally left open for upstream maintainers.';
+  const { title, body } = summary;
   const output = (await gh(['pr', 'create', '--repo', target.upstream.repoSpec, '--head', target.origin.owner + ':' + branch,
     '--base', target.upstream.branch, '--title', title, '--body', body], 60000, { cwd: workspacePath, env })).trim();
   const number = Number(output.match(/\/pull\/(\d+)\/?$/)?.[1]);
