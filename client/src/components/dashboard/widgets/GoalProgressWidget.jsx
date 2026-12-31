@@ -1,18 +1,23 @@
 // Shows goal completion and progress on the dashboard.
 
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { memo, useCallback, useMemo } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from '../../../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from '../../icons';
 import { getGoals } from '../../../services/apiGoals.js';
+import { getPostStats } from '../../../services/apiMeatspace.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { useTimeTick } from '../../../hooks/useTimeTick';
+import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import { equalListByKeys } from '../../../lib/compareHelpers';
+import { dayKeyInTimezone } from '../../../lib/timezone.js';
 import { goalStall, STALL_DAYS } from '../../../../../server/lib/goalTimeline.js';
 import { CATEGORY_CONFIG, GOAL_TYPE_CONFIG, GOALS_LIST_PATH, GOAL_AREA_ICONS, goalDetailPath } from '../../goals/goalConstants';
 import { getGoalFeatureAreas } from '../../../lib/goalFeatureMap.js';
 import { buildPostLauncherLink } from '../../../lib/returnPath.js';
 import { useInstanceFeatures } from '../../../hooks/useInstanceFeatures.js';
+import PostPromptShown from '../../meatspace/post/PostPromptShown.jsx';
 
 const RESOURCE_EVENTS = ['goals:changed'];
 
@@ -85,6 +90,61 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
     // without needing a new resource snapshot.
   }, [goalsData, tick]);
 
+  const hasPostGoal = useMemo(() => (
+    !loading
+    && isFeatureEnabled('post')
+    && goals.some((goal) => getGoalFeatureAreas(goal, isFeatureEnabled).some((area) => area.area === 'post'))
+  ), [loading, goals, isFeatureEnabled]);
+
+  // Sentinel: `null` while loading or when stats cannot be read so POST
+  // impressions fail closed rather than inflating on completed or errored days.
+  const [postCompletedToday, setPostCompletedToday] = useState(null);
+  const postStatsRequestIdRef = useRef(0);
+  // Match the server's configured-timezone POST day contract (#2681) so a
+  // remote/travel browser rolls over at the user's configured midnight rather
+  // than browser-local midnight. `useUserTimezone` starts on the browser zone
+  // and settles to the configured zone (or UTC on invalid config / browser
+  // fallback on settings failure); if the settled day differs, the effect
+  // re-fetches cleanly behind `postStatsRequestIdRef`.
+  const userTimezone = useUserTimezone();
+  const postDayKey = dayKeyInTimezone(userTimezone, new Date(tick));
+
+  const refreshPostStatus = useCallback(() => {
+    const requestId = ++postStatsRequestIdRef.current;
+    // Fail closed immediately on invalidation so a hidden goal card becoming
+    // visible during a refresh cannot report a stale 'shown' impression.
+    setPostCompletedToday(null);
+    getPostStats(undefined, { silent: true })
+      .then((stats) => {
+        if (postStatsRequestIdRef.current !== requestId) return;
+        setPostCompletedToday(typeof stats?.completedToday === 'boolean' ? stats.completedToday : null);
+      })
+      .catch(() => {
+        if (postStatsRequestIdRef.current !== requestId) return;
+        setPostCompletedToday(null);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!hasPostGoal) {
+      postStatsRequestIdRef.current += 1;
+      setPostCompletedToday(null);
+      return undefined;
+    }
+    refreshPostStatus();
+    return () => {
+      postStatsRequestIdRef.current += 1;
+    };
+  }, [hasPostGoal, postDayKey, refreshPostStatus]);
+
+  // POST completion routes (`noteCompleted`) emit `post:completed`, avoiding
+  // refetches on unrelated CoS/review queue changes, while `reconcile` covers
+  // tab-show / socket-reconnect refreshes on open dashboards.
+  useSocketEvent('post:completed', refreshPostStatus, {
+    enabled: hasPostGoal,
+    reconcile: refreshPostStatus,
+  });
+
   if (loading || !goals.length) return null;
 
   return (
@@ -152,7 +212,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                     const to = area.area === 'post'
                       ? buildPostLauncherLink({ from: 'dashboard', returnTo })
                       : area.to;
-                    return (
+                    const link = (
                       <Link
                         key={area.area}
                         to={to}
@@ -162,6 +222,15 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                         {area.label}
                       </Link>
                     );
+                    if (area.area === 'post' && postCompletedToday === false) {
+                      return (
+                        <Fragment key={area.area}>
+                          <PostPromptShown surface="dashboard" />
+                          {link}
+                        </Fragment>
+                      );
+                    }
+                    return link;
                   })}
                 </div>
               )}

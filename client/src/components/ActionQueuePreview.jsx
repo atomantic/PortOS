@@ -138,7 +138,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
               {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
                 // Starts the drill itself instead of opening the action's details first.
                 <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
-                  {surface !== 'dashboard' && <PostPromptShown surface={surface} />}
+                  <PostPromptShown surface={surface} />
                   <Link to={buildPostLauncherLink({ from: surface, returnTo })} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
                     <span className="block text-sm text-port-text break-words">{item.title}</span>
                     <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
