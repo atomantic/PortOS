@@ -72,7 +72,8 @@ vi.mock('./modelStoreStorage.js', () => ({
   }),
 }));
 vi.mock('./ollamaManager.js', () => ({
-  getStatus: vi.fn(async () => ({ available: true, models: [{ id: 'example:latest', name: 'Example', size: 100 }] })),
+  checkOllamaAvailable: vi.fn(async () => true),
+  getInstalledModels: vi.fn(async () => [{ id: 'example:latest', name: 'Example', size: 100 }]),
   getLoadedModels: vi.fn(async () => [{ id: 'example:latest', name: 'Example', sizeVram: 80 }]),
   getLastLoadedModelsError: vi.fn(() => null),
   getModelsDir: vi.fn(() => '/example/ollama'),
@@ -155,10 +156,8 @@ describe('system resource reporting', () => {
     vi.clearAllMocks();
     resetSystemResourceReportCache();
     fileUtils.dirSize.mockImplementation(async (path) => path.includes('Downloads') ? 900 : 100);
-    ollamaManager.getStatus.mockResolvedValue({
-      available: true,
-      models: [{ id: 'example:latest', name: 'Example', size: 100 }],
-    });
+    ollamaManager.checkOllamaAvailable.mockResolvedValue(true);
+    ollamaManager.getInstalledModels.mockResolvedValue([{ id: 'example:latest', name: 'Example', size: 100 }]);
     ollamaDisk.listStoredModels.mockResolvedValue([{ id: 'example:latest', name: 'Example', size: 100 }]);
     ollamaManager.getLoadedModels.mockResolvedValue([{ id: 'example:latest', name: 'Example', sizeVram: 80 }]);
     ollamaManager.getLastLoadedModelsError.mockReturnValue(null);
@@ -231,7 +230,7 @@ describe('system resource reporting', () => {
   });
 
   it('keeps downloaded models visible while an offline backend blocks unsafe cleanup', async () => {
-    ollamaManager.getStatus.mockResolvedValue({ available: false, models: [] });
+    ollamaManager.checkOllamaAvailable.mockResolvedValue(false);
     ollamaManager.getLoadedModels.mockResolvedValue([]);
     ollamaManager.getLastLoadedModelsError.mockReturnValue('backend unavailable');
 
@@ -247,11 +246,8 @@ describe('system resource reporting', () => {
   it('exposes disabled local backends separately from the full source error list', async () => {
     settings.getSettings.mockResolvedValue({ localLlm: { lmstudio: { disabled: true } } });
     lmStudioManager.checkLMStudioAvailable.mockResolvedValue(false);
-    lmStudioManager.getAvailableModels.mockRejectedValueOnce(new Error('backend unavailable'));
     lmStudioManager.listStoredModels.mockRejectedValueOnce(new Error('inventory unavailable'));
-    lmStudioManager.getLoadedModels.mockRejectedValueOnce(new Error('residency unavailable'));
-    lmStudioManager.getLastLoadedModelsError.mockReturnValue('residency unavailable');
-    lmStudioManager.getLastListError.mockReturnValue('inventory unavailable');
+    lmStudioManager.getAvailableModels.mockResolvedValue([]);
 
     const report = await buildSystemResourceReport();
 
@@ -259,7 +255,6 @@ describe('system resource reporting', () => {
     expect(report.sourceErrors).toEqual(expect.arrayContaining([
       'lmstudio-backend',
       'lmstudio-inventory',
-      'lmstudio-catalog',
       'lmstudio-residency',
     ]));
   });
@@ -451,6 +446,7 @@ describe('system resource reporting', () => {
     mediaModelStorage.listLoraStorage.mockRejectedValueOnce(new Error('lora store unavailable'));
     modelStoreStorage.listModelStore.mockRejectedValue(new Error('store unreadable'));
     fileUtils.dirSize.mockResolvedValue(null);
+    lmStudioManager.listStoredModels.mockRejectedValueOnce(new Error('folders unreadable'));
 
     const report = await buildSystemResourceReport();
 

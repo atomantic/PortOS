@@ -3,6 +3,7 @@
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
 import { unreachableError } from '../../lib/provider/daemonUnreachable.js'
+import { createSingleFlight } from '../../lib/singleFlight.js'
 
 const AVAILABILITY_CACHE_TTL_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
@@ -36,6 +37,10 @@ let availableModels = null
 // list, so this lets callers tell "0 models" from "couldn't list models".
 let lastListError = null
 let lastCheckAt = null
+// Probes share a request only within one epoch. `resetCache()` starts a new one
+// (the server was started, stopped or changed), so an older probe records nothing.
+let probeEpoch = 0
+const probeFlight = createSingleFlight()
 
 // Status tracking
 const status = {
@@ -84,15 +89,19 @@ export async function lmStudioRequest(endpoint, options = {}) {
  * @returns {Promise<boolean>} - True if available
  */
 export async function checkLMStudioAvailable(forceRefresh = false) {
-  const now = Date.now()
-
   // Use cached result if recent (within AVAILABILITY_CACHE_TTL_MS).
-  if (!forceRefresh && lastCheckAt && now - lastCheckAt < AVAILABILITY_CACHE_TTL_MS && isAvailable !== null) {
+  if (!forceRefresh && lastCheckAt && Date.now() - lastCheckAt < AVAILABILITY_CACHE_TTL_MS && isAvailable !== null) {
     return isAvailable
   }
 
+  return probeFlight.run(probeEpoch, () => probeAvailability(probeEpoch))
+}
+
+async function probeAvailability(epoch) {
+  const now = Date.now()
   try {
     await lmStudioRequest('/v1/models', { timeout: AVAILABILITY_PROBE_TIMEOUT_MS })
+    if (epoch !== probeEpoch) return true
     isAvailable = true
     status.lastSuccessAt = now
     status.consecutiveErrors = 0
@@ -100,12 +109,32 @@ export async function checkLMStudioAvailable(forceRefresh = false) {
     lastCheckAt = now
     return true
   } catch (err) {
+    if (epoch !== probeEpoch) return false
     isAvailable = false
     status.lastError = describeFetchError(err)
     status.consecutiveErrors++
     lastCheckAt = now
     return false
   }
+}
+
+/** Resident models from an `/api/v0/models` list, or null when it cannot say which are loaded. */
+function loadedFromNativeList(nativeModels) {
+  if (!Array.isArray(nativeModels) || !nativeModels.every((model) => typeof model?.id === 'string' && typeof model.state === 'string')) return null
+  return nativeModels
+    .filter(model => model.state === 'loaded')
+    .map(model => ({
+      id: model.id,
+      object: model.object || 'model',
+      type: model.type,
+      arch: model.arch,
+      quantization: model.quantization,
+      state: model.state,
+      maxContextLength: model.max_context_length,
+      // The window the model is actually loaded with, when the server reports it.
+      ...(Number.isFinite(model.loaded_context_length) ? { loadedContextLength: model.loaded_context_length } : {}),
+      ownedBy: model.publisher
+    }))
 }
 
 /**
@@ -118,25 +147,8 @@ export async function getLoadedModelsAt(baseUrl, { timeout } = {}) {
   const options = timeout > 0 ? { timeout, signal: AbortSignal.timeout(timeout) } : {}
   const { data: nativeModels, error: nativeError } = await lmStudioRequestAt(baseUrl, '/api/v0/models', options)
     .then((payload) => ({ data: payload?.data }), (error) => ({ error }))
-  if (Array.isArray(nativeModels) && nativeModels.every((model) => typeof model?.id === 'string' && typeof model.state === 'string')) {
-    return {
-      models: nativeModels
-        .filter(model => model.state === 'loaded')
-        .map(model => ({
-        id: model.id,
-        object: model.object || 'model',
-        type: model.type,
-        arch: model.arch,
-        quantization: model.quantization,
-        state: model.state,
-        maxContextLength: model.max_context_length,
-        // The window the model is actually loaded with, when the server reports it.
-        ...(Number.isFinite(model.loaded_context_length) ? { loadedContextLength: model.loaded_context_length } : {}),
-        ownedBy: model.publisher
-        })),
-      error: null
-    }
-  }
+  const loaded = loadedFromNativeList(nativeModels)
+  if (loaded) return { models: loaded, error: null }
 
   // Older servers may only expose the OpenAI-compatible list.
   if (!nativeError?.status || nativeError.unreachable) {
@@ -211,8 +223,15 @@ export async function getAvailableModels(forceRefresh = false) {
     return []
   }
 
+  const epoch = probeEpoch
   const response = await lmStudioRequest('/api/v0/models').catch((err) => ({ _err: err.message }))
   if (response?.data) {
+    // The same list answers residency; keep the loaded-model cache as current as this one.
+    const loaded = epoch === probeEpoch ? loadedFromNativeList(response.data) : null
+    if (loaded) {
+      loadedModels = loaded
+      lastLoadedModelsError = null
+    }
     lastListError = null
     availableModels = response.data.map(model => ({
       id: model.id,
@@ -309,4 +328,5 @@ export function resetCache() {
   availableModels = null
   lastListError = null
   lastCheckAt = null
+  probeEpoch++
 }

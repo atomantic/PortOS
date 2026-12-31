@@ -5,6 +5,7 @@ import { readResponseJson } from '../../lib/readResponseJson.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
 import { unreachableError } from '../../lib/provider/daemonUnreachable.js'
 import { sleep } from '../../lib/fileUtils.js'
+import { createSingleFlight } from '../../lib/singleFlight.js'
 import { managedOllamaBaseUrl, normalizeOllamaBaseUrl } from '../../lib/ollamaContext.js'
 import { resetModelListCache } from './ollamaModelCache.js'
 import { forgetDaemon } from './ollamaDaemonState.js';
@@ -25,6 +26,10 @@ const DEFAULT_CONFIG = {
 let config = { ...DEFAULT_CONFIG }
 let isAvailable = null
 let lastCheckAt = null
+// Probes share a request only within one epoch. A probe from an earlier epoch
+// predates a daemon change, so its outcome is returned but never recorded.
+let probeEpoch = 0
+const probeFlight = createSingleFlight()
 
 const status = { lastError: null, lastSuccessAt: null, consecutiveErrors: 0 }
 
@@ -51,14 +56,22 @@ export async function ollamaRequest(endpoint, options = {}) {
 
 /**
  * Check if Ollama is reachable (cached for AVAILABILITY_CACHE_TTL_MS).
+ * Concurrent probes share one request. Pass `fresh` to observe a state change:
+ * it never joins a request that was already in flight.
  */
-export async function checkOllamaAvailable(forceRefresh = false) {
-  const now = Date.now()
-  if (!forceRefresh && lastCheckAt && now - lastCheckAt < AVAILABILITY_CACHE_TTL_MS && isAvailable !== null) {
+export async function checkOllamaAvailable(forceRefresh = false, { fresh = false } = {}) {
+  if (!forceRefresh && lastCheckAt && Date.now() - lastCheckAt < AVAILABILITY_CACHE_TTL_MS && isAvailable !== null) {
     return isAvailable
   }
+  if (fresh) probeEpoch++
+  return probeFlight.run(probeEpoch, () => probeAvailability(probeEpoch))
+}
+
+async function probeAvailability(epoch) {
+  const now = Date.now()
   try {
     await ollamaRequest('/api/version', { timeout: AVAILABILITY_PROBE_TIMEOUT_MS })
+    if (epoch !== probeEpoch) return true
     isAvailable = true
     status.lastSuccessAt = now
     status.consecutiveErrors = 0
@@ -66,6 +79,7 @@ export async function checkOllamaAvailable(forceRefresh = false) {
     lastCheckAt = now
     return true
   } catch (err) {
+    if (epoch !== probeEpoch) return false
     isAvailable = false
     // The daemon we handed a window to is gone; whatever comes up next has to
     // be re-checked rather than credited with that window or that launch env.
@@ -80,16 +94,17 @@ export async function checkOllamaAvailable(forceRefresh = false) {
 export function resetAvailabilityCache() {
   isAvailable = null
   lastCheckAt = null
+  probeEpoch++
   resetModelListCache()
 }
 
 export async function waitForAvailability(expected, timeoutMs, shouldAbort = () => false) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline && !shouldAbort()) {
-    if ((await checkOllamaAvailable(true)) === expected) return true
+    if ((await checkOllamaAvailable(true, { fresh: true })) === expected) return true
     if (!shouldAbort()) await sleep(400)
   }
-  return !shouldAbort() && (await checkOllamaAvailable(true)) === expected
+  return !shouldAbort() && (await checkOllamaAvailable(true, { fresh: true })) === expected
 }
 
 /**
