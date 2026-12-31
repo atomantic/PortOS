@@ -128,6 +128,54 @@ describe('submitTrainingEntry', () => {
     expect(stored.entries).toHaveLength(1);
     expect(stored.entries[0]).toMatchObject({ id: 'stable-entry', runId: 'training-entry:stable-entry' });
   });
+
+  it('persists server-derived activityEvidence:false for empty-question zero-evidence entries and true for evidenced entries', async () => {
+    let stored = { entries: [] };
+    readJSONFile.mockImplementation(async () => stored);
+    atomicWrite.mockImplementation(async (path, value) => {
+      if (String(path).includes('post-training-log')) stored = value;
+    });
+
+    const emptyEntry = await submitTrainingEntry({
+      id: 'empty-memory-entry',
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      questionCount: 0,
+      correctCount: 0,
+      totalMs: 60000,
+      questions: [],
+    });
+    expect(emptyEntry.activityEvidence).toBe(false);
+
+    const emptyRun = await submitTrainingRun({
+      id: '44444444-4444-4444-8444-444444444444',
+      attempts: [{
+        id: 'empty-attempt',
+        module: 'memory',
+        drillType: 'memory-fill-blank',
+        questionCount: 0,
+        correctCount: 0,
+        latencyMs: 60000,
+        questions: [],
+      }],
+    });
+    expect(emptyRun.activityEvidence).toBe(false);
+    expect(emptyRun.attempts[0].activityEvidence).toBe(false);
+
+    const evidencedRun = await submitTrainingRun({
+      id: '55555555-5555-4555-8555-555555555555',
+      attempts: [{
+        id: 'evidenced-attempt',
+        module: 'mental-math',
+        drillType: 'multiplication',
+        questionCount: 2,
+        correctCount: 1,
+        latencyMs: 1200,
+      }],
+    });
+    expect(evidencedRun.activityEvidence).toBe(true);
+    expect(evidencedRun.attempts[0].activityEvidence).toBe(true);
+  });
 });
 
 describe('submitTrainingRun (#4441)', () => {

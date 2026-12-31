@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import { filterPostEvidenceRecords, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
+import { hasStrictPostRecordEvidence } from '../../lib/post/postEvidence.js';
 import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
 import { MATH_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 import { scrubHomePath } from '../../lib/homePath.js';
@@ -119,6 +120,7 @@ function trainingAttempt(runId, attempt, position, localDay, startedAt, status =
       'latencyDistributionMs',
     ].filter(key => normalized[key] !== undefined).map(key => [key, normalized[key]])),
   };
+  record.activityEvidence = status !== 'lapsed' && hasStrictPostRecordEvidence(record);
   return {
     id,
     module: record.module,
@@ -146,6 +148,8 @@ export async function submitTrainingRun(input) {
   const localDay = await userLocalToday(new Date(startedAt));
   const status = input.status === 'lapsed' ? 'lapsed' : 'completed';
   const attempts = await scoreLearnTasks(input.attempts);
+  const builtAttempts = attempts.map((attempt, position) => trainingAttempt(input.id, attempt, position, localDay, startedAt, status));
+  const activityEvidence = status !== 'lapsed' && builtAttempts.some((attempt) => attempt.data?.activityEvidence === true);
   const run = {
     id: input.id,
     mode: 'training',
@@ -157,8 +161,8 @@ export async function submitTrainingRun(input) {
       modules: [...new Set(input.attempts.map((attempt) => attempt.module))],
       drillTypes: input.attempts.map((attempt) => attempt.drillType),
     },
-    data: { id: input.id, mode: 'training', localDay, startedAt, completedAt, ...(status === 'lapsed' ? { status } : {}) },
-    attempts: attempts.map((attempt, position) => trainingAttempt(input.id, attempt, position, localDay, startedAt, status)),
+    data: { id: input.id, mode: 'training', localDay, startedAt, completedAt, ...(status === 'lapsed' ? { status } : {}), activityEvidence },
+    attempts: builtAttempts,
   };
   const saved = await saveStoredTrainingRun(run);
   if (saved.isNew && status !== 'lapsed') {
@@ -182,10 +186,11 @@ export async function submitTrainingRun(input) {
   // atomic run transaction and gate it to first insert: a dropped-response retry
   // must not advance/reset retention twice. As with scored-session bookkeeping,
   // a secondary schedule failure cannot turn a durable save into a false 500.
-  if (saved.isNew && status !== 'lapsed') {
+  const evidencedAttempts = saved.run.attempts.filter((attempt) => attempt.data?.activityEvidence !== false);
+  if (saved.isNew && status !== 'lapsed' && activityEvidence) {
     try {
       await syncReviewScheduleForSession({
-        tasks: saved.run.attempts.map((attempt) => trainingEntryTask(attempt.data || attempt)),
+        tasks: evidencedAttempts.map((attempt) => trainingEntryTask(attempt.data || attempt)),
       }, new Date(saved.run.completedAt || now));
     } catch (err) {
       console.error(`❌ POST training retention sync failed (run ${run.id} still saved): ${scrubHomePath(err?.message || String(err))}`);
@@ -199,6 +204,7 @@ export async function submitTrainingRun(input) {
     startedAt: saved.run.startedAt,
     completedAt: saved.run.completedAt,
     ...(saved.run.status === 'lapsed' ? { status: saved.run.status } : {}),
+    activityEvidence,
     attemptCount: saved.run.attempts.length,
     attempts: saved.run.attempts.map((attempt) => attempt.data),
   };

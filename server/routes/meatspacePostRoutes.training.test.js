@@ -80,6 +80,46 @@ describe('POST /api/meatspace/post/training/runs (#4441)', () => {
     expect(response.status).toBe(400);
     expect(trainingService.submitTrainingRun).not.toHaveBeenCalled();
   });
+
+  it('skips completion side effects when server marks a saved training run or entry as activityEvidence: false', async () => {
+    trainingService.submitTrainingRun.mockResolvedValueOnce({
+      id: run().id,
+      activityEvidence: false,
+      attemptCount: 1,
+      attempts: [{ id: 'attempt-1', activityEvidence: false, questions: [] }],
+    });
+    const runRes = await request(app).post('/api/meatspace/post/training/runs').send(run({
+      attempts: [{
+        id: 'attempt-1', module: 'memory', drillType: 'memory-fill-blank',
+        questionCount: 0, correctCount: 0, latencyMs: 60000, questions: [],
+      }],
+    }));
+    expect(runRes.status).toBe(201);
+    expect(complete).not.toHaveBeenCalled();
+    expect(emitToOperators).not.toHaveBeenCalled();
+
+    trainingService.submitTrainingEntry.mockResolvedValueOnce({
+      id: 'entry-1',
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      questionCount: 0,
+      correctCount: 0,
+      totalMs: 60000,
+      questions: [],
+      activityEvidence: false,
+    });
+    const entryRes = await request(app).post('/api/meatspace/post/training').send({
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      questionCount: 0,
+      correctCount: 0,
+      totalMs: 60000,
+      questions: [],
+    });
+    expect(entryRes.status).toBe(201);
+    expect(complete).not.toHaveBeenCalled();
+    expect(emitToOperators).not.toHaveBeenCalled();
+  });
 });
 
 describe('GET /api/meatspace/post/training reads', () => {

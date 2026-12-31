@@ -430,7 +430,7 @@ router.post('/post/drill-cache/fill', asyncHandler(async (req, res) => {
 router.post('/post/training', asyncHandler(async (req, res) => {
   const data = validateRequest(trainingEntrySchema, req.body);
   const entry = await trainingService.submitTrainingEntry(data);
-  await noteCompleted();
+  if (hasPostRecordEvidence(entry)) await noteCompleted();
   res.status(201).json(entry);
 }));
 

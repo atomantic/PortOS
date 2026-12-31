@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
+import { hasStrictPostRecordEvidence } from '../../lib/post/postEvidence.js';
 import { isMemorySequenceSelfPaced, scoreMemorySequenceDrill } from '../../lib/post/postMemoryText.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
@@ -146,6 +147,7 @@ export async function submitPostSession(sessionData) {
     : 0;
 
   const status = sessionData.status === 'lapsed' ? 'lapsed' : 'completed';
+  const activityEvidence = hasStrictPostRecordEvidence({ status, tasks: rescoredTasks });
   let session = {
     id: sessionId,
     // Preserve the ORIGINAL day/start on an idempotent re-submit — a retry that
@@ -159,6 +161,7 @@ export async function submitPostSession(sessionData) {
     actualDurationMs,
     cadence: sessionData.cadence || 'daily',
     ...(status === 'lapsed' ? { status } : {}),
+    activityEvidence,
     modules: sessionData.modules,
     tasks: rescoredTasks,
     // Benchmark scoring is fixed by the protocol, never by the user's live
@@ -215,10 +218,12 @@ export async function submitPostSession(sessionData) {
     // reset the staleness clock for mastered skills actively practiced here.
     // Runs AFTER the memory update above so mastery reflects this session.
     // Isolated so it can never 500 an already-persisted session.
-    try {
-      await syncReviewScheduleForSession(session, new Date(now));
-    } catch (err) {
-      console.error(`❌ POST session review-schedule sync failed (session ${sessionId} still saved): ${scrubHomePath(err?.message || String(err))}`);
+    if (activityEvidence) {
+      try {
+        await syncReviewScheduleForSession(session, new Date(now));
+      } catch (err) {
+        console.error(`❌ POST session review-schedule sync failed (session ${sessionId} still saved): ${scrubHomePath(err?.message || String(err))}`);
+      }
     }
   }
 

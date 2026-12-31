@@ -223,7 +223,7 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 const MAX_UTC_OFFSET_AHEAD_HOURS = 14;
 const MAX_UTC_OFFSET_BEHIND_HOURS = 12;
 const LEGACY_LOCAL_DAY_PAD_DAYS = 2;
-const SUMMARY_FIELDS = ['id', 'date', 'startedAt', 'completedAt', 'durationMs', 'modules', 'score', 'status'];
+const SUMMARY_FIELDS = ['id', 'date', 'startedAt', 'completedAt', 'durationMs', 'modules', 'score', 'status', 'activityEvidence'];
 
 const SUMMARY_PROJECTION_SQL = `(
   jsonb_strip_nulls(
@@ -235,7 +235,8 @@ const SUMMARY_PROJECTION_SQL = `(
       'durationMs', data->'durationMs',
       'modules', data->'modules',
       'score', data->'score',
-      'status', data->'status'
+      'status', data->'status',
+      'activityEvidence', data->'activityEvidence'
     )
   )
   || jsonb_build_object(

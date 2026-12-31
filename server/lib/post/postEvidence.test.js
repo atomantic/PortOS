@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { hasPostRecordEvidence, hasRecordedEvidence, hasTaskRecordedEvidence } from './postEvidence.js';
+import {
+  hasPostRecordEvidence,
+  hasRecordedEvidence,
+  hasStrictPostRecordEvidence,
+  hasTaskRecordedEvidence,
+} from './postEvidence.js';
 
 describe('hasTaskRecordedEvidence / hasRecordedEvidence', () => {
   it('returns false for empty or zero-answer math, memory, LLM, and cognitive runs', () => {
@@ -167,5 +172,58 @@ describe('hasPostRecordEvidence', () => {
         questions: [{ prompt: '6 × 7', expected: 42, answered: null, correct: false, responseMs: 0 }],
       }],
     })).toBe(false);
+  });
+
+  it('honors persisted activityEvidence marker on new records while preserving legacy fallback only when absent', () => {
+    // Explicit persisted marker overrides compact-legacy heuristics (except lapsed always returns false).
+    expect(hasPostRecordEvidence({
+      id: 'new-empty-memory',
+      date: '2026-07-10',
+      score: 0,
+      activityEvidence: false,
+      tasks: [{ module: 'memory', type: 'memory-fill-blank', questions: [], responses: [], score: 0, totalMs: 60000 }],
+    })).toBe(false);
+    expect(hasPostRecordEvidence({
+      id: 'new-evidenced-scrubbed',
+      date: '2026-07-10',
+      score: 0,
+      activityEvidence: true,
+      tasks: [{ module: 'memory', type: 'memory-fill-blank', questions: [], score: 0 }],
+    })).toBe(true);
+    expect(hasPostRecordEvidence({
+      id: 'lapsed-beats-marker',
+      date: '2026-07-10',
+      status: 'lapsed',
+      activityEvidence: true,
+    })).toBe(false);
+
+    // Strict creation predicate never falls back to compact-legacy assumptions.
+    expect(hasStrictPostRecordEvidence({
+      tasks: [{ module: 'memory', type: 'memory-fill-blank', questions: [], responses: [], score: 0, totalMs: 60000 }],
+    })).toBe(false);
+    expect(hasStrictPostRecordEvidence({
+      tasks: [{ module: 'llm-drills', type: 'word-association', questions: [], responses: [], score: 0, totalMs: 60000 }],
+    })).toBe(false);
+    expect(hasStrictPostRecordEvidence({ tasks: [] })).toBe(false);
+    expect(hasStrictPostRecordEvidence({ attempts: [] })).toBe(false);
+    expect(hasStrictPostRecordEvidence({
+      module: 'memory',
+      drillType: 'memory-fill-blank',
+      questionCount: 0,
+      correctCount: 0,
+      questions: [],
+      score: null,
+      totalMs: 60000,
+    })).toBe(false);
+    expect(hasStrictPostRecordEvidence({
+      tasks: [{
+        module: 'memory',
+        type: 'memory-fill-blank',
+        questions: [{ prompt: 'The ___', answered: [{ index: 0, value: 'cat', expected: 'cat', correct: true }], correct: true, responseMs: 1200 }],
+        responses: [],
+        score: 100,
+        totalMs: 1200,
+      }],
+    })).toBe(true);
   });
 });

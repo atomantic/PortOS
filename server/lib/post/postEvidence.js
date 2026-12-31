@@ -133,28 +133,49 @@ function hasEvidenceDetailFields(item) {
  * True when a stored POST session or training record represents actual user
  * practice evidence (not lapsed and not a provably zero-evidence timed run).
  *
- * Preserves historical semantics: legacy/minimal records (or legacy tasks
- * inside `tasks[]`/`attempts[]`) that omit per-item and count detail remain valid.
+ * When a server-derived boolean `activityEvidence` marker is persisted on the
+ * record, it is authoritative (for non-lapsed records) so newly-created empty
+ * records are never mistaken for compact historical/legacy records.
+ *
+ * Preserves historical semantics when `activityEvidence` is absent and
+ * `allowLegacyFallback` is true: legacy/minimal records (or legacy tasks inside
+ * `tasks[]`/`attempts[]`) that omit per-item and count detail remain valid.
  */
-export function hasPostRecordEvidence(record) {
+export function hasPostRecordEvidence(record, { allowLegacyFallback = true } = {}) {
   if (!record || typeof record !== 'object') return false;
   if (record.status === 'lapsed') return false;
+  if (typeof record.activityEvidence === 'boolean') return record.activityEvidence;
 
-  if (Array.isArray(record.tasks) && record.tasks.length > 0) {
+  if (Array.isArray(record.tasks)) {
+    if (record.tasks.length === 0) return allowLegacyFallback;
     return record.tasks.some((task) => (
-      hasEvidenceDetailFields(task) ? hasTaskRecordedEvidence(task) : true
+      !allowLegacyFallback || hasEvidenceDetailFields(task)
+        ? hasTaskRecordedEvidence(task)
+        : true
     ));
   }
 
-  if (Array.isArray(record.attempts) && record.attempts.length > 0) {
+  if (Array.isArray(record.attempts)) {
+    if (record.attempts.length === 0) return allowLegacyFallback;
     return record.attempts.some((attempt) => (
-      hasEvidenceDetailFields(attempt) ? hasTaskRecordedEvidence(attempt) : true
+      !allowLegacyFallback || hasEvidenceDetailFields(attempt)
+        ? hasTaskRecordedEvidence(attempt)
+        : true
     ));
   }
 
-  if (hasEvidenceDetailFields(record)) {
+  if (!allowLegacyFallback || hasEvidenceDetailFields(record)) {
     return hasTaskRecordedEvidence(record);
   }
 
   return true;
+}
+
+/**
+ * Strict creation-time evidence predicate for newly submitted session/training
+ * records. Never falls back to compact-legacy assumptions when `questions[]` or
+ * `responses[]` are empty or count metrics were stripped.
+ */
+export function hasStrictPostRecordEvidence(record) {
+  return hasPostRecordEvidence(record, { allowLegacyFallback: false });
 }

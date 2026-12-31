@@ -234,6 +234,77 @@ describe('POST prompt funnel', () => {
     expect(report.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
   });
 
+  it('persists activityEvidence:false and blocks completion/stats for new memory-fill-blank and LLM empty-array submissions', async () => {
+    await step({ step: 'opened', surface: 'dashboard' });
+
+    // Exact route fixture: memory-fill-blank with empty questions[]/responses[], score 0, totalMs 60000
+    // (where postSessions strips count metrics before persistence).
+    const memoryRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '22222222-2222-4222-8222-222222222223',
+      modules: ['memory'],
+      tasks: [{
+        module: 'memory',
+        type: 'memory-fill-blank',
+        questions: [],
+        responses: [],
+        score: 0,
+        totalMs: 60000,
+      }],
+    });
+    expect(memoryRes.status).toBe(201);
+    expect(memoryRes.body.activityEvidence).toBe(false);
+
+    // LLM drill with empty responses[]/questions[], evaluation scores:[], score 0, totalMs 60000.
+    const llmRes = await request(app).post('/api/meatspace/post/sessions').send({
+      id: '22222222-2222-4222-8222-222222222224',
+      modules: ['llm-drills'],
+      tasks: [{
+        module: 'llm-drills',
+        type: 'word-association',
+        questions: [],
+        responses: [],
+        evaluation: { overallScore: 0, scores: [], summary: 'No responses' },
+        score: 0,
+        totalMs: 60000,
+      }],
+    });
+    expect(llmRes.status).toBe(201);
+    expect(llmRes.body.activityEvidence).toBe(false);
+
+    // Persisted records fed into GET /post/stats, streak helpers, and metrics report must not report completedToday.
+    getPostSessions.mockResolvedValue([memoryRes.body, llmRes.body]);
+
+    const statsRes = await request(app).get('/api/meatspace/post/stats');
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body).toMatchObject({
+      sessionCount: 0,
+      overall: null,
+      completedToday: false,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastDate: null,
+      todayScore: null,
+    });
+    expect(hasPostActivityOnDay([memoryRes.body, llmRes.body], [], '2026-07-10', 'UTC')).toBe(false);
+    expect(computeUnifiedStreak([memoryRes.body, llmRes.body], [], '2026-07-10', 'UTC')).toEqual({
+      current: 0,
+      longest: 0,
+      lastActiveDate: null,
+      completedToday: false,
+    });
+
+    const report = await getPortosMetricsReport();
+    expect(report.post).toMatchObject({
+      status: 'ok',
+      completedToday: false,
+      currentStreak: 0,
+      activeDaysLast7: 0,
+      scoredSessionsLast7: 0,
+    });
+    expect(report.post.funnel.surfaces.dashboard.last7).toMatchObject(counts(1, 1, 0, 0));
+    expect(report.post.funnel.surfaces.direct.last7).toMatchObject(counts(0, 0, 0, 0));
+  });
+
   it('distinguishes unattended go-no-go timeouts from legitimate deliberate non-press evidence across save and rollup', async () => {
     const drillRes = await request(app).post('/api/meatspace/post/drill').send({
       type: 'go-no-go',
