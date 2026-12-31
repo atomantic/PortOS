@@ -14,7 +14,7 @@ const TEXT_TENSE_LABELS = { auto: 'Writer decides', present: 'Present tense', pa
 const SOURCES = [
   ['board', 'Mood boards'],
   ['mashup', 'Two mood boards mixed into one new look'],
-  ['idea', 'Your Brain and catalog ideas'],
+  ['idea', 'Your Brain and catalog ideas (excluding generated commission sketches)'],
   ['unfinished', 'Videos, films and storyboards you left unfinished'],
 ];
 // A set renders every day, so its backend is always the user's own choice and never an install default.
