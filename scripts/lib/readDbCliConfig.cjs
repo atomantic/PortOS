@@ -17,6 +17,8 @@ function readDbCliConfig(root, action, env = process.env) {
     PGPORT: String(selectedPort ?? (nativeSetup ? resolved.nativePort : resolved.port)),
     SELECTED_PGPORT: selectedPort === undefined ? '' : String(selectedPort),
     PGPORT_DOCKER: String(resolved.dockerPort),
+    // The configured native endpoint, independent of the selected one: status probes it.
+    NATIVE_PGPORT: String(resolved.nativePort),
   };
 }
 
