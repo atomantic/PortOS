@@ -506,4 +506,59 @@ describe('ApiExplorer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('cos.create-task')).toBeInTheDocument();
   });
+
+  it('renders all eight HTTP methods in CatalogView and omits separator artifacts on empty summaries', async () => {
+    api.getApiCatalog.mockResolvedValueOnce({
+      ...catalog,
+      operations: [
+        ...catalog.operations,
+        { method: 'OPTIONS', path: '/api/apps/preflight', summary: '', domain: 'apps', domainLabel: 'Apps', contractStatus: 'generated', sideEffect: 'read', access: 'authenticated-ui' },
+      ],
+    });
+
+    renderPage('/api-reference/catalog');
+    expect(await screen.findByText('/api/apps/preflight')).toBeInTheDocument();
+
+    const methodSelect = screen.getByRole('combobox', { name: 'Method' });
+    const optionValues = Array.from(methodSelect.querySelectorAll('option')).map((option) => option.value);
+    expect(optionValues).toEqual(['all', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD', 'TRACE']);
+
+    fireEvent.change(methodSelect, { target: { value: 'OPTIONS' } });
+    expect(screen.getByText('/api/apps/preflight')).toBeInTheDocument();
+    expect(screen.getByText('authenticated-ui')).toBeInTheDocument();
+    expect(screen.queryByText(/·\s*authenticated-ui/)).toBeNull();
+  });
+
+  it('paginates AgentToolsView at 100 tools per page and resets pagination when filters change', async () => {
+    const tools = Array.from({ length: 125 }, (_, index) => ({
+      name: `tool.item-${String(index + 1).padStart(3, '0')}`,
+      providerName: `tool_item_${index + 1}`,
+      description: `Tool description ${index + 1}`,
+      granted: index % 2 === 0,
+      input_schema: { type: 'object', properties: {} },
+      policy: { sideEffect: 'read' },
+    }));
+    api.getCosToolCatalog.mockImplementation(({ scope }) => Promise.resolve(
+      scope === 'agent'
+        ? { stats: { total: 0, granted: 0 }, tools: [] }
+        : { stats: { total: tools.length, granted: 63 }, tools },
+    ));
+
+    renderPage('/api-reference/tools');
+    expect(await screen.findByText('tool.item-001')).toBeInTheDocument();
+    expect(screen.getByText('tool.item-100')).toBeInTheDocument();
+    expect(screen.queryByText('tool.item-101')).toBeNull();
+    expect(screen.getByText('125 matching tools')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 25 more' }));
+    expect(screen.getByText('tool.item-125')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Show .* more/ })).toBeNull();
+
+    // Changing a filter resets the visible window back to PAGE_SIZE.
+    fireEvent.change(screen.getByPlaceholderText('Search name, provider, or description'), { target: { value: 'tool.item-125' } });
+    expect(screen.getByText('tool.item-125')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.queryByText('tool.item-101')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show 25 more' })).toBeInTheDocument();
+  });
 });
