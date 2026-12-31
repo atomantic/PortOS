@@ -194,7 +194,7 @@ describe('scheduled and Run Now quality audit routing', () => {
         return { code: -1, stdout: '', stderr: 'repository has disabled issues' };
       }
       return { code: 0, stdout: JSON.stringify(args[0] === 'issue' ? [
-        { number: 42, title: 'Existing upstream finding', state: 'OPEN', labels: ['security'], createdAt: new Date().toISOString() },
+        { number: 42, title: 'Existing upstream finding', state: 'OPEN', labels: ['security'], createdAt: new Date(Date.now() - 86400000).toISOString() },
       ] : [{ number: 23, title: 'Existing upstream fix', url: 'https://github.com/upstream/widget/pull/23' }]) };
     });
     const app = { ...APP, contributionMode: 'upstream' };
