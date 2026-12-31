@@ -19,6 +19,7 @@
  * the spawn ladder and the gates around this one, never the scan itself.
  */
 
+import { sameGithubPullRequestUrl } from '../lib/gitForge.js';
 import { repairResolutionFor } from './prRepairResolutionState.js';
 import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ABUSE_GUARD_ID, issuePrerequisiteWaived, linkedIssueAssignmentsAllowReview, normalizeEligibilityFacts } from '../lib/modelAbuseGuard.js';
@@ -228,7 +229,7 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadS
     return { skipped: true, reason };
   }
   if (expectedReviewTarget) {
-    const matching = target.prs.filter(pr => pr.number === targetPullRequest && pr.url === expectedReviewTarget.url
+    const matching = target.prs.filter(pr => pr.number === targetPullRequest && sameGithubPullRequestUrl(pr.url, expectedReviewTarget.url)
       && pr.headRefOid === expectedReviewTarget.headSha);
     if (matching.length !== 1) return { skipped: true, reason: 'security-scan-target-repository-or-head-changed' };
     if (expectedReviewTarget.forkAuthority) {

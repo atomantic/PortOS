@@ -5,6 +5,7 @@
  * the same eligibility check, duplicate check and on-demand lane; neither starts
  * an agent from the request's content directly.
  */
+import { sameGithubPullRequestUrl } from '../lib/gitForge.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 import { getAllTasks } from './cos/cosTaskStore.js';
@@ -29,14 +30,14 @@ const isReviewTaskFor = (task, appId, pullRequest) => {
     && metadata?.analysisType === PR_REVIEWER_TASK_TYPE
     && metadata?.app === appId
     && Number(metadata.targetPullRequest) === pullRequest.number
-    && (!metadata.expectedReviewTarget?.url || !pullRequest.url || metadata.expectedReviewTarget.url === pullRequest.url);
+    && (!metadata.expectedReviewTarget?.url || !pullRequest.url || sameGithubPullRequestUrl(metadata.expectedReviewTarget.url, pullRequest.url));
 };
 
 const isReviewRequestFor = (request, appId, pullRequest) => (
   request?.taskType === PR_REVIEWER_TASK_TYPE
   && request?.appId === appId
   && Number(request?.targetPullRequest) === pullRequest.number
-  && (!request.expectedReviewTarget?.url || !pullRequest.url || request.expectedReviewTarget.url === pullRequest.url)
+  && (!request.expectedReviewTarget?.url || !pullRequest.url || sameGithubPullRequestUrl(request.expectedReviewTarget.url, pullRequest.url))
 );
 
 /** Every CoS task, or null when the task store could not be read. */
@@ -78,7 +79,7 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
     && candidate.metadata?.analysisType === PR_REVIEWER_TASK_TYPE
     && candidate.metadata?.app === appId
     && Number(candidate.metadata?.targetPullRequest) === pullRequest.number
-    && (!candidate.metadata.expectedReviewTarget?.url || !pullRequest.url || candidate.metadata.expectedReviewTarget.url === pullRequest.url));
+    && (!candidate.metadata.expectedReviewTarget?.url || !pullRequest.url || sameGithubPullRequestUrl(candidate.metadata.expectedReviewTarget.url, pullRequest.url)));
   const preflight = finished?.metadata?.preflight;
   if (preflight?.outcome === 'programmatic' && preflight.reason === 'patch-conflict-markers') {
     return { taskId: finished.id, status: 'feedback', error: preflight.note };
@@ -124,7 +125,7 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
     );
   }
 
-  if (expectedPullRequestUrl && pullRequest.url !== expectedPullRequestUrl) throw new ServerError('The pull request repository changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
+  if (expectedPullRequestUrl && !sameGithubPullRequestUrl(pullRequest.url, expectedPullRequestUrl)) throw new ServerError('The pull request repository changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   if (expectedHeadSha && pullRequest.headRefOid !== expectedHeadSha) {
     throw new ServerError('The repaired PR head changed before its new review could be queued.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
@@ -144,7 +145,7 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
   if (app.contributionMode === 'upstream') {
     const { pinAppForkOperation } = await import('./managedAppRepositories.js');
     const authority = await pinAppForkOperation(app);
-    if (pullRequest.url !== `https://${authority.contributionTargetAtQueue.originRepo}/pull/${number}`) {
+    if (!sameGithubPullRequestUrl(pullRequest.url, `https://${authority.contributionTargetAtQueue.originRepo}/pull/${number}`)) {
       throw new ServerError('The verified fork changed. Refresh the list.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
     }
     expectedReviewTarget.forkAuthority = authority;

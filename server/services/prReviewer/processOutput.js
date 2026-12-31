@@ -1,4 +1,5 @@
 /** Validate the PR reviewer's decisions against their screened revisions, apply forge actions, and record their results. */
+import { sameGithubPullRequestUrl } from '../../lib/gitForge.js';
 import { repairResolutionRequiresCi, repairResolutionFor } from '../prRepairResolutionState.js';
 import { detectDeterministicModelAbuseSignals } from '../../lib/modelAbuseGuard.js';
 import { renderFinding, renderReviewBody, reviewReportText } from '../../lib/prReviewReport.js';
@@ -317,7 +318,7 @@ export async function processTaskOutput({ appId, success, payload, task, require
     }
   }
   const ctx = app ? await resolveContext(app) : null;
-  if (expectedReviewTarget?.url && !expectedReviewTarget.url.startsWith(`https://${ctx?.host}/${ctx?.repoFullName}/pull/`)) {
+  if (expectedReviewTarget?.url && !sameGithubPullRequestUrl(expectedReviewTarget.url, `https://${ctx?.host}/${ctx?.repoFullName}/pull/${task.metadata.targetPullRequest}`)) {
     return { action: 'no-op', reason: 'repo-unavailable' };
   }
   if (!app || !ctx || ctx.repoFullName !== expected.repoFullName

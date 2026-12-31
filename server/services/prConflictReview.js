@@ -5,6 +5,7 @@
 import { execGh } from './github/github.js';
 import { getSelfLogin } from './github/ghSelfLogin.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
+import { sameGithubPullRequestUrl } from '../lib/gitForge.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { readPullRequestDiff } from '../lib/github/ghRawOutput.js';
 import { findAddedConflictMarkers, matchesConflictMarkerBlock } from '../lib/prConflictMarkers.js';
@@ -31,11 +32,17 @@ async function verifyAtHead({ runGh, hostname, headRepo, headRefOid, candidates 
   return confirmed;
 }
 
-export async function publishConflictReview({ app, target, pr } = {}) {
+export async function publishConflictReview({ app, target, pr, forkAuthority } = {}) {
   const { repoSpec, repoFullName, hostname, selfLogin, defaultBranch } = target ?? {};
   const { number, headRefOid } = pr ?? {};
   if (!hostname || !selfLogin || !repoSpec || !repoFullName || !defaultBranch
     || !Number.isSafeInteger(number) || number < 1 || !/^[a-f0-9]{40}$/.test(headRefOid ?? '')) return 'unavailable';
+
+  const requiresForkAuthority = app?.contributionMode === 'upstream' || Boolean(forkAuthority);
+  const expectedUrl = `https://${hostname}/${repoFullName}/pull/${number}`;
+  if (requiresForkAuthority && (forkAuthority?.contributionModeAtQueue !== 'origin'
+    || !sameGithubPullRequestUrl(pr?.url, expectedUrl)
+    || forkAuthority.contributionTargetAtQueue?.originRepo?.toLowerCase() !== repoSpec.toLowerCase())) return 'changed';
 
   const key = JSON.stringify([repoSpec, selfLogin, number, headRefOid]);
   if (active.has(key)) return 'in-flight';
@@ -44,9 +51,10 @@ export async function publishConflictReview({ app, target, pr } = {}) {
     const { cwd, env } = await resolveForgeExecOptions(app?.repoPath, { forgeAccount: app?.forgeAccount });
     const runGh = (args, input) => execGh(args, undefined, { cwd, env, ...(input ? { input } : {}) });
     const readCurrent = async () => safeJSONParse(await runGh([
-      'pr', 'view', String(number), '--repo', repoSpec, '--json', 'state,headRefOid,baseRefName,headRepository',
+      'pr', 'view', String(number), '--repo', repoSpec, '--json', 'state,headRefOid,baseRefName,headRepository,url',
     ]), null);
-    const isCurrent = row => row?.state === 'OPEN' && row.headRefOid === headRefOid && row.baseRefName === defaultBranch;
+    const isCurrent = row => row?.state === 'OPEN' && row.headRefOid === headRefOid && row.baseRefName === defaultBranch
+      && (!requiresForkAuthority || sameGithubPullRequestUrl(row.url, expectedUrl));
     const current = await readCurrent();
     if (!isCurrent(current)) return 'changed';
     const headRepo = current.headRepository?.nameWithOwner;
@@ -79,6 +87,13 @@ export async function publishConflictReview({ app, target, pr } = {}) {
       '',
       'Please resolve the markers and request another review, or clarify if these lines are intentional test data. No full code review was performed.',
     ].join('\n');
+    if (requiresForkAuthority) {
+      const { getAppById } = await import('./apps.js');
+      const { resolvePinnedForkOperationApp } = await import('./managedAppRepositories.js');
+      const currentApp = await getAppById(app.id, { fresh: true });
+      if (!currentApp || currentApp.repoPath !== app.repoPath || currentApp.forgeAccount !== app.forgeAccount
+        || !await resolvePinnedForkOperationApp(currentApp, forkAuthority).catch(() => null)) return 'changed';
+    }
     const posted = safeJSONParse(await runGh([
       'api', '--hostname', hostname, '--method', 'POST', endpoint, '--input', '-',
     ], JSON.stringify({ commit_id: headRefOid, body, event: 'COMMENT' })), null);

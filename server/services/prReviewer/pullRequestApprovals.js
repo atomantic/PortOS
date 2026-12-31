@@ -14,6 +14,7 @@ import { getAppById } from '../apps.js';
 import { isListedPrReviewerAuthor } from '../../lib/prReviewerAuthors.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
+import { sameGithubPullRequestUrl } from '../../lib/gitForge.js';
 import { replaceByMetadata, getNotifications, removeNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { normalizeEligibilityFacts } from '../modelAbuseGuard.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
@@ -156,11 +157,11 @@ export async function eligibilityFactsStillCurrent(ctx, pr, target, appId) {
 // old behavior, but a known URL mismatch and any unpinned fork fail closed.
 export async function approvalAuthorityStillCurrent(app, ctx, approval, pr = null) {
   const canonical = `https://${ctx?.host}/${ctx?.repoFullName}/pull/${approval.number}`;
-  if (approval.url && (approval.url !== canonical || (pr && approval.url !== pr.url))) return false;
+  if (approval.url && (!sameGithubPullRequestUrl(approval.url, canonical) || (pr && !sameGithubPullRequestUrl(approval.url, pr.url)))) return false;
   if (!approval.forkAuthority && app?.contributionMode !== 'upstream') {
-    // A policy edit during a poll must not convert an old ordinary approval
-    // into a contribution-app approval. Preserve ordinary legacy behavior.
-    const current = approval.url && app?.id ? await getAppById(app.id, { fresh: true }) : app;
+    // Re-read the app defaults without adding a fresh-forge gate to ordinary
+    // approvals. The fork path below always requires a fresh topology proof.
+    const current = approval.url && app?.id ? await getAppById(app.id) : app;
     return Boolean(current && current.contributionMode !== 'upstream');
   }
   if (approval.forkAuthority?.contributionModeAtQueue !== 'origin' || !approval.url || !app?.id) return false;
