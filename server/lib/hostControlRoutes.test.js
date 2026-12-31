@@ -386,4 +386,15 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('OPTIONS', path)).toBe(false);
     expect(isHostControlRoute('GET', '/api/writers-room/works/example')).toBe(false);
   });
+
+  it('gates Video Timeline waveform on GET and HEAD while keeping other timeline reads open', () => {
+    const path = '/api/video-timeline/waveform';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/video-timeline/waveform');
+    expect(isHostControlRoute('GET', path)).toBe(true);
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/projects')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/projects/example')).toBe(false);
+    expect(isHostControlRoute('GET', '/api/video-timeline/releases')).toBe(false);
+  });
 });
