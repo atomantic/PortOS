@@ -2,6 +2,7 @@ import { filmTimeline } from '../../../../../server/lib/musicVideo/filmTimeline.
 import { useState } from 'react';
 import { Activity, ChevronLeft, ChevronRight, Undo2, X } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
+import { modKey } from '../../../lib/platform.js';
 import { SCENE_ATTENTION_LABELS } from '../../../lib/musicVideoSceneAttention.js';
 import { sceneShotName } from '../../../lib/musicVideoStages.js';
 import ScenePoster from './ScenePoster.jsx';
@@ -69,7 +70,7 @@ export default function SceneHeaderControls({
       </div>
       {boardUndo?.count > 0 && onUndoBoardEdit && (
         <button type="button" onClick={() => onUndoBoardEdit()} disabled={locked || undoingBoard}
-          aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (⌘Z)`}
+          aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (${modKey}+Z)`}
           className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-port-border px-2 text-xs text-port-text hover:bg-port-border disabled:opacity-40 pointer-fine:sm:min-h-[36px]">
           <Undo2 size={14} aria-hidden="true" />
           <span>Undo</span>

@@ -22,6 +22,7 @@ import useKeyCapture from '../../../hooks/useKeyCapture';
 import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup, passPointerFocusProps } from '../../../lib/a11yKeyboard';
 import { formatDateTime } from '../../../lib/formatters';
+import { modKey } from '../../../lib/platform.js';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
@@ -918,10 +919,10 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
         {/* Right: history, save status, shortcuts, primary action, and grouped Tools & Layout menu */}
         <div className="flex shrink-0 items-center gap-0.5">
           <div className="inline-flex items-center">
-            <button type="button" className="port-studio-btn h-7 w-6 justify-center rounded-r-none border-r-0 px-0! pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title="Undo (⌘Z)">
+            <button type="button" className="port-studio-btn h-7 w-6 justify-center rounded-r-none border-r-0 px-0! pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-disabled={!daw.canUndo} onClick={daw.undo} aria-label="Undo" title={`Undo (${modKey}+Z)`}>
               <Undo2 className="h-3 w-3" aria-hidden="true" />
             </button>
-            <button type="button" className="port-studio-btn h-7 w-6 justify-center rounded-l-none px-0! pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
+            <button type="button" className="port-studio-btn h-7 w-6 justify-center rounded-l-none px-0! pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title={`Redo (${modKey}+Shift+Z)`}>
               <Undo2 className="h-3 w-3 -scale-x-100" aria-hidden="true" />
             </button>
           </div>

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { commitOnEnterToGroup } from '../../../lib/a11yKeyboard.js';
+import { modKey } from '../../../lib/platform.js';
 
 const FIELD = 'w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-port-text';
 
@@ -136,7 +137,7 @@ export function CommitSlider({ label, value, min, max, step, defaultValue, onPre
 export function ApplyCodeButton({ dirty, onApply }) {
   return (
     <button type="button" aria-disabled={!dirty} title="Leaving the editor applies the code too" className="port-studio-btn port-studio-btn-primary text-[11px]" onClick={onApply}>
-      Apply (⌘↵)
+      Apply ({modKey}+↵)
     </button>
   );
 }

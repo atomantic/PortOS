@@ -4,12 +4,12 @@ import {
 } from '../icons';
 import OverflowMenu from '../ui/OverflowMenu';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import { isMac } from '../../lib/platform.js';
 
 export const NODE_ICONS = { text: Type, system: ScrollText, llm: Sparkles, references: Images, image: ImageIcon, panel: Frame };
 
 const LONG_PRESS_MS = 500;
 const headerButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-border/60 disabled:opacity-40';
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 
 const STATUS_TEXT = { running: 'Running…', queued: 'Making frames…', failed: 'Failed', done: 'Done' };
 
