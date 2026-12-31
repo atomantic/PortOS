@@ -25,7 +25,7 @@ import {
 // balloon the goal past what the planner should ever see. Clamp defensively: cap
 // each note's contribution to the digest, and hard-cap the final goal with
 // headroom under the CD schema limit.
-export const MAX_DIGEST_NOTE_LEN = 300;
+const MAX_DIGEST_NOTE_LEN = 300;
 // The digest is the whole point of the feedback loop, so it gets a reserved
 // slice of the goal budget the brief text can't eat into (see
 // buildCommissionDirective). Bounded on its own too, so 50 reactions can't blow

@@ -29,7 +29,7 @@ import { PROJECT_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPr
 
 // The CD cognitive stages a commission's single pin drives. `evaluation` is absent: it is a
 // vision API call, not a CoS agent, and a CLI/TUI pin would trip agentBridge's harness-boundary guard.
-export const COMMISSION_PINNED_STAGES = ['treatment', 'plan'];
+const COMMISSION_PINNED_STAGES = ['treatment', 'plan'];
 
 // Statuses in which the advance loop still drives a project, so a stage restart hands it
 // straight back. A `paused` project keeps the fresh provider but is NOT auto-resumed.

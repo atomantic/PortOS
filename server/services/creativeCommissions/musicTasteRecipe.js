@@ -16,10 +16,10 @@ import {
 } from '../../lib/creative/creativeCommissionSpec.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 
-export const MUSIC_TASTE_RECIPE_VERSION = 1;
+const MUSIC_TASTE_RECIPE_VERSION = 1;
 export const MUSIC_TASTE_RECIPE_MAX_CONTEXT = 500;
 export const MUSIC_TASTE_RECIPE_MAX_SOURCE_VERSION = 240;
-export const MUSIC_TASTE_RECIPE_MAX_CANDIDATES = 50;
+const MUSIC_TASTE_RECIPE_MAX_CANDIDATES = 50;
 
 const clampInt = (value, min, max, fallback) => Number.isInteger(value)
   ? Math.min(max, Math.max(min, value)) : fallback;
