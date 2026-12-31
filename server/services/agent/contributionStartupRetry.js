@@ -7,7 +7,17 @@ import { execGit } from '../../lib/execGit.js';
 import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { execGh } from '../github/ghCli.js';
 
-const noSubmitReasons = new Set(['paste-not-rendered', 'tui-not-ready', 'prompt-not-submitted']);
+// Both terminal reasons are emitted only by the pre-Enter paste/readiness
+// driver. 'prompt-not-submitted' is intentionally excluded: the later PTY
+// idle gate emits it *after* one or more submission Enters/nudges.
+const noSubmitReasons = new Set(['paste-not-rendered', 'tui-not-ready']);
+const isProvenPreSubmitFailure = (result, meta) =>
+  ['runner-tui', 'tui'].includes(meta?.executionMode)
+  && result?.success === false && result.executionSuccess === false
+  && result.errorAnalysis?.category === 'startup-failure'
+  && result.errorAnalysis.origin === 'runner'
+  && result.errorAnalysis.completionReason === result.completionReason
+  && noSubmitReasons.has(result.completionReason);
 const history = async taskId => (await import('../cos/cosAgentHistory.js')).getAgentsWithArchive({ taskIds: [taskId] });
 const liveState = async () => (await import('../cos/cosState.js')).readAgentsStateForSafetyCheck();
 const instanceId = async () => (await import('../instanceIdentity.js')).getInstanceId();
@@ -40,8 +50,7 @@ export async function verifyContributionStartupRetry({ task, pin, target, source
   const result = prior?.result;
   if (prior.taskId !== task.id || !/^agent-[a-z0-9]+$/i.test(prior.id || '') || meta?.instanceId !== instance
     || !isDeepStrictEqual(meta.contributionExecution, pin) || !meta.isWorktree || meta.contributionPullRequest
-    || result?.success !== false || result.executionSuccess !== false || result.errorAnalysis?.category !== 'startup-failure'
-    || !noSubmitReasons.has(result.completionReason) || receipt?.status !== 'completed'
+    || !isProvenPreSubmitFailure(result, meta) || receipt?.status !== 'completed'
     || receipt.taskHandoff?.taskId !== task.id || receipt.startedAt !== prior.startedAt) return null;
   const worktreePath = join(worktreesDir, prior.id);
   const matchingCapture = meta.completedCheckouts?.filter(row => row.agentId === prior.id && row.startedAt === prior.startedAt
