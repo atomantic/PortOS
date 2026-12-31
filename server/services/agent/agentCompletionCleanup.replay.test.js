@@ -45,6 +45,7 @@ vi.mock('../codeReview.js', () => ({ resolveReviewLoopOptions: async () => ({}) 
 vi.mock('./agentWorktreeCleanup.js', () => ({ cleanupAgentWorktree: vi.fn(async () => []), releaseRetryHold: vi.fn(async () => ({})) }));
 vi.mock('../creativeDirector/completionHook.js', () => ({ handleCreativeDirectorCompletion: vi.fn() }));
 vi.mock('../auditFindings.js', () => ({ settleAuditFindings: vi.fn() }));
+vi.mock('./agentUpstreamClaim.js', () => ({ settleAgentUpstreamClaim: vi.fn() }));
 
 import { runAgentCompletionCleanup, replayAgentCompletionCleanup } from './agentCompletionCleanup.js';
 import { storeCompletionData, readCompletionData, completionReplayInput } from './agentCompletionData.js';
@@ -52,6 +53,7 @@ import { cleanupAgentWorktree } from './agentWorktreeCleanup.js';
 import { handleCreativeDirectorCompletion } from '../creativeDirector/completionHook.js';
 import { updateTask, addTask, getTaskById } from '../cos/cosTaskStore.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
+import { settleAgentUpstreamClaim } from './agentUpstreamClaim.js';
 import { settleAuditFindings } from '../auditFindings.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { createPR } from '../git/prs.js';
@@ -89,6 +91,25 @@ describe('durable post-ingestion cleanup replay', () => {
     handleCreativeDirectorCompletion.mockReset().mockResolvedValue({});
   });
   afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 3 }); });
+
+  it('replays only the exact unverified upstream marker settlement after a transient failure', async () => {
+    const record = await saved();
+    record.metadata.upstreamClaimReceipt = { issueNumber: 42, commentId: 99, actorId: 11 };
+    await writeFile(fixture.recordPath, JSON.stringify(record));
+    settleAgentUpstreamClaim.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(finish()).rejects.toThrow('upstream-claim-settlement-unverified');
+    expect((await saved()).metadata.completionCleanup).toMatchObject({ status: 'pending', stages: {
+      upstreamClaim: { status: 'failed', retryable: true }, worktree: { status: 'done' },
+    } });
+    await replayAgentCompletionCleanup(await saved());
+    expect((await saved()).metadata.completionCleanup).toMatchObject({ status: 'completed', stages: {
+      upstreamClaim: { status: 'done' },
+    } });
+    expect(settleAgentUpstreamClaim).toHaveBeenCalledTimes(2);
+    expect(cleanupAgentWorktree).toHaveBeenCalledTimes(1);
+    await replayAgentCompletionCleanup(await saved());
+    expect(settleAgentUpstreamClaim).toHaveBeenCalledTimes(2);
+  });
 
   it('acknowledges durable ingestion and runs eligible Git cleanup despite pipeline failure, preserving its failed stage', async () => {
     const head = (await execGit(['rev-parse', 'HEAD'], workspace)).stdout;

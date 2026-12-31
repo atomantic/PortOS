@@ -669,6 +669,10 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
   const transient = (reason, remedy, detail) => ({ transient: forgeTransient(cfg, reason, remedy, detail) });
 
   const args = [...cfg.listArgs, ...(issueTarget ? ['--repo', issueTarget.repoSpec] : [])];
+  // Advisory comments keep an externally claimed cohort from monopolizing
+  // the five preflight candidates. The launch still verifies complete pages.
+  const isClaimComment = issueTarget ? (await import('./upstreamIssueClaim.js')).isUpstreamClaimComment : null;
+  if (issueTarget) args[args.indexOf('--json') + 1] += ',comments';
   // Resolve the author filter symmetrically with resolveIssueAuthorFilterBlock:
   // 'any' = no filter; 'collaborators' = you + everyone with repo/project access
   // (applied to the listing, since neither CLI's `--author` accepts a SET);
@@ -731,7 +735,11 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
     }
     if (!Array.isArray(parsed)) return { error: cfg.parseFail };
     if (parsed.length >= (cfg.cli === 'gh' ? 500 : 100)) listingTruncated = true;
-    return { issues: cfg.normalize(parsed) };
+    const normalized = cfg.normalize(parsed);
+    if (isClaimComment) normalized.forEach((issue, i) => {
+      if (Array.isArray(parsed[i]?.comments) && parsed[i].comments.some(isClaimComment)) issue.upstreamClaimComment = true;
+    });
+    return { issues: normalized };
   };
 
   let issues;
@@ -866,6 +874,9 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     return forgeTransient(cfg, inFlightResult.error, null, inFlightResult.detail);
   }
   const inFlight = inFlightResult.nums;
+  if (issueTarget) for (const issue of issues) {
+    if (issue.upstreamClaimComment) inFlight.add(issue.number);
+  }
   const total = issues.length;
   // How many of the OPEN issues were skipped only because a claim/PR is already
   // in flight for them (stale post-merge branches count here). Surfacing this

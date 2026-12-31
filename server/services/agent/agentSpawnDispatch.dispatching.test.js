@@ -457,6 +457,34 @@ describe('dispatchAgentRun with a server-provisioned claim checkout (#15517)', (
     expect(spawnDirectly).not.toHaveBeenCalled();
   });
 
+  it('blocks an upstream run when the exact claim comment cannot be verified', async () => {
+    f.prep.resolvedApp.contributionMode = 'upstream';
+    const context = newContext();
+    context.task = { ...task, metadata: { contributionTargetAtQueue: { upstreamRepo: 'github.com/owner/project' } } };
+    markAppIssueClaimed.mockRejectedValueOnce(new Error('comment unavailable'));
+    await dispatchAgentRun(context);
+    expect(markAppIssueClaimed).toHaveBeenCalledWith(f.prep.resolvedApp, '42', expect.objectContaining({
+      expectedContributionTarget: context.task.metadata.contributionTargetAtQueue,
+      persistUpstreamReceipt: expect.any(Function),
+    }));
+    expect(context.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('comment unavailable') }));
+    expect(spawnDirectly).not.toHaveBeenCalled();
+  });
+
+  it('persists the exact upstream claim receipt before launching an agent', async () => {
+    f.prep.resolvedApp.contributionMode = 'upstream';
+    const context = newContext();
+    const receipt = { commentId: 100, verified: true };
+    markAppIssueClaimed.mockImplementationOnce(async (_app, _num, { persistUpstreamReceipt }) => {
+      await persistUpstreamReceipt(receipt);
+    });
+    updateAgent.mockResolvedValueOnce({ id: context.agentId });
+    await dispatchAgentRun(context);
+    expect(updateAgent).toHaveBeenCalledWith(context.agentId, { metadata: { upstreamClaimReceipt: receipt } });
+    expect(context.upstreamClaim.receipt).toBe(receipt);
+    expect(updateAgent.mock.invocationCallOrder[0]).toBeLessThan(spawnDirectly.mock.invocationCallOrder[0]);
+  });
+
   it('still launches when the forge markers cannot be set', async () => {
     markAppIssueClaimed.mockRejectedValueOnce(new Error('could not set assignee'));
     await dispatchAgentRun(newContext());

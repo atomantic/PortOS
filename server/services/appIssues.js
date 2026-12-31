@@ -481,6 +481,10 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
   if (changeNumbers.has(Number(issueNumber))) {
     throw new ServerError('An open PR/MR already covers this issue', { status: 409, code: 'ISSUE_IN_FLIGHT' });
   }
+  if (target.contributionMode === 'upstream') {
+    const { verifyUpstreamIssueAvailable } = await import('./upstreamIssueClaim.js');
+    await verifyUpstreamIssueAvailable(target, issueNumber, args => execGh(args, undefined, { cwd, env }));
+  }
   // Launch admission reuses exactly the same evidence, but never edits labels
   // or imports the issue description into the already-pinned task.
   if (readOnly) return { epic };
@@ -538,8 +542,17 @@ export async function prepareAppIssueClaim(app, issueNumber, tracker, { includeP
  * before any commit). Never touches an issue assigned to another user (such as a
  * volunteer handoff) or already closed.
  */
-export async function releaseAppIssueClaim(app, issueNumber, { inboxIssue, inboxLogin, inboxEnv } = {}) {
-  if (app?.contributionMode === 'upstream') return { released: false, reason: 'local-only-upstream-claim' };
+export async function releaseAppIssueClaim(app, issueNumber, { inboxIssue, inboxLogin, inboxEnv, upstreamReceipt, prUrl } = {}) {
+  if (app?.contributionMode === 'upstream' || upstreamReceipt) {
+    if (!upstreamReceipt || Number(issueNumber) !== upstreamReceipt.issueNumber) return { released: false, reason: 'upstream-claim-receipt-required' };
+    const { target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
+    if (target?.contributionMode !== 'upstream') throw new Error('Upstream claim target changed');
+    const { cwd, env } = inboxIssue && inboxEnv ? { cwd: app.repoPath, env: { ...withoutServerSecretsEnv(), ...inboxEnv } }
+      : await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
+    const { settleUpstreamIssueClaim } = await import('./upstreamIssueClaim.js');
+    await settleUpstreamIssueClaim(target, upstreamReceipt, args => execGh(args, undefined, { cwd, env }), prUrl);
+    return { released: true };
+  }
   const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' }).catch(() => ({ tracker: null, target: null }));
   if (!target || target.forge !== tracker || !['github', 'gitlab'].includes(tracker)) {
     return { released: false, reason: 'tracker-unresolved' };
@@ -603,7 +616,7 @@ export async function releaseAppIssueClaim(app, issueNumber, { inboxIssue, inbox
  * attempted even when the other fails; a failure throws naming what is missing,
  * and the prompt tells the agent to set any marker it finds absent.
  */
-export async function markAppIssueClaimed(app, issueNumber, { inboxIssue, inboxEnv } = {}) {
+export async function markAppIssueClaimed(app, issueNumber, { inboxIssue, inboxEnv, expectedContributionTarget, persistUpstreamReceipt } = {}) {
   const { tracker, target } = await resolveAppForgeTarget(app, { purpose: 'issue' });
   if (!target || target.forge !== tracker || !['github', 'gitlab'].includes(tracker)) {
     throw new Error('the issue tracker could not be resolved');
@@ -611,7 +624,18 @@ export async function markAppIssueClaimed(app, issueNumber, { inboxIssue, inboxE
   if (inboxIssue && (!inboxEnv || String(inboxIssue.number) !== issueNumber || !matchesNotificationIssueRepository(target, inboxIssue))) {
     throw new Error('the GitHub inbox issue no longer matches this claim');
   }
-  if (target.contributionMode === 'upstream') return { localOnly: true };
+  if (target.contributionMode === 'upstream') {
+    if (!expectedContributionTarget || !persistUpstreamReceipt
+      || JSON.stringify(expectedContributionTarget) !== JSON.stringify(target.contributionTargetAtQueue)) {
+      throw new Error('Upstream claim needs verified queued target and durable ownership');
+    }
+    // Check existing PRs and live claim state again, not the queued snapshot.
+    await prepareAppIssueClaim(app, issueNumber, 'github', { expectedContributionTarget, readOnly: true, inboxEnv });
+    const { cwd, env } = inboxEnv ? { cwd: app.repoPath, env: { ...withoutServerSecretsEnv(), ...inboxEnv } }
+      : await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
+    const { acquireUpstreamIssueClaim } = await import('./upstreamIssueClaim.js');
+    return acquireUpstreamIssueClaim(target, issueNumber, args => execGh(args, undefined, { cwd, env }), persistUpstreamReceipt);
+  }
   const cli = tracker === 'github' ? 'gh' : 'glab';
   const spec = dispatchLabelSpec(IN_PROGRESS_LABEL, { cli });
   let run;

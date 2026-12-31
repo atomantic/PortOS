@@ -48,6 +48,13 @@ export function createAgentSpawnContext(task) {
   };
 
   context.cleanupOnError = async (error) => {
+    if (context.upstreamClaim && !context.handedOff) {
+      const { app, issueNumber, receipt, inboxOptions } = context.upstreamClaim;
+      context.upstreamClaim = null;
+      await import('../appIssues.js').then(({ releaseAppIssueClaim }) =>
+        releaseAppIssueClaim(app, issueNumber, { upstreamReceipt: receipt, ...inboxOptions })).catch(() =>
+        emitLog('warn', 'Could not release the unlaunched upstream claim marker; check the issue before retrying', { taskId: context.task.id }));
+    }
     // A transient/pre-claim hold does not own the persisted snapshot. Only a
     // successful terminal CAS or a verified ephemeral job may abandon it.
     if (context.stitchOwnershipLost) await context.releaseStitchPromptClaim();

@@ -1082,19 +1082,51 @@ describe('verified upstream contribution issues', () => {
   const fork = { ...APP, contributionMode: 'upstream' };
   const upstream = { role: 'upstream', forge: 'github', fullName: 'friend/widget', owner: 'friend', repo: 'widget', repoSpec: 'github.com/friend/widget', apiHost: 'github.com', host: 'github.com', webHost: 'github.com', branch: 'main' };
   beforeEach(() => resolveContribution.mockResolvedValue({ origin: { repoSpec: 'github.com/acme/widget', repositoryId: 1 }, upstream: { ...upstream, repositoryId: 2 } }));
-  it('lists and checks the upstream only, and never marks or releases upstream issues', async () => {
+  it('claims a pinned upstream issue using exactly one verified comment and settles it on submission', async () => {
     const listing = await listAppIssues(fork);
     expect(listing).toMatchObject({ fullName: 'friend/widget', repositoryScope: 'upstream' });
     expect(execGh.mock.calls[0][0]).toContain(upstream.repoSpec);
     execGh.mockClear();
-    execGh.mockResolvedValueOnce(JSON.stringify({ title: 'Fix', labels: [{ name: 'good first issue' }], state: 'OPEN', assignees: [] }));
-    execGh.mockResolvedValueOnce(JSON.stringify([{ data: { repository: { defaultBranchRef: { name: 'main', target: { oid: 'a'.repeat(40) } }, pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } }]));
+    const issueUrl = 'https://api.github.com/repos/friend/widget/issues/42';
+    const person = { id: 3, login: 'alice', type: 'User' };
+    const comments = [];
+    execGh.mockImplementation(async args => {
+      const endpoint = args.at(-1);
+      if (args[0] === 'issue' && args[1] === 'view') return JSON.stringify({ title: 'Fix', labels: [{ name: 'good first issue' }], state: 'OPEN', assignees: [] });
+      if (args.includes('graphql')) return JSON.stringify([{ data: { repository: { defaultBranchRef: { name: 'main', target: { oid: 'a'.repeat(40) } }, pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } }]);
+      if (endpoint === 'repos/friend/widget') return JSON.stringify({ full_name: 'friend/widget', id: 2, permissions: { push: false } });
+      if (endpoint === 'user') return JSON.stringify(person);
+      if (endpoint === 'repos/friend/widget/issues/42') return JSON.stringify({ id: 10, number: 42, html_url: 'https://github.com/friend/widget/issues/42', url: issueUrl, state: 'open', labels: [], assignees: [] });
+      if (endpoint.endsWith('/comments?per_page=100')) return JSON.stringify([comments]);
+      if (endpoint === 'repos/friend/widget/issues/42/comments' && args.includes('POST')) {
+        const row = { id: 90, user: person, issue_url: issueUrl, body: args.find(arg => arg.startsWith('body=')).slice(5) };
+        comments.push(row);
+        return JSON.stringify(row);
+      }
+      if (endpoint === 'repos/friend/widget/issues/comments/90' && args.includes('PATCH')) {
+        comments[0].body = args.find(arg => arg.startsWith('body=')).slice(5);
+        return JSON.stringify(comments[0]);
+      }
+      throw new Error('Unexpected command');
+    });
+    const pin = { originRepo: 'github.com/acme/widget', upstreamRepo: upstream.repoSpec, originId: 1, upstreamId: 2, baseBranch: 'main' };
     expect(await prepareAppIssueClaim(fork, '42', 'github')).toEqual({ epic: false });
-    expect(execGh.mock.calls[0][0]).toContain(upstream.repoSpec);
-    expect(await markAppIssueClaimed(fork, '42')).toEqual({ localOnly: true });
-    expect(await releaseAppIssueClaim(fork, '42')).toEqual({ released: false, reason: 'local-only-upstream-claim' });
-    expect(execGh).toHaveBeenCalledTimes(2);
+    let receipt;
+    await markAppIssueClaimed(fork, '42', { expectedContributionTarget: pin, persistUpstreamReceipt: async value => { receipt = value; } });
+    expect(receipt).toMatchObject({ commentId: 90, verified: true, actorId: 3, issueId: 10 });
+    expect(comments[0].body).toContain('I am working on a pull request');
+    await expect(prepareAppIssueClaim(fork, '42', 'github')).rejects.toMatchObject({ code: 'ISSUE_IN_FLIGHT' });
+    expect(await releaseAppIssueClaim(fork, '42', { upstreamReceipt: receipt, prUrl: 'https://github.com/friend/widget/pull/55' })).toEqual({ released: true });
+    expect(comments[0].body).toContain('I submitted a pull request for this issue: https://github.com/friend/widget/pull/55');
     expect(execGh.mock.calls.flatMap(([args]) => args)).not.toContain('github.com/acme/widget');
+    expect(execGh.mock.calls.filter(([args]) => args.includes('POST'))).toHaveLength(1);
+    expect(execGh.mock.calls.filter(([args]) => args.includes('PATCH'))).toHaveLength(1);
+    expect(execGh.mock.calls.some(([args]) => args.includes('edit') || args.includes('label'))).toBe(false);
+  });
+  it('requires durable upstream ownership before any mutation', async () => {
+    await expect(markAppIssueClaimed(fork, '42')).rejects.toThrow('durable ownership');
+    expect(await releaseAppIssueClaim(fork, '42')).toEqual({ released: false, reason: 'upstream-claim-receipt-required' });
+    expect(execGh).not.toHaveBeenCalled();
   });
   it('refuses a stale selected issue URL or a changed detector pin before reading the issue', async () => {
     await expect(prepareAppIssueClaim(fork, '42', 'github', {

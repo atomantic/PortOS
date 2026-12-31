@@ -461,14 +461,29 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
     const issueNumber = claimCheckout.branchName.replace(/^claim\/issue-/, '');
     const { markAppIssueClaimed } = await import('../appIssues.js');
     const inboxIssue = task.metadata?.githubIssueClaim;
-    const markers = inboxIssue
-      ? markAppIssueClaimed(resolvedApp, issueNumber, { inboxIssue, inboxEnv: d.notificationAuth.env })
-      : markAppIssueClaimed(resolvedApp, issueNumber);
-    await markers.then(result => {
-      if (result?.localOnly) emitLog('info', `Claim for upstream issue ${issueNumber} is local only; no upstream markers written.`, { agentId, taskId: task.id });
-    }).catch(error => {
-      emitLog('warn', `⚠️ Claim markers for issue ${issueNumber} were not set: ${error.message}`, { agentId, taskId: task.id });
-    });
+    const inboxOptions = inboxIssue ? { inboxIssue, inboxEnv: d.notificationAuth.env } : {};
+    if (resolvedApp.contributionMode === 'upstream') {
+      try {
+        await markAppIssueClaimed(resolvedApp, issueNumber, {
+          ...inboxOptions,
+          expectedContributionTarget: task.metadata.contributionTargetAtQueue,
+          persistUpstreamReceipt: async receipt => {
+            if (!await updateAgent(agentId, { metadata: { upstreamClaimReceipt: receipt } })) throw new Error('Could not persist upstream claim ownership');
+            context.upstreamClaim = { app: resolvedApp, issueNumber, receipt, inboxOptions };
+          },
+        });
+      } catch (error) {
+        return { exit: { value: await context.blockAndBail({
+          reason: `Upstream claim could not be verified: ${error.message}`,
+          category: 'worktree-failed',
+        }) } };
+      }
+    } else {
+      await (inboxIssue ? markAppIssueClaimed(resolvedApp, issueNumber, inboxOptions)
+        : markAppIssueClaimed(resolvedApp, issueNumber)).catch(error => {
+        emitLog('warn', `⚠️ Claim markers for issue ${issueNumber} were not set: ${error.message}`, { agentId, taskId: task.id });
+      });
+    }
   }
 
   emitLog('info', `Agent ${agentId} initializing...${worktreeInfo ? ' (worktree)' : ''}${claimCheckout ? ` (claim checkout ${claimCheckout.branchName})` : ''}${jiraBranchName ? ` (JIRA: ${jiraTicket?.ticketId})` : ''}`, { agentId, taskId: task.id });
