@@ -179,11 +179,11 @@ Larger contexts need more memory and can push part of the workload onto the CPU.
 
 ## Chief of Staff Issues
 
-### CoS Not Running or Tasks Not Being Picked Up
+### Chief of Staff Not Running or Tasks Not Being Picked Up
 
-If the CoS page shows **Stopped**, start it there and check the server logs if
-it fails. Enable **Start on server boot** in CoS settings if you want it to
-start with PortOS.
+If **Chief of Staff** shows **Stopped**, start it there and check the server logs
+if it fails. Enable **Start on server boot** in **Chief of Staff → Config** if
+you want it to start with PortOS.
 Create tasks through the UI or `POST /api/cos/tasks`. Check a pending task's
 approval state, then trigger evaluation from the UI if needed.
 
