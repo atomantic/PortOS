@@ -232,6 +232,26 @@ export function isButtonActivation(event) {
   return target.closest('button, [role="button"], details > summary:first-of-type, video[controls], audio[controls]') != null;
 }
 
+const ENTER_ACTIVATABLE_CONTROLS = [
+  'button',
+  'a[href]',
+  'details > summary:first-of-type',
+  ...['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'switch', 'checkbox', 'radio', 'treeitem'].map((role) => `[role="${role}"]`),
+].join(', ');
+
+/**
+ * True when an Enter press targets a natively Enter-activatable control (button, link with `href`,
+ * disclosure summary) or interactive ARIA control, where the browser or control owns activation.
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+function isEnterActivation(event) {
+  if (event?.key !== 'Enter') return false;
+  const target = event.target;
+  if (typeof target?.closest !== 'function') return false;
+  return target.closest(ENTER_ACTIVATABLE_CONTROLS) != null;
+}
+
 export function isRepeatedOrComposingKey(event) {
   const native = event.nativeEvent ?? event;
   return event.repeat || native.isComposing || native.keyCode === 229;
@@ -329,8 +349,8 @@ function isWidgetNavigation(event) {
 
 /**
  * The one predicate every app-global key handler (`useKeyboardShortcuts`, `useKeyCapture`) consults before acting on a window keystroke. Add new guards here, never at one caller (#4748).
- * Always ignored: editable targets (a range slider is not one), native button activation (`isButtonActivation`), `role="application"` widgets (`isApplicationTarget`), and the
- * arrow, Home, End and Page keys of a control that moves by them (`isWidgetNavigation`).
+ * Always ignored: editable targets (a range slider is not one), native button Space activation (`isButtonActivation`), focused-control Enter activation (`isEnterActivation`),
+ * `role="application"` widgets (`isApplicationTarget`), and the arrow, Home, End and Page keys of a control that moves by them (`isWidgetNavigation`).
  * Ignored by default, opt out per handler:
  * - ⌘/Ctrl/Alt chords (`allowChords`); a raw physical-key handler (keyer, game) passes `true` because dropping a chorded keydown strands it with no keyup.
  * - OS auto-repeat (`ignoreRepeat`); a handler tracking press/release itself passes `false`.
@@ -350,6 +370,7 @@ export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRe
   // A range slider moves by the navigation keys only (`isWidgetNavigation`): Space and letters stay with the page.
   if (isEditableTarget(event.target) && !event.target.matches?.('input[type="range"]')) return true;
   if (isButtonActivation(event)) return true;
+  if (isEnterActivation(event)) return true;
   if (isApplicationTarget(event.target)) return true;
   if (isWidgetNavigation(event)) return true;
   if (!enabledInDialog && document.querySelector('[aria-modal="true"]')) return true;

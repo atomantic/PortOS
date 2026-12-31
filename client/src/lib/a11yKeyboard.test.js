@@ -192,6 +192,51 @@ describe('shouldIgnoreGlobalKey', () => {
     })).toBe(true);
   });
 
+  describe('Enter on interactive controls vs neutral containers', () => {
+    const options = { allowChords: true, ignoreRepeat: false, enabledInDialog: true };
+    const mountInside = (html) => {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = html;
+      const leaf = wrap.querySelector('[data-leaf]') || wrap.firstElementChild;
+      return leaf;
+    };
+
+    it.each([
+      ['native <button>', '<button><span data-leaf>Finish and save</span></button>'],
+      ['<a href>', '<a href="/post"><span data-leaf>Back</span></a>'],
+      ['details > summary:first-of-type', '<details><summary><span data-leaf>More</span></summary></details>'],
+      ['role="button"', '<div role="button"><span data-leaf>Act</span></div>'],
+      ['role="link"', '<div role="link"><span data-leaf>Go</span></div>'],
+      ['role="tab"', '<div role="tab"><span data-leaf>Tab</span></div>'],
+      ['role="menuitem"', '<div role="menuitem"><span data-leaf>Item</span></div>'],
+      ['role="menuitemcheckbox"', '<div role="menuitemcheckbox"><span data-leaf>Check</span></div>'],
+      ['role="menuitemradio"', '<div role="menuitemradio"><span data-leaf>Radio</span></div>'],
+      ['role="option"', '<div role="option"><span data-leaf>Opt</span></div>'],
+      ['role="switch"', '<div role="switch"><span data-leaf>Switch</span></div>'],
+      ['role="checkbox"', '<div role="checkbox"><span data-leaf>Box</span></div>'],
+      ['role="radio"', '<div role="radio"><span data-leaf>Rad</span></div>'],
+      ['role="treeitem"', '<div role="treeitem"><span data-leaf>Node</span></div>'],
+    ])('always ignores Enter inside %s, whatever the options say', (_label, html) => {
+      const target = mountInside(html);
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target })).toBe(true);
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target }, options)).toBe(true);
+    });
+
+    it('still lets Enter through on document.body, non-interactive containers, href-less anchors, and non-first summaries', () => {
+      const verdict = document.createElement('div');
+      verdict.tabIndex = -1;
+      const placeholderAnchor = mountInside('<a><span data-leaf>No href</span></a>');
+      const secondSummary = mountInside('<details><summary>First</summary><summary><span data-leaf>Second</span></summary></details>');
+      const standaloneSummary = mountInside('<summary><span data-leaf>Orphan</span></summary>');
+
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target: document.body })).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target: verdict })).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target: placeholderAnchor })).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target: secondSummary })).toBe(false);
+      expect(shouldIgnoreGlobalKey({ key: 'Enter', target: standaloneSummary })).toBe(false);
+    });
+  });
+
   it('always ignores keys inside a role="application" widget so it owns arrows and Space', () => {
     expect(shouldIgnoreGlobalKey({ key: ' ', target: appTarget })).toBe(true);
     expect(shouldIgnoreGlobalKey({ key: 'ArrowRight', target: appTarget }, {
