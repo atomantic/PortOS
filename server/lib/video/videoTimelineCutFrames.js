@@ -1,5 +1,5 @@
 /**
- * Browser-safe frame arithmetic of a Video Timeline render: how far rounding can leave a clip short of its place in the cut, which source frame its edges show, and whether a dissolve has its spare footage.
+ * Browser-safe frame arithmetic of a Video Timeline render: how far rounding can leave a clip short, which source frame its edges show, and whether a dissolve has its spare footage.
  *
  * The export (services/videoTimeline) and the editor's slip and roll previews share it, so an edge picture shown while editing is the one the MP4 plays there.
  * A segment's own length in frames comes from `timelineFrameBoundaries` (videoTimelineSourceSpans.js), never from its trim alone.
