@@ -375,6 +375,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(snapshotFile.publishAppQualitySnapshot).toHaveBeenCalledWith(optedIn, { minIntervalMs: 21600000 });
 
     for (const app of [{ ...optedIn, publishQualitySnapshot: false }, { ...optedIn, publishQualitySnapshot: 'true' },
+      { ...optedIn, contributionMode: 'upstream' }, { ...optedIn, contributionMode: 'unknown' },
       { id: 'app-example' }, null]) {
       snapshotFile.publishAppQualitySnapshot.mockClear();
       appsRegistry.getAppById.mockResolvedValue(app);

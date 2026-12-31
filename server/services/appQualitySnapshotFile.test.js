@@ -66,6 +66,28 @@ beforeEach(() => {
 });
 afterEach(() => log.mockRestore());
 
+it.each(['upstream', 'unknown'])('refuses all snapshot write entry points for contribution mode %s before any Git or file mutation', async contributionMode => {
+  const managed = { ...app, contributionMode, publishQualitySnapshot: true };
+  const deps = testDeps();
+  for (const publish of [publishAppQualitySnapshot, migrateAppQualitySnapshot]) {
+    expect(await publish(managed, deps)).toEqual({ published: false, reason: 'contribution-mode', path: '.quality.json' });
+  }
+  expect(deps.git.isRepo).not.toHaveBeenCalled();
+  expect(deps.git.execGit).not.toHaveBeenCalled();
+  expect(deps.buildQualitySnapshot).not.toHaveBeenCalled();
+  expect(deps.addWorktree).not.toHaveBeenCalled();
+  expect(deps.writeFile).not.toHaveBeenCalled();
+  expect(deps.git.createPR).not.toHaveBeenCalled();
+  expect(deps.git.mergePR).not.toHaveBeenCalled();
+  expect(deps.queuePendingMerge).not.toHaveBeenCalled();
+});
+
+it('allows the original ordinary repository workflow after explicitly switching back', async () => {
+  const deps = testDeps();
+  expect(await publishAppQualitySnapshot({ ...app, contributionMode: 'origin' }, deps)).toMatchObject({ published: true, merged: true });
+  expect(deps.git.createPR).toHaveBeenCalledOnce();
+});
+
 it('lands a changed snapshot from a detached worktree so the PR branch stays attachable', async () => {
   expect(APP_QUALITY_SNAPSHOT_FILENAME).toBe('.quality.json');
   expect(QUALITY_SNAPSHOT_BRANCH).toBe('portos/quality-snapshot');
