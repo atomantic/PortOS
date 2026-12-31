@@ -6,7 +6,7 @@ import { join, relative, resolve } from 'node:path';
  * report files of the Deep certification engine retired in #16910. Only the checkpoint
  * directory is eligible for removal. A symlink or non-directory is left alone.
  */
-export async function removeDeepAuditCheckpoints({ rootDir }) {
+async function removeDeepAuditCheckpoints({ rootDir }) {
   const dataDir = resolve(rootDir, 'data');
   const target = resolve(dataDir, 'cos', 'deep-audit-checkpoints');
   if (relative(dataDir, target) !== join('cos', 'deep-audit-checkpoints')) return { removed: false };

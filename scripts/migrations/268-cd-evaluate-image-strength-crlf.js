@@ -51,10 +51,10 @@ const toLf = (text) => text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 const usesCrlf = (text) => text.includes('\r\n');
 
 /**
- * Pure core, exported for the test: apply both insertions to `original`,
+ * Pure core: apply both insertions to `original`,
  * returning the rewritten text or `null` when nothing changed.
  */
-export function applyImageStrengthBackfill(original, { log = () => {} } = {}) {
+function applyImageStrengthBackfill(original, { log = () => {} } = {}) {
   const crlf = usesCrlf(original);
   let next = toLf(original);
   let changed = false;

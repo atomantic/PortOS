@@ -8,7 +8,7 @@ import { join, relative, resolve } from 'node:path';
  * symlink or non-directory at the path is left alone, and the target must
  * resolve to exactly that path under rootDir.
  */
-export async function removeInitializedCheckoutFixtures({ rootDir }) {
+async function removeInitializedCheckoutFixtures({ rootDir }) {
   const dataDir = resolve(rootDir, 'data');
   const target = resolve(dataDir, 'cos', 'initialized-checkout-fixtures');
   if (relative(dataDir, target) !== join('cos', 'initialized-checkout-fixtures')) return { removed: false };

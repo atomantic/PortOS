@@ -50,7 +50,7 @@ async function readJson(path) {
 const writeJson = (path, value) => writeJsonAtomic(path, value);
 
 /** Migrate one task config in place. Returns true when it changed. */
-export function migrateTaskConfig(taskType, config) {
+function migrateTaskConfig(taskType, config) {
   if (!config || typeof config !== 'object') return false;
   let changed = normalizeIntervalConfig(config);
   // The reconcile drains shipped as on-demand while their drain behavior was
@@ -68,7 +68,7 @@ export function migrateTaskConfig(taskType, config) {
  * bare string (`interval`), so a retired name becomes either 'on-demand' or a
  * cron expression. Returns true when it changed.
  */
-export function migrateAppOverride(override) {
+function migrateAppOverride(override) {
   if (!override || typeof override !== 'object') return false;
   const { interval } = override;
   if (typeof interval !== 'string' || isCronExpression(interval)) return false;
