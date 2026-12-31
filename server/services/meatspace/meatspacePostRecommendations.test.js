@@ -419,6 +419,43 @@ describe('stalledProgressions', () => {
     });
   });
 
+  it('flags speed gate when multiplication or powers rung has enough samples but timedSamples < minSamples', () => {
+    const mulUntimedOnly = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 20, timedSamples: 0, accuracy: 1, avgResponseMs: 0, targetMs: 4400, mastered: false },
+        { level: 1, label: '1×2-digit', samples: 0, timedSamples: 0, mastered: false },
+      ],
+    };
+    const powersPartialTimed = {
+      level: 0,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      levels: [
+        { level: 0, label: 'Powers of 2 — recall table', samples: 16, timedSamples: 4, accuracy: 1, avgResponseMs: 2800, targetMs: 4000, mastered: false },
+        { level: 1, label: 'Small squares & cubes', samples: 0, timedSamples: 0, mastered: false },
+      ],
+    };
+
+    const out = stalledProgressions(mulUntimedOnly, powersPartialTimed, {}, {});
+    const mul = out.find((o) => o.drillType === 'multiplication');
+    expect(mul).toMatchObject({
+      remainingSamples: 0,
+      blockingGates: ['speed'],
+      targetMs: 4400,
+    });
+    const powers = out.find((o) => o.drillType === 'powers');
+    expect(powers).toMatchObject({
+      remainingSamples: 0,
+      blockingGates: ['speed'],
+      targetMs: 4000,
+    });
+  });
+
   it('derives blockingGates cleanly for minimal fixtures omitting sampleUnit, accuracy, targetMs, and decision', () => {
     const minimal = {
       level: 0,

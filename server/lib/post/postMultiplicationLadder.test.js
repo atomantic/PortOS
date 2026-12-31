@@ -73,6 +73,11 @@ describe('isLevelMastered', () => {
   it('false when no timed samples (avgResponseMs 0)', () => {
     expect(isLevelMastered({ samples: 20, accuracy: 1, avgResponseMs: 0 }, 0)).toBe(false);
   });
+  it('false when timedSamples is below minSamples even if total samples and speed clear the bar', () => {
+    expect(isLevelMastered({ samples: 20, timedSamples: 6, accuracy: 1, avgResponseMs: 2500 }, 0)).toBe(false);
+    expect(isLevelMastered({ samples: 20, timedSamples: 0, accuracy: 1, avgResponseMs: 0 }, 0)).toBe(false);
+    expect(isLevelMastered({ samples: 24, timedSamples: 12, accuracy: 1, avgResponseMs: 2500 }, 0)).toBe(true);
+  });
 });
 
 describe('resolveMultiplicationLevel', () => {
@@ -139,5 +144,32 @@ describe('resolveMultiplicationLevel', () => {
     const r = resolveMultiplicationLevel({}, {}, 999);
     expect(r.level).toBe(MULTIPLICATION_LADDER.length - 1);
     expect(r.floorLevel).toBe(MULTIPLICATION_LADDER.length - 1);
+  });
+
+  it('exposes timedSamples on every returned rung and requires timedSamples >= minSamples to advance', () => {
+    const r = resolveMultiplicationLevel({
+      0: { samples: 20, timedSamples: 5, accuracy: 1, avgResponseMs: 2500 },
+    });
+    expect(r.level).toBe(0);
+    expect(r.levels[0]).toMatchObject({
+      samples: 20,
+      timedSamples: 5,
+      avgResponseMs: 2500,
+      mastered: false,
+    });
+    for (const rung of r.levels.slice(1)) {
+      expect(rung.timedSamples).toBe(0);
+    }
+
+    const cleared = resolveMultiplicationLevel({
+      0: { samples: 24, timedSamples: 12, accuracy: 1, avgResponseMs: 2500 },
+    });
+    expect(cleared.level).toBe(1);
+    expect(cleared.levels[0]).toMatchObject({
+      samples: 24,
+      timedSamples: 12,
+      avgResponseMs: 2500,
+      mastered: true,
+    });
   });
 });
