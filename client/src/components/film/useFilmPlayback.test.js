@@ -28,6 +28,29 @@ describe('useFilmPlayback', () => {
     expect(result.current.read().t).toBeLessThan(loop ? 1 : 10);
   });
 
+  it('lets reverse seeks land, catches up to the clock and still scrubs immediately when paused', () => {
+    const finish = { pier: { reverse: true, speedFps: 12, clipStartSec: 1 } };
+    const { result } = renderHook(() => useFilmPlayback(plan, 'pier', undefined, false, undefined, null, finish));
+    const seeks = [];
+    const media = {
+      readyState: 4, duration: 12, pause() {},
+      get currentTime() { return seeks.at(-1) ?? 0; },
+      set currentTime(t) { seeks.push(t); this.seeking = true; },
+    };
+    result.current.video.current = media;
+    act(() => { result.current.preview(0, true); });
+    advance(250);
+    expect(seeks).toHaveLength(1);
+    expect(seeks[0]).toBeCloseTo(6.999, 5);
+    media.seeking = false;
+    advance(100);
+    expect(seeks).toHaveLength(2);
+    // Six film frames have passed at 1.5x by the next display tick.
+    expect(seeks[1]).toBeCloseTo(6.624, 5);
+    act(() => { result.current.preview(1); });
+    expect(media.currentTime).toBeCloseTo(5.499, 5);
+  });
+
   it('loops the last shot instead of stopping at the end of the film', () => {
     const { result } = renderHook(() => useFilmPlayback(plan, 'cabin', undefined, true));
     act(() => { result.current.preview(9.5, true); });
