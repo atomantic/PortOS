@@ -288,6 +288,7 @@ function ShotEffects({ shot, isLast, onChange, onPreviewGlitches, open, onToggle
 export default function FilmShotEditor({
   workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditScript, onOpenText = null, onSave, dirty, autosaving = false, lastEdit = null, nextEdit = null, busy, frameAspect,
   continuity = null, shotLength = null, effectsOpen = false, onToggleEffects, projectFit,
+  cutAudio = null, clipMuted = false,
   finishingSaving = false, finishingError = null, onRetryFinishing,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
@@ -484,6 +485,9 @@ export default function FilmShotEditor({
                 reverse={savedFinishing?.reverse === true}
                 mirror={savedFinishing?.mirror === true}
                 clipVolume={savedFinishing?.clipVolume ?? 0}
+                holdLastFrame={savedFinishing?.holdLastFrame === true}
+                cutAudio={cutAudio}
+                clipMuted={clipMuted}
                 videoRef={playerVideoRef}
                 playRef={playRef}
                 onDuration={(src, sec) => setClipDurations((prev) => (prev[src] === sec ? prev : { ...prev, [src]: sec }))}

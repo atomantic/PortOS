@@ -1325,6 +1325,7 @@ export default function FilmWorkspace({
       {reviewing && shot && !reading && (
         <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} editStill={editingStill} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
           projectFit={finishing.frame?.fit}
+          cutAudio={audioUrl || placedTracks.length ? playback.cutAudio : null} clipMuted={monitor.quiet('clips')}
           effectsOpen={editorSection === 'effects'} onToggleEffects={() => setEditorSection(editorSection === 'effects' ? 'takes' : 'effects')}
           finishingSaving={finishing.inFlight} finishingError={finishing.error} onRetryFinishing={finishing.retry}
           onClose={() => { setEditorSection(null); setVersionCompare(null); setEditingStill(null); }} onSelect={(item) => { setEditingStill(null); select(item); }} onChoose={choose} onTryFiles={onTryFiles}

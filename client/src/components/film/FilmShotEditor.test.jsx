@@ -180,6 +180,57 @@ function loadClip(name, duration) {
   return video;
 }
 
+it.each([false, true])('plays film audio forward across a retimed clip, held tail and loop (reverse %s)', (reverse) => {
+  const cutAudio = { enabled: true, playAt: vi.fn(), stop: vi.fn() };
+  const finishingShots = { door: { clipStartSec: 1, speedFps: 24, holdLastFrame: true, reverse } };
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  try {
+    renderEditor([clip], { shot: middle, finishingShots, cutAudio });
+    const video = loadClip('Motion', 5);
+    const time = () => cutAudio.playAt.mock.lastCall[0];
+    const advance = ms => act(() => { vi.advanceTimersByTime(ms); });
+    fireEvent.click(screen.getByRole('button', { name: 'Play cut' }));
+    expect(time()).toBeCloseTo(0, 2);
+    if (!reverse) video.currentTime = 3;
+    advance(1000);
+    expect(time()).toBeCloseTo(1, 1);
+    advance(990);
+    if (!reverse) video.currentTime = 5;
+    advance(20);
+    advance(1000);
+    expect(time()).toBeCloseTo(3, 1);
+    expect(video.currentTime).toBeCloseTo(reverse ? 1 : 5);
+    advance(1010);
+    expect(time()).toBeCloseTo(0, 1);
+    expect(cutAudio.stop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Full source' }));
+    expect(cutAudio.stop).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText('Film audio')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the paused frame silent and ends the mix when a non-looping cut ends', () => {
+  vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  try {
+    const cutAudio = { enabled: true, playAt: vi.fn(), stop: vi.fn() };
+    renderEditor([clip], { shot: { ...middle, glitches: [{ atSec: 1, style: 'camera-flash' }] }, cutAudio });
+    const video = loadClip('Motion', 6);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Jump to effect' }), { target: { value: '0' } });
+    expect(cutAudio.playAt).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Loop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play cut' }));
+    expect(cutAudio.playAt.mock.lastCall[0]).toBeCloseTo(1, 1);
+    video.currentTime = 4;
+    act(() => { vi.advanceTimersByTime(20); });
+    expect(cutAudio.stop).toHaveBeenCalledOnce();
+    expect(video.paused).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('previews a timed effect on the reversed cut and clears only the preview without changing the shot', () => {
   const onPatchFinishing = vi.fn();
   const glitches = [{ atSec: 0, style: 'signal-tune', wholeShot: true }, { atSec: 1, style: 'camera-flash' }];
