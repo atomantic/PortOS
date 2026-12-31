@@ -74,11 +74,21 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
     setBody, polishBusy, exercisePending,
   });
   const { characters, places, objects, runningKind, runStartedAt, runAnalysis } = analysis;
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Film's empty storyboard picker links here to the Boards tab, including on
+  // a narrow screen where the writing pane would otherwise hide the storyboard.
+  const showStoryboardBoards = searchParams.get('storyboard') === STORYBOARD_TAB.BOARDS;
   const [readingTheme, setReadingTheme] = useState(readReadingTheme);
   const [drawer, setDrawer] = useState(null);
-  const [mobileTab, setMobileTab] = useState(MOBILE_TAB.WRITING);
+  const [mobileTab, setMobileTab] = useState(showStoryboardBoards ? MOBILE_TAB.STORYBOARD : MOBILE_TAB.WRITING);
   const [activeSceneId, setActiveSceneId] = useState(null);
-  const [sidebarTab, setSidebarTab] = useState(readSidebarTab);
+  const [sidebarTab, setSidebarTab] = useState(() => showStoryboardBoards ? STORYBOARD_TAB.BOARDS : readSidebarTab());
+  useEffect(() => {
+    if (showStoryboardBoards) {
+      setMobileTab(MOBILE_TAB.STORYBOARD);
+      setSidebarTab(STORYBOARD_TAB.BOARDS);
+    }
+  }, [showStoryboardBoards, work.id]);
   // Scenes from the latest script analysis — populated by StoryboardPanel via
   // onScenesChange so ProseReader can mark scene boundaries in Read view.
   const [latestScenes, setLatestScenes] = useState([]);
@@ -122,7 +132,6 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
   // View mode (Edit | Read | Review) is URL-driven so it deep-links and
   // survives reloads. ?view=read → ProseReader; ?view=review → SyncedReview
   // (Phase 4 prose/script/media surface); default is the existing textarea.
-  const [searchParams, setSearchParams] = useSearchParams();
   const rawView = searchParams.get('view');
   const viewMode = rawView === 'read' ? 'read' : rawView === 'review' ? 'review' : 'edit';
   const setViewMode = useCallback((mode) => {

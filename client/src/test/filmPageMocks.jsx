@@ -314,7 +314,7 @@ export const removeFromShot = (scope = panel('takes')) => {
   fireEvent.click(scope.getByRole('button', { name: 'More actions' }));
   return fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from shot' }));
 };
-export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Try frames or clips'), { target: { files: [file] } });
+export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Upload frames or clips'), { target: { files: [file] } });
 export const keepTakeButton = () => panel('takes').queryByRole('button', { name: 'Keep this take' });
 export const promptTools = () => panel('takes').getByText('Prepare a frame or clip');
 export const openPromptTools = () => {

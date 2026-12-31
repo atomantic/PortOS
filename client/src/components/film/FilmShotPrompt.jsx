@@ -392,17 +392,18 @@ export function FilmTakesPromptPanel({
       <div className="space-y-1.5 rounded border border-port-border/70 bg-port-bg/30 p-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
-            Try frames or clips
+            Upload frames or clips
           </FilePickerButton>
           {startFromPrevious && (
             <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
               {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
             </button>
           )}
-          {onStoryboardTake && <FilmStoryboardPicks key={shot.sceneId} workId={workId} onPick={onStoryboardTake} />}
+          {workId && onStoryboardTake && <FilmStoryboardPicks key={`${workId}:${shot.sceneId}`} workId={workId} onPick={onStoryboardTake} />}
           {onStoryboardTake && <FilmGalleryPick moodBoardId={moodBoardId} onPick={(filename) => onStoryboardTake(filename, 'Gallery')} />}
         </div>
         {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
+        <p className="text-xs text-port-text-muted">Choose local files to preview. Keep a take to upload it to the gallery.</p>
       </div>
 
       {shotLength && !(take?.video && onPatchFinishing && onPreviewFinishing) && (

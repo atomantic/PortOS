@@ -610,7 +610,7 @@ it('keeps the primary take row focused on Approve, Reject and More actions, supp
   expect(screen.queryByRole('button', { name: 'Add take note' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Remove from shot' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
-  expect(screen.getByLabelText('Try frames or clips')).toBeInTheDocument();
+  expect(screen.getByLabelText('Upload frames or clips')).toBeInTheDocument();
 
   // Menu groups secondary and destructive actions into the three labeled sections.
   fireEvent.click(trigger);

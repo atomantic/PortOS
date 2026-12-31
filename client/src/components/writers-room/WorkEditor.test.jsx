@@ -18,7 +18,7 @@ vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
   listMediaAnnotations: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('./StoryboardPanel', () => ({
-  default: function StoryboardPanelStub() { return <div data-testid="storyboard-panel" />; },
+  default: function StoryboardPanelStub({ tab }) { return <div data-testid="storyboard-panel" data-tab={tab} />; },
   STORYBOARD_TAB: {
     CHARACTERS: 'characters', WORLD: 'world', OBJECTS: 'objects',
     SCENES: 'scenes', BOARDS: 'boards', CONFIG: 'config',
@@ -81,13 +81,13 @@ const work = {
 
 // A router object, so a test can navigate from outside the tree the way a
 // sidebar link does and WorkEditor's `useBlocker` guard sees it (#3995).
-const editorRouter = () => createMemoryRouter([
+const editorRouter = (initialEntry = '/writers-room') => createMemoryRouter([
   { path: '/writers-room', element: <WorkEditor work={work} onChange={() => {}} /> },
   { path: '/dashboard', element: <div>dashboard</div> },
-], { initialEntries: ['/writers-room'] });
+], { initialEntries: [initialEntry] });
 
-async function renderEditor() {
-  const router = editorRouter();
+async function renderEditor(initialEntry) {
+  const router = editorRouter(initialEntry);
   const view = render(<RouterProvider router={router} />);
   await act(async () => {});
   return { ...view, router };
@@ -109,6 +109,19 @@ function headerControls() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it('opens the storyboard Boards from a Film setup link even when a different sidebar tab was remembered', async () => {
+  const previous = localStorage.getItem('wr.sidebarTab');
+  try {
+    localStorage.setItem('wr.sidebarTab', 'characters');
+    await renderEditor('/writers-room?storyboard=boards');
+    expect(screen.getByTestId('storyboard-panel')).toHaveAttribute('data-tab', 'boards');
+    expect(screen.getByRole('tab', { name: 'Storyboard' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Writing' })).toHaveAttribute('aria-selected', 'false');
+  } finally {
+    if (previous === null) localStorage.removeItem('wr.sidebarTab'); else localStorage.setItem('wr.sidebarTab', previous);
+  }
 });
 
 describe('WorkEditor header layout (#3568)', () => {
