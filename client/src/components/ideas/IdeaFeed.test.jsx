@@ -250,6 +250,15 @@ describe('Ideas feed', () => {
     expect(await dialog.findByRole('link', { name: 'Open in Creative Catalog' })).toHaveAttribute('href', '/catalog/idea/cat-idea-sketch');
   });
 
+  it('shows that a preexisting Catalog link was reused without changing its tags', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/catalog/idea/old-idea' }, legacyCatalogLink: true });
+    await show('/creative-commission?sketch=x-1');
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save to Creative Catalog' }));
+    expect(await dialog.findByText(/contents and tags were left unchanged/)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'Open in Creative Catalog' })).toHaveAttribute('href', '/catalog/idea/old-idea');
+  });
+
   it('does not add commission-specific actions to a Mind sketch', async () => {
     await show('/creative-commission?sketch=c-1');
     const dialog = within(await screen.findByRole('dialog'));

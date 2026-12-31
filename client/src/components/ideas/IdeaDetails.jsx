@@ -42,10 +42,13 @@ function SaveCommissionSketch({ id }) {
     setBusy(true);
     const result = await developIdea({ kind: 'creative.sketch', id }, 'catalog-idea').catch(() => null);
     setBusy(false);
-    if (result?.target?.openPath) setSaved(result.target.openPath);
+    if (result?.target?.openPath) setSaved(result);
   };
   return saved
-    ? <Link to={saved} className="port-btn port-btn-secondary min-h-11">Open in Creative Catalog</Link>
+    ? <div className="space-y-1">
+      <Link to={saved.target.openPath} className="port-btn port-btn-secondary min-h-11">Open in Creative Catalog</Link>
+      {saved.legacyCatalogLink && <p className="text-xs text-port-text-muted">This sketch was linked to an existing Catalog idea. Its contents and tags were left unchanged.</p>}
+    </div>
     : <button type="button" disabled={busy} onClick={save} className="port-btn port-btn-secondary min-h-11 gap-1.5">
       <Lightbulb className="h-4 w-4" aria-hidden="true" /> {busy ? 'Saving to Creative Catalog…' : 'Save to Creative Catalog'}
     </button>;
@@ -96,7 +99,7 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
         {commission && ['ready', 'kept'].includes(status) && <SaveCommissionSketch key={id} id={id} />}
         {['ready', 'kept'].includes(status) && <DevelopAsMenu source={{ kind: 'creative.sketch', id }} targets={targets} triggerClassName="port-btn port-btn-secondary min-h-11" showLabel />}
       </div>
-      {commission && <p className="text-xs text-port-text-muted">Keep marks this sketch in your commission history. Park hides it there without deleting it. Neither adds a Catalog idea. Save to Creative Catalog creates an AI-generated idea tagged with its commission source and keeps the sketch.</p>}
+      {commission && <p className="text-xs text-port-text-muted">Keep marks this sketch in your commission history. Park moves it out of the active feed into Parked history without deleting it. Neither adds a Catalog idea. Save to Creative Catalog files an AI-generated idea tagged with its commission source, or opens an existing Catalog link.</p>}
       {status === 'superseded' && <p className="text-port-text-muted">A newer version replaced this one. If you use this one, the newer one is parked, unless you kept it.</p>}
       {status === 'failed' && <p role="alert" className="text-port-error">{sketch.failure_reason || 'No text was saved.'}</p>}
       <div className="space-y-1 text-xs">

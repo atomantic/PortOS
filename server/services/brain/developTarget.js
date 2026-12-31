@@ -151,7 +151,7 @@ async function createCatalogIdea({ title, text, image, video, sketch, ...rest })
     : await ingredients.createIngredient({ type: 'idea', name: title, payload: { summary: text } });
   if (!commissionCatalog && image) await attachMedia(idea.id, image, 'portrait');
   if (!commissionCatalog && video) await attachMedia(idea.id, video.filename, 'video');
-  return { id: idea.id, label: idea.name, openPath: `/catalog/idea/${encodeURIComponent(idea.id)}`, commissionCatalog };
+  return { id: idea.id, label: idea.name, openPath: `/catalog/idea/${encodeURIComponent(idea.id)}` };
 }
 
 const CREATE = {

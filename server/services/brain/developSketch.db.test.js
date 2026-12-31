@@ -19,18 +19,19 @@ vi.mock('../instanceIdentity.js', async (original) => ({ ...(await original()), 
 vi.mock('../promptRunner.js', async (original) => ({ ...(await original()), runPromptThroughProvider: vi.fn() }));
 vi.mock('../../lib/video/handoffFrame.js', async (original) => ({ ...(await original()), extractHandoffFrame: vi.fn() }));
 const threads = vi.hoisted(() => []);
+const onThreadCreate = vi.hoisted(() => ({ run: null }));
 vi.mock('./brainStorage.js', async (original) => ({
   ...(await original()),
   getThreadListRows: async () => threads,
   getById: async (type, id) => type === 'threads' ? threads.find(row => row.id === id) : null,
-  create: async (_type, data) => { const thread = { id: `thread-${threads.length + 1}`, ...data }; threads.push(thread); return thread; },
+  create: async (_type, data) => { const thread = { id: `thread-${threads.length + 1}`, ...data }; threads.push(thread); await onThreadCreate.run?.(); return thread; },
   updateWith: async (_type, id, change) => { const thread = threads.find((row) => row.id === id); return Object.assign(thread, change(thread)); },
 }));
 
 fixture.root = createTempDataRoot('develop-sketch-');
 const { developIdea } = await import('./developIdea.js');
 const { DEVELOP_TARGETS } = await import('../../lib/brain/developTargets.js');
-const { insertSketches, readSketch } = await import('../creativeSketches/store.js');
+const { decideSketch, insertSketches, readSketch } = await import('../creativeSketches/store.js');
 const { createBoard, addBoardItem, getBoard } = await import('../moodBoard/index.js');
 const { createTrack, deleteTrack, getTrack } = await import('../tracks/index.js');
 const { getProject } = await import('../musicVideo/projects/projects.js');
@@ -38,7 +39,7 @@ const { getMusicVideoMediaPool } = await import('../musicVideo/mediaPool.js');
 const { getWork } = await import('../writersRoom/local.js');
 const { getStorySession } = await import('../storyBuilder/crud.js');
 const { getStoryboard } = await import('../storyboards/index.js');
-const { deleteIngredient, getIngredient, updateIngredient } = await import('../catalogDB/ingredients.js');
+const { createIngredient, deleteIngredient, getIngredient, updateIngredient } = await import('../catalogDB/ingredients.js');
 const { listMediaForIngredient } = await import('../catalogDB/media.js');
 const { resolveThreadRefs } = await import('../threadRefs.js');
 const { runPromptThroughProvider } = await import('../promptRunner.js');
@@ -60,6 +61,7 @@ describe.runIf(runDb)('develop a sketch', () => {
     await ensureSchema();
     await clean();
     threads.length = 0;
+    onThreadCreate.run = null;
     rmSync(join(fixture.root, 'images'), { recursive: true, force: true });
     for (const folder of ['images', 'videos']) mkdirSync(join(fixture.root, folder), { recursive: true });
     writeFileSync(join(fixture.root, 'videos', 'timeline-a-1.mp4'), 'x');
@@ -149,6 +151,36 @@ describe.runIf(runDb)('develop a sketch', () => {
     const clip = await getIngredient((await develop('clip', 'catalog-idea')).target.id);
     expect(clip.tags).not.toContain('creative-commission');
     expect(clip.payload).not.toHaveProperty('commissionSketch');
+  });
+
+  it('reuses a provable historical Catalog link without retagging or changing it', async () => {
+    const previous = await createIngredient({ type: 'idea', name: 'Previously edited', payload: { summary: 'My edits.' }, tags: ['personal'] });
+    threads.push({ id: 'older-thread', status: 'done', refs: [
+      { kind: 'creative.sketch', id: sketches.text.id }, { kind: 'catalog.ingredient', id: previous.id },
+    ] });
+    const result = await develop('text', 'catalog-idea');
+    expect(result).toMatchObject({ target: { id: previous.id }, thread: { id: 'older-thread' }, legacyCatalogLink: true });
+    expect((await getIngredient(previous.id)).tags).toEqual(['personal']);
+    expect((await getIngredient(previous.id)).payload.summary).toBe('My edits.');
+    expect(await getIngredient(`cat-idea-${sketches.text.id}`)).toBeNull();
+  });
+
+  it('does not mistake an unrelated Catalog ref on a shared thread for the sketch’s saved idea', async () => {
+    const unrelated = await createIngredient({ type: 'idea', name: 'A separate idea', payload: { summary: 'My own writing.' }, tags: ['personal'] });
+    threads.push({ id: 'shared-thread', status: 'open', refs: [
+      { kind: 'creative.sketch', id: sketches.text.id }, { kind: 'catalog.ingredient', id: unrelated.id },
+      { kind: 'brain.idea', id: 'another-idea' },
+    ] });
+    const result = await develop('text', 'catalog-idea');
+    expect(result.target.id).toBe(`cat-idea-${sketches.text.id}`);
+    expect((await getIngredient(unrelated.id)).tags).toEqual(['personal']);
+  });
+
+  it('keeps a successful Catalog save when a simultaneous explicit Park wins', async () => {
+    onThreadCreate.run = () => decideSketch(sketches.text.id, { action: 'park' });
+    const { target } = await develop('text', 'catalog-idea');
+    expect(await getIngredient(target.id)).toMatchObject({ payload: { summary: 'Steam, clearing by eight.' } });
+    expect((await readSketch(sketches.text.id)).status).toBe('parked');
   });
 
   it('does not recreate a deleted Catalog entry or alter a parked sketch', async () => {
