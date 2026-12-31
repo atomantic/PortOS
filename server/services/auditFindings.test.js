@@ -5,14 +5,16 @@ import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { settleAuditFindings } from './auditFindings.js';
 
-const forge = vi.hoisted(() => ({ execGh: vi.fn() }));
+const forge = vi.hoisted(() => ({ execGh: vi.fn(), app: { repoPath: '/example/repo' }, target: null }));
 vi.mock('./github/github.js', () => forge);
-vi.mock('./apps.js', () => ({ getAppById: async () => ({ repoPath: '/example/repo' }) }));
+vi.mock('./apps.js', () => ({ getAppById: async () => forge.app }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({ cwd: '/example/repo' }) }));
 vi.mock('../lib/workTracker.js', () => ({
   resolveAppForgeTarget: async () => ({ tracker: 'github', target: { forge: 'github', fullName: 'example/repo', apiHost: 'github.example.com' } }),
-  repoIssueUrlBase: () => 'https://github.example.com/example/repo/issues',
+  repoIssueUrlBase: target => target?.repoSpec ? 'https://' + target.repoSpec + '/issues' : 'https://github.example.com/example/repo/issues',
 }));
+
+vi.mock('./managedAppRepositories.js', () => ({ resolveAppContributionTarget: async () => forge.target }));
 
 const task = { metadata: { app: 'example', analysisType: 'security', auditDispositionVersion: '1' } };
 const url = 'https://github.example.com/example/repo/issues/17';
@@ -32,6 +34,7 @@ async function deliver(agentId, findings) {
 const settle = (id = 'agent-one', currentTask = task) => settleAuditFindings({ task: currentTask, agentId: id, workspacePath: dir }, deps);
 
 beforeEach(async () => {
+  forge.app = { repoPath: '/example/repo' }; forge.target = null;
   dir = await mkdtemp(join(tmpdir(), 'audit-findings-'));
   forge.execGh.mockReset().mockResolvedValue(JSON.stringify({ html_url: url, state: 'open' }));
   deps = { getAgentRecord: readRecord, updateAgent: async (id, patch) => {
@@ -105,6 +108,26 @@ describe('persisted audit disposition workflow', () => {
     expect(await settle()).toMatchObject({ status: 'incomplete', unresolved: 1 });
     expect((await readRecord('agent-one')).metadata.auditFindings.report.findings).toEqual([finding()]);
     expect(await settle()).toMatchObject({ status: 'complete', unresolved: 0 });
+  });
+
+  it('verifies only the exact queued upstream issue, never a fork issue or reconfigured target', async () => {
+    forge.app.contributionMode = 'upstream';
+    forge.target = { origin: { repositoryId: 10, repoSpec: 'github.com/fork/widget', branch: 'runtime' },
+      upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', forge: 'github', fullName: 'upstream/widget', apiHost: 'github.com' } };
+    const upstreamTask = { metadata: { ...task.metadata, contributionModeAtQueue: 'upstream', contributionTargetAtQueue: {
+      originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/upstream/widget', originId: 10, upstreamId: 20, baseBranch: 'main',
+    } } };
+    const upstreamUrl = 'https://github.com/upstream/widget/issues/17';
+    await deliver('agent-one', [finding({ disposition: { kind: 'issue', url: 'https://github.com/fork/widget/issues/17' } })]);
+    expect(await settle('agent-one', upstreamTask)).toMatchObject({ status: 'incomplete' });
+    expect(forge.execGh).not.toHaveBeenCalled();
+    await deliver('agent-one', [finding({ disposition: { kind: 'issue', url: upstreamUrl } })]);
+    forge.execGh.mockResolvedValueOnce(JSON.stringify({ html_url: upstreamUrl, state: 'open' }));
+    expect(await settle('agent-one', upstreamTask)).toMatchObject({ status: 'complete' });
+    expect(forge.execGh).toHaveBeenCalledExactlyOnceWith(['api', '--hostname', 'github.com', 'repos/upstream/widget/issues/17'], 15000, expect.anything());
+    forge.target.upstream.repositoryId = 99;
+    expect(await settle('agent-one', upstreamTask)).toMatchObject({ status: 'incomplete' });
+    expect(forge.execGh).toHaveBeenCalledTimes(1);
   });
 
   it('accepts an issue a concurrent claim closed as completed before verification ran', async () => {

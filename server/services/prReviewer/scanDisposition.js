@@ -102,9 +102,9 @@ function formatSecurityScanContext(scan, reports, status) {
   ].join('\n')
 }
 
-async function reportConflictFeedback({ app, target, targetPullRequest, step }) {
+async function reportConflictFeedback({ app, metadata, target, targetPullRequest, step }) {
   const { publishConflictReview } = await import('../prConflictReview.js');
-  const outcome = await publishConflictReview({ app, target, pr: target.prs[0] });
+  const outcome = await publishConflictReview({ app, target, pr: target.prs[0], forkAuthority: metadata.forkReviewAuthority });
   const detail = {
     posted: 'Posted a comment review about conflict-marker lines. No agent started.',
     'already-posted': 'A comment review already reports conflict-marker lines on this revision. No agent started.',
@@ -189,7 +189,7 @@ export async function handlePreflightDisposition({
   app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey, scan, stages, securityStage, nextStage, step,
 }) {
   if (scan.code === 'patch-conflict-markers' && allowPatchFeedback && targetPullRequest) {
-    return reportConflictFeedback({ app, target, targetPullRequest, step });
+    return reportConflictFeedback({ app, metadata, target, targetPullRequest, step });
   }
   await recordGuardAvailability(scan, app);
   const reports = securityScanReports(scan);
@@ -291,6 +291,7 @@ export async function handlePreflightDisposition({
   metadata.issueWatcher = {
     repoFullName,
     defaultBranch,
+    ...(metadata.forkReviewAuthority ? { forkAuthority: metadata.forkReviewAuthority } : {}),
     issueComments: [],
     pullRequests: issueWatcherPullRequests(safeReports, reviewInputs),
     strictPullRequestCoverage: true,

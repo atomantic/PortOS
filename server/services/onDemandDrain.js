@@ -51,6 +51,7 @@ async function prepareAppRequestTask({ request, targetApp, state, cardId, lane, 
     onDemandOrigin: request.origin ?? null,
     targetPullRequest: request.targetPullRequest ?? null,
     ...(request.expectedHeadSha ? { expectedHeadSha: request.expectedHeadSha } : {}),
+    ...(request.expectedReviewTarget ? { expectedReviewTarget: request.expectedReviewTarget } : {}),
     // The deterministic pre-agent work reports into the user's card as it
     // runs — this is the whole reason the card exists early.
     preflightCardId: cardId,

@@ -45,8 +45,15 @@ vi.mock('../appTaskProviderPin.js', () => ({ resolveAgentProviderPin: vi.fn(asyn
 vi.mock('../../lib/workTracker.js', async (importActual) => ({
   ...(await importActual()),
   resolveAppWorkTracker: vi.fn(async () => ({ resolved: 'github', source: 'origin' })),
-  resolveTrackerFilingBlock: vi.fn(async () => ({ trackerInstructions: '', workTracker: 'github', worktreeChangesExpected: false })),
+  resolveTrackerFilingBlock: vi.fn(async (app, ...args) => app.contributionMode === 'upstream'
+    ? (await importActual()).resolveTrackerFilingBlock(app, ...args)
+    : ({ trackerInstructions: '', workTracker: 'github', worktreeChangesExpected: false })),
 }));
+const qualityTarget = vi.hoisted(() => ({
+  origin: { repositoryId: 10, repoSpec: 'github.com/fork/widget', branch: 'runtime' },
+  upstream: { repositoryId: 20, repoSpec: 'github.com/upstream/widget', branch: 'main', forge: 'github' },
+}));
+vi.mock('../managedAppRepositories.js', () => ({ resolveAppContributionTarget: vi.fn(async () => qualityTarget) }));
 vi.mock('../perpetualWork.js', async (importActual) => ({
   ...(await importActual()),
   detectActionableWork: (...args) => detectActionableWorkMock(...args),
@@ -161,6 +168,21 @@ it('defers automatic Stitch input checks without recording a fake execution, whi
   getTaskInputHook.mockResolvedValueOnce(async () => ({ skip: { reason: 'stitch-evaluation-no-selectable-options' } }));
   expect(await resolveTaskInputHook(APP, 'stitch-evaluation', schedule)).toEqual({ skip: true, reason: 'stitch-evaluation-no-selectable-options', detail: null });
   expect(recordExecution).toHaveBeenCalledExactlyOnceWith('stitch-evaluation', APP.id);
+});
+describe('scheduled and Run Now quality audit routing', () => {
+  it.each([[true, false], [false, false], [true, true], [false, true]])('pins upstream tracker, preserves audit mode (fileIssues=%s, onDemand=%s)', async (fileIssues, onDemand) => {
+    state.interval = { type: 'daily', enabled: true, taskMetadata: { fileIssues, openPR: !fileIssues, useWorktree: !fileIssues } };
+    const app = { ...APP, contributionMode: 'upstream' };
+    const result = await prepareManagedAppImprovementTask('security', app, COS_STATE, { skipPreconditions: true, onDemand });
+    expect(result.skip).toBeNull();
+    expect(result.task.metadata).toMatchObject({ contributionModeAtQueue: 'upstream', contributionTargetAtQueue: {
+      originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/upstream/widget', originId: 10, upstreamId: 20, baseBranch: 'main',
+    }, auditDispositionVersion: 1 });
+    expect(result.task.metadata.noCodeOutput === true).toBe(fileIssues);
+    expect(result.task.description).toContain('gh issue list/view/create with explicit --repo github.com/upstream/widget');
+    expect(result.task.description).toContain('Check existing open issues before creating a new one');
+    expect(result.task.description).toContain('without falling back to the fork');
+  });
 });
 describe('scheduled claim-work pre-selection and server provisioning', () => {
   it('pre-pins, prefetches, and enables server checkout for the top eligible non-epic issue', async () => {

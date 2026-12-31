@@ -39,8 +39,10 @@ export function apiArgs(ctx, endpoint, { method = 'GET', fields = [], paginate =
 }
 
 export async function resolveContext(app) {
-  const origin = await getOriginInfo(app?.repoPath).catch(() => null);
-  const repoSpec = githubRepoSpec(origin);
+  const origin = app?.contributionMode === 'upstream'
+    ? await import('../managedAppRepositories.js').then(async ({ resolveAppContributionTarget }) => (await resolveAppContributionTarget(app))?.origin).catch(() => null)
+    : await getOriginInfo(app?.repoPath).catch(() => null);
+  const repoSpec = origin?.repoSpec || githubRepoSpec(origin);
   const host = githubApiHost(origin?.host);
   if (!repoSpec || !host || !origin?.fullName) return null;
   const forge = await resolveForgeForRepo(app.repoPath, { forgeAccount: app.forgeAccount || null }).catch(() => null);

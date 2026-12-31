@@ -84,6 +84,20 @@ describe('scheduled audit measurement workflow', () => {
     expect(JSON.parse(query.mock.calls[0][1][4])).not.toHaveProperty('postFixSliceScore');
   });
 
+  it('records the verified upstream source and tracker in local audit prose without accepting a post-fix score', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const contribution = { metadata: { app: 'fixture', prCompletion: 'leave-open', contributionExecution: {
+      upstreamRepo: 'github.com/upstream/widget', originRepo: 'github.com/fork/widget', baseSha: 'a'.repeat(40),
+    } } };
+    expect(await recordAuditQuality({ task: contribution, taskType: 'better-complexity', agentId: 'upstream-audit', workspacePath: '/isolated', success: true, assessedAt }, {
+      query, ensureSchema: vi.fn(), readFile: async () => sentinel(sliceReport({ postFixSliceScore: 95, postFixWorstSeverity: 0 })),
+    })).toBe(true);
+    const stored = JSON.parse(query.mock.calls[0][1][4]);
+    expect(stored.summary).toContain('Source: upstream github.com/upstream/widget@' + 'a'.repeat(40));
+    expect(stored.summary).toContain('tracker: upstream; managed fork: github.com/fork/widget');
+    expect(stored).not.toHaveProperty('postFixSliceScore');
+    expect(numericQualityReport(stored).summary).not.toBe(stored.summary);
+  });
   it('accepts the structured sentinel envelope and uses server-owned app, category and run provenance', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const ensureSchema = vi.fn();

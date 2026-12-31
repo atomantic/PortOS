@@ -306,6 +306,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   onDemandOrigin = null,
   targetPullRequest = null,
   expectedHeadSha = null,
+  expectedReviewTarget = null,
   // Per-request provider/model/effort pin — see applyProviderModelPins.
   providerOverride = null,
   runOverrides = null,
@@ -392,6 +393,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   const securityPreflight = await runPrReviewerSecurityPreflight(taskType, app, metadata, targetPullRequest, taskSchedule, {
     progress: preflightReporter(preflightCardId),
     ...(expectedHeadSha ? { expectedHeadSha } : {}),
+    ...(expectedReviewTarget ? { expectedReviewTarget } : {}),
     // Scope new public feedback to a proven operator request, not a schedule,
     // automatic notification, or older recovered request with no provenance.
     ...(onDemandOrigin === ON_DEMAND_ORIGINS.USER && onDemand && targetPullRequest
@@ -681,7 +683,7 @@ async function applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues 
   }
   // Git-backed issue trackers have a readback verifier; preserve Jira/PLAN.md
   // delivery without promising an unsupported machine-checkable gate.
-  if (audit && !fileIssues && ['github', 'gitlab'].includes(trackerFiling.workTracker)) metadata.auditDispositionVersion = 1;
+  if (audit && (!fileIssues || app.contributionMode === 'upstream') && ['github', 'gitlab'].includes(trackerFiling.workTracker)) metadata.auditDispositionVersion = 1;
   if (trackerFiling.workTracker && (fileIssues || !audit)) {
     // Traceability + deliverable posture, derived from the SAME resolved tracker
     // that selected the {trackerInstructions} block so the flag can't drift

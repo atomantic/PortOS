@@ -5,6 +5,7 @@
  * the same eligibility check, duplicate check and on-demand lane; neither starts
  * an agent from the request's content directly.
  */
+import { sameGithubPullRequestUrl } from '../lib/gitForge.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { WORKSPACES } from '../lib/ui/copyGlossary.js';
 import { getAllTasks } from './cos/cosTaskStore.js';
@@ -28,13 +29,15 @@ const isReviewTaskFor = (task, appId, pullRequest) => {
   return ACTIVE_TASK_STATUSES.has(task?.status)
     && metadata?.analysisType === PR_REVIEWER_TASK_TYPE
     && metadata?.app === appId
-    && Number(metadata.targetPullRequest) === pullRequest.number;
+    && Number(metadata.targetPullRequest) === pullRequest.number
+    && (!metadata.expectedReviewTarget?.url || !pullRequest.url || sameGithubPullRequestUrl(metadata.expectedReviewTarget.url, pullRequest.url));
 };
 
 const isReviewRequestFor = (request, appId, pullRequest) => (
   request?.taskType === PR_REVIEWER_TASK_TYPE
   && request?.appId === appId
   && Number(request?.targetPullRequest) === pullRequest.number
+  && (!request.expectedReviewTarget?.url || !pullRequest.url || sameGithubPullRequestUrl(request.expectedReviewTarget.url, pullRequest.url))
 );
 
 /** Every CoS task, or null when the task store could not be read. */
@@ -75,7 +78,8 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
   const finished = tasks?.findLast(candidate => candidate.status === 'completed'
     && candidate.metadata?.analysisType === PR_REVIEWER_TASK_TYPE
     && candidate.metadata?.app === appId
-    && Number(candidate.metadata?.targetPullRequest) === pullRequest.number);
+    && Number(candidate.metadata?.targetPullRequest) === pullRequest.number
+    && (!candidate.metadata.expectedReviewTarget?.url || !pullRequest.url || sameGithubPullRequestUrl(candidate.metadata.expectedReviewTarget.url, pullRequest.url)));
   const preflight = finished?.metadata?.preflight;
   if (preflight?.outcome === 'programmatic' && preflight.reason === 'patch-conflict-markers') {
     return { taskId: finished.id, status: 'feedback', error: preflight.note };
@@ -95,7 +99,7 @@ export function reviewActionFor(pullRequest, tasks, requests, appId) {
  * when a run for this request is already in flight, else `{ duplicate: false,
  * request }`. Throws a ServerError with a status the route returns as is.
  */
-export async function queueTargetedPrReview(app, number, { provider, model, effort, origin, expectedHeadSha } = {}) {
+export async function queueTargetedPrReview(app, number, { provider, model, effort, origin, expectedHeadSha, expectedPullRequestUrl } = {}) {
   const target = await listExternalOpenPullRequests(app);
   if (!target.ok) {
     throw new ServerError('Could not read the reviewable pull requests for this app', {
@@ -121,6 +125,7 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
     );
   }
 
+  if (expectedPullRequestUrl && !sameGithubPullRequestUrl(pullRequest.url, expectedPullRequestUrl)) throw new ServerError('The pull request repository changed. Refresh the list.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   if (expectedHeadSha && pullRequest.headRefOid !== expectedHeadSha) {
     throw new ServerError('The repaired PR head changed before its new review could be queued.', { status: 409, code: 'PULL_REQUEST_HEAD_CHANGED' });
   }
@@ -135,12 +140,23 @@ export async function queueTargetedPrReview(app, number, { provider, model, effo
       code: 'AGENT_ACTION_UNAVAILABLE',
     });
   }
-  const existing = reviewActionFor({ number }, tasks, requests, app.id);
+  const expectedReviewTarget = expectedPullRequestUrl || app.contributionMode === 'upstream'
+    ? { url: pullRequest.url, headSha: pullRequest.headRefOid } : null;
+  if (app.contributionMode === 'upstream') {
+    const { pinAppForkOperation } = await import('./managedAppRepositories.js');
+    const authority = await pinAppForkOperation(app);
+    if (!sameGithubPullRequestUrl(pullRequest.url, `https://${authority.contributionTargetAtQueue.originRepo}/pull/${number}`)) {
+      throw new ServerError('The verified fork changed. Refresh the list.', { status: 409, code: 'CONTRIBUTION_TARGET_CHANGED' });
+    }
+    expectedReviewTarget.forkAuthority = authority;
+  }
+  const existing = reviewActionFor({ number, url: pullRequest.url }, tasks, requests, app.id);
   if (ACTIVE_TASK_STATUSES.has(existing?.status)) return { duplicate: true, reviewAction: existing };
 
   const request = await triggerOnDemandTask(PR_REVIEWER_TASK_TYPE, app.id, {
     targetPullRequest: number,
     ...(expectedHeadSha ? { expectedHeadSha } : {}),
+    ...(expectedReviewTarget ? { expectedReviewTarget } : {}),
     provider,
     model,
     effort,

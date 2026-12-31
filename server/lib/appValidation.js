@@ -321,6 +321,7 @@ export const upstreamContributionFollowUpSchema = z.object({
 // The tab pins its displayed head; older callers may omit it. The merge
 // service also keeps long-lived branches regardless of the requested deletion.
 export const pullRequestMergeSchema = z.object({
+  expectedPullRequestUrl: z.string().url().max(2048).optional(),
   method: z.enum(MERGE_METHODS).optional(),
   deleteBranch: z.boolean().optional(),
   expectedHeadSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase().optional(),

@@ -1,5 +1,6 @@
 /** Provision requested, persistent feature-agent and conflict-isolating worktrees. */
 
+import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { basename, join, resolve } from 'node:path';
 import { execGit } from '../../lib/execGit.js';
@@ -166,7 +167,9 @@ export async function prepareRequestedWorktree({
   if (pinnedHead === '') {
     return refusePinnedAttach(task, workspacePath, `Task ${task.id} must attach at a reviewed head commit but records none; refusing to check out ${existingBranch}`);
   }
-  const isolateDependencies = resolveTaskHookType(task) === 'dependency-updates';
+  const hookType = resolveTaskHookType(task);
+  const isolateDependencies = hookType === 'dependency-updates'
+    || (Boolean(task.metadata?.contributionExecution) && isAuditTaskType(hookType));
   // Detecting the base branch and resolving the branch holder are independent
   // reads (a git-branches lookup vs. an agent-liveness + worktree-list check) —
   // kick both off before awaiting either so their I/O overlaps instead of

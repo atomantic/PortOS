@@ -1,4 +1,5 @@
 /** Server-owned, opt-in contribution checkout and publication. Never touches the runtime branch. */
+import { isDeepStrictEqual } from 'node:util';
 import { execGit } from '../../lib/execGit.js';
 import { withoutServerSecretsEnv } from '../../lib/serverSecretEnv.js';
 import { parseGitRemoteUrl } from '../../lib/gitRemote.js';
@@ -7,6 +8,7 @@ import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { execGh } from '../github/ghCli.js';
 import { getAppById } from '../apps.js';
 import { verifyContributionStartupRetry } from './contributionStartupRetry.js';
+import { auditFindingsCheckpointPath } from '../../lib/auditFindings.js';
 import { readContributionSummary } from './upstreamContributionSummary.js';
 
 const SHA = /^[a-f0-9]{40}$/i;
@@ -67,14 +69,18 @@ async function assertFeatureBranch(branch, target, sourceWorkspace, git, checkFe
   if (current === branch || !await checkFeature(branch, target, sourceWorkspace)) throw new Error('Contribution cannot modify a protected or managed runtime checkout branch.');
 }
 
-export async function prepareContributionTask({ app, task, sourceWorkspace, git = execGit, resolve = resolveTarget, verify = readPr, checkFeature = featureAllowed, verifyStartupRetry = verifyContributionStartupRetry }) {
+export async function prepareContributionTask({ app, task, sourceWorkspace, issueOnlyAudit = false, git = execGit, resolve = resolveTarget, verify = readPr, checkFeature = featureAllowed, verifyStartupRetry = verifyContributionStartupRetry }) {
   if (app?.contributionMode !== 'upstream') {
     if (task.metadata?.contributionExecution || task.metadata?.contributionFollowUp) throw new Error('Upstream contribution mode is no longer enabled.');
     return null;
   }
   const target = await verifyQueuedContributionTarget(app, task.metadata, sourceWorkspace, resolve);
   const prior = task.metadata?.contributionExecution;
-  if (prior) assertTargets(target, prior);
+  if (prior) {
+    assertTargets(target, prior);
+    if (Boolean(prior.issueOnlyAudit) !== issueOnlyAudit) throw new Error('Contribution audit mode changed; requeue this task.');
+  }
+  if (issueOnlyAudit && task.metadata?.contributionFollowUp) throw new Error('An issue-only audit cannot update a pull request.');
   let followUp = null;
   let baseSha;
   let startupRetry = null;
@@ -105,11 +111,11 @@ export async function prepareContributionTask({ app, task, sourceWorkspace, git 
     }
   }
   const pin = startupRetry ? prior : { upstreamRepo: target.upstream.repoSpec, originRepo: target.origin.repoSpec, baseBranch: target.upstream.branch,
-    baseSha, sourceWorkspace, originId: target.origin.repositoryId, upstreamId: target.upstream.repositoryId, ...(followUp ? { followUp: normalizeContributionFollowUp(followUp) } : {}) };
+    baseSha, sourceWorkspace, ...(issueOnlyAudit ? { issueOnlyAudit: true } : {}), originId: target.origin.repositoryId, upstreamId: target.upstream.repositoryId, ...(followUp ? { followUp: normalizeContributionFollowUp(followUp) } : {}) };
   task.metadata = { ...task.metadata, contributionExecution: pin,
     ...(startupRetry ? { existingBranch: startupRetry.branch, resumeWorktreePath: startupRetry.worktreePath, resumedFromAgentId: startupRetry.agentId } : {}),
     ...(followUp ? { contributionFollowUp: normalizeContributionFollowUp(followUp), existingBranch: followUp.headBranch } : {}),
-    useWorktree: true, openPR: true, prCompletion: 'leave-open', autoApprovePR: false, adminMerge: false,
+    useWorktree: true, openPR: !issueOnlyAudit, ...(issueOnlyAudit ? { noCodeOutput: true, auditDispositionVersion: 1 } : {}), prCompletion: 'leave-open', autoApprovePR: false, adminMerge: false,
     useAutoMerge: false, reviewLoop: false, discardWorktree: false, slashdoCommand: null, slashdoArgs: null };
   return pin;
 }
@@ -120,20 +126,36 @@ export async function publishContribution({ task, pin, workspacePath, agentId, g
   if (app?.contributionMode !== 'upstream') throw new Error('Contribution mode changed; work is preserved.');
   const target = await resolve(app, pin.sourceWorkspace);
   assertTargets(target, pin);
+  const revalidatePublication = async () => {
+    const current = await getApp(task.metadata.app);
+    if (current?.contributionMode !== 'upstream' || current.repoPath !== app.repoPath
+      || !isDeepStrictEqual(current.forgeAccount, app.forgeAccount)) throw new Error('Contribution configuration changed; publication held.');
+    assertTargets(await resolve(current, workspacePath), pin);
+  };
   const branch = pin.assignedBranch;
   await assertFeatureBranch(branch, target, pin.sourceWorkspace, git, checkFeature);
   const branchNow = (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], workspacePath)).stdout.trim();
   if (branchNow !== branch) throw new Error('Contribution checkout is no longer on its assigned branch.');
   // A successful delivery is a clean committed descendant of the actual pinned base.
+  const checkpoint = Number(task.metadata?.auditDispositionVersion) === 1
+    ? auditFindingsCheckpointPath('.', agentId) : null;
   const dirty = (await git(['status', '--porcelain=v1', '--untracked-files=all'], workspacePath)).stdout.split('\n')
-    .filter(line => line && line !== '?? .agent-done-' + agentId);
+    .filter(line => line && line !== '?? .agent-done-' + agentId
+      && (!checkpoint || line !== '?? ' + checkpoint));
   if (dirty.length) throw new Error('Contribution contains uncommitted changes; work preserved.');
   const head = (await git(['rev-parse', '--verify', 'HEAD^{commit}'], workspacePath)).stdout.trim();
   if (!SHA.test(head)) throw new Error('Contribution head is invalid.');
   await git(['merge-base', '--is-ancestor', pin.baseSha, head], workspacePath);
+  if (pin.issueOnlyAudit && head !== pin.baseSha) throw new Error('Issue-only audit changed the assigned checkout; no pull request will be published.');
   const verifyOptions = { expectedHeadSha: head, expectedHeadBranch: branch, expectedUpstreamRepo: pin.upstreamRepo,
     expectedOriginRepo: pin.originRepo, expectedOriginRepositoryId: pin.originId, expectedUpstreamRepositoryId: pin.upstreamId, expectedBaseBranch: pin.baseBranch, repoPath: pin.sourceWorkspace };
   if (head === pin.baseSha && !pin.followUp) return { empty: true, branch };
+  // An audit register is local evidence, not contributor source. Check its
+  // whole unpublished commit range, not merely the final working tree.
+  if (checkpoint && (await git(['log', '--format=%H', pin.baseSha + '..' + head, '--',
+    checkpoint, '.agent-done-' + agentId], workspacePath)).stdout.trim()) {
+    throw new Error('Audit contribution history contains a local evidence file; publication held.');
+  }
   // Existing open PRs are deduplicated before publication. A follow-up must still
   // match the head reviewed when queued (or the exact new head from a prior attempt).
   const env = { ...(await getForgeEnv(app, workspacePath)), GH_HOST: target.upstream.apiHost };
@@ -174,11 +196,12 @@ export async function publishContribution({ task, pin, workspacePath, agentId, g
   const summary = pin.followUp ? null : await readContributionSummary({
     git, workspacePath, baseSha: pin.baseSha, headSha: head, gitOptions: gitOptions(), issue,
   });
-  assertTargets(await resolve(app, workspacePath), pin);
+  await revalidatePublication();
   await git(['push', '--no-follow-tags', '--recurse-submodules=no', 'origin', head + ':' + remoteRef], workspacePath, { ...gitOptions(), timeout: 240000, processGroup: true })
     .catch(() => { throw new Error('Push to the verified fork failed; work preserved.'); });
   if (pin.followUp) return { branch, ...(await verify(app, pin.followUp.number, verifyOptions)) };
   const { title, body } = summary;
+  await revalidatePublication();
   const output = (await gh(['pr', 'create', '--repo', target.upstream.repoSpec, '--head', target.origin.owner + ':' + branch,
     '--base', target.upstream.branch, '--title', title, '--body', body], 60000, { cwd: workspacePath, env })).trim();
   const number = Number(output.match(/\/pull\/(\d+)\/?$/)?.[1]);

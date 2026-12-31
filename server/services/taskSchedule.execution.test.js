@@ -1241,6 +1241,15 @@ describe('taskSchedule', () => {
       expect(queued.targetPullRequest).toBe(17)
     })
 
+    it('retains a queued explicit repository and head pin independently of repair review authority', async () => {
+      mockSchedule({ tasks: { 'pr-reviewer': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true } } })
+      const expectedReviewTarget = { url: 'https://github.com/example/fork/pull/17', headSha: 'a'.repeat(40) }
+      const result = await triggerOnDemandTask('pr-reviewer', 'app-1', { targetPullRequest: 17, expectedReviewTarget })
+      const queued = (await getOnDemandRequests()).find(r => r.id === result.id)
+      expect(queued.expectedReviewTarget).toEqual(expectedReviewTarget)
+      expect(queued.expectedHeadSha).toBeUndefined()
+    })
+
     it('drops a non-positive-integer PR target rather than queueing an unusable filter', async () => {
       mockSchedule({
         tasks: { 'pr-reviewer': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true } }

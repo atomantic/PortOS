@@ -3,7 +3,9 @@ import {
   parseGitRemote,
   pickGhAccountForOwner,
   detectForgeCli,
-  parsePullRequestUrl
+  parsePullRequestUrl,
+  canonicalGithubPullRequestUrl,
+  sameGithubPullRequestUrl
 } from './gitForge.js';
 
 describe('parseGitRemote', () => {
@@ -132,5 +134,28 @@ describe('parsePullRequestUrl', () => {
     expect(parsePullRequestUrl('javascript:alert(1)')).toBeNull();
     expect(parsePullRequestUrl('https://github.com:8443/atomantic/PortOS/pull/1')).toBeNull();
     expect(parsePullRequestUrl('http://gitlab.example.com:9000/group/proj/-/merge_requests/1')).toBeNull();
+  });
+});
+
+describe('exact GitHub PR identity', () => {
+  const canonical = 'https://github.com/example/repo/pull/17';
+  it('folds only hostname and repo identity casing', () => {
+    expect(canonicalGithubPullRequestUrl('https://GITHUB.COM/Example/RePo/pull/17')).toBe(canonical);
+    expect(sameGithubPullRequestUrl(canonical, 'https://GITHUB.COM/Example/RePo/pull/17')).toBe(true);
+  });
+  it.each([
+    'http://github.com/example/repo/pull/17',
+    'https://github.com:443/example/repo/pull/17',
+    'https://user@github.com/example/repo/pull/17',
+    'https://github.com/example/repo/pull/17/files',
+    'https://github.com/example/repo/pull/17?x=1',
+    'https://github.com/example/repo/pull/17#comment',
+    'https://github.com/example/repo/pull/017',
+    'https://github.com/example/repo/pull/18',
+    'https://github.com/example/repo/Pull/17',
+    'https://example.com/example/repo/pull/17',
+    'https://github.com/example/repo/pull/17\n',
+  ])('does not match a different or noncanonical PR URL: %s', value => {
+    expect(sameGithubPullRequestUrl(canonical, value)).toBe(false);
   });
 });

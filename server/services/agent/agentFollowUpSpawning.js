@@ -213,6 +213,8 @@ function buildFollowUpTaskPayload({
     metadata: {
       app: appId,
       ...providerPins,
+      ...(originalTask?.metadata?.contributionModeAtQueue === 'origin' && originalTask.metadata?.contributionTargetAtQueue
+        ? { contributionModeAtQueue: 'origin', contributionTargetAtQueue: originalTask.metadata.contributionTargetAtQueue } : {}),
       // useWorktree is required so the follow-up runs in isolation. Its canonical
       // reviewLoopPRBranch below tells the shared resolver which PR branch to attach.
       useWorktree: true,

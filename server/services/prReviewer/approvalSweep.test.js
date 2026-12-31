@@ -100,13 +100,13 @@ function createApp(index, approvedPullRequests = []) {
   };
 }
 
-function pullRequest(number, overrides = {}) {
+function pullRequest(number, overrides = {}, repo = 'o/app-1') {
   return {
     id: `PR_node_${number}`,
     number,
     title: `Pull request ${number}`,
     body: `Body for pull request ${number}`,
-    url: `https://github.com/o/r/pull/${number}`,
+    url: `https://github.com/${repo}/pull/${number}`,
     state: 'OPEN',
     isDraft: false,
     author: { login: 'contributor' },
@@ -211,7 +211,7 @@ describe('approvalSweep bounded concurrency', () => {
   it('filters ineligible apps before resolveContext and sweeps eligible apps concurrently up to MAX_CONCURRENT_SWEEP_APPS', async () => {
     const eligibleCount = MAX_CONCURRENT_SWEEP_APPS + 2;
     for (let i = 1; i <= eligibleCount; i++) {
-      const pr = pullRequest(i, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+      const pr = pullRequest(i, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] }, `o/app-${i}`);
       apps.set(`app-${i}`, createApp(i, [approvalFor(pr)]));
     }
     // Ineligible apps have neither pending approvals nor warning notifications.
@@ -240,7 +240,7 @@ describe('approvalSweep bounded concurrency', () => {
     execGhMock.mockImplementation(async (args) => {
       if (args[0] === 'pr' && args[1] === 'view') {
         const number = Number(args[2]);
-        return JSON.stringify(pullRequest(number, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] }));
+        return JSON.stringify(pullRequest(number, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] }, `o/app-${number}`));
       }
       if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
       return '{}';
@@ -261,7 +261,7 @@ describe('approvalSweep bounded concurrency', () => {
 
   it('isolates per-app errors in resolveContext without aborting sibling apps', async () => {
     const pr1 = pullRequest(1, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
-    const pr2 = pullRequest(2, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+    const pr2 = pullRequest(2, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] }, 'o/app-2');
     apps.set('app-1', createApp(1, [approvalFor(pr1)]));
     apps.set('app-2', createApp(2, [approvalFor(pr2)]));
 
@@ -366,6 +366,18 @@ describe('approvalSweep bounded concurrency', () => {
     ]);
   });
 
+  it('accepts only hostname and repository case differences for the same pending PR', async () => {
+    const pr = pullRequest(7, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+    const app = createApp(1, [approvalFor(pr, { url: 'https://GITHUB.COM/O/App-1/pull/7' })]);
+    apps.set(app.id, app);
+    execGhMock.mockImplementation(async args => args[1] === 'view' ? JSON.stringify(pr) : args[1] === 'diff' ? DIFF : '{}');
+    const ctx = { cwd: app.repoPath, env: {}, host: 'github.com', repoSpec: 'o/app-1', repoFullName: 'o/app-1' };
+    await processPendingApprovals(app, ctx);
+    expect(apps.get(app.id).issueWatcherState.approvedPullRequests).toEqual([
+      expect.objectContaining({ number: 7, ticks: 1 }),
+    ]);
+  });
+
   it('immediately revokes legacy armed auto-merge before fetching PR diff on both success and failure', async () => {
     // Sub-case A: revocation succeeds — --disable-auto must finish before pr diff starts.
     const prSuccess = pullRequest(7, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
@@ -403,7 +415,7 @@ describe('approvalSweep bounded concurrency', () => {
     ]);
 
     // Sub-case B: revocation fails — pr diff must never be fetched at all.
-    const prFail = pullRequest(8, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+    const prFail = pullRequest(8, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] }, 'o/app-2');
     const appB = createApp(2, [approvalFor(prFail, { autoMergeEnabled: true })]);
     apps.set(appB.id, appB);
 
@@ -520,7 +532,7 @@ describe('approvalSweep bounded concurrency', () => {
 
   it('serializes mergePR per app while allowing merges on different apps to run concurrently', async () => {
     const app1Prs = [1, 2, 3].map((num) => pullRequest(num));
-    const app2Prs = [4].map((num) => pullRequest(num));
+    const app2Prs = [4].map((num) => pullRequest(num, {}, 'o/app-2'));
     apps.set('app-1', createApp(1, app1Prs.map((pr) => approvalFor(pr))));
     apps.set('app-2', createApp(2, app2Prs.map((pr) => approvalFor(pr))));
 
@@ -567,9 +579,9 @@ describe('approvalSweep bounded concurrency', () => {
   });
 
   it('serializes mergePR by actual repository when multiple apps share the same repo while allowing distinct repos concurrently', async () => {
-    const pr1 = pullRequest(1);
-    const pr2 = pullRequest(2);
-    const pr3 = pullRequest(3);
+    const pr1 = pullRequest(1, {}, 'o/shared-repo');
+    const pr2 = pullRequest(2, {}, 'o/shared-repo');
+    const pr3 = pullRequest(3, {}, 'o/other-repo');
     apps.set('app-shared-a', { ...createApp(1, [approvalFor(pr1)]), id: 'app-shared-a', repoPath: '/repos/shared-a' });
     apps.set('app-shared-b', { ...createApp(2, [approvalFor(pr2)]), id: 'app-shared-b', repoPath: '/repos/shared-b' });
     apps.set('app-other', { ...createApp(3, [approvalFor(pr3)]), id: 'app-other', repoPath: '/repos/other' });
@@ -731,14 +743,14 @@ describe('approvalSweep bounded concurrency', () => {
       const approvals = [];
       for (let prIdx = 1; prIdx <= approvalsPerApp; prIdx++) {
         const number = appIdx * 100 + prIdx;
-        const pr = pullRequest(number, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] });
+        const pr = pullRequest(number, { statusCheckRollup: [{ status: 'IN_PROGRESS' }] }, `o/${appId}`);
         prByKey.set(`${appId}:${number}`, pr);
         approvals.push(approvalFor(pr, { ticks: MAX_PENDING_APPROVAL_TICKS - 2 }));
       }
       for (let wIdx = 1; wIdx <= warningsPerApp; wIdx++) {
         const number = wIdx === 1 ? appIdx * 100 + 1 : appIdx * 100 + 50 + wIdx;
         if (!prByKey.has(`${appId}:${number}`)) {
-          prByKey.set(`${appId}:${number}`, pullRequest(number, { state: 'CLOSED' }));
+          prByKey.set(`${appId}:${number}`, pullRequest(number, { state: 'CLOSED' }, `o/${appId}`));
         }
         notifications.push({
           id: `warn-${appIdx}-${wIdx}`,

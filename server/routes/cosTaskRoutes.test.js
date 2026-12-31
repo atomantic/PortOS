@@ -73,7 +73,7 @@ vi.mock('../services/cos/cosTaskClaimWork.js', () => ({
 vi.mock('../services/apps.js', () => ({ getAppById: vi.fn(), getAppWorkTracker: vi.fn(), PORTOS_APP_ID: 'portos-default' }));
 vi.mock('../services/appProcessTypes.js', () => ({ NON_PM2_TYPES: new Set() }));
 vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }));
-vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn(), resolveAppContributionTarget: vi.fn() }));
+vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn(), resolveAppContributionTarget: vi.fn(), pinAppForkOperation: vi.fn(), resolvePinnedForkOperationApp: vi.fn() }));
 
 import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, resolveTaskChallenge, resolveTaskChallengeWithRecheck, queueChallengeInvestigation, updateTask } from '../services/cos/cosTaskStore.js';
 import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
@@ -1115,6 +1115,28 @@ describe('CoS task challenge routes', () => {
 });
 
 describe('managed-app contribution queue pin', () => {
+  it.each([{}, { repositoryScope: 'upstream' }, { expectedIssueUrl: 'https://github.com/upstream/repo/issues/42' }])('requires both row scope and URL for any targeted contribution issue claim (%j)', async patch => {
+    getAppById.mockResolvedValue({ id: 'fixture-app', name: 'Fixture', repoPath: '/fixture/app', contributionMode: 'upstream' });
+    const res = await request(buildApp()).post('/api/cos/tasks/slashdo').send({
+      command: 'next', app: 'fixture-app', target: '42', ...patch,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('CONTRIBUTION_TARGET_CHANGED');
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
+  it('rejects a same-number upstream issue URL when the requested scope is fork, before queueing', async () => {
+    getAppById.mockResolvedValue({ id: 'fixture-app', name: 'Fixture', repoPath: '/fixture/app', contributionMode: 'upstream' });
+    resolveAppContributionTarget.mockResolvedValue({ origin: { repoSpec: 'github.com/fork/repo', repositoryId: 1 }, upstream: { repoSpec: 'github.com/upstream/repo', repositoryId: 2, branch: 'main' } });
+    const res = await request(buildApp()).post('/api/cos/tasks/slashdo').send({
+      command: 'next', app: 'fixture-app', target: '42', repositoryScope: 'origin',
+      expectedIssueUrl: 'https://github.com/upstream/repo/issues/42',
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('CONTRIBUTION_TARGET_CHANGED');
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
   it('captures upstream even when the user omits worktree and PR defaults', async () => {
     getAppById.mockResolvedValue({ id: 'fixture-app', name: 'Fixture', repoPath: '/fixture/app', contributionMode: 'upstream' });
     resolveAppContributionTarget.mockResolvedValue({ origin: { repoSpec: 'github.com/fork/repo', repositoryId: 1 }, upstream: { repoSpec: 'github.com/upstream/repo', repositoryId: 2, branch: 'main' } });

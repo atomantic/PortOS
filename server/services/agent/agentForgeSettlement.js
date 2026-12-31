@@ -351,9 +351,11 @@ async function verifyForgePrEvidence(ctx, reportedSuccess, reportedOutcome) {
           const { publishContribution } = await import('./upstreamContributionDelivery.js');
           const receipt = await publishContribution({ task, pin: agent.metadata.contributionExecution, workspacePath, agentId });
           if (receipt.empty) {
-            return reportedOutcome?.status === 'no-action-needed' && !hasClaimFlowContract(task)
-              ? prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch })
-              : prObservation(PR_OBSERVATION.MISSING_PR, { branch: receipt.branch, commitsAhead: 0,
+            if ((reportedOutcome?.status === 'no-action-needed' || (contribution.issueOnlyAudit && reportedOutcome?.status === 'completed')) && !hasClaimFlowContract(task)) {
+              if (Number(task.metadata?.auditDispositionVersion) === 1) await updateAgent(agentId, { metadata: { contributionUnchangedHead: contribution.baseSha } });
+              return prObservation(PR_OBSERVATION.EMPTY_BRANCH, { branch: receipt.branch });
+            }
+            return prObservation(PR_OBSERVATION.MISSING_PR, { branch: receipt.branch, commitsAhead: 0,
                 message: 'No contribution commits or verified upstream PR. Issue work is not delivered.' });
           }
           await updateAgent(agentId, { metadata: { contributionPullRequest: receipt, publishedPrUrl: receipt.url } });

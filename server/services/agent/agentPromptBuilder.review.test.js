@@ -1693,6 +1693,21 @@ it.each(['api', 'cli', 'tui'])('requires a per-agent disposition checkpoint and 
   expect(prompt.indexOf('## Required finding disposition register')).toBeLessThan(prompt.indexOf('Stop after one fix'));
 });
 
+it.each([true, false])('keeps upstream audit source, tracker scope and evidence requirements in the contribution prompt (issue-only=%s)', async issueOnlyAudit => {
+  const task = makeTask({ description: 'Audit source', metadata: {
+    analysisType: 'security', auditDepth: 'deep', auditWorkflow: 'extended-v1', auditDispositionVersion: 1,
+    contributionExecution: { issueOnlyAudit, assignedBranch: 'cos/test', baseSha: 'a'.repeat(40), baseBranch: 'main', upstreamRepo: 'github.com/upstream/widget', originRepo: 'github.com/fork/widget' },
+  } });
+  const prompt = await buildAgentPrompt(task, {}, '/checkout', null, { agentId: 'agent-test', split: true, providerType: 'cli' });
+  expect(prompt.systemPrompt).toContain('## Deep audit — extended regular audit');
+  expect(prompt.systemPrompt).toContain('.agent-audit-findings-agent-test.json');
+  expect(prompt.systemPrompt).toContain('gh issue list/view/create --repo github.com/upstream/widget');
+  expect(prompt.systemPrompt).toContain('never fall back to the fork');
+  expect(prompt.systemPrompt).toContain('not the deployed fork checkout');
+  expect(prompt.systemPrompt).toContain('Do not manufacture a commit');
+  expect(prompt.systemPrompt.includes('Do not edit tracked files, commit, or open a PR')).toBe(issueOnlyAudit);
+});
+
 describe('CLI review-outcome run id (#16572)', () => {
   // The claim block is generated into the task before the run exists, so the
   // verdict report's agentId is a slot the builder fills at spawn time.

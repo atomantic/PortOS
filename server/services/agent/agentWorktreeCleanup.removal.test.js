@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  cleanupAgentWorktree,
   deleteRemoteBranchAtHeadMock,
   execGitMock,
   findPullRequestForBranchMock,
@@ -13,6 +12,34 @@ import {
   resolveWorktreeDisposition,
   usePrCreationDefaults,
 } from './agentWorktreeCleanup.testFixtures.js';
+
+import { cleanupAgentWorktree } from './agentWorktreeCleanup.js';
+
+const unchangedCleanup = vi.hoisted(() => ({
+  removeWorktree: vi.fn(async () => ({ removed: true })),
+  deleteCompletedLocalBranch: vi.fn(async () => true),
+}));
+vi.mock('../worktree/remove.js', async actual => ({ ...await actual(), ...unchangedCleanup }));
+
+describe('upstream no-change audit retirement', () => {
+  beforeEach(() => vi.clearAllMocks());
+  it('releases only verified unchanged checkout and local branch, never merges or publishes', async () => {
+    const baseSha = 'a'.repeat(40);
+    getAgent.mockReset().mockResolvedValue(mockWorktreeAgent({ contributionExecution: { baseSha, assignedBranch: 'cos/task-abc123', issueOnlyAudit: true }, contributionUnchangedHead: baseSha }));
+    expect(await cleanupAgentWorktree('agent-1', true, { prCreation: 'always', originalTask: { metadata: { contributionExecution: { baseSha, assignedBranch: 'cos/task-abc123', issueOnlyAudit: true } } } })).toEqual([]);
+    expect(unchangedCleanup.removeWorktree).toHaveBeenCalledWith('agent-1', '/mock/workspace', 'cos/task-abc123', { unchangedUpstreamHead: baseSha });
+    expect(unchangedCleanup.deleteCompletedLocalBranch).toHaveBeenCalledWith('/mock/workspace', 'cos/task-abc123', baseSha);
+    expect(removeWorktree).not.toHaveBeenCalled();
+    expect(deleteRemoteBranchAtHeadMock).not.toHaveBeenCalled();
+  });
+  it('keeps unverified or incomplete audit work in place', async () => {
+    const baseSha = 'a'.repeat(40);
+    getAgent.mockReset().mockResolvedValue(mockWorktreeAgent({ contributionExecution: { baseSha, assignedBranch: 'cos/task-abc123', issueOnlyAudit: true }, contributionUnchangedHead: baseSha }));
+    expect(await cleanupAgentWorktree('agent-1', false, { prCreation: 'always' })).toEqual([]);
+    expect(unchangedCleanup.removeWorktree).not.toHaveBeenCalled();
+    expect(unchangedCleanup.deleteCompletedLocalBranch).not.toHaveBeenCalled();
+  });
+});
 
 describe('cleanupAgentWorktree - PR-creation path', () => {
   usePrCreationDefaults();

@@ -16,6 +16,7 @@
  * Unexpected errors propagate to the spawn caller.
  */
 
+import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isStitchEvaluationTask } from '../../lib/stitchEvaluationTypes.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
@@ -60,6 +61,18 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
     const reason = 'This pull request comes from a fork, and this task has no record that PortOS checked its author. Delete this task, then press Resolve & merge or Untrusted:Review for the pull request on the app\'s PRs / MRs tab.';
     await blockTask(task, reason, 'pr-validation-unavailable');
     return onPrepared({ outcome: 'blocked', reason });
+  }
+  // Fork authority must be verified before any scratch or checkout early return.
+  let pinnedForkApp = null;
+  if (task.metadata?.contributionModeAtQueue === 'origin' && task.metadata?.contributionTargetAtQueue) {
+    try {
+      const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+      const app = await getAppById(task.metadata.app);
+      pinnedForkApp = await resolvePinnedForkOperationApp(app, task.metadata);
+    } catch (error) {
+      await blockTask(task, error.message, 'worktree-failed');
+      return onPrepared({ outcome: 'blocked', reason: error.message });
+    }
   }
   if (isPrivateSecurityTask(task) || isStitchEvaluationTask(task)) {
     const { privateSecurityScratchCwd } = await import('../../lib/privateSecuritySandbox.js');
@@ -140,9 +153,19 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
   // pin to resolve the forge behind the workspace's origin (a self-hosted forge
   // on a neutral domain is classified by that pin alone), and reading it twice
   // would be two `getAppById` calls for one record.
-  const resolvedApp = task.metadata?.app
+  const resolvedApp = pinnedForkApp || (task.metadata?.app
     ? await getAppById(task.metadata.app).catch(() => null)
-    : null;
+    : null);
+  if (pinnedForkApp && workspacePath && workspacePath !== pinnedForkApp.repoPath) {
+    try {
+      const app = await getAppById(task.metadata.app);
+      const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+      await resolvePinnedForkOperationApp(app, task.metadata, workspacePath);
+    } catch (error) {
+      await blockTask(task, error.message, 'worktree-failed');
+      return onPrepared({ outcome: 'blocked', reason: error.message });
+    }
+  }
   const resolvedAppName = resolvedApp?.name || null;
 
   // Refuse to run an agent whose app didn't resolve to a usable directory.
@@ -259,7 +282,9 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
     return { outcome: 'blocked', reason };
   }
   const queuedMode = task.metadata?.contributionModeAtQueue;
-  if (queuedMode && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)
+  const issueOnlyAudit = isAuditTaskType(task.metadata?.analysisType) && isTruthyMeta(task.metadata?.fileIssues)
+    && !isPrivateSecurityTask(task);
+  if (queuedMode && (issueOnlyAudit || (!isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)))
     && queuedMode !== (resolvedApp?.contributionMode === 'upstream' ? 'upstream' : 'origin')) {
     const reason = 'Managed app contribution mode changed after queueing. Requeue the task for the intended repository.';
     await blockTask(task, reason, 'worktree-failed');
@@ -269,12 +294,12 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
   let contribution = null;
   if (task.metadata?.contributionModeAtQueue === 'upstream' || task.metadata?.contributionExecution || task.metadata?.contributionFollowUp || resolvedApp?.contributionMode === 'upstream') {
     try {
-      if (resolvedApp?.contributionMode === 'upstream' && !isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)) {
+      if (resolvedApp?.contributionMode === 'upstream' && (issueOnlyAudit || (!isReadOnly && !isTruthyMeta(task.metadata?.noCodeOutput)))) {
         if (task.metadata?.jiraTicketId || task.metadata?.reviewLoopFollowUp || task.metadata?.prRemediationFollowUp || task.metadata?.featureAgentRun) {
           throw new Error('This workflow is not supported in upstream contribution mode. Queue a new contribution or exact PR follow-up.');
         }
         const { prepareContributionTask } = await import('./upstreamContributionDelivery.js');
-        contribution = await prepareContributionTask({ app: resolvedApp, task, sourceWorkspace });
+        contribution = await prepareContributionTask({ app: resolvedApp, task, sourceWorkspace, issueOnlyAudit });
       } else if (resolvedApp?.contributionMode === 'upstream' && !task.metadata?.contributionExecution && !task.metadata?.contributionFollowUp) {
         // A read-only/plan task still reads the originally authorized repository,
         // not the stale issue numbers of a previous fork after reconfiguration.

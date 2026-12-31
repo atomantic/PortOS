@@ -29,7 +29,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
     expectedContributionTarget = candidate.contributionTargetAtQueue;
     claimOptions = { ...claimOptions, target: String(candidate.number) };
   }
-  const { target, issueContext } = claimOptions;
+  const { target, issueContext, expectedIssueUrl } = claimOptions;
   // A manual forge claim is verified by prepareAppIssueClaim below before the
   // task is queued, so the prompt can skip repeating that work. A non-epic
   // title is assumed optimistically; a label-only epic rebuilds the full prompt.
@@ -48,7 +48,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
   };
   checkExpectedTarget(claim);
   if (claim.target && ['github', 'gitlab'].includes(claim.tracker)) {
-    const preflight = await prepareAppIssueClaim(appObj, claim.target, claim.tracker, { includePreflight: true, ...(expectedGithubIssue ? { expectedGithubIssue } : {}), ...(appObj.contributionMode === 'upstream' && issueContext?.url ? { expectedIssueUrl: issueContext.url } : {}), ...(expectedContributionTarget ? { expectedContributionTarget } : {}) });
+    const preflight = await prepareAppIssueClaim(appObj, claim.target, claim.tracker, { includePreflight: true, ...(expectedGithubIssue ? { expectedGithubIssue } : {}), ...((expectedIssueUrl || (appObj.contributionMode === 'upstream' && issueContext?.url)) ? { expectedIssueUrl: expectedIssueUrl || issueContext.url } : {}), ...(expectedContributionTarget ? { expectedContributionTarget } : {}) });
     const epic = preflight?.epic === true;
     if (appObj.contributionMode === 'upstream' && epic) {
       throw new ServerError('Select an individual non-epic upstream issue; PortOS cannot decompose or label upstream issues.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });

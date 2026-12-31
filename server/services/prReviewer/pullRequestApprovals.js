@@ -14,6 +14,7 @@ import { getAppById } from '../apps.js';
 import { isListedPrReviewerAuthor } from '../../lib/prReviewerAuthors.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { githubApiHost } from '../../lib/workTracker.js';
+import { sameGithubPullRequestUrl } from '../../lib/gitForge.js';
 import { replaceByMetadata, getNotifications, removeNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { normalizeEligibilityFacts } from '../modelAbuseGuard.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
@@ -69,13 +70,14 @@ const WORKFLOW_PATH_RE = /^\.github\/workflows\//;
 const touchesWorkflowFiles = (pr) => (Array.isArray(pr?.files) ? pr.files : [])
   .some((file) => WORKFLOW_PATH_RE.test(String(file?.path || '')));
 
-async function approveHeldWorkflowRuns(ctx, pr) {
+async function approveHeldWorkflowRuns(ctx, pr, authorize = async () => true) {
   if (touchesWorkflowFiles(pr)) return 0;
   const runs = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/actions/runs?head_sha=${pr.headRefOid}&status=action_required&per_page=20`), ctx);
   const held = Array.isArray(runs?.workflow_runs) ? runs.workflow_runs : [];
   let approved = 0;
   for (const run of held) {
     if (!Number.isInteger(run?.id)) continue;
+    if (!await authorize()) return false;
     const ok = await runGh(apiArgs(ctx, `repos/${ctx.repoFullName}/actions/runs/${run.id}/approve`, { method: 'POST' }), ctx)
       .then(() => true)
       .catch(() => false);
@@ -150,6 +152,26 @@ export async function eligibilityFactsStillCurrent(ctx, pr, target, appId) {
   return currentIntent === expected.intentFingerprint;
 }
 
+// The durable original grant, not the app's current writable fork alone, owns
+// a pending decision. Ordinary legacy approvals without a URL retain their
+// old behavior, but a known URL mismatch and any unpinned fork fail closed.
+export async function approvalAuthorityStillCurrent(app, ctx, approval, pr = null) {
+  const canonical = `https://${ctx?.host}/${ctx?.repoFullName}/pull/${approval.number}`;
+  if (approval.url && (!sameGithubPullRequestUrl(approval.url, canonical) || (pr && !sameGithubPullRequestUrl(approval.url, pr.url)))) return false;
+  if (!approval.forkAuthority && app?.contributionMode !== 'upstream') {
+    // Re-read the app defaults without adding a fresh-forge gate to ordinary
+    // approvals. The fork path below always requires a fresh topology proof.
+    const current = approval.url && app?.id ? await getAppById(app.id) : app;
+    return Boolean(current && current.contributionMode !== 'upstream');
+  }
+  if (approval.forkAuthority?.contributionModeAtQueue !== 'origin' || !approval.url || !app?.id) return false;
+  const pin = approval.forkAuthority.contributionTargetAtQueue;
+  if (pin?.originRepo?.toLowerCase() !== ctx.repoSpec?.toLowerCase()) return false;
+  const currentApp = await getAppById(app.id, { fresh: true });
+  const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
+  return Boolean(await resolvePinnedForkOperationApp(currentApp, approval.forkAuthority).catch(() => null));
+}
+
 async function keepPendingApproval(app, approval, reason, { patch = {}, ctx = null, pr = null, tracker = null } = {}) {
   const next = { ...approval, ...patch, ticks: (approval.ticks || 0) + 1 };
   if (next.ticks >= MAX_PENDING_APPROVAL_TICKS) {
@@ -158,7 +180,7 @@ async function keepPendingApproval(app, approval, reason, { patch = {}, ctx = nu
     // Hand it over rather than leave an approved-but-unlandable PR unowned.
     // `pr` is null when a forge read (the PR or its diff) failed: there is
     // nothing to decide from, and our own failed read is no reason to hand back.
-    await applyPullRequestHandback({
+    if (pr && await approvalAuthorityStillCurrent(app, ctx, approval, pr)) await applyPullRequestHandback({
       app, ctx, pr, tracker,
       authorLogin: approval.authorLogin,
       reason: `PortOS stopped polling because ${reason}`,
@@ -171,7 +193,16 @@ async function keepPendingApproval(app, approval, reason, { patch = {}, ctx = nu
 
 async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedger }) {
   const tracker = { ledger: [...initialHandbackLedger], written: new Map() };
+  const authorityChanged = async () => {
+    if (approval.autoMergeEnabled === true) {
+      if (!approval.autoMergeRevocationFailed) await notifyPendingApproval(app, approval,
+        'The original repository authority is no longer current. PortOS cannot safely revoke the armed auto-merge; check the original pull request.');
+      return { remainingEntry: { ...approval, autoMergeRevocationFailed: true }, drop: null, tracker };
+    }
+    return { remainingEntry: null, drop: { number: approval.number, reason: 'its original repository authority changed' }, tracker };
+  };
   try {
+    if (!await approvalAuthorityStillCurrent(app, ctx, approval)) return authorityChanged();
     const pr = await readPullRequestGuarded(ctx, approval.number);
     if (!pr || pr.number !== approval.number || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)) {
       // An unreadable or malformed receipt cannot establish that a legacy
@@ -187,11 +218,13 @@ async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedg
       const remainingEntry = await keepPendingApproval(app, approval, 'it could not be read from GitHub', { tracker });
       return { remainingEntry, drop: null, tracker };
     }
+    if (!await approvalAuthorityStillCurrent(app, ctx, approval, pr)) return authorityChanged();
     if (pr.state !== 'OPEN') return { remainingEntry: null, drop: null, tracker };
     // Upgrade old queues before any further wait/action: GitHub auto-merge
     // would otherwise bypass the current content and security-model gates.
     let currentApproval = approval;
     if (currentApproval.autoMergeEnabled) {
+      if (!await approvalAuthorityStillCurrent(app, ctx, currentApproval, pr)) return authorityChanged();
       const disabled = await runGh(['pr', 'merge', String(pr.number), '--repo', ctx.repoSpec, '--disable-auto'], ctx)
         .then(() => true, () => false);
       if (!disabled) {
@@ -246,7 +279,8 @@ async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedg
     }
     const outcome = await advanceApprovedPullRequest({
       app, ctx, pr, approval: currentApproval, handbacks: tracker, source: 'queued',
-      recheck: async () => await assessment.stillCurrent()
+      recheck: async () => await approvalAuthorityStillCurrent(app, ctx, currentApproval, pr)
+        && await assessment.stillCurrent()
         && (!currentApproval.eligibilityFacts?.operatorListedAuthor || await eligibilityFactsStillCurrent(ctx, pr, currentApproval, app.id)),
     });
     if (outcome.kind === 'hold') {
@@ -364,7 +398,10 @@ const DROPPED = Object.freeze({ kind: 'dropped' });
  * failed; `handedBack` says whether anyone took it) | `dropped` | `hold`
  * (`approval` is the entry to keep polling, `reason` why it is waiting).
  */
-export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handbacks, recheck, source }) {
+export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handbacks, recheck: verifyContent, source }) {
+  const verifyAuthority = () => approvalAuthorityStillCurrent(app, ctx, approval, pr);
+  const recheck = async () => await verifyAuthority() && await verifyContent();
+  if (!await verifyAuthority()) return DROPPED;
   const policy = APPROVAL_LANDING[source];
   // `held` parks the approval as-is; `hold` first re-guards it when a stale
   // approval must drop; `refused` answers a failed pre-mutation recheck.
@@ -382,9 +419,8 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   }
   const listedAuthor = approval.eligibilityFacts?.operatorListedAuthor === true;
   const releaseHeldRuns = async () => {
-    if (listedAuthor && !await recheck()) return false;
-    await approveHeldWorkflowRuns(ctx, pr);
-    return true;
+    if (!await verifyAuthority() || (listedAuthor && !await recheck())) return false;
+    return await approveHeldWorkflowRuns(ctx, pr, verifyAuthority) !== false;
   };
   if (policy.releaseHeldRuns === 'after-approve' && !await releaseHeldRuns()) return DROPPED;
   const mutationKey = repoMutationKey(app, ctx);
@@ -404,6 +440,7 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   const checkRollup = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [];
   const checks = classifyChecks(checkRollup);
   if (checks === 'failed') {
+    if (!await verifyAuthority()) return DROPPED;
     await notifyPendingApproval(app, approval, policy.ciFailedNotice);
     // Dropped from the poll list, so this is the PR's last owner-less moment.
     const handback = await applyPullRequestHandback({
@@ -437,6 +474,15 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   if ((checks === 'green' || maySkipEmptyChecks) && pr.mergeable === 'MERGEABLE') {
     const mergeOutcome = await serializeRepoMutation(async () => {
       if (!await recheck()) return refused('CI or mergeability did not settle', ciHold);
+      if (app.contributionMode === 'upstream') {
+        // Never let a ref change turn a fork review into an upstream merge.
+        const { resolveAppContributionTarget } = await import('../managedAppRepositories.js');
+        const currentApp = await getAppById(app.id);
+        const topology = await resolveAppContributionTarget(currentApp).catch(() => null);
+        if (!topology || topology.origin.repoSpec.toLowerCase() !== ctx.repoSpec.toLowerCase()) {
+          return refused('the verified writable fork changed', ciHold);
+        }
+      }
       if (repairingHead) {
         // Re-read all review discussions immediately before the standard,
         // remote-only merge. A stale/outdated unresolved thread is still open.
@@ -486,10 +532,17 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
           return queued ? { kind: 'repair-refresh' } : held('the safe base refresh could not be queued', ciHold);
         }
         if (latest.mergeStateStatus !== 'CLEAN') return held('the current merge readiness has not settled', ciHold);
+        if (!await verifyAuthority()) return refused('the original repository authority changed', ciHold);
         await mergeGithubPullRequest({ number: pr.number, headSha: pr.headRefOid }, { repoSpec: ctx.repoSpec, cwd: ctx.cwd, env: ctx.env, method: 'merge', deleteBranch: false }).catch(() => null);
         const receipt = await readPullRequestGuarded(ctx, pr.number);
         if (receipt?.state === 'MERGED' && receipt.headRefOid === pr.headRefOid) return { kind: 'merged' };
         return held('GitHub has not confirmed the exact-head merge', ciHold);
+      }
+      if (app.contributionMode === 'upstream') {
+        if (!await verifyAuthority()) return refused('the original repository authority changed', ciHold);
+        const merged = await mergeGithubPullRequest({ number: pr.number, headSha: approval.headSha },
+          { repoSpec: ctx.repoSpec, cwd: ctx.cwd, env: ctx.env, method: 'merge', deleteBranch: false }).catch(() => null);
+        return merged?.ok ? { kind: 'merged' } : null;
       }
       const merged = await mergePR(app.repoPath, approval.number, { expectedHeadSha: approval.headSha, forgeAccount: app.forgeAccount || null }).catch(() => ({ success: false }));
       if (merged.success) return { kind: 'merged' };

@@ -64,6 +64,13 @@ vi.mock('../prRemediationFollowUp.js', () => ({
   spawnPrRemediationFollowUp: (...args) => spawnPrRemediationFollowUpMock(...args),
 }));
 
+const resolveAppContributionTargetMock = vi.fn();
+const resolvePinnedForkOperationAppMock = vi.fn();
+vi.mock('../managedAppRepositories.js', () => ({
+  resolveAppContributionTarget: (...args) => resolveAppContributionTargetMock(...args),
+  resolvePinnedForkOperationApp: (...args) => resolvePinnedForkOperationAppMock(...args),
+}));
+
 const apps = new Map();
 vi.mock('../apps.js', () => ({
   getActiveApps: vi.fn(async () => [...apps.values()]),
@@ -1773,6 +1780,75 @@ describe('forge write failures on a fresh review', () => {
     expect(spawnPrRemediationFollowUpMock).not.toHaveBeenCalled();
     expect(apps.get(APP.id).issueWatcherState?.prHandbacks ?? []).toEqual([]);
     expect(mergePrMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('pending fork review authority', () => {
+  const original = 'github.com/o/r';
+  const pin = { contributionModeAtQueue: 'origin', contributionTargetAtQueue: {
+    originRepo: original, upstreamRepo: 'github.com/upstream/r', originId: 1, upstreamId: 2, originBranch: 'main', baseBranch: 'main',
+  } };
+  const currentFork = { role: 'origin', forge: 'github', host: 'github.com', repoSpec: original, fullName: 'o/r' };
+  const approval = (patch = {}) => ({
+    number: 7, headSha: pullRequest().headRefOid, contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF),
+    url: pullRequest().url, ciPolicy: 'required', rebaseRequired: true, ...patch,
+  });
+  const mutating = args => args.includes('PUT') || args.includes('POST') || args.includes('--disable-auto');
+  const assertNoForgeMutation = () => {
+    expect(execGhMock.mock.calls.filter(([args]) => mutating(args))).toEqual([]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(spawnPrRemediationFollowUpMock).not.toHaveBeenCalled();
+  };
+  it.each([false, true])('does not rebase or disable auto-merge on a different same-number, same-fingerprint PR (armed=%s)', async armed => {
+    const old = approval({ url: 'https://github.com/o/old-fork/pull/7', autoMergeEnabled: armed });
+    getOriginInfoMock.mockResolvedValue({ host: 'github.com', fullName: 'o/new-fork' });
+    apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [old] } });
+    const newPr = pullRequest({ url: 'https://github.com/o/new-fork/pull/7' });
+    expect(screenedPullRequestFingerprint(newPr, DIFF)).toBe(old.contentFingerprint);
+    installDefaultGhMock({ pr: newPr, heldRuns: [{ id: 55 }] });
+    await sweepPendingApprovals();
+    assertNoForgeMutation();
+    expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual(armed
+      ? [expect.objectContaining({ ...old, autoMergeRevocationFailed: true })] : []);
+  });
+
+  it('does not release held CI on a contribution app without a trustworthy original fork grant', async () => {
+    resolveAppContributionTargetMock.mockResolvedValue({ origin: currentFork });
+    apps.set(APP.id, { ...APP, contributionMode: 'upstream', issueWatcherState: { approvedPullRequests: [approval({ rebaseRequired: false })] } });
+    installDefaultGhMock({ pr: pullRequest({ statusCheckRollup: [] }), heldRuns: [{ id: 55 }] });
+    await sweepPendingApprovals();
+    assertNoForgeMutation();
+    expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
+  });
+
+  it('fails closed on a recreated fork even if its URL, number, head and content match', async () => {
+    resolveAppContributionTargetMock.mockResolvedValue({ origin: currentFork });
+    resolvePinnedForkOperationAppMock.mockRejectedValue(new Error('repository identity changed'));
+    apps.set(APP.id, { ...APP, contributionMode: 'upstream', issueWatcherState: { approvedPullRequests: [approval({ forkAuthority: pin })] } });
+    installDefaultGhMock();
+    await sweepPendingApprovals();
+    expect(resolvePinnedForkOperationAppMock).toHaveBeenCalledWith(expect.objectContaining({ contributionMode: 'upstream' }), pin);
+    assertNoForgeMutation();
+    expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
+  });
+
+  it('persists the original fork grant with a fresh approval while awaiting CI', async () => {
+    const selected = { ...APP, contributionMode: 'upstream' };
+    apps.set(APP.id, selected);
+    resolveAppContributionTargetMock.mockResolvedValue({ origin: currentFork });
+    resolvePinnedForkOperationAppMock.mockResolvedValue({ ...selected, contributionMode: 'origin' });
+    installDefaultGhMock({ pr: pullRequest({ statusCheckRollup: [{ status: 'IN_PROGRESS' }] }) });
+    const taskMetadata = { issueWatcher: { repoFullName: 'o/r', issueComments: [], forkAuthority: pin, pullRequests: [{
+      number: 7, headSha: pullRequest().headRefOid, contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF),
+      authorLogin: 'contributor',
+    }] } };
+    const result = await processTaskOutput({ appId: APP.id, success: true, task: { metadata: taskMetadata }, payload: {
+      issueComments: [], pullRequests: [{ number: 7, headSha: pullRequest().headRefOid, verdict: 'approve', summary: 'Reviewed.', findings: [], rebaseRequired: false, ciPolicy: 'required' }],
+    } });
+    expect(result).toMatchObject({ reviewed: 1, merged: 0 });
+    expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([
+      expect.objectContaining({ url: pullRequest().url, forkAuthority: pin }),
+    ]);
   });
 });
 

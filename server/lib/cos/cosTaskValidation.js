@@ -420,6 +420,8 @@ export const slashdoTaskSchema = createCosTaskSchema
   .extend({
     command: z.string().min(1),
     app: z.string().min(1),
+    repositoryScope: z.enum(['origin', 'upstream']).optional(),
+    expectedIssueUrl: z.string().url().max(2048).optional(),
     target: z.preprocess(emptyToUndefined, z.string().trim().max(80).optional()),
     // Content already fetched by the managed-app Issues tab for a manually
     // targeted forge claim. `buildClaimWorkTask` embeds it in the agent prompt;
@@ -443,7 +445,8 @@ export const slashdoTaskSchema = createCosTaskSchema
 // from that scheduled task's own stages, so review settings sent there would be
 // a request the server accepts and nothing applies.
 export const pullRequestProviderOverrideSchema = createCosTaskSchema
-  .pick({ model: true, provider: true, effort: true });
+  .pick({ model: true, provider: true, effort: true })
+  .extend({ expectedPullRequestUrl: z.string().url().max(2048).optional() });
 
 // …and the body of `/resolve` and `/do-review`, the two actions PortOS composes
 // itself: the same provider pin plus this run's review settings.
@@ -472,6 +475,7 @@ export const pullRequestRepairProposalSchema = pullRequestProviderOverrideSchema
 
 // Apply only the server-held proposal; never accept uploaded patch contents.
 export const pullRequestRepairApplySchema = z.object({
+  expectedPullRequestUrl: z.string().url().max(2048).optional(),
   proposalId: z.string().uuid(),
   digest: z.string().length(64).regex(/^[a-f0-9]+$/),
   expectedHeadSha: z.string().length(40).regex(/^[a-f0-9]+$/i).toLowerCase(),

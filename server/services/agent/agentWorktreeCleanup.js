@@ -160,7 +160,7 @@ async function worktreeCleanupContext(agentId, options) {
     ...normalized,
     ...holds,
     ...(normalized.originalTask?.metadata?.prCompletion === PR_COMPLETIONS.DRAFT ? { prCompletion: PR_COMPLETIONS.LEAVE_OPEN, skipMerge: true } : {}),
-    isWorktree: true, agentId, sourceWorkspace, worktreeBranch, claimBranches,
+    isWorktree: true, agentId, sourceWorkspace, worktreeBranch, claimBranches, agentState,
     discardWorktree: isTruthyMeta(normalized.originalTask?.metadata?.discardWorktree),
     worktreePath: metadata.workspacePath || join(PATHS.worktrees, agentId),
     publishedPrUrl: metadata.publishedPrUrl, handedOffPrUrl: metadata.handedOffPrUrl,
@@ -204,6 +204,17 @@ async function runCleanupAgentWorktree(agentId, success, options = {}) {
   const context = await worktreeCleanupContext(agentId, options);
   if (context.agentState?.metadata?.contributionExecution || options.originalTask?.metadata?.contributionExecution) {
     const receipt = context.agentState?.metadata?.contributionPullRequest;
+    const pin = context.agentState?.metadata?.contributionExecution;
+    if (success && context.isWorktree && pin?.baseSha && pin.assignedBranch === context.worktreeBranch
+      && context.agentState?.metadata?.contributionUnchangedHead === pin.baseSha) {
+      // The server proved the assigned checkout contained no new commits.
+      // Reuse exact-head, non-forced removal, then retire only the unchanged local ref.
+      const { removeWorktree, deleteCompletedLocalBranch } = await import('../worktree/remove.js');
+      const removed = await removeWorktree(agentId, context.sourceWorkspace, context.worktreeBranch, { unchangedUpstreamHead: pin.baseSha }).catch(() => null);
+      if (!removed?.removed) return ['Unchanged upstream audit checkout retained because its clean identity could not be verified.'];
+      const retired = await deleteCompletedLocalBranch(context.sourceWorkspace, context.worktreeBranch, pin.baseSha).catch(() => false);
+      return retired ? [] : ['Unchanged upstream audit branch retained; checkout released.'];
+    }
     if (success && context.isWorktree && receipt?.headSha && receipt.branch === context.worktreeBranch) {
       // Exact published head permits removal of the clean checkout only, not its branch.
       const { removeWorktree } = await import('../worktree/remove.js');

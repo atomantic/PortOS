@@ -10,6 +10,7 @@ import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { ensureDir, PATHS, writeFileGuarded } from '../../lib/fileUtils.js';
 import { repoIssueUrlBase, resolveRepoForgeTarget } from '../../lib/workTracker.js';
+import { getAppById } from '../apps.js';
 import { resolveAppForgeTarget } from '../managedAppWorkTracker.js';
 import { captureAuditSourceEvidence } from '../../lib/auditSourceEvidence.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
@@ -362,9 +363,12 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
   });
   const claimFlowTask = isClaimFlowTask(task);
   const [forgeTarget, primaryCheckoutBaseline, auditSourceEvidence] = await Promise.all([
-    resolvedApp
-      ? resolveAppForgeTarget(resolvedApp, { repoPath: workspacePath, ...(claimFlowTask && resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }).then(r => r.target)
-      : resolveRepoForgeTarget(workspacePath),
+    task.metadata?.contributionExecution
+      ? import('./upstreamContributionDelivery.js').then(async ({ verifyQueuedContributionTarget }) =>
+        verifyQueuedContributionTarget(await getAppById(task.metadata.app), task.metadata, workspacePath)).then(target => target.upstream)
+      : resolvedApp
+        ? resolveAppForgeTarget(resolvedApp, { repoPath: workspacePath, ...(claimFlowTask && resolvedApp.contributionMode === 'upstream' ? { purpose: 'issue' } : {}) }).then(r => r.target)
+        : resolveRepoForgeTarget(workspacePath),
     sourceWorkspace ? capturePrimaryCheckoutState(sourceWorkspace) : null,
     isAuditTaskType(resolveTaskHookType(task)) ? captureAuditSourceEvidence(workspacePath) : null,
   ]);

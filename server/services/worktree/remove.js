@@ -461,6 +461,8 @@ async function cleanupWorktreeBranch(sourceWorkspace, branchName, {
  * @param {boolean} [options.merge] - attempt to merge the branch back first
  * @param {string} [options.publishedPrHead] - exact head a caller verified on
  *   this branch's open same-repository PR. Release only the clean checkout.
+ * @param {string} [options.unchangedUpstreamHead] - exact clean contribution
+ *   baseline verified by server; release checkout only, no merge or publication.
  * @param {boolean} [options.preserveLockfiles] - keep a lockfile-only change (a
  *   `dependency-updates` deliverable) instead of discarding it as install churn
  * @param {boolean} [options.discardDirt] - remove even when the tree is dirty.
@@ -476,8 +478,9 @@ export async function removeWorktree(agentId, sourceWorkspace, branchName, optio
     branchName, holderPath: join(WORKTREES_DIR, agentId), sourceWorkspace,
     agents: await readClaimOwnershipAgents().catch(() => null), ignoreIds: [agentId],
   });
-  const removalOptions = options.publishedPrHead
-    ? { ...options, merge: false, discardDirt: false, preserveLockfiles: true }
+  const exactCheckoutHead = options.publishedPrHead || options.unchangedUpstreamHead;
+  const removalOptions = exactCheckoutHead
+    ? { ...options, publishedPrHead: exactCheckoutHead, merge: false, discardDirt: false, preserveLockfiles: true }
     : options;
   return withGitMutationLifetime(() => removeWorktreeNow(agentId, sourceWorkspace, branchName, removalOptions, ownershipHold));
 }

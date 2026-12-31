@@ -43,6 +43,8 @@ import {
   getManagedAppRepositorySources,
   resolveManagedAppIssueTarget,
   resolveAppContributionTarget,
+  pinAppForkOperation,
+  resolvePinnedForkOperationApp,
   resetRepositoryMetadataCache,
   resolveRepositoryTopology,
   syncManagedAppFork,
@@ -137,6 +139,22 @@ describe('managed app repository topology', () => {
       expect(mock.execGh).toHaveBeenCalledWith(expect.arrayContaining(['api', 'repos/example-owner/example-app']), 60000,
         expect.objectContaining({ cwd: REPO, env: expect.objectContaining({ GH_HOST: 'github.com' }) }));
       expect(mock.readRemoteUrl).not.toHaveBeenCalled();
+    });
+
+    it('pins explicit fork authority without changing the app default, and fails closed on identity drift', async () => {
+      const pin = await pinAppForkOperation(selected);
+      expect(pin).toEqual({ contributionModeAtQueue: 'origin', contributionTargetAtQueue: {
+        originRepo: 'github.com/example-owner/example-app',
+        upstreamRepo: 'github.com/example-org/canonical',
+        originId: 101, upstreamId: 202, baseBranch: 'stable', originBranch: 'fork-default',
+      } });
+      expect(await resolvePinnedForkOperationApp(selected, pin)).toMatchObject({ contributionMode: 'origin' });
+      expect(selected.contributionMode).toBe('upstream');
+      await expect(resolvePinnedForkOperationApp(selected, { ...pin, contributionAuthorityConflict: true }))
+        .rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_UNVERIFIED' });
+      mock.execGh.mockResolvedValue(JSON.stringify({ ...metadata, id: 102 }));
+      await expect(resolvePinnedForkOperationApp(selected, pin))
+        .rejects.toMatchObject({ code: 'CONTRIBUTION_TARGET_CHANGED' });
     });
 
     it.each([
