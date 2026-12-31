@@ -9,7 +9,7 @@ export const DEVELOPMENT_ACTIVE_STATUSES = new Set(['pending', 'queued', 'runnin
 export function developmentWorkIdentity(task) {
   const m = { ...task, ...task?.metadata };
   const app = m.app || m.appId || m.taskApp;
-  const url = m.reviewLoopPRUrl || m.prUrl;
+  const url = m.contributionFollowUp?.url || m.reviewLoopPRUrl || m.prUrl;
   if (typeof url === 'string') {
     const match = url.match(/^https?:\/\/([^/]+)\/(.+?)\/(?:pull|merge_requests|-\/merge_requests)\/(\d+)(?:[/?#]|$)/);
     if (match) return { app, key: `${match[1]}/${match[2]}/pr/${match[3]}`.toLowerCase(), kind: 'pr' };
