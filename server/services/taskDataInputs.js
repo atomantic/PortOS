@@ -7,6 +7,7 @@
  */
 
 import { readdir } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { join, relative } from 'node:path';
 import { safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
@@ -14,7 +15,7 @@ import { scrubSecretTokens } from '../lib/secretText.js';
 import { DISPATCH_HINT_READING_GUIDANCE } from '../lib/dispatchLabels.js';
 import { TASK_DATA_INPUT_DEFINITIONS } from '../lib/taskDataInputCatalog.js';
 import { githubApiHost } from '../lib/workTracker.js';
-import { resolveAppWorkTracker } from './managedAppWorkTracker.js';
+import { resolveAppForgeTarget, resolveAppWorkTracker } from './managedAppWorkTracker.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { isAuditTaskType, normalizeAuditTaskType } from '../lib/auditCatalog.js';
 import { MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD } from '../lib/auditDomains.js';
@@ -180,12 +181,12 @@ function failedList(cli, result, key) {
   return { ok: false, [key]: [], error: failedRead(cli, result), wait: result.wait === true };
 }
 
-export async function listForgeOpenIssues({ cli, cwd, env, exec = runForgeCli } = {}) {
+export async function listForgeOpenIssues({ cli, cwd, env, repoSpec, exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, issues: [] };
   const args = cli === 'glab'
     ? ['issue', 'list', '-P', String(GLAB_PAGE_LIMIT)]
     : ['issue', 'list', '--state', 'open', '--limit', String(GH_LIST_LIMIT), '--json', 'number,title,state,url,labels'];
-  const result = await exec(cli, args, { cwd, env });
+  const result = await exec(cli, [...args, ...(cli === 'gh' && repoSpec ? ['--repo', repoSpec] : [])], { cwd, env });
   if (result.code !== 0 || !result.stdout.trim()) return failedList(cli, result, 'issues');
   const parsed = safeJSONParse(result.stdout, null, { logError: false });
   if (!Array.isArray(parsed)) return failedList(cli, result, 'issues');
@@ -205,7 +206,7 @@ export async function listForgeOpenIssues({ cli, cwd, env, exec = runForgeCli } 
   };
 }
 
-export async function listForgePullRequests({ cli, cwd, env, state = 'open', exec = runForgeCli } = {}) {
+export async function listForgePullRequests({ cli, cwd, env, repoSpec, state = 'open', exec = runForgeCli } = {}) {
   if (!cwd || (cli !== 'gh' && cli !== 'glab')) return { ok: false, items: [] };
   const closed = state === 'closed-unmerged';
   const closedLimit = closed ? 20 : (cli === 'glab' ? GLAB_PAGE_LIMIT : GH_LIST_LIMIT);
@@ -217,7 +218,7 @@ export async function listForgePullRequests({ cli, cwd, env, state = 'open', exe
         '--limit', String(closedLimit),
         '--json', 'number,title,author,url,isDraft,headRefName,baseRefName,labels,closedAt'
       ];
-  const result = await exec(cli, args, { cwd, env });
+  const result = await exec(cli, [...args, ...(cli === 'gh' && repoSpec ? ['--repo', repoSpec] : [])], { cwd, env });
   if (result.code !== 0 || !result.stdout.trim()) return failedList(cli, result, 'items');
   const parsed = safeJSONParse(result.stdout, null, { logError: false });
   if (!Array.isArray(parsed)) return failedList(cli, result, 'items');
@@ -242,9 +243,22 @@ function forgeUnavailable(label, forge, result) {
   return unavailableMessage(label, reason);
 }
 
-export async function resolveForgeContext(app, deps) {
+export async function resolveForgeContext(app, deps, taskMetadata = {}) {
   if (!app?.repoPath) return null;
-  const tracker = await deps.resolveTracker(app);
+  // Honor an explicitly pinned fork-only action without silently selecting a
+  // different repository when a queued upstream action's configuration changes.
+  const upstream = app.contributionMode === 'upstream' && taskMetadata.contributionModeAtQueue !== 'origin';
+  if (taskMetadata.contributionModeAtQueue === 'upstream' && !upstream) return null;
+  let target = null;
+  if (upstream) {
+    const resolved = await (deps.resolveForgeTarget || resolveAppForgeTarget)(app, { purpose: 'issue' });
+    target = resolved?.target;
+    if (resolved?.tracker !== 'github' || target?.forge !== 'github' || target.contributionMode !== 'upstream'
+      || !target.repoSpec || !target.apiHost || target.contributionTargetAtQueue?.upstreamRepo !== target.repoSpec
+      || (taskMetadata.contributionTargetAtQueue && !isDeepStrictEqual(taskMetadata.contributionTargetAtQueue, target.contributionTargetAtQueue))) return null;
+  }
+  const tracker = target ? { forge: 'gh', host: target.apiHost }
+    : await deps.resolveTracker(app.contributionMode === 'upstream' ? { ...app, contributionMode: 'origin' } : app);
   if (tracker?.forge !== 'gh' && tracker?.forge !== 'glab') return null;
 
   const env = { ...deps.environment };
@@ -263,7 +277,7 @@ export async function resolveForgeContext(app, deps) {
     }
     Object.assign(env, await deps.resolveTokenEnv(app.repoPath, { timeoutMs: TOKEN_TIMEOUT_MS, forgeAccount: app.forgeAccount ?? null }));
   }
-  return { cli: tracker.forge, env, host: tracker.host };
+  return { cli: tracker.forge, env, host: tracker.host, ...(target ? { repoSpec: target.repoSpec, contributionTarget: target.contributionTargetAtQueue } : {}) };
 }
 
 /**
@@ -310,8 +324,9 @@ const INPUT_LOADERS = {
             ?? (claimTask ? 'self' : 'any'),
           issueExcludeLabels: taskMetadata.issueExcludeLabels,
           excludeNonActionableLabels: claimTask,
+          ...(forge.contributionTarget ? { expectedContributionTarget: forge.contributionTarget } : {}),
         }, forge.env)
-      : await deps.listIssues({ cli: forge.cli, cwd: app.repoPath, env: forge.env });
+      : await deps.listIssues({ cli: forge.cli, cwd: app.repoPath, env: forge.env, ...(forge.repoSpec ? { repoSpec: forge.repoSpec } : {}) });
     return result.ok
       ? renderForgeItems(
           // Human-gated work is never a scheduled agent input. Keep the raw
@@ -332,7 +347,7 @@ const INPUT_LOADERS = {
   },
   'open-pull-requests': async ({ app, deps, forge }) => {
     if (!forge) return unavailableMessage('Open pull requests', 'repository forge is unavailable');
-    const result = await deps.listPullRequests({ cli: forge.cli, cwd: app.repoPath, env: forge.env, state: 'open' });
+    const result = await deps.listPullRequests({ cli: forge.cli, cwd: app.repoPath, env: forge.env, ...(forge.repoSpec ? { repoSpec: forge.repoSpec } : {}), state: 'open' });
     return result.ok
       ? renderForgeItems(result.items, { emptyMessage: 'No open pull requests.' }) + (result.truncated ? TRUNCATION_NOTICE : '')
       : forgeUnavailable('Open pull requests', forge, result);
@@ -369,7 +384,7 @@ const INPUT_LOADERS = {
   },
   'closed-unmerged-pull-requests': async ({ app, deps, forge }) => {
     if (!forge) return unavailableMessage('Closed unmerged pull requests', 'repository forge is unavailable');
-    const result = await deps.listPullRequests({ cli: forge.cli, cwd: app.repoPath, env: forge.env, state: 'closed-unmerged' });
+    const result = await deps.listPullRequests({ cli: forge.cli, cwd: app.repoPath, env: forge.env, ...(forge.repoSpec ? { repoSpec: forge.repoSpec } : {}), state: 'closed-unmerged' });
     return result.ok
       ? renderForgeItems(result.items, { emptyMessage: 'No recently closed unmerged pull requests.' })
       : forgeUnavailable('Closed unmerged pull requests', forge, result);
@@ -384,6 +399,7 @@ export async function resolveTaskDataInputs(inputIds, { app, taskMetadata = {}, 
   const deps = {
     findFiles: findNamedFiles,
     resolveTracker: resolveAppWorkTracker,
+    resolveForgeTarget: resolveAppForgeTarget,
     resolveTokenEnv: resolveForgeTokenEnv,
     listIssues: listForgeOpenIssues,
     listConfiguredIssues: async (...args) => {
@@ -402,20 +418,26 @@ export async function resolveTaskDataInputs(inputIds, { app, taskMetadata = {}, 
     environment: process.env,
     ...dependencies,
   };
-  const needsForge = selected.some((id) => id.includes('issues') || id.includes('pull-requests'));
+  const needsLaneHealth = selected.includes('lane-health') && isAuditTaskType(taskType);
+  const contribution = app?.contributionMode === 'upstream' || taskMetadata.contributionModeAtQueue === 'upstream';
+  const needsForge = selected.some((id) => id.includes('issues') || id.includes('pull-requests'))
+    || (contribution && needsLaneHealth);
   const forge = needsForge
-    ? await resolveForgeContext(app, deps).catch(() => null)
+    ? await resolveForgeContext(app, deps, taskMetadata).catch(() => null)
     : null;
 
+  const inputApp = app?.contributionMode === 'upstream' && taskMetadata.contributionModeAtQueue === 'origin' ? { ...app, contributionMode: 'origin' } : app;
   // Reuse the selected lane-health input. Slice history alone stays a local read.
-  const laneHealth = selected.includes('lane-health') && isAuditTaskType(taskType)
-    ? Promise.resolve().then(() => deps.collectLaneHealth(app, { ...(needsForge ? { forge } : {}), taskType, deps })).catch(() => ({ ok: false }))
+  const laneHealth = needsLaneHealth
+    ? contribution && !forge
+      ? Promise.resolve({ ok: false, reason: 'forge-unavailable' })
+      : Promise.resolve().then(() => deps.collectLaneHealth(inputApp, { ...(needsForge ? { forge } : {}), taskType, deps })).catch(() => ({ ok: false }))
     : null;
   const sections = await Promise.all(selected.map(async (id) => {
     const definition = definitions.get(id);
     const loader = INPUT_LOADERS[id];
     if (!definition || !loader) return null;
-    const content = await loader({ app, deps, forge, laneHealth, taskMetadata, taskType }).catch(() => unavailableMessage(definition.label));
+    const content = await loader({ app: inputApp, deps, forge, laneHealth, taskMetadata, taskType }).catch(() => unavailableMessage(definition.label));
     return { id, label: definition.label, content };
   }));
   return sections.filter(Boolean);

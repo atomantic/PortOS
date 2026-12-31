@@ -154,6 +154,41 @@ describe('taskDataInputs', () => {
     }));
   });
 
+  it('fails closed for a changed or missing upstream target without fetching fork issue or lane data', async () => {
+    const app = { ...APP, contributionMode: 'upstream' };
+    const pin = { originId: 1, upstreamId: 2, originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/canonical/widget', baseBranch: 'main' };
+    const resolved = { tracker: 'github', target: { forge: 'github', apiHost: 'github.com', repoSpec: pin.upstreamRepo, contributionMode: 'upstream', contributionTargetAtQueue: pin } };
+    const dependencies = {
+      resolveForgeTarget: vi.fn().mockResolvedValue(resolved),
+      resolveTracker: vi.fn().mockResolvedValue({ forge: 'gh', host: 'github.com' }),
+      resolveTokenEnv: vi.fn().mockResolvedValue({}),
+      listIssues: vi.fn().mockResolvedValue({ ok: true, issues: [] }),
+      listConfiguredIssues: vi.fn().mockResolvedValue({ ok: true, issues: [] }),
+      collectLaneHealth: vi.fn().mockResolvedValue({ ok: false, reason: 'forge-unavailable' }),
+    };
+    const taskMetadata = { contributionModeAtQueue: 'upstream', contributionTargetAtQueue: pin, issueExcludeLabels: ['manual'] };
+    await resolveTaskDataInputs(['open-issues'], { app, taskMetadata, taskType: 'security', dependencies });
+    expect(dependencies.listConfiguredIssues).toHaveBeenCalledWith('gh', app, expect.objectContaining({ expectedContributionTarget: pin }), expect.any(Object));
+    dependencies.listConfiguredIssues.mockClear();
+    const options = { app, taskMetadata, taskType: 'security', dependencies };
+    const query = () => resolveTaskDataInputs(['open-issues', 'lane-health'], options);
+    dependencies.resolveForgeTarget.mockResolvedValueOnce({ ...resolved, target: { ...resolved.target, contributionTargetAtQueue: { ...pin, upstreamId: 3 } } });
+    expect((await query()).every(({ content }) => content.includes('could not be preloaded'))).toBe(true);
+    dependencies.resolveForgeTarget.mockRejectedValueOnce(new Error('Cannot verify fork topology'));
+    expect((await query()).every(({ content }) => content.includes('could not be preloaded'))).toBe(true);
+    const laneOnly = await resolveTaskDataInputs(['lane-health'], { ...options, app: { ...app, contributionMode: 'origin' } });
+    expect(laneOnly[0].content).toContain('could not be preloaded');
+    expect(dependencies.listIssues).not.toHaveBeenCalled();
+    expect(dependencies.listConfiguredIssues).not.toHaveBeenCalled();
+    expect(dependencies.collectLaneHealth).not.toHaveBeenCalled();
+    expect(dependencies.resolveTracker).not.toHaveBeenCalled();
+
+    // Explicit fork-only action still reads the fork, not the canonical source.
+    await resolveTaskDataInputs(['open-issues'], { app, taskMetadata: { contributionModeAtQueue: 'origin' }, dependencies });
+    expect(dependencies.resolveTracker).toHaveBeenCalledWith({ ...app, contributionMode: 'origin' });
+    expect(dependencies.listIssues.mock.calls[0][0]).not.toHaveProperty('repoSpec');
+  });
+
   it('preserves failed versus legitimately empty tracker reads', async () => {
     const common = {
       app: APP,

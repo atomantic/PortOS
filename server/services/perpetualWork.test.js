@@ -1484,6 +1484,15 @@ describe('verified upstream claim detection', () => {
     expect(prCall[1].join(' ')).toContain('friend');
     expect(prCall[1].join(' ')).toContain('widget');
   });
+  it('does not switch the configured issue preload to a different verified upstream', async () => {
+    const origin = { repoSpec: 'github.com/acme/widget', repositoryId: 1 };
+    resolveContribution.mockResolvedValueOnce({ origin, upstream: { ...upstream, repositoryId: 3 } });
+    const out = await listConfiguredForgeIssues('gh', app, {
+      issueAuthorFilter: 'any', expectedContributionTarget: { originRepo: origin.repoSpec, originId: 1, upstreamRepo: upstream.repoSpec, upstreamId: 2, baseBranch: 'main' },
+    });
+    expect(out).toMatchObject({ ok: false, issues: [], error: 'Verified upstream contribution target changed' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
   it('returns a transient hold without querying either repository if upstream verification fails', async () => {
     resolveContribution.mockRejectedValueOnce(new Error('unverified'));
     expect(await detectGithubIssues(app, { issueAuthorFilter: 'any' })).toMatchObject({ actionable: false, transient: true, reason: 'contribution-target-unverified' });

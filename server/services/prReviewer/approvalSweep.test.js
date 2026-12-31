@@ -112,7 +112,6 @@ function pullRequest(number, overrides = {}, repo = 'o/app-1') {
     author: { login: 'contributor' },
     assignees: [],
     labels: [{ name: 'good first issue' }],
-    files: [{ path: 'src/example.js' }],
     additions: 1,
     deletions: 0,
     baseRefName: 'main',

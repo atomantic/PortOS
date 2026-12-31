@@ -94,6 +94,33 @@ describe('appLaneHealth', () => {
     expect(exec.mock.calls.filter(([, args]) => args[0] === 'issue').at(-1)[1]).toEqual(['issue', 'list', '--all', '-P', '1000']);
   });
 
+  it('separates verified upstream issue history from the fork cache and refuses unverified targets', async () => {
+    const app = { ...APP, contributionMode: 'upstream' };
+    const pin = { originId: 1, upstreamId: 2, originRepo: 'github.com/fork/widget', upstreamRepo: 'github.com/canonical/widget', baseBranch: 'main' };
+    const target = { ...GH, repoSpec: pin.upstreamRepo, contributionTarget: pin };
+    const forkExec = forgeExec({ issues: [{ number: 42, title: 'Fork-only finding', labels: ['complexity'], createdAt: iso(1), state: 'OPEN' }] });
+    await collectLaneHealth(APP, { forge: GH, now: NOW, deps: { exec: forkExec, runGit: gitLog([]) } });
+    const upstreamExec = forgeExec({ issues: [
+      { number: 42, title: 'Upstream rejected finding', labels: ['complexity'], createdAt: iso(2), state: 'CLOSED', stateReason: 'NOT_PLANNED', closedAt: iso(1) },
+    ] });
+    const runGit = gitLog([{ sha: 'abcdef0', subject: 'Revert this (#42)' }]);
+    const options = { forge: target, now: NOW, taskType: 'code-simplification', deps: { exec: upstreamExec, runGit } };
+    const result = await collectLaneHealth(app, options);
+    expect(result.lanes[0]).toMatchObject({ filed: 1, open: 0, notPlanned: 1, reverted: 0 });
+    expect(result.lanes[0].flagged[0].title).toBe('Upstream rejected finding');
+    expect(result.partial).toContain('commits');
+    expect(runGit).not.toHaveBeenCalled();
+    expect(upstreamExec.mock.calls[0][1]).toContain(pin.upstreamRepo);
+    expect(laneHealthFile(app, pin)).not.toBe(laneHealthFile(APP));
+    expect(await collectLaneHealth(app, { ...options, forge: null })).toEqual({ ok: false, reason: 'forge-unavailable' });
+    const replacement = { ...pin, upstreamId: 3 };
+    const empty = forgeExec();
+    const changed = await collectLaneHealth(app, { ...options, forge: { ...target, contributionTarget: replacement }, deps: { exec: empty, runGit } });
+    expect(changed.lanes[0]).toMatchObject({ filed: 0, notPlanned: 0 });
+    expect(empty).toHaveBeenCalledTimes(1);
+    expect(await collectLaneHealth(app, { ...options, forge: { ...target, repoSpec: 'github.com/other/widget' } })).toEqual({ ok: false, reason: 'forge-unavailable' });
+  });
+
   it('shortens a truncated window and names a failed commit read instead of reading them as no reverts', async () => {
     const issues = [
       { number: 9, title: 'Newest', labels: ['complexity'], createdAt: iso(3), state: 'OPEN' },

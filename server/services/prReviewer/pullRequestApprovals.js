@@ -18,6 +18,7 @@ import { sameGithubPullRequestUrl } from '../../lib/gitForge.js';
 import { replaceByMetadata, getNotifications, removeNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { normalizeEligibilityFacts } from '../modelAbuseGuard.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
+import { parseGitDiffHeader } from '../../lib/diffHiddenContentScan.js';
 import { classifyChecks } from '../../lib/pullRequestReadiness.js';
 import { sameLogin, isOpenIssue, runGh, runJson, apiArgs, readPullRequest, readDiff, readBehindBy, updatePullRequestBranch } from './forgeClient.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
@@ -67,11 +68,17 @@ const CI_FAILING_HANDBACK_REASON = 'the PR was approved but CI is failing';
 // execute the contributor's workflow changes; those stay for a human.
 const WORKFLOW_PATH_RE = /^\.github\/workflows\//;
 
-const touchesWorkflowFiles = (pr) => (Array.isArray(pr?.files) ? pr.files : [])
-  .some((file) => WORKFLOW_PATH_RE.test(String(file?.path || '')));
+// Read from the complete screened diff: `gh pr view --json files` stops at 100
+// files without saying so. A missing diff or an unreadable header proves
+// nothing about the paths, so it counts as a workflow edit.
+const touchesWorkflowFiles = (diff) => typeof diff !== 'string' || diff.split('\n').some((line) => {
+  if (!line.startsWith('diff --git ')) return false;
+  const paths = parseGitDiffHeader(line);
+  return !paths || WORKFLOW_PATH_RE.test(paths.oldPath) || WORKFLOW_PATH_RE.test(paths.newPath);
+});
 
-async function approveHeldWorkflowRuns(ctx, pr, authorize = async () => true) {
-  if (touchesWorkflowFiles(pr)) return 0;
+async function approveHeldWorkflowRuns(ctx, pr, diff, authorize = async () => true) {
+  if (touchesWorkflowFiles(diff)) return 0;
   const runs = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/actions/runs?head_sha=${pr.headRefOid}&status=action_required&per_page=20`), ctx);
   const held = Array.isArray(runs?.workflow_runs) ? runs.workflow_runs : [];
   let approved = 0;
@@ -278,7 +285,7 @@ async function evaluatePendingApproval({ app, ctx, approval, initialHandbackLedg
       return { remainingEntry: null, drop: null, tracker };
     }
     const outcome = await advanceApprovedPullRequest({
-      app, ctx, pr, approval: currentApproval, handbacks: tracker, source: 'queued',
+      app, ctx, pr, diff: approvedDiff, approval: currentApproval, handbacks: tracker, source: 'queued',
       recheck: async () => await approvalAuthorityStillCurrent(app, ctx, currentApproval, pr)
         && await assessment.stillCurrent()
         && (!currentApproval.eligibilityFacts?.operatorListedAuthor || await eligibilityFactsStillCurrent(ctx, pr, currentApproval, app.id)),
@@ -397,8 +404,9 @@ const DROPPED = Object.freeze({ kind: 'dropped' });
  * `merged` | `rebased` (a fresh review must follow) | `handed-back` (CI
  * failed; `handedBack` says whether anyone took it) | `dropped` | `hold`
  * (`approval` is the entry to keep polling, `reason` why it is waiting).
+ * `diff` is the complete diff the caller matched to the screened fingerprint.
  */
-export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handbacks, recheck: verifyContent, source }) {
+export async function advanceApprovedPullRequest({ app, ctx, pr, diff, approval, handbacks, recheck: verifyContent, source }) {
   const verifyAuthority = () => approvalAuthorityStillCurrent(app, ctx, approval, pr);
   const recheck = async () => await verifyAuthority() && await verifyContent();
   if (!await verifyAuthority()) return DROPPED;
@@ -420,7 +428,7 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   const listedAuthor = approval.eligibilityFacts?.operatorListedAuthor === true;
   const releaseHeldRuns = async () => {
     if (!await verifyAuthority() || (listedAuthor && !await recheck())) return false;
-    return await approveHeldWorkflowRuns(ctx, pr, verifyAuthority) !== false;
+    return await approveHeldWorkflowRuns(ctx, pr, diff, verifyAuthority) !== false;
   };
   if (policy.releaseHeldRuns === 'after-approve' && !await releaseHeldRuns()) return DROPPED;
   const mutationKey = repoMutationKey(app, ctx);
