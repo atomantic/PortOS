@@ -30,6 +30,27 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
+describe('gh environment', () => {
+  it('withholds server secrets and token variables from the sign-in, the refresh and its account check', async () => {
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault');
+    vi.stubEnv('ANTHROPIC_API_KEY', 'provider');
+    vi.stubEnv('GH_TOKEN', 'ambient');
+    vi.stubEnv('GH_CONFIG_DIR', '/example/gh');
+    execGh.mockResolvedValue('octocat');
+    const signIn = await startGitHubSignIn('github.com');
+    const refresh = await startForgeScopeRefresh({ appId: 'app-1', host: 'ghe.example.com', scopes: ['workflow'], expectedAccount: 'octocat' });
+    const envs = [...spawnMock.mock.calls, ...execGh.mock.calls].map((call) => call[2].env);
+    expect(envs).toHaveLength(3);
+    for (const env of envs) {
+      expect(env).toMatchObject({ PATH: process.env.PATH, GH_CONFIG_DIR: '/example/gh', GH_PROMPT_DISABLED: '1' });
+      for (const name of ['PRIVACY_VAULT_KEY', 'ANTHROPIC_API_KEY', 'GH_TOKEN']) expect(env).not.toHaveProperty(name);
+    }
+    cancelGitHubSignIn(signIn.jobId);
+    cancelForgeScopeRefresh(refresh.jobId, 'app-1');
+    await closed();
+  });
+});
+
 describe('one gh auth flow per host across sign-in and scope refresh', () => {
   it('refuses a scope refresh while a sign-in holds the host, and frees the host on cancel', async () => {
     const signIn = await startGitHubSignIn('github.com');

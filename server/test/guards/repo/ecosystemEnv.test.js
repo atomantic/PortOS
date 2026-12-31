@@ -24,6 +24,7 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnvFile, resolveHttpMirrorPortForRoot } from '../../../../scripts/lib/envFile.js';
+import { DB_SCRIPT_ENV, withoutServerSecretsEnv } from '../../../lib/serverSecretEnv.js';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = join(import.meta.dirname, '../../../..');
@@ -346,6 +347,7 @@ describe('ecosystem.config.cjs settings added to .env on a running install (#260
 // Compare real configuration bodies without running setup or db.sh operations.
 describe('database settings agree across setup, PM2 and CLI (#11254)', () => {
   const setupSource = readFileSync(join(REPO_ROOT, 'scripts/setup-db.js'), 'utf8');
+  const setupImports = { databaseSettings, DB_SCRIPT_ENV, withoutServerSecretsEnv };
   const setupConfig = setupSource.slice(setupSource.indexOf('const settings ='), setupSource.indexOf('function getMode()'));
   const saved = 'PGMODE=docker\nPGPORT=5433\nPGPORT_DOCKER=5570\nPGHOST="db.example.com"\nPGUSER="example user"\nPGDATABASE=example-db\nPGPASSWORD=\'example $literal # secret\'\n';
 
@@ -368,7 +370,7 @@ describe('database settings agree across setup, PM2 and CLI (#11254)', () => {
       exported.PGPORT_DOCKER = raw;
       const { config, dir } = loadConfigIn(saved.replace('PGMODE=docker', `PGMODE=${mode}`), exported);
       const setup = runInNewContext(setupConfig + '\n({ PG_CHILD_ENV, COMPOSE_ENV })', {
-        process: { env: exported }, envFile: parseEnvFile(join(dir, '.env')), databaseSettings,
+        process: { env: exported }, envFile: parseEnvFile(join(dir, '.env')), ...setupImports,
       });
       const cli = readDbCliConfig(dir, 'status', exported);
       for (const app of config.apps.filter(app => ['portos-server', 'portos-cos'].includes(app.name))) {
@@ -388,7 +390,7 @@ describe('database settings agree across setup, PM2 and CLI (#11254)', () => {
     'uses identical defaults for missing or invalid saved settings %j', content => {
       const { config, dir } = loadConfigIn(content, clearedPgEnv);
       const setup = runInNewContext(setupConfig + '\n({ PG_CHILD_ENV, COMPOSE_ENV })', {
-        process: { env: {} }, envFile: parseEnvFile(join(dir, '.env')), databaseSettings,
+        process: { env: {} }, envFile: parseEnvFile(join(dir, '.env')), ...setupImports,
       });
       const cli = readDbCliConfig(dir, 'status', {});
       expect(config.DATABASE_ENDPOINTS.native.port).toBe(5432);
@@ -403,7 +405,7 @@ describe('database settings agree across setup, PM2 and CLI (#11254)', () => {
     const inherited = { PGPORT: '5572', PORTOS_NATIVE_PGPORT: '5434' };
     const { config, dir } = loadConfigIn(saved, { ...clearedPgEnv, ...inherited });
     const setup = runInNewContext(setupConfig + '\nPG_CHILD_ENV', {
-      process: { env: inherited }, envFile: parseEnvFile(join(dir, '.env')), databaseSettings,
+      process: { env: inherited }, envFile: parseEnvFile(join(dir, '.env')), ...setupImports,
     });
     expect(config.DATABASE_ENDPOINTS.native.port).toBe(5434);
     expect(config.DATABASE_ENDPOINTS.docker.port).toBe(5570);

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { processLiveness, processStartedAt, processStartedAtAsync } from './processIdentity.js';
 
 describe('processLiveness', () => {
@@ -30,6 +30,23 @@ describe('processStartedAt', () => {
     const first = processStartedAt(process.pid);
     expect(Number.isFinite(first)).toBe(true);
     expect(processStartedAt(process.pid)).toBe(first);
+  });
+});
+
+describe('ps environment', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('withholds server secrets from both probes', async () => {
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault');
+    vi.stubEnv('PORTOS_API_TOKEN', 'session');
+    const run = vi.fn(() => 'Mon Jan  5 10:11:12 2026\n');
+    processStartedAt(7, { platform: 'darwin', run });
+    await processStartedAtAsync(7, { platform: 'darwin', run });
+    expect(run).toHaveBeenCalledTimes(2);
+    for (const [, , { env }] of run.mock.calls) {
+      expect(env).toMatchObject({ PATH: process.env.PATH, LC_ALL: 'C' });
+      expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+      expect(env).not.toHaveProperty('PORTOS_API_TOKEN');
+    }
   });
 });
 

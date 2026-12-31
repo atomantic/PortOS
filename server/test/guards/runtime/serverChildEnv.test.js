@@ -8,7 +8,7 @@ const CHILD_CALLS = new Set([
   'bufferedSpawn', 'bufferedSpawnOrThrow', 'runStreamingCommand', 'runCliBounded',
   'spawnDetached', 'spawnDetachedWithReservation', 'startGit', 'execGit', 'execGitSafe',
   'commandOutput', 'execGh', 'execGlab', 'runGitHubCli', 'runFfmpegProcess',
-  'runInstallSteps', 'runGenerateSubprocess',
+  'runInstallSteps', 'runGenerateSubprocess', 'execPm2', 'spawnPm2', 'runPm2Command',
 ]);
 
 const name = (node) => node?.name ?? node?.value ?? node?.property?.name;
@@ -16,11 +16,25 @@ const rawProcessEnv = (node) => (
   node?.type === 'MemberExpression' && node.object.name === 'process' && name(node.property) === 'env'
 );
 
+const isFunction = (node) => ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node?.type);
+
+/** What a function returns itself, not what the functions nested in it return. */
+function returnedValues(fn) {
+  if (fn.body.type !== 'BlockStatement') return [fn.body];
+  const values = [];
+  walkBabelAst(fn.body, (node) => {
+    if (node.params) return false;
+    if (node.type === 'ReturnStatement' && node.argument) values.push(node.argument);
+  });
+  return values;
+}
+
 const RAW_ENV_EXCEPTIONS = new Map([
   // This supervisor receives the scanner's already projected env over its own launch boundary.
   ['cos-runner/securityScanChild.js: withSpawnCwdEnv(process.env, cwd || process.cwd())', 'Forward the dedicated scanner launch environment.'],
   ['lib/detachedLauncher.js: { ...process.env, PORTOS_DATA_ROOT: PATHS.installRoot }', 'Start the fixed PortOS database transfer coordinator with its server configuration.'],
   ['services/autonomousJobs/execution.js: childEnv', 'Honor user-configured shell jobs that can invoke local tools and AI CLIs with ambient credentials.'],
+  ['services/pm2.js: ecosystemEnv', 'Evaluate the local ecosystem with the configuration of the PortOS process it restarts.'],
   ['services/databaseMaintenanceCutover.js: env', 'Evaluate the local ecosystem with the same configuration as the replacement PortOS process.'],
 ]);
 
@@ -50,6 +64,8 @@ function rawChildEnvs(source) {
     bindings.set(target.name, values);
   };
   walkBabelAst(parseGuardSource(source), (node) => {
+    // Bound before its own scope opens: the name belongs to the enclosing one.
+    if (node.type === 'FunctionDeclaration' && node.id) bind(node, node.id, node);
     if (node.type === 'Program' || node.type === 'BlockStatement' || node.params) scopes.push(node);
     if (node.type === 'VariableDeclarator' && node.init) {
       // A rest element keeps every key the pattern did not name, so `{ TZ, ...env } = process.env` binds the whole environment.
@@ -63,34 +79,58 @@ function rawChildEnvs(source) {
     if (node.type === 'CallExpression') calls.push(node);
   });
 
-  // Follow simple local aliases and defaults. Leave caller-supplied parameters and
-  // returned environments to the corresponding helper's child call or options builder.
+  // Follow local aliases, defaults and helpers. Leave caller-supplied parameters and
+  // imported helpers to the corresponding helper's child call or options builder.
+  // A function can be called above its definition, so only other values must precede their use.
   const resolve = (node) => {
-    const binding = bindings.get(node.name)?.findLast(({ scope, value }) => (
-      value.end < node.start && within(node, scope)
+    const visible = bindings.get(node.name)?.filter(({ scope, value }) => (
+      within(node, scope) && (isFunction(value) || value.end < node.start)
     ));
-    return binding?.value;
+    return visible?.sort((a, b) => a.scope.start - b.scope.start).at(-1)?.value;
   };
 
-  const isChildCall = ({ callee }) => {
-    if (CHILD_CALLS.has(name(callee))) return true;
-    const wrapper = callee.type === 'Identifier' ? resolve(callee) : callee;
-    return wrapper?.type === 'CallExpression' && name(wrapper.callee) === 'promisify'
-      && CHILD_CALLS.has(name(wrapper.arguments[0]));
+  // A child runner by name, or a local alias, default or function that ends in one.
+  const runners = new Map();
+  const isChildRunner = (node) => {
+    if (!node) return false;
+    if (CHILD_CALLS.has(name(node))) return true;
+    if (node.type === 'Identifier') return isChildRunner(resolve(node));
+    if (node.type === 'CallExpression') return name(node.callee) === 'promisify' && isChildRunner(node.arguments[0]);
+    if (!isFunction(node)) return false;
+    if (!runners.has(node)) {
+      runners.set(node, false); // Ends recursion between functions that call each other.
+      runners.set(node, calls.some(call => within(call, node.body) && isChildRunner(call.callee)));
+    }
+    return runners.get(node);
   };
 
-  const isRawEnvironment = (node) => {
+  const evaluating = new Set();
+  // `given` holds, by parameter name, whether the helper call under evaluation received a raw environment.
+  const returnsRawEnvironment = (fn, args, given) => {
+    if (evaluating.has(fn)) return false;
+    const received = new Map(fn.params.flatMap((param, index) => {
+      const target = param.type === 'AssignmentPattern' ? param.left : param;
+      return target.type === 'Identifier' && args[index] ? [[target.name, isRawEnvironment(args[index], given)]] : [];
+    }));
+    evaluating.add(fn);
+    const raw = returnedValues(fn).some(value => isRawEnvironment(value, received));
+    evaluating.delete(fn);
+    return raw;
+  };
+
+  const isRawEnvironment = (node, given = new Map()) => {
     if (rawProcessEnv(node)) return true;
-    if (node?.type === 'Identifier') return isRawEnvironment(resolve(node));
+    if (node?.type === 'Identifier') return given.get(node.name) ?? isRawEnvironment(resolve(node), given);
     if (node?.type === 'ObjectExpression') {
-      return node.properties.some(property => property.type === 'SpreadElement' && isRawEnvironment(property.argument));
+      return node.properties.some(property => property.type === 'SpreadElement' && isRawEnvironment(property.argument, given));
     }
-    if (node?.type === 'LogicalExpression') return isRawEnvironment(node.left) || isRawEnvironment(node.right);
-    if (node?.type === 'ConditionalExpression') return isRawEnvironment(node.consequent) || isRawEnvironment(node.alternate);
-    if (node?.type === 'CallExpression' && ['withSpawnCwdEnv', 'applyOwnedTemp'].includes(name(node.callee))) {
-      return isRawEnvironment(node.arguments[0]);
-    }
-    return false;
+    if (node?.type === 'LogicalExpression') return isRawEnvironment(node.left, given) || isRawEnvironment(node.right, given);
+    if (node?.type === 'ConditionalExpression') return isRawEnvironment(node.consequent, given) || isRawEnvironment(node.alternate, given);
+    if (node?.type === 'AwaitExpression') return isRawEnvironment(node.argument, given);
+    if (node?.type !== 'CallExpression') return false;
+    if (['withSpawnCwdEnv', 'applyOwnedTemp'].includes(name(node.callee))) return isRawEnvironment(node.arguments[0], given);
+    const helper = node.callee.type === 'Identifier' ? resolve(node.callee) : node.callee;
+    return isFunction(helper) && returnsRawEnvironment(helper, node.arguments, given);
   };
 
   const exposedEnvs = (node) => {
@@ -105,7 +145,7 @@ function rawChildEnvs(source) {
     });
   };
 
-  return [...new Set(calls.filter(isChildCall).flatMap(call => call.arguments.flatMap(exposedEnvs)))].map((node) => ({
+  return [...new Set(calls.filter(call => isChildRunner(call.callee)).flatMap(call => call.arguments.flatMap(exposedEnvs)))].map((node) => ({
     line: source.slice(0, node.start).split('\n').length,
     expression: source.slice(node.start, node.end).replace(/\s+/g, ' '),
   }));
@@ -165,6 +205,35 @@ it.each([
   ["const run = ({ env = process.env } = {}) => spawn('tool', [], { env: { ...env } });", '{ ...env }'],
 ])('rejects a conditional or defaulted raw environment in %s', (source, expression) => {
   expect(rawChildEnvs(source)).toEqual([{ line: 1, expression }]);
+});
+
+it.each([
+  ["const probe = ({ run = (...args) => execFileSync(...args) } = {}) => run('ps', [], { env: { ...process.env, LC_ALL: 'C' } });", "{ ...process.env, LC_ALL: 'C' }"],
+  ["const probeAsync = promisify(execFile); async function read({ run = probeAsync } = {}) { const options = { env: { ...process.env } }; return run('ps', [], options); }", '{ ...process.env }'],
+  ["function report(file, args, options) { return execFile(file, args, { ...options, timeout: 1 }); } report('tool', [], { env: { ...process.env } });", '{ ...process.env }'],
+])('rejects a raw environment passed to an injected or wrapped runner in %s', (source, expression) => {
+  expect(rawChildEnvs(source)).toEqual([{ line: 1, expression }]);
+});
+
+it.each([
+  ["const childEnv = () => { const env = { ...process.env }; delete env.TOKEN; return env; }; spawn('gh', [], { env: childEnv() });", 'childEnv()'],
+  ["spawn('gh', [], { env: childEnv() }); function childEnv() { return { ...process.env, MODE: 'batch' }; }", 'childEnv()'],
+  ["async function childEnv() { return { ...process.env }; } spawn('gh', [], { env: await childEnv() });", 'await childEnv()'],
+  ["const inner = () => process.env; const outer = () => ({ ...inner() }); spawn('gh', [], { env: outer() });", 'outer()'],
+  ["function clean(env) { const copy = { ...env }; delete copy.watch; return copy; } spawn('pm2', [], { env: clean(options.env || process.env) });", 'clean(options.env || process.env)'],
+  ["execPm2(['save'], { env: { ...process.env } });", '{ ...process.env }'],
+])('rejects a raw environment returned by a local helper in %s', (source, expression) => {
+  expect(rawChildEnvs(source)).toEqual([{ line: 1, expression }]);
+});
+
+it.each([
+  "const childEnv = () => ({ ...withoutServerSecretsEnv(), MODE: 'batch' }); spawn('gh', [], { env: childEnv() });",
+  "function clean(env = process.env) { return { ...env }; } spawn('pm2', [], { env: clean(withoutServerSecretsEnv()) });",
+  "const childEnv = () => { const names = list.map(() => { return process.env; }); return { NAMES: names.length }; }; spawn('gh', [], { env: childEnv() });",
+  "const read = ({ run = lookup } = {}) => run('ps', [], { env: process.env });",
+  "function again(env) { return again(env); } spawn('gh', [], { env: again(options.env) });",
+])('accepts %s', (source) => {
+  expect(rawChildEnvs(source)).toEqual([]);
 });
 
 it('requires subprocesses to use the scrubbed default or a purpose-built environment', () => {

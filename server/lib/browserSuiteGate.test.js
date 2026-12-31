@@ -198,19 +198,22 @@ describe('H.264 probe outcomes', () => {
 
   posix('isolates and cleans up a short-prefix MAC_CHROMIUM_TMPDIR/TMPDIR when PORTOS_TEST_TEMP_ROOT is unset', async () => {
     vi.stubEnv('PORTOS_TEST_TEMP_ROOT', undefined);
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault');
     const outFile = join(mkdtempSync(join(tmpdir(), 'portos-fake-env-')), 'env.json');
     dirs.push(join(outFile, '..'));
     const chrome = fakeChrome(`
       const { TMPDIR, TMP, TEMP, MAC_CHROMIUM_TMPDIR } = process.env;
       require('node:fs').writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
         env: { TMPDIR, TMP, TEMP, MAC_CHROMIUM_TMPDIR },
+        holdsVaultKey: 'PRIVACY_VAULT_KEY' in process.env,
         userDataDir: process.argv.find((arg) => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length),
       }));
       process.stdout.write('<body>H264:probably</body>');
     `);
     const result = await probeChromeH264(chrome);
     expect(result).toEqual({ ok: true, chromePath: chrome });
-    const { env, userDataDir } = JSON.parse(readFileSync(outFile, 'utf8'));
+    const { env, holdsVaultKey, userDataDir } = JSON.parse(readFileSync(outFile, 'utf8'));
+    expect(holdsVaultKey).toBe(false);
     expect(basename(env.MAC_CHROMIUM_TMPDIR)).toMatch(/^ph2-/);
     for (const key of ['TMPDIR', 'TMP', 'TEMP', 'MAC_CHROMIUM_TMPDIR']) {
       expect(env[key]).toBe(env.MAC_CHROMIUM_TMPDIR);

@@ -26,6 +26,7 @@ import { execFile } from './childProcess.js';
 import { codedError } from './codedError.js';
 import { windowsPowerShell51Path } from './processEnv.js';
 import { trashXdg } from './nativeTrashXdg.js';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 const execFileAsync = promisify(execFile);
 export const NATIVE_TRASH_DEADLINE_MS = 30_000;
@@ -207,7 +208,7 @@ export async function moveToNativeTrash(paths, { signal } = {}) {
       await runReportingScript(
         windowsPowerShell51Path(),
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', WINDOWS_ENCODED_SCRIPT],
-        { ...cancellation, env: { ...process.env, PORTOS_TRASH_PATHS: paths.join('\n') } },
+        { ...cancellation, env: { ...withoutServerSecretsEnv(), PORTOS_TRASH_PATHS: paths.join('\n') } },
         'Windows',
       );
       return;

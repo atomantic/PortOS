@@ -9,6 +9,7 @@
 import { promisify } from 'node:util';
 import { isPidConfirmedDead, isProbeablePid } from './processLiveness.js';
 import { execFile, execFileSync } from './childProcess.js';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 const PROBE_TIMEOUT_MS = 5000;
 const execFileAsync = promisify(execFile);
@@ -36,7 +37,7 @@ export function processStartedAt(pid, { platform = process.platform, run = (...a
     // `lstart` is fixed-format under LC_ALL=C and has one-second resolution; both the
     // recorded and the probed value come from this same source so they compare exactly.
     const out = run('ps', ['-o', 'lstart=', '-p', String(pid)],
-      { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] });
+      { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env: { ...withoutServerSecretsEnv(), LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] });
     return parseStartOutput(out);
   } catch { return null; }
 }
@@ -51,7 +52,7 @@ export async function processStartedAtAsync(pid, { platform = process.platform, 
       return parseStartOutput(out);
     }
     const out = await run('ps', ['-o', 'lstart=', '-p', String(pid)],
-      { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env: { ...process.env, LC_ALL: 'C' } });
+      { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, env: { ...withoutServerSecretsEnv(), LC_ALL: 'C' } });
     return parseStartOutput(out);
   } catch { return null; }
 }

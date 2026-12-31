@@ -11,7 +11,7 @@ import { stripAnsi } from '../lib/ansiStrip.js';
 import { resolvePgDumpBinary, resolvePsqlBinary, scrubPgToolOutput } from '../lib/pgTools.js';
 import { resolveBashBinary, toBashPath } from '../lib/bashResolver.js';
 import { resolvePostgresPort } from '../lib/ports.js';
-import { withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
+import { COMPOSE_DB_ENV, DB_SCRIPT_ENV, LIBPQ_TLS_AUTH_ENV, withoutServerSecretsEnv } from '../lib/serverSecretEnv.js';
 import { parsePort } from '../../scripts/lib/databaseSettings.cjs';
 import { assertDatabaseAdmission, createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 
@@ -38,17 +38,6 @@ const dbScript = toBashPath(join(rootDir, 'scripts', 'db.sh'));
 // which both accepts drive paths and runs db.sh against the Windows toolchain.
 const bashBinary = resolveBashBinary();
 
-// `withoutServerSecretsEnv` drops every PG* name, so each child names what it
-// needs back. Libpq routing variables (PGHOSTADDR, PGSERVICE, PGSERVICEFILE,
-// PGOPTIONS) are on no list: they would redirect an explicit -h/-p connection.
-const LIBPQ_TLS_AUTH_ENV = [
-  'PGSSLMODE', 'PGSSLROOTCERT', 'PGSSLCERT', 'PGSSLKEY', 'PGSSLCRL', 'PGSSLCRLDIR', 'PGSSLNEGOTIATION', 'PGPASSFILE',
-];
-// Read by docker-compose.yml interpolation; PGPORT_DOCKER is never scrubbed.
-const COMPOSE_DB_ENV = ['PGUSER', 'PGDATABASE', 'PGPASSWORD'];
-// db.sh resolves these from the environment ahead of .env (readDbCliConfig.cjs),
-// and runs pg_ctl against PGDATA where no service manager owns the cluster.
-const DB_SCRIPT_ENV = [...LIBPQ_TLS_AUTH_ENV, ...COMPOSE_DB_ENV, 'PGMODE', 'PGHOST', 'PGPORT', 'PGDATA'];
 const dbScriptEnv = () => withoutServerSecretsEnv(process.env, { keep: DB_SCRIPT_ENV });
 
 // One host can receive overlapping admin requests. Reject competing mutations

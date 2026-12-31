@@ -32,6 +32,20 @@ const SERVER_SECRET_ENV_PATTERNS = [
   /^(ANTHROPIC|CLAUDE|OPENAI|GEMINI|XAI|GROK|KIMI|MOONSHOT|CURSOR|NVIDIA|OPENROUTER|CIVITAI|HF)_[A-Z_]*(API_KEY|AUTH_TOKEN|TOKEN)$/,
 ];
 
+// The scrub drops every PG* name, so each database child names what it needs
+// back. Libpq routing variables (PGHOSTADDR, PGSERVICE, PGSERVICEFILE,
+// PGOPTIONS) are on no list: they would redirect an explicit -h/-p connection.
+export const LIBPQ_TLS_AUTH_ENV = Object.freeze([
+  'PGSSLMODE', 'PGSSLNEGOTIATION', 'PGSSLROOTCERT', 'PGSSLCERT', 'PGSSLKEY', 'PGSSLCERTMODE', 'PGSSLCRL', 'PGSSLCRLDIR',
+  'PGSSLSNI', 'PGSSLMINPROTOCOLVERSION', 'PGSSLMAXPROTOCOLVERSION', 'PGPASSFILE', 'PGREQUIREAUTH', 'PGREQUIREPEER',
+  'PGCHANNELBINDING', 'PGGSSENCMODE', 'PGGSSDELEGATION', 'PGGSSLIB', 'PGKRBSRVNAME',
+]);
+// Read by docker-compose.yml interpolation; PGPORT_DOCKER is never scrubbed.
+export const COMPOSE_DB_ENV = Object.freeze(['PGUSER', 'PGDATABASE', 'PGPASSWORD']);
+// db.sh resolves these from the environment ahead of .env (readDbCliConfig.cjs),
+// and runs pg_ctl against PGDATA where no service manager owns the cluster.
+export const DB_SCRIPT_ENV = Object.freeze([...LIBPQ_TLS_AUTH_ENV, ...COMPOSE_DB_ENV, 'PGMODE', 'PGHOST', 'PGPORT', 'PGDATA']);
+
 // Matched case-insensitively: Windows treats `PgPassword` as `PGPASSWORD`.
 const isServerSecretEnvKey = (key, keep) => {
   const name = key.toUpperCase();

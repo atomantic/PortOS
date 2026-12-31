@@ -145,11 +145,12 @@ function withoutInheritedPm2Config(env) {
 export function spawnPm2(pm2Args, opts = {}) {
   // windowsHide comes from lib/childProcess.js. Re-asserting it here would also
   // outrank a caller's explicit opt-out, which the wrapper deliberately honors.
-  // The env sanitize applies to a caller-supplied env too — it inherits
-  // `process.env`, so it carries the same injected keys.
+  // The PM2 config sanitize applies to a caller-supplied env too, which carries
+  // the same injected keys. The default omits server secrets because PM2 keeps
+  // the environment of a `start` for that app and saves it to its dump file.
   const child = spawn(process.execPath, [PM2_BIN, ...pm2Args], {
     ...opts,
-    env: withoutInheritedPm2Config(opts.env || process.env),
+    env: withoutInheritedPm2Config(opts.env || withoutServerSecretsEnv()),
   });
   // Default error handler — prevents an uncaught EventEmitter 'error' crash
   // when no caller attaches its own handler. Callers that do attach their own
@@ -242,7 +243,12 @@ function runPm2Command(pm2Args, opts, timeoutMs, allowNonzeroWithoutStderr = fal
 }
 
 /**
- * Build environment object with optional custom PM2_HOME.
+ * Build the PM2 CLI environment: ours minus server secrets, with an optional
+ * custom PM2_HOME.
+ *
+ * Restarting, stopping or saving a managed app keeps the variables PM2 already
+ * stores for it: the daemon only takes them from the CLI on `start` and
+ * `--update-env`.
  *
  * Exported because the log-stream socket handler spawns `pm2 logs` directly
  * (not through spawnPm2Cli) and must target the same home the app's processes
@@ -252,7 +258,7 @@ function runPm2Command(pm2Args, opts, timeoutMs, allowNonzeroWithoutStderr = fal
  * @returns {object} Environment variables
  */
 export function buildEnv(pm2Home) {
-  const env = { ...process.env };
+  const env = withoutServerSecretsEnv();
   if (pm2Home) {
     env.PM2_HOME = pm2Home;
   }
@@ -260,11 +266,6 @@ export function buildEnv(pm2Home) {
   delete env.PORT;
   delete env.HOST;
   return env;
-}
-
-// Env for a CLI `pm2 start` of a managed app: buildEnv() minus server secrets.
-function buildStartEnv(pm2Home) {
-  return withoutServerSecretsEnv(buildEnv(pm2Home));
 }
 
 // The Node API merges process.env into the child; its `filter_env` option (an
@@ -708,14 +709,15 @@ export async function listMaintenanceProcesses() {
  * Internal maintenance restart of one PortOS producer. Re-evaluates the
  * install's ecosystem file with --update-env so the app receives the saved
  * database configuration a cutover just committed, never PM2's cached env.
- * `env` is the environment the ecosystem file is evaluated in.
+ * `ecosystemEnv` is the environment the ecosystem file is evaluated in, so it
+ * keeps the server's own secrets.
  * PM2 success is not proof of the backend: the restarted process must still
  * prove its own pool (services/databaseCutoverHandshake.js).
  */
-export async function restartMaintenanceProducer(name, env = process.env) {
+export async function restartMaintenanceProducer(name, ecosystemEnv = process.env) {
   if (!['portos-server', 'portos-cos'].includes(name)) throw new Error('Unknown maintenance producer.');
   await execPm2(['restart', join(PATHS.installRoot, 'ecosystem.config.cjs'), '--only', name, '--update-env'],
-    { cwd: PATHS.installRoot, env });
+    { cwd: PATHS.installRoot, env: ecosystemEnv });
   return { success: true };
 }
 
@@ -877,7 +879,7 @@ async function spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxR
     cliArgs.push('--no-autorestart');
   }
   if (args.length > 0) cliArgs.push('--', ...args);
-  const env = buildStartEnv(pm2Home);
+  const env = buildEnv(pm2Home);
   if (port) env.PORT = String(port);
   await execPm2(cliArgs, { env });
   clearJlistCache(pm2Home);
@@ -894,7 +896,7 @@ async function spawnPm2StartCommand(name, cwd, script, args, { autorestart, maxR
 async function spawnPm2StartEcosystem(cwd, ecosystemFile, processNames, pm2Home) {
   const args = ['start', ecosystemFile];
   if (processNames.length > 0) args.push('--only', processNames.join(','));
-  const { stdout } = await execPm2(args, { cwd, env: buildStartEnv(pm2Home) });
+  const { stdout } = await execPm2(args, { cwd, env: buildEnv(pm2Home) });
   clearJlistCache(pm2Home);
   return { success: true, output: stdout };
 }
