@@ -66,7 +66,7 @@ const writeJsonAtomic = async (abs, value) => {
  * @returns {{ config: object|null, touchedAppIds: string[] }} `config` is null
  *   when no app configured a family (nothing to migrate).
  */
-export function buildGlobalPlan(apps, { scheduleArmed = true } = {}) {
+function buildGlobalPlan(apps, { scheduleArmed = true } = {}) {
   const families = {};
   const touchedAppIds = [];
   let jobSeq = 0;

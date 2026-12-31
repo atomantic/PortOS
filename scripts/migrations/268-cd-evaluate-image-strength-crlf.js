@@ -54,7 +54,7 @@ const usesCrlf = (text) => text.includes('\r\n');
  * Pure core, exported for the test: apply both insertions to `original`,
  * returning the rewritten text or `null` when nothing changed.
  */
-export function applyImageStrengthBackfill(original, { log = () => {} } = {}) {
+function applyImageStrengthBackfill(original, { log = () => {} } = {}) {
   const crlf = usesCrlf(original);
   let next = toLf(original);
   let changed = false;

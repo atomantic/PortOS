@@ -104,7 +104,7 @@ function normalizeRecord(record, { instanceId, seedTime, nowIso }) {
  * Returns { journalsStore, inboxStore, bridgeMap, bridgeRemapped, obsidianLocations,
  *           obsidianExtracted, journalsChanged, inboxCount }.
  */
-export function computeDailyLogInboxMigration(journalsStore, inboxRows, { instanceId, nowIso, bridgeMap = null, obsidianLocations = null } = {}) {
+function computeDailyLogInboxMigration(journalsStore, inboxRows, { instanceId, nowIso, bridgeMap = null, obsidianLocations = null } = {}) {
   // 1. Journals: normalize each entry (strip inner id + machine-local Obsidian
   //    fields, stamp sync fields). Capture oldUuid→date so step 3 can re-key the
   //    memory bridge, and extract Obsidian location into the local sidecar so it

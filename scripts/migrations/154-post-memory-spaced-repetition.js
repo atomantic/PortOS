@@ -22,7 +22,7 @@ import { join } from 'node:path';
 
 // Mirror `meatspacePostMemory.DEFAULT_EASE` — the migration test asserts parity
 // so a drift fails CI rather than shipping two different defaults.
-export const MIGRATION_DEFAULT_EASE = 2.5;
+const MIGRATION_DEFAULT_EASE = 2.5;
 
 const REL_PATH = 'data/meatspace/post-memory-items.json';
 

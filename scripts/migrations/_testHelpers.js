@@ -27,11 +27,11 @@ export const repoRoot = join(import.meta.dirname, '..', '..');
 
 // pathWithin: each migration test passes its own names, so the test memo keys the
 // shipped prompts tree, and this read may not leave it.
-export const sampleBody = (filename) =>
+const sampleBody = (filename) =>
   readFileSync(pathWithin(join(repoRoot, 'data.reference', 'prompts'), 'stages', filename), 'utf-8');
 
 /** Synthetic body that won't match any shipped hash. */
-export const customizedBody = (filename) =>
+const customizedBody = (filename) =>
   `# CUSTOMIZED ${filename}\n\nuser-modified content not matching any shipped hash\n`;
 
 /**

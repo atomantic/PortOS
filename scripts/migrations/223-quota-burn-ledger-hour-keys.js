@@ -58,7 +58,7 @@ const writeJsonAtomic = async (abs, value) => {
  * @param {object} ledger raw parsed ledger
  * @returns {{ ledger: object, changed: boolean }}
  */
-export function rekeyLedger(ledger) {
+function rekeyLedger(ledger) {
   const next = {};
   let changed = false;
   for (const [key, value] of Object.entries(ledger)) {

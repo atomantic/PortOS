@@ -35,7 +35,7 @@ import { writeJsonAtomic } from './_lib.js';
 const LABEL = 'migration 330';
 
 /** The upgraded record, or null when nothing needs to change. */
-export function upgradeLinkRecord(record) {
+function upgradeLinkRecord(record) {
   if (!record || typeof record !== 'object') return null;
   // Tombstones carry no link fields, and a record already in the new shape is
   // done — including one written by a newer peer that reached this install

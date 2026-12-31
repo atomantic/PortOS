@@ -33,7 +33,7 @@ import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
 
 // Commit b862954842 / PR #6035 fixing #5831 merged into main at 2026-09-03T06:29:51Z;
 // released in tag v2.57.0 at 2026-09-03T14:36:44Z.
-export const SIBLING_SCAN_SHIPPED_AT = '2026-09-03T06:29:51.000Z';
+const SIBLING_SCAN_SHIPPED_AT = '2026-09-03T06:29:51.000Z';
 
 export default {
   async up({ rootDir }) {

@@ -31,7 +31,7 @@ const readJson = async (path, fallback) => {
 const writeJson = (path, value) =>
   writeFile(path, JSON.stringify(value, null, 2) + '\n');
 
-export async function renumberPipelineIssuesByVolume({ rootDir }) {
+async function renumberPipelineIssuesByVolume({ rootDir }) {
   const dataDir = join(rootDir, 'data');
   const seriesPath = join(dataDir, 'pipeline-series.json');
   const issuesPath = join(dataDir, 'pipeline-issues.json');
