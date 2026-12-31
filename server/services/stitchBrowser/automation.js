@@ -278,6 +278,8 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     return status();
   }
   async function remove(target) {
+    const ownerInstanceId = await instanceId();
+    if (!ownerInstanceId || ownerInstanceId === UNKNOWN_INSTANCE_ID) throw problem('This PortOS installation identity is not ready.');
     if (running && matches(running, target)) throw problem('This Stitch loop is currently running. Wait for it to finish before removing it.');
     if (evaluationActive?.appId === target.appId) throw problem('An app evaluation is currently running for this app. Wait for it to finish before removing a saved loop.');
     await withGrant(() => store.update(state => {
@@ -285,6 +287,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
       if (evaluationActive?.appId === target.appId) throw problem('An app evaluation is currently running for this app. Wait for it to finish before removing a saved loop.');
       const prior = state.entries.find(entry => matches(entry, target));
       if (!prior) throw problem('Saved Stitch loop was not found.', 'STITCH_BROWSER_NOT_FOUND', 404);
+      if (prior.ownerInstanceId !== ownerInstanceId) throw problem('This loop was configured on a different PortOS installation. Disable it there and save it disabled here before removing it.');
       if (prior.lastStart?.state === 'pending') throw problem('This loop has a pending Start awaiting Stitch confirmation and cannot be removed yet.');
       if (prior.rateLimitUntil && Date.parse(prior.rateLimitUntil) > now()) throw problem('This loop holds an active rate-limit cooldown and cannot be removed until the cooldown expires.');
       // Revoke visible registration while retaining durable Start receipts,

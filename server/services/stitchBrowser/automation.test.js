@@ -2150,4 +2150,45 @@ describe('app-wide scheduled evaluator', () => {
     }));
     expect((await service.status()).automaticRateLimitUntil).toBe(holdUntil);
   });
+
+  it('honors the ownerInstanceId transfer fence on remove() and across deleted tombstones between two installations', async () => {
+    await configure({ enabled: true, dryRun: false });
+    const foreign = setup({ instanceId: async () => 'different-install' });
+    const unready = setup({ instanceId: async () => 'unknown' });
+    try {
+      // Unready installation identity cannot delete saved loops.
+      await expect(unready.remove(target)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/installation identity is not ready/i) });
+
+      // A foreign installation cannot delete an inherited entry to bypass the transfer fence.
+      await expect(foreign.remove(target)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/different PortOS installation/i) });
+      expect((await store.read()).entries).toEqual([expect.objectContaining({ appId: target.appId, loopId: target.loopId, ownerInstanceId: 'fixture-install', enabled: true })]);
+      expect((await store.read()).receipts).toEqual([]);
+      await expect(foreign.save(target, { ...base, enabled: true, dryRun: false })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/different PortOS installation/i) });
+
+      // Following the established transfer flow (save disabled on the new installation) transfers ownership,
+      // allowing subsequent enable and removal by that installation.
+      await foreign.save(target, { ...base, enabled: false, dryRun: true });
+      expect((await store.read()).entries[0]).toMatchObject({ ownerInstanceId: 'different-install', enabled: false });
+      await foreign.save(target, { ...base, enabled: true, dryRun: false });
+      expect((await store.read()).entries[0]).toMatchObject({ ownerInstanceId: 'different-install', enabled: true, dryRun: false });
+      const removedByNewOwner = await foreign.remove(target);
+      expect(removedByNewOwner.entries).toEqual([]);
+      expect((await store.read()).receipts).toEqual([expect.objectContaining({ appId: target.appId, loopId: target.loopId, ownerInstanceId: 'different-install' })]);
+
+      // Ownership is also retained on tombstones after the owning installation deletes a loop:
+      // a foreign installation still cannot re-enable it without first saving it disabled.
+      const secondTarget = { appId: target.appId, loopId: 'loop-2' };
+      const secondConfig = { ...base, loopName: 'Second Loop' };
+      await service.save(secondTarget, { ...secondConfig, enabled: true, dryRun: false });
+      await service.remove(secondTarget);
+      expect((await store.read()).receipts).toContainEqual(expect.objectContaining({ appId: secondTarget.appId, loopId: secondTarget.loopId, ownerInstanceId: 'fixture-install' }));
+      await expect(foreign.save(secondTarget, { ...secondConfig, enabled: true, dryRun: false })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/different PortOS installation/i) });
+      await foreign.save(secondTarget, { ...secondConfig, enabled: false, dryRun: true });
+      await foreign.save(secondTarget, { ...secondConfig, enabled: true, dryRun: false });
+      expect((await store.read()).entries.find(e => e.loopId === 'loop-2')).toMatchObject({ ownerInstanceId: 'different-install', enabled: true, dryRun: false });
+    } finally {
+      foreign.stop();
+      unready.stop();
+    }
+  });
 });
