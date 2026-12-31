@@ -1,8 +1,13 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { imageTreatmentDefaults } from '../lib/musicVideo/musicVideoImageTreatments.js';
 import { request } from '../lib/testHelper.js';
 import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
+vi.mock('../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-mv-pre-guard-') }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-mv-pre-guard-') }));
 afterAll(cleanupTempDataRoots);
@@ -34,6 +39,7 @@ const effects = vi.hoisted(() => {
     startDependencyRepair: resolves({ project }),
     getDependencyImpact: resolves({ shots: [], evidence: [] }),
     getShotFinalPreview: resolves({ available: true, source: 'final-render', stale: false, staleReasons: [], canRender: true, name: 'shot-preview-example.mp4', url: '/api/music-video/example-project/shot-renders/shot-preview-example.mp4' }),
+    renderImageTreatment: resolves(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
     getPublishKitCropPreview: resolves({ renderHistoryId: 'render-1', filename: 'final.mp4', width: 1920, height: 1080, startSec: 0, endSec: 15 }),
     describePublishFrameSource: resolves({ kind: 'final', src: '/api/music-video/example-project/publish-kit/video?render=render-1', durationSec: 30, fps: 24, mirrored: false }),
     reviewArtifact: resolves({ project }),
@@ -79,6 +85,7 @@ vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) =>
   ...await importOriginal(),
   createProject: effects.createProject,
   updateProject: effects.updateProject,
+  getStoredProjectRecord: vi.fn(async (id) => ({ id, scenes: [{ sceneId: 'example-scene', referenceImageId: 'example.png' }] })),
   setProjectAnalysis: vi.fn(async () => ({ id: 'example-project' })),
 }));
 vi.mock('../services/musicVideo/projects/projectFilmActions.js', async (importOriginal) => ({
@@ -183,6 +190,10 @@ vi.mock('../services/musicVideo/shots/shotFinalPreview.js', async (importOrigina
   ...await importOriginal(),
   getShotFinalPreview: effects.getShotFinalPreview,
 }));
+vi.mock('../services/musicVideo/imageTreatments.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  renderImageTreatment: effects.renderImageTreatment,
+}));
 
 import musicVideoRoutes from './musicVideo/index.js';
 
@@ -200,6 +211,8 @@ const upload = (field, filename, type) => ({
 });
 
 const PROJECT = '/api/music-video/example-project';
+const IMAGE_TREATMENT_QUERY = `treatment=${encodeURIComponent(JSON.stringify({ ...imageTreatmentDefaults('print', 'example.png'), date: '1984-07-04' }))}`;
+const IMAGE_TREATMENT_PATH = `${PROJECT}/scenes/example-scene/image-treatment?${IMAGE_TREATMENT_QUERY}`;
 // [method, path, body, sink, authorized status]
 const operations = [
   ['post', '/api/music-video', { name: 'Example video', automation: { guidance: 'Example guidance', checkins: { castAndSets: 'auto' } } },
@@ -224,6 +237,8 @@ const operations = [
   ['get', `${PROJECT}/dependency-impact`, undefined, effects.getDependencyImpact, 200],
   // Extracts a shot slice from the final render with ffmpeg on cache misses.
   ['get', `${PROJECT}/scenes/example-scene/final-preview`, undefined, effects.getShotFinalPreview, 200],
+  // Runs uncached sharp/SVG/blur image-treatment rendering on every request.
+  ['get', IMAGE_TREATMENT_PATH, undefined, effects.renderImageTreatment, 200],
   // Both publish-kit previews probe the final render or shot clip with ffprobe.
   ['get', `${PROJECT}/publish-kit/crop-preview`, undefined, effects.getPublishKitCropPreview, 200],
   ['get', `${PROJECT}/publish-kit/frame-source`, undefined, effects.describePublishFrameSource, 200],
@@ -248,6 +263,12 @@ const operations = [
 const mounts = [['/api/music-video', musicVideoRoutes]];
 const multipart = (app, path, { raw }) => request(app).post(path)
   .set('Content-Type', `multipart/form-data; boundary=${BOUNDARY}`).send(raw);
+
+beforeAll(async () => {
+  const { PATHS } = await import('../lib/fileUtils.js');
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'example.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -302,6 +323,41 @@ describe('Music Video pre-guard writes behind the default-deny gate (#13055, #16
     );
     expect(allowed.status).toBe(200);
     expect(effects.getShotFinalPreview).toHaveBeenCalledWith('example-project', 'example-scene', { extract: true });
+  });
+
+  it('refuses shot image-treatment reads from remote callers, managed-app credentials, and cross-site requests, and allows operator sessions', async () => {
+    await expectRemoteRefusal(mounts, ['get', IMAGE_TREATMENT_PATH, undefined, effects.renderImageTreatment]);
+
+    const headRefused = await callRoute(await hostControlApp(REMOTE_ADDRESS, mounts), ['head', IMAGE_TREATMENT_PATH]);
+    expect(headRefused.status).toBe(403);
+    expect(effects.renderImageTreatment).not.toHaveBeenCalled();
+
+    const managed = await callRoute(
+      await hostControlApp('127.0.0.1', mounts),
+      ['get', IMAGE_TREATMENT_PATH],
+      { Authorization: 'Bearer mu1_example' },
+    );
+    expect([managed.status, managed.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(effects.renderImageTreatment).not.toHaveBeenCalled();
+
+    const crossSite = await callRoute(
+      await hostControlApp('127.0.0.1', mounts),
+      ['get', IMAGE_TREATMENT_PATH],
+      { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'image' },
+    );
+    expect([crossSite.status, crossSite.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+    expect(effects.renderImageTreatment).not.toHaveBeenCalled();
+
+    const { createSession } = await import('../services/auth.js');
+    auth.enabled = true;
+    const operator = await createSession();
+    const allowed = await callRoute(
+      await hostControlApp(REMOTE_ADDRESS, mounts),
+      ['get', IMAGE_TREATMENT_PATH],
+      { Authorization: `Bearer ${operator.token}` },
+    );
+    expect(allowed.status).toBe(200);
+    expect(effects.renderImageTreatment).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a remote composition import or vocal-stem upload and starts the overlay check for a local import', async () => {

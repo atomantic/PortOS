@@ -378,6 +378,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/writers-room/works/:id/film-bundle-stream',
   // Spawns uncached ffprobe and ffmpeg processes per clip shot on every request.
   'GET /api/writers-room/works/:id/film/start-check',
+  // Runs uncached sharp/SVG/blur image-treatment rendering on every request.
+  'GET /api/writers-room/works/:id/film/shots/:shotId/image-treatment',
   'GET /api/code-animation/films/:id/bundle-stream',
   'GET /api/code-animation/films/:id/video-history',
   'GET /api/music-video/:id/bundle-check',
@@ -457,6 +459,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music-video/:id/dependency-impact',
   // Extracts a shot slice from the final render with ffmpeg on cache misses; sibling POST final-preview requires host control.
   'GET /api/music-video/:id/scenes/:sceneId/final-preview',
+  // Runs uncached sharp/SVG/blur image-treatment rendering (and optional WebP encoding) on every request.
+  'GET /api/music-video/:id/scenes/:sceneId/image-treatment',
   // Probes the final render or shot clip with ffprobe; sibling publish-kit actions require host control.
   'GET /api/music-video/:id/publish-kit/crop-preview',
   'GET /api/music-video/:id/publish-kit/frame-source',
