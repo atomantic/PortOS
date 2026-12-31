@@ -565,3 +565,44 @@ it('keeps the primary take row focused on Approve, Reject and More actions, supp
   expect(screen.queryByRole('group', { name: 'Delete Still' })).toBeNull();
   expect(moreTrigger).toHaveFocus();
 });
+
+it('discards stale note and delete panels when switching between takes reusing the same filename at different spans', () => {
+  const onNote = vi.fn();
+  const onDelete = vi.fn();
+  const take1 = { ...saved(null), name: 'Shared 1', filename: 'shared.png', src: '/data/images/shared.png', start: 1, end: 10 };
+  const take2 = { ...saved(null), name: 'Shared 2', filename: 'shared.png', src: '/data/images/shared.png', start: 40, end: 50 };
+  const shotA = { ...shot, sceneId: 'shot-a', takes: [take1] };
+  const shotB = { ...shot, sceneId: 'shot-b', takes: [take2] };
+
+  const { rerender } = render(
+    <FilmShotEditor shot={shotA} scenes={[shotA, shotB]} choices={[take1]} shortfalls={new Map()}
+      workId="w1" onNote={onNote} onDelete={onDelete}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Add take note' }));
+  const field = screen.getByRole('textbox', { name: 'Take note' });
+  fireEvent.change(field, { target: { value: 'Only shot A' } });
+
+  rerender(
+    <FilmShotEditor shot={shotB} scenes={[shotA, shotB]} choices={[take2]} shortfalls={new Map()}
+      workId="w1" onNote={onNote} onDelete={onDelete}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+
+  expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+  expect(onNote).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  expect(screen.getByRole('group', { name: 'Delete Shared 2' })).toBeInTheDocument();
+
+  rerender(
+    <FilmShotEditor shot={shotA} scenes={[shotA, shotB]} choices={[take1]} shortfalls={new Map()}
+      workId="w1" onNote={onNote} onDelete={onDelete}
+      onSelect={vi.fn()} onClose={vi.fn()} onChoose={vi.fn()} onTryFiles={vi.fn()} onEditScript={vi.fn()} onSave={vi.fn()} />
+  );
+  expect(screen.queryByRole('group', { name: 'Delete Shared 2' })).toBeNull();
+  expect(onDelete).not.toHaveBeenCalled();
+});

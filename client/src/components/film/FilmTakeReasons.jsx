@@ -5,11 +5,17 @@ import TakeReasonChips from '../media/TakeReasonChips.jsx';
  * Film's review with reasons. Rejecting the default take puts the next one on screen, so the panel keeps
  * asking about the take just rejected: `reasonTake(shown)` is that take, or the shown one when it is rejected.
  */
-export function useFilmTakeReasons(choices, onReview) {
-  const [lastSrc, setLastSrc] = useState(null);
-  const last = choices.find((item) => !item.file && item.review === 'rejected' && item.src === lastSrc) ?? null;
+export function useFilmTakeReasons(choices, onReview, scopeKey = null) {
+  const [lastRejected, setLastRejected] = useState(null);
+  if (lastRejected && lastRejected.scope !== scopeKey) setLastRejected(null);
+  const last = lastRejected && lastRejected.scope === scopeKey
+    ? choices.find((item) => !item.file && item.review === 'rejected' && item.src === lastRejected.src) ?? null
+    : null;
   return {
-    review: onReview && ((take, review, ...reasons) => { setLastSrc(review === 'rejected' ? take.src : null); onReview(take, review, ...reasons); }),
+    review: onReview && ((take, review, ...reasons) => {
+      setLastRejected(review === 'rejected' ? { src: take.src, scope: scopeKey } : null);
+      onReview(take, review, ...reasons);
+    }),
     reasonTake: (shown) => (shown && !shown.file && shown.review === 'rejected' ? shown : last),
   };
 }

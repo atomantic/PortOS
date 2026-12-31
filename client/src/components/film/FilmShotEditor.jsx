@@ -114,7 +114,7 @@ function TakeActions({ take, reasonTake = null, current, busy, dirty, onReview, 
       )}
       <FilmTakeDelete take={take} workId={workId} shotId={shotId} inUse={selected} onDelete={onDelete} disabled={busy} className="port-studio-btn text-port-error" />
       <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
-      {take && !take.file && take.filename && onNote && <FilmTakeNote key={take.filename} take={take} onNote={onNote} disabled={busy} />}
+      {take && !take.file && take.filename && onNote && <FilmTakeNote key={`${workId ?? ''}:${shotId ?? ''}:${take.filename}:${take.start ?? ''}:${take.end ?? ''}`} take={take} onNote={onNote} disabled={busy} />}
       {take?.file && onKeep && (
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
@@ -331,7 +331,7 @@ export default function FilmShotEditor({
   // The repair pin (#25126): `repairOwner` is { workId, version, proposed }, the request the shot's next render would send.
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
-  const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
+  const { review, reasonTake } = useFilmTakeReasons(choices, onReview, `${workId ?? ''}:${shot.sceneId}`);
   // The still being edited in words, checked or dated: `{ kind, filename }`. It closes when that take leaves the shot or is rejected.
   // `editStill` names the still the editor was opened to edit.
   const [panel, setPanel] = useState(() => (editStill ? { kind: 'refine', filename: editStill } : null));

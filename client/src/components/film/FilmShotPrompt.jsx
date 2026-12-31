@@ -271,7 +271,7 @@ export function FilmTakesPromptPanel({
   const editable = onEditTake && take?.filename && !take.file && (take.video || take.review !== 'rejected');
   const defaultTake = filmDefaultTake(shot);
   const frameRoles = filmFrameRoles(shot, savedFinishing);
-  const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
+  const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview, `${workId ?? ''}:${shot.sceneId}`);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
 
   const normalizedTakes = choices.map((item, idx) => ({

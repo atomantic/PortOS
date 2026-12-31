@@ -19,6 +19,21 @@ const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
+// Scope open menus, inline panels, and callbacks to work + shot + take identity (including script span)
+// so reused assets across shots or duplicate TAKE lines never leak stale state or save onto another take.
+function takeScopeKey(workId, shotId, take) {
+  if (!take) return '';
+  return JSON.stringify([
+    workId ?? null,
+    shotId ?? null,
+    take.filename ?? null,
+    take.start ?? null,
+    take.end ?? null,
+    take.src ?? null,
+    take.name ?? null,
+  ]);
+}
+
 export default function FilmTakeActionBar({
   take,
   shot,
@@ -50,14 +65,22 @@ export default function FilmTakeActionBar({
 }) {
   const triggerRef = useRef(null);
   const [panel, setPanel] = useState(null);
+  const [menuOpenScope, setMenuOpenScope] = useState(null);
   const [deleting, setDeleting] = useState(null);
 
   const saved = Boolean(take && !take.file && take.filename);
   const rejected = Boolean(saved && take.review === 'rejected');
   const isStill = saved && !take.video;
   const isClip = saved && Boolean(take.video);
-  const takeKey = take ? (take.filename || take.src || take.name || '') : '';
-  const activePanel = panel && panel.key === takeKey ? panel.kind : null;
+  const scopeKey = takeScopeKey(workId, shotId, take);
+  const latestScopeRef = useRef(scopeKey);
+  latestScopeRef.current = scopeKey;
+
+  if (panel && panel.key !== scopeKey) setPanel(null);
+  if (menuOpenScope !== null && menuOpenScope !== scopeKey) setMenuOpenScope(null);
+
+  const activePanel = panel && panel.key === scopeKey ? panel.kind : null;
+  const menuOpen = menuOpenScope === scopeKey;
   const assetId = saved ? filmTakeAssetId(take) : '';
   const extendEligible = Boolean(extend && isClip && !rejected);
   const extendModel = useTakeExtendModel(assetId, extendEligible);
@@ -67,19 +90,30 @@ export default function FilmTakeActionBar({
   const selected = Boolean(saved && current?.src && take.src === current.src);
   const repairPin = repair ? repairTake(take, version) : null;
   const isBaseline = Boolean(repair && repairPin && repair.pin?.media.id === take.filename);
-  const isDeleting = deleting === take.filename;
+  const isDeleting = deleting === scopeKey;
 
-  const openPanel = (kind) => setPanel({ kind, key: takeKey });
+  const forCurrentScope = (fn) => (...args) => {
+    if (latestScopeRef.current !== scopeKey) return;
+    return fn(...args);
+  };
+
+  const openPanel = (kind) => {
+    if (latestScopeRef.current !== scopeKey) return;
+    setPanel({ kind, key: scopeKey });
+  };
   const closePanel = (refocus = false) => {
-    setPanel(null);
-    if (refocus) returnFocus(triggerRef.current);
+    setPanel((prev) => (prev?.key === scopeKey ? null : prev));
+    if (refocus && latestScopeRef.current === scopeKey) returnFocus(triggerRef.current);
   };
 
   const handleDelete = (options) => {
-    const filename = take.filename;
-    setDeleting(filename);
-    setPanel(null);
-    options.then((settled) => onDelete(take, settled)).finally(() => setDeleting((prev) => (prev === filename ? null : prev)));
+    if (latestScopeRef.current !== scopeKey) return;
+    const targetScope = scopeKey;
+    const targetTake = take;
+    const targetOnDelete = onDelete;
+    setDeleting(targetScope);
+    setPanel((prev) => (prev?.key === targetScope ? null : prev));
+    options.then((settled) => targetOnDelete(targetTake, settled)).finally(() => setDeleting((prev) => (prev === targetScope ? null : prev)));
   };
 
   const menuItems = [];
@@ -91,7 +125,7 @@ export default function FilmTakeActionBar({
       group: 'Roles & poster',
       label: 'Use as start frame',
       disabled: busy,
-      onSelect: () => onStartFrame(take),
+      onSelect: forCurrentScope(() => onStartFrame(take)),
     });
   }
   if (isStill && !rejected && onEndFrame) {
@@ -101,7 +135,7 @@ export default function FilmTakeActionBar({
       group: 'Roles & poster',
       label: isEnd ? 'Clear end frame' : 'Use as end frame',
       disabled: busy,
-      onSelect: () => onEndFrame(isEnd ? null : take.filename),
+      onSelect: forCurrentScope(() => onEndFrame(isEnd ? null : take.filename)),
     });
   }
   if (isStill && onSetPoster) {
@@ -111,7 +145,7 @@ export default function FilmTakeActionBar({
       group: 'Roles & poster',
       label: isPoster ? 'Clear poster' : 'Use as poster',
       disabled: busy,
-      onSelect: () => onSetPoster(isPoster ? '' : take.filename),
+      onSelect: forCurrentScope(() => onSetPoster(isPoster ? '' : take.filename)),
     });
   }
 
@@ -131,7 +165,7 @@ export default function FilmTakeActionBar({
       group: 'Tools',
       label: 'Use as baseline',
       disabled: repair.busy || repair.status !== 'ready',
-      onSelect: () => repair.keep(repairPin, { request: {}, version }),
+      onSelect: forCurrentScope(() => repair.keep(repairPin, { request: {}, version })),
     });
   }
   if (isStill && !rejected && onCheckStill) {
@@ -141,7 +175,7 @@ export default function FilmTakeActionBar({
       label: 'Check still',
       disabled: busy || dirty,
       title: dirty ? 'Save the script before checking a still.' : undefined,
-      onSelect: () => onCheckStill(take),
+      onSelect: forCurrentScope(() => onCheckStill(take)),
     });
   }
   if (isStill && !rejected && onTreatStill) {
@@ -151,7 +185,7 @@ export default function FilmTakeActionBar({
       label: 'Date stamp',
       disabled: busy || dirty,
       title: dirty ? 'Save the script before dating a still.' : undefined,
-      onSelect: () => onTreatStill(take),
+      onSelect: forCurrentScope(() => onTreatStill(take)),
     });
   }
   if (isClip && onRefine) {
@@ -161,7 +195,7 @@ export default function FilmTakeActionBar({
       label: 'Edit clip',
       disabled: busy || dirty,
       title: dirty ? 'Save the script before editing a clip.' : undefined,
-      onSelect: () => onRefine(take),
+      onSelect: forCurrentScope(() => onRefine(take)),
     });
   }
   if (isStill && !rejected && onRefineStill) {
@@ -171,7 +205,7 @@ export default function FilmTakeActionBar({
       label: 'Edit still',
       disabled: busy || dirty,
       title: dirty ? 'Save the script before editing a still.' : undefined,
-      onSelect: () => onRefineStill(take),
+      onSelect: forCurrentScope(() => onRefineStill(take)),
     });
   }
   if (extendEligible && extendModel) {
@@ -201,7 +235,7 @@ export default function FilmTakeActionBar({
       group: 'Remove & delete',
       label: 'Remove from shot',
       disabled: busy,
-      onSelect: () => onRemove(take),
+      onSelect: forCurrentScope(() => onRemove(take)),
     });
   }
   if (saved && onDelete) {
@@ -217,12 +251,13 @@ export default function FilmTakeActionBar({
   }
 
   const reasonsTarget = rejected ? take : reasonTake;
+  const scopedReview = onReview ? forCurrentScope(onReview) : null;
 
   return (
     <div className="min-w-0 space-y-1.5">
       {header}
       <div className="flex flex-wrap items-center gap-1.5">
-        {saved && onReview && (
+        {saved && scopedReview && (
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
             {REVIEWS.map(([review, label]) => (
               <button
@@ -231,7 +266,7 @@ export default function FilmTakeActionBar({
                 aria-pressed={take.review === review}
                 disabled={busy}
                 className={`port-studio-btn ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-                onClick={() => onReview(take, take.review === review ? null : review)}
+                onClick={() => scopedReview(take, take.review === review ? null : review)}
               >
                 {label}
               </button>
@@ -239,7 +274,7 @@ export default function FilmTakeActionBar({
           </div>
         )}
         {take.file && onKeep && (
-          <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={busy} onClick={() => onKeep(take)}>
+          <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={busy} onClick={forCurrentScope(() => onKeep(take))}>
             Keep this take
           </button>
         )}
@@ -254,6 +289,8 @@ export default function FilmTakeActionBar({
           triggerRef={triggerRef}
           triggerClassName="port-studio-btn"
           width={208}
+          open={menuOpen}
+          onOpenChange={(next) => setMenuOpenScope(next && latestScopeRef.current === scopeKey ? scopeKey : null)}
           items={menuItems}
         />
       </div>
@@ -262,17 +299,17 @@ export default function FilmTakeActionBar({
         <p className="break-words text-xs text-port-text-muted">Note: {take.note}</p>
       )}
 
-      {reasonsTarget && onReview && (
-        <FilmTakeReasons take={reasonsTarget} shown={take} onReview={onReview} disabled={busy} />
+      {reasonsTarget && scopedReview && (
+        <FilmTakeReasons key={scopeKey} take={reasonsTarget} shown={take} onReview={scopedReview} disabled={busy} />
       )}
 
       {activePanel === 'note' && saved && onNote && !busy && (
         <TakeNote
-          key={take.filename}
+          key={scopeKey}
           note={take.note || ''}
           name={take.name}
           maxLength={FILM_TAKE_NOTE_MAX}
-          onSave={({ note }) => onNote(take, note)}
+          onSave={forCurrentScope(({ note }) => onNote(take, note))}
           onEnter={() => closePanel(true)}
           onClose={() => closePanel(false)}
         />
@@ -280,7 +317,7 @@ export default function FilmTakeActionBar({
 
       {activePanel === 'delete' && saved && onDelete && !busy && (
         <TakeDeleteConfirm
-          key={take.filename}
+          key={scopeKey}
           kind={take.video ? 'video' : 'image'}
           assetId={assetId}
           name={take.name}
@@ -293,7 +330,7 @@ export default function FilmTakeActionBar({
 
       {activePanel === 'extend' && extendEligible && extendModel && (
         <FilmTakeExtend
-          key={`extend:${take.filename}`}
+          key={`extend:${scopeKey}`}
           workId={extend.workId}
           draftId={extend.draftId}
           shotId={extend.shotId}
@@ -314,7 +351,7 @@ export default function FilmTakeActionBar({
             <button type="button" className="port-studio-btn" onClick={() => closePanel(true)}>Close</button>
           </div>
           <VideoGifExport
-            key={take.filename}
+            key={`gif:${scopeKey}`}
             videoId={assetId}
             title="GIF settings"
             compact

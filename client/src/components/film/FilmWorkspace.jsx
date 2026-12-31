@@ -884,6 +884,7 @@ export default function FilmWorkspace({
       badge: choices.length > 0 ? choices.length : null,
       content: ready && !staleShot && shot ? (
         <FilmTakesPromptPanel
+          key={`${workId ?? ''}:${shot.sceneId}`}
           workId={workId}
           shot={shot}
           take={take}
