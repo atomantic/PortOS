@@ -281,7 +281,7 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
     return skipped();
   }
   const landing = await advanceApprovedPullRequest({
-    app, ctx, pr, handbacks, source: 'fresh',
+    app, ctx, pr, diff, handbacks, source: 'fresh',
     approval: approvalRecordFor(pr, target, decision, app, repairReview, forkAuthority),
     recheck: eligibilityStillCurrent,
   });

@@ -110,7 +110,6 @@ function pullRequest(overrides = {}) {
     isDraft: false,
     author: { login: 'contributor' },
     labels: [{ name: 'good first issue' }],
-    files: [{ path: 'src/example.js' }],
     additions: 1,
     deletions: 0,
     baseRefName: 'main',
@@ -128,7 +127,7 @@ function pullRequest(overrides = {}) {
 }
 
 function installDefaultGhMock({
-  pr = pullRequest(), reviews = [[]], issueDetails = {}, heldRuns = [], autoMergeError = false,
+  pr = pullRequest(), reviews = [[]], issueDetails = {}, heldRuns = [], autoMergeError = false, diff = DIFF,
 } = {}) {
   execGhMock.mockImplementation(async (args) => {
     if (args.includes('graphql')) return JSON.stringify(autoMergeError ? { errors: [{ message: 'Not permitted' }] } : { data: { enablePullRequestAutoMerge: { pullRequest: { headRefOid: pr.headRefOid, autoMergeRequest: { enabledAt: '2026-09-11T18:00:00Z' } } } } });
@@ -147,7 +146,7 @@ function installDefaultGhMock({
     if (args[0] === 'api' && args.some((arg) => String(arg).endsWith(`/pulls/${pr.number}/reviews`))) return JSON.stringify(reviews);
     if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(pr);
     if (args[0] === 'api' && args.some((arg) => String(arg).includes('/compare/'))) return JSON.stringify({ behind_by: 2 });
-    if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
+    if (args[0] === 'pr' && args[1] === 'diff') return diff;
     return '{}';
   });
 }
@@ -292,6 +291,7 @@ describe('explicit outside repair merge gate', () => {
         reviewThreads: { pageInfo: { hasNextPage: false }, nodes: mode === 'thread' ? [{ id: 'thread', isResolved: false,
           path: 'src.js', comments: { pageInfo: { hasNextPage: false }, nodes: [{ body: 'Address the concern' }] } }] : [] } } } } });
       if (args.some(arg => arg.includes('/reviews?'))) return '[]';
+      if (args.some(arg => arg.includes('/actions/runs?'))) return JSON.stringify({ workflow_runs: [] });
       if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ ...pr, state: merged ? 'MERGED' : 'OPEN' });
       if (args.includes('repos/o/r')) return JSON.stringify({ default_branch: 'main' });
       if (args.some(arg => arg.includes('/git/ref/heads/main'))) return JSON.stringify({ ref: 'refs/heads/main', object: { type: 'commit', sha: mode === 'advanced-base' ? 'c'.repeat(40) : base } });
@@ -1162,23 +1162,56 @@ describe('processTaskOutput', () => {
     expect(execGhMock.mock.calls.some(([args]) => args.some((arg) => String(arg).includes('/actions/runs')))).toBe(false);
   });
 
-  it('leaves a held workflow run alone when the PR edits a workflow file', async () => {
-    installDefaultGhMock({
-      pr: pullRequest({ statusCheckRollup: [], files: [{ path: '.github/workflows/ci.yml' }] }),
-      heldRuns: [{ id: 55 }],
-    });
-    const payload = {
-      issueComments: [],
-      pullRequests: [{
-        number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'CI tweak.', findings: [],
-        rebaseRequired: false, ciPolicy: 'required',
-      }],
+  describe('a held workflow run and the files the PR changes', () => {
+    const approvedRuns = () => execGhMock.mock.calls
+      .filter(([args]) => args.some((arg) => /\/actions\/runs\/\d+\/approve$/.test(String(arg)))).length;
+    // One fresh approval, then one sweep: each has its own path to a held run.
+    const approveThenSweep = async (diff) => {
+      installDefaultGhMock({ pr: pullRequest({ statusCheckRollup: [] }), heldRuns: [{ id: 55 }], diff });
+      const screened = { ...metadata.issueWatcher.pullRequests[0], contentFingerprint: screenedPullRequestFingerprint(pullRequest(), diff) };
+      const result = await processTaskOutput({
+        appId: APP.id,
+        success: true,
+        payload: {
+          issueComments: [],
+          pullRequests: [{
+            number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'Looks safe.', findings: [],
+            rebaseRequired: false, ciPolicy: 'required',
+          }],
+        },
+        task: { metadata: { ...metadata, issueWatcher: { ...metadata.issueWatcher, pullRequests: [screened] } } },
+      });
+      expect(result).toMatchObject({ reviewed: 1, merged: 0 });
+      const fresh = approvedRuns();
+      await sweepPendingApprovals();
+      expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([expect.objectContaining({ number: 7, ticks: 1 })]);
+      return { fresh, queued: approvedRuns() - fresh };
     };
+    const renamed = (header) => [header, 'similarity index 100%', 'rename from old', 'rename to new'].join('\n');
 
-    const result = await processTaskOutput({ appId: APP.id, success: true, payload, task: { metadata } });
+    it.each([
+      ['edits one', 'diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1 +1 @@\n-on: push\n+on: pull_request'],
+      ['deletes one', 'diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\ndeleted file mode 100644\n--- a/.github/workflows/ci.yml\n+++ /dev/null\n@@ -1 +0,0 @@\n-on: push'],
+      ['renames a file into the folder', renamed('diff --git a/docs/ci.yml b/.github/workflows/ci.yml')],
+      ['renames a file out of the folder', renamed('diff --git a/.github/workflows/ci.yml b/docs/ci.yml')],
+      ['adds one with a quoted name', 'diff --git "a/.github/workflows/caf\\303\\251.yml" "b/.github/workflows/caf\\303\\251.yml"\nnew file mode 100644'],
+      ['renames a plain name to a quoted one', renamed('diff --git a/docs/ci.yml "b/.github/workflows/caf\\303\\251.yml"')],
+      ['renames a quoted name to a plain one', renamed('diff --git "a/.github/workflows/caf\\303\\251.yml" b/docs/ci.yml')],
+      ['has a file header that cannot be read', 'diff --git .github/workflows/ci.yml .github/workflows/ci.yml'],
+    ])('leaves the run alone when the PR %s after 100 other files', async (_label, workflowChange) => {
+      const others = Array.from({ length: 100 }, (_, index) => DIFF.replaceAll('src/example.js', `.example/file-${index}.js`));
+      expect(await approveThenSweep([...others, workflowChange].join('\n'))).toEqual({ fresh: 0, queued: 0 });
+    });
 
-    expect(result).toMatchObject({ reviewed: 1, merged: 0 });
-    expect(execGhMock.mock.calls.some(([args]) => args.some((arg) => String(arg).includes('/actions/runs/')))).toBe(false);
+    it('approves the run when a workflow path is only file content or part of a longer path', async () => {
+      const diff = [
+        DIFF,
+        '+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml',
+        'diff --git a/docs/.github/workflows/ci.yml b/docs/.github/workflows/ci.yml',
+        'new file mode 100644',
+      ].join('\n');
+      expect(await approveThenSweep(diff)).toEqual({ fresh: 1, queued: 1 });
+    });
   });
 
   it('never waives an actively running check for a low-risk PR', async () => {
@@ -1720,6 +1753,98 @@ function failForgeCalls(matches) {
 }
 const reviewPosted = (event) => (args, opts) => args.includes('repos/o/r/pulls/7/reviews')
   && String(opts?.input).includes(`"event":"${event}"`);
+
+describe('a workflow run GitHub holds for approval', () => {
+  const WORKFLOW_DIFF = `${DIFF}\ndiff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\nnew file mode 100644`;
+  const approvals = () => execGhMock.mock.calls.filter(([args]) => args.includes('repos/o/r/actions/runs/55/approve')).length;
+  const ledger = () => apps.get(APP.id).issueWatcherState.approvedPullRequests;
+  // `heldRuns: null` is a run list GitHub would not return.
+  const forge = ({ diff = DIFF, rollup = [], heldRuns = [{ id: 55 }], approvable = true } = {}) => {
+    installDefaultGhMock({ pr: pullRequest({ statusCheckRollup: rollup }), diff, heldRuns: heldRuns || [] });
+    const answer = execGhMock.getMockImplementation();
+    execGhMock.mockImplementation(async (args, ...rest) => {
+      if (heldRuns === null && args.some((arg) => String(arg).includes('/actions/runs?'))) throw new Error('HTTP 502');
+      if (!approvable && args.some((arg) => String(arg).endsWith('/approve'))) throw new Error('HTTP 403');
+      return answer(args, ...rest);
+    });
+  };
+  const queue = (diff = DIFF, overrides = {}) => apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [{
+    number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), diff),
+    url: 'https://github.com/o/r/pull/7', ciPolicy: 'required', rebaseRequired: false, ticks: 0, ...overrides,
+  }] } });
+  const reviewFresh = (diff, ciPolicy) => processTaskOutput({
+    appId: APP.id,
+    success: true,
+    payload: {
+      issueComments: [],
+      pullRequests: [{
+        number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'Looks safe.', findings: [], rebaseRequired: false, ciPolicy,
+      }],
+    },
+    task: { metadata: { issueWatcher: {
+      repoFullName: 'o/r',
+      issueComments: [],
+      pullRequests: [{ number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), diff) }],
+    } } },
+  });
+  beforeEach(() => mergePrMock.mockResolvedValue({ success: true }));
+
+  it.each([
+    ['the PR edits a workflow file', { diff: WORKFLOW_DIFF }, 'a workflow run that needs approval has not finished'],
+    ['GitHub refuses the approval', { approvable: false }, 'a workflow run that needs approval has not finished'],
+    ['the run list cannot be read', { heldRuns: null }, 'its workflow runs could not be read from GitHub'],
+  ])('never merges a skippable PR as having no CI while %s, and tells the owner when polling ends', async (_label, options, reason) => {
+    forge(options);
+    await reviewFresh(options.diff || DIFF, 'skippable');
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7 })]);
+    for (let tick = 0; tick < MAX_PENDING_APPROVAL_TICKS; tick += 1) await sweepPendingApprovals();
+
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(ledger()).toEqual([]);
+    expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining(reason) }));
+  });
+
+  it('waits for the checks of a run it has just approved, even after an earlier pass saw none', async () => {
+    queue(DIFF, { ciPolicy: 'skippable', noChecksObserved: true });
+    forge();
+    await sweepPendingApprovals();
+    expect(approvals()).toBe(1);
+
+    // Approved, so no longer held, but its checks have not attached yet.
+    forge({ heldRuns: [] });
+    await sweepPendingApprovals();
+    expect(mergePrMock).not.toHaveBeenCalled();
+
+    forge({ heldRuns: [], rollup: [{ conclusion: 'SUCCESS' }] });
+    await sweepPendingApprovals();
+    expect(mergePrMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['fresh', () => reviewFresh(DIFF, 'required')],
+    ['queued', () => { queue(); return sweepPendingApprovals(); }],
+  ])('does not take another check that passed for the held run on a %s approval', async (_label, advance) => {
+    const labeler = { name: 'labeler', conclusion: 'SUCCESS' };
+    forge({ rollup: [labeler] });
+    await advance();
+    expect(approvals()).toBe(1);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7 })]);
+
+    forge({ heldRuns: [], rollup: [labeler, { name: 'CI', conclusion: 'SUCCESS' }] });
+    await sweepPendingApprovals();
+    expect(mergePrMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a held workflow edit to a person when another check has passed', async () => {
+    queue(WORKFLOW_DIFF);
+    forge({ diff: WORKFLOW_DIFF, rollup: [{ name: 'labeler', conclusion: 'SUCCESS' }] });
+    await sweepPendingApprovals();
+    expect(approvals()).toBe(0);
+    expect(mergePrMock).not.toHaveBeenCalled();
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7, ticks: 1 })]);
+  });
+});
 
 describe('forge write failures on a fresh review', () => {
   const metadata = {

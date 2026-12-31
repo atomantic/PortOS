@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib';
 import {
   HIDDEN_CONTENT_ALLOW_MARKER,
   formatHiddenContentFindings,
+  parseGitDiffHeader,
   scanDiffForHiddenContent,
 } from './diffHiddenContentScan.js';
 
@@ -202,11 +203,37 @@ describe('scanDiffForHiddenContent', () => {
     expect(scanDiffForHiddenContent(binary('docs/screenshot.png'))).toEqual([]);
   });
 
+  it('flags a non-media binary renamed from a plain name to one Git quotes', () => {
+    const findings = scanDiffForHiddenContent([
+      'diff --git a/docs/logo.png b/docs/logo.png',
+      'GIT binary patch',
+      'diff --git a/tools/helper "b/tools/h\\303\\251lper"',
+      'GIT binary patch',
+    ].join('\n'));
+    expect(findings.map((f) => f.category)).toEqual(['opaque-binary']);
+  });
+
   it('flags an inline script added to SVG markup', () => {
     const findings = scanDiffForHiddenContent(diffOf('docs/icon.svg', [
       '+<svg><script>fetch("https://example.test")</script></svg>',
     ]));
     expect(findings.map((f) => f.category)).toEqual(['inline-script']);
+  });
+});
+
+describe('parseGitDiffHeader', () => {
+  it.each([
+    ['diff --git a/old.js b/new.js', 'old.js', 'new.js'],
+    ['diff --git a/my docs/old.js b/my docs/new.js', 'my docs/old.js', 'my docs/new.js'],
+    ['diff --git "a/o\\"ld.js" "b/n\\"ew.js"', 'o"ld.js', 'n"ew.js'],
+    ['diff --git a/old.js "b/n\\"ew.js"', 'old.js', 'n"ew.js'],
+    ['diff --git "a/o\\"ld.js" b/new.js', 'o"ld.js', 'new.js'],
+  ])('reads both paths of %s', (line, oldPath, newPath) => {
+    expect(parseGitDiffHeader(line)).toEqual({ oldPath, newPath });
+  });
+
+  it.each(['+diff --git a/x.js b/x.js', 'diff --git x.js x.js', '--- a/x.js'])('returns null for %s', (line) => {
+    expect(parseGitDiffHeader(line)).toBeNull();
   });
 });
 

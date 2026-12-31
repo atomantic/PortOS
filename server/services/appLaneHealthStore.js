@@ -24,8 +24,8 @@ const snapshotSchema = z.object({
   })),
 });
 
-export function laneHealthFile(app) {
-  const key = sha256Text(JSON.stringify([app.id, app.repoPath, app.workTracker, app.repoUrl]));
+export function laneHealthFile(app, contributionTarget) {
+  const key = sha256Text(JSON.stringify([app.id, app.repoPath, app.workTracker, app.repoUrl, ...(contributionTarget ? [contributionTarget] : [])]));
   return join(PATHS.data, 'cache', 'lane-health', key + '.json');
 }
 

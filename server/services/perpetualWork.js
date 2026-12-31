@@ -26,6 +26,7 @@ import { claimIssueNumber, collectGithubPrIssueNumbers, issueCreatedBeforeMs, co
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { runGitHubCli } from './github/github.js';
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { join } from 'node:path';
 import { emitLog } from './cos/cosEvents.js';
 import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } from '../lib/planIds.js';
@@ -944,7 +945,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
  * blocked/assigned work that a non-claim task may need to inspect. Claim
  * preloads opt into the same structural label exclusions as the detector.
  */
-export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 'self', issueExcludeLabels, excludeNonActionableLabels = false } = {}, env) {
+export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 'self', issueExcludeLabels, excludeNonActionableLabels = false, expectedContributionTarget = null } = {}, env) {
   const cfg = FORGE_ISSUE_CONFIG[cli === 'glab' ? 'claim-issue-gitlab' : 'claim-issue'];
   const repoPath = app?.repoPath;
   if (!repoPath) return { ok: false, issues: [], truncated: false, error: 'no-repo-path' };
@@ -953,6 +954,9 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
   if (app.contributionMode === 'upstream') {
     try { issueTarget = (await resolveAppForgeTarget(app, { purpose: 'issue' })).target; }
     catch (error) { return { ok: false, issues: [], truncated: false, error: error.message }; }
+  }
+  if (expectedContributionTarget && !isDeepStrictEqual(expectedContributionTarget, issueTarget?.contributionTargetAtQueue)) {
+    return { ok: false, issues: [], truncated: false, error: 'Verified upstream contribution target changed' };
   }
   if (issueTarget && cfg.cli !== 'gh') return { ok: false, issues: [], truncated: false, error: 'Upstream contribution requires GitHub' };
   const listing = await fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter, app, issueTarget }, env);
