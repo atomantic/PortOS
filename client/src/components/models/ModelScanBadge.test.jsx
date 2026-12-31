@@ -21,6 +21,7 @@ vi.mock('../ui/Toast', () => ({ default: toast }));
 import ModelScanBadge from './ModelScanBadge.jsx';
 import { ModelScanProvider } from './ModelScanContext.jsx';
 import { modelScanKey, scanTargetFromModelId } from '../../lib/modelScanKey.js';
+import { recordStatuses } from '../../test/recordStatuses.js';
 
 const flush = () => act(async () => {});
 const target = { repo: 'example/Demo-GGUF', quant: 'Q4_K_M' };
@@ -51,6 +52,42 @@ describe('ModelScanBadge', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Scan clean' }));
     expect(screen.getByText(/A clean scan is not a guarantee/)).toBeTruthy();
     expect(screen.getByText(/revision abc1234/)).toBeTruthy();
+  });
+
+  it.each([
+    ['clean', 'no findings', {}],
+    ['clean', 'no warnings, 2 notes', { counts: { danger: 0, warn: 0, info: 2 } }],
+    ['clean', 'no findings, for another revision than the downloaded copy', { stale: true, localRevision: 'def4567890' }],
+    ['warn', '2 warnings', { counts: { danger: 0, warn: 2, info: 0 } }],
+    ['danger', '1 dangerous finding', { counts: { danger: 1, warn: 3, info: 0 } }],
+    ['partial', 'incomplete, part of the model was not read', { incomplete: true }],
+    ['error', 'the scan failed', { error: 'Offline' }],
+  ])('announces the verdict of a %s scan once: %s', async (verdict, words, overrides) => {
+    const scan = record({ verdict, ...overrides });
+    let finish;
+    api.runModelScan.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    renderBadge();
+    await flush();
+    const said = recordStatuses();
+    fireEvent.click(screen.getByRole('button', { name: 'Security scan' }));
+    await flush();
+    await act(async () => socket.receive('modelScan:updated', { key: scan.key, scan }));
+    await act(async () => finish({ scan }));
+    expect(said.filter((text) => text !== 'Loading...')).toEqual([
+      'Scanning example/Demo-GGUF',
+      `Security scan of example/Demo-GGUF: ${words}`,
+    ]);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('stops saying that it scans when the request fails', async () => {
+    api.runModelScan.mockRejectedValue(new Error('Offline'));
+    renderBadge();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Security scan' }));
+    await flush();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('applies a pushed install scan, toasts a danger verdict and lists findings with the template', async () => {
@@ -93,9 +130,9 @@ describe('ModelScanBadge', () => {
   });
 
   it('renders nothing for a model that is not on Hugging Face', async () => {
-    const { container } = render(<ModelScanProvider><ModelScanBadge target={scanTargetFromModelId('ollama', 'llama3.2')} /></ModelScanProvider>);
+    render(<ModelScanProvider><div data-testid="badge"><ModelScanBadge target={scanTargetFromModelId('ollama', 'llama3.2')} /></div></ModelScanProvider>);
     await flush();
-    expect(container.innerHTML).toBe('');
+    expect(screen.getByTestId('badge')).toBeEmptyDOMElement();
   });
 });
 

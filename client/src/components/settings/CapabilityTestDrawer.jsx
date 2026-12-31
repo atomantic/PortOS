@@ -8,6 +8,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import Drawer from '../Drawer';
 import { CAPABILITY_META } from '../models/CapabilityBadges.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import { JobStage } from '../ui/JobProgress.jsx';
 import CapabilityTestScore from './CapabilityTestScore.jsx';
 import { VerdictChip } from './ModelTestCell.jsx';
 
@@ -20,19 +21,19 @@ const TEST_META = {
   'fiction-scene': { Icon: BookOpen, cls: 'text-pink-400' },
   'rhetoric-reference': { Icon: BookOpen, cls: 'text-green-400' },
 };
-const testMeta = (id) => TEST_META[id] || { Icon: FlaskConical, cls: 'text-gray-400' };
+const testMeta = (id) => TEST_META[id] || { Icon: FlaskConical, cls: 'text-port-text-muted' };
 
 const runButtonClass = 'flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-xs font-medium rounded bg-port-accent text-port-on-accent hover:opacity-90 transition-opacity disabled:opacity-50';
 
 const SandboxNote = () => (
-  <p className="text-xs text-gray-500 leading-snug">
+  <p className="text-xs text-port-text-muted leading-snug">
     PortOS copies the module, test and data into a throwaway workspace and scores the repair.
     Compare local presets across two fixtures in <Link className="text-port-accent hover:underline" to="/models/performance/coding-trials">Coding trials</Link>.
   </p>
 );
 
 function TestPrompt({ prompt }) {
-  return <pre className="text-[11px] text-gray-300 whitespace-pre-wrap break-words font-mono leading-relaxed max-h-56 overflow-y-auto">{prompt}</pre>;
+  return <pre className="text-[11px] text-port-text whitespace-pre-wrap break-words font-mono leading-relaxed max-h-56 overflow-y-auto">{prompt}</pre>;
 }
 
 function BatchConsent({ batch, disabled, onRun, onClose }) {
@@ -40,19 +41,19 @@ function BatchConsent({ batch, disabled, onRun, onClose }) {
   const label = count === 1 ? '1 capability test' : `${count} capability tests`;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-300 break-words">
+      <p className="text-sm text-port-text break-words">
         This runs <span className="font-mono">{batch.modelId}</span> on {batch.runtimeLabel}.
         Tests run in the order shown and can hold the runtime for several minutes each. Results stay on this machine.
       </p>
       <ol className="list-decimal pl-5 space-y-3">
         {batch.tests.map(({ id, label, blurb, prompt, unverified }) => (
-          <li key={id} className="pl-1.5 space-y-1 text-xs text-gray-300">
+          <li key={id} className="pl-1.5 space-y-1 text-xs text-port-text">
             <h3 className="font-medium">{label}</h3>
-            <p className="text-gray-400">{blurb}</p>
+            <p className="text-port-text-muted">{blurb}</p>
             {unverified && <p className="text-port-warning">This runtime does not report whether the model claims this capability.</p>}
             {id === 'sandbox-repair' && <SandboxNote />}
             <details>
-              <summary className="cursor-pointer text-gray-400 pointer-coarse:min-h-11 pointer-coarse:content-center">What PortOS will send</summary>
+              <summary className="cursor-pointer text-port-text-muted pointer-coarse:min-h-11 pointer-coarse:content-center">What PortOS will send</summary>
               <TestPrompt prompt={prompt} />
             </details>
           </li>
@@ -65,7 +66,7 @@ function BatchConsent({ batch, disabled, onRun, onClose }) {
         <button
           type="button"
           onClick={onClose}
-          className="px-3 py-1.5 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-gray-300 hover:text-white"
+          className="px-3 py-1.5 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-port-text hover:bg-port-border/40"
         >
           Cancel
         </button>
@@ -96,7 +97,7 @@ function DiscardResult({ onDelete, deleting }) {
       type="button"
       onClick={() => setConfirming(true)}
       disabled={deleting}
-      className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-gray-300 hover:border-port-error hover:text-port-error transition-colors disabled:opacity-50"
+      className="flex items-center gap-1.5 px-3 py-1.5 pointer-coarse:min-h-11 text-xs rounded border border-port-border text-port-text hover:border-port-error hover:text-port-error transition-colors disabled:opacity-50"
     >
       <Trash2 size={12} /> Discard this result
     </button>
@@ -162,11 +163,11 @@ export default function CapabilityTestDrawer({
         <div className="flex items-start gap-2">
           <Icon size={16} className={`${meta.cls} shrink-0 mt-0.5`} />
           <div className="min-w-0">
-            <p className="text-sm text-gray-300 leading-snug">{test.blurb}</p>
+            <p className="text-sm text-port-text leading-snug">{test.blurb}</p>
             <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-              <span className="text-[11px] text-gray-500">needs</span>
+              <span className="text-[11px] text-port-text-muted">needs</span>
               {test.capabilities.map((c) => (
-                <span key={c} className="px-1.5 py-0.5 text-[10px] rounded border border-port-border text-gray-400">
+                <span key={c} className="px-1.5 py-0.5 text-[10px] rounded border border-port-border text-port-text-muted">
                   {CAPABILITY_META[c]?.label || c}
                 </span>
               ))}
@@ -186,12 +187,12 @@ export default function CapabilityTestDrawer({
         {!showTabs && (
           <>
             <div className="bg-port-bg border border-port-border rounded-lg p-3 space-y-2">
-              <h3 className="text-xs font-medium text-gray-400">What PortOS will send</h3>
+              <h3 className="text-xs font-medium text-port-text-muted">What PortOS will send</h3>
               <TestPrompt prompt={prompt} />
             </div>
-            <p className="text-xs text-gray-500 leading-snug">
-              This runs <span className="text-gray-300 font-mono break-all">{modelId}</span> on{' '}
-              <span className="text-gray-300">{runtimeLabel}</span> once. It loads the model into memory and
+            <p className="text-xs text-port-text-muted leading-snug">
+              This runs <span className="text-port-text font-mono break-all">{modelId}</span> on{' '}
+              <span className="text-port-text">{runtimeLabel}</span> once. It loads the model into memory and
               can hold the runtime for several minutes. The result stays on this machine — it describes this
               hardware and this install, so it is never synced to a peer.
             </p>
@@ -204,13 +205,13 @@ export default function CapabilityTestDrawer({
           <div className="border border-port-accent/30 rounded-lg overflow-hidden">
             <div className="flex items-center gap-2 px-3 py-2 border-b border-port-border">
               <Terminal size={12} className="text-port-accent" />
-              <span className="text-xs text-gray-300">{progress || 'Starting…'}</span>
-              <BrailleSpinner className="ml-auto" />
+              <JobStage icon={null} label={progress || 'Starting…'} className="text-xs text-port-text" />
+              <span aria-hidden="true" className="ml-auto"><BrailleSpinner /></span>
             </div>
             {showLive && (
               <div ref={liveRef} data-scroll-restore="off" className="bg-port-bg p-3 max-h-72 overflow-y-auto">
                 {liveLines.map(line => (
-                  <div key={entryKey(line)} className="text-[11px] font-mono text-gray-400 whitespace-pre-wrap leading-relaxed">{line.text}</div>
+                  <div key={entryKey(line)} className="text-[11px] font-mono text-port-text-muted whitespace-pre-wrap leading-relaxed">{line.text}</div>
                 ))}
               </div>
             )}
@@ -224,7 +225,7 @@ export default function CapabilityTestDrawer({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <VerdictChip verdict={result.verdict}>{result.summary}</VerdictChip>
-                  <span className="text-[11px] text-gray-500">
+                  <span className="text-[11px] text-port-text-muted">
                     {formatDurationMs(result.elapsedMs)}
                     {result.timings?.tokensPerSecond ? ` · ${result.timings.tokensPerSecond} tok/s` : ''}
                   </span>
@@ -242,8 +243,8 @@ export default function CapabilityTestDrawer({
                   {result.output === undefined
                     ? <BrailleSpinner text="Loading the output" />
                     : (result.output.trim()
-                      ? <pre className="text-sm text-gray-200 whitespace-pre-wrap break-all leading-relaxed font-sans">{result.output}</pre>
-                      : <p className="text-xs text-gray-500 italic">The model returned no text.</p>)}
+                      ? <pre className="text-sm text-port-text whitespace-pre-wrap break-all leading-relaxed font-sans">{result.output}</pre>
+                      : <p className="text-xs text-port-text-muted italic">The model returned no text.</p>)}
                 </div>
               </div>
             )}
@@ -253,7 +254,7 @@ export default function CapabilityTestDrawer({
                 {result.transcript === undefined && liveLines.length === 0
                   ? <BrailleSpinner text="Loading the transcript" />
                   : (
-                    <pre className="text-[11px] font-mono text-gray-400 whitespace-pre-wrap break-all leading-relaxed">
+                    <pre className="text-[11px] font-mono text-port-text-muted whitespace-pre-wrap break-all leading-relaxed">
                       {result.transcript?.trim() || liveLines.map(line => line.text).join('\n') || 'No agent transcript for this test.'}
                     </pre>
                   )}
@@ -279,7 +280,7 @@ export default function CapabilityTestDrawer({
             />
           )}
           {model?.capabilities === null && (
-            <span className="text-[11px] text-gray-500">claim unverified</span>
+            <span className="text-[11px] text-port-text-muted">claim unverified</span>
           )}
         </div>
       </div>

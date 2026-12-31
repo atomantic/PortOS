@@ -84,6 +84,28 @@ describe('DownloadPreflightConfirm', () => {
     expect(screen.getByRole('button', { name: 'Use existing copy' })).toBeEnabled();
   });
 
+  it.each([
+    ['a download that fits', {}, 'Size: 2 GB. Free disk: 20 GB. The download can start.'],
+    ['an existing copy', { linking: true }, 'Size: 2 GB. Free disk: 20 GB. You can use the existing copy.'],
+    ['a file that is already there', { alreadyDownloaded: true }, 'Size: 2 GB. Free disk: 20 GB. This file is already on disk.'],
+    ['too little disk', { verdict: 'insufficient', freeBytes: 1024 }, 'Size: 2 GB. Free disk: 1 KB.'],
+  ])('announces the check and its result for %s', (_name, result, message) => {
+    const dialog = (props) => <DownloadPreflightConfirm open onConfirm={() => {}} onCancel={() => {}} {...props} />;
+    const { rerender } = render(dialog({ loading: true }));
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Checking size and free disk');
+
+    rerender(dialog({ assessment: { ...assessment, ...result } }));
+    expect(status).toBeInTheDocument();
+    expect(status.textContent).toBe(message);
+  });
+
+  it('leaves a failed check to its alert', () => {
+    render(<DownloadPreflightConfirm open error="Could not check disk space" onConfirm={() => {}} onCancel={() => {}} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not check disk space');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   it('calls onConfirm from the Download button', () => {
     const onConfirm = vi.fn();
     render(

@@ -135,7 +135,7 @@ export default function ModelScanBadge({ target, request }) {
   const key = modelScanKey(target);
   const scan = ctx.scans[key];
   const busy = ctx.pending.has(key);
-  const run = () => ctx.scan(key, request || target);
+  const run = () => ctx.scan(key, target.repo, request || target);
 
   if (!scan) {
     return (

@@ -18,6 +18,7 @@ vi.mock('../services/apiLocalLlm.js', () => ({
 vi.mock('../components/ui/Toast');
 
 import LocalLlmPlayground from './LocalLlmPlayground';
+import { recordStatuses } from '../test/recordStatuses.js';
 import {
   getLoadedLlmModels,
   getLocalLlmCatalog,
@@ -432,6 +433,57 @@ describe('LocalLlmPlayground', () => {
   });
 });
 
+
+describe('LocalLlmPlayground run announcements', () => {
+  const MODEL = 'command-r-plus:104b';
+  const chatResult = { backend: 'ollama', modelId: MODEL, text: 'Final answer.', runId: 'r1', timings: {} };
+  const spoken = (said) => said.filter((text) => text !== 'Loading...');
+
+  it('announces the start and end of a chat, not its tokens or an earlier result after Cancel', async () => {
+    streamLocalLlmTest.mockImplementationOnce(async (_payload, { onToken }) => {
+      onToken('Final ', 'content');
+      await new Promise((resolve) => { setTimeout(resolve, 120); });
+      onToken('answer.', 'content');
+      return chatResult;
+    });
+    renderPlayground();
+    await screen.findAllByText(MODEL);
+    const said = recordStatuses();
+    fireEvent.click(screen.getByRole('button', { name: 'Run chat' }));
+    await screen.findByText('Done');
+    expect(spoken(said)).toEqual([`Running ${MODEL}`, `${MODEL} finished`]);
+
+    streamLocalLlmTest.mockImplementationOnce((_payload, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run chat' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('button', { name: 'Run chat' });
+    expect(spoken(said).slice(2)).toEqual([`Running ${MODEL}`, 'Run canceled']);
+  });
+
+  it('leaves a failed chat to its alert', async () => {
+    streamLocalLlmTest.mockResolvedValue({ ...chatResult, text: '', error: 'Out of memory' });
+    renderPlayground();
+    await screen.findAllByText(MODEL);
+    const said = recordStatuses();
+    fireEvent.click(screen.getByRole('button', { name: 'Run chat' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Out of memory');
+    expect(spoken(said)).toEqual([`Running ${MODEL}`]);
+  });
+
+  it.each([
+    ['every model answered', [chatResult, { ...chatResult, runId: 'r2' }], 'Comparison finished: 2 results'],
+    ['a model failed', [chatResult, { ...chatResult, runId: 'r2', error: 'Out of memory' }], 'Comparison finished: 2 results, 1 failed'],
+  ])('announces the end of a comparison when %s', async (_name, results, message) => {
+    compareLocalLlmModels.mockResolvedValue({ mode: 'round-robin', prompt: 'p', results });
+    renderPlayground(`/local-llm/playground?mode=compare&backend=ollama&model=${encodeURIComponent(MODEL)}`);
+    await screen.findAllByText(MODEL);
+    const said = recordStatuses();
+    fireEvent.click(screen.getByRole('button', { name: 'Run comparison' }));
+    await waitFor(() => expect(spoken(said)).toEqual(['Running comparison', message]));
+  });
+});
 
 it('reconciles loaded models on events, reconnect and tab show without polling', async () => {
   vi.useFakeTimers();

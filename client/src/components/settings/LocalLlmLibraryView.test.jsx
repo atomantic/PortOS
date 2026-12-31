@@ -77,6 +77,7 @@ import { getSystemCapabilities, patchSettingsSlice } from '../../services/apiSys
 import socket from '../../services/socket';
 import toast from '../ui/Toast';
 import { clickStartDownload } from '../../test/downloadPreflightConfirm.js';
+import { recordStatuses } from '../../test/recordStatuses.js';
 import LocalLlmLibraryView from './LocalLlmLibraryView.jsx';
 
 // A realistically long HF model id — the shape that got ellipsised to
@@ -589,6 +590,27 @@ describe('LocalLlmLibraryView recommendations', () => {
     fireEvent.click(lmStudio);
     expect(backends.getByRole('button', { name: 'LM Studio', pressed: true })).toBe(lmStudio);
     expect(backends.getByRole('button', { name: 'Ollama', pressed: false })).toBe(ollama);
+  });
+
+  it.each([
+    ['recommended', () => getLocalLlmCatalog, 'Search the Ollama catalog…'],
+    ['huggingface', () => getLocalLlmHuggingFaceSearch, 'Search Hugging Face GGUF models…'],
+  ])('announces how many models a %s search matches', async (source, api, placeholder) => {
+    const model = (id) => ({ id, key: id, name: id, category: 'general' });
+    const found = { '': ['a', 'b', 'c'], exam: ['a', 'b'], example: ['a'], nothing: [] };
+    api().mockImplementation(async (_backend, query = '') => ({ models: found[query].map(model) }));
+    await renderLibrary(source);
+    await waitFor(() => expect(screen.getByText('3 models')).toHaveAttribute('role', 'status'));
+
+    const said = recordStatuses();
+    const search = async (query, message) => {
+      fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value: query } });
+      await waitFor(() => expect(said).toContain(message));
+    };
+    await search('exam', '2 models match "exam"');
+    await search('example', '1 model matches "example"');
+    await search('nothing', 'No catalog matches for "nothing".');
+    expect(said.filter((text) => text !== 'Loading...')).toHaveLength(3);
   });
 
   it('shows a Gated badge, prerequisite token note, and Accept terms before secondary Install for a gated installable model', async () => {

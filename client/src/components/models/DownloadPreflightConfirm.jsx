@@ -8,6 +8,16 @@ const VERDICT_COPY = {
   insufficient: 'There is not enough free disk for this download. Free space and try again.',
 };
 
+/** What a screen reader hears when the check starts and ends. The error and the low-disk alert speak for themselves. */
+function checkStatus({ loading, error, assessment, size, free }) {
+  if (loading) return 'Checking size and free disk';
+  if (error || !assessment) return '';
+  const next = assessment.alreadyDownloaded ? ' This file is already on disk.'
+    : assessment.verdict === 'insufficient' ? ''
+      : assessment.linking ? ' You can use the existing copy.' : ' The download can start.';
+  return `Size: ${size}. Free disk: ${free}.${next}`;
+}
+
 /**
  * Confirm a multi-gigabyte weight download with the numbers in front of the
  * user: size, destination, and free disk. Confirm is disabled when the
@@ -27,7 +37,8 @@ export default function DownloadPreflightConfirm({
   const actionLabel = assessment?.linking ? 'Use existing copy' : confirmLabel;
   const warning = VERDICT_COPY[assessment?.verdict] || null;
   const sizeKnown = Number(assessment?.expectedBytes) > 0;
-  const freeKnown = Number.isFinite(assessment?.freeBytes);
+  const size = sizeKnown ? formatBytes(assessment.expectedBytes) : 'Unknown until the transfer starts';
+  const free = Number.isFinite(assessment?.freeBytes) ? formatBytes(assessment.freeBytes) : 'Unavailable';
   // A leftover .partial credits its own bytes toward the space this download
   // still needs, so `requiredBytes` (+ headroom) can read well under the full
   // `expectedBytes` size shown above — without calling that out, "Size 20 GB
@@ -46,20 +57,21 @@ export default function DownloadPreflightConfirm({
       usePortal
     >
       <div className="rounded-xl border border-port-border bg-port-card p-4 sm:p-5 space-y-4">
+        <p role="status" className="sr-only">{checkStatus({ loading, error, assessment, size, free })}</p>
         <div className="flex items-start gap-3">
           <div className="rounded-lg bg-port-accent/10 p-2 text-port-accent shrink-0">
             <HardDrive size={18} />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-white">{title}</h2>
-            <p className="mt-1 text-xs text-gray-400">
+            <h2 className="text-sm font-semibold text-port-text">{title}</h2>
+            <p className="mt-1 text-xs text-port-text-muted">
               Check the size, destination, and free disk before the transfer starts.
             </p>
           </div>
         </div>
 
         {loading && (
-          <p className="text-sm text-gray-400">Checking size and free disk…</p>
+          <p className="text-sm text-port-text-muted">Checking size and free disk…</p>
         )}
 
         {error && (
@@ -70,43 +82,43 @@ export default function DownloadPreflightConfirm({
           <dl className="grid grid-cols-1 gap-2 text-sm">
             {assessment.provider && (
               <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-gray-500">Provider</dt>
-                <dd className="font-medium text-gray-200 text-right">{assessment.provider}</dd>
+                <dt className="text-port-text-muted">Provider</dt>
+                <dd className="font-medium text-port-text text-right">{assessment.provider}</dd>
               </div>
             )}
             {assessment.model && (
               <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-gray-500">Model</dt>
-                <dd className="font-medium text-gray-200 break-all text-right">{assessment.model}</dd>
+                <dt className="text-port-text-muted">Model</dt>
+                <dd className="font-medium text-port-text break-all text-right">{assessment.model}</dd>
               </div>
             )}
             <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-gray-500">Size</dt>
-              <dd className="font-medium tabular-nums text-white">
-                {sizeKnown ? formatBytes(assessment.expectedBytes) : 'Unknown until the transfer starts'}
+              <dt className="text-port-text-muted">Size</dt>
+              <dd className="font-medium tabular-nums text-port-text">
+                {size}
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-gray-500">Destination</dt>
-              <dd className="font-medium text-gray-200 break-all text-right">{assessment.destPath || '—'}</dd>
+              <dt className="text-port-text-muted">Destination</dt>
+              <dd className="font-medium text-port-text break-all text-right">{assessment.destPath || '—'}</dd>
             </div>
             <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-gray-500">Free disk</dt>
-              <dd className="font-medium tabular-nums text-white">
-                {freeKnown ? formatBytes(assessment.freeBytes) : 'Unavailable'}
+              <dt className="text-port-text-muted">Free disk</dt>
+              <dd className="font-medium tabular-nums text-port-text">
+                {free}
               </dd>
             </div>
             {resuming && (
               <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-gray-500">Still needed</dt>
-                <dd className="font-medium tabular-nums text-white">{formatBytes(requiredBytes)}</dd>
+                <dt className="text-port-text-muted">Still needed</dt>
+                <dd className="font-medium tabular-nums text-port-text">{formatBytes(requiredBytes)}</dd>
               </div>
             )}
           </dl>
         )}
 
         {resuming && (
-          <p className="text-xs text-gray-500">Resuming — part of this download is already on disk.</p>
+          <p className="text-xs text-port-text-muted">Resuming — part of this download is already on disk.</p>
         )}
 
         {warning && (
@@ -117,7 +129,7 @@ export default function DownloadPreflightConfirm({
         )}
 
         {assessment?.reuseNote && (
-          <p className="text-xs text-gray-400">{assessment.reuseNote}</p>
+          <p className="text-xs text-port-text-muted">{assessment.reuseNote}</p>
         )}
 
         {assessment?.alreadyDownloaded && (
@@ -128,7 +140,7 @@ export default function DownloadPreflightConfirm({
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-300 hover:bg-port-border/40"
+            className="min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-sm text-port-text hover:bg-port-border/40"
           >
             Cancel
           </button>
