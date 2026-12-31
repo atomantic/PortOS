@@ -906,7 +906,9 @@ const REFERENCE_OVERRIDES = {
  * `service-unknown` the moment the provider-graph feature is on — worse than
  * today's plain, hand-editable LEGACY record. See the module docstring.
  */
-const DROP_STRUCTURAL_KEYS = ['harnessId', 'method', 'serviceId', 'servicePlan'];
+// Also omit `harnessContext` from shipped legacy samples so they stay
+// byte-identical to the frozen historical Splash seed migrations (465, 468).
+const DROP_STRUCTURAL_KEYS = ['harnessId', 'method', 'serviceId', 'servicePlan', 'harnessContext'];
 
 function composeTuple({ id, harnessId, method, service, overrides = {} }) {
   const materialized = materializeRoute({ harness: harnessId, method, serviceInstance: service, providerId: id, name: overrides.name ?? id });

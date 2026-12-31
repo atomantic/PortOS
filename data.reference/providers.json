@@ -585,10 +585,7 @@
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"splash\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Splash (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8001/v1\"}}}}"
       },
       "secretEnvVars": [],
-      "headlessArgs": [],
-      "harnessContext": {
-        "followRuntime": true
-      }
+      "headlessArgs": []
     },
     "opencode-splash-tui": {
       "id": "opencode-splash-tui",
@@ -611,10 +608,7 @@
         "OPENCODE_CONFIG_CONTENT": "{\"permission\":\"allow\",\"provider\":{\"splash\":{\"npm\":\"@ai-sdk/openai-compatible\",\"name\":\"Splash (local)\",\"options\":{\"baseURL\":\"http://127.0.0.1:8001/v1\"}}}}"
       },
       "secretEnvVars": [],
-      "tuiPromptDelayMs": 2500,
-      "harnessContext": {
-        "followRuntime": true
-      }
+      "tuiPromptDelayMs": 2500
     },
     "opencode-splash-glimmer-companion-tui": {
       "id": "opencode-splash-glimmer-companion-tui",
@@ -668,10 +662,7 @@
       "tuiPromptDelayMs": 2500,
       "catalogNarrowing": [
         "inkling2-mini"
-      ],
-      "harnessContext": {
-        "followRuntime": true
-      }
+      ]
     },
     "opencode-qwen4-splash-tui": {
       "id": "opencode-qwen4-splash-tui",
@@ -696,10 +687,7 @@
       "tuiPromptDelayMs": 2500,
       "catalogNarrowing": [
         "qwen4-35b-a3b"
-      ],
-      "harnessContext": {
-        "followRuntime": true
-      }
+      ]
     },
     "opencode-glimmer-ollama-tui": {
       "id": "opencode-glimmer-ollama-tui",
@@ -806,10 +794,7 @@
         "--disable-slash-commands",
         "--tools",
         ""
-      ],
-      "harnessContext": {
-        "followRuntime": true
-      }
+      ]
     },
     "orcarouter": {
       "id": "orcarouter",
