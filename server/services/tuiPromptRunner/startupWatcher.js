@@ -5,12 +5,12 @@ import {
   READY_POLL_INTERVAL_MS, READY_IDLE_THRESHOLD_MS, TUI_INPUT_READY_DEADLINE_MS, PASTE_DEADLINE_MS,
 } from '../../lib/tuiHandshake.js';
 
-export function createStartupWatcher({ runId, invocation, ptyProcess, state, finish, sendPrompt }) {
+export function createStartupWatcher({ runId, invocation, ptyProcess, state, finish, sendPrompt, promptGate }) {
   const { provider, command, promptDelayMs } = invocation;
   let readyTimer;
   const readiness = getTuiStartupReadiness(command);
   const isOpencodeSession = readiness?.vendor === 'opencode';
-  const inputReady = createInputReadyTracker({ ...readiness, launchShape: 'direct' });
+  const inputReady = createInputReadyTracker({ ...readiness, launchShape: 'direct', submittedPrompt: invocation.wrappedPrompt });
   // A failed or delayed PTY write must not navigate the hook selector twice.
   let hookReviewDeclined = false;
 
@@ -143,8 +143,10 @@ export function createStartupWatcher({ runId, invocation, ptyProcess, state, fin
   }
 
   function observe(raw, stripped) {
-    if (state.finalized || state.promptSubmittedAt) return;
-    inputReady.observe(raw, stripped);
+    if (state.finalized) return;
+    inputReady.observe(raw, stripped, {
+      afterPaste: state.promptSentAt !== null, submissionAttempted: state.promptSubmittedAt !== null, workObserved: promptGate.worked,
+    });
     if (!inputReady.repositoryTrustRequired) return;
     // Finalization synchronously latches state.finalized and cancels pending paste/submit timers.
     finish({ success: false, exitCode: 1, ...describeRepositoryTrustFailure() }).catch((err) => {

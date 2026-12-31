@@ -1221,6 +1221,36 @@ describe('spawnTuiAgent runtime', () => {
     }));
   });
 
+  it.each([false, true])('cancels every remaining Enter when repository trust appears after the first submit (durable runner=%s)', async (useDurableRunner) => {
+    const prompt = 'Explain the Trust this repository? message.';
+    runSpawn({ tuiConfig: claudeTuiConfig, useDurableRunner, prompt });
+    await flushMicrotasks();
+    await sessionCallbacks.onData(Buffer.from(`${PASTE_OFF}${PASTE_ON}`));
+    await vi.advanceTimersByTimeAsync(400);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(1);
+    await sessionCallbacks.onData(Buffer.from(prompt));
+    await sessionCallbacks.onData(Buffer.from('[Pasted text #1 +5 lines]'));
+    const enters = () => vi.mocked(shellService.writeToSession).mock.calls.filter(([, data]) => data === '\r');
+    for (let i = 0; i < 20 && !enters().length; i++) await vi.advanceTimersByTimeAsync(100);
+    expect(enters()).toHaveLength(1);
+    expect(agentLifecycle.finalizeAgent).not.toHaveBeenCalled();
+
+    const writesBefore = vi.mocked(shellService.writeToSession).mock.calls.length;
+    await sessionCallbacks.onData(Buffer.from('\nTrust this repository?\n'));
+    await vi.advanceTimersByTimeAsync(SUBMIT_ENTER_SPACING_MS + 100);
+    expect(enters()).toHaveLength(1);
+    await sessionCallbacks.onData(Buffer.from('❯ No, exit\nYes,Itrustthisrepository'));
+    await vi.advanceTimersByTimeAsync(TUI_INPUT_READY_DEADLINE_MS + 1000);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(1);
+    expect(enters()).toHaveLength(1);
+    expect(vi.mocked(shellService.writeToSession).mock.calls.slice(writesBefore)).toHaveLength(0);
+    expect(agentLifecycle.finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({
+      success: false, completionReason: 'tui-repository-trust-required',
+    }));
+  });
+
   it('claude trust gate: auto-confirms the folder-trust prompt with Enter, then pastes once ready', async () => {
     runSpawn({ tuiConfig: claudeTuiConfig });
     await flushMicrotasks();

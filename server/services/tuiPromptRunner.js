@@ -200,7 +200,7 @@ function watchTuiSession(options, invocation, session) {
       runId, invocation, state, ptyProcess, pasteDriver, finishWithFallbackSignal: response.finishWithFallbackSignal,
     });
     const startup = createStartupWatcher({
-      runId, invocation, state, ptyProcess, finish,
+      runId, invocation, state, ptyProcess, finish, promptGate,
       sendPrompt(reason) {
         if (state.finalized || state.promptSentAt) return;
         state.promptSentAt = Date.now();

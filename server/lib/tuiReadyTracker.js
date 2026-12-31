@@ -26,6 +26,14 @@ const BRACKETED_PASTE_MODE_PATTERN = /\x1b\[\?2004([hl])/g;
 // Repository-wide trust is distinct from the established folder-trust policy.
 // Never answer it automatically.
 const TUI_REPOSITORY_TRUST_PATTERN = /trustthisrepository\?|yes,?itrustthisrepository/i;
+// When the sent text itself mentions trust or the agent has begun producing output, a
+// matching phrase is not enough. Require the actual selector chrome: a highlighted
+// affirmative choice, or the named prompt and both choices in one short screen.
+// A standalone heading after the first Enter is also screen evidence. It
+// can arrive a PTY chunk before the choices, so do not wait for those to paint.
+const TUI_REPOSITORY_TRUST_HEADING_PATTERN = /(?:^|[\r\n])[ \t\u2500-\u259F]*trust[ \t]*this[ \t]*repository[ \t]*\?[ \t\u2500-\u259F]*(?:$|[\r\n])/i;
+const TUI_REPOSITORY_TRUST_SELECTOR_PATTERN =
+  /(?:❯|›|>)\d*\.?yes,?itrustthisrepository|trustthisrepository\?.{0,300}(?:yes,?itrustthisrepository.{0,120}no,?(?:exit|quit)|no,?(?:exit|quit).{0,120}yes,?itrustthisrepository)/i;
 
 // First-run folder-trust gates. Claude Code ("Is this a project you trust?"), Codex
 // ("Yes, continue"), Cursor ("[a] Trust this workspace"), and Grok Build 1.0.116
@@ -335,7 +343,7 @@ function createExternalImportsTracker() {
 }
 
 export function createInputReadyTracker({
-  readyTextPattern = null, requirePasteMode = true, launchShape = 'login-shell',
+  readyTextPattern = null, requirePasteMode = true, launchShape = 'login-shell', submittedPrompt = '',
 } = {}) {
   const pasteMode = createPasteModeTracker(launchShape);
   const trust = createTrustTracker();
@@ -344,6 +352,9 @@ export function createInputReadyTracker({
   const hookReview = createStartupChoice(TUI_HOOK_REVIEW_PROMPT_PATTERN);
   const opencodeUpdate = createStartupChoice(OPENCODE_UPDATE_PROMPT_PATTERN);
   let repositoryTrustRequired = false;
+  let repositoryTail = '';
+  let repositoryScreenTail = '';
+  const trustTextCanEcho = TUI_REPOSITORY_TRUST_PATTERN.test(submittedPrompt.replace(BOX_AND_BLOCK_GLYPHS, ''));
   let sawReadyText = false;
   let opencodeModelRejection = null;
   let opencodeRejectionTail = '';
@@ -371,7 +382,24 @@ export function createInputReadyTracker({
     ackExternalImportsChoice: externalImports.acknowledge,
     ackHookReview: hookReview.acknowledge,
     ackOpencodeUpdate: opencodeUpdate.acknowledge,
-    observe(rawText, strippedText) {
+    observe(rawText, strippedText, { afterPaste = false, submissionAttempted = false, workObserved = false } = {}) {
+      if (repositoryTrustRequired) return;
+      if (strippedText) {
+        const repositoryWindow = repositoryTail + strippedText.replace(BOX_AND_BLOCK_GLYPHS, '');
+        repositoryTail = repositoryWindow.slice(-OBSERVE_TAIL_MAX_LEN);
+        const pattern = afterPaste && (trustTextCanEcho || workObserved)
+          ? TUI_REPOSITORY_TRUST_SELECTOR_PATTERN : TUI_REPOSITORY_TRUST_PATTERN;
+        const awaitingWork = submissionAttempted && !workObserved;
+        const screen = awaitingWork ? repositoryScreenTail + strippedText : '';
+        repositoryScreenTail = screen.slice(-OBSERVE_TAIL_MAX_LEN);
+        if (pattern.test(repositoryWindow)
+          || (awaitingWork && TUI_REPOSITORY_TRUST_HEADING_PATTERN.test(screen))) {
+          repositoryTrustRequired = true;
+        }
+      }
+      // The repository selector can appear after the composer/first Enter. The
+      // other startup selectors and readiness signals are irrelevant after delivery.
+      if (repositoryTrustRequired || afterPaste) return;
       pasteMode.observe(rawText);
       if (rawText || strippedText) externalImports.sawOutput();
       if (!strippedText) {
@@ -380,10 +408,6 @@ export function createInputReadyTracker({
       }
       const compact = strippedText.replace(/\s+/g, '');
       tail = (tail + compact).slice(-OBSERVE_TAIL_MAX_LEN);
-      if (!repositoryTrustRequired && TUI_REPOSITORY_TRUST_PATTERN.test(tail.replace(BOX_AND_BLOCK_GLYPHS, ''))) {
-        repositoryTrustRequired = true;
-      }
-      if (repositoryTrustRequired) return;
       trust.observe(tail, compact);
       autoMode.observe(tail);
       externalImports.observe(tail);
@@ -401,7 +425,7 @@ export function createInputReadyTracker({
 
 /** Repository trust requires a separate deliberate operator decision. */
 const REPOSITORY_TRUST_REQUIRED_REASON = 'tui-repository-trust-required';
-const REPOSITORY_TRUST_REQUIRED_MESSAGE = 'Repository trust requires one-time approval in the provider CLI. PortOS did not approve trust or submit the task.';
+const REPOSITORY_TRUST_REQUIRED_MESSAGE = 'Repository trust requires one-time approval in the provider CLI. PortOS did not approve trust and stopped automatic input.';
 const REPOSITORY_TRUST_REQUIRED_FIX = 'Review the exact repository first. If you intend to trust it, explicitly approve the repository trust prompt in the provider CLI on that host, then retry the task. PortOS will not change the trust setting.';
 
 export function describeRepositoryTrustFailure() {

@@ -1084,6 +1084,26 @@ describe('createInputReadyTracker', () => {
     });
   });
 
+  it('does not treat repository-trust words echoed from a sent prompt as selector chrome', () => {
+    const prompt = 'Explain the new Trust this repository? message and Yes, I trust this repository option.';
+    const tracker = createInputReadyTracker({ launchShape: 'runner', submittedPrompt: prompt });
+    tracker.observe(PASTE_ON, 'Composer ready');
+    tracker.observe('', prompt, { afterPaste: true });
+    expect(tracker.repositoryTrustRequired).toBe(false);
+    tracker.observe('', 'Trust this repository?\n❯ Yes,Itrustthisrepos', { afterPaste: true });
+    tracker.observe('', 'itory\nNo, exit', { afterPaste: true });
+    expect(tracker.repositoryTrustRequired).toBe(true);
+  });
+
+  it('still guards real repository selectors once work was observed', () => {
+    const tracker = createInputReadyTracker({ launchShape: 'runner' });
+    tracker.observe(PASTE_ON, 'Composer ready');
+    tracker.observe('', 'The CLI could ask: Trust this repository?', { afterPaste: true, workObserved: true });
+    expect(tracker.repositoryTrustRequired).toBe(false);
+    tracker.observe('', 'Trust this repository?\n❯ No, exit\nYes,Itrustthisrepository', { afterPaste: true, workObserved: true });
+    expect(tracker.repositoryTrustRequired).toBe(true);
+  });
+
   it('latches needsTrust on every vendor trust-gate wording', () => {
     const claude = createInputReadyTracker();
     claude.observe('', 'Is this a project you trust?\n❯ 1. Yes, I trust this folder\n2. No, exit\n');

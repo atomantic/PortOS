@@ -140,7 +140,7 @@ export function createPromptDelivery({
   // Inline Codex keeps its deadline fallback; the file handoff requires a real composer.
   const requireInputReady = readiness && (!isCodexSession || useBriefFile);
   const mcpBoot = createMcpBootTracker();
-  const inputReady = createInputReadyTracker({ ...readiness, launchShape });
+  const inputReady = createInputReadyTracker({ ...readiness, launchShape, submittedPrompt: stripAnsi(prompt) });
   // Which of the TUI's startup dialogs this session has already answered. One
   // record instead of four sibling booleans; the arms themselves live in
   // answerStartupDialogs, so a provider's next dialog is a row there rather than
@@ -169,9 +169,12 @@ export function createPromptDelivery({
   };
 
   const observeStartupChunk = (text, stripped) => {
-    // Ignore the launch shell before injection; watch the startup selector until submission.
-    if (commandInjected && !promptSubmittedAt && !inputReady.repositoryTrustRequired) {
-      inputReady.observe(text, stripped);
+    // Ignore the launch shell before injection. Keep repository-trust detection
+    // armed even after first Enter: later automatic submit retries/nudges are input too.
+    if (commandInjected && !inputReady.repositoryTrustRequired) {
+      inputReady.observe(text, stripped, {
+        afterPaste: promptSentAt !== null, submissionAttempted: promptSubmittedAt !== null, workObserved: promptGate.worked,
+      });
       if (inputReady.repositoryTrustRequired) failRepositoryTrust();
     }
     // A repository-trust selector can paint during the liveness probe or paste verification.
