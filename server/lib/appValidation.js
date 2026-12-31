@@ -332,3 +332,7 @@ export const xcodeInstallScriptsSchema = z.object({
 });
 
 export const appRemovalQuerySchema = z.object({ acknowledgeWorktrees: z.enum(['true']).optional() });
+
+export const upstreamContributionsQuerySchema = z.object({
+  cursor: z.string().min(1).max(2048).optional(),
+}).strict();

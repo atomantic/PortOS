@@ -100,6 +100,13 @@ export const getAppIssues = (id, options) =>
 // default to silent.
 export const getAppPullRequests = (id, options) =>
   request(`/apps/${enc(id)}/pull-requests`, { silent: true, ...options });
+// Only contributions from the configured fork into its verified upstream.
+export const getAppUpstreamContributions = (id, cursor, options) =>
+  request(`/apps/${enc(id)}/upstream-contributions${cursor ? `?cursor=${enc(cursor)}` : ''}`, { silent: true, ...options });
+export const followUpAppUpstreamContribution = (id, number, headSha, options) =>
+  request(`/apps/${enc(id)}/upstream-contributions/${enc(number)}/follow-up`, {
+    method: 'POST', body: JSON.stringify({ headSha }), silent: true, ...options,
+  });
 // The same two reads for many apps in ONE request, backing the cross-app
 // Maintenance page: { results: { [appId]: <the per-app payload above> },
 // errors: { [appId]: message } }. Served from a short server cache; `refresh`
