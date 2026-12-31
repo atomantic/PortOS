@@ -2877,7 +2877,7 @@ describe('fractional wordCredit propagation into SRS, chunk mastery, and delayed
     expect(written.mastery.chunks['verse-2']).toMatchObject({ correct: 1, attempts: 1, recent: [1] });
     expect(written.mastery.elements.H.correct).toBe(4);
     expect(written.mastery.elements.He.correct).toBe(0);
-    expect(written.mastery.recallChecks[0]).toEqual({ at: now.toISOString(), correct: 1, total: 1 });
+    expect(written.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 2, total: 2 }]);
     expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 100 });
   });
 
@@ -3743,5 +3743,294 @@ describe('standalone practice first-attempt unhinted scoring', () => {
       { chunkId: 'chunk-2', correct: true, word: 'Beryllium', element: null, expected: 'Beryllium', answered: 'Beryllium' },
     ];
     expect(fillBlankResults.flatMap(r => resolveElementOutcomes(ELEMENTS_SONG, r))).toEqual([]);
+  });
+});
+
+describe('multi-drill per-item session grouping', () => {
+  const day0 = '2026-12-20T00:00:00.000Z';
+  const now = new Date('2026-12-26T12:00:00.000Z');
+
+  const seedDueSong = () => ({
+    ...ELEMENTS_SONG,
+    schedule: { ease: DEFAULT_EASE, intervalDays: 1, nextReview: '2026-12-25T00:00:00.000Z', lastReviewed: day0 },
+    mastery: {
+      overallPct: 2,
+      chunks: {
+        'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified' },
+        'verse-2': { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified' },
+      },
+      elements: {
+        H: { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified' },
+        O: { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: day0, masteredAt: day0, masterySource: 'verified' },
+      },
+      retention: { status: 'learning' },
+    },
+  });
+
+  const seedDueSpotCheckPoem = () => {
+    const masteredAt = '2026-11-01T00:00:00.000Z';
+    const dueSpotCheckAt = '2026-12-25T00:00:00.000Z';
+    return {
+      id: 'grouped-spot-poem',
+      type: 'poem',
+      title: 'Grouped Spot Poem',
+      content: {
+        text: 'One\nTwo',
+        lines: [
+          { text: 'Line 1', words: ['Line', '1'], index: 0 },
+          { text: 'Line 2', words: ['Line', '2'], index: 1 },
+        ],
+        chunks: [
+          { id: 'verse-1', label: 'Verse 1', lineRange: [0, 0] },
+          { id: 'verse-2', label: 'Verse 2', lineRange: [1, 1] },
+        ],
+      },
+      schedule: { ease: DEFAULT_EASE, intervalDays: 54, nextReview: dueSpotCheckAt, lastReviewed: masteredAt },
+      mastery: {
+        overallPct: 100,
+        chunks: {
+          'verse-1': { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: masteredAt, masteredAt, masterySource: 'verified' },
+          'verse-2': { correct: 3, attempts: 3, recent: [1, 1, 1], lastPracticed: masteredAt, masteredAt, masterySource: 'verified' },
+        },
+        elements: {},
+        retention: {
+          status: 'mastered',
+          masteredAt,
+          spotCheckAt: dueSpotCheckAt,
+          spotCheckCompletedAt: null,
+          lapsedAt: null,
+        },
+      },
+      updatedAt: masteredAt,
+    };
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('records delayed recall from fill-blank, element-flash, and sequence drills in one entry with one read/write', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSong()] });
+
+    const res = await applySessionToMemoryItems([
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'elements-song',
+        questions: [{ chunkId: 'verse-1', correct: true }],
+      },
+      {
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        questions: [{ element: 'H', correct: true }, { element: 'He', correct: false }],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        questions: [{
+          chunkId: 'verse-2',
+          elements: ['O', 'Li'],
+          expected: 'Oxygen, Lithium',
+          answered: 'Oxygen, Beryllium',
+          correct: false,
+          wordCredit: 0.5,
+        }],
+      },
+    ], now);
+
+    expect(res).toEqual({ updated: 1 });
+    expect(readJSONFile).toHaveBeenCalledTimes(1);
+    expect(atomicWrite).toHaveBeenCalledTimes(1);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    // verse-1 (1) + H (1) + O (1, synthetic per-element) = 3/3 in one recallChecks entry.
+    expect(written.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 3, total: 3 }]);
+    expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 100 });
+  });
+
+  it('produces identical schedule, retention, and recallChecks regardless of drill order', async () => {
+    const drills = [
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'elements-song',
+        questions: [{ chunkId: 'verse-1', correct: true }, { chunkId: 'verse-2', correct: false }],
+      },
+      {
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        questions: [{ element: 'H', correct: true }, { element: 'O', correct: false }],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        questions: [{ chunkId: 'verse-3', correct: true, wordCredit: 1 }],
+      },
+    ];
+
+    const runOrder = async (orderedTasks) => {
+      vi.clearAllMocks();
+      readJSONFile.mockResolvedValueOnce({ items: [seedDueSong()] });
+      await applySessionToMemoryItems(orderedTasks, now);
+      return atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    };
+
+    const forward = await runOrder([drills[0], drills[1], drills[2]]);
+    const reversed = await runOrder([drills[2], drills[1], drills[0]]);
+    const rotated = await runOrder([drills[1], drills[2], drills[0]]);
+
+    for (const candidate of [reversed, rotated]) {
+      expect(candidate.schedule.intervalDays).toBe(forward.schedule.intervalDays);
+      expect(candidate.schedule.ease).toBe(forward.schedule.ease);
+      expect(candidate.schedule.nextReview).toBe(forward.schedule.nextReview);
+      expect(candidate.mastery.retention).toEqual(forward.mastery.retention);
+      expect(candidate.mastery.recallChecks).toEqual(forward.mastery.recallChecks);
+    }
+    expect(forward.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 2, total: 4 }]);
+  });
+
+  it('settles schedule from combined accuracy for a passing drill followed by a failing drill', async () => {
+    // Drill 1: 3/3 passing; Drill 2: 0/1 failing. Combined accuracy = 3/4 = 0.75 (pass, quality 4 -> interval 6d).
+    const passingThenFailing = [
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'elements-song',
+        questions: [
+          { chunkId: 'verse-1', correct: true },
+          { chunkId: 'verse-2', correct: true },
+          { chunkId: 'verse-3', correct: true },
+        ],
+      },
+      {
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        questions: [{ element: 'He', correct: false }],
+      },
+    ];
+
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSong()] });
+    await applySessionToMemoryItems(passingThenFailing, now);
+    const writtenForward = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSong()] });
+    await applySessionToMemoryItems([...passingThenFailing].reverse(), now);
+    const writtenReverse = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+
+    expect(writtenForward.schedule.intervalDays).toBe(6);
+    expect(writtenReverse.schedule).toEqual(writtenForward.schedule);
+  });
+
+  it('evaluates a multi-drill due spot check once from combined accuracy and keeps it due on partial early finish', async () => {
+    // Combined 4/5 = 80% passes the spot check even though drill 1 alone is 0/1 (0%).
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSpotCheckPoem()] });
+    await applySessionToMemoryItems([
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'grouped-spot-poem',
+        questions: [{ chunkId: 'verse-1', correct: false }],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'grouped-spot-poem',
+        questions: [
+          { chunkId: 'verse-1', correct: true },
+          { chunkId: 'verse-2', correct: true },
+          { chunkId: 'verse-2', correct: true },
+          { chunkId: 'verse-2', correct: true },
+        ],
+      },
+    ], now);
+    const passed = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'grouped-spot-poem');
+    expect(passed.mastery.retention.status).toBe('mastered');
+    expect(passed.mastery.retention.spotCheckCompletedAt).toBe(now.toISOString());
+    expect(passed.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 4, total: 5 }]);
+
+    // Combined 3/5 = 60% lapses the spot check even though drill 1 alone is 3/3 (100%).
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSpotCheckPoem()] });
+    await applySessionToMemoryItems([
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'grouped-spot-poem',
+        questions: [
+          { chunkId: 'verse-1', correct: true },
+          { chunkId: 'verse-1', correct: true },
+          { chunkId: 'verse-2', correct: true },
+        ],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'grouped-spot-poem',
+        questions: [
+          { chunkId: 'verse-2', correct: false },
+          { chunkId: 'verse-2', correct: false },
+        ],
+      },
+    ], now);
+    const lapsed = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'grouped-spot-poem');
+    expect(lapsed.mastery.retention.status).toBe('lapsed');
+    expect(lapsed.schedule.intervalDays).toBe(0);
+    expect(lapsed.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 3, total: 5 }]);
+
+    // Early finish: drill 1 is complete, drill 2 has unseen questions -> partialSpotCheck keeps audit due.
+    vi.clearAllMocks();
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSpotCheckPoem()] });
+    await applySessionToMemoryItems([
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'grouped-spot-poem',
+        questions: [{ chunkId: 'verse-1', correct: true }],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'grouped-spot-poem',
+        questions: [{ chunkId: 'verse-2', correct: false, unseen: true }],
+      },
+    ], now);
+    const partial = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'grouped-spot-poem');
+    expect(partial.mastery.retention.status).toBe('mastered');
+    expect(partial.mastery.retention.spotCheckCompletedAt).toBeNull();
+    expect(partial.mastery.recallChecks).toBeUndefined();
+    expect(isMemorySpotCheckDue(partial, now)).toBe(true);
+    expect(partial.mastery.chunks['verse-1'].attempts).toBe(4);
+    expect(partial.mastery.chunks['verse-2'].attempts).toBe(3);
+  });
+
+  it('counts only the first unprimed attempt per mastered unit for delayed recall while recording all attempts in mastery', async () => {
+    readJSONFile.mockResolvedValueOnce({ items: [seedDueSong()] });
+
+    await applySessionToMemoryItems([
+      {
+        type: 'memory-fill-blank',
+        memoryItemId: 'elements-song',
+        questions: [{ chunkId: 'verse-1', correct: true }],
+      },
+      {
+        type: 'memory-sequence',
+        memoryItemId: 'elements-song',
+        questions: [
+          { chunkId: 'verse-1', correct: false },
+          {
+            chunkId: 'verse-3',
+            elements: ['H'],
+            expected: 'Hydrogen',
+            answered: 'Hydrogen',
+            correct: true,
+          },
+        ],
+      },
+      {
+        type: 'memory-element-flash',
+        memoryItemId: 'elements-song',
+        questions: [{ element: 'H', correct: false }],
+      },
+    ], now);
+
+    const written = atomicWrite.mock.calls[0][1].items.find(i => i.id === 'elements-song');
+    // Delayed recall records only the first unprimed appearance of verse-1 (true) and H (true).
+    expect(written.mastery.recallChecks).toEqual([{ at: now.toISOString(), correct: 2, total: 2 }]);
+    expect(summarizeDelayedRecall([written], now)).toEqual({ reviews: 1, recallPct: 100 });
+    // Mastery still records both attempts for verse-1 and both attempts for H.
+    expect(written.mastery.chunks['verse-1'].attempts).toBe(5);
+    expect(written.mastery.chunks['verse-1'].recent).toEqual([1, 1, 1, 1, 0]);
+    expect(written.mastery.elements.H.attempts).toBe(5);
+    expect(written.mastery.elements.H.recent).toEqual([1, 1, 1, 1, 0]);
   });
 });
