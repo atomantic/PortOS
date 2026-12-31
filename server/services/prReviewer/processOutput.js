@@ -6,7 +6,7 @@ import { PR_HANDBACK, PR_REVIEW_OUTCOME } from '../../lib/prHandbackPolicy.js';
 import { getAppById } from '../apps.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, formatAssessmentFailureReason, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
+import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, formatAssessmentFailureReason, withdrawClosedPullRequestWarnings, approvalAuthorityStillCurrent } from './pullRequestApprovals.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
 import { resolveContext, readPullRequest, readDiff, submitReview, postReviewFallback } from './forgeClient.js';
 import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handback.js';
@@ -81,7 +81,7 @@ function hasUnsafeGeneratedOutput(payload) {
 }
 
 /** The ledger entry a fresh APPROVE hands to `advanceApprovedPullRequest`. */
-function approvalRecordFor(pr, target, decision, app, repairReview) {
+function approvalRecordFor(pr, target, decision, app, repairReview, forkAuthority) {
   const repair = repairResolutionFor(app, pr.number);
   return {
     ...(repair?.head === pr.headRefOid && repairReview?.id === repair.id && repairReview.head === pr.headRefOid ? { repairRunId: repair.id } : {}),
@@ -91,6 +91,7 @@ function approvalRecordFor(pr, target, decision, app, repairReview) {
     authorLogin: target.authorLogin,
     eligibilityFacts: target.eligibilityFacts,
     url: pr.url,
+    ...(forkAuthority ? { forkAuthority } : {}),
     ciPolicy: target.eligibilityFacts?.operatorListedAuthor || repairResolutionRequiresCi(app, pr.number, pr.headRefOid) ? 'required' : decision.ciPolicy,
     rebaseRequired: repairResolutionRequiresCi(app, pr.number, pr.headRefOid) ? false : decision.rebaseRequired,
     reviewedAt: new Date().toISOString(),
@@ -223,7 +224,7 @@ function coversExpectedPullRequests(payload, expectedPullRequests) {
 /**
  * Verify, review and (when approved) land one PR decision, recording its approval disposition.
  */
-async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview, repairReview }) {
+async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview, repairReview, forkAuthority }) {
   let verified = await verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFreeReview);
   if (verified.retryFresh) {
     // A check or base can settle during local screening. Re-read and screen
@@ -243,6 +244,10 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
   const eligibilityRequired = requireEligibilityFacts
     || Object.hasOwn(target, 'eligibilityFacts');
   const eligibilityStillCurrent = async () => {
+    if (forkAuthority && !await approvalAuthorityStillCurrent(app, ctx, { number: pr.number, url: pr.url, forkAuthority }, pr)) {
+      drops.record(decision.number, 'the verified fork changed before action');
+      return false;
+    }
     if (!await assessment.stillCurrent()) {
       drops.record(decision.number, 'the assessed contribution or CI changed before action');
       return false;
@@ -276,7 +281,7 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
   }
   const landing = await advanceApprovedPullRequest({
     app, ctx, pr, handbacks, source: 'fresh',
-    approval: approvalRecordFor(pr, target, decision, app, repairReview),
+    approval: approvalRecordFor(pr, target, decision, app, repairReview, forkAuthority),
     recheck: eligibilityStillCurrent,
   });
   if (landing.kind === 'hold') approvalChanges.set(pr.number, landing.approval);
@@ -304,9 +309,10 @@ export async function processTaskOutput({ appId, success, payload, task, require
   }
   const app = await getAppById(appId);
   const expectedReviewTarget = task.metadata?.expectedReviewTarget;
-  if (expectedReviewTarget?.forkAuthority) {
+  const forkAuthority = expected.forkAuthority || expectedReviewTarget?.forkAuthority;
+  if (forkAuthority || app?.contributionMode === 'upstream') {
     const { resolvePinnedForkOperationApp } = await import('../managedAppRepositories.js');
-    if (!await resolvePinnedForkOperationApp(app, expectedReviewTarget.forkAuthority).catch(() => null)) {
+    if (forkAuthority?.contributionModeAtQueue !== 'origin' || !await resolvePinnedForkOperationApp(app, forkAuthority).catch(() => null)) {
       return { action: 'no-op', reason: 'repo-unavailable' };
     }
   }
@@ -314,7 +320,10 @@ export async function processTaskOutput({ appId, success, payload, task, require
   if (expectedReviewTarget?.url && !expectedReviewTarget.url.startsWith(`https://${ctx?.host}/${ctx?.repoFullName}/pull/`)) {
     return { action: 'no-op', reason: 'repo-unavailable' };
   }
-  if (!app || !ctx || ctx.repoFullName !== expected.repoFullName) return { action: 'no-op', reason: 'repo-unavailable' };
+  if (!app || !ctx || ctx.repoFullName !== expected.repoFullName
+    || (forkAuthority && forkAuthority.contributionTargetAtQueue.originRepo.toLowerCase() !== ctx.repoSpec.toLowerCase())) {
+    return { action: 'no-op', reason: 'repo-unavailable' };
+  }
   await withdrawClosedPullRequestWarnings(app, ctx);
 
   const approvalChanges = new Map();
@@ -327,7 +336,7 @@ export async function processTaskOutput({ appId, success, payload, task, require
   for (const raw of payload.pullRequests) {
     const step = await reviewScreenedPullRequest({
       app, ctx, raw, expectedPullRequests, drops, handbacks, approvalChanges, requireEligibilityFacts, toolFreeReview,
-      repairReview: { id: task.metadata.repairResolutionId, head: task.metadata.repairExpectedHeadSha },
+      repairReview: { id: task.metadata.repairResolutionId, head: task.metadata.repairExpectedHeadSha }, forkAuthority,
     });
     if (step.reviewed) reviewed += 1;
     if (step.handedBack) handedBack += 1;

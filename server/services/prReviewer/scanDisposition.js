@@ -291,6 +291,7 @@ export async function handlePreflightDisposition({
   metadata.issueWatcher = {
     repoFullName,
     defaultBranch,
+    ...(metadata.forkReviewAuthority ? { forkAuthority: metadata.forkReviewAuthority } : {}),
     issueComments: [],
     pullRequests: issueWatcherPullRequests(safeReports, reviewInputs),
     strictPullRequestCoverage: true,

@@ -239,6 +239,14 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, expectedHeadS
     }
     metadata.expectedReviewTarget = expectedReviewTarget;
   }
+  if (app.contributionMode === 'upstream') {
+    const { pinAppForkOperation } = await import('./managedAppRepositories.js');
+    const forkAuthority = expectedReviewTarget?.forkAuthority || await pinAppForkOperation(app).catch(() => null);
+    if (forkAuthority?.contributionModeAtQueue !== 'origin' || forkAuthority.contributionTargetAtQueue?.originRepo?.toLowerCase() !== target.repoSpec?.toLowerCase()) {
+      return { skipped: true, reason: 'security-scan-target-repository-or-head-changed' };
+    }
+    metadata.forkReviewAuthority = forkAuthority;
+  }
   const deferredDependabot = target.deferredDependabotNumbers || [];
   if (targetPullRequest ? deferredDependabot.includes(targetPullRequest) : !target.prs.length && deferredDependabot.length) {
     const reason = 'dependabot-dependency-maintenance';
