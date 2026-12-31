@@ -15,7 +15,7 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => ({
   spawn: mockSpawn,
 }));
 
-import { startApp, startWithCommand, execPm2 } from './pm2.js';
+import { deleteApp, execPm2, getLogs, restartApp, saveProcessList, startApp, startWithCommand, stopApp } from './pm2.js';
 
 // Fake child_process.spawn result: closes with the given exit code on next tick.
 function fakeChild(exitCode = 0) {
@@ -144,6 +144,27 @@ describe('PM2 command launch interpreters', () => {
       expect(spawnOpts.env).not.toHaveProperty('PRIVACY_VAULT_KEY');
       expect(spawnOpts.env).not.toHaveProperty('PGPASSWORD');
       expect(spawnOpts.env.PM2_HOME).toBe('/tmp/example-pm2');
+    });
+
+    // PM2 keeps the environment of a `pm2 start`, so an unscrubbed default would
+    // also reach every local daemon PortOS launches and PM2's saved process list.
+    it.each([
+      ['stop', () => stopApp('worlds', '/tmp/example-pm2')],
+      ['restart', () => restartApp('worlds', '/tmp/example-pm2')],
+      ['delete', () => deleteApp('worlds', '/tmp/example-pm2')],
+      ['logs', () => getLogs('worlds', 10, '/tmp/example-pm2')],
+      ['save', () => saveProcessList('/tmp/example-pm2')],
+      ['a start with no environment', () => execPm2(['start', '/usr/local/bin/llama-server'])],
+    ])('omits them from the CLI for %s', async (_label, run) => {
+      vi.stubEnv('PRIVACY_VAULT_KEY', 'vault');
+      vi.stubEnv('PGPASSWORD', 'db');
+      await run();
+
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      const [, , spawnOpts] = mockSpawn.mock.calls[0];
+      expect(spawnOpts.env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+      expect(spawnOpts.env).not.toHaveProperty('PGPASSWORD');
+      expect(spawnOpts.env.PATH).toBe(process.env.PATH);
     });
   });
 

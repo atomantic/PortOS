@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { parseEnvFile } from './lib/envFile.js';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { resolveBashBinary } from '../server/lib/bashResolver.js';
+import { DB_SCRIPT_ENV, withoutServerSecretsEnv } from '../server/lib/serverSecretEnv.js';
 
 const rootDir = join(import.meta.dirname, '..');
 
@@ -34,18 +35,15 @@ const PG_PORT_DOCKER = settings.dockerPort;
 // default `portos`/`portos` while the readiness check probes with the
 // customized creds — leaving setup looping forever.
 //
-// Inherited libpq routing variables are dropped: PGHOSTADDR overrides the
-// network destination of the explicit PGHOST, PGSERVICE/PGSERVICEFILE can name
-// another endpoint, and PGOPTIONS alters session settings. A shell left over
-// from another PostgreSQL workflow must not redirect the readiness probe or
-// role provisioning to a different cluster. TLS/auth variables stay. Keep in
-// step with PG_ROUTING_VARS in db.sh.
-const ROUTING_ENV = ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS'];
-const inheritedEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !ROUTING_ENV.includes(name))
-);
+// The in-app update runs this script with the server's environment, so every
+// child gets a scrubbed one. DB_SCRIPT_ENV restores the TLS/auth settings and
+// PGDATA, but no libpq routing variable: PGHOSTADDR overrides the network
+// destination of the explicit PGHOST, PGSERVICE/PGSERVICEFILE can name another
+// endpoint, and PGOPTIONS alters session settings. A shell left over from
+// another PostgreSQL workflow must not redirect the readiness probe or role
+// provisioning to a different cluster.
 const PG_CHILD_ENV = {
-  ...inheritedEnv,
+  ...withoutServerSecretsEnv(process.env, { keep: DB_SCRIPT_ENV }),
   PGUSER: PG_USER,
   PGDATABASE: PG_DATABASE,
   PGPASSWORD: PG_PASSWORD,
@@ -60,7 +58,7 @@ const PG_CHILD_ENV = {
 // makes the container provision exactly what PortOS connects with. Child
 // environment only — the password never reaches argv or logs.
 const COMPOSE_ENV = {
-  ...process.env,
+  ...withoutServerSecretsEnv(process.env),
   PGUSER: PG_USER,
   PGDATABASE: PG_DATABASE,
   PGPASSWORD: PG_PASSWORD,
@@ -71,7 +69,7 @@ function getMode() {
   return settings.mode;
 }
 
-const PROBE_OPTIONS = { stdio: 'pipe', timeout: 10_000, windowsHide: true };
+const PROBE_OPTIONS = { stdio: 'pipe', timeout: 10_000, windowsHide: true, env: withoutServerSecretsEnv(process.env) };
 const SETUP_OPTIONS = { stdio: 'inherit', timeout: 120_000, windowsHide: true };
 
 function hasDocker() {

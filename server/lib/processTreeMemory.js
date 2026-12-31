@@ -14,6 +14,7 @@
  */
 import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 const execFileAsync = promisify(execFile);
 const PROBE_TIMEOUT_MS = 10000;
@@ -65,7 +66,7 @@ export function parseFootprintBytes(stdout) {
  */
 export async function readProcessTreeResidentBytes(pid, { platform = process.platform, run = execFileAsync } = {}) {
   if (!Number.isSafeInteger(pid) || pid <= 0 || platform === 'win32') return null;
-  const options = { timeout: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } };
+  const options = { timeout: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, env: { ...withoutServerSecretsEnv(), LC_ALL: 'C' } };
   const table = await run('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'rss='], options).catch(() => null);
   const rows = parseProcessTable(table?.stdout);
   const pids = processTreePids(rows, pid);

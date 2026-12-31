@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   parseFootprintBytes,
   parseProcessTable,
@@ -39,6 +39,8 @@ describe('process table parsing', () => {
 });
 
 describe('readProcessTreeResidentBytes', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   const runner = (footprint) => vi.fn(async (file) => {
     if (file === 'ps') return { stdout: PS_OUTPUT };
     if (footprint instanceof Error) throw footprint;
@@ -50,6 +52,17 @@ describe('readProcessTreeResidentBytes', () => {
     const result = await readProcessTreeResidentBytes(100, { platform: 'darwin', run });
     expect(result).toEqual({ bytes: 1000 + 26 * 2 ** 30 + 500, source: 'footprint', pids: 3 });
     expect(run.mock.calls[1][1]).toEqual(['-p', '100', '-p', '200', '-p', '300', '--noCategories', '-f', 'bytes']);
+  });
+
+  it('withholds server secrets from ps and footprint', async () => {
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault');
+    const run = runner(footprintOutput({ 100: 1000 }));
+    await readProcessTreeResidentBytes(100, { platform: 'darwin', run });
+    expect(run.mock.calls.map(([file]) => file)).toEqual(['ps', 'footprint']);
+    for (const [, , { env }] of run.mock.calls) {
+      expect(env).toMatchObject({ PATH: process.env.PATH, LC_ALL: 'C' });
+      expect(env).not.toHaveProperty('PRIVACY_VAULT_KEY');
+    }
   });
 
   it('keeps RSS for a child that exited before footprint read it', async () => {

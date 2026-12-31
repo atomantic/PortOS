@@ -73,8 +73,8 @@ info() { echo -e "${BLUE}🗄️  $1${NC}"; }
 # Inherited libpq variables that choose WHERE a client connects or how the
 # session behaves, independent of the -h/-p/-U/-d arguments: PGHOSTADDR
 # overrides -h's network destination, PGSERVICE/PGSERVICEFILE can supply another
-# endpoint, and PGOPTIONS alters session settings (search_path). Keep this list
-# in step with ROUTING_ENV in scripts/setup-db.js. TLS and authentication
+# endpoint, and PGOPTIONS alters session settings (search_path). DB_SCRIPT_ENV
+# in server/lib/serverSecretEnv.js must not keep any of them. TLS and authentication
 # variables (PGSSLMODE, PGSSLROOTCERT, PGPASSFILE, ...) are deliberately NOT
 # listed: they are supported operator configuration, not endpoint identity.
 PG_ROUTING_VARS="PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS"

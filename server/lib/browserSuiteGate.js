@@ -4,6 +4,7 @@
  */
 
 import { spawn } from './childProcess.js';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -241,7 +242,7 @@ export async function probeChromeH264(chromePath, { timeoutMs = PROBE_TIMEOUT_MS
     '--password-store=basic', '--use-mock-keychain',
     ...MAC_PROBE_ARGS,
     `--user-data-dir=${profile}`, '--virtual-time-budget=2000', '--dump-dom', H264_PROBE_PAGE,
-  ], { timeoutMs, graceMs, removeProfile, env: applyOwnedTemp(process.env, probeTemp) });
+  ], { timeoutMs, graceMs, removeProfile, env: applyOwnedTemp(withoutServerSecretsEnv(), probeTemp) });
   const evidence = { cleanupVerified: run.cleanupVerified, diagnostics: run.diagnostics };
   if (run.spawnErrorCode) {
     return { ok: false, cause: ['ENOENT', 'ENOTDIR'].includes(run.spawnErrorCode) ? 'missing-executable' : 'no-answer', ...evidence };

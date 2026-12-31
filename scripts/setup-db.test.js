@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import databaseSettings from './lib/databaseSettings.cjs';
+import { DB_SCRIPT_ENV, withoutServerSecretsEnv } from '../server/lib/serverSecretEnv.js';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,7 +57,7 @@ describe('native setup inherited endpoint', () => {
     expect(end).toBeGreaterThan(start);
     const configure = (env) => runInNewContext(
       setupDbSrc.slice(start, end) + '\nPG_CHILD_ENV',
-      { process: { env }, envFile: {}, databaseSettings },
+      { process: { env }, envFile: {}, databaseSettings, DB_SCRIPT_ENV, withoutServerSecretsEnv },
     );
     expect(configure({ PGPORT: '5570', PORTOS_NATIVE_PGPORT: '5433' }).PGPORT).toBe('5433');
     expect(configure({ PGPORT: '5434' }).PGPORT).toBe('5434');
@@ -89,7 +90,7 @@ async function runSetup({ mode = 'docker', unavailable, tty = false, nativeReady
   try {
     await runInNewContext(`(async () => {${source}\n})()`, {
       scriptDir: here, dirname, join,
-      databaseSettings,
+      databaseSettings, DB_SCRIPT_ENV, withoutServerSecretsEnv,
       createRequire: () => (name) => {
         if (name !== 'pg' || pgMissing) throw new Error("Cannot find module 'pg'");
         return { Client: class {
@@ -329,6 +330,30 @@ describe('setup preserves the selected database', () => {
     for (const env of [...psqlEnvs, bootstrapEnv]) {
       for (const name of ['PGHOSTADDR', 'PGSERVICE', 'PGSERVICEFILE', 'PGOPTIONS']) expect(env).not.toHaveProperty(name);
       expect(env).toMatchObject({ PGHOST: 'db.example.invalid', PGPORT: '5433', PGSSLMODE: 'verify-full', PGPASSFILE: '/example/pgpass' });
+    }
+  });
+
+  it('gives every child its database settings and no other server secret', async () => {
+    const secrets = { PRIVACY_VAULT_KEY: 'vault', PORTOS_API_TOKEN: 'session', ANTHROPIC_API_KEY: 'provider', HF_TOKEN: 'hub' };
+    const tls = { PGSSLMODE: 'verify-full', PGSSLROOTCERT: '/example/ca.pem', PGPASSFILE: '/example/pgpass', PGCHANNELBINDING: 'require' };
+    const exportedEnv = { ...secrets, ...tls, PGDATA: '/example/data', PGPASSWORD: 'example-pass', EXAMPLE_PATH: 'kept' };
+    const runs = [
+      await runSetup({ coldStart: true, exportedEnv }),
+      await runSetup({ unavailable: 'docker compose version', exportedEnv }),
+      await runSetup({ mode: 'native', nativeReady: false, exportedEnv }),
+      await runSetup({ mode: 'native', platform: 'darwin', exportedEnv }),
+    ];
+    const children = runs.flatMap(({ calls, childEnvs }) => calls.map((call, i) => ({ command: call.join(' '), env: childEnvs[i] })));
+    for (const command of ['docker compose up -d db', 'docker --version', 'docker info', 'docker compose version', 'psql ', 'bash ', 'brew ', 'pg_config']) {
+      expect(children.some((child) => child.command.includes(command)), command).toBe(true);
+    }
+    for (const { command, env } of children) {
+      expect(env, command).toMatchObject({ EXAMPLE_PATH: 'kept' });
+      for (const name of Object.keys(secrets)) expect(env, command).not.toHaveProperty(name);
+      const readsDatabase = /^(psql|bash) /.test(command);
+      if (readsDatabase) expect(env, command).toMatchObject({ ...tls, PGDATA: '/example/data', PGPASSWORD: 'example-pass' });
+      else if (/^docker compose (up|exec)/.test(command)) expect(env, command).toMatchObject({ PGPASSWORD: 'example-pass' });
+      else expect(env, command).not.toHaveProperty('PGPASSWORD');
     }
   });
 

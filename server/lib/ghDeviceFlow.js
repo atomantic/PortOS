@@ -13,6 +13,7 @@ import { CANCEL_ALREADY_TERMINAL } from './cancelResponse.js';
 import { ServerError } from './errorHandler.js';
 import { attachSseClient, broadcastSse, closeJobAfterDelay } from './sseUtils.js';
 import { killWithEscalation } from './killWithEscalation.js';
+import { withoutServerSecretsEnv } from './serverSecretEnv.js';
 
 // GitHub's device codes live 15 minutes; past that the flow cannot succeed.
 export const GH_DEVICE_FLOW_TIMEOUT_MS = 15 * 60 * 1000;
@@ -32,7 +33,7 @@ function parseGhDeviceCode(stderr) {
 // An env token takes precedence over the keyring and gh's auth commands refuse to touch it, so the flow runs
 // against the keyring alone, with no browser launch and no prompt.
 export const ghDeviceFlowEnv = () => {
-  const env = { ...process.env, GH_BROWSER: 'true', BROWSER: 'true', GH_PROMPT_DISABLED: '1' };
+  const env = { ...withoutServerSecretsEnv(), GH_BROWSER: 'true', BROWSER: 'true', GH_PROMPT_DISABLED: '1' };
   for (const key of TOKEN_ENV_KEYS) delete env[key];
   return env;
 };

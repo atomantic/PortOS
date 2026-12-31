@@ -14,7 +14,7 @@ const PATHS = ['/synthetic/scene[1].png', '/synthetic/a sp ace.mp4'];
 const refusal = (fields) => Object.assign(new Error('Command failed'), fields);
 
 let restore;
-afterEach(() => { restore?.(); vi.resetAllMocks(); });
+afterEach(() => { restore?.(); vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
 describe('macOS adapter', () => {
   it('spawns osascript once per file with the embedded JXA script, no shell, and a deadline', async () => {
@@ -45,6 +45,7 @@ describe('macOS adapter', () => {
 describe('Windows adapter', () => {
   it('runs Windows PowerShell 5.1 once per batch with the encoded script and the paths in the environment', async () => {
     restore = pinPlatform('win32');
+    vi.stubEnv('PRIVACY_VAULT_KEY', 'vault');
     state.execFile.mockResolvedValue({ stdout: '[{"path":"x","recycled":true}]', stderr: '' });
     await moveToNativeTrash(PATHS);
     expect(state.execFile).toHaveBeenCalledTimes(1);
@@ -55,6 +56,7 @@ describe('Windows adapter', () => {
     expect(options.timeout).toBe(NATIVE_TRASH_DEADLINE_MS);
     expect(options.env.PORTOS_TRASH_PATHS).toBe(PATHS.join('\n'));
     expect(options.env.PATH ?? options.env.Path).toBeDefined();
+    expect(options.env).not.toHaveProperty('PRIVACY_VAULT_KEY');
     expect(state.trashXdg).not.toHaveBeenCalled();
   });
 
