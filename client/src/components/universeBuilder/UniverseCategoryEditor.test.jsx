@@ -1,15 +1,36 @@
+import { StrictMode, useEffect } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CategoryEditor } from './UniverseCategoryEditor';
 
 let job = { status: 'queued', filename: null, error: null };
+let jobsById = {};
+let activeSubscriptions = 0;
+let totalSubscriptionMounts = 0;
 vi.mock('../../hooks/useMediaJobProgress', () => ({
-  default: () => ({ progress: 0, step: 0, totalSteps: 0, currentImage: null, ...job }),
+  default: (jobId) => {
+    useEffect(() => {
+      if (!jobId) return undefined;
+      activeSubscriptions += 1;
+      totalSubscriptionMounts += 1;
+      return () => { activeSubscriptions -= 1; };
+    }, [jobId]);
+    return {
+      progress: 0,
+      step: 0,
+      totalSteps: 0,
+      currentImage: null,
+      ...(jobsById[jobId] ?? job),
+    };
+  },
 }));
 
 beforeEach(() => {
   job = { status: 'queued', filename: null, error: null };
+  jobsById = {};
+  activeSubscriptions = 0;
+  totalSubscriptionMounts = 0;
 });
 
 const renderEditor = (overrides = {}) => render(
@@ -92,6 +113,212 @@ describe('VariationCard job settlement via EntryThumbSlot', () => {
     });
     await waitFor(() => expect(onJobFailed).toHaveBeenCalledWith('v1', 'canceled', 'job-9'));
     expect(onJobCompleted).not.toHaveBeenCalled();
+  });
+
+  it('settles completion immediately while editing and keeps a single subscription across display/edit modes', async () => {
+    const user = userEvent.setup();
+    const onJobCompleted = vi.fn();
+    const onJobFailed = vi.fn();
+    const baseProps = {
+      category: 'hats',
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }],
+      onChange: () => {},
+      pendingByEntryId: { v1: 'job-edit-ok' },
+      onJobCompleted,
+      onJobFailed,
+    };
+
+    const { rerender } = render(<CategoryEditor {...baseProps} />);
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Entry label')).toBeInTheDocument();
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+
+    job = { status: 'completed', filename: 'edited-fedora.png', error: null };
+    rerender(<CategoryEditor {...baseProps} />);
+    await waitFor(() =>
+      expect(onJobCompleted).toHaveBeenCalledWith('v1', 'edited-fedora.png', 'job-edit-ok'),
+    );
+    expect(onJobCompleted).toHaveBeenCalledTimes(1);
+    expect(onJobFailed).not.toHaveBeenCalled();
+
+    // Exiting edit mode must keep the single subscription intact and not re-fire settlement.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(activeSubscriptions).toBe(1);
+    expect(totalSubscriptionMounts).toBe(1);
+    expect(onJobCompleted).toHaveBeenCalledTimes(1);
+    expect(onJobFailed).not.toHaveBeenCalled();
+  });
+
+  it('settles failure immediately while editing without waiting for cancel/exit', async () => {
+    const user = userEvent.setup();
+    const onJobCompleted = vi.fn();
+    const onJobFailed = vi.fn();
+    const baseProps = {
+      category: 'hats',
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }],
+      onChange: () => {},
+      pendingByEntryId: { v1: 'job-edit-fail' },
+      onJobCompleted,
+      onJobFailed,
+    };
+
+    const { rerender } = render(<CategoryEditor {...baseProps} />);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Entry label')).toBeInTheDocument();
+
+    job = { status: 'failed', filename: null, error: 'OOM on worker' };
+    rerender(<CategoryEditor {...baseProps} />);
+    await waitFor(() =>
+      expect(onJobFailed).toHaveBeenCalledWith('v1', 'OOM on worker', 'job-edit-fail'),
+    );
+    expect(onJobFailed).toHaveBeenCalledTimes(1);
+    expect(onJobCompleted).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onJobFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves exact entry/job identity across multiple rows and sibling queue advancement', async () => {
+    jobsById = {
+      'job-a1': { status: 'completed', filename: 'fedora-1.png', error: null },
+      'job-b1': { status: 'queued', filename: null, error: null },
+    };
+    const onJobCompleted = vi.fn();
+    const onJobFailed = vi.fn();
+    const variations = [
+      { id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true },
+      { id: 'v2', label: 'Beret', prompt: 'a wool beret', locked: true },
+    ];
+    const baseProps = {
+      category: 'hats',
+      variations,
+      onChange: () => {},
+      onJobCompleted,
+      onJobFailed,
+    };
+
+    const { rerender } = render(
+      <CategoryEditor {...baseProps} pendingByEntryId={{ v1: 'job-a1', v2: 'job-b1' }} />,
+    );
+    await waitFor(() =>
+      expect(onJobCompleted).toHaveBeenCalledWith('v1', 'fedora-1.png', 'job-a1'),
+    );
+    expect(onJobCompleted).toHaveBeenCalledTimes(1);
+
+    // Advance v1 directly to its next queued sibling job while v2 fails.
+    jobsById = {
+      'job-a2': { status: 'completed', filename: 'fedora-2.png', error: null },
+      'job-b1': { status: 'failed', filename: null, error: 'timeout' },
+    };
+    rerender(
+      <CategoryEditor {...baseProps} pendingByEntryId={{ v1: 'job-a2', v2: 'job-b1' }} />,
+    );
+    await waitFor(() => {
+      expect(onJobCompleted).toHaveBeenCalledWith('v1', 'fedora-2.png', 'job-a2');
+      expect(onJobFailed).toHaveBeenCalledWith('v2', 'timeout', 'job-b1');
+    });
+    expect(onJobCompleted).toHaveBeenCalledTimes(2);
+    expect(onJobFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('fires completion and failure once per job even when parent passes fresh inline callbacks', async () => {
+    const completedCalls = [];
+    const failedCalls = [];
+    const baseProps = {
+      category: 'hats',
+      variations: [{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }],
+      onChange: () => {},
+    };
+
+    job = { status: 'completed', filename: 'fedora.png', error: null };
+    const { rerender } = render(
+      <CategoryEditor
+        {...baseProps}
+        pendingByEntryId={{ v1: 'job-inline-ok' }}
+        onJobCompleted={(...args) => completedCalls.push(args)}
+        onJobFailed={(...args) => failedCalls.push(args)}
+      />,
+    );
+    await waitFor(() => expect(completedCalls).toHaveLength(1));
+    expect(completedCalls[0]).toEqual(['v1', 'fedora.png', 'job-inline-ok']);
+
+    // Re-render with brand-new inline arrow references while same job stays pinned.
+    rerender(
+      <CategoryEditor
+        {...baseProps}
+        pendingByEntryId={{ v1: 'job-inline-ok' }}
+        onJobCompleted={(...args) => completedCalls.push(args)}
+        onJobFailed={(...args) => failedCalls.push(args)}
+      />,
+    );
+    expect(completedCalls).toHaveLength(1);
+    expect(failedCalls).toHaveLength(0);
+
+    // Same invariance for terminal failure with fresh inline callbacks.
+    job = { status: 'failed', filename: null, error: 'crash' };
+    rerender(
+      <CategoryEditor
+        {...baseProps}
+        pendingByEntryId={{ v1: 'job-inline-fail' }}
+        onJobCompleted={(...args) => completedCalls.push(args)}
+        onJobFailed={(...args) => failedCalls.push(args)}
+      />,
+    );
+    await waitFor(() => expect(failedCalls).toHaveLength(1));
+    expect(failedCalls[0]).toEqual(['v1', 'crash', 'job-inline-fail']);
+
+    rerender(
+      <CategoryEditor
+        {...baseProps}
+        pendingByEntryId={{ v1: 'job-inline-fail' }}
+        onJobCompleted={(...args) => completedCalls.push(args)}
+        onJobFailed={(...args) => failedCalls.push(args)}
+      />,
+    );
+    expect(failedCalls).toHaveLength(1);
+  });
+
+  it('fences terminal completion and failure to once per job under React StrictMode mount', async () => {
+    const onJobCompleted = vi.fn();
+    const onJobFailed = vi.fn();
+    job = { status: 'completed', filename: 'strict.png', error: null };
+
+    const { unmount } = render(
+      <StrictMode>
+        <CategoryEditor
+          category="hats"
+          variations={[{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }]}
+          onChange={() => {}}
+          pendingByEntryId={{ v1: 'job-strict-ok' }}
+          onJobCompleted={onJobCompleted}
+          onJobFailed={onJobFailed}
+        />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(onJobCompleted).toHaveBeenCalledWith('v1', 'strict.png', 'job-strict-ok'));
+    expect(onJobCompleted).toHaveBeenCalledTimes(1);
+    expect(onJobFailed).not.toHaveBeenCalled();
+    unmount();
+
+    job = { status: 'failed', filename: null, error: 'strict-fail' };
+    render(
+      <StrictMode>
+        <CategoryEditor
+          category="hats"
+          variations={[{ id: 'v1', label: 'Fedora', prompt: 'a felt fedora', locked: true }]}
+          onChange={() => {}}
+          pendingByEntryId={{ v1: 'job-strict-fail' }}
+          onJobCompleted={onJobCompleted}
+          onJobFailed={onJobFailed}
+        />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(onJobFailed).toHaveBeenCalledWith('v1', 'strict-fail', 'job-strict-fail'));
+    expect(onJobFailed).toHaveBeenCalledTimes(1);
   });
 });
 

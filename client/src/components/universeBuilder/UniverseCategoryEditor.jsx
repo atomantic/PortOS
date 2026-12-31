@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import {
   ArrowUpCircle, FolderTree, Loader2, Play, Plus,
@@ -316,26 +316,64 @@ function VariationCard({
   // during the previous render".
   //
   // Delegate job settlement through EntryThumbSlot's own MediaJobThumb
-  // subscription so VariationCard opens zero direct useMediaJobProgress
-  // subscriptions. Stable callback identities prevent duplicate refetches on
-  // parent re-renders.
+  // subscription so VariationCard opens a single useMediaJobProgress
+  // subscription across both edit and display modes. Keep latest parent
+  // callbacks in refs so fresh inline arrows (e.g. from UniverseTrunkPanels)
+  // never churn callback identity, and fence terminal settlement once per
+  // inFlightJobId so React StrictMode replays or parent re-renders cannot
+  // emit duplicate callbacks.
+  const onJobCompletedRef = useRef(onJobCompleted);
+  const onJobFailedRef = useRef(onJobFailed);
+  onJobCompletedRef.current = onJobCompleted;
+  onJobFailedRef.current = onJobFailed;
+
+  const settledJobIdRef = useRef(null);
+  useEffect(() => {
+    if (!inFlightJobId) settledJobIdRef.current = null;
+  }, [inFlightJobId]);
+
   const handleComplete = useCallback(
     (filename) => {
-      if (filename) onJobCompleted?.(v.id, filename, inFlightJobId);
+      if (!filename || !inFlightJobId || settledJobIdRef.current === inFlightJobId) return;
+      settledJobIdRef.current = inFlightJobId;
+      onJobCompletedRef.current?.(v.id, filename, inFlightJobId);
     },
-    [onJobCompleted, v.id, inFlightJobId],
+    [v.id, inFlightJobId],
   );
   const handleTerminalStatus = useCallback(
     (status, error) => {
-      onJobFailed?.(v.id, error || status, inFlightJobId);
+      if (!inFlightJobId || settledJobIdRef.current === inFlightJobId) return;
+      settledJobIdRef.current = inFlightJobId;
+      onJobFailedRef.current?.(v.id, error || status, inFlightJobId);
     },
-    [onJobFailed, v.id, inFlightJobId],
+    [v.id, inFlightJobId],
+  );
+
+  // Thumbnail slot is three-state (pending / empty / completed) — see
+  // `EntryThumbSlot`. Keeping the same EntryThumbSlot in EntryCard's
+  // `thumbnail` prop across both edit and display modes preserves a single
+  // MediaJobThumb subscription so in-flight renders still settle immediately
+  // while the row is being edited.
+  const renders = Array.isArray(v.imageRefs) ? v.imageRefs : [];
+  const thumbnail = (
+    <EntryThumbSlot
+      inFlightJobId={inFlightJobId}
+      imageRefs={renders}
+      alt={`${v.label} render`}
+      canRender={!!onRenderVariation && canRender}
+      disabledHint="Save the world and configure a render backend to enable"
+      onRender={onRenderVariation ? () => onRenderVariation(v) : null}
+      onPreview={onPreviewVariation || null}
+      onComplete={handleComplete}
+      onTerminalStatus={handleTerminalStatus}
+    />
   );
 
   if (editMode) {
     return (
       <EntryCard
         locked={locked}
+        thumbnail={thumbnail}
         body={(
           <LockedEntryForm
             variant="edit"
@@ -360,24 +398,6 @@ function VariationCard({
     : requiresTargetKind
       ? 'Promote to canon — pick a trunk'
       : 'Promote to canon — LLM expands this variation into a full canon entry';
-
-  // Thumbnail slot is three-state (pending / empty / completed) — see
-  // `EntryThumbSlot`. Settlement callbacks are declared above the editMode
-  // early-return so hook order stays stable across toggles.
-  const renders = Array.isArray(v.imageRefs) ? v.imageRefs : [];
-  const thumbnail = (
-    <EntryThumbSlot
-      inFlightJobId={inFlightJobId}
-      imageRefs={renders}
-      alt={`${v.label} render`}
-      canRender={!!onRenderVariation && canRender}
-      disabledHint="Save the world and configure a render backend to enable"
-      onRender={onRenderVariation ? () => onRenderVariation(v) : null}
-      onPreview={onPreviewVariation || null}
-      onComplete={handleComplete}
-      onTerminalStatus={handleTerminalStatus}
-    />
-  );
 
   const title = <div className="min-w-0 text-sm text-white font-medium break-words">{v.label}</div>;
   const body = <div className="text-xs text-gray-400 line-clamp-2 mt-1">{v.prompt}</div>;
