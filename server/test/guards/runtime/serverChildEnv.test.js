@@ -8,6 +8,7 @@ const CHILD_CALLS = new Set([
   'bufferedSpawn', 'bufferedSpawnOrThrow', 'runStreamingCommand', 'runCliBounded',
   'spawnDetached', 'spawnDetachedWithReservation', 'startGit', 'execGit', 'execGitSafe',
   'commandOutput', 'execGh', 'execGlab', 'runGitHubCli', 'runFfmpegProcess',
+  'runInstallSteps', 'runGenerateSubprocess',
 ]);
 
 const name = (node) => node?.name ?? node?.value ?? node?.property?.name;
@@ -84,12 +85,16 @@ function rawChildEnvs(source) {
     }
     if (node?.type === 'LogicalExpression') return isRawEnvironment(node.left) || isRawEnvironment(node.right);
     if (node?.type === 'ConditionalExpression') return isRawEnvironment(node.consequent) || isRawEnvironment(node.alternate);
-    if (node?.type === 'CallExpression' && name(node.callee) === 'withSpawnCwdEnv') return isRawEnvironment(node.arguments[0]);
+    if (node?.type === 'CallExpression' && ['withSpawnCwdEnv', 'applyOwnedTemp'].includes(name(node.callee))) {
+      return isRawEnvironment(node.arguments[0]);
+    }
     return false;
   };
 
   const exposedEnvs = (node) => {
     if (node?.type === 'Identifier') return exposedEnvs(resolve(node));
+    // A conditional spread such as `...(cond ? { env } : {})` exposes its env in either branch.
+    if (node?.type === 'ConditionalExpression') return [...exposedEnvs(node.consequent), ...exposedEnvs(node.alternate)];
     if (node?.type !== 'ObjectExpression') return [];
     return node.properties.flatMap((property) => {
       if (property.type === 'SpreadElement') return exposedEnvs(property.argument);
@@ -128,7 +133,17 @@ it('binds the rest element of a destructured process.env', () => {
   expect(rawChildEnvs(source)).toEqual([{ line: 2, expression: 'env' }]);
 });
 
+it('rejects a raw environment threaded through applyOwnedTemp inside a conditional spread', () => {
+  const source = [
+    "spawn(browser, args, safeChildProcessOptions({ ...(temp ? { env: applyOwnedTemp(process.env, temp) } : {}) }));",
+    "spawn(browser, args, safeChildProcessOptions({ ...(temp ? { env: applyOwnedTemp(withoutServerSecretsEnv(), temp) } : {}) }));",
+  ].join('\n');
+  expect(rawChildEnvs(source)).toEqual([{ line: 1, expression: 'applyOwnedTemp(process.env, temp)' }]);
+});
+
 it.each([
+  ["runInstallSteps({ env: { ...process.env } });", '{ ...process.env }'],
+  ["runGenerateSubprocess({ command, env: process.env });", 'process.env'],
   ["const execute = promisify(execFile); execute('tool', [], { env: { ...process.env } });", '{ ...process.env }'],
   ["const execute = util.promisify(exec); execute('tool', { env: process.env });", 'process.env'],
   ["commandOutput('tool', [], { env: { ...process.env } });", '{ ...process.env }'],
