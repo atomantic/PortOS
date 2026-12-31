@@ -21,6 +21,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import {
   MANDATORY_DISPATCH_HINT_GUIDANCE,
+  BODY_DISPATCH_FILING_GUIDANCE,
   JIRA_DISPATCH_HINT_GUIDANCE,
   REFERENCE_WATCH_LABEL_CONTRACT,
   REPO_STUDY_LABEL_CONTRACT,
@@ -376,6 +377,7 @@ ${forgeLabelContract}
   case "$NUM" in ''|*[!0-9]*) echo 'GitHub issue creation returned no issue number' >&2; exit 1 ;; esac
   printf '%s -> #%s\\n' "$(cat "$TITLE_FILE")" "$NUM"
   \`\`\`
+  ${BODY_DISPATCH_FILING_GUIDANCE}
   The body must contain ${bodyRequirements}. For **Maybe — needs human call** items, also add \`--label needs-decision\` (create it the same way if absent) and end the body with \`**Decision needed:** <one sentence>.\`.
 - **Finalize:** No source-code edits, no PLAN.md, no branches, no PRs — the issues ARE the deliverable. Report created and reused issue numbers. \`/claim --issues\` (the \`claim-issue\` flow) picks them up later.`,
 
@@ -414,7 +416,8 @@ ${forgeLabelContract}
   case "$NUM" in ''|*[!0-9]*) echo 'GitLab issue creation returned no issue number' >&2; exit 1 ;; esac
   printf '%s -> #%s\\n' "$(cat "$TITLE_FILE")" "$NUM"
   \`\`\`
-  (Run \`glab issue create --help\` if a flag is rejected — glab's flags evolve.) The body must contain ${bodyRequirements}. For **Maybe — needs human call** items, also add \`--label needs-decision\` and end the body with \`**Decision needed:** <one sentence>.\`.
+  (Run \`glab issue create --help\` if a flag is rejected — glab's flags evolve.) ${BODY_DISPATCH_FILING_GUIDANCE}
+  The body must contain ${bodyRequirements}. For **Maybe — needs human call** items, also add \`--label needs-decision\` and end the body with \`**Decision needed:** <one sentence>.\`.
 - **Finalize:** No source-code edits, no PLAN.md, no branches, no MRs — the issues ARE the deliverable. Report created and reused issue numbers. \`/claim --issues\` (the \`claim-issue-gitlab\` flow) picks them up later.`,
 
     jira: `This app tracks autonomous work in **JIRA**. Create one JIRA issue per proposal in the app's configured project using whatever JIRA CLI/REST this environment provides. **If no JIRA credentials are available, fall back to recording proposals in PLAN.md at {repoPath} (slug-tagged \`- [ ] [${slugPrefix}…] …\` checklist items under \`## Next Up\`, committed) and say so in your final summary.**
@@ -468,7 +471,7 @@ export async function resolveTrackerFilingBlock(app, taskType, options = {}) {
   if (app?.contributionMode === 'upstream') {
     const { target } = await resolveAppForgeTarget(app, { purpose: 'issue', resolveContributionIssueTarget });
     return {
-      trackerInstructions: `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh issue list/view/create with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Check existing open issues before creating a new one. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not create labels, assign, edit or close existing issues; a fork contributor may lack those permissions. If filing is unavailable, report the failure without falling back to the fork.`,
+      trackerInstructions: `File actionable findings only in the verified upstream GitHub repository ${target.repoSpec}. Use gh issue list/view/create with explicit --repo ${target.repoSpec}; never use the checkout's default repository or file against the fork. Check existing open issues before creating a new one. Scrub private paths, secrets and identifying data from issue titles and bodies. Do not create or change labels, assign, edit or close existing issues; a fork contributor may lack those permissions. File without privileged label operations. Always use the suggested-label body format for new upstream issues. ${BODY_DISPATCH_FILING_GUIDANCE} If filing is unavailable, report the failure without falling back to the fork.`,
       workTracker: 'github',
       worktreeChangesExpected: false,
       contributionModeAtQueue: 'upstream',

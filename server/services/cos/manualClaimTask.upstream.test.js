@@ -8,7 +8,7 @@ vi.mock('./cosTaskClaimWork.js', () => ({
   resolveClaimAuthorFilter: (explicit, metadata) => explicit ?? metadata.issueAuthorFilter,
   resolveClaimWorkMetadata: async () => ({ metadata: { issueAuthorFilter: 'owner', issueExcludeLabels: ['blocked'], issueMinAgeMinutes: 2 } }),
 }));
-vi.mock('../perpetualWork.js', () => ({ detectGithubIssues: mocks.detect }));
+vi.mock('../perpetualWork.js', () => ({ detectGithubIssues: mocks.detect, detectActionableWork: mocks.detect }));
 vi.mock('../forgeExecOptions.js', () => ({ resolveForgeExecOptions: mocks.execOptions }));
 vi.mock('../appIssues.js', () => ({ prepareAppIssueClaim: mocks.preflight }));
 import { buildManualClaimTask } from './manualClaimTask.js';
@@ -22,7 +22,7 @@ describe('manual upstream claim selection', () => {
     vi.clearAllMocks();
     mocks.detect.mockResolvedValue({ actionable: true, candidates: [{ number: 42, contributionTargetAtQueue: pin }] });
     mocks.execOptions.mockResolvedValue({ env: {} });
-    mocks.preflight.mockResolvedValue({ issueContext: { number: 42, title: 'Canonical issue', body: 'Upstream contents' }, forgeContext: upstream });
+    mocks.preflight.mockResolvedValue({ issueContext: { number: 42, title: 'Canonical issue', body: 'Upstream contents' }, forgeContext: upstream, dispatchHints: { model: 'medium', effort: 'high' } });
     mocks.build.mockImplementation(async (_app, options) => ({
       target: options.target, tracker: 'github', taskMetadata: { claimServerCheckout: true, ...(options.forgeContext ? { contributionTargetAtQueue: options.forgeContext.contributionTargetAtQueue } : {}) }, prompt: 'pinned',
     }));
@@ -33,8 +33,19 @@ describe('manual upstream claim selection', () => {
     expect(mocks.execOptions).toHaveBeenCalledWith('/repo', { forgeAccount: 'contributor' });
     expect(mocks.preflight).toHaveBeenCalledWith(app, '42', 'github', { includePreflight: true, expectedContributionTarget: pin });
     expect(mocks.build).toHaveBeenLastCalledWith(app, expect.objectContaining({ target: '42', forgeContext: upstream, preverified: true, nonEpic: true, issueContext: { number: 42, title: 'Canonical issue', body: 'Upstream contents' } }));
-    expect(result.taskMetadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true });
+    expect(result.taskMetadata).toMatchObject({ claimTarget: '42', claimServerCheckout: true, model: 'medium', effort: 'high' });
   });
+  it('uses authoritative preflight hints for ordinary next-item claims too, without trusting UI issue body', async () => {
+    const localApp = { ...app, contributionMode: 'origin' };
+    mocks.detect.mockResolvedValueOnce({ actionable: true, candidates: [{ number: 42, author: 'alice' }] });
+    mocks.preflight.mockResolvedValueOnce({ issueContext: { number: 42, title: 'Verified issue', body: 'Trusted only as data' }, dispatchHints: { model: 'light', effort: 'low' } });
+    const result = await buildManualClaimTask(localApp, workflow, {});
+    expect(mocks.detect).toHaveBeenCalledWith('claim-issue', localApp, expect.objectContaining({ issueAuthorFilter: 'owner', requireComplete: true }));
+    expect(result.taskMetadata).toMatchObject({ claimTarget: '42', model: 'light', effort: 'low' });
+    const pinned = await buildManualClaimTask(localApp, workflow, { target: '42', issueContext: { body: 'model:ultra' } });
+    expect(pinned.taskMetadata).toMatchObject({ model: 'medium', effort: 'high' });
+  });
+
   it('does not enqueue an unbound fallback when detector cannot produce an issue', async () => {
     mocks.detect.mockResolvedValueOnce({ transient: true, reason: 'contribution-target-unverified', remedy: 'Verify upstream' });
     await expect(buildManualClaimTask(app, workflow, {})).rejects.toMatchObject({ code: 'UPSTREAM_CLAIM_UNAVAILABLE', status: 503 });

@@ -1,4 +1,6 @@
 import { ServerError } from '../../lib/errorHandler.js';
+import { applyIssueDispatchHints } from '../../lib/issueDispatchHints.js';
+import { matchesGithubActionsIssueLogin } from '../../lib/cos/githubActionsIssueAuthor.js';
 import { titleMarksEpic } from '../../lib/dispatchLabels.js';
 import { workTrackerLabel } from '../../lib/workTracker.js';
 import { prepareAppIssueClaim } from '../appIssues.js';
@@ -8,6 +10,7 @@ import { buildClaimWorkTask, resolveClaimAuthorFilter, resolveClaimWorkMetadata 
 export async function buildManualClaimTask(appObj, workflow, claimOptions, { expectedGithubIssue } = {}) {
   const { useWorktree, openPR, worktreeChangesExpected } = workflow.settings;
   let expectedContributionTarget;
+  let autoCandidate = false;
   if (appObj.contributionMode === 'upstream' && !claimOptions.target) {
     const [{ metadata }, { detectGithubIssues }, { resolveForgeExecOptions }] = await Promise.all([
       resolveClaimWorkMetadata(appObj),
@@ -47,6 +50,28 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
     }
   };
   checkExpectedTarget(claim);
+  if (!claim.target && !claim.taskMetadata?.swarmCount && ['github', 'gitlab'].includes(claim.tracker)) {
+    // For an ordinary built-in next-item run, resolve the same eligible issue
+    // before model selection. Custom prompts and agent-driven swarms retain
+    // their own selection flow, and a failed optional probe retains the
+    // existing unpinned coordinator rather than inventing a target.
+    const { metadata, interval } = await resolveClaimWorkMetadata(appObj);
+    const authorFilter = resolveClaimAuthorFilter(claimOptions.issueAuthorFilter, metadata);
+    if (!interval?.prompt && authorFilter !== 'any') {
+      const { detectActionableWork } = await import('../perpetualWork.js');
+      const detected = await detectActionableWork(claim.tracker === 'gitlab' ? 'claim-issue-gitlab' : 'claim-issue', appObj, {
+        issueAuthorFilter: authorFilter,
+        issueExcludeLabels: metadata.issueExcludeLabels, issueMinAgeMinutes: metadata.issueMinAgeMinutes,
+        requireComplete: true,
+      }).catch(() => null);
+      const candidate = detected?.candidates?.[0];
+      if (detected?.actionable && Number.isSafeInteger(candidate?.number) && candidate.number > 0 && !candidate.epic && !matchesGithubActionsIssueLogin(candidate.author)) {
+        autoCandidate = true;
+        claimOptions = { ...claimOptions, target: String(candidate.number) };
+        claim = await buildClaimWorkTask(appObj, { ...claimOptions, preverified: true, nonEpic: true });
+      }
+    }
+  }
   if (claim.target && ['github', 'gitlab'].includes(claim.tracker)) {
     const preflight = await prepareAppIssueClaim(appObj, claim.target, claim.tracker, { includePreflight: true, ...(expectedGithubIssue ? { expectedGithubIssue } : {}), ...((expectedIssueUrl || (appObj.contributionMode === 'upstream' && issueContext?.url)) ? { expectedIssueUrl: expectedIssueUrl || issueContext.url } : {}), ...(expectedContributionTarget ? { expectedContributionTarget } : {}) });
     const epic = preflight?.epic === true;
@@ -54,7 +79,8 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
       throw new ServerError('Select an individual non-epic upstream issue; PortOS cannot decompose or label upstream issues.', { status: 400, code: 'UPSTREAM_EPIC_UNSUPPORTED' });
     }
     const needsRebuild = Boolean(
-      (epic && !titleMarksEpic(issueContext?.title))
+      autoCandidate
+      || (epic && !titleMarksEpic(issueContext?.title))
       || preflight?.commentsClear
       || preflight?.linkedWorkClear
       || preflight?.forgeContext
@@ -65,7 +91,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
       claim = await buildClaimWorkTask(appObj, {
         ...claimOptions,
         issueContext: appObj.contributionMode === 'upstream' ? preflight?.issueContext : issueContext || preflight?.issueContext,
-        preverified: true,
+        preverified: !autoCandidate || !matchesGithubActionsIssueLogin(preflight?.issueAuthor),
         nonEpic: !epic,
         // Inbox work can wait in the queue. Keep the existing live comment
         // screen available if someone posts after the operator presses Claim.
@@ -76,6 +102,7 @@ export async function buildManualClaimTask(appObj, workflow, claimOptions, { exp
       });
       checkExpectedTarget(claim);
     }
+    applyIssueDispatchHints(claim.taskMetadata, preflight?.dispatchHints);
   }
   if (appObj.contributionMode === 'upstream' && (!claim.taskMetadata?.claimServerCheckout || !claim.taskMetadata?.contributionTargetAtQueue)) {
     throw new ServerError('Upstream contribution requires the built-in pinned claim prompt.', { status: 400, code: 'UPSTREAM_CLAIM_PROMPT_UNSUPPORTED' });

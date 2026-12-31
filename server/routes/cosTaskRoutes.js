@@ -32,6 +32,7 @@ import { getAssignableInstances } from '../services/instances.js';
 import { resolveManagedAppIssueTarget } from '../services/managedAppRepositories.js';
 import { contributionTargetPin } from '../lib/contributionTargetPin.js';
 import { resolveAppPrCompletion } from '../lib/prDisposition.js';
+import { BODY_DISPATCH_FILING_GUIDANCE } from '../lib/dispatchLabels.js';
 import { workTrackerLabel } from '../lib/workTracker.js';
 import { runningAgentsByTaskId, settleTaskSourceSpawnWindow } from '../lib/cos/cosSpawnWindow.js';
 import { getSlashdoWorkflow, slashdoWorkflowAppliesTo, SLASHDO_COMMAND_NAMES } from '../lib/slashdoCatalog.js';
@@ -165,7 +166,7 @@ async function preparePlanOnlyTask(taskData, knownApp = null) {
     target = await resolveManagedAppIssueTarget(app, taskData.issueTarget || 'upstream').catch(() => null);
   }
   const targetPrompt = issueTargetInstructions(target, target?.forge || trackerInfo.resolved)
-    + (app.contributionMode === 'upstream' && target.role === 'upstream' ? '\n\nDo not create or change labels, assign or edit existing issues, or close upstream issues. File only the authorized new issue; if insufficient permissions, report the failure without falling back to origin.' : '');
+    + (app.contributionMode === 'upstream' && target.role === 'upstream' ? '\n\nDo not create or change labels, assign or edit existing issues, or close upstream issues. File only the authorized new issue without privileged label operations; always use the suggested-label body format instead. This replaces any generic label-mutation requirement. ' + BODY_DISPATCH_FILING_GUIDANCE + ' If filing is not permitted, report the failure without falling back to origin.' : '');
   return { ...taskData, prompt: [taskData.prompt, targetPrompt].filter(Boolean).join('\n\n'),
     metadata: { ...taskData.metadata, ...await queueContributionMetadata(app, queuePin) } };
 }
@@ -462,7 +463,7 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     metadata: { ...(prompt ? { prompt } : {}), ...queueMetadata },
     slashdoCommand: shape.slashdoCommand,
     ...shape.taskMetadata,
-    provider, model, effort,
+    provider, model: model ?? shape.taskMetadata?.model, effort: effort ?? shape.taskMetadata?.effort,
     simplify: simplify === true,
     reviewLoop: false
   };

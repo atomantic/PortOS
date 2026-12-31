@@ -304,7 +304,7 @@ function swarmYieldRule(forgeKey) {
 }
 
 function swarmDispatchAndScratch(pr, { leaveOpen, scratchCleanup }) {
-  return `**Dispatch each agent at ITS issue's recommended model and effort.** You are the orchestrator: choosing how each fan-out agent runs is your call, and a labeled issue already carries that answer. Name the model and effort you used for each issue in your final summary, so a mis-routed backlog is visible rather than silent.
+  return `**Dispatch each agent at ITS issue's recommended model and effort.** You are the orchestrator: read each selected issue's full current body and labels before spawning its child (gh issue view --json title,body,labels or the GitLab issue view JSON). Use each validated recommendation on the configured provider's supported model and effort; if the harness cannot set a child model or thinking level, report the actual inherited setting and give the recommendation as guidance rather than claiming a switch. Name the model and effort you used for each issue in your final summary, so a mis-routed backlog is visible rather than silent.
 
 ${DISPATCH_HINT_FANOUT_GUIDANCE}
 
