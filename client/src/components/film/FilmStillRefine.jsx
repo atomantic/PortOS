@@ -27,6 +27,8 @@ export default function FilmStillRefine({ workId, shot, take, render, onClose })
   const [rulesOn, setRulesOn] = useState(true);
   const rulesRevision = useHouseRulesRevision();
   const [preview, setPreview] = useState({ status: 'idle', input: null, data: null, error: null });
+  const [attempt, setAttempt] = useState(0);
+  const lastTrigger = useRef({ workId: null, input: null, rulesRevision: null });
   const [submitting, setSubmitting] = useState(false);
   const inputRef = useRef(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
@@ -44,16 +46,29 @@ export default function FilmStillRefine({ workId, shot, take, render, onClose })
   } : null), [blocked, rendering, change, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, take.filename, includeReferences, pin.imageMode, pin.imageModelId, rulesOn]);
 
   useEffect(() => {
-    if (!input) return undefined;
+    if (!input) {
+      lastTrigger.current = { workId, input: null, rulesRevision };
+      return undefined;
+    }
+    const immediate = attempt > 0
+      && lastTrigger.current.workId === workId
+      && lastTrigger.current.input === input
+      && lastTrigger.current.rulesRevision === rulesRevision;
+    lastTrigger.current = { workId, input, rulesRevision };
     let current = true;
-    const timer = setTimeout(() => {
+    const run = () => {
       setPreview((prev) => ({ ...prev, status: 'loading', error: null }));
       previewFilmStills(workId, input, { silent: true })
         .then((data) => { if (current) setPreview({ status: 'ready', input, data, error: null }); })
         .catch((error) => { if (current) setPreview({ status: 'error', input, data: null, error: error.message || 'Could not prepare the edit' }); });
-    }, PREVIEW_DELAY_MS);
+    };
+    if (immediate) {
+      run();
+      return () => { current = false; };
+    }
+    const timer = setTimeout(run, PREVIEW_DELAY_MS);
     return () => { current = false; clearTimeout(timer); };
-  }, [workId, input, rulesRevision]);
+  }, [workId, input, rulesRevision, attempt]);
 
   // Only the request on screen can be queued, never one whose settings changed since.
   const current = preview.input === input && input !== null;
@@ -96,7 +111,12 @@ export default function FilmStillRefine({ workId, shot, take, render, onClose })
               </p>
             )}
             {skipped && <p role="status" className="text-xs text-port-warning">Skipped: {skipped.reason}.</p>}
-            {current && preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}
+            {current && preview.error && (
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <p role="alert" className="text-xs text-port-error">{preview.error}</p>
+                <button type="button" className="port-studio-btn" onClick={() => setAttempt((n) => n + 1)}>Retry preview</button>
+              </div>
+            )}
             {item && (
               <details className="text-xs" open>
                 <summary className="cursor-pointer text-[11px] text-port-text-muted pointer-coarse:min-h-11">Sent prompt</summary>
