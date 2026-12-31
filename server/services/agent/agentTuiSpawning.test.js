@@ -42,7 +42,7 @@ import * as cosAgentLifecycle from '../cos/cosAgentLifecycle.js';
 import { emitLog } from '../cos/cosEvents.js';
 import * as gitStatusService from '../git/status.js';
 import * as forgeAuthService from '../forgeAuth.js';
-import { PASTE_DEADLINE_MS, PASTE_TO_ENTER_FALLBACK_MS, STALL_NUDGE_MAX_ATTEMPTS, UNSUBMITTED_PROMPT_ENTER_MAX_ATTEMPTS } from '../../lib/tuiHandshake.js';
+import { TUI_INPUT_READY_DEADLINE_MS, PASTE_DEADLINE_MS, PASTE_TO_ENTER_FALLBACK_MS, STALL_NUDGE_MAX_ATTEMPTS, UNSUBMITTED_PROMPT_ENTER_MAX_ATTEMPTS } from '../../lib/tuiHandshake.js';
 
 const gitService = { ...gitStatusService, ...forgeAuthService };
 
@@ -1184,6 +1184,41 @@ describe('spawnTuiAgent runtime', () => {
     await vi.advanceTimersByTimeAsync(400);
     await flushMicrotasks();
     expect(pasteCount()).toBe(1);
+  });
+
+  it.each([false, true])('holds Claude repository trust without keys or prompt (durable runner=%s)', async (useDurableRunner) => {
+    runSpawn({ tuiConfig: claudeTuiConfig, useDurableRunner });
+    await flushMicrotasks();
+    const writesBefore = vi.mocked(shellService.writeToSession).mock.calls.length;
+    await sessionCallbacks.onData(Buffer.from(`${PASTE_OFF}${PASTE_ON}Trust this repo`));
+    await sessionCallbacks.onData(Buffer.from('sitory?\n❯ Yes,Itrustthisrepository\nNo, exit\n'));
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(TUI_INPUT_READY_DEADLINE_MS + 1000);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(0);
+    expect(vi.mocked(shellService.writeToSession).mock.calls.slice(writesBefore)).toHaveLength(0);
+    expect(agentLifecycle.finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({
+      success: false, completionReason: 'tui-repository-trust-required',
+      error: expect.stringContaining('one-time approval'),
+    }));
+  });
+
+  it('stops an unconfirmed initial paste when Claude subsequently paints repository trust', async () => {
+    runSpawn({ tuiConfig: claudeTuiConfig });
+    await flushMicrotasks();
+    await sessionCallbacks.onData(Buffer.from(`${PASTE_OFF}${PASTE_ON}`));
+    await vi.advanceTimersByTimeAsync(400);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(1);
+    const writesBefore = vi.mocked(shellService.writeToSession).mock.calls.length;
+    await sessionCallbacks.onData(Buffer.from('Trust this repository?\n❯ Yes,Itrustthisrepository\nNo,exit'));
+    await vi.advanceTimersByTimeAsync(TUI_INPUT_READY_DEADLINE_MS + 1000);
+    await flushMicrotasks();
+    expect(pasteCount()).toBe(1);
+    expect(vi.mocked(shellService.writeToSession).mock.calls.slice(writesBefore)).toHaveLength(0);
+    expect(agentLifecycle.finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({
+      success: false, completionReason: 'tui-repository-trust-required',
+    }));
   });
 
   it('claude trust gate: auto-confirms the folder-trust prompt with Enter, then pastes once ready', async () => {

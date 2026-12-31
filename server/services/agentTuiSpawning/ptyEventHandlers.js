@@ -288,7 +288,7 @@ export function createPtyEventHandlers({
       if (text) receivedTuiOutput = true;
       const stripped = streamingStrip(text);
       pushRaw(text);
-      delivery.observeStartupChunk(text, stripped);
+      if (delivery.observeStartupChunk(text, stripped)) return;
       const now = Date.now();
       // A policy refusal ends this request before any recovery/nudge machinery.
       const refusal = isCodexSession && delivery.promptSubmittedAt ? detectContentRefusal(text) : null;

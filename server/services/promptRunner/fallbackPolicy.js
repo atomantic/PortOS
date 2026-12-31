@@ -105,6 +105,7 @@ export async function recoverProviderFailure(args, rawArgs, firstError) {
   if (firstError?.code === EXECUTION_OPTIONS_ERROR) throw stripFallbackContext(firstError);
 
   if (isRunCanceledError(firstError) || isRuntimeBudgetError(firstError) || isContentRefusalError(firstError)
+    || firstError?.errorAnalysis?.completionReason === 'tui-repository-trust-required'
     || firstError?.errorAnalysis?.category === ERROR_CATEGORIES.OUTPUT_LIMIT) {
     throw stripFallbackContext(firstError);
   }
@@ -143,7 +144,8 @@ export async function recoverProviderFailure(args, rawArgs, firstError) {
 
   const investigation = createRecoveryInvestigationScope({ failed, failedModel, firstError, reportFailure: args.reportFailure });
   const stopOnTerminalRequest = async (error) => {
-    if (error?.code !== EXECUTION_OPTIONS_ERROR && !isRuntimeBudgetError(error) && !isContentRefusalError(error)) return;
+    if (error?.code !== EXECUTION_OPTIONS_ERROR && !isRuntimeBudgetError(error) && !isContentRefusalError(error)
+      && error?.errorAnalysis?.completionReason !== 'tui-repository-trust-required') return;
     // Caller ceilings settle ownership without declaring a provider fault.
     await investigation.recoverAll();
     throw stripFallbackContext(error);

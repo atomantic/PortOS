@@ -16,6 +16,7 @@ import {
   createStartupDialogAnswers,
   answerStartupDialogs,
   describeTrustGateFailure,
+  describeRepositoryTrustFailure,
   PASTE_DEADLINE_MS,
   TUI_INPUT_READY_DEADLINE_MS,
 } from '../../lib/tuiHandshake.js';
@@ -114,7 +115,7 @@ function createPasteController({
 
 export function createPromptDelivery({
   agentId, prompt, briefPath, tuiConfig, model, launchShape, session, run, isCodexSession,
-  appendLine, isTerminal, finishStartupFailure, recordSubmission,
+  appendLine, isTerminal, finish, finishStartupFailure, recordSubmission,
 }) {
   // Large Windows ConPTY writes can arrive as both paste chips and regular input.
   // Keep the TUI attachable, but read the exact prepared prompt without that transfer.
@@ -157,19 +158,31 @@ export function createPromptDelivery({
   let pasteController = null;
   let promptTimer = null;
 
+  const failRepositoryTrust = () => {
+    const failure = describeRepositoryTrustFailure();
+    run.immediateFallbackAnalysis = { ...failure.errorAnalysis, configuredModel: model };
+    pasteController?.cancel();
+    if (promptTimer) { clearInterval(promptTimer); promptTimer = null; }
+    appendLine(LIFECYCLE_LINES.failure({ summary: failure.error }));
+    void finish({ success: false, exitCode: 1, error: failure.error, reason: failure.reason }).catch((err) =>
+      emitLog('error', `TUI agent ${agentId} repository-trust failure could not finalize: ${err?.message || err}`, { agentId }));
+  };
+
   const observeStartupChunk = (text, stripped) => {
+    // Ignore the launch shell before injection; watch the startup selector until submission.
+    if (commandInjected && !promptSubmittedAt && !inputReady.repositoryTrustRequired) {
+      inputReady.observe(text, stripped);
+      if (inputReady.repositoryTrustRequired) failRepositoryTrust();
+    }
+    // A repository-trust selector can paint during the liveness probe or paste verification.
+    // Do not let that screen confirm a paste, or allow retries to send keys to it.
+    if (inputReady.repositoryTrustRequired) return true;
     // Accumulate the ANSI-STRIPPED chunk (not the raw text): the paste marker
     // is rendered with absolute-column cursor moves between glyphs, so it only
     // matches after stripping (see countPasteMarkers). Appending raw text here
     // — as this did before #1229 — left the marker unmatchable and the fast
     // path dead.
     pasteController?.ingestChunk(stripped);
-    // Observe claude's input-readiness / folder-trust chrome (before the
-    // paste). Raw `text` carries the bracketed-paste-mode toggles; `stripped`
-    // carries the visible footer/trust text. Only AFTER the CLI command is
-    // injected — earlier toggles belong to shell startup and the readiness
-    // probe, not to claude.
-    if (!promptSentAt && commandInjected) inputReady.observe(text, stripped);
     // Latch codex's MCP-server boot banner during startup (codex sessions only;
     // before the prompt is submitted, so codex's own boot chrome — not the
     // echoed prompt — is what trips it). Gates the extended, boot-aware
@@ -177,6 +190,7 @@ export function createPromptDelivery({
     // CONFIRMED paste) means a banner that arrives AFTER an early swallowed paste
     // still latches — the swallowed paste never sets promptSubmittedAt.
     if (isCodexSession && !promptSubmittedAt && stripped && !mcpBoot.active) mcpBoot.observe(stripped);
+    return false;
   };
 
   const recordOutput = (stripped, now) => {
@@ -218,7 +232,7 @@ export function createPromptDelivery({
       mcpBoot,
       isCodexSession,
       appendLine,
-      isFinalized: () => isTerminal() || !!run.terminalRefusal,
+      isFinalized: () => isTerminal() || !!run.terminalRefusal || inputReady.repositoryTrustRequired,
       markPromptSent: () => { promptSentAt = Date.now(); },
       markPromptSubmitted: () => {
         if (promptSubmittedAt !== null) return;
@@ -243,7 +257,7 @@ export function createPromptDelivery({
     // rather than rebuilt on every 300ms poll tick.
     const writeToTuiSession = (keys) => session.write(run.sessionId, keys);
     promptTimer = setInterval(() => {
-      if (isTerminal() || promptSentAt) {
+      if (isTerminal() || promptSentAt || inputReady.repositoryTrustRequired) {
         clearInterval(promptTimer);
         promptTimer = null;
         return;

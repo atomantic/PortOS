@@ -23,6 +23,10 @@ export const CODEX_COMPOSER_READY_PATTERN = /Ask\s*Codex/i;
 // spawner is about to send.
 const BRACKETED_PASTE_MODE_PATTERN = /\x1b\[\?2004([hl])/g;
 
+// Repository-wide trust is distinct from the established folder-trust policy.
+// Never answer it automatically.
+const TUI_REPOSITORY_TRUST_PATTERN = /trustthisrepository\?|yes,?itrustthisrepository/i;
+
 // First-run folder-trust gates. Claude Code ("Is this a project you trust?"), Codex
 // ("Yes, continue"), Cursor ("[a] Trust this workspace"), and Grok Build 1.0.116
 // ("Yes, proceed" with a y key). "Proceed anyway" is not one of these choices.
@@ -339,20 +343,22 @@ export function createInputReadyTracker({
   const externalImports = createExternalImportsTracker();
   const hookReview = createStartupChoice(TUI_HOOK_REVIEW_PROMPT_PATTERN);
   const opencodeUpdate = createStartupChoice(OPENCODE_UPDATE_PROMPT_PATTERN);
+  let repositoryTrustRequired = false;
   let sawReadyText = false;
   let opencodeModelRejection = null;
   let opencodeRejectionTail = '';
   let tail = '';
   return {
     get ready() {
-      return (!requirePasteMode || pasteMode.ready) && !trust.needsTrust && !autoMode.pending && !externalImports.pending
+      return !repositoryTrustRequired && (!requirePasteMode || pasteMode.ready) && !trust.needsTrust && !autoMode.pending && !externalImports.pending
         && !hookReview.pending && !opencodeUpdate.pending && (!readyTextPattern || sawReadyText);
     },
+    get repositoryTrustRequired() { return repositoryTrustRequired; },
     get needsTrust() { return trust.needsTrust; },
     get trustChoiceReady() { return trust.trustChoiceReady; },
     get trustSelectionKey() { return trust.trustSelectionKey; },
     get trustNavigationExhausted() { return trust.trustNavigationExhausted; },
-    trustAnswer: trust.trustAnswer,
+    trustAnswer: (now) => repositoryTrustRequired ? null : trust.trustAnswer(now),
     ackTrustAnswer: trust.ackTrustAnswer,
     ackTrustChoice: trust.ackTrustChoice,
     get needsAutoModeChoice() { return autoMode.pending; },
@@ -374,6 +380,10 @@ export function createInputReadyTracker({
       }
       const compact = strippedText.replace(/\s+/g, '');
       tail = (tail + compact).slice(-OBSERVE_TAIL_MAX_LEN);
+      if (!repositoryTrustRequired && TUI_REPOSITORY_TRUST_PATTERN.test(tail.replace(BOX_AND_BLOCK_GLYPHS, ''))) {
+        repositoryTrustRequired = true;
+      }
+      if (repositoryTrustRequired) return;
       trust.observe(tail, compact);
       autoMode.observe(tail);
       externalImports.observe(tail);
@@ -385,6 +395,24 @@ export function createInputReadyTracker({
         const rejected = OPENCODE_MODEL_REJECTION_PATTERN.exec(opencodeRejectionTail);
         if (rejected) opencodeModelRejection = describeOpencodeModelRejection(rejected[1]);
       }
+    },
+  };
+}
+
+/** Repository trust requires a separate deliberate operator decision. */
+const REPOSITORY_TRUST_REQUIRED_REASON = 'tui-repository-trust-required';
+const REPOSITORY_TRUST_REQUIRED_MESSAGE = 'Repository trust requires one-time approval in the provider CLI. PortOS did not approve trust or submit the task.';
+const REPOSITORY_TRUST_REQUIRED_FIX = 'Review the exact repository first. If you intend to trust it, explicitly approve the repository trust prompt in the provider CLI on that host, then retry the task. PortOS will not change the trust setting.';
+
+export function describeRepositoryTrustFailure() {
+  return {
+    reason: REPOSITORY_TRUST_REQUIRED_REASON,
+    error: REPOSITORY_TRUST_REQUIRED_MESSAGE,
+    errorAnalysis: {
+      category: 'startup-failure', actionable: true, permanent: true, requiresFallback: false,
+      origin: 'runner', completionReason: REPOSITORY_TRUST_REQUIRED_REASON,
+      message: REPOSITORY_TRUST_REQUIRED_MESSAGE, suggestedFix: REPOSITORY_TRUST_REQUIRED_FIX,
+      escalation: REPOSITORY_TRUST_REQUIRED_FIX,
     },
   };
 }
@@ -508,6 +536,7 @@ export const createStartupDialogAnswers = () =>
  *   stage.
  */
 export function answerStartupDialogs({ inputReady, answers, stage, command, write }) {
+  if (inputReady.repositoryTrustRequired) return null;
   for (const dialog of STARTUP_DIALOGS) {
     if (dialog.stage !== stage) continue;
     if (answers[dialog.answered]) continue;

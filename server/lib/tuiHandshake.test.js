@@ -56,6 +56,7 @@ import {
 import {
   createInputReadyTracker,
   describeTrustGateFailure,
+  describeRepositoryTrustFailure,
   createStartupDialogAnswers,
   answerStartupDialogs,
   AGY_INPUT_READY_PATTERN,
@@ -1058,6 +1059,29 @@ describe('createInputReadyTracker', () => {
     tracker.ackAutoModeChoice();
     tracker.observe('', 'Composer ready');
     expect(tracker.ready).toBe(true);
+  });
+
+  it.each([
+    ['Trust this repo', 'sitory?'],
+    ['❯ Yes,Itrustthisre', 'pository'],
+    ['Trust this │ repos', 'itory?'],
+  ])('blocks repository trust across PTY chunks without answering any startup selector', (first, last) => {
+    const tracker = createInputReadyTracker({ launchShape: 'runner' });
+    tracker.observe(PASTE_ON, first);
+    tracker.observe('', last);
+    tracker.observe('', 'Is this a project you trust?\n❯ Yes, I trust this folder\nNo, exit');
+    expect(tracker.repositoryTrustRequired).toBe(true);
+    expect(tracker.ready).toBe(false);
+    expect(tracker.trustAnswer()).toBeNull();
+    const write = vi.fn();
+    for (const stage of ['before-composer', 'after-composer']) {
+      expect(answerStartupDialogs({ inputReady: tracker, answers: createStartupDialogAnswers(), stage, command: 'claude', write })).toBeNull();
+    }
+    expect(write).not.toHaveBeenCalled();
+    expect(describeRepositoryTrustFailure()).toMatchObject({
+      reason: 'tui-repository-trust-required',
+      errorAnalysis: { actionable: true, permanent: true, requiresFallback: false },
+    });
   });
 
   it('latches needsTrust on every vendor trust-gate wording', () => {

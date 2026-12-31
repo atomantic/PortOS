@@ -85,7 +85,7 @@ export function createTuiSessionController({
   });
   const delivery = createPromptDelivery({
     agentId, prompt, briefPath, tuiConfig, model, launchShape, session, run, isCodexSession, appendLine,
-    isTerminal: teardown.isTerminal, finishStartupFailure: teardown.finishStartupFailure,
+    isTerminal: teardown.isTerminal, finish: teardown.finish, finishStartupFailure: teardown.finishStartupFailure,
     recordSubmission: () => { submissionOutputBytes = rawOutputBytes; },
   });
   const pty = createPtyEventHandlers({

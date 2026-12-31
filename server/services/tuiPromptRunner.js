@@ -225,6 +225,7 @@ function watchTuiSession(options, invocation, session) {
       // The readiness tracker needs both streams: bracketed-paste transitions
       // survive only in raw output, while startup dialog text is ANSI-stripped.
       startup.observe(text, stripped);
+      if (state.finalized) return;
       if (stripped) {
         promptGate.observe(stripped, now);
         pasteDriver.ingest(stripped);
