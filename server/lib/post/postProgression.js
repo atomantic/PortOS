@@ -64,37 +64,63 @@ export function clampLevel(level, maxLevel) {
   return Math.min(maxLevel, Math.max(0, n));
 }
 
-function hasClearedRecovery(runs, requiredSamples, exitAccuracy) {
-  let samples = 0;
-  let weightedAccuracy = 0;
+function summarizeRecoveryRuns(runs, requiredSamples) {
+  let completedSamples = 0;
+  let windowSamples = 0;
+  let windowWeightedAccuracy = 0;
   for (let i = runs.length - 1; i >= 0; i--) {
     const run = runs[i];
     if (!Number.isFinite(run?.samples) || run.samples <= 0 || !Number.isFinite(run?.accuracy)) continue;
-    samples += run.samples;
-    weightedAccuracy += run.samples * run.accuracy;
-    if (samples >= requiredSamples) {
-      return (weightedAccuracy / samples) >= exitAccuracy;
+    completedSamples += run.samples;
+    if (windowSamples < requiredSamples) {
+      windowSamples += run.samples;
+      windowWeightedAccuracy += run.samples * run.accuracy;
     }
   }
-  return false;
+  return {
+    completedSamples,
+    remainingSamples: Math.max(0, requiredSamples - completedSamples),
+    accuracy: windowSamples > 0 ? windowWeightedAccuracy / windowSamples : null,
+  };
+}
+
+function hasClearedRecovery(runs, requiredSamples, exitAccuracy) {
+  const summary = summarizeRecoveryRuns(runs, requiredSamples);
+  return summary.completedSamples >= requiredSamples
+    && summary.accuracy != null
+    && summary.accuracy >= exitAccuracy;
 }
 
 function resolveRecoveryState({ mainLevel, mainRung, mainStat, recoveryStat, options, recoveryAccuracy }) {
   if (mainLevel <= 0 || mainRung.mastered || mainRung.samples < options.minSamples) {
-    return { recovering: false, reprobe: false };
+    return { recovering: false, reprobe: false, progress: null };
   }
-  const mainRuns = Array.isArray(mainStat?.runs) ? mainStat.runs : [];
-  if (mainRuns.length === 0) {
-    // Aggregate-only fallback when callers do not supply chronological runs.
-    return { recovering: mainRung.accuracy <= recoveryAccuracy, reprobe: false };
-  }
-  const recoveryRuns = Array.isArray(recoveryStat?.runs) ? recoveryStat.runs : [];
   const baseRecoverySamples = Number.isFinite(options.recoveryMinSamples) && options.recoveryMinSamples > 0
     ? options.recoveryMinSamples
     : options.minSamples;
   const recoveryExitAccuracy = Number.isFinite(options.recoveryExitAccuracy)
     ? options.recoveryExitAccuracy
     : options.targetAccuracy;
+  const mainRuns = Array.isArray(mainStat?.runs) ? mainStat.runs : [];
+  if (mainRuns.length === 0) {
+    // Aggregate-only fallback when callers do not supply chronological runs.
+    const recovering = mainRung.accuracy <= recoveryAccuracy;
+    return {
+      recovering,
+      reprobe: false,
+      progress: recovering
+        ? {
+          completedSamples: 0,
+          requiredSamples: baseRecoverySamples,
+          remainingSamples: baseRecoverySamples,
+          accuracy: null,
+          exitAccuracy: recoveryExitAccuracy,
+          failedReprobes: 0,
+        }
+        : null,
+    };
+  }
+  const recoveryRuns = Array.isArray(recoveryStat?.runs) ? recoveryStat.runs : [];
   const maxBackoff = Number.isFinite(options.recoveryMaxBackoff) && options.recoveryMaxBackoff >= 1
     ? options.recoveryMaxBackoff
     : PROGRESSION_MASTERY_DEFAULTS.recoveryMaxBackoff;
@@ -164,7 +190,24 @@ function resolveRecoveryState({ mainLevel, mainRung, mainStat, recoveryStat, opt
     }
   }
 
-  return { recovering: inRecovery, reprobe: awaitingReprobe };
+  if (!inRecovery) {
+    return { recovering: false, reprobe: awaitingReprobe, progress: null };
+  }
+
+  const requiredSamples = baseRecoverySamples * Math.min(1 + failedReprobes, maxBackoff);
+  const { completedSamples, remainingSamples, accuracy } = summarizeRecoveryRuns(postFailureRecoveryRuns, requiredSamples);
+  return {
+    recovering: true,
+    reprobe: false,
+    progress: {
+      completedSamples,
+      requiredSamples,
+      remainingSamples,
+      accuracy,
+      exitAccuracy: recoveryExitAccuracy,
+      failedReprobes,
+    },
+  };
 }
 
 /**
@@ -274,7 +317,7 @@ export function createProgression(def) {
     const recoveryStat = mainLevel > 0
       ? (levelStats?.[mainLevel - 1] || levelStats?.[String(mainLevel - 1)] || null)
       : null;
-    const { recovering, reprobe } = resolveRecoveryState({
+    const { recovering, reprobe, progress: recoveryProgress } = resolveRecoveryState({
       mainLevel,
       mainRung,
       mainStat,
@@ -302,6 +345,7 @@ export function createProgression(def) {
         fromLevel: recovering ? mainLevel : null,
         thresholdAccuracy: recoveryAccuracy,
         reprobe,
+        ...(recovering && recoveryProgress ? { progress: recoveryProgress } : {}),
       },
       levels: rungs,
     };

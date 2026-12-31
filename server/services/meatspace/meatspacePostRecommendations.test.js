@@ -442,6 +442,181 @@ describe('stalledProgressions', () => {
       targetMs: null,
     });
   });
+
+  it('surfaces active soft recovery even when the stepped-down rung is mastered, using post-failure recovery progress and backoff', () => {
+    const masteringLowerRung = {
+      level: 1,
+      floorLevel: 2,
+      atHardest: false,
+      currentMastered: true,
+      thresholds: { minSamples: 3, targetAccuracy: 0.9 },
+      recovery: {
+        active: true,
+        fromLevel: 2,
+        thresholdAccuracy: 0.5,
+        reprobe: false,
+        progress: {
+          completedSamples: 1,
+          requiredSamples: 3,
+          remainingSamples: 2,
+          accuracy: 0.95,
+          exitAccuracy: 0.9,
+          failedReprobes: 0,
+        },
+      },
+      levels: [
+        { level: 0, label: '4 steps', samples: 3, mastered: true },
+        { level: 1, label: '6 steps', samples: 4, accuracy: 0.95, mastered: true },
+        { level: 2, label: '8 steps', samples: 3, accuracy: 0.3, mastered: false },
+      ],
+    };
+
+    const agedOutLowerRung = {
+      level: 0,
+      floorLevel: 1,
+      atHardest: false,
+      currentMastered: false,
+      thresholds: { minSamples: 3, targetAccuracy: 0.85 },
+      recovery: {
+        active: true,
+        fromLevel: 1,
+        thresholdAccuracy: 0.5,
+        reprobe: false,
+        progress: {
+          completedSamples: 2,
+          requiredSamples: 6,
+          remainingSamples: 4,
+          accuracy: 0.9,
+          exitAccuracy: 0.85,
+          failedReprobes: 1,
+        },
+      },
+      levels: [
+        { level: 0, label: 'forward 4–6', samples: 0, mastered: false },
+        { level: 1, label: 'forward 5–7', samples: 4, accuracy: 0.35, mastered: false },
+      ],
+    };
+
+    const accuracyBlockedRecovery = {
+      level: 0,
+      floorLevel: 1,
+      atHardest: false,
+      currentMastered: true,
+      thresholds: { minSamples: 12, targetAccuracy: 0.9 },
+      recovery: {
+        active: true,
+        fromLevel: 1,
+        thresholdAccuracy: 0.5,
+        reprobe: false,
+        progress: {
+          completedSamples: 12,
+          requiredSamples: 12,
+          remainingSamples: 0,
+          accuracy: 0.75,
+          exitAccuracy: 0.9,
+          failedReprobes: 0,
+        },
+      },
+      levels: [
+        { level: 0, label: '1×1-digit', samples: 24, accuracy: 0.95, avgResponseMs: 3000, targetMs: 4400, mastered: true },
+        { level: 1, label: '1×2-digit', samples: 12, accuracy: 0.4, avgResponseMs: 5000, targetMs: 6600, mastered: false },
+      ],
+    };
+
+    const minimalRecovery = {
+      level: 0,
+      floorLevel: 1,
+      atHardest: false,
+      currentMastered: true,
+      thresholds: { minSamples: 3, targetAccuracy: 0.85 },
+      recovery: { active: true, fromLevel: 1, thresholdAccuracy: 0.5, reprobe: false },
+      levels: [
+        { level: 0, label: '1-back @ 2500ms', samples: 5, mastered: true },
+        { level: 1, label: '2-back @ 2500ms', samples: 3, accuracy: 0.4, mastered: false },
+      ],
+    };
+
+    const out = stalledProgressions(
+      accuracyBlockedRecovery,
+      null,
+      { 'digit-span': agedOutLowerRung, 'n-back': minimalRecovery },
+      {},
+      { 'doubling-chain': masteringLowerRung },
+    );
+
+    const doubling = out.find((o) => o.drillType === 'doubling-chain');
+    expect(doubling).toMatchObject({
+      drillType: 'doubling-chain',
+      sampleUnit: 'runs',
+      remaining: 2,
+      remainingSamples: 2,
+      blockingGates: ['samples'],
+      targetAccuracy: 0.9,
+      targetMs: null,
+      nextLabel: '8 steps',
+      recovery: true,
+    });
+    expect(doubling.remainingRatio).toBeCloseTo(2 / 3, 6);
+
+    const digitSpan = out.find((o) => o.drillType === 'digit-span');
+    expect(digitSpan).toMatchObject({
+      drillType: 'digit-span',
+      sampleUnit: 'runs',
+      remaining: 4,
+      remainingSamples: 4,
+      blockingGates: ['samples'],
+      targetAccuracy: 0.85,
+      targetMs: null,
+      nextLabel: 'forward 5–7',
+      recovery: true,
+    });
+    expect(digitSpan.remainingRatio).toBeCloseTo(4 / 6, 6);
+
+    const mul = out.find((o) => o.drillType === 'multiplication');
+    expect(mul).toMatchObject({
+      drillType: 'multiplication',
+      sampleUnit: 'questions',
+      remaining: 0,
+      remainingSamples: 0,
+      remainingRatio: 0,
+      blockingGates: ['accuracy'],
+      targetAccuracy: 0.9,
+      targetMs: null,
+      nextLabel: '1×2-digit',
+      recovery: true,
+    });
+
+    const nBack = out.find((o) => o.drillType === 'n-back');
+    expect(nBack).toMatchObject({
+      drillType: 'n-back',
+      sampleUnit: 'runs',
+      remaining: 3,
+      remainingSamples: 3,
+      remainingRatio: 1,
+      blockingGates: ['samples'],
+      targetAccuracy: 0.85,
+      targetMs: null,
+      nextLabel: '2-back @ 2500ms',
+      recovery: true,
+    });
+
+    // Still skips atHardest or unengaged ladders even if recovery.active is set.
+    expect(stalledProgressions({ ...accuracyBlockedRecovery, atHardest: true }, null, {}, {})).toEqual([]);
+    expect(stalledProgressions(null, null, {
+      'n-back': {
+        level: 0,
+        floorLevel: 0,
+        atHardest: false,
+        currentMastered: false,
+        thresholds: { minSamples: 3, targetAccuracy: 0.85 },
+        recovery: { active: true, fromLevel: 1 },
+        levels: [
+          { level: 0, label: '1-back @ 2500ms', samples: 0, mastered: false },
+          { level: 1, label: '2-back @ 2500ms', samples: 0, mastered: false },
+        ],
+      },
+    }, {})).toEqual([]);
+  });
 });
 
 describe('formatStalledProgressionDetail and composePostRecommendations stalled copy', () => {
@@ -521,6 +696,44 @@ describe('formatStalledProgressionDetail and composePostRecommendations stalled 
       remaining: 5,
       nextLabel: '2×2-digit',
     })).toBe('5 more answered questions to reach 2×2-digit');
+
+    // Recovery copy: run-counted, question-counted, and accuracy-blocked re-probe
+    expect(formatStalledProgressionDetail({
+      drillType: 'doubling-chain',
+      sampleUnit: 'runs',
+      remainingSamples: 2,
+      targetAccuracy: 0.9,
+      nextLabel: '8 steps',
+      recovery: true,
+    })).toBe('2 more recovery runs at 90% accuracy to re-probe 8 steps');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'digit-span',
+      sampleUnit: 'runs',
+      remainingSamples: 1,
+      targetAccuracy: 0.85,
+      nextLabel: 'forward 5–7',
+      recovery: true,
+    })).toBe('1 more recovery run at 85% accuracy to re-probe forward 5–7');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'multiplication',
+      sampleUnit: 'questions',
+      remainingSamples: 6,
+      targetAccuracy: 0.9,
+      nextLabel: '1×2-digit',
+      recovery: true,
+    })).toBe('6 more answered questions at 90% accuracy to re-probe 1×2-digit');
+
+    expect(formatStalledProgressionDetail({
+      drillType: 'doubling-chain',
+      sampleUnit: 'runs',
+      remainingSamples: 0,
+      blockingGates: ['accuracy'],
+      targetAccuracy: 0.9,
+      nextLabel: '8 steps',
+      recovery: true,
+    })).toBe('Hit 90% accuracy to re-probe 8 steps');
   });
 
   it('uses unit-accurate and gate-accurate copy inside composePostRecommendations', () => {
@@ -2947,5 +3160,104 @@ describe('weak-skill fallback and severity-aware progression priority', () => {
     const expanded = await getPostRecommendations({ limit: 10 });
     expect(expanded.recommendations.filter((r) => r.drillType === 'n-back')).toHaveLength(1);
     expect(expanded.recommendations.some((r) => r.kind === 'weak-skill')).toBe(false);
+  });
+
+  it('surfaces a soft-recovering ladder with mastered stepped-down rung, deduplicates with weakestSkill, and respects runnable/progressive filters', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = {
+      ...contentionConfig(),
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+    };
+    state.memoryItems = [];
+    // Doubling chain: mastered rung 0 and rung 1, then failed 3 runs at rung 2 (level 2) -> enters soft recovery at rung 1
+    // with currentMastered: true on rung 1, and is also the weakest skill.
+    state.sessions = [
+      {
+        id: 'recov-1',
+        date: '2026-12-18',
+        score: 95,
+        durationMs: 60000,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 0, steps: 4 },
+          score: 95,
+          accuracy: 0.95,
+          completion: 1,
+        })),
+      },
+      {
+        id: 'recov-2',
+        date: '2026-12-19',
+        score: 95,
+        durationMs: 60000,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 1, steps: 6 },
+          score: 95,
+          accuracy: 0.95,
+          completion: 1,
+        })),
+      },
+      {
+        id: 'recov-3',
+        date: '2026-12-20',
+        score: 30,
+        durationMs: 60000,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 2, steps: 8 },
+          score: 30,
+          accuracy: 0.3,
+          completion: 1,
+        })),
+      },
+      {
+        id: 'recov-4',
+        date: '2026-12-21',
+        score: 95,
+        durationMs: 60000,
+        tasks: [{
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 1, steps: 6 },
+          score: 95,
+          accuracy: 0.95,
+          completion: 1,
+        }],
+      },
+    ];
+
+    const { recommendations } = await getPostRecommendations({ limit: 10 });
+    const doublingRecs = recommendations.filter((r) => r.drillType === 'doubling-chain');
+    expect(doublingRecs).toHaveLength(1);
+    expect(doublingRecs[0]).toMatchObject({
+      id: 'stalled:doubling-chain',
+      kind: 'stalled-progression',
+      title: 'Doubling Chain: recovery practice',
+      drillType: 'doubling-chain',
+    });
+    expect(doublingRecs[0].detail).toContain('2 more recovery runs at 90% accuracy to re-probe 8 steps');
+    expect(doublingRecs[0].detail).toContain('Weakest skill lately');
+    expect(recommendations.some((r) => r.kind === 'weak-skill')).toBe(false);
+
+    // Turning progressive: false filters out the recovering stalled-progression card.
+    state.config = {
+      ...state.config,
+      mentalMath: { drillTypes: { 'doubling-chain': { enabled: true, progressive: false } } },
+    };
+    const nonProgressive = (await getPostRecommendations({ limit: 10 })).recommendations;
+    expect(nonProgressive.some((r) => r.id === 'stalled:doubling-chain')).toBe(false);
+
+    // Disabling the drill filters it out completely.
+    state.config = {
+      ...state.config,
+      mentalMath: { drillTypes: { 'doubling-chain': { enabled: false } } },
+    };
+    const disabled = (await getPostRecommendations({ limit: 10 })).recommendations;
+    expect(disabled.some((r) => r.drillType === 'doubling-chain')).toBe(false);
   });
 });
