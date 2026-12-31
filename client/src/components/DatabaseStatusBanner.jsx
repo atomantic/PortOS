@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, X } from './icons';
+import { Link } from '../lib/router/index.js';
 import { invalidateReads } from '../services/apiCore.js';
 import { getDatabaseStatus } from '../services/apiDatabase.js';
 import {
@@ -91,9 +92,7 @@ export default function DatabaseStatusBanner() {
   const content = (
     <>
       <span>
-        PostgreSQL is unreachable. Database features are paused. Run{' '}
-        <code className="rounded bg-port-error/15 px-1 py-0.5 font-mono text-[11px]">npm run setup:db</code>{' '}
-        to start it.
+        PostgreSQL is unreachable. Database features are paused. Open Database settings to start or repair it.
       </span>
       {retryNote && <span className="ml-1.5 font-medium">{retryNote}</span>}
     </>
@@ -108,6 +107,22 @@ export default function DatabaseStatusBanner() {
     >
       {checking ? 'Retrying…' : 'Retry'}
     </button>
+  );
+
+  const settingsLink = (
+    <Link
+      to="/settings/database"
+      className="inline-flex min-h-[44px] items-center rounded border border-port-error/50 bg-port-bg/80 px-3 py-1.5 text-xs font-medium text-port-error transition-colors hover:bg-port-error/15 pointer-fine:lg:min-h-0 pointer-fine:lg:py-1"
+    >
+      Database settings
+    </Link>
+  );
+
+  const actions = (
+    <>
+      {settingsLink}
+      {retryButton}
+    </>
   );
 
   const dismissButton = (
@@ -132,7 +147,7 @@ export default function DatabaseStatusBanner() {
           role: 'alert',
           testId: 'database-status-banner',
           content,
-          actions: retryButton,
+          actions,
           dismissAction: dismissButton,
         }
       : null,
@@ -147,7 +162,7 @@ export default function DatabaseStatusBanner() {
         icon={AlertTriangle}
         role="alert"
         testId="database-status-banner"
-        actions={retryButton}
+        actions={actions}
         dismissAction={dismissButton}
       >
         {content}
