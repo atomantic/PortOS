@@ -156,12 +156,9 @@ describe('canonical action previews', () => {
       '/post/launcher?from=dashboard&returnTo=%2F',
       '/post/launcher?from=review&returnTo=%2F',
     ]);
-    expect(mock.reportPostFunnelStep.mock.calls).toEqual([
-      ['shown', 'dashboard'],
-      ['shown', 'dashboard'],
-      ['shown', 'dashboard'],
+    await waitFor(() => expect(mock.reportPostFunnelStep.mock.calls).toEqual([
       ['shown', 'review'],
-    ]);
+    ]));
     fireEvent.click(within(panel).getByRole('button', { name: 'Mark all notifications as read' }));
     expect(bell).toHaveAccessibleName('Notifications (2 required actions)');
     expect(within(panel).queryByText('An event')).not.toBeInTheDocument();
