@@ -992,6 +992,105 @@ describe('summarizeTransfer', () => {
       untrainedDeltaState: 'measured',
     });
   });
+
+  it('preserves untrainedDeltaState: "measured" when same-day pre-baseline and post-retest drills occur in the untrained benchmark domain', async () => {
+    const { getPostProgress } = await import('../meatspace/postProgress.js');
+    const benchmarkMeta = {
+      protocolId: POST_BENCHMARK_PROTOCOL.protocolId,
+      protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
+      scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
+      formId: POST_BENCHMARK_PROTOCOL.forms[0].id,
+    };
+    const progress = await getPostProgress({
+      days: 30,
+      now: new Date('2026-08-20T23:00:00.000Z'),
+      postConfig: { topics: { math: { enabled: true }, cognitive: { enabled: true } } },
+      history: {
+        sessions: [
+          // Pre-baseline same-day cognitive drill -> excluded from interval exposure.
+          {
+            date: '2026-07-01',
+            startedAt: '2026-07-01T07:50:00.000Z',
+            completedAt: '2026-07-01T08:00:00.000Z',
+            durationMs: 60000,
+            score: 72,
+            tasks: [{ module: 'cognitive', type: 'n-back', score: 72 }],
+          },
+          // Baseline benchmark at 10:00Z.
+          {
+            date: '2026-07-01',
+            startedAt: '2026-07-01T09:50:00.000Z',
+            completedAt: '2026-07-01T10:00:00.000Z',
+            durationMs: 60000,
+            score: 70,
+            tasks: [
+              { module: 'mental-math', type: 'doubling-chain', score: 70 },
+              { module: 'cognitive', type: 'task-switching', score: 70 },
+            ],
+            benchmark: benchmarkMeta,
+          },
+          // In-interval mental-math practice -> included.
+          {
+            date: '2026-07-15',
+            startedAt: '2026-07-15T11:50:00.000Z',
+            completedAt: '2026-07-15T12:00:00.000Z',
+            durationMs: 60000,
+            score: 82,
+            tasks: [{ module: 'mental-math', type: 'multiplication', score: 82 }],
+          },
+          // Retest benchmark at 14:00Z.
+          {
+            date: '2026-08-20',
+            startedAt: '2026-08-20T13:50:00.000Z',
+            completedAt: '2026-08-20T14:00:00.000Z',
+            durationMs: 60000,
+            score: 82,
+            tasks: [
+              { module: 'mental-math', type: 'doubling-chain', score: 86 },
+              { module: 'cognitive', type: 'task-switching', score: 78 },
+            ],
+            benchmark: benchmarkMeta,
+          },
+          // Post-retest same-day cognitive drill -> excluded from interval exposure.
+          {
+            date: '2026-08-20',
+            startedAt: '2026-08-20T15:50:00.000Z',
+            completedAt: '2026-08-20T16:00:00.000Z',
+            durationMs: 60000,
+            score: 85,
+            tasks: [{ module: 'cognitive', type: 'n-back', score: 85 }],
+          },
+        ],
+        training: [
+          // Post-retest same-day cognitive training entry -> excluded from interval exposure.
+          {
+            id: 'post-retest-cog-train',
+            date: '2026-08-20',
+            timestamp: '2026-08-20T17:00:00.000Z',
+            module: 'cognitive',
+            drillType: 'stroop',
+            totalMs: 30000,
+            score: 84,
+          },
+        ],
+      },
+    });
+
+    expect(progress.series.benchmark.trainingExposure).toEqual({
+      fromDate: '2026-07-01',
+      toDate: '2026-08-20',
+      byDomain: { 'mental-math': 1 },
+    });
+    expect(summarizeTransfer(progress.series.benchmark)).toEqual({
+      status: 'ok',
+      benchmarkDomainDeltas: { 'mental-math': 16, cognitive: 8 },
+      trainedDomainsCount: 1,
+      bothBenchmarkDomainsImproved: true,
+      untrainedBenchmarkDomainsCount: 1,
+      untrainedDomainBenchmarkDelta: 8,
+      untrainedDeltaState: 'measured',
+    });
+  });
 });
 
 describe('summarizeMemory', () => {

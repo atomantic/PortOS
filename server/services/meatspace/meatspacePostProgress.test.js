@@ -1437,6 +1437,713 @@ describe('getPostProgress — protocol-scoped benchmark series', () => {
       byDomain: { 'mental-math': 1, morse: 1 },
     });
   });
+
+  it('enforces exact benchmark timestamp bounds on same-day sessions and training entries', async () => {
+    const baselineDay = '2026-08-01';
+    const retestDay = '2026-08-20';
+    const asOf = new Date('2026-08-25T12:00:00.000Z');
+
+    state.sessions = [
+      // Same-day pre-baseline and exact-boundary cognitive sessions -> excluded.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T08:50:00.000Z`,
+        completedAt: `${baselineDay}T09:00:00.000Z`,
+        durationMs: 60000,
+        score: 75,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 75 }],
+      },
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T09:50:00.000Z`,
+        completedAt: `${baselineDay}T10:00:00.000Z`,
+        durationMs: 60000,
+        score: 76,
+        tasks: [{ module: 'cognitive', type: 'stroop', score: 76 }],
+      },
+      // Compatible baseline benchmark at 10:00Z.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T09:55:00.000Z`,
+        completedAt: `${baselineDay}T10:00:00.000Z`,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 68 },
+          { module: 'cognitive', type: 'task-switching', score: 72 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Same-day post-baseline mental-math session -> included.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T10:55:00.000Z`,
+        completedAt: `${baselineDay}T11:00:00.000Z`,
+        durationMs: 60000,
+        score: 80,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 80 }],
+      },
+      // Same-day pre-retest mental-math session -> included.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T11:55:00.000Z`,
+        completedAt: `${retestDay}T12:00:00.000Z`,
+        durationMs: 60000,
+        score: 84,
+        tasks: [{ module: 'mental-math', type: 'powers', score: 84 }],
+      },
+      // Compatible retest benchmark at 14:00Z.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T13:55:00.000Z`,
+        completedAt: `${retestDay}T14:00:00.000Z`,
+        durationMs: 60000,
+        score: 86,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 88 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Same-day exact-boundary and post-retest cognitive sessions -> excluded.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T13:55:00.000Z`,
+        completedAt: `${retestDay}T14:00:00.000Z`,
+        durationMs: 60000,
+        score: 85,
+        tasks: [{ module: 'cognitive', type: 'flanker', score: 85 }],
+      },
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T14:55:00.000Z`,
+        completedAt: `${retestDay}T15:00:00.000Z`,
+        durationMs: 60000,
+        score: 90,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 90 }],
+      },
+    ];
+    state.training = [
+      // Pre-baseline training -> excluded.
+      {
+        id: 'pre-baseline-memory',
+        date: baselineDay,
+        timestamp: `${baselineDay}T08:30:00.000Z`,
+        module: 'memory',
+        drillType: 'memory-spaced',
+        totalMs: 30000,
+        score: 80,
+      },
+      // Post-baseline training -> included.
+      {
+        id: 'post-baseline-morse',
+        date: baselineDay,
+        timestamp: `${baselineDay}T11:30:00.000Z`,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 82,
+      },
+      // Pre-retest training -> included.
+      {
+        id: 'pre-retest-morse',
+        date: retestDay,
+        timestamp: `${retestDay}T13:00:00.000Z`,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 86,
+      },
+      // Post-retest training -> excluded.
+      {
+        id: 'post-retest-memory',
+        date: retestDay,
+        timestamp: `${retestDay}T16:00:00.000Z`,
+        module: 'memory',
+        drillType: 'memory-spaced',
+        totalMs: 30000,
+        score: 88,
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: asOf });
+    expect(p.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 2, morse: 2 },
+    });
+  });
+
+  it('uses earliest baseline and latest retest timestamps across multiple same-day compatible benchmarks', async () => {
+    const baselineDay = '2026-08-01';
+    const retestDay = '2026-08-20';
+    const asOf = new Date('2026-08-25T12:00:00.000Z');
+
+    state.sessions = [
+      // Unscored compatible benchmark earlier on baselineDay must not shift fromTs.
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T07:00:00.000Z`,
+        durationMs: 60000,
+        score: null,
+        tasks: [{ module: 'mental-math', type: 'doubling-chain', score: null }],
+        benchmark: currentBenchmark(),
+      },
+      // Pre-earliest-scored drill -> excluded.
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T08:00:00.000Z`,
+        durationMs: 60000,
+        score: 70,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 70 }],
+      },
+      // Earliest scored baseline benchmark at 09:00Z.
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T09:00:00.000Z`,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 70 },
+          { module: 'cognitive', type: 'task-switching', score: 70 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Drill between the two baseline benchmarks -> included.
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T11:00:00.000Z`,
+        durationMs: 60000,
+        score: 80,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 80 }],
+      },
+      // Second scored baseline benchmark at 13:00Z.
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T13:00:00.000Z`,
+        durationMs: 60000,
+        score: 72,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 72 },
+          { module: 'cognitive', type: 'task-switching', score: 72 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // First scored retest benchmark at 10:00Z.
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T10:00:00.000Z`,
+        durationMs: 60000,
+        score: 84,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 84 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Drill between the two retest benchmarks -> included.
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T12:00:00.000Z`,
+        durationMs: 60000,
+        score: 85,
+        tasks: [{ module: 'mental-math', type: 'powers', score: 85 }],
+      },
+      // Latest scored retest benchmark at 16:00Z.
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T16:00:00.000Z`,
+        durationMs: 60000,
+        score: 86,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 86 },
+          { module: 'cognitive', type: 'task-switching', score: 86 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Post-latest-scored drill -> excluded.
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T18:00:00.000Z`,
+        durationMs: 60000,
+        score: 90,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 90 }],
+      },
+      // Unscored compatible benchmark later on retestDay must not shift toTs.
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T20:00:00.000Z`,
+        durationMs: 60000,
+        score: null,
+        tasks: [{ module: 'mental-math', type: 'doubling-chain', score: null }],
+        benchmark: currentBenchmark(),
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: asOf });
+    expect(p.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 2 },
+    });
+  });
+
+  it('falls back to inclusive calendar-day bounds when benchmark or exposure timestamps are missing or invalid', async () => {
+    const baselineDay = '2026-08-01';
+    const retestDay = '2026-08-20';
+    const asOf = new Date('2026-08-25T12:00:00.000Z');
+
+    // Case 1: Legacy date-only benchmarks (no timestamps) still include same-day timestamped records.
+    state.sessions = [
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T08:00:00.000Z`,
+        durationMs: 60000,
+        score: 75,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 75 }],
+      },
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 70 },
+          { module: 'cognitive', type: 'task-switching', score: 70 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        durationMs: 60000,
+        score: 84,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 84 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T22:00:00.000Z`,
+        durationMs: 60000,
+        score: 88,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 88 }],
+      },
+    ];
+    state.training = [
+      {
+        id: 'legacy-bench-morse',
+        date: retestDay,
+        timestamp: `${retestDay}T23:00:00.000Z`,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 85,
+      },
+    ];
+
+    const legacyBenchmarks = await getPostProgress({ days: 30, now: asOf });
+    expect(legacyBenchmarks.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 1, cognitive: 1, morse: 1 },
+    });
+
+    // Case 2: Timestamped benchmarks still include legacy date-only or invalid-timestamp exposure records.
+    state.sessions = [
+      {
+        date: baselineDay,
+        completedAt: `${baselineDay}T10:00:00.000Z`,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 70 },
+          { module: 'cognitive', type: 'task-switching', score: 70 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: 78,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 78 }],
+      },
+      {
+        date: retestDay,
+        completedAt: `${retestDay}T14:00:00.000Z`,
+        durationMs: 60000,
+        score: 84,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 84 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        completedAt: 'not-a-valid-timestamp',
+        durationMs: 60000,
+        score: 82,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 82 }],
+      },
+    ];
+    state.training = [
+      {
+        id: 'date-only-training',
+        date: baselineDay,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 80,
+      },
+      {
+        id: 'invalid-ts-training',
+        date: retestDay,
+        timestamp: 'invalid-date',
+        module: 'memory',
+        drillType: 'memory-spaced',
+        totalMs: 30000,
+        score: 85,
+      },
+    ];
+
+    const legacyRecords = await getPostProgress({ days: 30, now: asOf });
+    expect(legacyRecords.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 1, cognitive: 1, morse: 1, memory: 1 },
+    });
+  });
+
+  it('preserves per-side inclusive date fallback when a boundary day mixes date-only and timestamped scored benchmarks', async () => {
+    const baselineDay = '2026-08-01';
+    const retestDay = '2026-08-20';
+    const asOf = new Date('2026-08-25T12:00:00.000Z');
+
+    // Case 1: Mixed baseline day (date-only + 10:00Z known) falls back to inclusive
+    // date on the baseline side (09:00Z drill included), while the fully-timestamped
+    // retest day (14:00Z known) still excludes a 15:00Z post-retest drill.
+    state.sessions = [
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T09:00:00.000Z`,
+        completedAt: `${baselineDay}T09:05:00.000Z`,
+        durationMs: 60000,
+        score: 76,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 76 }],
+      },
+      // Unknown-time compatible scored benchmark on baselineDay.
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 70 },
+          { module: 'cognitive', type: 'task-switching', score: 70 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Known-time compatible scored benchmark at 10:00Z on baselineDay.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T10:00:00.000Z`,
+        completedAt: `${baselineDay}T10:05:00.000Z`,
+        durationMs: 60000,
+        score: 72,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 72 },
+          { module: 'cognitive', type: 'task-switching', score: 72 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Known-time compatible scored benchmark at 14:00Z on retestDay.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T14:00:00.000Z`,
+        completedAt: `${retestDay}T14:05:00.000Z`,
+        durationMs: 60000,
+        score: 84,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 84 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Unscored timestamp-less compatible benchmark on retestDay must NOT trigger fallback.
+      {
+        date: retestDay,
+        durationMs: 60000,
+        score: null,
+        tasks: [{ module: 'mental-math', type: 'doubling-chain', score: null }],
+        benchmark: currentBenchmark(),
+      },
+      // 15:00Z post-retest drill on retestDay -> still excluded.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T15:00:00.000Z`,
+        completedAt: `${retestDay}T15:05:00.000Z`,
+        durationMs: 60000,
+        score: 88,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 88 }],
+      },
+    ];
+    state.training = [];
+
+    const mixedBaseline = await getPostProgress({ days: 30, now: asOf });
+    expect(mixedBaseline.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 1 },
+    });
+
+    // Case 2: Mixed retest day (date-only + 14:00Z known) falls back to inclusive
+    // date on the retest side (15:00Z drill included), while the fully-timestamped
+    // baseline day (10:00Z known) still excludes a 09:00Z pre-baseline drill.
+    state.sessions = [
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T09:00:00.000Z`,
+        completedAt: `${baselineDay}T09:05:00.000Z`,
+        durationMs: 60000,
+        score: 76,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 76 }],
+      },
+      // Unscored timestamp-less compatible benchmark on baselineDay must NOT trigger fallback.
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: null,
+        tasks: [{ module: 'mental-math', type: 'doubling-chain', score: null }],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T10:00:00.000Z`,
+        completedAt: `${baselineDay}T10:05:00.000Z`,
+        durationMs: 60000,
+        score: 70,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 70 },
+          { module: 'cognitive', type: 'task-switching', score: 70 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T14:00:00.000Z`,
+        completedAt: `${retestDay}T14:05:00.000Z`,
+        durationMs: 60000,
+        score: 84,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 84 },
+          { module: 'cognitive', type: 'task-switching', score: 84 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Unknown-time compatible scored benchmark on retestDay.
+      {
+        date: retestDay,
+        durationMs: 60000,
+        score: 86,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 86 },
+          { module: 'cognitive', type: 'task-switching', score: 86 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T15:00:00.000Z`,
+        completedAt: `${retestDay}T15:05:00.000Z`,
+        durationMs: 60000,
+        score: 88,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 88 }],
+      },
+    ];
+    state.training = [
+      {
+        id: 'mixed-retest-morse',
+        date: retestDay,
+        timestamp: `${retestDay}T16:00:00.000Z`,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 85,
+      },
+    ];
+
+    const mixedRetest = await getPostProgress({ days: 30, now: asOf });
+    expect(mixedRetest.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { cognitive: 1, morse: 1 },
+    });
+  });
+
+  it('anchors exposure bounds to startedAt before completedAt across resubmits and cross-midnight sessions', async () => {
+    const baselineDay = '2026-08-01';
+    const retestDay = '2026-08-20';
+    const asOf = new Date('2026-08-25T12:00:00.000Z');
+
+    // Case 1: Same-day resubmits shift completedAt later, but startedAt keeps bounds stable.
+    state.sessions = [
+      // Pre-baseline drill at 08:00Z -> excluded.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T08:00:00.000Z`,
+        completedAt: `${baselineDay}T15:00:00.000Z`, // resubmitted after baseline
+        durationMs: 60000,
+        score: 70,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 70 }],
+      },
+      // Baseline started at 10:00Z, resubmitted at 14:00Z -> fromTs stays 10:00Z.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T10:00:00.000Z`,
+        completedAt: `${baselineDay}T14:00:00.000Z`,
+        durationMs: 60000,
+        score: 72,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 72 },
+          { module: 'cognitive', type: 'task-switching', score: 72 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Post-baseline drill at 12:00Z -> included (must not be excluded by 14:00Z resubmit).
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T12:00:00.000Z`,
+        completedAt: `${baselineDay}T12:05:00.000Z`,
+        durationMs: 60000,
+        score: 78,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 78 }],
+      },
+      // Pre-retest drill at 12:00Z -> included.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T12:00:00.000Z`,
+        completedAt: `${retestDay}T12:05:00.000Z`,
+        durationMs: 60000,
+        score: 82,
+        tasks: [{ module: 'mental-math', type: 'powers', score: 82 }],
+      },
+      // Retest started at 14:00Z, resubmitted at 18:00Z -> toTs stays 14:00Z.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T14:00:00.000Z`,
+        completedAt: `${retestDay}T18:00:00.000Z`,
+        durationMs: 60000,
+        score: 86,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 86 },
+          { module: 'cognitive', type: 'task-switching', score: 86 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Post-retest drill at 16:00Z -> excluded (must not be included by 18:00Z resubmit).
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T16:00:00.000Z`,
+        completedAt: `${retestDay}T16:05:00.000Z`,
+        durationMs: 60000,
+        score: 90,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 90 }],
+      },
+    ];
+    state.training = [
+      {
+        id: 'post-retest-resubmit-morse',
+        date: retestDay,
+        timestamp: `${retestDay}T16:30:00.000Z`,
+        module: 'morse',
+        drillType: 'morse-rx',
+        totalMs: 30000,
+        score: 88,
+      },
+    ];
+
+    const resubmitted = await getPostProgress({ days: 30, now: asOf });
+    expect(resubmitted.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 2 },
+    });
+
+    // Case 2: Cross-midnight sessions/resubmits anchor to startedAt on its day,
+    // and invalid startedAt falls back cleanly to completedAt.
+    state.sessions = [
+      // Pre-baseline drill at 23:40Z -> excluded.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T23:40:00.000Z`,
+        completedAt: `${baselineDay}T23:45:00.000Z`,
+        durationMs: 60000,
+        score: 70,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 70 }],
+      },
+      // Baseline started at 23:50Z, completed/resubmitted after midnight on 2026-08-02T00:05Z.
+      {
+        date: baselineDay,
+        startedAt: `${baselineDay}T23:50:00.000Z`,
+        completedAt: '2026-08-02T00:05:00.000Z',
+        durationMs: 60000,
+        score: 72,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 72 },
+          { module: 'cognitive', type: 'task-switching', score: 72 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Post-baseline drill at 23:55Z on baselineDay -> included (> 23:50Z).
+      {
+        date: baselineDay,
+        startedAt: 'not-a-valid-timestamp',
+        completedAt: `${baselineDay}T23:55:00.000Z`,
+        durationMs: 60000,
+        score: 79,
+        tasks: [{ module: 'mental-math', type: 'multiplication', score: 79 }],
+      },
+      // Pre-retest drill at 23:40Z on retestDay -> included (< 23:50Z).
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T23:40:00.000Z`,
+        completedAt: `${retestDay}T23:45:00.000Z`,
+        durationMs: 60000,
+        score: 83,
+        tasks: [{ module: 'mental-math', type: 'powers', score: 83 }],
+      },
+      // Retest started at 23:50Z, resubmitted after midnight on 2026-08-21T00:15Z.
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T23:50:00.000Z`,
+        completedAt: '2026-08-21T00:15:00.000Z',
+        durationMs: 60000,
+        score: 88,
+        tasks: [
+          { module: 'mental-math', type: 'doubling-chain', score: 88 },
+          { module: 'cognitive', type: 'task-switching', score: 88 },
+        ],
+        benchmark: currentBenchmark(),
+      },
+      // Post-retest drill at 23:55Z on retestDay -> excluded (>= 23:50Z).
+      {
+        date: retestDay,
+        startedAt: `${retestDay}T23:55:00.000Z`,
+        completedAt: `${retestDay}T23:58:00.000Z`,
+        durationMs: 60000,
+        score: 91,
+        tasks: [{ module: 'cognitive', type: 'n-back', score: 91 }],
+      },
+    ];
+    state.training = [];
+
+    const crossMidnight = await getPostProgress({ days: 30, now: asOf });
+    expect(crossMidnight.series.benchmark.trainingExposure).toEqual({
+      fromDate: baselineDay,
+      toDate: retestDay,
+      byDomain: { 'mental-math': 2 },
+    });
+  });
 });
 
 describe('practice of a memorized text', () => {
