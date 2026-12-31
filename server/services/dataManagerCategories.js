@@ -127,7 +127,7 @@ export const CATEGORIES = {
   'code-animation-exports': { label: 'Code Animation Export Staging', description: 'Animation HTML plus the frame-exact render shim, staged once per MP4 export — safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'commission-feedback': { label: 'Commission Feedback', description: 'Reactions on creative commissions (file mirror of the Postgres store)', archivable: true, deletable: false },
   'conflict-journal': { label: 'Conflict Journal', description: 'Peer-sync conflict history, including the losing local snapshot of a diverged record that Sharing → Conflicts can restore or merge — purging removes those recovery copies', archivable: true, deletable: true, purgeScope: 'category' },
-  'cos': { label: 'Chief of Staff', description: 'Agent data, reports, memories', archivable: true, deletable: false },
+  'cos': { label: 'Chief of Staff', description: 'Agent data, reports, memories. Files attached to tasks are removed after 30 days unless an unfinished task still uses them', archivable: true, deletable: false },
   'creative': { label: 'Creative Ledger', description: 'Append-only ledger of creative generation runs', archivable: true, deletable: false },
   'creative-commissions': { label: 'Creative Commissions', description: 'Commission records (file mirror of the Postgres store)', archivable: true, deletable: false },
   'database-maintenance': { label: 'Database Maintenance', description: 'Machine-local database cutover fence and active recovery state', archivable: false, deletable: false },
