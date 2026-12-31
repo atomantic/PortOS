@@ -18,6 +18,9 @@ export const getStitchBrowser = (options = {}) => request('/stitch-browser', opt
 export const saveStitchBrowserLoop = (appId, loopId, body, options = {}) => request(LOOP_PATH(appId, loopId), {
   ...options, method: 'PUT', body: JSON.stringify(body),
 }).then(requireState);
+export const deleteStitchBrowserLoop = (appId, loopId, options = {}) => request(LOOP_PATH(appId, loopId), {
+  ...options, method: 'DELETE',
+}).then(requireState);
 export const runStitchBrowserLoop = (appId, loopId, dryRun = true, options = {}) => request(`${LOOP_PATH(appId, loopId)}/run`, {
   ...options, method: 'POST', body: JSON.stringify({ dryRun: dryRun !== false }),
 }).then(requireState);

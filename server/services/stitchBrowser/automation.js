@@ -272,6 +272,23 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     await reconcile();
     return status();
   }
+  async function remove(target) {
+    if (running && matches(running, target)) throw problem('This Stitch loop is currently running. Wait for it to finish before removing it.');
+    if (evaluationActive?.appId === target.appId) throw problem('An app evaluation is currently running for this app. Wait for it to finish before removing a saved loop.');
+    await withGrant(() => store.update(state => {
+      if (running && matches(running, target)) throw problem('This Stitch loop is currently running. Wait for it to finish before removing it.');
+      if (evaluationActive?.appId === target.appId) throw problem('An app evaluation is currently running for this app. Wait for it to finish before removing a saved loop.');
+      const prior = state.entries.find(entry => matches(entry, target));
+      if (!prior) throw problem('Saved Stitch loop was not found.', 'STITCH_BROWSER_NOT_FOUND', 404);
+      if (prior.lastStart?.state === 'pending') throw problem('This loop has a pending Start awaiting Stitch confirmation and cannot be removed yet.');
+      if (prior.rateLimitUntil && Date.parse(prior.rateLimitUntil) > now()) throw problem('This loop holds an active rate-limit cooldown and cannot be removed until the cooldown expires.');
+      return { ...state, entries: state.entries.filter(entry => !matches(entry, target)) };
+    }));
+    if (pacing && matches(pacing.target, target)) pacing.controller.abort();
+    await changed();
+    await reconcile();
+    return status();
+  }
   async function note(target, outcome, message, itemId, nativeMode, rateLimitUntil) {
     const event = { at: nowIso(now), outcome, message, ...(itemId ? { itemId } : {}) };
     await replace(target, entry => ({ ...entry, lastResult: event, ...(nativeMode ? { nativeMode } : {}),
@@ -1226,7 +1243,7 @@ export function createStitchBrowserAutomation({ store = createStitchBrowserStore
     }
   }
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
-  return { status, save, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, beginManualRankHandoff, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
+  return { status, save, remove, saveEvaluation, prepareEvaluation, preflightEvaluationRequest, beginManualRankHandoff, executeEvaluation, recordEvaluation, checkEvaluationGrant, run, queueRun, discoverApp, roster, findWorkspaceUrl, switchNativeMode, tick, reconcile, stop };
 }
 const automation = createStitchBrowserAutomation({
   modelBusy: async (appId, preflight) => (await import('./evaluationTask.js')).hasPreparedStitchEvaluation(preflight ? null : appId),
@@ -1234,6 +1251,7 @@ const automation = createStitchBrowserAutomation({
 });
 export const getStitchBrowserStatus = automation.status;
 export const saveStitchBrowserLoop = automation.save;
+export const deleteStitchBrowserLoop = automation.remove;
 export const saveStitchEvaluationApp = automation.saveEvaluation;
 export const prepareStitchEvaluation = (appId, options) => automation.prepareEvaluation(appId, { ...options, deferRanks: true });
 export const preflightStitchEvaluationRequest = automation.preflightEvaluationRequest;

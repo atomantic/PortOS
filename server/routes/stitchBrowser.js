@@ -4,7 +4,7 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { stitchBrowserAppSchema, stitchBrowserConfigSchema, stitchBrowserRunSchema, stitchBrowserTargetSchema, stitchBrowserWorkspaceSchema, stitchBrowserSwitchModeSchema, stitchEvaluationConfigSchema } from '../lib/stitchBrowserValidation.js';
-import { discoverStitchBrowserApp, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowserStatus, saveStitchBrowserLoop, saveStitchEvaluationApp, runStitchBrowserLoop } from '../services/stitchBrowser/automation.js';
+import { deleteStitchBrowserLoop, discoverStitchBrowserApp, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, getStitchBrowserStatus, saveStitchBrowserLoop, saveStitchEvaluationApp, runStitchBrowserLoop } from '../services/stitchBrowser/automation.js';
 
 const router = Router();
 router.get('/', asyncHandler(async (req, res) => {
@@ -29,6 +29,10 @@ router.post('/apps/:appId/workspaces/:workspaceId/find-url', asyncHandler(async 
 router.put('/apps/:appId/loops/:loopId', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   res.json(await saveStitchBrowserLoop(validateRequest(stitchBrowserTargetSchema, req.params), validateRequest(stitchBrowserConfigSchema, req.body)));
+}));
+router.delete('/apps/:appId/loops/:loopId', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await deleteStitchBrowserLoop(validateRequest(stitchBrowserTargetSchema, req.params)));
 }));
 router.put('/apps/:appId/evaluation', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

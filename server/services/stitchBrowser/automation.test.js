@@ -1926,4 +1926,58 @@ describe('app-wide scheduled evaluator', () => {
       deferredService.stop();
     }
   });
+
+  it('removes an idle saved loop, notifies listeners, and returns updated status', async () => {
+    const notify = vi.fn(async () => {});
+    service = setup({ notify });
+    await configure({ enabled: true, dryRun: true });
+    notify.mockClear();
+    const updated = await service.remove(target);
+    expect(updated.entries).toEqual([]);
+    expect((await store.read()).entries).toEqual([]);
+    expect(notify).toHaveBeenCalledTimes(1);
+    await expect(service.remove(target)).rejects.toMatchObject({ status: 404, code: 'STITCH_BROWSER_NOT_FOUND' });
+  });
+
+  it('rejects removing a saved loop when running, pending Start, or holding an active rate-limit cooldown', async () => {
+    await configure({ enabled: true, dryRun: true });
+    // 1. Running loop blocks removal.
+    let releaseRun;
+    const blockedMetadata = vi.fn(() => new Promise(resolve => {
+      releaseRun = () => resolve({ mode, workspaceLabel: 'Example repo', recommendations: [], pending: [], candidate: null });
+    }));
+    service = setup({ readMetadata: blockedMetadata });
+    const inFlight = service.run(target, { dryRun: true });
+    await vi.waitFor(() => expect(blockedMetadata).toHaveBeenCalledTimes(1));
+    await expect(service.remove(target)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/currently running/i) });
+    releaseRun();
+    await inFlight;
+
+    // 2. Pending Start blocks removal until confirmed.
+    await store.update(state => ({
+      ...state,
+      entries: state.entries.map(entry => ({
+        ...entry,
+        lastStart: { at: new Date(now).toISOString(), itemId: 'item-1', insightId: 'insight-1', state: 'pending' },
+      })),
+    }));
+    await expect(service.remove(target)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/pending Start/i) });
+
+    // Confirming the Start clears the pending block, but an active rate-limit cooldown still blocks removal.
+    const cooldownUntil = new Date(now + 60 * 60_000).toISOString();
+    await store.update(state => ({
+      ...state,
+      entries: state.entries.map(entry => ({
+        ...entry,
+        lastStart: { ...entry.lastStart, state: 'confirmed' },
+        rateLimitUntil: cooldownUntil,
+      })),
+    }));
+    await expect(service.remove(target)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/rate-limit cooldown/i) });
+
+    // Once the cooldown expires, removal succeeds.
+    now += 61 * 60_000;
+    const removed = await service.remove(target);
+    expect(removed.entries).toEqual([]);
+  });
 });

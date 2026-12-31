@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Workflow, RefreshCw, ExternalLink, Clock } from '../icons';
 import { formatDateTime } from '../../lib/formatters.js';
 import { useSocketResource } from '../../hooks/useSocketResource.js';
 import useMounted from '../../hooks/useMounted.js';
-import { getStitchBrowser, discoverStitchBrowserLoops, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, saveStitchBrowserLoop, runStitchBrowserLoop, saveStitchEvaluationMode } from '../../services/apiStitchBrowser.js';
+import { getStitchBrowser, discoverStitchBrowserLoops, discoverStitchBrowserRoster, findStitchBrowserWorkspaceUrl, switchStitchBrowserNativeMode, saveStitchBrowserLoop, deleteStitchBrowserLoop, runStitchBrowserLoop, saveStitchEvaluationMode } from '../../services/apiStitchBrowser.js';
 import Pill from '../ui/Pill';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import InlineStatus from '../ui/InlineStatus';
 import StitchEvaluationMode, { isEvaluated } from './StitchEvaluationMode';
 import ListLoadError from '../ui/ListLoadError';
 import { SkeletonCard } from '../ui/Skeleton';
@@ -48,7 +50,7 @@ function parseWorkspaceUrl(value) {
   return null;
 }
 
-function AutomationPills({ entry, state, observation, evaluated }) {
+function AutomationPills({ entry, state, observation, evaluated, dirty = false }) {
   const scheduled = entry?.enabled === true;
   const mode = observation?.mode;
   return <div className="flex flex-wrap gap-1.5 items-center">
@@ -57,6 +59,7 @@ function AutomationPills({ entry, state, observation, evaluated }) {
     <Pill tone={mode === 'CREATE_SUGGESTIONS' && !observation.held ? 'muted' : 'warning'}>{mode === 'CREATE_ASSETS' || mode === 'SUBMIT_ASSETS' ? `Native active · ${MODES[mode]}` : `Native: ${MODES[mode] ?? 'Unverified'}`}</Pill>
     {entry && isRunning(state, entry) && <Pill tone="accent">Running</Pill>}
     {(mode !== 'CREATE_SUGGESTIONS' || observation?.held || entry?.lastStart?.state === 'pending' || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state)) && <Pill tone="warning">Browser Start held</Pill>}
+    {dirty && <Pill tone="warning">Unsaved edits</Pill>}
   </div>;
 }
 
@@ -127,7 +130,38 @@ function History({ entry }) {
   );
 }
 
-function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observation, state, disabled, newBlocked, collision, busy, onSave, onRun, onSwitch, expanded, onToggle }) {
+function useExpandedLoop() {
+  const [expandedKey, setExpandedKey] = useState(null);
+  const [dirtyKey, setDirtyKey] = useState(null);
+  const [pendingToggle, setPendingToggle] = useState(null);
+  const toggle = useCallback(key => {
+    const nextKey = expandedKey === key ? null : key;
+    if (expandedKey && dirtyKey === expandedKey) {
+      setPendingToggle({ nextKey });
+      return;
+    }
+    setPendingToggle(null);
+    setExpandedKey(nextKey);
+  }, [expandedKey, dirtyKey]);
+  const setDirty = useCallback((key, isDirty) => {
+    setDirtyKey(current => (isDirty ? key : current === key ? null : current));
+    if (!isDirty) setPendingToggle(null);
+  }, []);
+  const confirmDiscard = useCallback(() => {
+    setDirtyKey(null);
+    setExpandedKey(pendingToggle?.nextKey ?? null);
+    setPendingToggle(null);
+  }, [pendingToggle]);
+  const cancelDiscard = useCallback(() => setPendingToggle(null), []);
+  const closeIfExpanded = useCallback(key => {
+    setDirtyKey(current => (current === key ? null : current));
+    setPendingToggle(null);
+    setExpandedKey(current => (current === key ? null : current));
+  }, []);
+  return { expandedKey, pendingToggle, toggle, setDirty, confirmDiscard, cancelDiscard, closeIfExpanded };
+}
+
+function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observation, state, disabled, newBlocked, collision, busy, pendingAction, feedback, onClearFeedback, onSave, onRun, onDelete, onSwitch, onFocusWorkspaceUrl, expanded, onToggle, confirmDiscard = false, onConfirmDiscard, onCancelDiscard, expansionKey, onDirtyChange }) {
   const id = useId();
   const evaluated = isEvaluated(state, entry.appId);
   const saved = savedConfig(entry);
@@ -135,20 +169,35 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
   const [draft, setDraft] = useState(null);
   const [confirmLive, setConfirmLive] = useState(false);
   const [confirmSwitch, setConfirmSwitch] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [switchVerifiedAt, setSwitchVerifiedAt] = useState(null);
   const proposed = remoteLoop ? { ...saved, loopName: remoteLoop.loopName } : saved;
   const values = draft?.values ?? proposed;
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
+  const hasUnsavedEdits = draft !== null && dirty;
   const changedElsewhere = draft !== null && draft.base !== fingerprint;
   const remoteChanged = remoteLoop && values.loopName !== remoteLoop.loopName;
   const running = !!stored && isRunning(state, entry);
+  const evaluationRunning = state.running.some(run => run.appId === entry.appId && run.loopId === 'evaluation');
+  const pendingStart = stored?.lastStart?.state === 'pending';
+  const rateLimitActive = Boolean(stored?.rateLimitUntil && Date.parse(stored.rateLimitUntil) > Date.now());
   const busyRun = state.running.length > 0 || busy;
+  const isSaving = pendingAction === 'save';
+  const isRunningDry = pendingAction === 'run-dry';
+  const isRunningLive = pendingAction === 'run-live';
+  const isSwitching = pendingAction === 'switch';
+  const isDeleting = pendingAction === 'delete';
   const boundSlug = stored?.workspaceSlug ?? slug;
   const saveBlocked = evaluated || disabled || busy || (!stored && (newBlocked || collision || !validSlug(boundSlug))) || changedElsewhere || remoteChanged || !validInterval(values.intervalMinutes);
   const runBlocked = evaluated || !stored || disabled || !state.featureEnabled || !state.browser.connected || !discoveryAvailable(state)
     || busyRun || dirty || changedElsewhere || remoteChanged;
+  const deleteBlockedReason = running ? 'Wait for the active run on this loop to finish before removing it.'
+    : evaluationRunning ? 'Wait for the active app evaluation to finish before removing this loop.'
+      : pendingStart ? 'Cannot remove while a Start is awaiting Stitch confirmation.'
+        : rateLimitActive ? 'Cannot remove while this loop holds an active rate-limit cooldown.' : null;
+  const deleteBlocked = disabled || busy || Boolean(deleteBlockedReason);
   const allowLive = !evaluated && !!stored && saved.enabled && !saved.dryRun && !observation?.held
-    && observation?.mode === 'CREATE_SUGGESTIONS' && stored?.lastStart?.state !== 'pending';
+    && observation?.mode === 'CREATE_SUGGESTIONS' && !pendingStart;
   const nativeActive = ['CREATE_ASSETS', 'SUBMIT_ASSETS'].includes(observation?.mode);
   const switchTarget = remoteLoop && { workspaceId: entry.workspaceId, loopName: remoteLoop.loopName,
     expectedMode: remoteLoop.nativeMode, expectedUpdatedAt: remoteLoop.nativeUpdatedAt, confirmed: true };
@@ -156,10 +205,17 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
   const alreadySwitched = switchVerifiedAt != null && remoteLoop?.nativeUpdatedAt === switchVerifiedAt;
   const allowSwitch = !evaluated && nativeActive && remoteLoop?.nativeMode === observation.mode && !observation.stale && !newBlocked
     && !!remoteLoop.nativeUpdatedAt && discoveryAvailable(state) && !disabled && !collision && !busyRun && !dirty && !changedElsewhere
-    && !(stored?.enabled && !stored?.dryRun) && stored?.lastStart?.state !== 'pending' && !alreadySwitched;
+    && !(stored?.enabled && !stored?.dryRun) && !pendingStart && !alreadySwitched;
+  useEffect(() => {
+    if (!expanded || !expansionKey || !onDirtyChange) return;
+    onDirtyChange(expansionKey, hasUnsavedEdits);
+    return () => onDirtyChange(expansionKey, false);
+  }, [expanded, expansionKey, hasUnsavedEdits, onDirtyChange]);
   const change = (key, value) => {
     setConfirmLive(false);
     setConfirmSwitch(null);
+    setConfirmDelete(false);
+    onClearFeedback?.();
     setDraft(current => ({ base: current?.base ?? fingerprint, values: { ...(current?.values ?? proposed), [key]: value } }));
   };
   const save = async event => {
@@ -170,6 +226,7 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
       enabled: values.enabled, dryRun: values.dryRun, intervalMinutes: Number(values.intervalMinutes) })) {
       setDraft(null);
       setConfirmLive(false);
+      setConfirmDelete(false);
     }
   };
   const blockedReason = evaluated ? 'Direct loop actions are held while agent evaluation is selected for this app.' : !stored ? 'Save automation settings before running a dry check.'
@@ -187,11 +244,22 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
           {observation?.at && <p className="text-xs text-port-text-muted">{observation.source} · {formatDateTime(observation.at)}</p>}
           {collision && <p className="text-xs text-port-warning">This loop ID conflicts with saved automation in another workspace.</p>}
         </div>
-        <AutomationPills entry={stored} state={state} observation={observation} evaluated={evaluated} />
+        <AutomationPills entry={stored} state={state} observation={observation} evaluated={evaluated} dirty={hasUnsavedEdits} />
         <button type="button" className="port-btn port-btn-secondary" aria-expanded={expanded} aria-controls={`${id}-settings`} disabled={collision}
-          onClick={() => { setConfirmLive(false); setConfirmSwitch(null); onToggle(); }}>{expanded ? 'Close settings' : 'Configure automation'}</button>
+          onClick={() => { setConfirmLive(false); setConfirmSwitch(null); setConfirmDelete(false); onToggle(); }}>{expanded ? 'Close settings' : 'Configure automation'}</button>
       </div>
       {expanded && <div id={`${id}-settings`} className="border-t border-port-border pt-3 space-y-3">
+        {confirmDiscard && (
+          <InlineConfirmRow
+            tone="warning"
+            question="Discard unsaved edits?"
+            confirmText="Discard edits"
+            cancelText="Keep editing"
+            dismissOnEscape
+            onConfirm={() => { setDraft(null); setConfirmLive(false); setConfirmSwitch(null); setConfirmDelete(false); onConfirmDiscard?.(); }}
+            onCancel={() => onCancelDiscard?.()}
+          />
+        )}
         <p className="text-xs text-port-text-muted">Native mode: {MODES[observation?.mode] ?? 'Not verified yet'}</p>
         {running && <p className="text-xs text-port-text-muted">You can disable scheduled checks and save to stop further Starts; an already dispatched Start cannot be undone here.</p>}
         <form onSubmit={save} className="space-y-3">
@@ -209,19 +277,26 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
             </label>
           </div>
           {!values.dryRun && <p className="text-xs text-port-warning">Live mode can start every verified pending recommended item when the saved schedule is enabled. Only turn this on for a loop you intend to automate.</p>}
-          {!stored && !validSlug(boundSlug) && <p className="text-xs text-port-warning">Provide the official workspace Loops URL above before saving.</p>}
+          {!stored && !validSlug(boundSlug) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-port-warning">
+              <span>Provide the official workspace Loops URL above before saving.</span>
+              {onFocusWorkspaceUrl && (
+                <button type="button" className="port-btn port-btn-secondary py-1 px-2 text-xs" onClick={onFocusWorkspaceUrl}>Jump to Workspace URL</button>
+              )}
+            </div>
+          )}
           {(changedElsewhere || remoteChanged) && <p role="alert" className="text-sm text-port-warning">Settings or the remote loop identity changed. Reset edits to use the latest values.</p>}
           {newBlocked && !stored && <p className="text-xs text-port-warning">Refresh discovery and verify the workspace before saving new automation.</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" className="port-btn port-btn-primary" disabled={saveBlocked || !!stored && !dirty}>Save settings</button>
-            {(dirty || changedElsewhere || remoteChanged) && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => { setDraft(null); setConfirmLive(false); }}>Reset edits</button>}
+            <button type="submit" className="port-btn port-btn-primary" disabled={saveBlocked || !!stored && !dirty}>{isSaving ? <InlineStatus iconSize={14}>Saving…</InlineStatus> : 'Save settings'}</button>
+            {(dirty || changedElsewhere || remoteChanged) && <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => { setDraft(null); setConfirmLive(false); setConfirmDelete(false); onClearFeedback?.(); }}>Reset edits</button>}
           </div>
         </form>
         <div className="border-t border-port-border pt-3 space-y-2">
           {stored && <div className="flex flex-wrap items-center gap-2"><Outcome result={stored.lastResult} />{stored.lastAttemptAt && <span className="text-xs text-port-text-muted">Last attempt {formatDateTime(stored.lastAttemptAt)}</span>}</div>}
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => onRun(entry.loopId, true)}>Run dry check</button>
-            {allowLive && !confirmLive && <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => setConfirmLive(true)}>Run live</button>}
+            <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => onRun(entry.loopId, true)}>{isRunningDry ? <InlineStatus iconSize={14}>Starting dry check…</InlineStatus> : 'Run dry check'}</button>
+            {allowLive && !confirmLive && <button type="button" className="port-btn port-btn-secondary" disabled={runBlocked} onClick={() => setConfirmLive(true)}>{isRunningLive ? <InlineStatus iconSize={14}>Starting live run…</InlineStatus> : 'Run live'}</button>}
             {allowLive && confirmLive && <>
               <span className="text-sm text-port-warning">Start all currently verified pending recommended items for this loop? Stops on an uncertain outcome.</span>
               <button type="button" className="port-btn port-btn-primary" disabled={runBlocked} onClick={() => { setConfirmLive(false); onRun(entry.loopId, false); }}>Start pending recommendations</button>
@@ -235,7 +310,8 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
               {stored?.enabled && !stored.dryRun && <p className="text-xs text-port-text-muted">Save automation off or dry-run first, so switching the native mode won't admit a scheduled live Start.</p>}
               {!remoteLoop?.nativeUpdatedAt && <p className="text-xs text-port-text-muted">Refresh discovery before switching native mode.</p>}
               {alreadySwitched && <p role="status" className="text-sm text-port-text-muted">Suggestions mode confirmed. Refresh discovery to see the new mode.</p>}
-              {allowSwitch && !confirmSwitchCurrent && <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmSwitch(switchTarget)}>Switch native mode to Suggestions</button>}
+              {allowSwitch && !confirmSwitchCurrent && <button type="button" className="port-btn port-btn-secondary" onClick={() => setConfirmSwitch(switchTarget)}>{isSwitching ? <InlineStatus iconSize={14}>Switching…</InlineStatus> : 'Switch native mode to Suggestions'}</button>}
+              {isSwitching && !allowSwitch && <InlineStatus iconSize={14} className="text-xs text-port-text-muted">Switching…</InlineStatus>}
               {allowSwitch && confirmSwitchCurrent && <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm text-port-warning">Change {remoteLoop.loopName} in Google Stitch from {MODES[observation.mode]} to Suggestions? This changes the remote loop only. It will not enable PortOS automation or start recommendations.</p>
                 <button type="button" className="port-btn port-btn-primary" onClick={async () => {
@@ -247,8 +323,48 @@ function LoopCard({ entry, stored, remoteLoop, slug, browserRepoSlug, observatio
               </div>}
             </div> : !allowLive && !evaluated && <p className="text-xs text-port-text-muted">To run live, save an enabled schedule with dry-run mode off and verify native mode.</p>}
         </div>
+        {stored && onDelete && (
+          <div className="border-t border-port-border pt-3 space-y-2">
+            {!confirmDelete ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="port-btn port-btn-danger" disabled={deleteBlocked} onClick={() => { setConfirmLive(false); setConfirmSwitch(null); setConfirmDelete(true); }}>
+                  Remove saved loop
+                </button>
+                {deleteBlockedReason && <p className="text-xs text-port-text-muted">{deleteBlockedReason}</p>}
+              </div>
+            ) : (
+              <InlineConfirmRow
+                tone="error"
+                question={`Remove saved loop ${remoteLoop?.loopName ?? entry.loopName}?`}
+                description="Removes PortOS settings and local history for this loop. It does not delete the loop in Google Stitch."
+                confirmText={isDeleting ? <InlineStatus iconSize={12}>Removing…</InlineStatus> : 'Remove loop'}
+                confirmDisabled={deleteBlocked}
+                cancelDisabled={isDeleting}
+                dismissOnEscape
+                onConfirm={async () => {
+                  const removed = await onDelete(entry.loopId);
+                  if (removed) {
+                    setDraft(null);
+                    setConfirmDelete(false);
+                  }
+                }}
+                onCancel={() => setConfirmDelete(false)}
+              />
+            )}
+          </div>
+        )}
+        {feedback && (
+          <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`text-xs ${feedback.tone === 'error' ? 'text-port-error' : 'text-port-success'}`}>
+            {feedback.message}
+          </p>
+        )}
         {stored && <History entry={stored} />}
       </div>}
+      {!expanded && feedback && (
+        <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`text-xs ${feedback.tone === 'error' ? 'text-port-error' : 'text-port-success'}`}>
+          {feedback.message}
+        </p>
+      )}
     </article>
   );
 }
@@ -310,14 +426,21 @@ const modeObservation = (entry, workspace, loop, stale) => {
 
 // The URL is required once per workspace; existing exact workspace/repo
 // settings supply it for the other loops. Never infer it from a workspace ID.
-function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStale, disabled, busy, onSave, onRun, onSwitch, expandedKey, onToggle }) {
+function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStale, disabled, busy, pendingAction, feedbackByTarget, onClearFeedback, onSave, onRun, onDelete, onSwitch, expandedKey, pendingToggle, onToggle, onDirtyChange, onConfirmDiscard, onCancelDiscard }) {
   const id = useId();
+  const urlInputRef = useRef(null);
   const [url, setUrl] = useState('');
   const [verifiedPath, setVerifiedPath] = useState(null);
   const [finding, setFinding] = useState(false);
   const [urlError, setUrlError] = useState(null);
   const mounted = useMounted();
   const inFlight = useRef(false);
+  const focusWorkspaceUrl = () => {
+    const input = urlInputRef.current;
+    if (!input) return;
+    input.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    input.focus();
+  };
   const findUrl = async () => {
     if (inFlight.current || disabled || busy || discoveryStale || !state.browser.connected) return;
     inFlight.current = true;
@@ -359,7 +482,7 @@ function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStal
       <button type="button" className="port-btn port-btn-secondary" disabled={disabled || busy || finding || discoveryStale || !state.browser.connected} onClick={findUrl}>{finding ? 'Finding workspace URL…' : 'Find workspace URL in Browser'}</button>
       {!state.browser.connected && <p className="text-xs text-port-text-muted">Connect and sign in to PortOS Browser to find the URL, or paste it manually.</p>}
       {urlError && <p role="alert" className="text-xs text-port-warning">{urlError}</p>}
-      <input id={id} className={FIELD} type="url" autoComplete="off" spellCheck={false} value={url} disabled={disabled || busy || finding} aria-invalid={Boolean(url && !slug)} onChange={event => { setUrl(event.target.value); setUrlError(null); }} />
+      <input id={id} ref={urlInputRef} className={FIELD} type="url" autoComplete="off" spellCheck={false} value={url} disabled={disabled || busy || finding} aria-invalid={Boolean(url && !slug)} onChange={event => { setUrl(event.target.value); setUrlError(null); }} />
       {url && !slug && <p role="alert" className="text-xs text-port-warning">{pasted ? 'This browser repository alias needs verification. Use Find workspace URL in Browser.' : `Use the official Loops URL for ${workspace.repository}.`}</p>}
       {path && <p className="text-xs text-port-text-muted break-all">Workspace URL to save: {path.url}</p>}
     </div>}
@@ -371,15 +494,24 @@ function WorkspaceLoops({ workspace, app, central, state, entries, discoveryStal
       const entry = stored ?? { appId: app.id, workspaceId: workspace.workspaceId, repository: workspace.repository, repoSlug: workspace.repoSlug, loopId: loop.loopId, loopName: loop.loopName, ...DEFAULT_AUTOMATION };
       const observation = modeObservation(stored, workspace, loop, discoveryStale);
       const key = keyFor(loop);
+      const targetKey = loopKey(entry);
       return <LoopCard key={key} entry={entry} stored={stored} remoteLoop={loop} slug={slug} browserRepoSlug={path?.browserRepoSlug} observation={observation} state={state}
-        disabled={disabled} newBlocked={discoveryStale || finding || state.running.length > 0} collision={collision} busy={busy} expanded={expandedKey === key} onToggle={() => onToggle(key)} onSave={onSave} onRun={onRun} onSwitch={onSwitch} />;
+        disabled={disabled} newBlocked={discoveryStale || finding || state.running.length > 0} collision={collision} busy={busy}
+        pendingAction={pendingAction?.target === targetKey ? pendingAction.action : null}
+        feedback={feedbackByTarget?.[targetKey] ?? null}
+        onClearFeedback={() => onClearFeedback?.(targetKey)}
+        onFocusWorkspaceUrl={needsUrl ? focusWorkspaceUrl : undefined}
+        expanded={expandedKey === key} onToggle={() => onToggle(key)}
+        confirmDiscard={expandedKey === key && pendingToggle !== null}
+        onConfirmDiscard={onConfirmDiscard} onCancelDiscard={onCancelDiscard}
+        expansionKey={key} onDirtyChange={onDirtyChange}
+        onSave={onSave} onRun={onRun} onDelete={onDelete} onSwitch={onSwitch} />;
     })}
   </section>;
 }
 
-function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, disabled, busy, onSave, onRun, onSwitch, onSaveEvaluation }) {
-  const [expandedKey, setExpandedKey] = useState(null);
-  const toggle = key => setExpandedKey(current => current === key ? null : key);
+function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, disabled, busy, pendingAction, feedbackByTarget, onClearFeedback, onSave, onRun, onDelete, onSwitch, onSaveEvaluation }) {
+  const { expandedKey, pendingToggle, toggle, setDirty, confirmDiscard, cancelDiscard, closeIfExpanded } = useExpandedLoop();
   const discovery = useLoopDiscovery(state);
   const workspaces = discovery.data;
   const discoveryStale = !!discovery.error || discovery.loading || !discoveryAvailable(state);
@@ -406,7 +538,7 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
     <section className={CARD} aria-label="Managed apps and configured Stitch loops">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold text-port-text">Existing Stitch loops</h2>
-        <div className="flex flex-wrap gap-1.5">{discoveredCount != null && <Pill>{incomplete > 0 && discoveredCount === 0 ? 'Discovery incomplete' : `${discoveredCount} discovered${incomplete > 0 ? ' (partial)' : ''}`}</Pill>}<Pill>{state.entries.length} configured</Pill><Pill tone="success">{configured.length} scheduled</Pill>{configuredEvaluations > 0 && <Pill tone="accent">{configuredEvaluations} agent evaluation apps</Pill>}<Pill>{state.running.length} running</Pill></div>
+        <div className="flex flex-wrap gap-1.5">{discoveredCount != null && <Pill>{incomplete > 0 && discoveredCount === 0 ? 'Discovery incomplete' : `${discoveredCount} discovered${incomplete > 0 ? ' (partial)' : ''}`}</Pill>}<Pill tone={workspaces && unmatchedEntries.length > 0 ? 'warning' : 'muted'}>{state.entries.length} configured{workspaces && unmatchedEntries.length > 0 ? ` (${unmatchedEntries.length} unmatched)` : ''}</Pill><Pill tone="success">{configured.length} scheduled</Pill>{configuredEvaluations > 0 && <Pill tone="accent">{configuredEvaluations} agent evaluation apps</Pill>}<Pill>{state.running.length} running</Pill></div>
       </div>
       <DiscoveryStatus state={state} discovery={discovery} />
       <p className="text-xs text-port-text-muted">Discovery is read-only. Configure automation only for the loops you want PortOS to check or start.</p>
@@ -421,9 +553,12 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
         // A partial or ambiguous roster cannot prove every workspace for this app.
         const incompleteBinding = workspaces?.some(workspace => workspace.apps?.some(binding => binding.appId === app.id)
           && workspace.apps.length !== 1);
+        const evalTarget = `eval:${app.id}`;
         return <StitchEvaluationMode key={app.id} app={app} state={state} workspaces={scoped}
           discoveryStale={discoveryStale || incomplete > 0 || !!incompleteBinding || discovery.unavailableApps.some(binding => binding.appId === app.id)}
-          disabled={disabled} busy={busy} onSave={body => onSaveEvaluation(app.id, body)} parseWorkspaceUrl={parseWorkspaceUrl} />;
+          disabled={disabled} busy={busy} saving={pendingAction?.target === evalTarget && pendingAction.action === 'save-mode'}
+          feedback={feedbackByTarget?.[evalTarget] ?? null} onClearFeedback={() => onClearFeedback?.(evalTarget)}
+          onSave={body => onSaveEvaluation(app.id, body)} parseWorkspaceUrl={parseWorkspaceUrl} />;
       })}
       {workspaces && [true, false].map(managed => {
         const group = workspaces.filter(workspace => !!workspace.apps?.length === managed);
@@ -434,8 +569,11 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
               const { appId, appName, repoSlug } = workspace.apps[0];
               return <WorkspaceLoops key={workspace.workspaceId} workspace={{ ...workspace, repoSlug }} app={{ id: appId, name: appName }} central
                 state={state} entries={state.entries.filter(entry => entry.appId === appId)} discoveryStale={discoveryStale}
-                disabled={disabled} busy={busy} onSave={(loopId, body) => onSave(appId, loopId, body)} onRun={(loopId, dryRun) => onRun(appId, loopId, dryRun)}
-                onSwitch={async (loopId, body) => { const changed = await onSwitch(appId, loopId, body); discovery.refresh(); return changed; }} expandedKey={expandedKey} onToggle={toggle} />;
+                disabled={disabled} busy={busy} pendingAction={pendingAction} feedbackByTarget={feedbackByTarget} onClearFeedback={onClearFeedback}
+                onSave={(loopId, body) => onSave(appId, loopId, body)} onRun={(loopId, dryRun) => onRun(appId, loopId, dryRun)}
+                onDelete={async loopId => { const removed = await onDelete(appId, loopId); if (removed) closeIfExpanded(`${workspace.workspaceId}:${loopId}`); return removed; }}
+                onSwitch={async (loopId, body) => { const changed = await onSwitch(appId, loopId, body); discovery.refresh(); return changed; }}
+                expandedKey={expandedKey} pendingToggle={pendingToggle} onToggle={toggle} onDirtyChange={setDirty} onConfirmDiscard={confirmDiscard} onCancelDiscard={cancelDiscard} />;
             }
             return <div key={workspace.workspaceId} className="rounded-lg border border-port-border p-3 space-y-2">
         <div className="flex flex-wrap justify-between items-start gap-2">
@@ -475,12 +613,19 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
       {unmatchedEntries.length > 0 && <h3 className="text-sm font-medium text-port-text">Saved loops{workspaces ? ' not in current discovery' : ''}</h3>}
       {unmatchedEntries.map(entry => {
         const key = `${entry.workspaceId}:${entry.loopId}`;
+        const targetKey = loopKey(entry);
         const observation = modeObservation(entry, null, null, discoveryStale);
-        return <div key={loopKey(entry)} className="space-y-1">
+        return <div key={targetKey} className="space-y-1">
           <Link to={appPath(entry.appId)} className="text-xs text-port-accent hover:underline">{appNames.get(entry.appId) || entry.appId}</Link>
           <LoopCard entry={entry} stored={entry} observation={observation} state={state} disabled={disabled || discovery.loading && !workspaces && !isRunning(state, entry)} busy={busy}
+            pendingAction={pendingAction?.target === targetKey ? pendingAction.action : null}
+            feedback={feedbackByTarget?.[targetKey] ?? null} onClearFeedback={() => onClearFeedback?.(targetKey)}
             onSave={(loopId, body) => onSave(entry.appId, loopId, body)} onRun={(loopId, dryRun) => onRun(entry.appId, loopId, dryRun)}
-            expanded={expandedKey === key} onToggle={() => toggle(key)} />
+            onDelete={async loopId => { const removed = await onDelete(entry.appId, loopId, true); if (removed) closeIfExpanded(key); return removed; }}
+            expanded={expandedKey === key} onToggle={() => toggle(key)}
+            confirmDiscard={expandedKey === key && pendingToggle !== null}
+            onConfirmDiscard={confirmDiscard} onCancelDiscard={cancelDiscard}
+            expansionKey={key} onDirtyChange={setDirty} />
         </div>;
       })}
       <h3 className="text-sm font-medium text-port-text">Configure an app</h3>
@@ -499,30 +644,46 @@ function GlobalOverview({ state, apps, appsLoaded, appsError, onRefreshApps, dis
   </>;
 }
 
-function AppOverview({ app, state, entries, disabled, busy, onSave, onRun, onSwitch, onSaveEvaluation }) {
+function AppOverview({ app, state, entries, disabled, busy, pendingAction, feedbackByTarget, onClearFeedback, onSave, onRun, onDelete, onSwitch, onSaveEvaluation }) {
   const discovery = useLoopDiscovery(state, app.id);
-  const [expandedKey, setExpandedKey] = useState(null);
-  const toggle = key => setExpandedKey(current => current === key ? null : key);
+  const { expandedKey, pendingToggle, toggle, setDirty, confirmDiscard, cancelDiscard, closeIfExpanded } = useExpandedLoop();
   const workspaces = discovery.data;
   const discoveryStale = !!discovery.error || discovery.loading || !discoveryAvailable(state);
   const unmatched = entries.filter(entry => !workspaces?.some(workspace => workspace.loops.some(loop => sameLoop(entry, workspace, loop))));
+  const evalTarget = `eval:${app.id}`;
   return <>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold text-port-text">Loops for {app.name}</h2>
       <Link to="/apps/stitch" className="text-sm text-port-accent hover:underline">All Stitch configuration &amp; health</Link>
     </div>
-    <StitchEvaluationMode app={app} state={state} workspaces={workspaces} discoveryStale={discoveryStale} disabled={disabled} busy={busy} onSave={onSaveEvaluation} parseWorkspaceUrl={parseWorkspaceUrl} />
+    <StitchEvaluationMode app={app} state={state} workspaces={workspaces} discoveryStale={discoveryStale} disabled={disabled} busy={busy}
+      saving={pendingAction?.target === evalTarget && pendingAction.action === 'save-mode'}
+      feedback={feedbackByTarget?.[evalTarget] ?? null} onClearFeedback={() => onClearFeedback?.(evalTarget)}
+      onSave={onSaveEvaluation} parseWorkspaceUrl={parseWorkspaceUrl} />
     <section className={CARD}>
       <p className="text-sm text-port-text-muted">These are existing Google Stitch loops. Direct mode is opt-in per loop; Agent evaluation mode uses one scheduled evaluation for the app. Opening settings and dry checks never start work.</p>
       <DiscoveryStatus state={state} discovery={discovery} />
       {workspaces?.length === 0 && <p className="text-sm text-port-text-muted">No matching workspaces found for this repository.</p>}
-      {workspaces?.map(workspace => <WorkspaceLoops key={`${workspace.workspaceId}:${workspace.repository}`} workspace={workspace} app={app} state={state} entries={entries} discoveryStale={discoveryStale} disabled={disabled} busy={busy} onSave={onSave} onRun={onRun} onSwitch={async (loopId, body) => { const changed = await onSwitch(loopId, body); discovery.refresh(); return changed; }} expandedKey={expandedKey} onToggle={toggle} />)}
+      {workspaces?.map(workspace => <WorkspaceLoops key={`${workspace.workspaceId}:${workspace.repository}`} workspace={workspace} app={app} state={state} entries={entries} discoveryStale={discoveryStale} disabled={disabled} busy={busy}
+        pendingAction={pendingAction} feedbackByTarget={feedbackByTarget} onClearFeedback={onClearFeedback}
+        onSave={onSave} onRun={onRun}
+        onDelete={async loopId => { const removed = await onDelete(loopId); if (removed) closeIfExpanded(`${workspace.workspaceId}:${loopId}`); return removed; }}
+        onSwitch={async (loopId, body) => { const changed = await onSwitch(loopId, body); discovery.refresh(); return changed; }}
+        expandedKey={expandedKey} pendingToggle={pendingToggle} onToggle={toggle} onDirtyChange={setDirty} onConfirmDiscard={confirmDiscard} onCancelDiscard={cancelDiscard} />)}
       {unmatched.length > 0 && <h3 className="text-sm font-medium text-port-text">Saved automation{workspaces ? ' not in current discovery' : ''}</h3>}
       {unmatched.map(entry => {
         const key = `${entry.workspaceId}:${entry.loopId}`;
+        const targetKey = loopKey(entry);
         const observation = modeObservation(entry, null, null, discoveryStale);
         return <LoopCard key={key} entry={entry} stored={entry} observation={observation} state={state} disabled={disabled || discovery.loading && !workspaces && !isRunning(state, entry)} busy={busy}
-          onSave={onSave} onRun={onRun} expanded={expandedKey === key} onToggle={() => toggle(key)} />;
+          pendingAction={pendingAction?.target === targetKey ? pendingAction.action : null}
+          feedback={feedbackByTarget?.[targetKey] ?? null} onClearFeedback={() => onClearFeedback?.(targetKey)}
+          onSave={onSave} onRun={onRun}
+          onDelete={async loopId => { const removed = await onDelete(loopId, true); if (removed) closeIfExpanded(key); return removed; }}
+          expanded={expandedKey === key} onToggle={() => toggle(key)}
+          confirmDiscard={expandedKey === key && pendingToggle !== null}
+          onConfirmDiscard={confirmDiscard} onCancelDiscard={cancelDiscard}
+          expansionKey={key} onDirtyChange={setDirty} />;
       })}
       {!entries.length && !workspaces && !discovery.loading && <p className="text-sm text-port-text-muted">No local automation configured.</p>}
     </section>
@@ -534,49 +695,95 @@ export default function StitchAutomation({ app, apps = [], appsLoaded = false, a
   const mounted = useMounted();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+  const [feedbackByTarget, setFeedbackByTarget] = useState({});
+  const [statusNotice, setStatusNotice] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const mutate = async (action) => {
+  const clearFeedback = useCallback(target => {
+    setFeedbackByTarget(current => {
+      if (!Object.hasOwn(current, target)) return current;
+      const { [target]: _removed, ...rest } = current;
+      return rest;
+    });
+  }, []);
+  const mutate = async (action, { target, actionType, successMessage, topLevelNotice = false } = {}) => {
     if (busyRef.current || error || !state) return false;
     busyRef.current = true;
     setBusy(true);
+    setPendingAction(target ? { target, action: actionType } : null);
     setActionError(null);
+    setStatusNotice(null);
+    if (target) clearFeedback(target);
     try {
       const next = await action();
-      if (mounted.current) updateData(next, { reconcilePending: true });
+      if (mounted.current) {
+        updateData(next, { reconcilePending: true });
+        if (target && successMessage) setFeedbackByTarget(current => ({ ...current, [target]: { tone: 'success', message: successMessage } }));
+        if (topLevelNotice && successMessage) setStatusNotice(successMessage);
+      }
       return true;
     } catch (err) {
-      if (mounted.current) { setActionError(err); refetch(); }
+      if (mounted.current) {
+        setActionError(err);
+        if (target) setFeedbackByTarget(current => ({ ...current, [target]: { tone: 'error', message: err?.message || 'Stitch operation failed.' } }));
+        refetch();
+      }
       return false;
     } finally {
       busyRef.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setPendingAction(null);
+      }
     }
   };
   const switchMode = async (appId, loopId, body) => {
     if (busyRef.current || error || !state) return false;
+    const target = `${appId}:${loopId}`;
     busyRef.current = true;
     setBusy(true);
+    setPendingAction({ target, action: 'switch' });
     setActionError(null);
+    setStatusNotice(null);
+    clearFeedback(target);
     try {
       const result = await switchStitchBrowserNativeMode(appId, loopId, body, { silent: true });
       if (result?.nativeMode !== 'CREATE_SUGGESTIONS') throw new Error('Stitch did not confirm Suggestions mode. Refresh discovery.');
+      if (mounted.current) setFeedbackByTarget(current => ({ ...current, [target]: { tone: 'success', message: 'Switched native mode to Suggestions' } }));
       return true;
     } catch (err) {
-      if (mounted.current) setActionError(err);
+      if (mounted.current) {
+        setActionError(err);
+        setFeedbackByTarget(current => ({ ...current, [target]: { tone: 'error', message: err?.message || 'Stitch operation failed.' } }));
+      }
       return false;
     } finally {
       busyRef.current = false;
-      if (mounted.current) { setBusy(false); refetch(); }
+      if (mounted.current) {
+        setBusy(false);
+        setPendingAction(null);
+        refetch();
+      }
     }
   };
   if (!state) return loading ? <SkeletonCard /> : <ListLoadError what="Stitch automation status" error={error} onRetry={refetch} />;
   const entries = state.entries.filter(entry => entry.appId === app?.id);
-  const onSave = (appId, loopId, body) => mutate(() => saveStitchBrowserLoop(appId, loopId, body, { silent: true }));
-  const onRun = (appId, loopId, dryRun) => mutate(() => runStitchBrowserLoop(appId, loopId, dryRun, { silent: true }));
-  const onSaveEvaluation = (appId, body) => mutate(() => saveStitchEvaluationMode(appId, body, { silent: true }));
+  const onSave = (appId, loopId, body) => mutate(() => saveStitchBrowserLoop(appId, loopId, body, { silent: true }), {
+    target: `${appId}:${loopId}`, actionType: 'save', successMessage: 'Settings saved',
+  });
+  const onRun = (appId, loopId, dryRun) => mutate(() => runStitchBrowserLoop(appId, loopId, dryRun, { silent: true }), {
+    target: `${appId}:${loopId}`, actionType: dryRun ? 'run-dry' : 'run-live', successMessage: dryRun ? 'Dry check started' : 'Live run started',
+  });
+  const onDelete = (appId, loopId, topLevelNotice = false) => mutate(() => deleteStitchBrowserLoop(appId, loopId, { silent: true }), {
+    target: `${appId}:${loopId}`, actionType: 'delete', successMessage: 'Saved loop removed', topLevelNotice,
+  });
+  const onSaveEvaluation = (appId, body) => mutate(() => saveStitchEvaluationMode(appId, body, { silent: true }), {
+    target: `eval:${appId}`, actionType: 'save-mode', successMessage: 'Automation mode saved',
+  });
   return <div className="space-y-4 min-w-0" aria-busy={busy || undefined}>
-    <Health state={state} onRefresh={() => { setActionError(null); refetch(); }} stale={Boolean(error)} busy={busy} />
+    <Health state={state} onRefresh={() => { setActionError(null); setStatusNotice(null); refetch(); }} stale={Boolean(error)} busy={busy} />
     {actionError && <p role="alert" className="rounded-lg border border-port-error/30 bg-port-error/5 p-3 text-sm text-port-error">{actionError.message || 'Stitch operation failed.'}</p>}
-    {app ? <AppOverview key={app.id} app={app} state={state} entries={entries} disabled={Boolean(error)} busy={busy} onSave={(loopId, body) => onSave(app.id, loopId, body)} onRun={(loopId, dryRun) => onRun(app.id, loopId, dryRun)} onSwitch={(loopId, body) => switchMode(app.id, loopId, body)} onSaveEvaluation={body => onSaveEvaluation(app.id, body)} /> : <GlobalOverview state={state} apps={apps} appsLoaded={appsLoaded} appsError={appsError} onRefreshApps={onRefreshApps} disabled={Boolean(error)} busy={busy} onSave={onSave} onRun={onRun} onSwitch={switchMode} onSaveEvaluation={onSaveEvaluation} />}
+    {statusNotice && <p role="status" className="rounded-lg border border-port-success/30 bg-port-success/5 p-3 text-sm text-port-success">{statusNotice}</p>}
+    {app ? <AppOverview key={app.id} app={app} state={state} entries={entries} disabled={Boolean(error)} busy={busy} pendingAction={pendingAction} feedbackByTarget={feedbackByTarget} onClearFeedback={clearFeedback} onSave={(loopId, body) => onSave(app.id, loopId, body)} onRun={(loopId, dryRun) => onRun(app.id, loopId, dryRun)} onDelete={(loopId, topLevelNotice) => onDelete(app.id, loopId, topLevelNotice)} onSwitch={(loopId, body) => switchMode(app.id, loopId, body)} onSaveEvaluation={body => onSaveEvaluation(app.id, body)} /> : <GlobalOverview state={state} apps={apps} appsLoaded={appsLoaded} appsError={appsError} onRefreshApps={onRefreshApps} disabled={Boolean(error)} busy={busy} pendingAction={pendingAction} feedbackByTarget={feedbackByTarget} onClearFeedback={clearFeedback} onSave={onSave} onRun={onRun} onDelete={onDelete} onSwitch={switchMode} onSaveEvaluation={onSaveEvaluation} />}
   </div>;
 }
