@@ -252,10 +252,10 @@ export function formatStalledProgressionDetail(stall) {
         ? (remainingSamples === 1 ? 'recovery run' : 'recovery runs')
         : (remainingSamples === 1 ? 'qualifying run' : 'qualifying runs');
     if (isRecovery) {
-      const accSuffix = targetAccuracy != null
-        ? ` at ${Math.round(targetAccuracy * 100)}% accuracy`
-        : '';
-      return `${remainingSamples} more ${unitLabel}${accSuffix} to re-probe ${nextLabel}`;
+      if (targetAccuracy != null) {
+        return `${remainingSamples} more ${unitLabel}; recent recovery accuracy must reach ${Math.round(targetAccuracy * 100)}% to re-probe ${nextLabel}`;
+      }
+      return `${remainingSamples} more ${unitLabel} to re-probe ${nextLabel}`;
     }
     return `${remainingSamples} more ${unitLabel} to reach ${nextLabel}`;
   }

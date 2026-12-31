@@ -697,7 +697,7 @@ describe('formatStalledProgressionDetail and composePostRecommendations stalled 
       nextLabel: '2×2-digit',
     })).toBe('5 more answered questions to reach 2×2-digit');
 
-    // Recovery copy: run-counted, question-counted, and accuracy-blocked re-probe
+    // Recovery copy: run-counted, question-counted, partial low-accuracy, and accuracy-blocked re-probe
     expect(formatStalledProgressionDetail({
       drillType: 'doubling-chain',
       sampleUnit: 'runs',
@@ -705,7 +705,22 @@ describe('formatStalledProgressionDetail and composePostRecommendations stalled 
       targetAccuracy: 0.9,
       nextLabel: '8 steps',
       recovery: true,
-    })).toBe('2 more recovery runs at 90% accuracy to re-probe 8 steps');
+    })).toBe('2 more recovery runs; recent recovery accuracy must reach 90% to re-probe 8 steps');
+
+    // Partial low-accuracy recovery (e.g. 1 prior run at 30%, 2 remaining, 90% exit):
+    // must keep sample count independent of the trailing-window accuracy gate instead
+    // of promising that 2 runs at 90% will clear recovery.
+    const partialLowAccDetail = formatStalledProgressionDetail({
+      drillType: 'doubling-chain',
+      sampleUnit: 'runs',
+      remainingSamples: 2,
+      blockingGates: ['samples', 'accuracy'],
+      targetAccuracy: 0.9,
+      nextLabel: '8 steps',
+      recovery: true,
+    });
+    expect(partialLowAccDetail).toBe('2 more recovery runs; recent recovery accuracy must reach 90% to re-probe 8 steps');
+    expect(partialLowAccDetail).not.toMatch(/more recovery runs at \d+% accuracy/i);
 
     expect(formatStalledProgressionDetail({
       drillType: 'digit-span',
@@ -714,7 +729,7 @@ describe('formatStalledProgressionDetail and composePostRecommendations stalled 
       targetAccuracy: 0.85,
       nextLabel: 'forward 5–7',
       recovery: true,
-    })).toBe('1 more recovery run at 85% accuracy to re-probe forward 5–7');
+    })).toBe('1 more recovery run; recent recovery accuracy must reach 85% to re-probe forward 5–7');
 
     expect(formatStalledProgressionDetail({
       drillType: 'multiplication',
@@ -723,7 +738,7 @@ describe('formatStalledProgressionDetail and composePostRecommendations stalled 
       targetAccuracy: 0.9,
       nextLabel: '1×2-digit',
       recovery: true,
-    })).toBe('6 more answered questions at 90% accuracy to re-probe 1×2-digit');
+    })).toBe('6 more answered questions; recent recovery accuracy must reach 90% to re-probe 1×2-digit');
 
     expect(formatStalledProgressionDetail({
       drillType: 'doubling-chain',
@@ -3240,7 +3255,7 @@ describe('weak-skill fallback and severity-aware progression priority', () => {
       title: 'Doubling Chain: recovery practice',
       drillType: 'doubling-chain',
     });
-    expect(doublingRecs[0].detail).toContain('2 more recovery runs at 90% accuracy to re-probe 8 steps');
+    expect(doublingRecs[0].detail).toContain('2 more recovery runs; recent recovery accuracy must reach 90% to re-probe 8 steps');
     expect(doublingRecs[0].detail).toContain('Weakest skill lately');
     expect(recommendations.some((r) => r.kind === 'weak-skill')).toBe(false);
 
@@ -3259,5 +3274,109 @@ describe('weak-skill fallback and severity-aware progression priority', () => {
     };
     const disabled = (await getPostRecommendations({ limit: 10 })).recommendations;
     expect(disabled.some((r) => r.drillType === 'doubling-chain')).toBe(false);
+  });
+
+  it('keeps partial low-accuracy recovery wording independent of trailing-window clearance', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+    state.config = {
+      ...contentionConfig(),
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+    };
+    state.memoryItems = [];
+    // Required 3 recovery runs at 90% exit accuracy; 1 prior recovery run at 30% leaves 2 runs remaining.
+    state.sessions = [
+      {
+        id: 'low-recov-1',
+        date: '2026-12-18',
+        score: 95,
+        durationMs: 60000,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 0, steps: 4 },
+          score: 95,
+          accuracy: 0.95,
+          completion: 1,
+        })),
+      },
+      {
+        id: 'low-recov-2',
+        date: '2026-12-19',
+        score: 95,
+        durationMs: 60000,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 1, steps: 6 },
+          score: 95,
+          accuracy: 0.95,
+          completion: 1,
+        })),
+      },
+      {
+        id: 'low-recov-3',
+        date: '2026-12-20',
+        score: 30,
+        durationMs: 60000,
+        tasks: Array.from({ length: 3 }, () => ({
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 2, steps: 8 },
+          score: 30,
+          accuracy: 0.3,
+          completion: 1,
+        })),
+      },
+      {
+        id: 'low-recov-4',
+        date: '2026-12-21',
+        score: 30,
+        durationMs: 60000,
+        tasks: [{
+          module: 'mental-math',
+          type: 'doubling-chain',
+          config: { level: 1, steps: 6 },
+          score: 30,
+          accuracy: 0.3,
+          completion: 1,
+        }],
+      },
+    ];
+
+    const partial = (await getPostRecommendations({ limit: 10 })).recommendations
+      .find((r) => r.drillType === 'doubling-chain');
+    expect(partial).toMatchObject({
+      id: 'stalled:doubling-chain',
+      kind: 'stalled-progression',
+      title: 'Doubling Chain: recovery practice',
+    });
+    expect(partial.detail).toContain('2 more recovery runs; recent recovery accuracy must reach 90% to re-probe 8 steps');
+    expect(partial.detail).not.toMatch(/2 more recovery runs at 90% accuracy/i);
+
+    // Even two subsequent 100% runs leave the trailing 3-run accuracy at 76.7% (< 90%),
+    // so recovery remains active and transitions to the accuracy-gate prompt.
+    state.sessions.push({
+      id: 'low-recov-5',
+      date: '2026-12-22',
+      score: 100,
+      durationMs: 60000,
+      tasks: Array.from({ length: 2 }, () => ({
+        module: 'mental-math',
+        type: 'doubling-chain',
+        config: { level: 1, steps: 6 },
+        score: 100,
+        accuracy: 1,
+        completion: 1,
+      })),
+    });
+    const stillBlocked = (await getPostRecommendations({ limit: 10 })).recommendations
+      .find((r) => r.drillType === 'doubling-chain');
+    expect(stillBlocked).toMatchObject({
+      id: 'stalled:doubling-chain',
+      kind: 'stalled-progression',
+      title: 'Doubling Chain: recovery practice',
+    });
+    expect(stillBlocked.detail).toContain('Hit 90% accuracy to re-probe 8 steps');
   });
 });
