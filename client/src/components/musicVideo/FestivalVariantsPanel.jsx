@@ -12,6 +12,7 @@ import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from
 import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 import JobProgress from '../ui/JobProgress.jsx';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const STATE_LABELS = { current: 'Current', stale: 'Out of date', none: 'Not yet' };
 
@@ -34,7 +35,12 @@ function RenderProgress({ jobId, run }) {
   if (status === 'canceled') return <p role="status">Render canceled</p>;
   if (status === 'dropped') return <p role="alert" className="text-port-error">Render progress stream closed unexpectedly</p>;
   const { frame } = run;
-  return <p><JobProgress label="Rendering…" percent={frame?.progress != null ? frame.progress * 100 : null} barLabel="Festival version progress" icon={null} /></p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <JobProgress label="Rendering…" percent={frame?.progress != null ? frame.progress * 100 : null} barLabel="Festival version progress" icon={null} />
+      <RenderPracticeOffer />
+    </div>
+  );
 }
 
 function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRemove }) {

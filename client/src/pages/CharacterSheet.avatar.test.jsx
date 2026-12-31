@@ -1,16 +1,33 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 const get = vi.fn();
 const generateAvatar = vi.fn();
 const getMediaJob = vi.fn();
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
 
 vi.mock('../services/apiCore.js', () => ({
   default: { get: (...a) => get(...a), post: vi.fn(), put: vi.fn() },
 }));
 vi.mock('../services/apiImageVideo.js', () => ({ generateAvatar: (...a) => generateAvatar(...a) }));
 vi.mock('../services/apiMediaJobs.js', () => ({ getMediaJob: (...a) => getMediaJob(...a) }));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 vi.mock('../components/character/GoalsCard', () => ({ default: () => null }));
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -42,6 +59,11 @@ const startRender = async () => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
   get.mockResolvedValue(CHARACTER);
   generateAvatar.mockResolvedValue({ jobId: JOB.jobId });
   getMediaJob.mockResolvedValue({ status: 'queued' });
@@ -128,5 +150,27 @@ describe('Character avatar generation', () => {
 
     expect(avatar()).toHaveAttribute('src', thumbOf(JOB.path));
     expect(button()).toBeEnabled();
+  });
+
+  it('shows RenderPracticeOffer while generating an avatar and hides it once complete', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    try {
+      postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+      await startRender();
+
+      const link = await screen.findByRole('link', { name: 'One-minute drill' });
+      expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+      expect(avatar().closest('.overflow-hidden').contains(link)).toBe(false);
+      await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+      await emit('image-gen:completed', { generationId: 'job-1', path: JOB.path });
+      expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

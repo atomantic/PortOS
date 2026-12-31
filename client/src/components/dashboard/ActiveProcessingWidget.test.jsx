@@ -401,18 +401,6 @@ describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
       extras: { imageTo3d: [{ id: 'model-1', name: 'Example mesh' }] },
       activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
     }],
-    ['active CoS agents', {
-      agents: { active: 1, queued: 0 },
-      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
-    }],
-    ['active LLM jobs', {
-      llm: { trusted: true, active: 1, runs: [{ runId: 'run-1', providerId: 'ollama', model: 'example:7b', source: 'cos', startedAt: new Date().toISOString() }] },
-      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
-    }],
-    ['a thinking Persistent Mind', {
-      mind: { trusted: true, thinking: true, queued: 0, thinkingSince: new Date().toISOString() },
-      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
-    }],
   ])('shows one RenderPracticeOffer when %s are present', async (_label, patch) => {
     mockGetSystemActivity.mockResolvedValue({ ...idle, ...patch });
     renderWidget();
@@ -427,6 +415,21 @@ describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
 
   it.each([
     ['idle', idle],
+    ['only active CoS agents are present', {
+      ...idle,
+      agents: { active: 1, queued: 0 },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+    ['only active LLM jobs are present', {
+      ...idle,
+      llm: { trusted: true, active: 1, runs: [{ runId: 'run-1', providerId: 'ollama', model: 'example:7b', source: 'cos', startedAt: new Date().toISOString() }] },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+    ['only a thinking Persistent Mind is present', {
+      ...idle,
+      mind: { trusted: true, thinking: true, queued: 0, thinkingSince: new Date().toISOString() },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
     ['only app operations are active', {
       ...idle,
       appOperations: [{ appId: 'example', appName: 'Example App', type: 'update' }],

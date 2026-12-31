@@ -1,12 +1,38 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
 import RenderStatusPanel, { RenderFailure } from './RenderStatusPanel.jsx';
 import { FFMPEG_MISSING_MESSAGE } from '../../../../server/lib/ffmpeg/missing.js';
 
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+
 // The final's "Review export" button reads the export's reviews once; this suite has none.
 vi.mock('../../services/apiExportReview.js', () => ({ listExportReviews: vi.fn(async () => []) }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+});
 afterEach(cleanup);
 it('keeps a persisted render failure visible after reload and isolates another project’s SSE failure', () => {
   const project = { id: 'mv-example', status: 'failed', renderError: 'Edit durationSec to a whole-frame duration and re-import.' };
@@ -68,4 +94,23 @@ it('links a render that failed for lack of ffmpeg to Settings → Software', () 
   const project = { id: 'mv-example', status: 'failed', renderError: FFMPEG_MISSING_MESSAGE };
   render(<RenderFailure project={project} renderJob={{}} />, { wrapper: MemoryRouter });
   expect(screen.getByRole('link', { name: 'Open Settings → Software' })).toHaveAttribute('href', '/settings/software');
+});
+
+it('shows RenderPracticeOffer while rendering and hides it once idle', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ isIntersecting: true }]); }
+    disconnect() {}
+  });
+  try {
+    const { rerender } = render(<RenderStatusPanel rendering progress={42} />, { wrapper: MemoryRouter });
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+    rerender(<RenderStatusPanel rendering={false} renderHistoryId="rh-1" />);
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

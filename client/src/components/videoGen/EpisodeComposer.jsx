@@ -28,6 +28,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import toast from '../ui/Toast';
 import { uuidv4 } from '../../lib/uuid.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 
 const PREVIEW_DEBOUNCE_MS = 500;
 
@@ -443,16 +444,19 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
               </span>
             </div>
             {streaming && (
-              <button
-                ref={swapRef}
-                type="button"
-                onClick={handleCancel}
-                disabled={canceling}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-port-error/50 text-xs text-port-error hover:bg-port-error/10 focus:outline-hidden focus:ring-1 focus:ring-port-error disabled:opacity-50 shrink-0"
-              >
-                {canceling ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
-                {canceling ? 'Canceling…' : 'Cancel'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <RenderPracticeOffer />
+                <button
+                  ref={swapRef}
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={canceling}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-port-error/50 text-xs text-port-error hover:bg-port-error/10 focus:outline-hidden focus:ring-1 focus:ring-port-error disabled:opacity-50 shrink-0"
+                >
+                  {canceling ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
+                  {canceling ? 'Canceling…' : 'Cancel'}
+                </button>
+              </div>
             )}
           </div>
           {typeof currentFrame?.progress === 'number' && (

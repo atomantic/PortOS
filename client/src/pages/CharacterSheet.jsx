@@ -18,6 +18,7 @@ import api from '../services/apiCore.js';
 
 import useMediaJobProgress from '../hooks/useMediaJobProgress';
 import { clickableProps, onActivateKeyDown } from '../lib/a11yKeyboard.js';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 
 // Silent by default — every caller owns its own error UI (a catch-block toast,
 // or the loadError banner in load()), so the request() helper must not also
@@ -488,6 +489,11 @@ export default function CharacterSheet() {
               {generatingAvatar && diffusionProgress.totalSteps && (
                 <div className="text-[10px] text-gray-500 text-center mt-1">
                   {diffusionProgress.step ?? 0}/{diffusionProgress.totalSteps ?? '?'}
+                </div>
+              )}
+              {generatingAvatar && (
+                <div className="mt-2 flex items-center empty:hidden">
+                  <RenderPracticeOffer />
                 </div>
               )}
             </div>

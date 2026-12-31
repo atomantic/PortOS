@@ -26,6 +26,7 @@ import { isTerminalSseFrame, useSseProgress } from '../../hooks/useSseProgress';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import AudioDeck from './studio/AudioDeck';
 import SuperColliderPartDeck from './studio/SuperColliderPartDeck';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import {
   bounceSuperCollider,
   cancelSuperColliderRender,
@@ -252,10 +253,11 @@ export default function SuperColliderStage({
         </div>
       )}
       {rendering && (
-        <p className="text-xs text-port-text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
           <JobProgress icon={null} label={queuePosition ? `Queued (position ${queuePosition})…` : progress.message || 'Rendering offline in the contained runtime…'}
             percent={typeof progress.progress === 'number' ? progress.progress * 100 : null} barLabel="Render progress" />
-        </p>
+          <RenderPracticeOffer />
+        </div>
       )}
       {renderError && (
         <p role="alert" className="whitespace-pre-wrap break-words rounded border border-port-error/50 bg-port-error/10 px-3 py-2 font-mono text-xs text-port-error">

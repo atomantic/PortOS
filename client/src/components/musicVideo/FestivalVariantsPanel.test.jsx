@@ -1,14 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MockEventSource, lastEventSource } from '../../test/mockEventSource';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
+import { __resetRenderPracticeOfferCache } from '../meatspace/post/RenderPracticeOffer.jsx';
 
-const api = vi.hoisted(() => ({
-  getMusicVideoFestivalVariants: vi.fn(), createMusicVideoFestivalVariant: vi.fn(), updateMusicVideoFestivalVariant: vi.fn(),
-  deleteMusicVideoFestivalVariant: vi.fn(), renderMusicVideoFestivalVariant: vi.fn(), publishMusicVideoFestivalVariant: vi.fn(),
-  musicVideoRenderEventsUrl: (jobId) => `/api/music-video/render/${jobId}/events`,
+const { api, postMock } = vi.hoisted(() => ({
+  api: {
+    getMusicVideoFestivalVariants: vi.fn(), createMusicVideoFestivalVariant: vi.fn(), updateMusicVideoFestivalVariant: vi.fn(),
+    deleteMusicVideoFestivalVariant: vi.fn(), renderMusicVideoFestivalVariant: vi.fn(), publishMusicVideoFestivalVariant: vi.fn(),
+    musicVideoRenderEventsUrl: (jobId) => `/api/music-video/render/${jobId}/events`,
+  },
+  postMock: {
+    getInstanceFeatures: vi.fn(),
+    getPostStats: vi.fn(),
+    reportPostFunnelStep: vi.fn(),
+  },
 }));
 vi.mock('../../services/apiMusicVideo.js', () => api);
 vi.mock('../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn() }));
+vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...args) => postMock.getInstanceFeatures(...args),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => postMock.getPostStats(...args),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => postMock.reportPostFunnelStep(...args),
+}));
 import FestivalVariantsPanel from './FestivalVariantsPanel.jsx';
 
 const DESTINATIONS = [{ id: 'youtube-unlisted', label: 'YouTube (Unlisted)' }];
@@ -21,7 +40,16 @@ const variant = (overrides = {}) => ({
 const listing = (variants, blocker = null) => ({ variants, blocker, destinations: DESTINATIONS });
 const project = { id: 'mv-example', renderHistoryId: 'master-1', status: 'complete' };
 
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); MockEventSource.reset(); vi.stubGlobal('EventSource', MockEventSource); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  __resetRenderPracticeOfferCache();
+  postMock.getInstanceFeatures.mockResolvedValue({ features: [] });
+  postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  MockEventSource.reset();
+  vi.stubGlobal('EventSource', MockEventSource);
+});
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Festival variants panel', () => {
@@ -121,5 +149,23 @@ describe('Festival variants panel', () => {
     act(() => lastEventSource().fail());
     await screen.findByText('Render progress stream closed unexpectedly');
     expect(screen.getByRole('button', { name: 'Render again' })).toBeEnabled();
+  });
+
+  it('shows RenderPracticeOffer while a festival variant is rendering and hides it once complete', async () => {
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    api.renderMusicVideoFestivalVariant.mockResolvedValue({ jobId: 'job-offer' });
+    await startRender();
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
+
+    act(() => lastEventSource().emit({ type: 'complete' }));
+    await screen.findByText('Render finished');
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
   });
 });

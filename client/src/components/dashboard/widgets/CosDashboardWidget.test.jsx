@@ -128,26 +128,14 @@ describe('CosDashboardWidget recent-task outcomes', () => {
 });
 
 describe('CosDashboardWidget wait-time practice offer', () => {
-  it('shows RenderPracticeOffer in a new tab when agents are running and hides it when idle', async () => {
-    vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback) { this.callback = callback; }
-      observe() { this.callback([{ isIntersecting: true }]); }
-      disconnect() {}
-    });
-
-    const idleView = renderWidget();
-    await act(async () => {});
-    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
-    idleView.unmount();
-
+  it('does not mount RenderPracticeOffer or emit render funnel impressions when agents are running', async () => {
     const runningSnapshot = structuredClone(snapshot);
     runningSnapshot.summary.today.running = 2;
     mockUseSocketResource.mockReturnValue({ data: runningSnapshot, loading: false, error: null });
 
     renderWidget();
-    const offerLink = await screen.findByRole('link', { name: 'One-minute drill' });
-    expect(offerLink).toHaveAttribute('target', '_blank');
-    expect(offerLink).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    await act(async () => {});
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 });
